@@ -1,0 +1,506 @@
+// Ctrl/⌘ K — komut paleti ve genel arama.
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { useLang } from '../../context/LanguageContext.jsx'
+import { IconClose, IconSearch } from '../common/Icons.jsx'
+import HighlightedText from '../search/HighlightedText.jsx'
+import { isAbort } from '../../services/searchService.js'
+import { parseCommandIntent } from './actions/commandIntents.js'
+import { StarGlyph } from './FavoriteStar.jsx'
+import { favoriteKey } from './useFavorites.js'
+import {
+  buildResults,
+  currentFavorites,
+  groupServerResults,
+  matchRanges,
+  paletteQuery,
+  recordKey,
+} from './paletteResults.js'
+import '../../styles/motion-shell.css'
+
+export { buildResults, groupServerResults }
+
+const SERVER_MIN_CHARS = 2
+const SERVER_DEBOUNCE_MS = 250
+const FILTERS = [
+  ['all', 'palette.all'],
+  ['pages', 'shell.palette.group.pages'],
+  ['actions', 'shell.palette.group.actions'],
+  ['records', 'palette.records'],
+]
+
+function groupLabel(group, t) {
+  if (group.id === 'command') return t('cmd.group')
+  if (group.id === 'specDocuments') return t('sn.ws.docs')
+  if (group.id === 'srv-all') return t('nav2.pal.group.all')
+  if (group.type) return t(`nav2.pal.group.${group.type}`)
+  return t(`shell.palette.group.${group.id}`)
+}
+
+function commandOption(intent, t) {
+  const { kind, codes } = intent
+  const labels = {
+    open: () => t('cmd.palette.open', { code: codes[0] }),
+    link: () => t('cmd.palette.link', { source: codes[0], target: codes[1] }),
+  }
+  return { id: `cmd:${kind}`, intent, label: labels[kind]() }
+}
+
+export default function CommandPalette({ open, ...props }) {
+  // Her açılış kendi sorgusuyla başlar. Kapanan paletin yanıtları yeni palete taşınmaz.
+  return open ? <PaletteDialog {...props} /> : null
+}
+
+function PaletteDialog({
+  onClose,
+  pages,
+  actions,
+  records,
+  recent,
+  loadDocuments,
+  onRun,
+  searchText,
+  commandCapabilities,
+  // Sık kullanılanlar (madde 23): satırlar + yıldız anahtarları (`tür:kimlik`) + değiştirici.
+  favorites,
+  favoriteKeys,
+  onToggleFavorite,
+  serverDebounceMs = SERVER_DEBOUNCE_MS,
+  // "Etki analizi" uzman modülü kapalıyken kayıt satırlarında etki kısayolu (Alt+Enter) sunulmaz.
+  impactEnabled = true,
+}) {
+  const { t } = useLang()
+  const uid = useId()
+  const inputRef = useRef(null)
+  const listRef = useRef(null)
+  const [query, setQuery] = useState('')
+  const [filter, setFilter] = useState('all')
+  const [activeKey, setActiveKey] = useState(null)
+  const [files, setFiles] = useState(null)
+  const [fileAttempt, setFileAttempt] = useState(0)
+  const [server, setServer] = useState(null)
+  const { mode, text, prefix } = paletteQuery(query, filter)
+  // Kabuk, geçerli proje ve okuma yetkisi hazır olduğunda kayıt açmaya izin verir.
+  const canRead = commandCapabilities?.open !== false
+  const fileLoader = canRead ? loadDocuments : undefined
+  const fileResult = files?.loader === fileLoader && files?.attempt === fileAttempt ? files : null
+  const documents = fileResult?.items
+
+  useLayoutEffect(() => {
+    const opener = document.activeElement
+    inputRef.current?.focus()
+    return () => {
+      if (opener?.isConnected) opener.focus?.({ preventScroll: true })
+    }
+  }, [])
+
+  useEffect(() => {
+    setFiles(null)
+    if (!fileLoader) return
+    let alive = true
+    const load = async () => {
+      let items
+      try {
+        items = await fileLoader()
+      } catch {
+        // Sunucu ayrıntılarını göstermeden yalnızca dosyalar için yeniden deneme sun.
+        items = null
+      }
+      if (alive) {
+        setFiles({
+          loader: fileLoader,
+          attempt: fileAttempt,
+          items: Array.isArray(items) ? items : undefined,
+        })
+      }
+    }
+    load()
+    return () => {
+      alive = false
+    }
+  }, [fileLoader, fileAttempt])
+
+  const intent = useMemo(() => {
+    if (!canRead || !commandCapabilities || mode === 'records' || mode === 'pages') return null
+    const result = parseCommandIntent(mode === 'actions' ? `> ${text}` : text)
+    return result && commandCapabilities[result.kind] ? result : null
+  }, [canRead, commandCapabilities, mode, text])
+
+  const visibleFavorites = useMemo(
+    () => (commandCapabilities ? currentFavorites(favorites, pages, records) : favorites),
+    [commandCapabilities, favorites, pages, records],
+  )
+  const instantGroups = useMemo(
+    () =>
+      buildResults({
+        query,
+        filter,
+        pages,
+        actions,
+        records,
+        documents,
+        recent,
+        favorites: visibleFavorites,
+        canRead,
+      }),
+    [query, filter, pages, actions, records, documents, recent, visibleFavorites, canRead],
+  )
+
+  const serverEligible =
+    canRead &&
+    Boolean(searchText) &&
+    !intent &&
+    (mode === 'all' || mode === 'records') &&
+    text.length >= SERVER_MIN_CHARS
+  useEffect(() => {
+    setServer(null)
+    if (!serverEligible) return
+    const ctl = new AbortController()
+    const timer = setTimeout(async () => {
+      try {
+        const res = await searchText(text, { signal: ctl.signal })
+        if (ctl.signal.aborted) return
+        const items = res?.items || []
+        setServer({ searchText, text, items, total: Number(res?.total ?? items.length) })
+      } catch (e) {
+        if (!ctl.signal.aborted) setServer({ searchText, text, error: !isAbort(e) })
+      }
+    }, serverDebounceMs)
+    return () => {
+      clearTimeout(timer)
+      ctl.abort()
+    }
+  }, [serverEligible, text, searchText, serverDebounceMs])
+
+  const response =
+    serverEligible && server?.text === text && server.searchText === searchText ? server : null
+  const serverGroups = useMemo(() => {
+    if (!response?.items) return []
+    const seen = new Set(instantGroups.flatMap((g) => g.items.map(recordKey)))
+    const groups = groupServerResults(response.items, seen)
+    if (groups.length || response.total > response.items.length)
+      groups.push({
+        id: 'srv-all',
+        items: [
+          { id: 'srv-all', label: t('nav2.pal.allResults', { n: response.total }), query: text },
+        ],
+      })
+    return groups
+  }, [response, text, instantGroups, t])
+
+  const groups = useMemo(() => {
+    if (intent) return [{ id: 'command', items: [commandOption(intent, t)] }]
+    return [
+      ...instantGroups.filter((g) => g.id !== 'modules'),
+      ...serverGroups,
+      ...instantGroups.filter((g) => g.id === 'modules'),
+    ]
+  }, [instantGroups, intent, serverGroups, t])
+
+  // Sonradan eklenen dosyalar veya metin sonuçları klavyeyle seçilen satırı kaydırmasın.
+  const flat = useMemo(
+    () =>
+      groups.flatMap((g) =>
+        g.items.map((item) => ({
+          key: `${g.id}:${item.id}`,
+          group: g.id === 'specDocuments' ? 'pages' : g.id,
+          item,
+        })),
+      ),
+    [groups],
+  )
+  const active = Math.max(
+    0,
+    flat.findIndex((entry) => entry.key === activeKey),
+  )
+  const serverBusy = serverEligible && !response
+  const showFiles = Boolean(fileLoader) && !intent && (mode === 'all' || mode === 'records')
+  const filesBusy = showFiles && !fileResult && Boolean(text || mode === 'records')
+  const filesFailed = showFiles && fileResult && !documents
+
+  useEffect(() => {
+    const el = listRef.current?.querySelector('[aria-selected="true"]')
+    el?.scrollIntoView?.({ block: 'nearest' })
+  }, [active, groups])
+
+  const optId = (i) => `${uid}-opt-${i}`
+  const run = (entry, { impact = false } = {}) => {
+    if (!entry || entry.item.disabled) return
+    if (impact) {
+      if (!impactEnabled || !entry.item.impact) return
+      onClose()
+      onRun(entry.group, { ...entry.item, link: entry.item.impact, impactRun: true })
+      return
+    }
+    onClose()
+    onRun(entry.group, entry.item)
+  }
+  const chooseFilter = (next) => {
+    if (prefix) setQuery(text)
+    setFilter(next)
+    setActiveKey(null)
+    inputRef.current?.focus()
+  }
+  const onKeyDown = (e) => {
+    if (e.nativeEvent.isComposing) return
+    if (e.key === 'Escape') {
+      e.preventDefault()
+      e.stopPropagation()
+      onClose()
+    } else if (e.key === 'Tab') {
+      const controls = Array.from(
+        e.currentTarget.querySelectorAll('input, button:not([tabindex="-1"])'),
+      )
+      const index = controls.indexOf(e.target)
+      e.preventDefault()
+      e.stopPropagation()
+      controls[(index + (e.shiftKey ? -1 : 1) + controls.length) % controls.length].focus()
+    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault()
+      inputRef.current?.focus()
+      const step = e.key === 'ArrowDown' ? 1 : -1
+      if (flat.length) setActiveKey(flat[(active + step + flat.length) % flat.length].key)
+    } else if (e.target === inputRef.current) {
+      if (e.key === 'Home' && e.ctrlKey) {
+        e.preventDefault()
+        setActiveKey(null)
+      } else if (e.key === 'Enter') {
+        e.preventDefault()
+        if (!e.repeat) run(flat[active], { impact: e.altKey })
+      }
+    }
+  }
+
+  let index = -1
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[70] flex items-start justify-center bg-slate-950/50 px-3 pt-[8vh] sm:pt-[12vh]"
+      onMouseDown={(e) => {
+        if (e.target !== e.currentTarget) return
+        e.preventDefault()
+        onClose()
+      }}
+      data-testid="command-palette-backdrop"
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={t('shell.palette.title')}
+        data-testid="command-palette"
+        onKeyDown={onKeyDown}
+        className="sx-pop-in flex max-h-[80dvh] w-full max-w-xl flex-col overflow-hidden rounded-xl border border-ui-line bg-ui-surface text-ui-text shadow-e3"
+      >
+        <div className="flex shrink-0 items-center gap-2 px-3 py-1 focus-within:text-ui-accent">
+          <IconSearch size={18} className="shrink-0" />
+          <input
+            ref={inputRef}
+            type="text"
+            role="combobox"
+            aria-expanded="true"
+            aria-controls={`${uid}-list`}
+            aria-autocomplete="list"
+            aria-activedescendant={flat.length ? optId(active) : undefined}
+            aria-label={t('shell.palette.input')}
+            placeholder={t('shell.palette.placeholder')}
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value)
+              setActiveKey(null)
+            }}
+            data-testid="command-palette-input"
+            className="h-10 min-w-0 flex-1 border-b-2 border-transparent bg-transparent text-sm text-ui-text outline-none placeholder:text-ui-text-3 focus-visible:border-ui-focus"
+          />
+          <button
+            type="button"
+            aria-label={t('common.close')}
+            aria-keyshortcuts="Escape"
+            onClick={() => onClose()}
+            className="ui-focus flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-ui-text-2 hover:bg-ui-surface-3 hover:text-ui-text"
+          >
+            <IconClose size={18} />
+          </button>
+        </div>
+        <div
+          role="group"
+          aria-label={t('palette.scope')}
+          onKeyDown={(e) => {
+            if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
+            e.preventDefault()
+            const buttons = Array.from(e.currentTarget.children)
+            const step = e.key === 'ArrowRight' ? 1 : -1
+            buttons[(buttons.indexOf(e.target) + step + buttons.length) % buttons.length].focus()
+          }}
+          className="flex shrink-0 flex-wrap gap-1 border-b border-ui-line px-2 pb-2 sm:px-3"
+        >
+          {FILTERS.map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              aria-pressed={mode === id}
+              aria-controls={`${uid}-list`}
+              onClick={() => chooseFilter(id)}
+              className={`ui-focus rounded-md px-2 py-1.5 text-xs font-semibold sm:px-3 ${
+                mode === id
+                  ? 'bg-ui-accent-soft text-ui-accent-soft-fg ring-1 ring-inset ring-ui-accent/30'
+                  : 'text-ui-text-2 hover:bg-ui-surface-2 hover:text-ui-text'
+              }`}
+            >
+              {t(label)}
+            </button>
+          ))}
+        </div>
+        <div
+          ref={listRef}
+          id={`${uid}-list`}
+          role="listbox"
+          aria-label={t('shell.palette.results')}
+          aria-busy={serverBusy || filesBusy}
+          className="max-h-[50vh] min-h-0 overflow-y-auto overscroll-contain py-1"
+        >
+          {groups.map((g) => (
+            <div key={g.id} role="group" aria-labelledby={`${uid}-g-${g.id}`}>
+              <div
+                id={`${uid}-g-${g.id}`}
+                className="px-3 pb-1 pt-2 text-xs font-semibold text-ui-text-2"
+              >
+                {groupLabel(g, t)}
+              </div>
+              {g.items.map((item) => {
+                index += 1
+                const i = index
+                const entry = flat[i]
+                const selected = i === active
+                const label = item.title ?? item.label
+                const hint = g.id !== 'documents' && g.id !== 'specDocuments' && item.hint
+                const starred = Boolean(
+                  item.fav &&
+                  favoriteKeys?.has(favoriteKey(item.fav.entityType, item.fav.entityId)),
+                )
+                return (
+                  <div
+                    key={entry.key}
+                    id={optId(i)}
+                    role="option"
+                    aria-selected={selected}
+                    aria-disabled={item.disabled || undefined}
+                    data-testid="palette-option"
+                    data-group={g.id}
+                    onMouseMove={() => setActiveKey(entry.key)}
+                    onClick={() => run(entry)}
+                    className={`mx-1 flex min-h-9 items-center gap-2 rounded-md px-2.5 py-1.5 text-[13px] ${
+                      item.disabled
+                        ? 'cursor-default text-ui-text-3'
+                        : `cursor-pointer ${selected ? 'bg-ui-accent-soft text-ui-accent-soft-fg' : 'text-ui-text'}`
+                    }`}
+                  >
+                    {item.code && (
+                      <span className="max-w-[40%] shrink-0 truncate font-mono text-xs font-bold">
+                        <HighlightedText text={item.code} ranges={matchRanges(item.code, text)} />
+                      </span>
+                    )}
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate">
+                        <HighlightedText
+                          text={label}
+                          ranges={
+                            item.titleRanges?.length ? item.titleRanges : matchRanges(label, text)
+                          }
+                        />
+                      </span>
+                      {item.snippet?.text && (
+                        <span
+                          data-testid="palette-snippet"
+                          className="block truncate text-xs font-normal text-ui-text-2"
+                        >
+                          {item.snippet.before ? '… ' : ''}
+                          <HighlightedText text={item.snippet.text} ranges={item.snippet.ranges} />
+                          {item.snippet.after ? ' …' : ''}
+                        </span>
+                      )}
+                    </span>
+                    {item.fav && onToggleFavorite && (
+                      <button
+                        type="button"
+                        tabIndex={selected ? 0 : -1}
+                        data-testid="palette-fav"
+                        aria-pressed={starred}
+                        aria-label={starred ? t('fav.remove') : t('fav.add')}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          inputRef.current?.focus()
+                          onToggleFavorite(item.fav, item)
+                        }}
+                        className={`ui-focus shrink-0 rounded p-0.5 hover:bg-ui-surface-3 ${
+                          starred ? 'text-ui-warn' : 'text-ui-text-3'
+                        }`}
+                      >
+                        <StarGlyph size={14} filled={starred} />
+                      </button>
+                    )}
+                    {impactEnabled && item.impact && selected && (
+                      <button
+                        type="button"
+                        aria-keyshortcuts="Alt+Enter"
+                        data-testid="palette-impact"
+                        aria-label={`${t('sr.impact')}: ${item.code || item.title || ''}`}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          run(entry, { impact: true })
+                        }}
+                        className="ui-focus shrink-0 rounded border border-ui-field bg-ui-surface px-1.5 py-0.5 text-xs font-semibold text-ui-text-2 hover:border-ui-accent"
+                      >
+                        {t('sr.impact')}
+                      </button>
+                    )}
+                    {hint && (
+                      <span className="max-w-[32%] truncate text-xs text-ui-text-3">
+                        <HighlightedText text={hint} ranges={matchRanges(hint, text)} />
+                      </span>
+                    )}
+                    {item.shortcut && <kbd className="ui-kbd">{item.shortcut}</kbd>}
+                  </div>
+                )
+              })}
+            </div>
+          ))}
+        </div>
+        {filesFailed && (
+          <div className="flex shrink-0 items-center justify-between gap-3 border-t border-ui-line px-4 py-2 text-xs">
+            <span id={`${uid}-file-error`} role="status" className="text-ui-text-2">
+              {t('docs.loadError')}
+            </span>
+            <button
+              type="button"
+              aria-describedby={`${uid}-file-error`}
+              className="ui-focus shrink-0 rounded-md px-2 py-1.5 font-semibold text-ui-accent hover:bg-ui-surface-2"
+              onClick={() => {
+                inputRef.current?.focus()
+                setFileAttempt((n) => n + 1)
+              }}
+            >
+              {t('app.retry')}
+            </button>
+          </div>
+        )}
+        {serverBusy || response?.error ? (
+          <p
+            role="status"
+            data-testid="palette-server-status"
+            className="shrink-0 px-4 py-2 text-xs text-ui-text-2"
+          >
+            {serverBusy ? t('nav2.pal.searching') : t('nav2.pal.error')}
+          </p>
+        ) : filesBusy && flat.length === 0 ? (
+          <p role="status" className="shrink-0 px-4 py-2 text-xs text-ui-text-2">
+            {t('docs.loading')}
+          </p>
+        ) : !filesFailed && flat.length === 0 ? (
+          <p role="status" className="px-4 py-6 text-center text-[13px] text-ui-text-2">
+            {t('shell.palette.empty')}
+          </p>
+        ) : null}
+      </div>
+    </div>,
+    document.body,
+  )
+}

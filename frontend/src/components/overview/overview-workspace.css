@@ -1,0 +1,128 @@
+.ov-dashboard {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.25rem;
+}
+.ov-dashboard[data-layout='overview'][data-density='standard'] {
+  gap: 0.75rem;
+}
+.ov-widget-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.25rem;
+}
+.ov-widget-host {
+  min-width: 0;
+}
+.ov-scope-note {
+  color: rgb(var(--ui-text-3));
+  font-size: 0.8125rem;
+}
+.ov-personal-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 1rem;
+}
+.ov-personal-metrics > div {
+  padding: 1rem;
+  border: 1px solid rgb(var(--ui-line));
+  border-radius: 0.75rem;
+}
+.ov-personal-metrics dt {
+  font-size: 0.875rem;
+  color: rgb(var(--ui-text-2));
+}
+.ov-personal-metrics dd {
+  font-size: 1.75rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.ov-skeleton {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 1rem;
+}
+.ov-skeleton-card {
+  min-height: 140px;
+  background: rgb(var(--ui-surface-2));
+  border-radius: 0.75rem;
+}
+.ov-error {
+  padding: 1rem;
+  border: 1px solid rgb(var(--ui-err));
+  border-radius: 0.75rem;
+}
+.ov-error button {
+  text-decoration: underline;
+}
+.ov-feedback,
+.ov-refresh {
+  font-size: 0.875rem;
+  color: rgb(var(--ui-text-2));
+}
+.ov-dashboard[data-density='compact'] {
+  gap: 0.625rem;
+}
+.ov-dashboard[data-density='compact'] .ov-widget-grid {
+  gap: 0.625rem;
+}
+.ov-dashboard[data-density='comfortable'] .ov-widget-grid {
+  gap: 1.75rem;
+}
+.ov-dashboard[data-presentation='true'] {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  padding: 1.5rem;
+  overflow: auto;
+  background: rgb(var(--ui-bg));
+  font-size: 1.125rem;
+}
+.ov-dashboard[data-presentation='true'] h2,
+.ov-dashboard[data-presentation='true'] h3 {
+  font-size: 1.25rem;
+}
+@media (max-width: 640px) {
+  .ov-skeleton {
+    grid-template-columns: 1fr;
+  }
+  .ov-dashboard[data-presentation='true'] {
+    padding: 0.75rem;
+  }
+}
+
+.ov-trace-columns {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1rem;
+  margin-top: 1rem;
+}
+.ov-trace-columns h3 {
+  font-weight: 600;
+  margin-bottom: 0.5rem;
+}
+.ov-trace-record {
+  display: grid;
+  gap: 0.25rem;
+  width: 100%;
+  text-align: left;
+  padding: 0.625rem;
+  border: 1px solid rgb(var(--ui-line));
+  border-radius: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+.ov-trace-record strong {
+  font-size: 0.8125rem;
+}
+.ov-trace-record span {
+  font-size: 0.875rem;
+}
+.ov-trace-record[data-highlighted='true'] {
+  border-color: rgb(var(--ui-accent));
+  background: rgb(var(--ui-accent) / 0.1);
+}
+@media (max-width: 760px) {
+  .ov-trace-columns {
+    grid-template-columns: 1fr;
+  }
+}

@@ -1,0 +1,189 @@
+// ============================================================================
+//  LinkDetailDialog.jsx — Mevcut bir bağın ayrıntısı ve kaldırma akışı ("Bağ kur" çalışma alanı, A4).
+//  Kaldırma sunucuda GEREKÇE ister (en az 3 harf / rakam; DELETE /links/:id) — burada gerekçe sorulur.
+//  Ağaç üstü (birincil Satisfies) bağ sunucuda 409 PRIMARY_LINK_REQUIRED ile reddedilebilir: ileti gösterilir.
+// ============================================================================
+import { useEffect, useState } from 'react'
+import Modal from '../common/Modal.jsx'
+import { useLang } from '../../context/LanguageContext.jsx'
+import useDataModel from '../../hooks/useDataModel.js'
+import { Button, Input } from '../ui/index.js'
+import { removeLink, updateLinkRationale } from '../../services/linkOpsService.js'
+import LinkRelationPreview from './LinkRelationPreview.jsx'
+import LinkRationaleField from './LinkRationaleField.jsx'
+import { linkTypeLabel } from '../../utils/valueLabels.js'
+import { formatDateTime } from '../../utils/format.js'
+
+const REASON_MIN = 3
+
+export default function LinkDetailDialog({
+  open,
+  projectId,
+  link,
+  rowsById,
+  people = [],
+  onClose,
+  onRemoved,
+  onUpdated,
+}) {
+  const { t } = useLang()
+  const { model } = useDataModel()
+  const lang = t('lang.code') === 'en' ? 'en' : 'tr'
+  const [reason, setReason] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  // D1: bağ gerekçesi (isteğe bağlı; PATCH /links/:id).
+  const [note, setNote] = useState('')
+  const [savedNote, setSavedNote] = useState('') // sunucudaki son değer
+  const [saving, setSaving] = useState(false)
+  const [saved, setSaved] = useState(false)
+  useEffect(() => {
+    if (open) {
+      setReason('')
+      setError('')
+      setBusy(false)
+      setNote(link?.rationale || '')
+      setSavedNote(link?.rationale || '')
+      setSaved(false)
+    }
+    // Yalnız açılışta / başka bağa geçişte doldurulur (kaydetme sonrası yazılan metin korunur).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, link?.id])
+  const noteChanged = note.trim() !== savedNote
+  const saveNote = async () => {
+    if (!noteChanged || saving) return
+    setSaving(true)
+    setError('')
+    setSaved(false)
+    try {
+      const value = note.trim() || null
+      const updated = await updateLinkRationale(projectId, link.id, value)
+      const stored = updated ? updated.rationale || '' : value || ''
+      setNote(stored)
+      setSavedNote(stored)
+      setSaved(true)
+      onUpdated?.(updated || { ...link, rationale: value })
+    } catch (err) {
+      setError(err?.message || t('ekf.link.rationaleError'))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const author = link?.createdBy ? people.find(person => person.id === link.createdBy) : null
+  const creatorName = [link?.createdByName, author?.name, author?.displayName, author?.username].find(name => typeof name === 'string' && name.trim() && !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(name.trim()))
+  const from = link ? rowsById.get(link.fromId) : null
+  const to = link ? rowsById.get(link.toId) : null
+  const meaningful = (reason.match(/[\p{L}\p{N}]/gu) || []).length
+  const canRemove = meaningful >= REASON_MIN && !busy
+
+  const remove = async () => {
+    if (!canRemove) return
+    setBusy(true)
+    setError('')
+    try {
+      await removeLink(projectId, link.id, reason.trim())
+      onRemoved?.(link)
+      onClose?.()
+    } catch (err) {
+      setError(err?.message || t('lw.detail.removeError'))
+      setBusy(false)
+    }
+  }
+  return (
+    <Modal
+      open={open && Boolean(link)}
+      onClose={onClose}
+      title={t('lw.detail.title')}
+      maxWidth="max-w-2xl"
+      persistent
+      footer={
+        <>
+          <Button
+            variant="danger"
+            onClick={remove}
+            disabled={!canRemove}
+            loading={busy}
+            data-testid="lw-detail-remove"
+          >
+            {t('lw.detail.remove')}
+          </Button>
+          <Button onClick={onClose} data-testid="lw-detail-close">
+            {t('common.close')}
+          </Button>
+        </>
+      }
+    >
+      {link && (
+        <div className="space-y-3 text-[13px]" data-testid="lw-detail">
+          {['Satisfies', 'Verifies'].includes(link.type) ? (
+            <LinkRelationPreview type={link.type} from={from} to={to} detail />
+          ) : (
+            <p data-testid="lw-detail-type">{from?.code || '—'} · {model.linkName(link.type, 'forward', lang) || linkTypeLabel(link.type, t)} · {to?.code || '—'}</p>
+          )}
+          <p className="text-xs text-ui-text-3">
+            {t('lw.detail.meta', {
+              by: creatorName || t('lw.detail.unknownCreator'),
+              at: link.createdAt ? formatDateTime(link.createdAt) : '—',
+            })}
+            {link.isSuspect ? ` · ${t('lw.detail.suspect')}` : ''}
+          </p>
+          <div className="space-y-1" data-testid="lw-detail-rationale-box">
+            <LinkRationaleField
+              value={note}
+              onChange={(v) => {
+                setNote(v)
+                setSaved(false)
+              }}
+              disabled={saving}
+              testId="lw-detail-rationale"
+            />
+            {(noteChanged || saving) && (
+              <Button
+                size="sm"
+                onClick={saveNote}
+                loading={saving}
+                disabled={saving}
+                data-testid="lw-detail-rationale-save"
+              >
+                {t('ekf.link.rationaleSave')}
+              </Button>
+            )}
+            {saved && !noteChanged && (
+              <p
+                role="status"
+                className="text-xs text-ui-ok"
+                data-testid="lw-detail-rationale-saved"
+              >
+                {t('ekf.link.rationaleSaved')}
+              </p>
+            )}
+          </div>
+          <label className="block">
+            <span className="mb-1 block text-xs font-semibold text-ui-text-2">
+              {t('lw.detail.reason')}
+            </span>
+            <Input
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              maxLength={500}
+              placeholder={t('lw.detail.reasonPlaceholder')}
+              aria-required="true"
+              data-testid="lw-detail-reason"
+            />
+          </label>
+          {error && (
+            <p
+              role="alert"
+              className="rounded-md border border-ui-err/40 bg-ui-err-bg px-3 py-2 text-ui-err"
+              data-testid="lw-detail-error"
+            >
+              <span aria-hidden="true">⚠ </span>
+              {error}
+            </p>
+          )}
+        </div>
+      )}
+    </Modal>
+  )
+}

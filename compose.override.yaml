@@ -1,0 +1,24 @@
+services:
+  migrate:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      target: builder
+      args:
+        SOURCE_MANIFEST_SHA256: "${SOURCE_MANIFEST_SHA256:-}"
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      args:
+        SOURCE_MANIFEST_SHA256: "${SOURCE_MANIFEST_SHA256:-}"
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+      args:
+        VITE_IDLE_MINUTES: "${VITE_IDLE_MINUTES:-60}"
+        SOURCE_MANIFEST_SHA256: "${SOURCE_MANIFEST_SHA256:-}"
+  ai-bridge:
+    build:
+      context: ai-bridge

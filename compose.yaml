@@ -1,0 +1,285 @@
+name: gitsis-public
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+x-hardening: &hardening
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+
+x-db-conn: &db-conn
+  DB_HOST: db
+  DB_PORT: "5432"
+  DB_USER: gitsis_public
+  DB_NAME: gitsis_public_rmt
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Kok dizinde .env olustur (bkz. .env.example)}
+
+services:
+  db:
+    image: postgres:15.14
+    <<: *hardening
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    logging: *default-logging
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: gitsis_public
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Kok dizinde .env olustur}
+      POSTGRES_DB: gitsis_public_rmt
+    volumes:
+      - gitsis_public_pgdata:/var/lib/postgresql/data
+    networks: [data]
+    shm_size: 128mb
+    deploy:
+      resources:
+        limits:
+          cpus: "${DB_CPU_LIMIT:-2.0}"
+          memory: ${DB_MEM_LIMIT:-1g}
+          pids: 300
+    pids_limit: 300
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gitsis_public -d gitsis_public_rmt"]
+      interval: 5s
+      timeout: 5s
+      start_period: 20s
+      retries: 12
+
+  migrate:
+    image: gitsis-public-migrate:latest
+    <<: *hardening
+    restart: "no"
+    logging: *default-logging
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [data]
+    environment:
+      <<: *db-conn
+      JWT_SECRET: ${JWT_SECRET:?Kok dizinde .env olustur (bkz .env.example)}
+      EXTRA_PART_NO_FORMATS: "${EXTRA_PART_NO_FORMATS:-}"
+      REFRESH_TOKEN_SECRET: ${REFRESH_TOKEN_SECRET:?Kok dizinde .env olustur (bkz .env.example)}
+      BCRYPT_SALT_ROUNDS: "12"
+      ADMIN_DEFAULT_PASSWORD: "${ADMIN_DEFAULT_PASSWORD:?Set ADMIN_DEFAULT_PASSWORD in .env}"
+      SEED_DEMO: "0"
+      NODE_ENV: production
+    deploy:
+      resources:
+        limits:
+          memory: 1g
+    command: sh -c "cd /app/backend && node scripts/db-migrate.mjs && node scripts/seed-admin.mjs"
+
+  backend:
+    image: gitsis-public-backend:latest
+    <<: *hardening
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m,mode=1777
+    logging: *default-logging
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 30s
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    networks: [data, edge, ai]
+    deploy:
+      resources:
+        limits:
+          cpus: "${BACKEND_CPU_LIMIT:-2.0}"
+          memory: ${BACKEND_MEM_LIMIT:-2g}
+          pids: 200
+    pids_limit: 200
+    environment:
+      <<: *db-conn
+      PORT: "4001"
+      NODE_OPTIONS: "--max-old-space-size=${BACKEND_HEAP_MB:-1536}"
+      JWT_SECRET: ${JWT_SECRET:?Kok dizinde .env olustur (bkz. .env.example)}
+      EXTRA_PART_NO_FORMATS: "${EXTRA_PART_NO_FORMATS:-}"
+      REFRESH_TOKEN_SECRET: ${REFRESH_TOKEN_SECRET:?Kok dizinde .env olustur (bkz. .env.example)}
+      BCRYPT_SALT_ROUNDS: "12"
+      TRUST_PROXY: "${TRUST_PROXY:-1}"
+      COOKIE_SECURE: "${COOKIE_SECURE:-}"
+      PM_REGISTRATION_KEY: "${PM_REGISTRATION_KEY:-}"
+      CORS_ORIGIN: "${CORS_ORIGIN:-}"
+      PUBLIC_APP_URL: "${PUBLIC_APP_URL:-}"
+      GITSIS_QDMS_ENABLED: "${GITSIS_QDMS_ENABLED:-false}"
+      QDMS_BASE_URL: "${QDMS_BASE_URL:-}"
+      QDMS_TOKEN: "${QDMS_TOKEN:-}"
+      QDMS_MAX_CLEARANCE: "${QDMS_MAX_CLEARANCE:-}"
+      NEXTCLOUD_DAV_URL: "${NEXTCLOUD_DAV_URL:-}"
+      NEXTCLOUD_USER: "${NEXTCLOUD_USER:-}"
+      NEXTCLOUD_APP_PASSWORD: "${NEXTCLOUD_APP_PASSWORD:-}"
+      NEXTCLOUD_REVIEW_DIR: "${NEXTCLOUD_REVIEW_DIR:-}"
+      NEXTCLOUD_LIBRARY_DIRS: "${NEXTCLOUD_LIBRARY_DIRS:-[]}"
+      INTEGRATIONS_DISABLED: "${INTEGRATIONS_DISABLED:-true}"
+      GITSIS_CMS_ENABLED: "${GITSIS_CMS_ENABLED:-false}"
+      CMS_BASE_URL: "${CMS_BASE_URL:-}"
+      CMS_TOKEN: "${CMS_TOKEN:-}"
+      CMS_MAX_CLEARANCE: "${CMS_MAX_CLEARANCE:-}"
+      CMS_PROJECT_CODES: "${CMS_PROJECT_CODES:-}"
+      APP_BASE_URL: "${APP_BASE_URL:-}"
+      LOG_LEVEL: "${LOG_LEVEL:-}"
+      SMTP_HOST: "${SMTP_HOST:-}"
+      SMTP_PORT: "${SMTP_PORT:-}"
+      SMTP_SECURE: "${SMTP_SECURE:-}"
+      SMTP_USER: "${SMTP_USER:-}"
+      SMTP_PASSWORD: "${SMTP_PASSWORD:-}"
+      SMTP_FROM: "${SMTP_FROM:-}"
+      SMTP_CA_FILE: "${SMTP_CA_FILE:-}"
+      SMTP_TLS_REJECT_UNAUTHORIZED: "${SMTP_TLS_REJECT_UNAUTHORIZED:-}"
+      SMTP_HELO_NAME: "${SMTP_HELO_NAME:-}"
+      SMTP_ALLOW_INSECURE_AUTH: "${SMTP_ALLOW_INSECURE_AUTH:-}"
+      SMTP_TIMEOUT_MS: "${SMTP_TIMEOUT_MS:-}"
+      SMTP_MAX_ATTEMPTS: "${SMTP_MAX_ATTEMPTS:-}"
+      SMTP_SETTINGS_KEY: "${SMTP_SETTINGS_KEY:-}"
+      AUTH_PROVIDER: "${AUTH_PROVIDER:-local}"
+      LDAP_URL: "${LDAP_URL:-}"
+      LDAP_SETTINGS_KEY: "${LDAP_SETTINGS_KEY:-}"
+      LDAP_BASE_DN: "${LDAP_BASE_DN:-}"
+      LDAP_BIND_DN: "${LDAP_BIND_DN:-}"
+      LDAP_BIND_PASSWORD: "${LDAP_BIND_PASSWORD:-}"
+      LDAP_START_TLS: "${LDAP_START_TLS:-}"
+      LDAP_CA_FILE: "${LDAP_CA_FILE:-}"
+      LDAP_USERNAME_ATTRIBUTE: "${LDAP_USERNAME_ATTRIBUTE:-}"
+      LDAP_ID_ATTRIBUTE: "${LDAP_ID_ATTRIBUTE:-}"
+      LDAP_NAME_ATTRIBUTE: "${LDAP_NAME_ATTRIBUTE:-}"
+      LDAP_GROUP_ATTRIBUTE: "${LDAP_GROUP_ATTRIBUTE:-}"
+      LDAP_SEARCH_FILTER: "${LDAP_SEARCH_FILTER:-}"
+      LDAP_GROUP_ROLE_MAP: "${LDAP_GROUP_ROLE_MAP:-}"
+      LDAP_DEFAULT_ROLE: "${LDAP_DEFAULT_ROLE:-}"
+      LDAP_LOCAL_USERS: "${LDAP_LOCAL_USERS:-}"
+      LDAP_TIMEOUT_MS: "${LDAP_TIMEOUT_MS:-}"
+      LDAP_CONNECT_TIMEOUT_MS: "${LDAP_CONNECT_TIMEOUT_MS:-}"
+      AI_BRIDGE_URL: "${AI_BRIDGE_URL:-}"
+      AI_BRIDGE_TOKEN: "${AI_BRIDGE_TOKEN:-}"
+      AI_MAX_CLEARANCE: "${AI_MAX_CLEARANCE:-1}"
+      OCR_ENABLED: "${OCR_ENABLED:-auto}"
+      OCR_LANGUAGES: "${OCR_LANGUAGES:-tur+eng}"
+      OCR_DPI: "${OCR_DPI:-300}"
+      OCR_MAX_PAGES: "${OCR_MAX_PAGES:-300}"
+      OCR_PAGE_TIMEOUT_MS: "${OCR_PAGE_TIMEOUT_MS:-120000}"
+      OCR_CONCURRENCY: "${OCR_CONCURRENCY:-1}"
+      OCR_TESSDATA_PREFIX: "${OCR_TESSDATA_PREFIX:-}"
+    healthcheck:
+      test: ["CMD-SHELL", "node healthcheck.js"]
+      interval: 10s
+      timeout: 5s
+      start_period: 20s
+      retries: 5
+
+  frontend:
+    image: gitsis-public-frontend:latest
+    <<: *hardening
+    read_only: true
+    tmpfs:
+      - /tmp:size=128m,mode=1777
+    logging: *default-logging
+    restart: unless-stopped
+    init: true
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks: [edge]
+    deploy:
+      resources:
+        limits:
+          cpus: "${FRONTEND_CPU_LIMIT:-1.0}"
+          memory: ${FRONTEND_MEM_LIMIT:-256m}
+          pids: 100
+    pids_limit: 100
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/nginx-health || exit 1"]
+      interval: 15s
+      timeout: 3s
+      start_period: 5s
+      retries: 3
+    ports:
+      - "${FRONTEND_BIND:-127.0.0.1}:${FRONTEND_PORT:-8080}:8080"
+
+  ai-bridge:
+    profiles: ["ai"]
+    image: gitsis-public-ai-bridge:latest
+    <<: *hardening
+    read_only: true
+    tmpfs:
+      - /tmp:size=128m,mode=1777
+    logging: *default-logging
+    restart: unless-stopped
+    init: true
+    networks: [ai]
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      AI_BRIDGE_HOST: "0.0.0.0"
+      AI_BRIDGE_PORT: "8008"
+      AI_BRIDGE_TOKEN: "${AI_BRIDGE_TOKEN:-}"
+      AI_BRIDGE_REQUIRE_TOKEN: "1"
+      LMSTUDIO_URL: "${LMSTUDIO_URL:-http://host.docker.internal:1234/v1}"
+    deploy:
+      resources:
+        limits:
+          cpus: "${AI_BRIDGE_CPU_LIMIT:-1.0}"
+          memory: ${AI_BRIDGE_MEM_LIMIT:-512m}
+          pids: 100
+    pids_limit: 100
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8008/health', timeout=4).status == 200 else 1)\""]
+      interval: 15s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+
+  backup:
+    profiles: ["backup"]
+    image: postgres:15.14
+    <<: *hardening
+    cap_add: [DAC_OVERRIDE]
+    logging: *default-logging
+    networks: [data]
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment: &backup-env
+      PGHOST: db
+      PGUSER: gitsis_public
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: gitsis_public_rmt
+      BACKUP_DIR: /backups
+      BACKUP_RETENTION_DAYS: "${BACKUP_RETENTION_DAYS:-14}"
+      BACKUP_KEEP_MIN: "${BACKUP_KEEP_MIN:-3}"
+      BACKUP_PASSPHRASE: "${BACKUP_PASSPHRASE:-}"
+    volumes: &backup-volumes
+      - ./scripts:/scripts:ro
+      - ${BACKUP_HOST_DIR:-./backups}:/backups
+    entrypoint: ["bash", "-c"]
+    command:
+      - 'while true; do bash /scripts/backup.sh || echo "YEDEK BASARISIZ" >&2; sleep $$((${BACKUP_INTERVAL_HOURS:-24} * 3600)); done'
+
+  backup-once:
+    profiles: ["backup"]
+    image: postgres:15.14
+    <<: *hardening
+    cap_add: [DAC_OVERRIDE]
+    networks: [data]
+    restart: "no"
+    depends_on:
+      db:
+        condition: service_healthy
+    environment: *backup-env
+    volumes: *backup-volumes
+    entrypoint: ["bash", "/scripts/backup.sh"]
+
+networks:
+  data:
+  edge:
+  ai:
+
+volumes:
+  gitsis_public_pgdata:

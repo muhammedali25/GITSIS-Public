@@ -1,0 +1,1427 @@
+// ============================================================================
+//  TriageStep.jsx — Ayıklama (madde çıkarma) ekranı: aday tablosu, kararlar, süzgeçler,
+//  yan yana kaynak önizleme, klavye. Kararlar otomatik kaydedilir (opsQueue.js).
+//
+//  Klavye (tablo odaktayken): j/k satır · 1–5 karar (Gereksinim / Bilgi / Başlık / Reddet /
+//  Kararsız) · 0 kararı temizle · x / Boşluk seç · m sonrakiyle birleştir · s imleçten böl · e / Enter
+//  düzenle · / süzgeç · Esc seçimi temizle.
+// ============================================================================
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Badge, Button } from '../../ui/index.js'
+import { useLang } from '../../../context/LanguageContext.jsx'
+import { getDocumentText } from '../../../services/dataService.js'
+import { importError } from './importError.js'
+import {
+  DECISIONS,
+  DECISION_BY_NUM,
+  filterCandidates,
+  groupByHeading,
+  ruleLabel,
+  decidedTally,
+} from '../chainUtils.js'
+import { ErrorBanner } from '../ChainUi.jsx'
+import { ConfirmModal } from '../../common/ConfirmModal.jsx'
+import Modal from '../../common/Modal.jsx'
+import OcrWarnings, { warningPages } from './OcrWarnings.jsx'
+import { matchesContent, mergeNeighbour, risksRichLoss } from './triageActions.js'
+import CandidateEditor from './CandidateEditor.jsx'
+import RevisionSummary, { DiffBadges, DiffBody, diffLabelKey } from './RevisionDiff.jsx'
+import { DIFF_STATES } from '../../../utils/templateUtils.js'
+import FocusItemCard from '../../review/FocusItemCard.jsx'
+import { dialogIsOpen, isTypingTarget } from '../../shell/shortcuts.js'
+import SourcePreview from './SourcePreview.jsx'
+import RichIngestionNotice from './RichIngestionNotice.jsx'
+import { inverseEdit, useTriage } from './useTriage.js'
+import { formatPercent } from '../../../utils/percent.js'
+import { ConfidenceBar, ContentBadge } from '../../approval/ApprovalVisuals.jsx'
+
+const STEP = 150
+const DEC_TONE_BORDER = {
+  requirement: 'border-l-ui-accent',
+  information: 'border-l-ui-info',
+  heading: 'border-l-ui-violet',
+  reject: 'border-l-ui-err',
+  clause: 'border-l-ui-warn',
+}
+const DEC_ACTIVE = {
+  requirement: 'bg-ui-accent text-ui-accent-fg border-ui-accent',
+  information: 'bg-ui-info text-ui-bg border-ui-info',
+  heading: 'bg-ui-violet text-ui-bg border-ui-violet',
+  reject: 'bg-ui-err text-ui-bg border-ui-err',
+  clause: 'bg-ui-warn text-ui-bg border-ui-warn',
+}
+const CLASS_TONE = { requirement: 'accent', information: 'info', heading: 'violet' }
+
+function DecisionControl({ cand, onDecide, disabled, t }) {
+  return (
+    <div role="radiogroup" aria-label={t('chain.ing.col.decision')} className="inline-flex gap-px">
+      {DECISIONS.map((d, index) => {
+        const on = cand.decision === d.key
+        return (
+          <button
+            key={d.key}
+            type="button"
+            role="radio"
+            aria-checked={on}
+            disabled={disabled}
+            data-decision={d.key}
+            tabIndex={on || (!cand.decision && index === 0) ? 0 : -1}
+            onKeyDown={(e) => {
+              if (e.altKey || e.ctrlKey || e.metaKey || e.nativeEvent.isComposing) return
+              const delta = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key]
+              if (!delta && !DECISION_BY_NUM[e.key]) return
+              e.preventDefault()
+              if (e.repeat) return
+              const next = delta
+                ? (index + delta + DECISIONS.length) % DECISIONS.length
+                : Number(e.key) - 1
+              e.currentTarget.parentElement.children[next].focus()
+              onDecide(cand.id, DECISIONS[next].key)
+            }}
+            onClick={() => onDecide(cand.id, on ? null : d.key)}
+            className={`ui-focus h-6 border px-1.5 text-[11px] font-semibold first:rounded-l last:rounded-r ${
+              on
+                ? DEC_ACTIVE[d.key]
+                : 'border-ui-field/60 bg-ui-surface text-ui-text-2 hover:bg-ui-surface-3'
+            }`}
+          >
+            <span className="mr-0.5 opacity-60">{d.num}</span>
+            {t(d.labelKey)}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
+/** 2.3: hazır zengin adayın kaynaktaki görünümü (paragraf + gerçek tablo). Sunucu yapılandırılmış veri
+ *  gönderir (HTML değil); metin React ile kaçışlı çizilir. Önizleme yoksa düz metin gösterilir. */
+export function RichPreview({ cand, t, className = '' }) {
+  const blocks = cand.rich?.state === 'ready' ? cand.rich.preview : null
+  if (!Array.isArray(blocks) || !blocks.length) return null
+  return (
+    <div data-testid="rich-preview" className={`space-y-1.5 ${className}`}>
+      {blocks.map((b, i) =>
+        b.kind === 'table' ? (
+          <div key={i} className="max-w-full overflow-x-auto">
+            <table
+              aria-label={t('chain.ing.rich.previewTable')}
+              className="border-collapse text-[12px] text-ui-text"
+            >
+              <tbody>
+                {(b.rows || []).map((r, ri) => (
+                  <tr key={ri}>
+                    {(r.cells || []).map((c, ci) => {
+                      const Cell = r.header ? 'th' : 'td'
+                      return (
+                        <Cell
+                          key={ci}
+                          colSpan={c.span || undefined}
+                          rowSpan={c.rowSpan || undefined}
+                          className={`border border-ui-line px-1.5 py-0.5 text-left align-top [overflow-wrap:anywhere] ${
+                            r.header ? 'bg-ui-surface-3 font-semibold' : ''
+                          }`}
+                        >
+                          {c.text}
+                        </Cell>
+                      )
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {b.more > 0 && (
+              <p className="mt-0.5 text-[11px] text-ui-text-3">
+                {t('chain.ing.rich.moreRows', { n: b.more })}
+              </p>
+            )}
+          </div>
+        ) : (
+          <p key={i} className="[overflow-wrap:anywhere]">
+            {b.text}
+          </p>
+        ),
+      )}
+    </div>
+  )
+}
+
+/** 2.2: tablo sütunlarından yakalanan değerler (ör. "Doğrulanacağı Faz: Kabul Testi"). */
+export function CapturedAttrs({ cand, t }) {
+  const entries = Object.entries(cand.attributes || {}).filter(
+    ([, v]) => v !== null && v !== undefined && String(v).trim(),
+  )
+  if (!entries.length) return null
+  const labels = cand.attributeLabels || {}
+  return (
+    <dl
+      data-testid="captured-attrs"
+      aria-label={t('chain.ing.capturedAttrs')}
+      className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-ui-text-2"
+    >
+      {entries.map(([k, v]) => (
+        <div key={k} className="flex gap-1">
+          <dt className="font-semibold">{labels[k] || k}:</dt>
+          <dd className="[overflow-wrap:anywhere]">{String(v)}</dd>
+        </div>
+      ))}
+    </dl>
+  )
+}
+
+const Row = memo(function Row({
+  cand,
+  isCursor,
+  disabled,
+  selected,
+  revision,
+  onCursor,
+  onToggle,
+  onDecide,
+  onEditStart,
+  t,
+}) {
+  const decided = cand.decision
+  return (
+    <>
+      <tr
+        id={`cand-${cand.id}`}
+        data-cand={cand.id}
+        data-decision={decided || ''}
+        data-cursor={isCursor ? 'true' : undefined}
+        aria-selected={selected}
+        onClick={(e) => {
+          onCursor(cand.id)
+          if (!e.target.closest('button, label, input'))
+            e.currentTarget.closest('table')?.focus({ preventScroll: true })
+          if ((e.ctrlKey || e.metaKey || e.shiftKey) && !e.target.closest('button, label, input'))
+            onToggle(cand.id, e.shiftKey)
+        }}
+        className={`scroll-mt-12 border-b border-ui-line border-l-[3px] [overflow-wrap:anywhere] align-top ${
+          decided ? DEC_TONE_BORDER[decided] : 'border-l-transparent'
+        } ${selected ? 'bg-ui-accent-soft' : decided === 'reject' ? 'bg-ui-surface-2 opacity-70' : ''} ${
+          isCursor ? 'outline outline-2 -outline-offset-2 outline-ui-focus' : ''
+        }`}
+      >
+        <td className="w-7 px-1.5 py-1.5">
+          <label className="ui-check-hit" onClick={(e) => e.stopPropagation()}>
+            <input
+              type="checkbox"
+              checked={selected}
+              aria-label={t('chain.ing.selectRow', { n: cand.clauseNo || cand.seq })}
+              onChange={() => {}}
+              onClick={(e) => {
+                e.stopPropagation()
+                onToggle(cand.id, e.shiftKey)
+              }}
+              className="ui-focus h-3.5 w-3.5"
+            />
+          </label>
+        </td>
+        <td className="w-20 px-1.5 py-1.5 font-mono text-[12px] text-ui-text-2">
+          {cand.fullClauseNo || cand.clauseNo || '—'}
+        </td>
+        <td className="w-9 px-1 py-1.5 text-center text-[12px] text-ui-text-3">
+          {cand.page ?? ''}
+        </td>
+        <td className="px-1.5 py-1.5">
+          {cand.rich?.state === 'ready' && cand.rich.preview?.length ? (
+            <div
+              className="text-[13px] leading-snug text-ui-text"
+              onDoubleClick={() => onEditStart(cand.id, 'edit')}
+            >
+              <RichPreview cand={cand} t={t} />
+            </div>
+          ) : (
+            <p
+              className={`text-[13px] leading-snug text-ui-text ${
+                cand.classification === 'heading' ? 'font-semibold' : ''
+              }`}
+              onDoubleClick={() => onEditStart(cand.id, 'edit')}
+            >
+              {cand.text}
+            </p>
+          )}
+          {(cand.decision || cand.classification) === 'heading' && (
+            <span className="text-xs font-semibold text-ui-violet">
+              {t('importUx.level')} {cand.level || 1}
+            </span>
+          )}
+          {cand.wordCell?.unmapped > 0 && (
+            <p className="text-xs text-ui-warn">{t('importUx.unmapped', cand.wordCell)}</p>
+          )}
+          <CapturedAttrs cand={cand} t={t} />
+          {cand.originalText !== undefined && (
+            <span className="text-[11px] text-ui-text-3">{t('chain.ing.edited')}</span>
+          )}
+          {cand.rich && (
+            <p className="mt-1 text-[11px] text-ui-text-2">
+              {cand.rich.state === 'ready'
+                ? t('chain.ing.rich.ready', { tables: cand.rich.tables, images: cand.rich.images })
+                : t('chain.ing.rich.rowPartial')}
+            </p>
+          )}
+          {revision && cand.diff && <DiffBody cand={cand} />}
+        </td>
+        <td className="w-[150px] px-1.5 py-1.5">
+          <div className="flex items-center gap-1">
+            <Badge tone={CLASS_TONE[cand.classification] || 'neutral'}>
+              {t(`chain.ing.dec.${cand.classification}`)}
+            </Badge>
+            <span
+              className="text-[11px] font-semibold tabular-nums text-ui-text-2"
+              title={t('chain.ing.confidence')}
+            >
+              {formatPercent(Math.round((cand.confidence || 0) * 100))}
+            </span>
+            <ConfidenceBar value={cand.confidence} />
+            <ContentBadge tables={cand.rich?.tables} images={cand.rich?.images} />
+          </div>
+          <span className="mt-0.5 block text-[11px] leading-tight text-ui-text-3" title={cand.rule}>
+            {ruleLabel(cand.rule, t)}
+          </span>
+        </td>
+        <td className="w-[318px] px-1.5 py-1.5">
+          <DecisionControl cand={cand} onDecide={onDecide} disabled={disabled} t={t} />
+        </td>
+        {revision && (
+          <td className="w-[96px] px-1.5 py-1.5">
+            <DiffBadges cand={cand} />
+          </td>
+        )}
+      </tr>
+    </>
+  )
+})
+
+export default function TriageStep({ projectId, proposal, onBack, onNext, delay, actorId }) {
+  const { t } = useLang()
+  const triage = useTriage(projectId, proposal, { delay, actorId })
+  const { candidates, summary, saveStatus, saveError, reloading } = triage
+  const savePaused = saveStatus === 'error' || saveStatus === 'conflict'
+  const revision = Boolean(proposal.previousDocumentId)
+
+  // --- süzgeçler -------------------------------------------------------------
+  const ocr = summary.ocr || summary.transfer?.source?.pdf
+  const pages = useMemo(() => warningPages(ocr), [ocr])
+  const [filters, setFilters] = useState({
+    content: '',
+    undecided: false,
+    lowConf: '',
+    cls: '',
+    diff: '',
+    query: '',
+  })
+  const [minConf, setMinConf] = useState(0.8)
+  const visible = useMemo(
+    () =>
+      filterCandidates(candidates, filters).filter((c) =>
+        matchesContent(c, filters.content, pages),
+      ),
+    [candidates, filters, pages],
+  )
+  const groups = useMemo(() => groupByHeading(visible), [visible])
+  // "Seçilen" sayılar kayıttan sonra sunucunun `decided` özetinden; "önerilen" `suggested`'dan (13 §14.4).
+  const tally = useMemo(
+    () => decidedTally(candidates, summary, saveStatus),
+    [candidates, summary, saveStatus],
+  )
+
+  // --- imleç / seçim ------------------------------------------------------------
+  const [cursorId, setCursorId] = useState(null)
+  const [selected, setSelected] = useState(() => new Set())
+  const lastToggle = useRef(null)
+  const lastIdx = useRef(0)
+  const idxOf = useMemo(() => new Map(visible.map((c, i) => [c.id, i])), [visible])
+  let curIdx = cursorId != null ? idxOf.get(cursorId) : undefined
+  if (curIdx === undefined && visible.length) curIdx = Math.min(lastIdx.current, visible.length - 1)
+  const cursor = curIdx !== undefined && visible[curIdx] ? visible[curIdx] : null
+  if (curIdx !== undefined) lastIdx.current = curIdx
+
+  // --- kısmi çizim (büyük belgeler) ---------------------------------------------------
+  const first = Math.floor((curIdx ?? 0) / STEP) * STEP
+  const shown = useMemo(() => {
+    let offset = 0
+    const out = []
+    for (const g of groups) {
+      if (offset >= first + STEP) break
+      if (offset + g.items.length > first) {
+        const start = Math.max(0, first - offset)
+        out.push({ ...g, shownItems: g.items.slice(start, first + STEP - offset) })
+      }
+      offset += g.items.length
+    }
+    return out
+  }, [groups, first])
+  const neighbour = mergeNeighbour(candidates, visible, curIdx)
+  const selectedIds = useMemo(() => [...selected].filter((id) => idxOf.has(id)), [selected, idxOf])
+  useEffect(() => {
+    setSelected((cur) => (cur.size === selectedIds.length ? cur : new Set(selectedIds)))
+  }, [selectedIds])
+
+  // --- düzenleme / hata ---------------------------------------------------------------
+  const [editing, setEditing] = useState(null) // { id, mode }
+  const [consent, setConsent] = useState(null)
+  const [rejection, setRejection] = useState(null)
+  const [advancing, setAdvancing] = useState(false)
+  const locked = reloading || advancing || triage.restructuring
+  const [focusMode, setFocusMode] = useState(false)
+  const [actionError, setActionError] = useState('')
+  const rootRef = useRef(null)
+  const filterRef = useRef(null)
+  const gridRef = useRef(null)
+  const focusToggle = useRef(null)
+  const focusCard = useRef(null)
+  const focusHeading = useRef(null)
+
+  useEffect(() => {
+    gridRef.current?.focus()
+  }, [])
+
+  useEffect(() => {
+    const active = document.activeElement
+    if (
+      focusMode &&
+      (active === document.body ||
+        active === focusToggle.current ||
+        focusCard.current?.contains(active))
+    ) {
+      focusHeading.current?.focus()
+    }
+  }, [focusMode, cursor?.id])
+
+  // --- kaynak metin -----------------------------------------------------------------------
+  const [srcRetry, setSrcRetry] = useState(0)
+  const [src, setSrc] = useState({ text: '', loading: true, error: '' })
+  useEffect(() => {
+    let live = true
+    if (!proposal.sourceDocumentId) {
+      setSrc({ text: '', loading: false, error: '' })
+      return undefined
+    }
+    setSrc({ text: '', loading: true, error: '' })
+    getDocumentText(projectId, proposal.sourceDocumentId)
+      .then((r) => live && setSrc({ text: r?.text || '', loading: false, error: '' }))
+      .catch((e) => live && setSrc({ text: '', loading: false, error: importError(e, t) }))
+    return () => {
+      live = false
+    }
+  }, [projectId, proposal.sourceDocumentId, srcRetry, t])
+  const [sourceTab, setSourceTab] = useState(false)
+  const [width, setWidth] = useState(36)
+  const [previewOpen, setPreviewOpen] = useState(
+    () => typeof window === 'undefined' || window.innerWidth >= 1500,
+  )
+
+  // --- eylemler ---------------------------------------------------------------------------------
+  const moveTo = useCallback(
+    (i) => {
+      const c = visible[Math.max(0, Math.min(visible.length - 1, i))]
+      if (!c) return
+      setCursorId(c.id)
+      requestAnimationFrame?.(() =>
+        document.getElementById(`cand-${c.id}`)?.scrollIntoView?.({ block: 'nearest' }),
+      )
+    },
+    [visible],
+  )
+
+  const toggle = useCallback(
+    (id, range = false) => {
+      const anchor = lastToggle.current
+      setSelected((cur) => {
+        const next = new Set(cur)
+        if (range && anchor && idxOf.has(anchor) && idxOf.has(id)) {
+          const a = idxOf.get(anchor)
+          const b = idxOf.get(id)
+          const on = !cur.has(id)
+          for (let i = Math.min(a, b); i <= Math.max(a, b); i++) {
+            if (on) next.add(visible[i].id)
+            else next.delete(visible[i].id)
+          }
+        } else if (next.has(id)) next.delete(id)
+        else next.add(id)
+        return next
+      })
+      lastToggle.current = id
+    },
+    [idxOf, visible],
+  )
+
+  const outside = selectedIds.filter((id) => {
+    const i = idxOf.get(id)
+    return i < first || i >= first + STEP
+  }).length
+  const decideMany = (ids, decision) => {
+    if (locked || savePaused || !ids.length) return
+    if (decision === 'reject' && outside) {
+      setRejection({ ids, outside })
+      return
+    }
+    if (ids.length === 1) triage.apply({ op: 'set', id: ids[0], decision })
+    else triage.apply({ op: 'bulk', ids, decision })
+  }
+  const { apply } = triage
+  const decideOne = useCallback(
+    (id, decision) => {
+      if (!locked && !savePaused) apply({ op: 'set', id, decision })
+    },
+    [apply, locked, savePaused],
+  )
+  const startEdit = useCallback(
+    (id, mode) => {
+      if (!locked && !savePaused) setEditing({ id, mode })
+    },
+    [locked, savePaused],
+  )
+  const cancelEdit = useCallback(() => {
+    setEditing(null)
+    gridRef.current?.focus()
+  }, [])
+
+  // Klavyedeki karar: seçim varsa seçime (toplu), yoksa imlecteki satıra; tek satırsa ilerle.
+  const decideKey = (decision) => {
+    if (savePaused) return
+    if (selectedIds.length) return decideMany(selectedIds, decision)
+    if (!cursor) return
+    const i = curIdx
+    decideMany([cursor.id], decision)
+    if (decision !== null && i < visible.length - 1 && !filters.undecided) moveTo(i + 1)
+  }
+
+  const decideFocused = (decision) => {
+    if (!cursor || locked || savePaused) return
+    if (cursor.decision !== decision) decideOne(cursor.id, decision)
+    if (decision !== null && curIdx < visible.length - 1) moveTo(curIdx + 1)
+  }
+
+  const toggleFocus = () => {
+    if (editing) return
+    setSourceTab(false)
+    setFocusMode(!focusMode)
+    if (focusMode) focusToggle.current?.focus()
+  }
+
+  const runStructural = async (op) => {
+    setActionError('')
+    try {
+      await triage.structural(op)
+    } catch (e) {
+      setActionError(importError(e, t))
+    }
+  }
+  const doMerge = (id) => {
+    if (locked || savePaused || cursor?.id !== id) return
+    if (!neighbour) {
+      setActionError(t('importUx.neighbour'))
+      return
+    }
+    if ((cursor.text + ' ' + neighbour.text).trim().length > 20000) {
+      setActionError(t('importUx.invalid'))
+      return
+    }
+    const op = { op: 'merge', id }
+    setConsent({ op, items: [cursor, neighbour] })
+  }
+  const doSplit = (id, at) => {
+    if (locked || savePaused) return
+    setConsent({ op: { op: 'split', id, at }, items: [cursor] })
+  }
+
+  const selectGroup = (items) => {
+    const ids = items.map((c) => c.id)
+    lastToggle.current = null
+    setSelected((cur) => {
+      const next = new Set(cur)
+      const all = ids.every((id) => cur.has(id))
+      for (const id of ids) {
+        if (all) next.delete(id)
+        else next.add(id)
+      }
+      return next
+    })
+  }
+
+  const onKeyDown = (e) => {
+    if (
+      locked ||
+      editing ||
+      consent ||
+      rejection ||
+      e.altKey ||
+      e.nativeEvent.isComposing ||
+      e.defaultPrevented ||
+      dialogIsOpen() ||
+      e.target === focusToggle.current
+    )
+      return
+    if (e.ctrlKey || e.metaKey) {
+      if (e.target !== gridRef.current || e.repeat) return
+      const key = e.key.toLowerCase()
+      if (key === 'z' || key === 'y') {
+        e.preventDefault()
+        triage.replay(key === 'y' || e.shiftKey ? 'redo' : 'undo')
+      }
+      return
+    }
+    if (focusMode) {
+      if (
+        !focusCard.current?.contains(e.target) ||
+        e.defaultPrevented ||
+        e.repeat ||
+        isTypingTarget(e.target) ||
+        dialogIsOpen()
+      )
+        return
+      const key = e.key.toLowerCase()
+      if (key === 'escape') toggleFocus()
+      else if (key === 'j' || key === 'arrowright') moveTo((curIdx ?? -1) + 1)
+      else if (key === 'k' || key === 'arrowleft') moveTo((curIdx ?? 1) - 1)
+      else if (DECISION_BY_NUM[key]) decideFocused(DECISION_BY_NUM[key])
+      else if (key === '0' && cursor?.decision) decideFocused(null)
+      else return
+      e.preventDefault()
+      return
+    }
+    const tag = e.target?.tagName
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') {
+      if (e.key === 'Escape' && tag === 'INPUT' && e.target === filterRef.current) {
+        gridRef.current?.focus()
+      }
+      return
+    }
+    if (e.target !== gridRef.current) return
+    const k = e.key
+    if (e.repeat && !['j', 'k', 'ArrowUp', 'ArrowDown'].includes(k)) return
+    if (k === 'Home' || k === 'End') {
+      e.preventDefault()
+      moveTo(k === 'Home' ? 0 : visible.length - 1)
+    } else if (k === 'j' || k === 'ArrowDown') {
+      e.preventDefault()
+      moveTo((curIdx ?? -1) + 1)
+    } else if (k === 'k' || k === 'ArrowUp') {
+      e.preventDefault()
+      moveTo((curIdx ?? 1) - 1)
+    } else if (DECISION_BY_NUM[k]) {
+      e.preventDefault()
+      decideKey(DECISION_BY_NUM[k])
+    } else if (k === '0' || k === 'Backspace' || k === 'Delete') {
+      e.preventDefault()
+      decideKey(null)
+    } else if (k === 'x' || k === ' ') {
+      e.preventDefault()
+      if (cursor) toggle(cursor.id, e.shiftKey)
+    } else if (k === 'm' && !savePaused) {
+      e.preventDefault()
+      if (cursor) doMerge(cursor.id)
+    } else if (k === 's' && !savePaused) {
+      e.preventDefault()
+      if (cursor) startEdit(cursor.id, 'split')
+    } else if (k === 'e' || k === 'Enter') {
+      e.preventDefault()
+      if (cursor) startEdit(cursor.id, 'edit')
+    } else if (k === '/') {
+      e.preventDefault()
+      filterRef.current?.focus()
+    } else if (k === 'Escape') {
+      setSelected(new Set())
+    }
+  }
+
+  const saveEdit = (id, ops) => {
+    if (locked || savePaused) return
+    if (!inverseEdit(cursor, ops)) {
+      setConsent({ op: { op: 'set', id, ...ops }, items: [cursor] })
+      return
+    }
+    setEditing(null)
+    gridRef.current?.focus()
+    if (Object.keys(ops).length) triage.apply({ op: 'set', id, ...ops })
+  }
+
+  // --- yeniden okuma / devam -------------------------------------------------------------------------
+  const reloadNow = async () => {
+    setActionError('')
+    try {
+      await triage.reload()
+    } catch (e) {
+      setActionError(importError(e, t))
+    }
+  }
+  const retryNow = () => {
+    setActionError('')
+    return triage.retry()
+  }
+  const confirmChange = () => {
+    if (!consent || locked || savePaused) return
+    const { op } = consent
+    setConsent(null)
+    cancelEdit()
+    if (op.op === 'set') apply(op)
+    else runStructural(op)
+  }
+
+  const leaving = useRef(false)
+  const leave = async (callback) => {
+    if (leaving.current) return
+    leaving.current = true
+    setAdvancing(true)
+    try {
+      if (await triage.flush()) callback()
+    } finally {
+      leaving.current = false
+      setAdvancing(false)
+    }
+  }
+  const next = () => leave(() => onNext({ ...proposal, version: triage.getVersion() }))
+  const acceptable = useMemo(
+    () => visible.filter((c) => !c.decision && c.confidence >= minConf),
+    [visible, minConf],
+  )
+  const acceptVisible = () => {
+    if (visible.length === candidates.length) {
+      apply({ op: 'acceptSuggestions', minConfidence: minConf })
+      return
+    }
+    const ops = []
+    for (const decision of ['requirement', 'information', 'heading']) {
+      const ids = acceptable.filter((c) => c.classification === decision).map((c) => c.id)
+      if (ids.length) ops.push({ op: 'bulk', ids, decision })
+    }
+    if (ops.length) apply(ops)
+  }
+  const sug = summary?.suggested || {}
+  const diffSum = summary?.diff
+  const [removedOpen, setRemovedOpen] = useState(false)
+
+  const statusLabel =
+    saveStatus === 'saving'
+      ? t('chain.ing.save.saving')
+      : saveStatus === 'saved'
+        ? t('chain.ing.save.saved')
+        : saveStatus === 'conflict'
+          ? t('chain.ing.save.conflict')
+          : t('chain.ing.save.error')
+
+  const selCount = selectedIds.length
+  const page = visible.slice(first, first + STEP)
+  const allVisibleSelected = page.length > 0 && page.every((c) => selected.has(c.id))
+
+  return (
+    <div
+      ref={rootRef}
+      className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto"
+      onKeyDown={onKeyDown}
+    >
+      {editing && cursor?.id === editing.id && (
+        <Modal open persistent title={t('importUx.edit')} onClose={cancelEdit}>
+          <CandidateEditor
+            cand={cursor}
+            mode={editing.mode}
+            onSave={(ops) => saveEdit(cursor.id, ops)}
+            onSplit={(at) => doSplit(cursor.id, at)}
+            onCancel={cancelEdit}
+          />
+        </Modal>
+      )}
+      {rejection && (
+        <ConfirmModal
+          open
+          title={t('chain.ing.dec.reject')}
+          message={t('importUx.rejectScope', {
+            n: rejection.ids.length,
+            outside: rejection.outside,
+          })}
+          confirmLabel={t('chain.ing.dec.reject')}
+          confirmDisabled={locked || savePaused}
+          onConfirm={() => {
+            if (locked || savePaused) return
+            apply({ op: 'bulk', ids: rejection.ids, decision: 'reject' })
+            setSelected(new Set())
+            setRejection(null)
+          }}
+          onClose={() => setRejection(null)}
+        />
+      )}
+      {consent && (
+        <ConfirmModal
+          open
+          title={t(consent.items.some(risksRichLoss) ? 'importUx.confirmTitle' : 'confirm.title')}
+          message={t(
+            consent.items.some(risksRichLoss) ? 'importUx.confirmBody' : 'importUx.structure',
+          )}
+          confirmLabel={t(consent.items.some(risksRichLoss) ? 'importUx.confirm' : 'confirm.ok')}
+          confirmDisabled={locked || savePaused}
+          onConfirm={confirmChange}
+          onClose={() => setConsent(null)}
+        >
+          <ul className="mt-2 space-y-1 text-sm text-ui-text">
+            {consent.items.map((c) => (
+              <li key={c.id} className="[overflow-wrap:anywhere]">
+                {c.fullClauseNo || c.clauseNo || c.seq} · {c.text.slice(0, 120)}
+                {c.text.length > 120 && '…'}
+                {c.rich?.state === 'ready' && (
+                  <p>
+                    {t('chain.ing.rich.ready', {
+                      tables: c.rich.tables || 0,
+                      images: c.rich.images || 0,
+                    })}
+                  </p>
+                )}
+              </li>
+            ))}
+          </ul>
+          {consent.items.some(risksRichLoss) && (
+            <p className="mt-2 text-sm text-ui-warn">{t('importUx.structure')}</p>
+          )}
+          {consent.op.op === 'merge' && (
+            <p className="mt-2 text-sm text-ui-warn">{t('importUx.mergeWarn')}</p>
+          )}
+        </ConfirmModal>
+      )}
+      <div className="max-h-[43vh] shrink-0 overflow-auto">
+        {/* özet + kayıt durumu */}
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-ui-line px-4 py-1.5 text-[12px]">
+          <span data-testid="tally" className="flex flex-wrap items-center gap-1.5">
+            <Badge tone="neutral">{t('chain.ing.sum.total', { n: tally.total })}</Badge>
+            <Badge tone="accent">
+              {t('chain.ing.dec.requirement')} {tally.requirement}
+            </Badge>
+            <Badge tone="info">
+              {t('chain.ing.dec.information')} {tally.information}
+            </Badge>
+            <Badge tone="violet">
+              {t('chain.ing.dec.heading')} {tally.heading}
+            </Badge>
+            <Badge tone="err">
+              {t('chain.ing.dec.reject')} {tally.reject}
+            </Badge>
+            <Badge tone="warn">
+              {t('chain.ing.dec.clause')} {tally.clause}
+            </Badge>
+            <Badge tone={tally.undecided ? 'warn' : 'ok'} data-testid="tally-undecided">
+              {t('chain.ing.sum.undecided', { n: tally.undecided })}
+            </Badge>
+          </span>
+          <span className="text-ui-text-3" title={t('chain.ing.sum.suggestedHint')}>
+            {t('chain.ing.sum.suggested', {
+              r: sug.requirement ?? 0,
+              i: sug.information ?? 0,
+              h: sug.heading ?? 0,
+            })}
+          </span>
+          <span
+            data-testid="save-status"
+            data-status={saveStatus}
+            role="status"
+            className={`ml-auto text-[12px] font-semibold ${
+              saveStatus === 'error' || saveStatus === 'conflict' ? 'text-ui-err' : 'text-ui-text-3'
+            }`}
+          >
+            {statusLabel}
+          </span>
+        </div>
+
+        {saveStatus === 'conflict' && (
+          <div
+            role="alert"
+            data-testid="conflict-banner"
+            className="mx-4 mt-2 flex flex-wrap items-center gap-2 rounded-md border border-ui-warn/50 bg-ui-warn-bg px-3 py-2 text-[13px] text-ui-warn"
+          >
+            <span className="font-semibold">{t('chain.ing.conflict')}</span>
+            <Button size="sm" onClick={reloadNow} loading={reloading} data-testid="conflict-reload">
+              {t('chain.ing.reload')}
+            </Button>
+            <p className="basis-full text-xs">{t('focusReview.reloadDiscards')}</p>
+          </div>
+        )}
+        {saveStatus === 'error' && (
+          <div
+            role="alert"
+            className="mx-4 mt-2 flex flex-wrap items-center gap-2 rounded-md border border-ui-err/40 bg-ui-err-bg px-3 py-2 text-[13px] text-ui-err"
+          >
+            <span className="font-semibold">
+              {importError(saveError, t, 'chain.ing.save.error')}
+            </span>
+            <Button
+              size="sm"
+              onClick={retryNow}
+              disabled={reloading}
+              data-testid="triage-save-retry"
+            >
+              {t('app.retry')}
+            </Button>
+            <Button size="sm" onClick={reloadNow} loading={reloading}>
+              {t('chain.ing.reload')}
+            </Button>
+            <p className="basis-full text-xs">{t('focusReview.reloadDiscards')}</p>
+          </div>
+        )}
+        <ErrorBanner onDismiss={() => setActionError('')}>{actionError}</ErrorBanner>
+
+        {pages.size > 0 && (
+          <div role="alert" className="mx-4 my-1 rounded bg-ui-warn-bg p-2 text-xs text-ui-text">
+            <OcrWarnings view={ocr} />
+          </div>
+        )}
+        {summary?.rich && (
+          <div className="px-4 pt-2">
+            <RichIngestionNotice summary={summary} revision={revision} />
+          </div>
+        )}
+
+        {/* araç çubuğu */}
+        <div
+          role="toolbar"
+          aria-label={t('chain.ing.toolbar')}
+          className="flex flex-wrap items-center gap-2 px-4 py-1.5"
+        >
+          <input
+            ref={filterRef}
+            type="search"
+            value={filters.query}
+            onChange={(e) => setFilters((f) => ({ ...f, query: e.target.value }))}
+            placeholder={t('chain.ing.filter.search')}
+            aria-label={t('chain.ing.filter.search')}
+            className="ui-focus h-8 w-44 rounded-md border border-ui-field bg-ui-surface px-2.5 text-[13px] text-ui-text"
+          />
+          <label className="flex items-center gap-1 text-[12px] font-semibold text-ui-text-2">
+            <input
+              type="checkbox"
+              checked={filters.undecided}
+              onChange={(e) => setFilters((f) => ({ ...f, undecided: e.target.checked }))}
+              data-testid="filter-undecided"
+            />
+            {t('chain.ing.filter.undecided')}
+          </label>
+          <label className="flex items-center gap-1 text-[12px] font-semibold text-ui-text-2">
+            <input
+              type="checkbox"
+              checked={filters.lowConf !== ''}
+              onChange={(e) => setFilters((f) => ({ ...f, lowConf: e.target.checked ? 0.7 : '' }))}
+              data-testid="filter-lowconf"
+            />
+            {t('chain.ing.filter.lowConf')}
+          </label>
+          <select
+            value={filters.cls}
+            onChange={(e) => setFilters((f) => ({ ...f, cls: e.target.value }))}
+            aria-label={t('chain.ing.filter.cls')}
+            data-testid="filter-class"
+            className="ui-focus h-8 rounded-md border border-ui-field bg-ui-surface px-2 text-[12px] text-ui-text"
+          >
+            <option value="">{t('chain.ing.filter.clsAll')}</option>
+            <option value="requirement">{t('chain.ing.sug.requirement')}</option>
+            <option value="information">{t('chain.ing.sug.information')}</option>
+            <option value="heading">{t('chain.ing.sug.heading')}</option>
+          </select>
+          <select
+            data-testid="filter-content"
+            aria-label={t('importUx.content')}
+            value={filters.content}
+            onChange={(e) => setFilters((f) => ({ ...f, content: e.target.value }))}
+            className="ui-focus h-8 max-w-full rounded-md border border-ui-field bg-ui-surface px-2 text-xs text-ui-text"
+          >
+            <option value="">{t('importUx.content')}</option>
+            <option value="images">{t('importUx.images')}</option>
+            <option value="tables">{t('importUx.tables')}</option>
+            <option value="problems">{t('importUx.problems')}</option>
+          </select>
+          {filters.content === 'problems' && (
+            <span className="text-xs text-ui-text-2">{t('importUx.criteria')}</span>
+          )}
+          {revision && (
+            <select
+              value={filters.diff}
+              onChange={(e) => setFilters((f) => ({ ...f, diff: e.target.value }))}
+              aria-label={t('chain.ing.filter.diff')}
+              data-testid="filter-diff"
+              className="ui-focus h-8 rounded-md border border-ui-field bg-ui-surface px-2 text-[12px] text-ui-text"
+            >
+              <option value="">{t('chain.ing.filter.diffAll')}</option>
+              {DIFF_STATES.filter((k) => k !== 'removed').map((k) => (
+                <option key={k} value={k}>
+                  {t(diffLabelKey(k))}
+                </option>
+              ))}
+            </select>
+          )}
+          {visible.length > STEP && (
+            <>
+              {!focusMode && (
+                <Button
+                  size="sm"
+                  data-testid="select-filtered"
+                  disabled={locked || savePaused || selCount === visible.length}
+                  onClick={() => {
+                    lastToggle.current = null
+                    setSelected(new Set(visible.map((c) => c.id)))
+                  }}
+                >
+                  {t('importUx.selectFiltered', { n: visible.length })}
+                </Button>
+              )}
+              <span className="text-xs text-ui-text-2">{t('importUx.scope')}</span>
+            </>
+          )}
+          <span className="mx-1 h-5 w-px bg-ui-line" aria-hidden="true" />
+          <select
+            value={minConf}
+            onChange={(e) => setMinConf(Number(e.target.value))}
+            aria-label={t('chain.ing.accept.min')}
+            data-testid="accept-min"
+            className="ui-focus h-8 rounded-md border border-ui-field bg-ui-surface px-2 text-[12px] text-ui-text"
+          >
+            {[0.5, 0.6, 0.7, 0.8, 0.9].map((v) => (
+              <option key={v} value={v}>
+                ≥ {formatPercent(Math.round(v * 100))}
+              </option>
+            ))}
+          </select>
+          <Button
+            size="sm"
+            variant="primary"
+            disabled={!acceptable.length || locked || savePaused}
+            onClick={acceptVisible}
+            data-testid="accept-suggestions"
+          >
+            {t('chain.ing.accept', { n: acceptable.length })}
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              setPreviewOpen(!previewOpen)
+              setSourceTab(!previewOpen)
+            }}
+            aria-pressed={previewOpen}
+          >
+            {t('chain.ing.preview.toggle')}
+          </Button>
+          {previewOpen && (
+            <>
+              <label className="hidden items-center gap-1 text-xs text-ui-text-2 xl:flex">
+                {t('importUx.width')}
+                <input
+                  type="range"
+                  min={24}
+                  max={60}
+                  value={width}
+                  onChange={(e) => setWidth(Number(e.target.value))}
+                />
+              </label>
+              <Button size="sm" className="xl:hidden" onClick={() => setSourceTab(!sourceTab)}>
+                {t(sourceTab ? 'chain.ing.table' : 'chain.ing.preview.title')}
+              </Button>
+            </>
+          )}
+          <Button
+            ref={focusToggle}
+            size="sm"
+            aria-pressed={focusMode}
+            disabled={Boolean(editing)}
+            onClick={toggleFocus}
+            className="motion-reduce:transition-none"
+            data-testid="triage-focus-toggle"
+          >
+            {t(focusMode ? 'focusReview.table' : 'focusReview.open')}
+          </Button>
+        </div>
+
+        {/* toplu karar şeridi */}
+        {!focusMode && selCount > 0 && (
+          <div
+            data-testid="bulk-bar"
+            className="mx-4 mb-2 flex flex-wrap items-center gap-2 rounded-md border border-ui-accent/40 bg-ui-accent-soft px-3 py-1.5"
+          >
+            <span className="text-[12px] font-bold text-ui-accent-soft-fg">
+              {t('chain.ing.bulk.selected', { n: selCount })}
+              {outside > 0 && ` · ${t('importUx.outside', { n: outside })}`}
+            </span>
+            {DECISIONS.map((d) => (
+              <Button
+                key={d.key}
+                size="sm"
+                onClick={() => {
+                  decideMany(selectedIds, d.key)
+                  if (d.key !== 'reject' || !outside) setSelected(new Set())
+                }}
+                disabled={locked || savePaused}
+                data-testid={`bulk-${d.key}`}
+              >
+                {d.num} · {t(d.labelKey)}
+              </Button>
+            ))}
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                if (locked || savePaused) return
+                decideMany(selectedIds, null)
+                setSelected(new Set())
+              }}
+            >
+              {t('chain.ing.bulk.clear')}
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>
+              {t('chain.ing.bulk.deselect')}
+            </Button>
+          </div>
+        )}
+
+        {/* revizyon özeti */}
+        {revision && diffSum && (
+          <RevisionSummary
+            diff={{
+              // `renumbered` sunucu özetinde yoktur: adaylardaki bayraktan sayılır.
+              renumbered: candidates.filter((c) => c.diff?.renumbered).length,
+              ...diffSum,
+            }}
+            active={filters.diff}
+            onFilter={(k) => setFilters((f) => ({ ...f, diff: k }))}
+            removedOpen={removedOpen}
+            onToggleRemoved={() => setRemovedOpen((o) => !o)}
+          />
+        )}
+      </div>
+
+      {/* tablo + kaynak */}
+      <div className="flex min-h-52 flex-1 gap-3 px-2 pb-2 sm:px-4">
+        {focusMode ? (
+          <div
+            ref={focusCard}
+            className={`min-h-0 min-w-0 flex-1 overflow-y-auto py-1 ${sourceTab && previewOpen ? 'hidden xl:block' : ''}`}
+            data-testid="triage-focus"
+          >
+            <FocusItemCard
+              title={
+                cursor
+                  ? cursor.title ||
+                    cursor.fullClauseNo ||
+                    cursor.clauseNo ||
+                    t('focusReview.clause', { number: cursor.seq ?? curIdx + 1 })
+                  : t('chain.ing.empty')
+              }
+              headingRef={focusHeading}
+              completed={tally.total - tally.undecided}
+              total={tally.total}
+              progressKey="focusReview.decided"
+              position={(curIdx ?? 0) + 1}
+              count={visible.length}
+              onPrevious={curIdx > 0 ? () => moveTo(curIdx - 1) : undefined}
+              onSkip={curIdx < visible.length - 1 ? () => moveTo(curIdx + 1) : undefined}
+              keysHint="focusReview.triageKeys"
+              actions={
+                cursor && (
+                  <>
+                    {DECISIONS.map((decision) => (
+                      <Button
+                        key={decision.key}
+                        size="sm"
+                        disabled={locked || savePaused}
+                        variant={cursor.decision === decision.key ? 'primary' : 'secondary'}
+                        aria-pressed={cursor.decision === decision.key}
+                        aria-keyshortcuts={String(decision.num)}
+                        className="motion-reduce:transition-none"
+                        onClick={() => decideFocused(decision.key)}
+                      >
+                        <kbd aria-hidden="true">{decision.num}</kbd>
+                        {t(decision.labelKey)}
+                      </Button>
+                    ))}
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      disabled={!cursor.decision || locked || savePaused}
+                      aria-keyshortcuts="0"
+                      onClick={() => decideFocused(null)}
+                      className="motion-reduce:transition-none"
+                    >
+                      {t('focusReview.clearDecision')}
+                    </Button>
+                  </>
+                )
+              }
+            >
+              {cursor && (
+                <>
+                  <div className="flex flex-wrap items-center gap-2 [overflow-wrap:anywhere] text-xs text-ui-text-2">
+                    {cursor.title && (cursor.fullClauseNo || cursor.clauseNo) && (
+                      <span className="font-mono">{cursor.fullClauseNo || cursor.clauseNo}</span>
+                    )}
+                    {cursor.page != null && (
+                      <span>{t('focusReview.page', { number: cursor.page })}</span>
+                    )}
+                    <Badge tone={CLASS_TONE[cursor.classification] || 'neutral'}>
+                      {t(`chain.ing.dec.${cursor.classification}`)}
+                    </Badge>
+                    <span title={t('chain.ing.confidence')}>
+                      {formatPercent(Math.round((cursor.confidence || 0) * 100))}
+                    </span>
+                    <span>{ruleLabel(cursor.rule, t)}</span>
+                    {revision && <DiffBadges cand={cursor} />}
+                  </div>
+                  {cursor.headingPath?.length > 0 && (
+                    <p className="[overflow-wrap:anywhere] text-xs text-ui-text-3">
+                      {cursor.headingPath.join(' › ')}
+                    </p>
+                  )}
+                  {cursor.rich?.state === 'ready' && cursor.rich.preview?.length ? (
+                    <RichPreview
+                      cand={cursor}
+                      t={t}
+                      className="text-sm leading-relaxed text-ui-text"
+                    />
+                  ) : (
+                    <p className="whitespace-pre-wrap [overflow-wrap:anywhere] text-sm leading-relaxed text-ui-text">
+                      {cursor.text}
+                    </p>
+                  )}
+                  <CapturedAttrs cand={cursor} t={t} />
+                  {revision && cursor.diff && <DiffBody cand={cursor} />}
+                </>
+              )}
+            </FocusItemCard>
+          </div>
+        ) : (
+          <div
+            className={`min-w-0 flex-1 overflow-auto rounded-md border border-ui-line bg-ui-surface ${sourceTab && previewOpen ? 'hidden xl:block' : ''}`}
+          >
+            <table
+              ref={gridRef}
+              role="grid"
+              tabIndex={0}
+              aria-label={t('chain.ing.table')}
+              aria-activedescendant={cursor ? `cand-${cursor.id}` : undefined}
+              data-testid="triage-grid"
+              className="w-full min-w-[820px] border-collapse text-left outline-none focus-visible:ring-2 focus-visible:ring-ui-focus"
+            >
+              <thead className="sticky top-0 z-10 bg-ui-surface-2 text-[11px] font-bold uppercase tracking-wide text-ui-text-3">
+                <tr className="border-b border-ui-line">
+                  <th className="w-7 px-1.5 py-1">
+                    <label className="ui-check-hit">
+                      <input
+                        type="checkbox"
+                        checked={allVisibleSelected}
+                        data-testid="select-page"
+                        aria-label={t('importUx.selectPage', { n: page.length })}
+                        title={t('importUx.selectPage', { n: page.length })}
+                        onChange={() => selectGroup(page)}
+                        className="h-3.5 w-3.5"
+                      />
+                    </label>
+                  </th>
+                  <th scope="col" className="w-20 px-1.5 py-1">
+                    {t('chain.ing.col.clause')}
+                  </th>
+                  <th scope="col" className="w-9 px-1 py-1 text-center">
+                    {t('chain.ing.col.page')}
+                  </th>
+                  <th scope="col" className="px-1.5 py-1">
+                    {t('chain.ing.col.text')}
+                  </th>
+                  <th scope="col" className="w-[150px] px-1.5 py-1">
+                    {t('chain.ing.col.suggestion')}
+                  </th>
+                  <th scope="col" className="w-[318px] px-1.5 py-1">
+                    {t('chain.ing.col.decision')}
+                  </th>
+                  {revision && (
+                    <th scope="col" className="w-[96px] px-1.5 py-1">
+                      {t('chain.ing.col.diff')}
+                    </th>
+                  )}
+                </tr>
+              </thead>
+              <tbody>
+                {visible.length === 0 && (
+                  <tr>
+                    <td
+                      colSpan={revision ? 7 : 6}
+                      className="px-3 py-8 text-center text-[13px] text-ui-text-3"
+                    >
+                      {t('chain.ing.empty')}
+                    </td>
+                  </tr>
+                )}
+                {shown.map((g, gi) => {
+                  const pending = g.shownItems.filter((c) => !c.decision).length
+                  const allSel = g.shownItems.every((c) => selected.has(c.id))
+                  return (
+                    <FragmentGroup key={`${gi}-${g.key}`}>
+                      {g.path.length > 0 && (
+                        <tr
+                          data-testid="group-row"
+                          className="border-b border-ui-line bg-ui-surface-3/60"
+                        >
+                          <td className="px-1.5 py-1">
+                            <label className="ui-check-hit">
+                              <input
+                                type="checkbox"
+                                checked={allSel}
+                                aria-label={t('chain.ing.selectSection', {
+                                  name: g.path[g.path.length - 1],
+                                })}
+                                onChange={() => selectGroup(g.shownItems)}
+                                className="h-3.5 w-3.5"
+                                data-testid="group-select"
+                              />
+                            </label>
+                          </td>
+                          <th
+                            scope="rowgroup"
+                            colSpan={revision ? 6 : 5}
+                            className="px-1.5 py-1 text-left text-[12px] font-bold text-ui-text-2"
+                          >
+                            {g.path.join(' › ')}
+                            <span className="ml-2 font-normal text-ui-text-3">
+                              {t('chain.ing.group.count', { n: g.shownItems.length, p: pending })}
+                            </span>
+                          </th>
+                        </tr>
+                      )}
+                      {g.shownItems.map((c) => (
+                        <Row
+                          key={c.id}
+                          cand={c}
+                          isCursor={cursor?.id === c.id}
+                          selected={selected.has(c.id)}
+                          revision={revision}
+                          disabled={locked || savePaused}
+                          onCursor={setCursorId}
+                          onToggle={toggle}
+                          onDecide={decideOne}
+                          onEditStart={startEdit}
+                          t={t}
+                        />
+                      ))}
+                    </FragmentGroup>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {previewOpen && (
+          <aside
+            aria-label={t('chain.ing.preview.title')}
+            style={{ '--source-width': width + '%' }}
+            className={`min-w-0 shrink-0 flex-col overflow-hidden rounded-md border border-ui-line bg-ui-surface w-full xl:flex xl:w-[var(--source-width)] ${sourceTab ? 'flex' : 'hidden'}`}
+          >
+            <div className="shrink-0 truncate border-b border-ui-line bg-ui-surface-2 px-3 py-1.5 text-[11px] font-bold uppercase tracking-wide text-ui-text-3">
+              {t('chain.ing.preview.title')} · {proposal.sourceFileName}
+            </div>
+            <div className="min-h-0 flex-1 overflow-auto">
+              {src.error && (
+                <Button size="sm" onClick={() => setSrcRetry((n) => n + 1)}>
+                  {t('app.retry')}
+                </Button>
+              )}
+              <SourcePreview
+                text={src.text}
+                loading={src.loading}
+                error={src.error}
+                candidate={cursor}
+                candidates={candidates}
+                onPick={(id) => {
+                  if (!idxOf.has(id)) {
+                    setActionError(t('importUx.filtered'))
+                    return
+                  }
+                  setSourceTab(false)
+                  moveTo(idxOf.get(id))
+                }}
+                projectId={projectId}
+                proposalId={proposal.id}
+                version={triage.version}
+                getVersion={triage.getVersion}
+                saved={saveStatus === 'saved' && !reloading}
+              />
+            </div>
+          </aside>
+        )}
+      </div>
+
+      {/* alt çubuk */}
+      <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-ui-line bg-ui-surface px-3 py-2 sm:pr-20">
+        {!focusMode && visible.length > STEP && (
+          <div className="flex items-center gap-1 text-xs text-ui-text-2">
+            <Button size="sm" disabled={!first} onClick={() => moveTo(first - STEP)}>
+              {t('importUx.prev')}
+            </Button>
+            {first + 1}–{Math.min(first + STEP, visible.length)} / {visible.length}
+            <Button
+              size="sm"
+              disabled={first + STEP >= visible.length}
+              onClick={() => moveTo(first + STEP)}
+            >
+              {t('importUx.next')}
+            </Button>
+          </div>
+        )}
+        <Button
+          size="sm"
+          disabled={!triage.canUndo || locked}
+          onClick={() => triage.replay('undo')}
+        >
+          {t('importUx.undo')}
+        </Button>
+        <Button
+          size="sm"
+          disabled={!triage.canRedo || locked}
+          onClick={() => triage.replay('redo')}
+        >
+          {t('importUx.redo')}
+        </Button>
+        <Button onClick={() => leave(onBack)} disabled={advancing || reloading}>
+          {t('chain.ing.back')}
+        </Button>
+        {!focusMode && (
+          <>
+            <Button
+              disabled={!cursor || locked || savePaused}
+              onClick={() => startEdit(cursor.id, 'edit')}
+              data-testid="edit-btn"
+            >
+              {t('importUx.edit')}
+            </Button>
+            <Button
+              disabled={!neighbour || savePaused || locked}
+              onClick={() => cursor && doMerge(cursor.id)}
+              data-testid="merge-btn"
+              title={neighbour ? t('chain.ing.mergeHint') : t('importUx.neighbour')}
+            >
+              {t('chain.ing.merge')} <kbd className="ui-kbd ml-1">m</kbd>
+            </Button>
+            <Button
+              disabled={!cursor || savePaused || locked}
+              onClick={() => cursor && startEdit(cursor.id, 'split')}
+              data-testid="split-btn"
+            >
+              {t('chain.ing.splitBtn')} <kbd className="ui-kbd ml-1">s</kbd>
+            </Button>
+            <span className="hidden text-[11px] text-ui-text-3 lg:inline">
+              {t('chain.ing.keysHelp')}
+            </span>
+          </>
+        )}
+        <Button
+          variant="primary"
+          className="ml-auto"
+          loading={advancing}
+          disabled={reloading}
+          onClick={next}
+          data-testid="to-commit"
+        >
+          {t('chain.ing.toCommit')}
+        </Button>
+      </div>
+    </div>
+  )
+}
+
+// Tablo gövdesinde <Fragment> yerine: anahtarlı grup sarmalayıcısı.
+function FragmentGroup({ children }) {
+  return <>{children}</>
+}

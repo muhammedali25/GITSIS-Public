@@ -1,0 +1,230 @@
+// Belge çıktısı, kapsam ve tarayıcı yazdırma durumu.
+const ROWS = [
+  ['wordReview.title', 'Word çıktısı eksik', 'Incomplete Word export'],
+  ['wordReview.unknown', 'Word çıktı raporu alınamadı', 'Word export report unavailable'],
+  ['wordReview.save', 'Gözden geçirme kopyasını indir', 'Download review copy'],
+  [
+    'wordReview.saved',
+    'Gözden geçirme kopyası indirildi. Teslimden önce kontrol edin.',
+    'Review copy downloaded. Check before delivery.',
+  ],
+  [
+    'wordReview.action',
+    'Bu dosyayı teslim etmeden önce kaynak dokümanla karşılaştırın. İçeriği, şablonu ve çıktı seçeneklerini kontrol edip yeniden oluşturun.',
+    'Compare this file with the source before delivery. Check the content, template and export options, then regenerate it.',
+  ],
+  ['wordReview.images', 'Eklenemeyen görsel', 'Images not embedded'],
+  ['wordReview.tables', 'Eksik tablo yapısı', 'Incomplete table structures'],
+  ['wordReview.flattened', 'Hücre sırasıyla gösterilen tablo', 'Tables shown by cell'],
+  ['wordReview.text', 'Kısaltılan metin', 'Truncated text fields'],
+  ['wordReview.references', 'Çözülemeyen atıf', 'Unresolved references'],
+  ['wordReview.fields', 'Doldurulamayan şablon alanı', 'Unfilled template fields'],
+  [
+    'wordReview.columns',
+    'Sütun seçiminde dışlanan ana alan',
+    'Core fields excluded by column selection',
+  ],
+  [
+    'wordReview.layout',
+    'Düzen nedeniyle ayrıntıları eksik madde',
+    'Items with details omitted by the layout',
+  ],
+  ['wordReview.history', 'Kısaltılan geçmiş listesi', 'Shortened history lists'],
+  ['wordReview.discussions', 'Özetlenen tartışma', 'Summarised discussions'],
+  ['wordReview.missing', 'Kullanılamayan öğe', 'Unavailable items'],
+  [
+    'wordReview.frozen',
+    'Baseline’da bulunmayan ek bölüm',
+    'Extra sections unavailable in this baseline',
+  ],
+  [
+    'imp.reselectRows',
+    'Dosya farklı ayarlarla okundu. Aktarılacak satırları yeniden seçin.',
+    'The file was read with different settings. Select the rows to import again.',
+  ],
+  ['exportUx.retry', 'Yeniden dene', 'Retry'],
+  [
+    'exportUx.matrixScope',
+    'Ana test planının doğrulama matrisi, projede erişebildiğiniz diğer dokümanlardan de gereksinimler içerebilir.',
+    'The master test plan verification matrix may include requirements from other accessible project documents.',
+  ],
+  [
+    'exportUx.printScope',
+    'Güncel dokümanın erişilebilir içeriği · Tarayıcı çıktısı',
+    'Accessible content of the live document · Browser printout',
+  ],
+  [
+    'exportUx.missingItem',
+    'Bir madde yüklenemedi. Baskı durduruldu. Dokümanı yeniden açıp erişim izinlerinizi kontrol edin.',
+    'An item could not be loaded. Printing stopped. Reopen the document and check your access.',
+  ],
+  ['exportUx.loading', 'Çıktı seçenekleri alınıyor…', 'Loading export options…'],
+  [
+    'exportUx.liveMenu',
+    'Word ve HTML, güncel dokümanın okunabilir içeriğini kullanır.',
+    'Word and HTML use readable content from the live document.',
+  ],
+  [
+    'exportUx.baselineMenu',
+    'Word ve HTML, seçili baseline içeriğini kullanır.',
+    'Word and HTML use the selected baseline.',
+  ],
+  [
+    'exportUx.live',
+    'Güncel doküman · Tablo filtreleri Word ve HTML için geçerli değildir.',
+    'Live document · Table filters do not apply to Word or HTML.',
+  ],
+  ['exportUx.baseline', 'Seçili doküman baseline’ı', 'Selected document baseline'],
+  [
+    'exportUx.frozen',
+    'İçerik baseline’dan alınır. Canlı yorumlar, gözden geçirme durumu, sözlük ve kısaltmalar eklenmez. Güncel şablonla üretilen dosya onay arşivindeki dosyadan farklı olabilir.',
+    'Content comes from the baseline. Live discussions, review status, glossary and abbreviations are excluded. Regenerating with the current template may differ from the archived approval file.',
+  ],
+  [
+    'exportUx.marking',
+    'Çıktıda gizlilik etiketi zorunludur. Yalnızca okuma izniniz olan kayıtlar dahil edilir.',
+    'Classification marking is required. Only records you can read are included.',
+  ],
+  [
+    'exportUx.denied',
+    'Word ve HTML için en az bir gereksinim tipinde okuma yetkisi gerekiyor.',
+    'Word and HTML require read access to at least one requirement type.',
+  ],
+  [
+    'exportUx.testsDenied',
+    'Test okuma yetkiniz yok. Test ayrıntıları alınamaz.',
+    'You do not have permission to read test details.',
+  ],
+  [
+    'exportUx.missing',
+    'Doküman seçimini kontrol edip yeniden açın.',
+    'Check the document selection and reopen the dialog.',
+  ],
+  [
+    'exportUx.tree',
+    'Gereksinim ağacı kullanılır. İçindekiler araması ve ekranda kapatılan dallar kapsamı daraltmaz.',
+    'The requirement tree is used. Outline search and collapsed branches do not narrow the scope.',
+  ],
+  [
+    'exportUx.whole',
+    'Bu çıktı için kök ve tür filtrelerini kaldır',
+    'Remove root and type filters for this export',
+  ],
+  [
+    'exportUx.expanded',
+    'Görünümün dışındaki okunabilir gereksinimler de eklenecek.',
+    'Readable requirements outside the view will also be included.',
+  ],
+  [
+    'exportUx.matrix',
+    'Kapsam ve sütunları tablo çıktısı penceresinde inceleyin.',
+    'Review scope and columns in the table export dialog.',
+  ],
+  [
+    'exportUx.pdf',
+    'PDF için tarayıcının yazdırma penceresinde varsa “PDF olarak kaydet”i seçin. Sayfa sonlarını ve gizlilik bantlarını önizlemede kontrol edin. Word düzeni farklı olabilir. PDF/A ve elektronik imza doğrulanmadı.',
+    'For a PDF, choose “Save as PDF” in the browser print dialog if available. Check page breaks and classification banners in print preview. Word layout may differ. PDF/A and electronic signatures are unverified.',
+  ],
+  [
+    'exportUx.limits',
+    'Gömülü görseller için üst sınır 500 görsel ve toplam 32 MiB. Paylaşmadan önce çıktıdaki görselleri, tabloları ve varsa kayıp uyarılarını inceleyin.',
+    'Embedded images are limited to 500 images and 32 MiB in total. Review images, tables and any loss warnings in the output before sharing.',
+  ],
+  ['exportUx.expected', 'Beklenen şablon', 'Expected template'],
+  ['exportUx.unknown', 'Doğrulanamadı', 'Unconfirmed'],
+  [
+    'exportUx.profileFailed',
+    'Profil alınamadı. Yeniden deneyin veya kayıtlı profili yok sayın.',
+    'Could not load the profile. Retry or choose to ignore the saved profile.',
+  ],
+  [
+    'exportUx.templateFailed',
+    'Etkin şablon doğrulanamadı. Yeniden deneyin veya yerleşik şablonu seçin.',
+    'Could not confirm the active template. Retry or select the built-in template.',
+  ],
+  [
+    'exportUx.attrsFailed',
+    'Özel nitelik listesi alınamadı. Yeni nitelik sütunu eklemek için yeniden deneyin.',
+    'Custom attributes could not be listed. Retry to add attribute columns.',
+  ],
+  [
+    'exportUx.noContent',
+    'Şablonda doküman içeriği alanı eksik. Yerleşik şablonu seçin veya şablonu düzelttirin.',
+    'The document content field is missing. Choose the built-in template or have the template corrected.',
+  ],
+  [
+    'exportUx.approximate',
+    'Şemalar yaklaşık önizlemedir. Sayfa boyutu ve yönünü değiştirmek için yerleşik şablonu seçin. Yüklenen şablon kendi sayfa düzenini kullanır.',
+    'Diagrams are approximate previews. Choose the built-in template to change paper size and orientation. Uploaded templates use their own page layout.',
+  ],
+  ['exportUx.margin', 'Kenar boşluğu', 'Page margin'],
+  ['exportUx.marginDefault', 'Şablon değeri', 'Template setting'],
+  ['exportUx.sections', 'Ek doküman bölümleri', 'Additional document sections'],
+  ['exportUx.section.signatures', 'İmza tablosu', 'Signature table'],
+  ['exportUx.section.revisionHistory', 'Revizyon geçmişi', 'Revision history'],
+  ['exportUx.section.toc', 'İçindekiler', 'Table of contents'],
+  ['exportUx.section.abbreviations', 'Kısaltmalar', 'Abbreviations'],
+  ['exportUx.section.glossary', 'Sözlük', 'Glossary'],
+  [
+    'exportUx.section.matrix',
+    'İzlenebilirlik veya doğrulama matrisi',
+    'Traceability or verification matrix',
+  ],
+  [
+    'exportUx.history',
+    'Madde geçmişi seçildiğinde gereksinim başına en fazla 10 değişiklik gösterilir.',
+    'When item history is selected, at most 10 changes per requirement are shown.',
+  ],
+  [
+    'exportUx.compact',
+    'Bu yerleşim bazı ayrıntıları dışarıda bırakabilir. Geçmiş, nitelik ve bağlantılar için ayrıntılı yerleşimi tercih edin.',
+    'This layout may omit details. Use the detailed layout for history, attributes and links.',
+  ],
+  ['exportUx.pageSize', 'Sayfa boyutu', 'Paper size'],
+  ['exportUx.orientation', 'Sayfa yönü', 'Orientation'],
+  [
+    'exportUx.emptyOverride',
+    'Kayıtlı filigran metni veya sütun listesi bu çıktıda boş bırakılamaz. Değer girin ya da kayıtlı profili yok sayın.',
+    'The saved watermark text or column list cannot be cleared for this export. Enter a value or ignore the saved profile.',
+  ],
+  [
+    'exportUx.columns',
+    'Tabloda kod, başlık veya metin sütunu eksik. Bu alanların tümü çıktıda görünmeyebilir.',
+    'The table omits code, title or text. Some of these fields may be missing in the output.',
+  ],
+  [
+    'exportUx.legacy',
+    'Şablonsuz Word çıktısında profil, şablon düzeni ve profil filigranı kullanılmaz.',
+    'Word without a template uses no export profile, template layout or profile watermark.',
+  ],
+  [
+    'exportUx.preparing',
+    'Atıflar ve görseller hazırlanıyor. Yüklenen görsel sayısı {loaded} / {count}.',
+    'Preparing references and images. Images loaded {loaded} / {count}.',
+  ],
+  [
+    'exportUx.imageFailed',
+    'Bir görsel eksik, bozuk veya erişilemiyor. Baskı durduruldu. Dokümandaki görselleri ve erişim izinlerini kontrol edin.',
+    'An image is missing, broken or inaccessible. Printing stopped. Check the document images and access permissions.',
+  ],
+  [
+    'exportUx.printLimit',
+    'Baskı durduruldu. Görsel sınırı 500 kullanım ve toplam 32 MiB. Dokümanı ve görsel boyutlarını inceleyin.',
+    'Printing stopped. The image limit is 500 occurrences and 32 MiB in total. Review the document and image sizes.',
+  ],
+  [
+    'exportUx.printTimeout',
+    'Görseller veya atıflar zamanında yüklenmedi. Baskı durduruldu. Bağlantınızı kontrol edip yeniden deneyin.',
+    'Images or references did not load in time. Printing stopped. Check your connection and retry.',
+  ],
+  [
+    'exportUx.printFailed',
+    'Yazdırma penceresi açılamadı. Tarayıcı ayarlarınızı kontrol edin.',
+    'Could not open the print dialog. Check your browser settings.',
+  ],
+]
+
+export const EXPORT_UX_STRINGS = {
+  tr: Object.fromEntries(ROWS.map(([k, tr]) => [k, tr])),
+  en: Object.fromEntries(ROWS.map(([k, , en]) => [k, en])),
+}

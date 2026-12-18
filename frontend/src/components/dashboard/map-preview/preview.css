@@ -1,0 +1,27 @@
+.overview-map-ink {
+  opacity: 0;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .overview-map-ink {
+    stroke-dasharray: var(--ink-length);
+    animation: overview-map-ink 900ms ease-out forwards;
+  }
+  [data-motion='reduced'] .overview-map-ink {
+    animation: none;
+  }
+}
+@keyframes overview-map-ink {
+  0% {
+    stroke-dashoffset: var(--ink-length);
+    opacity: 1;
+  }
+  55% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 0;
+  }
+}

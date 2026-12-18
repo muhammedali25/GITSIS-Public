@@ -1,0 +1,2 @@
+ALTER TABLE "Document" ADD COLUMN "documentNumber" TEXT NOT NULL DEFAULT '',
+  ADD COLUMN "stockNumber" TEXT NOT NULL DEFAULT '';

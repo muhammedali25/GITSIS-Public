@@ -1,0 +1,444 @@
+// ============================================================================
+//  Yeni doküman — sabit iç kod, resmî numara ve doküman sınıfı ayrı alanlardır.
+//  Sunucu şablonsuz dokümanın türünü custom alanından kurar. Eski çağıranlar
+//  oluşturulabilir bir tür belirtebilir. Doğrulama bağında ilk seçim testtir.
+// ============================================================================
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import Modal from '../common/Modal.jsx'
+import { IconCheckCircle, IconLayers, IconList, IconReview, IconText } from '../common/Icons.jsx'
+import CreationField from '../creation/CreationField.jsx'
+import { DEFAULT_DOCUMENT_CLASSES } from '../../context/documentClassification.js'
+import { docName, relationLabel, relationSentence } from '../../utils/documentRelations.js'
+import { useLang } from '../../context/LanguageContext.jsx'
+import { Button, Field, Input } from '../ui/index.js'
+import { createSpecDocument, specErrorText } from '../../services/specDocumentsService.js'
+import { isDedicatedType, isListedType } from '../../utils/docTypeFeatures.js'
+import UploadClearanceSelect from '../common/UploadClearanceSelect.jsx'
+import { CLEARANCE_LEVELS, clearanceDisplay } from '../../utils/clearance.js'
+import CmsDocumentNumber, { useCmsNumber } from './CmsDocumentNumber.jsx'
+import OutlineStart from './OutlineStart.jsx'
+import { outlineError, useOutlineStart } from './useOutlineStart.js'
+
+const ascii = (s) =>
+  String(s || '')
+    .toLocaleUpperCase('en')
+    .replace(/İ/g, 'I')
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .replace(/[^A-Z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+
+/**
+ * Oluşturulabilir tipler (sözleşme §2.2: GENERATED_TYPE / NOT_REPEATABLE / INACTIVE). V6: seçicide
+ * yalnız listelenen tipler (features.listed; rol varsayılanı rapor ve üretilen tiplerde kapalı).
+ * Üretilen tip sunucuda her durumda reddedildiği için `generated` ayrıca elenir.
+ */
+export function creatableTypes(types, documents) {
+  return (types || []).filter(
+    (ty) =>
+      ty.isActive !== false &&
+      !ty.generated &&
+      isListedType(ty) &&
+      // Belgeye özel (şablonsuz oluşturulan) tip başka belgeye seçilemez.
+      !isDedicatedType(ty) &&
+      (ty.repeatable || !(documents || []).some((d) => d.typeKey === ty.key)),
+  )
+}
+
+/** Kod önizlemesi: kısa kod (+ bileşen adı), çakışırsa -2, -3 (sunucudakiyle aynı kural). */
+export function previewCode(type, componentName, documents, override = '') {
+  if (override.trim()) return override.trim()
+  if (!type) return ''
+  let base = type.shortCode
+  if (componentName) {
+    const slug = ascii(componentName)
+    if (slug) base = `${base}-${slug}`
+  }
+  const used = new Set((documents || []).map((d) => String(d.code).toUpperCase()))
+  if (!used.has(base.toUpperCase())) return base
+  for (let i = 2; i < 1000; i++) if (!used.has(`${base}-${i}`.toUpperCase())) return `${base}-${i}`
+  return base
+}
+
+/** Sunucudakiyle aynı kısa kod kuralı (specDocuments.js SHORT_CODE_RE): harf / rakamla başlar, en çok 20. */
+export const SHORT_CODE_RE = /^[\p{L}\p{N}][\p{L}\p{N}._-]{0,19}$/u
+// Mevcut karma belgeler kendi türleriyle açılır. Yeni belgelerde yalnız bu beş seçenek sunulur.
+export const CONTENT_KINDS = ['requirement', 'design', 'test', 'analysis', 'text']
+const contentIcons = {
+  requirement: IconList,
+  design: IconLayers,
+  test: IconCheckCircle,
+  analysis: IconReview,
+  text: IconText,
+}
+export { LINK_KINDS } from '../../utils/documentRelations.js'
+
+/**
+ * Addan kısa kod önerisi: sözcüklerin baş harfleri ("Sistem Gereksinimleri" -> "SG"); tek sözcükte
+ * ilk üç harf. Türkçe büyük harfe katlanır; en çok 6 karakter.
+ */
+export function suggestShortCode(name) {
+  const words = String(name || '')
+    .toLocaleUpperCase('tr-TR')
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean)
+  if (!words.length) return ''
+  if (words.length === 1) return Array.from(words[0]).slice(0, 3).join('')
+  return words
+    .map((w) => Array.from(w)[0])
+    .join('')
+    .slice(0, 6)
+}
+
+export default function NewDocumentDialog({
+  open,
+  onClose,
+  projectId,
+  types,
+  documents,
+  classificationPolicy = null,
+  startTemplate = false,
+  initialTemplateFile = null,
+  // Eski adlar (typeKey / parentId) ve SpecDocuments'ın bugünkü adları (defaultTypeKey / defaultParentId).
+  typeKey: typeKeyProp = '',
+  parentId: parentIdProp = '',
+  defaultTypeKey = '',
+  defaultParentId = '',
+  linkTo = null,
+  position = null,
+  onCreated,
+}) {
+  const { t } = useLang()
+  const formId = useId()
+  const fixedClass = useRef(null)
+  const policy = classificationPolicy ?? DEFAULT_DOCUMENT_CLASSES
+  const levels = Array.isArray(policy.levels)
+    ? CLEARANCE_LEVELS.filter((level) => policy.levels.includes(level))
+    : []
+  const [clearanceLevel, setClearanceLevel] = useState(policy.defaultLevel)
+  const levelAllowed = levels.includes(clearanceLevel)
+  const wantedTypeKey = typeKeyProp || defaultTypeKey
+  const wantedParentId = parentIdProp || defaultParentId
+  const legacyType = useMemo(
+    () =>
+      wantedTypeKey
+        ? creatableTypes(types, documents).find((o) => o.key === wantedTypeKey) || null
+        : null,
+    [types, documents, wantedTypeKey],
+  )
+  const [name, setName] = useState('')
+  const [shortCode, setShortCode] = useState('')
+  const [codeTouched, setCodeTouched] = useState(false)
+  const [authoringPurpose, setAuthoringPurpose] = useState('requirement')
+  const [pausedNumber, setPausedNumber] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  const linkKind = linkTo?.kind || ''
+  const reverseLink = !!linkTo?.reverse
+  const draftKey = JSON.stringify([projectId, linkKind, reverseLink])
+  const activeDraft = useRef(null)
+  const outline = useOutlineStart({
+    open: open && !legacyType,
+    projectId,
+    draftKey,
+    level: clearanceLevel,
+    startTemplate,
+    initialFile: initialTemplateFile,
+  })
+  useEffect(() => {
+    if (!open) {
+      activeDraft.current = null
+      return
+    }
+    // Politika yenilendiğinde açık taslağın sınıfını kendiliğinden değiştirme.
+    if (activeDraft.current === draftKey) return
+    activeDraft.current = draftKey
+    setName('')
+    setShortCode('')
+    setCodeTouched(false)
+    setAuthoringPurpose(linkKind === 'verifies' && !reverseLink ? 'test' : 'requirement')
+    setClearanceLevel(policy.defaultLevel)
+    setError('')
+    setBusy(false)
+  }, [open, draftKey, linkKind, reverseLink, policy.defaultLevel])
+
+  const onName = (value) => {
+    setName(value)
+    if (!codeTouched) setShortCode(suggestShortCode(value))
+  }
+
+  const trimmedName = name.trim()
+  const code = shortCode.trim()
+  const codeValid = SHORT_CODE_RE.test(code)
+  const target = linkTo?.documentId
+    ? (documents || []).find((d) => d.id === linkTo.documentId) || null
+    : null
+  const preview = legacyType
+    ? previewCode(legacyType, null, documents)
+    : codeValid
+      ? previewCode({ shortCode: code }, null, documents)
+      : ''
+  const newDocLabel = docName({
+    code: preview,
+    title: trimmedName || legacyType?.name || t('dmap.newDoc'),
+  })
+  const numbering = useCmsNumber({
+    open: open && levelAllowed,
+    projectId,
+    level: clearanceLevel,
+    shortCode: legacyType?.shortCode || code,
+  })
+  // Sınıf geçersizken CMS durur ve elle girilen numara sıfırlanır. Aynı taslakta
+  // yalnız numarayı geri yükle. Tahsis yeni sınıfla tekrar doğrulanmalıdır.
+  useEffect(() => {
+    if (!open || (pausedNumber && pausedNumber.draftKey !== draftKey)) {
+      if (pausedNumber) setPausedNumber(null)
+    } else if (!levelAllowed) {
+      if (numbering.number && !pausedNumber) {
+        setPausedNumber({ draftKey, value: numbering.number })
+      }
+    } else if (pausedNumber && numbering.status !== 'loading' && !numbering.failed) {
+      if (numbering.number !== pausedNumber.value) numbering.change(pausedNumber.value)
+      setPausedNumber(null)
+    }
+  }, [open, draftKey, levelAllowed, numbering, pausedNumber])
+  const validDoc = legacyType
+    ? true
+    : Boolean(trimmedName) && trimmedName.length <= 120 && codeValid
+  const canSubmit =
+    validDoc &&
+    levelAllowed &&
+    !pausedNumber &&
+    numbering.canSave &&
+    (Boolean(legacyType) || outline.valid)
+
+  const submit = async (e) => {
+    e?.preventDefault()
+    if (!canSubmit || busy) return
+    setBusy(true)
+    setError('')
+    try {
+      // Sunucu custom.content değerini DocumentType.authoringPurpose olarak kaydeder.
+      const body = legacyType
+        ? { typeKey: legacyType.key, title: trimmedName || legacyType.name }
+        : { custom: { name: trimmedName, shortCode: code, content: authoringPurpose } }
+      if (wantedParentId && (documents || []).some((d) => d.id === wantedParentId))
+        body.parentDocumentId = wantedParentId
+      Object.assign(body, numbering.body)
+      body.clearanceLevel = clearanceLevel
+      if (linkTo?.documentId && linkTo?.kind)
+        body.linkTo = {
+          documentId: linkTo.documentId,
+          kind: linkTo.kind,
+          ...(linkTo.kind === 'other' ? { customName: linkTo.customName } : {}),
+          ...(reverseLink ? { reverse: true } : {}),
+        }
+      const doc =
+        !legacyType && outline.mode !== 'blank'
+          ? await outline.save(body)
+          : await createSpecDocument(projectId, body)
+      onCreated?.(doc, { position, linkTo })
+    } catch (err) {
+      setError(outlineError(err, t) || numbering.error(err) || specErrorText(err, t))
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Modal
+      open={open}
+      onClose={busy ? () => {} : onClose}
+      title={t('creation.document')}
+      maxWidth="max-w-xl"
+      persistent
+      footer={
+        <>
+          <Button
+            variant="primary"
+            type="submit"
+            form={formId}
+            loading={busy}
+            disabled={!canSubmit}
+            data-testid="new-doc-submit"
+          >
+            {t('proj.create')}
+          </Button>
+          <Button onClick={onClose} disabled={busy}>
+            {t('common.cancel')}
+          </Button>
+        </>
+      }
+    >
+      <form id={formId} onSubmit={submit} className="space-y-3" data-testid="new-doc-form">
+        <Field label={t('creation.documentName')}>
+          <Input
+            value={name}
+            disabled={busy}
+            required={!legacyType}
+            onChange={(e) => onName(e.target.value)}
+            maxLength={120}
+            placeholder={legacyType?.name || t('spec.new.namePh')}
+            data-testid="new-doc-title"
+          />
+        </Field>
+        {legacyType && (
+          <p className="text-xs text-ui-text-3" data-testid="new-doc-legacy-type">
+            {t('creation.legacy', { type: `${legacyType.name} (${legacyType.shortCode})` })}
+          </p>
+        )}
+        <div className={legacyType ? '' : 'grid gap-3 min-[440px]:grid-cols-2'}>
+          {!legacyType && (
+            <CreationField label={t('spec.new.shortCode')} help={t('creation.codeHelp')}>
+              <Input
+                value={shortCode}
+                onChange={(e) => {
+                  setCodeTouched(true)
+                  setShortCode(e.target.value.toLocaleUpperCase('tr-TR'))
+                }}
+                maxLength={20}
+                required
+                disabled={busy}
+                aria-invalid={Boolean(code && !codeValid)}
+                aria-describedby={code && !codeValid ? `${formId}-code-error` : undefined}
+                className="font-mono uppercase"
+                data-testid="new-doc-shortcode"
+              />
+            </CreationField>
+          )}
+          <CreationField
+            label={t('creation.class')}
+            help={t(levels.length === 1 ? 'creation.fixedClassHelp' : 'creation.classHelp')}
+          >
+            {levels.length === 1 ? (
+              <output
+                ref={fixedClass}
+                tabIndex={-1}
+                data-testid="new-doc-clearance"
+                aria-label={t('creation.class')}
+                className="ui-focus flex h-8 items-center rounded-md bg-ui-surface-2 px-2.5 text-[13px] font-semibold text-ui-text"
+              >
+                {clearanceDisplay(levels[0], t)}
+              </output>
+            ) : (
+              <UploadClearanceSelect
+                levels={levels}
+                value={clearanceLevel}
+                onChange={setClearanceLevel}
+                disabled={busy || !levels.length}
+                testId="new-doc-clearance"
+                className="ui-focus h-8 w-full rounded-md border border-ui-field bg-ui-surface px-2.5 text-[13px] text-ui-text"
+              />
+            )}
+          </CreationField>
+        </div>
+        {!levelAllowed && (
+          <div role="alert" className="flex flex-wrap items-center gap-2 text-xs text-ui-err">
+            {t(levels.length ? 'creation.reselect' : 'creation.unavailable')}
+            {levels.length === 1 && (
+              <Button
+                size="sm"
+                disabled={busy}
+                onClick={() => {
+                  fixedClass.current?.focus()
+                  setClearanceLevel(levels[0])
+                }}
+              >
+                {t('creation.useClass', { label: clearanceDisplay(levels[0], t) })}
+              </Button>
+            )}
+          </div>
+        )}
+        {!legacyType && code && !codeValid && (
+          <p id={`${formId}-code-error`} role="alert" className="text-xs text-ui-err">
+            {t('spec.new.shortCode.invalid')}
+          </p>
+        )}
+        {preview && (
+          <p
+            className="text-xs text-ui-text-2"
+            aria-live="polite"
+            data-testid="new-doc-code-preview"
+          >
+            {t('spec.new.codePreview')}:{' '}
+            <code className="font-semibold text-ui-text [overflow-wrap:anywhere]">{preview}</code>
+          </p>
+        )}
+        {!legacyType && (
+          <fieldset disabled={busy} className="min-w-0">
+            <legend className="mb-1.5 text-xs font-semibold text-ui-text-2">
+              {t('creation.type')}
+            </legend>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {CONTENT_KINDS.map((kind) => {
+                const Icon = contentIcons[kind]
+                const selected = authoringPurpose === kind
+                const key = `spec.new.content.${kind}`
+                return (
+                  <label
+                    key={kind}
+                    className={`grid min-w-0 cursor-pointer grid-cols-[auto_1fr_auto] content-start items-center gap-x-1.5 gap-y-1 rounded-lg border px-2.5 py-2 transition-colors focus-within:ring-2 focus-within:ring-ui-accent focus-within:ring-offset-1 ${
+                      selected
+                        ? 'border-ui-accent bg-ui-accent-soft text-ui-accent-soft-fg'
+                        : 'border-ui-field bg-ui-surface text-ui-text hover:bg-ui-surface-2'
+                    }`}
+                  >
+                    <Icon size={16} />
+                    <span className="text-[13px] font-semibold [overflow-wrap:anywhere]">
+                      {t(key)}
+                    </span>
+                    <input
+                      type="radio"
+                      name="content"
+                      value={kind}
+                      checked={selected}
+                      onChange={() => setAuthoringPurpose(kind)}
+                      data-testid={`new-doc-content-${kind}`}
+                    />
+                    <span className="col-span-full text-xs leading-snug text-ui-text-2">
+                      {t(`${key}.help`)}
+                    </span>
+                  </label>
+                )
+              })}
+              <p className="self-center px-2 text-xs leading-relaxed text-ui-text-2">
+                {t('spec.new.content.common')}
+              </p>
+            </div>
+          </fieldset>
+        )}
+        {!legacyType && <OutlineStart model={outline} documents={documents} disabled={busy} />}
+        {levelAllowed && <CmsDocumentNumber model={numbering} disabled={busy} />}
+        {linkTo?.documentId && target && (
+          <p
+            className="text-xs text-ui-text-2 [overflow-wrap:anywhere]"
+            data-testid="new-doc-link-note"
+          >
+            {!reverseLink &&
+              t('creation.link', {
+                doc: `${target.code} ${target.title}`,
+                kind: relationLabel(t, linkTo),
+              })}
+            <span className="block">
+              {relationSentence(
+                t,
+                linkTo,
+                reverseLink ? docName(target) : newDocLabel,
+                reverseLink ? newDocLabel : docName(target),
+              )}
+            </span>
+          </p>
+        )}
+        {error && (
+          <p
+            role="alert"
+            data-testid="new-doc-error"
+            className="rounded-md bg-ui-err-bg px-3 py-2 text-xs text-ui-err"
+          >
+            {error}
+          </p>
+        )}
+      </form>
+    </Modal>
+  )
+}

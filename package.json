@@ -1,0 +1,16 @@
+{
+  "name": "gitsis",
+  "private": true,
+  "packageManager": "pnpm@9.15.9",
+  "scripts": {
+    "check:linux": "node scripts/check-linux-paths.mjs --git off"
+  },
+  "pnpm": {
+    "ignoredOptionalDependencies": [
+      "canvas"
+    ],
+    "overrides": {
+      "brace-expansion@1": "^1.1.21"
+    }
+  }
+}

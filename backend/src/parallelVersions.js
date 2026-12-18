@@ -1,0 +1,112 @@
+import { wordDiff, htmlToText } from './wordDiff.js';
+
+// Both inputs come from the same permission-scoped reads as the detailed diff.
+// Project only the fields needed for reading. Never serialize the captured state.
+export function versionLines(st, docId) {
+  return [...st.nodes.values()]
+    .filter((n) => n.documentId === docId)
+    .sort((a, b) => a.order - b.order)
+    .flatMap((n) => {
+      const id = n.requirementId || n.testCaseId;
+      const item = st.items.get(id)?.data;
+      if (id && !item) return [];
+      return [
+        {
+          nodeId: n.id,
+          id,
+          kind: n.kind,
+          code: item?.text_id,
+          section: n.number || n.clauseNo || n.sectionNumber,
+          title: item ? item.title : n.heading,
+          description: item ? item.description : n.body,
+          preconditions: item?.preconditions,
+          steps: item?.steps,
+        },
+      ];
+    });
+}
+
+function printable(n) {
+  if (!n) return null;
+  const steps = Array.isArray(n.steps)
+    ? n.steps.map((s, i) => i + 1 + '. ' + [s?.action, s?.expected].filter(Boolean).join(' → '))
+    : [];
+  return {
+    kind: n.kind,
+    code: n.code || '',
+    section: n.section || '',
+    title: n.title ?? n.heading ?? '',
+    body: [n.description ?? n.body, n.preconditions, ...steps].filter(Boolean).map(htmlToText).join('\n'),
+  };
+}
+
+function decorate({ left, right, change, moved }, index) {
+  const a = printable(left);
+  const b = printable(right);
+  const delta = {};
+  if (a && b && change === 'changed') {
+    for (const key of ['title', 'body']) {
+      if (a[key] !== b[key]) delta[key] = wordDiff(a[key], b[key], { html: false }).ops;
+    }
+  }
+  return { index, left: a, right: b, change, moved, delta };
+}
+
+// Order by the right-hand edition. A deletion sits immediately before its next
+// surviving neighbour. Inserting a paragraph never shifts every comparison below it.
+export function parallelPage(left, right, changes, query) {
+  const before = new Map(left.map((n) => [n.nodeId, n]));
+  const after = new Set(right.map((n) => n.nodeId));
+  const moved = new Set(),
+    edited = new Set(),
+    items = new Set();
+  for (const c of changes) {
+    if (c.change === 'moved') moved.add(c.nodeId);
+    if (c.change === 'changed' && c.nodeId) edited.add(c.nodeId);
+    if (c.kind === 'item' && c.change === 'changed') items.add(c.entityId);
+  }
+  const gaps = new Map();
+  let removed = [];
+  for (const n of left) {
+    if (!after.has(n.nodeId)) removed.push({ left: n, change: 'removed' });
+    else if (removed.length) {
+      gaps.set(n.nodeId, removed);
+      removed = [];
+    }
+  }
+  const all = [];
+  for (const n of right) {
+    for (const gap of gaps.get(n.nodeId) || []) all.push(gap);
+    const prev = before.get(n.nodeId);
+    const different = prev && (prev.id !== n.id || prev.code !== n.code || edited.has(n.nodeId) || items.has(n.id));
+    const shifted = moved.has(n.nodeId);
+    all.push({
+      left: prev,
+      right: n,
+      moved: shifted,
+      change: !prev ? 'added' : different ? 'changed' : shifted ? 'moved' : null,
+    });
+  }
+  for (const gap of removed) all.push(gap);
+  const changedIndices = [];
+  const counts = { added: 0, removed: 0, changed: 0, moved: 0 };
+  all.forEach((r, i) => {
+    if (!r.change) return;
+    changedIndices.push(i);
+    counts[r.change]++;
+    if (r.moved && r.change !== 'moved') counts.moved++;
+  });
+  const limit = 100;
+  const offset = Math.min(
+    Math.max(0, Math.floor((Number(query.parallelOffset) || 0) / limit)) * limit,
+    Math.max(0, Math.floor((all.length - 1) / limit) * limit),
+  );
+  return {
+    total: all.length,
+    offset,
+    limit,
+    counts,
+    changedIndices,
+    rows: all.slice(offset, offset + limit).map((r, i) => decorate(r, i + offset)),
+  };
+}

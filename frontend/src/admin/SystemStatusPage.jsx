@@ -1,0 +1,205 @@
+// ============================================================================
+//  SystemStatusPage.jsx — Madde 40: sistem durumu (yalnız admin).
+//  Her satır yeşil / sarı / kırmızı + tek satır ipucu. "Bağlantıları sına" SMTP ve
+//  LDAP sunucularına kısa bir TCP denemesi yapar (en çok birkaç saniye).
+//  Uç: GET /api/admin/system-status — yanıt yol, bağlantı metni, parola içermez.
+// ============================================================================
+import { useCallback, useEffect, useState } from 'react'
+import { useLang } from '../context/LanguageContext.jsx'
+import { formatDateTime } from '../utils/format.js'
+import { getSystemStatus, plusErrorText } from './adminPlusService.js'
+import '../styles/admin-plus.css'
+
+export function formatBytes(n) {
+  if (n === null || n === undefined || Number.isNaN(Number(n))) return '—'
+  const units = ['B', 'KB', 'MB', 'GB', 'TB']
+  let v = Number(n)
+  let i = 0
+  while (v >= 1024 && i < units.length - 1) {
+    v /= 1024
+    i++
+  }
+  return `${v >= 10 || i === 0 ? Math.round(v) : v.toFixed(1)} ${units[i]}`
+}
+
+export function formatUptime(sec, t) {
+  const s = Math.max(0, Number(sec) || 0)
+  const d = Math.floor(s / 86400)
+  const h = Math.floor((s % 86400) / 3600)
+  const m = Math.floor((s % 3600) / 60)
+  return d ? t('adp.status.uptimeD', { d, h }) : t('adp.status.uptimeH', { h, m })
+}
+
+/** L11: son yedeğin yaşı (saat): 48 saatten azsa saat, değilse gün. */
+export function backupAgeText(ageHours, t) {
+  const h = Number(ageHours)
+  if (ageHours === null || ageHours === undefined || !Number.isFinite(h)) return '—'
+  if (h < 48) return t('adp.status.v.backupAgeH', { n: Math.max(0, Math.round(h)) })
+  return t('adp.status.v.backupAgeD', { n: Math.floor(h / 24) })
+}
+
+/** Satır değeri (makine verisi) -> okunur tek satır. */
+function valueText(line, t) {
+  const v = line.value || {}
+  switch (line.key) {
+    case 'database':
+      return t('adp.status.v.database', { ms: v.latencyMs ?? '—' })
+    case 'migrations':
+      return v.tracked === false
+        ? t('adp.status.v.migrationsUntracked', { known: v.known })
+        : t('adp.status.v.migrations', { applied: v.applied, pending: v.pending, failed: v.failed })
+    case 'version':
+      return t('adp.status.v.version', {
+        version: v.version || '—',
+        node: v.node || '—',
+        uptime: formatUptime(v.uptimeSec, t),
+      })
+    case 'storage':
+      return t('adp.status.v.storage', {
+        db: formatBytes(v.dbBytes),
+        docs: formatBytes(v.documentBytes),
+        free: v.diskFreePct === null || v.diskFreePct === undefined ? '—' : `%${v.diskFreePct}`,
+      })
+    case 'smtp':
+    case 'ldap':
+      return !v.configured
+        ? t('adp.status.v.notConfigured')
+        : v.reachable === true
+          ? t('adp.status.v.reachable')
+          : v.reachable === false
+            ? t('adp.status.v.unreachable')
+            : t('adp.status.v.configured') +
+              (line.key === 'smtp' && v.deadMail
+                ? ` · ${t('adp.status.v.dead', { n: v.deadMail })}`
+                : '')
+    case 'jobs':
+      return v.lastRunAt
+        ? t('adp.status.v.jobs', {
+            at: formatDateTime(v.lastRunAt),
+            failed: v.failedJobs24h,
+            stale: v.staleQueued,
+          })
+        : t('adp.status.v.jobsNever')
+    case 'locked':
+      return t('adp.status.v.locked', { users: v.lockedAccounts, logins: v.lockedLogins })
+    case 'backup':
+      if (!v.configured) return t('adp.status.v.notConfigured')
+      return v.lastBackupAt
+        ? t('adp.status.v.backup', {
+            at: formatDateTime(v.lastBackupAt),
+            age: backupAgeText(v.ageHours, t),
+          })
+        : t('adp.status.v.backupNone')
+    default:
+      return ''
+  }
+}
+
+const LEVEL_KEY = { ok: 'adp.status.ok', warn: 'adp.status.warn', error: 'adp.status.error' }
+
+export default function SystemStatusPage({ onShowLocked }) {
+  const { t } = useLang()
+  const [data, setData] = useState(null)
+  const [loading, setLoading] = useState(true)
+  const [probing, setProbing] = useState(false)
+  const [error, setError] = useState('')
+
+  const load = useCallback(
+    async (probe = false) => {
+      if (probe) setProbing(true)
+      else setLoading(true)
+      setError('')
+      try {
+        setData(await getSystemStatus(probe))
+      } catch (e) {
+        setError(plusErrorText(e, t, t('adp.status.failed')))
+      } finally {
+        setLoading(false)
+        setProbing(false)
+      }
+    },
+    [t],
+  )
+
+  useEffect(() => {
+    load(false)
+  }, [load])
+
+  return (
+    <div className="space-y-4" data-testid="system-status">
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="flex-1 text-sm text-slate-600 dark:text-slate-300">
+          {data
+            ? t('adp.status.generated', { at: formatDateTime(data.generatedAt) })
+            : t('adp.status.intro')}
+        </p>
+        <button
+          type="button"
+          className="btn-secondary btn-sm"
+          onClick={() => load(false)}
+          disabled={loading || probing}
+        >
+          {t('adp.status.refresh')}
+        </button>
+        <button
+          type="button"
+          className="btn-secondary btn-sm"
+          onClick={() => load(true)}
+          disabled={loading || probing}
+        >
+          {probing ? t('adp.status.probing') : t('adp.status.probe')}
+        </button>
+      </div>
+      {error && (
+        <div role="alert" className="ap-note ap-note--error">
+          {error}
+        </div>
+      )}
+      {loading && !data ? (
+        <div className="card text-sm text-slate-500" role="status">
+          {t('admin.loading')}
+        </div>
+      ) : data ? (
+        <ul className="card ap-status-list p-0" aria-label={t('adp.status.title')}>
+          {data.lines.map((l) => (
+            <li
+              key={l.key}
+              className="ap-status-row"
+              data-testid={`status-${l.key}`}
+              data-level={l.level}
+            >
+              <span
+                className={`ap-dot ap-dot--${l.level}`}
+                role="img"
+                aria-label={t(LEVEL_KEY[l.level] || 'adp.status.warn')}
+              />
+              <span className="ap-status-label text-slate-800 dark:text-slate-100">
+                {t(`adp.status.k.${l.key}`)}
+              </span>
+              <span className="ap-status-value text-slate-700 dark:text-slate-200">
+                {l.key === 'locked' && onShowLocked ? (
+                  <button
+                    type="button"
+                    className="text-left font-semibold text-brand-700 underline hover:no-underline dark:text-brand-300"
+                    aria-label={t('eke.status.showLocked')}
+                    onClick={onShowLocked}
+                    data-testid="status-locked-link"
+                  >
+                    {valueText(l, t)}
+                  </button>
+                ) : (
+                  valueText(l, t)
+                )}
+                <span className="ap-status-hint">
+                  {t(`adp.status.h.${l.key}.${l.hint}`, {
+                    h: l.value?.staleAfterHours ?? '',
+                  })}
+                </span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
+  )
+}

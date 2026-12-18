@@ -1,0 +1,68 @@
+/* ============================================================================
+   shell-plus.css — Kabuk+ (50 madde): yazı boyutu ölçeği (29), yardım paneli (28).
+   Katmansızdır; yalnız `html[data-fs]` varken etkindir ("Normal" hiçbir şey eklemez).
+   Kural: hiçbir yazı 12 px'in altına inmez.
+   ========================================================================== */
+
+/* Kök yazı boyutu: rem tabanlı her şey birlikte ölçeklenir. */
+html[data-fs='small'] {
+  font-size: 93.75%;
+}
+html[data-fs='large'] {
+  font-size: 112.5%;
+}
+html[data-fs='xlarge'] {
+  font-size: 125%;
+}
+/* `text-xs` (0.75rem) küçük ölçekte 11.25 px olurdu: tabana bağlanır. */
+html[data-fs='small'] {
+  --ui-fs-xs: max(0.75rem, 12px);
+}
+
+/* Sabit pikselli sınıflar (index.css "YAZI OLCEGI") da ölçeğe katılır; alt sınır 12 px. */
+html[data-fs] [data-density] {
+  font-size: max(12px, calc(var(--ui-fs-md) * var(--gx-fs-scale, 1)));
+}
+html[data-fs] .text-\[9px\],
+html[data-fs] .text-\[10px\],
+html[data-fs] .text-\[10\.5px\],
+html[data-fs] .text-\[11px\],
+html[data-fs] .text-\[12px\] {
+  font-size: max(12px, calc(var(--ui-fs-min) * var(--gx-fs-scale, 1)));
+}
+html[data-fs] .text-\[12\.5px\],
+html[data-fs] .text-\[13px\] {
+  font-size: max(12px, calc(var(--ui-fs-md) * var(--gx-fs-scale, 1)));
+}
+html[data-fs] .text-\[14px\] {
+  font-size: max(12px, calc(var(--ui-fs-lg) * var(--gx-fs-scale, 1)));
+}
+html[data-fs] .text-\[15px\] {
+  font-size: max(12px, calc((var(--ui-fs-lg) + 1px) * var(--gx-fs-scale, 1)));
+}
+html[data-fs] .text-\[16px\] {
+  font-size: max(12px, calc((var(--ui-fs-lg) + 2px) * var(--gx-fs-scale, 1)));
+}
+html[data-fs] .text-\[18px\] {
+  font-size: max(12px, calc((var(--ui-fs-lg) + 4px) * var(--gx-fs-scale, 1)));
+}
+
+/* Yardım paneli (sağdan açılan yan sayfa). */
+@keyframes gx-help-in {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.gx-help-sheet {
+  animation: gx-help-in 160ms ease-out both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .gx-help-sheet {
+    animation: none;
+  }
+}

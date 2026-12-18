@@ -1,0 +1,158 @@
+/* ============================================================================
+   editor-plus.css — Belge düzenleyicisi eklentileri: odak kipi, boş belgede ilk adım, yazdırma.
+   index.css'e dokunulmaz; `!important` yok; 12 px altı yazı yok; hareketler azaltılmış harekette kapalı.
+   ============================================================================ */
+
+/* ---- Odak kipi (html.ep-focus): ray ve alt gezinme gizlenir, metin sütunu ortada rahat ölçüde ----
+   Klasik kabuk (App.jsx `classic` tercihi) arayüzden açılamaz ama eski bir kayıtlı tercihle hâlâ
+   gelebilir: onun kenar çubuğu ve üst çubuğu da gizlenir. */
+html.ep-focus [data-testid='shell-rail'],
+html.ep-focus [data-testid='shell-subnav'],
+html.ep-focus [data-testid='sidebar'],
+html.ep-focus [data-testid='topbar'] {
+  display: none;
+}
+.ep-focus-column {
+  max-width: 46rem;
+}
+.ep-focus-exit {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  justify-content: flex-end;
+  pointer-events: none;
+}
+.ep-focus-exit > * {
+  pointer-events: auto;
+}
+
+/* ---- Boş belgede ilk adım: sakin bir beliriş ---- */
+.ep-first {
+  animation: ep-fade-in 240ms ease-out both;
+}
+@keyframes ep-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ep-first {
+    animation: none;
+  }
+}
+
+/* ---- Yazdırma (html.ep-printing yalnız yazdırma sırasında): yalnız temiz kopya basılır ---- */
+.ep-print {
+  display: none;
+}
+@media print {
+  html.ep-printing,
+  html.ep-printing body {
+    height: auto;
+    overflow: visible;
+    background: #fff;
+  }
+  html.ep-printing body > *:not(.ep-print) {
+    display: none;
+  }
+  html.ep-printing .ep-print {
+    display: block;
+    color: #000;
+    background: #fff;
+    font-size: 12pt;
+    line-height: 1.45;
+  }
+  /* Koyu temadaki açık yazı renkleri kâğıtta kaybolmasın. */
+  html.ep-printing .ep-print * {
+    color: #000;
+    background: transparent;
+  }
+  .ep-print-frame {
+    width: 100%;
+    border-collapse: collapse;
+  }
+  .ep-print-frame > thead > tr > td,
+  .ep-print-frame > tfoot > tr > td,
+  .ep-print-frame > tbody > tr > td {
+    padding: 0;
+    border: 0;
+    vertical-align: top;
+  }
+  .ep-print-banner {
+    padding: 4pt 0;
+    text-align: center;
+    font-size: 12pt;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    color: #000;
+  }
+  .ep-print-head {
+    margin: 6pt 0 14pt;
+    padding-bottom: 8pt;
+    border-bottom: 1px solid #555;
+  }
+  .ep-print-head h1 {
+    margin: 2pt 0;
+    font-size: 20pt;
+    font-weight: 700;
+  }
+  .ep-print-meta {
+    font-size: 12pt;
+    color: #333;
+  }
+  .ep-print-code {
+    margin-right: 6pt;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-weight: 700;
+  }
+  .ep-print-num {
+    margin-right: 8pt;
+  }
+  .ep-print-h {
+    margin: 14pt 0 6pt;
+    font-weight: 700;
+    break-after: avoid;
+  }
+  .ep-print-h0 {
+    font-size: 16pt;
+  }
+  .ep-print-h1 {
+    font-size: 14pt;
+  }
+  .ep-print-h2,
+  .ep-print-h3,
+  .ep-print-h4 {
+    font-size: 12pt;
+  }
+  .ep-print-block {
+    margin: 0 0 8pt;
+    break-inside: avoid;
+  }
+  .ep-print-title {
+    margin: 0 0 2pt;
+    font-weight: 700;
+  }
+  .ep-print-steps {
+    margin: 4pt 0 0 16pt;
+    list-style: decimal;
+  }
+  .ep-print table:not(.ep-print-frame) {
+    border-collapse: collapse;
+    margin: 4pt 0;
+  }
+  .ep-print table:not(.ep-print-frame) td,
+  .ep-print table:not(.ep-print-frame) th {
+    border: 1px solid #777;
+    padding: 2pt 4pt;
+  }
+  .ep-print img {
+    max-width: 100%;
+    break-inside: avoid;
+  }
+}

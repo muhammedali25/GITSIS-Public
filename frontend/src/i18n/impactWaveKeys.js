@@ -1,0 +1,36 @@
+export const IMPACT_WAVE_STRINGS = {
+  tr: {
+    'iw.title': 'Etki dalgası',
+    'iw.up': 'Yukarı',
+    'iw.down': 'Aşağı',
+    'iw.side': 'Yanal',
+    'iw.layer': '{direction} · {depth}. katman',
+    'iw.hiddenNodes': 'Görme yetkiniz dışında {n} öğe var.',
+    'iw.partial':
+      'Görünür {total} etkilenen öğenin {shown} tanesi önizlemede. Kalan öğeler tam etki görünümünde yer alır.',
+    'iw.truncated': 'Etki analizi derinlik sınırına ulaştı.',
+    'iw.showAll': 'Önizlemedeki tüm öğeleri göster ({n})',
+    'iw.showLess': 'Daha az göster',
+    'iw.suspectEdge': 'Şüpheli olacak bağ',
+    'iw.closeDetail': 'Öğe ayrıntısını kapat',
+    'iw.openItem': 'Öğe panelini yeni sekmede aç',
+    'iw.noItems': 'Önizlemede gösterilecek görünür öğe yok.',
+  },
+  en: {
+    'iw.title': 'Impact wave',
+    'iw.up': 'Upstream',
+    'iw.down': 'Downstream',
+    'iw.side': 'Sideways',
+    'iw.layer': '{direction} · Layer {depth}',
+    'iw.hiddenNodes': '{n} item(s) outside your access.',
+    'iw.partial':
+      'Preview shows {shown} of {total} visible affected items. The full impact view contains the remaining items.',
+    'iw.truncated': 'The impact analysis reached its depth limit.',
+    'iw.showAll': 'Show all preview items ({n})',
+    'iw.showLess': 'Show fewer',
+    'iw.suspectEdge': 'Link will become suspect',
+    'iw.closeDetail': 'Close item details',
+    'iw.openItem': 'Open item panel in a new tab',
+    'iw.noItems': 'No visible items in this preview.',
+  },
+}

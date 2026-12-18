@@ -1,0 +1,42 @@
+.gx-doc-window {
+  display: flex;
+  min-height: 0;
+  min-width: 0;
+  flex: 1 1 0;
+  flex-direction: column;
+  outline: none;
+}
+.gx-doc-window[hidden] {
+  display: none;
+}
+.gx-doc-shelf {
+  position: absolute;
+  z-index: 24;
+  left: 0.75rem;
+  bottom: 0.75rem;
+  width: 100%;
+  max-width: calc(100% - 1.5rem);
+  pointer-events: none;
+}
+.dm-canvas[data-minimap] .gx-doc-shelf {
+  max-width: calc(100% - 176px - 2.25rem);
+}
+.dm-canvas[data-shelf] > :is(.dm-impact, .dm-sheet) {
+  bottom: calc(0.75rem + 60px);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .gx-doc-window[data-restored] {
+    animation: gx-document-restore 235ms cubic-bezier(0.16, 0.85, 0.26, 1);
+    transform-origin: bottom left;
+  }
+  @keyframes gx-document-restore {
+    from {
+      transform: translateY(18px) scale(0.96);
+      opacity: 0.2;
+    }
+    to {
+      transform: translateY(0) scale(1);
+      opacity: 1;
+    }
+  }
+}

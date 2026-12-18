@@ -1,0 +1,348 @@
+.vmg-dialog {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  padding: clamp(8px, 2vw, 28px);
+  margin: 0;
+  background: rgb(var(--ui-bg));
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.vmg-dialog::backdrop {
+  background: #071424da;
+}
+.vmg {
+  --guide-line: rgb(var(--ui-line));
+  color: rgb(var(--ui-text));
+  font-size: 14px;
+  isolation: isolate;
+  max-width: 1540px;
+  margin-inline: auto;
+  border: 1px solid var(--guide-line);
+  border-radius: 20px;
+  background: rgb(var(--ui-surface));
+  overflow: clip;
+  container-type: inline-size;
+}
+.vmg :where(h2, h3, p) {
+  margin: 0;
+}
+.vmg h2,
+.vmg h3 {
+  font-weight: 740;
+  letter-spacing: -0.025em;
+  line-height: 1.25;
+}
+.vmg h2 {
+  font-size: 20px;
+}
+.vmg h3 {
+  font-size: 18px;
+}
+.vmg p {
+  color: rgb(var(--ui-text-2));
+  line-height: 1.55;
+  text-wrap: pretty;
+}
+.vmg header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px;
+  padding: 18px 22px;
+}
+.vmg header p {
+  margin-top: 5px;
+  font-size: 13px;
+}
+.vmg-tools,
+.vmg-zoom,
+.vmg button,
+.vmg-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.vmg button,
+.vmg-text {
+  font-size: 13px;
+  font-weight: 640;
+}
+.vmg button:focus-visible,
+.vmg-text:focus-visible {
+  outline: 3px solid rgb(var(--ui-accent));
+  outline-offset: -3px;
+}
+.vmg-tools {
+  flex-wrap: wrap;
+}
+.vmg-tools button,
+.vmg-zoom {
+  color: rgb(var(--ui-text-2));
+  border-radius: 10px;
+  border: 1px solid var(--guide-line);
+  background-color: rgb(var(--ui-surface-2));
+}
+.vmg-tools button {
+  padding: 7px 11px;
+  min-height: 36px;
+}
+.vmg-zoom {
+  gap: 0;
+  font-variant-numeric: tabular-nums;
+}
+.vmg-zoom button {
+  border: 0;
+  padding: 4px 9px;
+  min-height: 34px;
+}
+.vmg-zoom button:not(:nth-child(2)) {
+  font-size: 18px;
+  line-height: 1;
+}
+.vmg button:disabled {
+  cursor: default;
+  opacity: 0.43;
+}
+.vmg-phases {
+  border-top: 1px solid var(--guide-line);
+  display: flex;
+  flex-wrap: wrap;
+}
+.vmg-phases button {
+  flex: 1 1 116px;
+  text-align: start;
+  padding: 10px;
+  line-height: 1.35;
+  font-size: 12px;
+  color: rgb(var(--ui-text-2));
+  border-inline-end: 1px solid var(--guide-line);
+}
+.vmg-phases button:last-child {
+  border: 0;
+}
+.vmg-phases span {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 23px;
+  height: 23px;
+  background: rgb(var(--ui-surface-3));
+  border-radius: 50%;
+}
+.vmg-phases [aria-pressed='true'] span {
+  background: rgb(var(--ui-accent));
+  color: rgb(var(--ui-accent-fg));
+}
+.vmg button[aria-pressed='true'],
+.vmg button:hover:enabled {
+  color: rgb(var(--ui-accent-soft-fg));
+  background: rgb(var(--ui-accent-soft));
+}
+.vmg-viewport {
+  overflow: auto;
+  overscroll-behavior-inline: contain;
+  background-color: #0b162b;
+  background-image:
+    radial-gradient(ellipse at 30% 10%, #12506340, transparent 55%),
+    radial-gradient(ellipse at 90% 35%, #283d854d, transparent 55%),
+    radial-gradient(circle, #8cb6ee20 1px, transparent 1.15px);
+  background-size:
+    auto,
+    auto,
+    20px 20px;
+  max-height: max(330px, 70vh);
+  scrollbar-color: #6681ad #142239;
+  user-select: none;
+}
+.vmg-viewport[data-zoomed='true'] {
+  cursor: grab;
+}
+.vmg-viewport[data-panning] {
+  cursor: grabbing;
+}
+.vmg-sheet {
+  min-width: 960px;
+  margin-inline: auto;
+}
+.vmg-viewport[data-zoomed='false'] .vmg-sheet {
+  min-width: 0;
+}
+.vmg-scene {
+  width: 100%;
+  height: auto;
+  display: block;
+  font-family: inherit;
+  font-variant-numeric: tabular-nums;
+}
+.vmg-viewport[data-zoomed='false'] .vmg-scene {
+  max-width: 138vh;
+  margin-inline: auto;
+}
+.vmg-box {
+  stroke: currentColor;
+  stroke-opacity: 0.45;
+  stroke-width: 1.5;
+}
+.vmg-gate-bg {
+  fill: transparent;
+  stroke: transparent;
+}
+.vmg-stop {
+  cursor: pointer;
+  outline: none;
+}
+.vmg-stop.is-current .vmg-box,
+.vmg-stop:focus-visible .vmg-box,
+.vmg-stop:is(.is-current, :focus-visible) .vmg-gate-bg {
+  stroke: currentColor;
+  stroke-opacity: 1;
+  stroke-width: 2.5;
+  filter: drop-shadow(0 0 8px #64bcff3d);
+}
+.vmg-stop.is-related .vmg-box {
+  stroke-opacity: 1;
+  stroke-dasharray: 6 3;
+}
+.vmg-stop.is-current .vmg-gate-bg {
+  fill: #2a3855;
+}
+.vmg-stop:focus-visible .vmg-box,
+.vmg-stop:focus-visible .vmg-gate-bg {
+  stroke: #fff;
+}
+.vmg-pair {
+  opacity: 0.76;
+}
+.vmg-pair.is-paired {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .vmg-box,
+  .vmg-gate-bg,
+  .vmg-pair {
+    transition:
+      opacity 0.18s,
+      stroke-opacity 0.18s,
+      fill 0.18s;
+  }
+  .vmg-pair.is-paired > path:first-child {
+    animation: vmg-trace 1.4s linear 2;
+  }
+  @keyframes vmg-trace {
+    to {
+      stroke-dashoffset: -33;
+    }
+  }
+}
+.vmg-info,
+.vmg-legend {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px 32px;
+  padding: 20px 24px;
+}
+.vmg-kicker {
+  color: rgb(var(--ui-accent-soft-fg));
+  font-size: 13px;
+  font-weight: 680;
+  margin-bottom: 6px;
+}
+.vmg-info p {
+  margin-top: 4px;
+}
+.vmg-info > div + div {
+  padding-inline-start: 20px;
+  border-inline-start: 1px solid var(--guide-line);
+}
+.vmg-text {
+  color: rgb(var(--ui-accent-soft-fg));
+  padding: 6px 0;
+  border-radius: 6px;
+  text-align: start;
+}
+.vmg-text:hover {
+  text-decoration: underline;
+}
+.vmg-legend {
+  background-color: rgb(var(--ui-surface-2));
+  border-top: 1px solid var(--guide-line);
+  grid-template-columns: 1fr 1fr 1.4fr;
+  font-size: 13px;
+  align-items: center;
+}
+.vmg-legend strong::before {
+  content: '';
+  display: inline-block;
+  width: 0.75em;
+  height: 0.75em;
+  margin-inline-end: 7px;
+  background-color: #b688ea;
+  border-radius: 50%;
+}
+.vmg-legend div + div strong::before {
+  background-color: #4a9ee9;
+}
+.vmg-drag {
+  text-align: center;
+  font-size: 12px;
+  padding-top: 8px;
+}
+.vmg-list {
+  display: grid;
+  grid-template-columns: 1fr 2fr;
+  border-top: 1px solid var(--guide-line);
+}
+.vmg-list > div:first-child {
+  position: relative;
+  display: grid;
+  max-height: 370px;
+  overflow-y: auto;
+}
+.vmg-list button {
+  text-align: start;
+  padding: 10px 14px;
+}
+.vmg-list span {
+  flex: none;
+  font-size: 12px;
+  color: rgb(var(--ui-text-3));
+}
+.vmg-list .vmg-info {
+  grid-template-columns: 1fr;
+  align-content: start;
+}
+.vmg-list .vmg-info > div + div {
+  border: none;
+  padding: 0;
+}
+@container (max-width: 740px) {
+  .vmg-info,
+  .vmg-legend,
+  .vmg-list {
+    grid-template-columns: 1fr;
+  }
+  .vmg-info > div + div {
+    border: none;
+    padding: 0;
+  }
+  .vmg header,
+  .vmg-info,
+  .vmg-legend {
+    padding: 14px;
+  }
+  .vmg-list > div:first-child {
+    max-height: 164px;
+    border-bottom: 1px solid var(--guide-line);
+  }
+  .vmg-phases {
+    flex-wrap: nowrap;
+    overflow: auto;
+  }
+  .vmg-phases button {
+    flex: 0 0 142px;
+  }
+}

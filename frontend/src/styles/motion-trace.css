@@ -1,0 +1,147 @@
+/* motion-trace.css — izlenebilirlik / kalite hareketleri (41-50). Her biri hareket azaltmada kapanır. */
+
+/* 43 zincir şeridi adımları soldan sağa belirir; 44 ısı haritası hücreleri dalga halinde dolar;
+   49 V diyagramı sayıları çizgilerden sonra belirir. Gecikme: --tm-d (ms çarpanı). */
+@keyframes tm-step-in {
+  from {
+    opacity: 0;
+    transform: translateX(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes tm-cell-in {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes tm-count-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes tm-reveal-x {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+.tm-step-in {
+  animation: tm-step-in 260ms ease-out both;
+  animation-delay: calc(var(--tm-i, 0) * 110ms);
+}
+.tm-cell-in {
+  animation: tm-cell-in 320ms ease-out both;
+  animation-delay: calc(var(--tm-i, 0) * 60ms);
+}
+.tm-count-in {
+  animation: tm-count-in 280ms ease-out both;
+  animation-delay: calc(var(--tm-d, 0) * 1ms);
+}
+/* 48 doğrulama sonuç çubuğu ve 49 V bağları: soldan sağa açılır. */
+.tm-reveal-x {
+  animation: tm-reveal-x 700ms ease-out both;
+  animation-delay: calc(var(--tm-d, 0) * 1ms);
+}
+
+/* 42 bağ silinince çizgi ortadan iki yana çözülür. */
+@keyframes tm-dissolve {
+  from {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+  to {
+    transform: scaleX(0);
+    opacity: 0.2;
+  }
+}
+.tm-dissolve-l {
+  transform-origin: left center;
+  animation: tm-dissolve 520ms ease-in forwards;
+}
+.tm-dissolve-r {
+  transform-origin: right center;
+  animation: tm-dissolve 520ms ease-in forwards;
+}
+
+/* 46 kadran ibresi küçük bir aşımla yerleşir (index.css'teki .qv-needle'ı daha özgül seçiciyle geçer). */
+.qv-chart .qv-needle {
+  transition: transform 750ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+/* 47 bulgu satırı üzerine gelince yumuşak parıltı. */
+.tm-glow-hover {
+  transition:
+    box-shadow 180ms ease-out,
+    background-color 180ms ease-out;
+}
+.tm-glow-hover:hover {
+  box-shadow:
+    inset 0 0 0 1px rgb(var(--ui-accent) / 0.45),
+    0 0 10px 0 rgb(var(--ui-accent) / 0.25);
+}
+
+/* 50 sürüklerken geçerli hedefler nabız gibi parlar, geçersizler yumuşakça soluklaşır. */
+@keyframes tm-target-glow {
+  0%,
+  100% {
+    box-shadow:
+      inset 3px 0 0 rgb(var(--ui-ok)),
+      inset 0 0 0 0 rgb(var(--ui-ok) / 0);
+  }
+  50% {
+    box-shadow:
+      inset 3px 0 0 rgb(var(--ui-ok)),
+      inset 0 0 14px 0 rgb(var(--ui-ok) / 0.35);
+  }
+}
+.tm-target-glow {
+  animation: tm-target-glow 1.4s ease-in-out infinite;
+}
+.tm-target-fade {
+  transition: opacity 200ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tm-step-in,
+  .tm-cell-in,
+  .tm-count-in,
+  .tm-reveal-x,
+  .tm-dissolve-l,
+  .tm-dissolve-r,
+  .tm-target-glow {
+    animation: none;
+  }
+  .qv-chart .qv-needle {
+    transition: none;
+  }
+  .tm-glow-hover,
+  .tm-target-fade {
+    transition: none;
+  }
+}
+@media print {
+  .tm-step-in,
+  .tm-cell-in,
+  .tm-count-in,
+  .tm-reveal-x {
+    animation: none;
+  }
+  .qv-chart .qv-needle {
+    transition: none;
+  }
+}

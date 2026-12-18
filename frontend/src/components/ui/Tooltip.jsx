@@ -1,0 +1,89 @@
+// ============================================================================
+//  Tooltip.jsx — 400 ms gecikmeli ipucu (hover + odak); role=tooltip. Yalnız
+//  yardimcidir: onemli bilgi tooltip'e KONMAZ (aria-label ayri verilir).
+// ============================================================================
+import { cloneElement, useCallback, useEffect, useId, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import useViewportPopup from '../../hooks/useViewportPopup.js'
+import { useDocumentWindow } from '../../context/DocumentWindow.jsx'
+
+export default function Tooltip({
+  label,
+  shortcut = null,
+  children,
+  delay = 400,
+  disabled = false,
+}) {
+  const id = useId()
+  const { paused } = useDocumentWindow()
+  const [open, setOpen] = useState(false)
+  const timer = useRef(null)
+  const trigger = useRef(null)
+  const popup = useRef(null)
+  const visible = open && !paused && !disabled && Boolean(label)
+  useViewportPopup(visible, trigger, popup, { align: 'center', gap: 6, passThrough: true })
+  const show = (e) => {
+    if (disabled || paused) return
+    trigger.current = e.currentTarget
+    clearTimeout(timer.current)
+    timer.current = setTimeout(() => setOpen(true), delay)
+  }
+  const hide = useCallback(() => {
+    clearTimeout(timer.current)
+    setOpen(false)
+  }, [])
+  useEffect(() => () => clearTimeout(timer.current), [])
+  useEffect(() => {
+    if (paused || disabled || !label) hide()
+  }, [paused, disabled, label, hide])
+  useEffect(() => {
+    if (!visible) return undefined
+    const onKey = (e) => e.key === 'Escape' && hide()
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [visible, hide])
+  if (!label) return children
+  const description = children.props['aria-describedby']
+  const child = cloneElement(children, {
+    onMouseEnter: (e) => {
+      children.props.onMouseEnter?.(e)
+      show(e)
+    },
+    onMouseLeave: (e) => {
+      children.props.onMouseLeave?.(e)
+      if (e.relatedTarget instanceof Node && popup.current?.contains(e.relatedTarget)) return
+      hide()
+    },
+    onFocus: (e) => {
+      children.props.onFocus?.(e)
+      show(e)
+    },
+    onBlur: (e) => {
+      children.props.onBlur?.(e)
+      hide()
+    },
+    'aria-describedby': visible ? [description, id].filter(Boolean).join(' ') : description,
+  })
+  return (
+    <>
+      {child}
+      {visible &&
+        createPortal(
+          <span
+            ref={popup}
+            role="tooltip"
+            id={id}
+            onMouseLeave={hide}
+            style={{ top: 0, left: 0, visibility: 'hidden' }}
+            className="fixed z-[110] w-max overflow-y-auto overscroll-contain whitespace-normal rounded-md bg-ui-text px-2 py-1 text-[11px] font-medium text-ui-surface shadow-e2 [overflow-wrap:anywhere]"
+          >
+            <span className="block max-w-sm">
+              {label}
+              {shortcut && <span className="ml-1.5 opacity-70">{shortcut}</span>}
+            </span>
+          </span>,
+          document.body,
+        )}
+    </>
+  )
+}

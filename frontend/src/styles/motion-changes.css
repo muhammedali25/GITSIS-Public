@@ -1,0 +1,253 @@
+/* ============================================================================
+   motion-changes.css — belge içi değişiklik izleme (tc-*): kişi renkleri, kenar çizgisi, satır içi
+   eklenen/silinen işaretleri, ipucu balonu ve hareketler. Renk hiçbir zaman tek işaret değildir:
+   eklenen altı çizili, silinen üstü çizili, kişi adı ipucunda ve ekran okuyucu metninde.
+   Hareketler yalnız transform / opacity / arka plan rengi, 120–280 ms; azaltılmış harekette kapalı.
+   ============================================================================ */
+
+/* Kişi renkleri (açık ve koyu temada okunur kontrast). --tc: "r g b". */
+.tc-c0 {
+  --tc: 29 78 216;
+}
+.tc-c1 {
+  --tc: 15 118 110;
+}
+.tc-c2 {
+  --tc: 109 40 217;
+}
+.tc-c3 {
+  --tc: 190 18 60;
+}
+.tc-c4 {
+  --tc: 146 64 14;
+}
+.tc-c5 {
+  --tc: 21 128 61;
+}
+.tc-c6 {
+  --tc: 14 116 144;
+}
+.tc-c7 {
+  --tc: 162 28 175;
+}
+:root.dark .tc-c0 {
+  --tc: 147 197 253;
+}
+:root.dark .tc-c1 {
+  --tc: 94 234 212;
+}
+:root.dark .tc-c2 {
+  --tc: 196 181 253;
+}
+:root.dark .tc-c3 {
+  --tc: 253 164 175;
+}
+:root.dark .tc-c4 {
+  --tc: 253 186 116;
+}
+:root.dark .tc-c5 {
+  --tc: 134 239 172;
+}
+:root.dark .tc-c6 {
+  --tc: 103 232 249;
+}
+:root.dark .tc-c7 {
+  --tc: 240 171 252;
+}
+
+/* Kenar çizgisi: düğme 24 px genişliğinde dokunma alanıdır, görünen çizgi 3 px. */
+.tc-bar {
+  position: relative;
+  display: block;
+  height: 100%;
+  width: 100%;
+  border-radius: 4px;
+}
+.tc-bar::before {
+  content: '';
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  left: 9px;
+  width: 3px;
+  border-radius: 9999px;
+  background: rgb(var(--tc, var(--ui-accent)));
+}
+/* Bekleyen: kesikli çizgi (desen + "Bekleyen" etiketi; renk tek işaret değil). */
+.tc-bar[data-pending='true']::before {
+  background: repeating-linear-gradient(
+    to bottom,
+    rgb(var(--tc, var(--ui-warn))) 0 5px,
+    transparent 5px 8px
+  );
+}
+.tc-bar:focus-visible {
+  outline: 2px solid rgb(var(--ui-accent));
+  outline-offset: 1px;
+}
+
+/* İpucu balonu (hover / odak): "Ad Soyad · 11.12.2026 14:32". */
+[data-tc-tip] {
+  position: relative;
+}
+[data-tc-tip]::after {
+  content: attr(data-tc-tip);
+  position: absolute;
+  left: 0;
+  top: calc(100% + 4px);
+  z-index: 30;
+  white-space: nowrap;
+  border-radius: 6px;
+  padding: 2px 6px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+  text-decoration: none;
+  color: rgb(var(--ui-surface));
+  background: rgb(var(--ui-text));
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease-out;
+}
+[data-tc-tip]:hover::after,
+[data-tc-tip]:focus-visible::after {
+  opacity: 1;
+}
+
+/* Satır içi işaretler. */
+.tc-redline {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.tc-ins {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+  text-decoration-color: rgb(var(--tc));
+  background-color: rgb(var(--tc) / 0.12);
+  color: inherit;
+  border-radius: 2px;
+}
+.tc-del {
+  text-decoration: line-through;
+  text-decoration-thickness: 2px;
+  text-decoration-color: rgb(var(--tc));
+  background-color: rgb(var(--tc) / 0.08);
+  color: rgb(var(--ui-text-2));
+  border-radius: 2px;
+}
+/* Bekleyen değişikliğin işaretleri kesikli (kabul edilince düz çizgiye döner). */
+.tc-ins[data-pending='true'],
+.tc-del[data-pending='true'] {
+  text-decoration-style: dashed;
+}
+.tc-tiny[data-pending='true'] {
+  outline-style: dashed;
+}
+
+/* Tek karakter / yalnız boşluk: en az genişlik ve çerçeve, "tek nokta" da gözden kaçmaz. */
+.tc-tiny {
+  display: inline-block;
+  min-width: 0.7em;
+  text-align: center;
+  outline: 1.5px solid rgb(var(--tc));
+  outline-offset: 0;
+  padding: 0 1px;
+}
+
+/* Bekleyen silme önerisi: blok soluk ve üstü çizili; şerit (karar düğmeleri) okunur kalır. */
+[data-tc-removal='true'] > :not(.tc-strip):not(.tc-gutter) {
+  opacity: 0.55;
+  text-decoration: line-through;
+}
+
+/* --- Hareketler ------------------------------------------------------------------------------ */
+@keyframes tc-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.tc-mark {
+  animation: tc-fade-in 200ms ease-out both;
+}
+
+/* Kabul: vurgu çözülür (arka plan saydamlaşır). */
+@keyframes tc-dissolve-bg {
+  to {
+    background-color: transparent;
+  }
+}
+[data-tc-resolve='accepted'] .tc-ins {
+  animation: tc-dissolve-bg 260ms ease-out forwards;
+}
+[data-tc-resolve='accepted'] .tc-del {
+  animation: tc-collapse 220ms ease-in forwards;
+}
+
+/* Ret: eklenen metin geri katlanır. */
+@keyframes tc-collapse {
+  to {
+    opacity: 0;
+    transform: scaleX(0.2);
+  }
+}
+[data-tc-resolve='rejected'] .tc-ins {
+  display: inline-block;
+  transform-origin: left center;
+  animation: tc-collapse 220ms ease-in forwards;
+}
+
+/* Atlamada kısa parlama (üst katman saydamlığı). */
+@keyframes tc-flash {
+  0% {
+    opacity: 0;
+  }
+  30% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+.tc-flash::after {
+  content: '';
+  position: absolute;
+  inset: -2px;
+  border-radius: 8px;
+  background: rgb(var(--ui-accent) / 0.16);
+  pointer-events: none;
+  animation: tc-flash 280ms ease-out 2;
+}
+
+/* Kaldırılan blok yer tutucusu ve şerit girişi. */
+@keyframes tc-slide {
+  from {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.tc-strip,
+.tc-removed {
+  animation: tc-slide 180ms ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tc-mark,
+  .tc-strip,
+  .tc-removed,
+  [data-tc-resolve] .tc-ins,
+  [data-tc-resolve] .tc-del,
+  .tc-flash::after {
+    animation: none;
+  }
+  [data-tc-tip]::after {
+    transition: none;
+  }
+}

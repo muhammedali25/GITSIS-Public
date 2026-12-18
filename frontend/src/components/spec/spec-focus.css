@@ -1,0 +1,21 @@
+/* İçteki vurgu, kaydırma alanının kenarında veya içerik kırpılırken de görünür. */
+@media screen {
+  [role='treeitem'][aria-selected='true'] .spec-selected-surface {
+    background-color: rgb(var(--ui-accent-soft));
+    background-color: color-mix(in srgb, rgb(var(--ui-accent)) 13%, rgb(var(--ui-surface)));
+    box-shadow:
+      inset 4px 0 0 rgb(var(--ui-accent)),
+      inset 0 0 0 1.5px rgb(var(--ui-accent) / 0.7);
+  }
+  [role='treeitem'][aria-selected='true'] .spec-selected-surface:focus-within {
+    box-shadow:
+      inset 5px 0 0 rgb(var(--ui-accent)),
+      inset 0 0 0 2px rgb(var(--ui-accent));
+  }
+}
+@media (forced-colors: active) {
+  [role='treeitem'][aria-selected='true'] .spec-selected-surface {
+    outline: 3px solid Highlight;
+    outline-offset: -3px;
+  }
+}

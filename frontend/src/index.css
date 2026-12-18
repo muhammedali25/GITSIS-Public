@@ -1,0 +1,1260 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ============================================================================
+   TASARIM BELIRTECLERI (05 §5) — TEK KAYNAK. Sayfalar renk degerini degil ROLU
+   kullanir (bg-ui-surface, text-ui-text-2 ...). Acik: html, koyu: html.dark.
+   V5 (26 §13.11): modern, yari saydam ("cam") tema. Renk rolleri asagida; cam
+   katmaninin degiskenleri (saydamlik, bulaniklik, zemin gecisi) hemen altinda,
+   kurallari dosyanin sonundaki "CAM KATMANI" bolumundedir.
+   Kontrast (WCAG 2.x, opak yuzeyde; tokens.test.js her kosuda dogrular):
+   metin/yuzey 17.9 · 13.2, text-3/yuzey 7.6 · 7.6, birincil dugme 5.4 · 8.0,
+   giris kenari (field) 4.8 · 4.6 (>= 3). Saydam yuzeyin en kotu zemin
+   noktasindaki kontrasti: glassTheme.test.js + v5-tema-dogrulama.md.
+   ========================================================================== */
+:root {
+  --ui-bg: 241 244 251;
+  --ui-surface: 255 255 255;
+  --ui-surface-2: 246 248 253;
+  --ui-surface-3: 227 232 244;
+  --ui-line: 219 225 238;
+  --ui-hairline: 86 104 150;
+  --ui-field: 100 116 139;
+  --ui-text: 15 23 42;
+  --ui-text-2: 47 60 84;
+  --ui-text-3: 71 85 105;
+  --ui-muted-legacy: 71 85 105;
+  --ui-muted-400: 148 163 184;
+  --ui-accent: 47 92 240;
+  --ui-accent-2: 107 79 240;
+  --ui-accent-fg: 255 255 255;
+  --ui-accent-soft: 233 238 255;
+  --ui-accent-soft-fg: 39 66 184;
+  --ui-focus: 47 92 240;
+  --ui-ok: 15 92 55;
+  --ui-ok-bg: 222 243 231;
+  --ui-warn: 119 71 0;
+  --ui-warn-bg: 251 238 209;
+  --ui-err: 155 28 28;
+  --ui-err-bg: 252 228 228;
+  --ui-info: 7 82 109;
+  --ui-info-bg: 221 239 248;
+  --ui-violet: 74 42 163;
+  --ui-violet-bg: 236 229 252;
+  --ui-neutral: 47 60 84;
+  --ui-neutral-bg: 227 232 244;
+  /* Yukseklik (elevation): yumusak, katmanli; ustte ince isik kenari. */
+  --ui-e1: 0 1px 2px rgb(28 39 80 / 0.06), 0 8px 20px -12px rgb(28 39 80 / 0.16);
+  --ui-e2:
+    inset 0 1px 0 rgb(255 255 255 / 0.7), 0 10px 28px -8px rgb(28 39 80 / 0.2),
+    0 2px 6px rgb(28 39 80 / 0.07);
+  --ui-e3:
+    inset 0 1px 0 rgb(255 255 255 / 0.7), 0 28px 64px -16px rgb(28 39 80 / 0.32),
+    0 8px 20px -8px rgb(28 39 80 / 0.14);
+  /* Yogunluk: tablo satir yuksekligi (px) */
+  --ui-row-compact: 28px;
+  --ui-row-normal: 36px;
+  --ui-row-comfortable: 48px;
+  /* Yazi olcegi: taban 13 px, en kucuk 12 px (yogunluk degerleri: "YAZI OLCEGI"). */
+  --ui-fs-min: 12px;
+  --ui-fs-xs: 0.75rem;
+  --ui-lh-xs: 1rem;
+  --ui-fs-md: 13px;
+  --ui-fs-sm: 0.875rem;
+  --ui-lh-sm: 1.25rem;
+  --ui-fs-lg: 14px;
+  --ui-lh-doc: 22px;
+  /* --- Cam katmani (aciklama: dosya sonu) --- */
+  --ui-hairline-a: 0.2;
+  --ui-glass-flow: 0.72;
+  --ui-glass-flow2: 0.64;
+  --ui-glass-shell: 0.46;
+  --ui-glass-float: 0.84;
+  --ui-glass-filter: blur(22px) saturate(1.7);
+  --ui-scrim: rgb(30 41 82 / 0.28);
+  --ui-scrim-filter: blur(6px) saturate(1.2);
+  --ui-edge: inset 0 1px 0 rgb(255 255 255 / 0.75);
+  --ui-canvas-base: #f3f6fd;
+  --ui-canvas:
+    radial-gradient(70% 84% at 4% -10%, rgba(88, 126, 255, 0.36), transparent 64%),
+    radial-gradient(60% 78% at 104% -6%, rgba(156, 108, 255, 0.3), transparent 64%),
+    radial-gradient(62% 82% at 92% 114%, rgba(56, 189, 248, 0.26), transparent 64%),
+    radial-gradient(48% 64% at -6% 108%, rgba(124, 138, 255, 0.16), transparent 64%),
+    linear-gradient(180deg, #f6f8fe 0%, #edf1fb 100%);
+}
+:root.dark {
+  --ui-bg: 8 11 22;
+  --ui-surface: 30 39 66;
+  --ui-surface-2: 40 51 83;
+  --ui-surface-3: 52 64 100;
+  --ui-line: 58 71 108;
+  --ui-hairline: 190 205 255;
+  --ui-field: 128 143 178;
+  --ui-text: 238 242 251;
+  --ui-text-2: 210 219 237;
+  --ui-text-3: 174 187 212;
+  --ui-muted-legacy: 174 187 212;
+  --ui-muted-400: 174 187 212;
+  --ui-accent: 134 168 255;
+  --ui-accent-2: 169 149 255;
+  --ui-accent-fg: 10 16 48;
+  --ui-accent-soft: 40 54 112;
+  --ui-accent-soft-fg: 179 198 255;
+  --ui-focus: 160 188 255;
+  --ui-ok: 134 221 170;
+  --ui-ok-bg: 16 50 36;
+  --ui-warn: 242 199 112;
+  --ui-warn-bg: 56 44 18;
+  --ui-err: 255 163 163;
+  --ui-err-bg: 64 24 30;
+  --ui-info: 134 207 238;
+  --ui-info-bg: 14 45 62;
+  --ui-violet: 195 179 255;
+  --ui-violet-bg: 44 34 86;
+  --ui-neutral: 201 211 231;
+  --ui-neutral-bg: 50 62 96;
+  /* Koyu temada golge derin (kart zeminden ayrilsin), isik kenari hafif. */
+  --ui-e1: 0 1px 2px rgb(0 0 0 / 0.5), 0 8px 20px -12px rgb(0 0 0 / 0.65);
+  --ui-e2:
+    inset 0 1px 0 rgb(255 255 255 / 0.07), 0 12px 32px -8px rgb(0 0 0 / 0.6),
+    0 2px 8px rgb(0 0 0 / 0.35);
+  --ui-e3:
+    inset 0 1px 0 rgb(255 255 255 / 0.08), 0 32px 72px -16px rgb(0 0 0 / 0.75),
+    0 10px 24px -8px rgb(0 0 0 / 0.5);
+  --ui-hairline-a: 0.24;
+  --ui-glass-flow: 0.92;
+  --ui-glass-flow2: 0.88;
+  --ui-glass-shell: 0.7;
+  --ui-glass-float: 0.9;
+  --ui-glass-filter: blur(24px) saturate(1.6);
+  --ui-scrim: rgb(2 4 14 / 0.62);
+  --ui-scrim-filter: blur(6px) saturate(1.1);
+  --ui-edge: inset 0 1px 0 rgb(255 255 255 / 0.1);
+  --ui-canvas-base: #070a14;
+  --ui-canvas:
+    radial-gradient(70% 84% at 2% -12%, rgba(64, 96, 255, 0.18), transparent 64%),
+    radial-gradient(60% 78% at 104% -8%, rgba(140, 90, 255, 0.14), transparent 64%),
+    radial-gradient(62% 82% at 90% 116%, rgba(20, 170, 230, 0.09), transparent 64%),
+    radial-gradient(48% 64% at -8% 110%, rgba(98, 84, 235, 0.08), transparent 64%),
+    linear-gradient(180deg, #080b16 0%, #05070f 100%);
+}
+
+@layer base {
+  /* Yerel kontroller (onay kutusu, secim listesi, dosya/renk girdisi, kaydirma
+     cubugu) UYGULAMANIN temasini izler — isletim sistemi tercihini degil.
+     Aksi halde koyu temada beyaz kutular gorunurdu. */
+  :root {
+    color-scheme: light;
+  }
+  :root.dark {
+    color-scheme: dark;
+  }
+  /* Aktif cam degerleri: baglam (yapiskan / acilir / kabuk) bunlari degistirir. */
+  :root {
+    --ui-glass-a: var(--ui-glass-flow);
+    --ui-glass-a2: var(--ui-glass-flow2);
+    --ui-canvas-a: 0;
+  }
+  input[type='checkbox'],
+  input[type='radio'] {
+    accent-color: rgb(var(--ui-accent));
+  }
+  :where(input[type='color']) {
+    @apply h-8 w-9 cursor-pointer rounded border border-ui-field/60 bg-ui-surface p-0.5;
+  }
+  select:where(:not(.input)) {
+    @apply rounded-lg border border-ui-field/70 bg-ui-surface text-ui-text;
+  }
+  /* Yerel secim listesinin acilan kutusu saydam zemin kabul etmez: opak. */
+  option,
+  optgroup {
+    background-color: rgb(var(--ui-surface));
+    color: rgb(var(--ui-text));
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    @apply text-ui-text antialiased;
+    background-color: var(--ui-canvas-base);
+    font-size: var(--ui-fs-md);
+    line-height: 1.5;
+    /* cv05: kuyruklu kucuk l — Inter'de buyuk I ile karismasin ("Al" -> "AI"). */
+    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv05', 'cv11';
+  }
+  h1,
+  h2 {
+    letter-spacing: -0.014em;
+  }
+  ::selection {
+    background-color: rgb(var(--ui-accent) / 0.24);
+  }
+
+  /* En kucuk tiklama hedefi 24 px. Ozgulluk 0 (:where): yalniz min-h-* / min-w-*
+     siniflari ezebilir (h-* / w-* bu alt siniri kucultemez). En (min-width) yalniz
+     tek simgeli dugmelere verilir. :only-child metin dugumlerini saymadigindan
+     "simge + metin" dugmesi de eslesir; calc-size bu durumda "icerikten dar olmaz"
+     kuralini korur (desteklemeyen tarayicida 24 px satiri gecerli kalir). */
+  :where(button:not(.sr-only), [role='button'], summary, select) {
+    min-height: 1.5rem;
+  }
+  :where(button:not(.sr-only):is([aria-label], [title]):has(> svg:only-child)) {
+    min-width: 1.5rem;
+    min-width: calc-size(min-content, max(size, 1.5rem));
+  }
+  :where(label:has(> input[type='checkbox'], > input[type='radio'])) {
+    display: inline-block;
+    min-height: 1.5rem;
+  }
+
+  /* Custom scrollbar */
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-track {
+    @apply bg-transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    border-radius: 9999px;
+    border: 2px solid transparent;
+    background-clip: content-box;
+    background-color: rgb(var(--ui-field) / 0.45);
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: rgb(var(--ui-field) / 0.75);
+  }
+}
+
+@layer components {
+  /* Odak halkasi (05 §5.1): 2 px halka + 2 px bosluk, iki temada >= 3:1. */
+  .ui-focus {
+    @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ui-focus focus-visible:ring-offset-2 focus-visible:ring-offset-ui-surface;
+  }
+  /* Dar alanda düğmeler DOM ve klavye sırasını koruyarak alt satıra geçer. */
+  .ui-dialog-actions {
+    @apply flex min-w-0 max-w-full flex-wrap items-center justify-end gap-2;
+  }
+  .ui-dialog-actions > button {
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  @media (max-width: 639px) {
+    .ui-dialog-actions > button {
+      height: auto;
+      min-height: 2.5rem;
+    }
+  }
+  .ui-kbd {
+    @apply inline-flex h-5 min-w-5 items-center justify-center rounded border border-ui-field/60 bg-ui-surface-2 px-1 font-mono font-semibold leading-none text-ui-text-2;
+    font-size: var(--ui-fs-min);
+  }
+  /* Tek basina duran onay kutusu: gorunum ayni kalir, tiklama alani 24 px. */
+  .ui-check-hit {
+    @apply inline-flex h-6 w-6 shrink-0 cursor-pointer select-none items-center justify-center align-middle;
+  }
+  .ui-check-hit:has(> input:disabled) {
+    cursor: default;
+  }
+  /* Atlama baglantisi (FE-28): yalniz klavye odagi aldiginda gorunur. */
+  .skip-link {
+    @apply fixed left-3 top-3 z-[200] -translate-y-24 rounded-lg bg-brand-600 px-4 py-2 text-sm font-bold text-white shadow-lg outline-none transition-transform;
+  }
+  .skip-link:focus {
+    @apply translate-y-0 ring-2 ring-white;
+  }
+
+  /* Kart: akis ici cam yuzey (bulaniklik yok; arkasinda yalniz sayfa zemini var). */
+  .card {
+    @apply rounded-xl border border-ui-line bg-ui-surface;
+    box-shadow: var(--ui-edge), var(--ui-e1);
+  }
+
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg px-3.5 py-2 text-sm font-semibold transition-colors;
+    @apply focus:outline-none focus-visible:ring-2 focus-visible:ring-ui-focus focus-visible:ring-offset-2 focus-visible:ring-offset-ui-surface;
+  }
+  .btn-primary {
+    @apply btn text-ui-accent-fg;
+  }
+  .btn-secondary {
+    @apply btn border border-ui-field/60 bg-ui-surface text-ui-text hover:bg-ui-surface-2;
+  }
+  .btn-danger {
+    @apply btn border border-ui-err/40 bg-ui-err-bg text-ui-err hover:brightness-95;
+    @apply dark:hover:brightness-110;
+  }
+  .btn-ghost {
+    @apply btn text-ui-text-3 hover:bg-ui-surface-3 hover:text-ui-text;
+  }
+  .btn-sm {
+    @apply px-2.5 py-1.5 text-xs;
+  }
+
+  .input {
+    @apply w-full rounded-lg border border-ui-field/70 bg-ui-surface px-3 py-2 text-sm text-ui-text placeholder:text-slate-500;
+    @apply focus:border-ui-accent focus:outline-none focus:ring-2 focus:ring-ui-focus/35;
+    @apply dark:placeholder:text-slate-400;
+  }
+  .label {
+    @apply mb-1.5 block text-xs font-semibold uppercase tracking-wide text-ui-text-3;
+  }
+
+  /* Birincil dolgu: mavi -> mor hafif gecis. Iki ucta da accent-fg >= 4.5:1. */
+  .ui-accent-fill,
+  .btn-primary {
+    background-color: rgb(var(--ui-accent));
+    background-image: linear-gradient(135deg, rgb(var(--ui-accent)), rgb(var(--ui-accent-2)));
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.22),
+      0 6px 16px -6px rgb(var(--ui-accent) / 0.55);
+  }
+  .ui-accent-fill:hover:not(:disabled),
+  .btn-primary:hover:not(:disabled) {
+    filter: brightness(1.08);
+  }
+  /* Pencere perdesi: arkadaki sayfayi karartir ve bulaniklastirir (yaprak oge). */
+  .ui-scrim {
+    background-color: var(--ui-scrim);
+    -webkit-backdrop-filter: var(--ui-scrim-filter);
+    backdrop-filter: var(--ui-scrim-filter);
+  }
+}
+
+/* --- Zengin metin editoru (RTE) icerik stilleri --- */
+.rte-content {
+  line-height: 1.6;
+}
+.rte-content img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 0.375rem;
+  margin: 0.25rem 0;
+}
+.rte-content ul {
+  list-style: disc;
+  margin-left: 1.25rem;
+}
+.rte-content ol {
+  list-style: decimal;
+  margin-left: 1.25rem;
+}
+.rte-content a {
+  color: #2563eb;
+  text-decoration: underline;
+}
+.dark .rte-content a {
+  color: rgb(var(--ui-accent));
+}
+/* Yapıştırılan satır içi yazı rengi o temada okunmuyorsa tema rengi (richDom.markInkColors). */
+.dark .rte-content [data-ink='dark'],
+:root:not(.dark) .rte-content [data-ink='light'] {
+  color: inherit !important;
+}
+.rte-content:empty::before {
+  content: attr(data-placeholder);
+  color: #64748b;
+}
+.dark .rte-content:empty::before {
+  color: #94a3b8;
+}
+
+/* --- Asama 6: zengin metin (tablo, alinti, kod, simge, baslik, atif, gorsel) --- */
+.rte-content table {
+  border-collapse: collapse;
+  margin: 0.5rem 0;
+  max-width: 100%;
+}
+.rte-content th,
+.rte-content td {
+  border: 1px solid rgb(var(--ui-field) / 0.55);
+  padding: 0.25rem 0.5rem;
+  vertical-align: top;
+  min-width: 1.5rem;
+}
+.rte-content th {
+  background: rgb(var(--ui-surface-3));
+  font-weight: 700;
+  text-align: left;
+}
+.rte-content caption {
+  caption-side: top;
+  padding: 0.125rem 0;
+  font-size: 0.8125rem;
+  font-style: italic;
+  color: rgb(var(--ui-text-2));
+  text-align: left;
+}
+.rte-content blockquote {
+  margin: 0.4rem 0;
+  border-left: 3px solid rgb(var(--ui-field) / 0.6);
+  padding: 0.1rem 0.75rem;
+  color: rgb(var(--ui-text-2));
+}
+.rte-content code {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: max(var(--ui-fs-min), 0.875em);
+  background: rgb(var(--ui-surface-3));
+  border-radius: 0.25rem;
+  padding: 0 0.25rem;
+}
+.rte-content hr {
+  margin: 0.6rem 0;
+  border: 0;
+  border-top: 1px solid rgb(var(--ui-field) / 0.6);
+}
+.rte-content h3,
+.rte-content h4,
+.rte-content h5,
+.rte-content h6 {
+  font-weight: 700;
+  margin: 0.5rem 0 0.25rem;
+}
+.rte-content h3 {
+  font-size: 1.05rem;
+}
+.rte-content h4 {
+  font-size: 0.975rem;
+}
+.rte-content sub,
+.rte-content sup {
+  font-size: 0.75em;
+  line-height: 0;
+}
+.rte-content a.rte-ref {
+  display: inline-block;
+  max-width: 100%;
+  border-radius: 0.25rem;
+  background: rgb(var(--ui-accent-soft));
+  color: rgb(var(--ui-accent-soft-fg));
+  padding: 0 0.3rem;
+  font-size: max(var(--ui-fs-min), 0.875em);
+  font-weight: 600;
+  text-decoration: none;
+  border: 1px solid rgb(var(--ui-accent) / 0.35);
+}
+.rte-content a.rte-ref:hover {
+  text-decoration: underline;
+}
+.rte-content .rte-ref-missing {
+  display: inline-block;
+  border-radius: 0.25rem;
+  background: rgb(var(--ui-surface-3));
+  color: rgb(var(--ui-text-3));
+  padding: 0 0.3rem;
+  font-size: max(var(--ui-fs-min), 0.875em);
+  font-style: italic;
+  border: 1px dashed rgb(var(--ui-field) / 0.6);
+}
+.rte-content .rte-ext-url {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: max(var(--ui-fs-min), 0.8em);
+  color: rgb(var(--ui-text-3));
+  word-break: break-all;
+}
+.rte-content .rte-ext-open {
+  border: 1px solid rgb(var(--ui-field) / 0.6);
+  border-radius: 0.25rem;
+  background: rgb(var(--ui-surface));
+  color: rgb(var(--ui-text-2));
+  font-size: max(var(--ui-fs-min), 0.75em);
+  line-height: 1;
+  padding: 0.1rem 0.3rem;
+  cursor: pointer;
+}
+.rte-content .rte-gloss {
+  border-bottom: 1.5px dotted rgb(var(--ui-accent));
+  cursor: help;
+}
+.rte-content .rte-img-loading {
+  min-width: 3rem;
+  min-height: 2rem;
+  background: rgb(var(--ui-surface-3));
+}
+.rte-content .rte-img-missing {
+  display: inline-block;
+  border: 1px dashed rgb(var(--ui-field) / 0.6);
+  border-radius: 0.25rem;
+  padding: 0 0.4rem;
+  font-size: max(var(--ui-fs-min), 0.8125em);
+  font-style: italic;
+  color: rgb(var(--ui-text-3));
+}
+.rte-editable table {
+  outline: 1px dashed rgb(var(--ui-field) / 0.35);
+}
+.rte-editable a[data-item-id],
+.rte-editable a[data-doc-id] {
+  background: rgb(var(--ui-accent-soft));
+  color: rgb(var(--ui-accent-soft-fg));
+  border: 1px solid rgb(var(--ui-accent) / 0.35);
+  border-radius: 0.25rem;
+  padding: 0 0.3rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+/* Canli kalite ipuclari (CSS Custom Highlight API; DOM'a dokunmaz) */
+::highlight(qa-blocking) {
+  text-decoration: underline wavy rgb(155 28 28);
+  text-decoration-thickness: 1.5px;
+}
+::highlight(qa-major) {
+  text-decoration: underline wavy rgb(180 83 9);
+  text-decoration-thickness: 1.5px;
+}
+::highlight(qa-minor) {
+  text-decoration: underline wavy rgb(7 82 109);
+  text-decoration-thickness: 1.5px;
+}
+::highlight(qa-info) {
+  text-decoration: underline dotted rgb(71 85 105);
+  text-decoration-thickness: 1.5px;
+}
+/* Koyu temada ayni cizgiler acik tonlarla. */
+html.dark ::highlight(qa-blocking) {
+  text-decoration-color: rgb(255 163 163);
+}
+html.dark ::highlight(qa-major) {
+  text-decoration-color: rgb(242 199 112);
+}
+html.dark ::highlight(qa-minor) {
+  text-decoration-color: rgb(134 207 238);
+}
+html.dark ::highlight(qa-info) {
+  text-decoration-color: rgb(152 165 190);
+}
+
+/* --- Belge Gorunumu: yazdirma (html.doc-printing yalniz yazdirma sirasinda eklenir) --- */
+@media print {
+  html.doc-printing aside,
+  html.doc-printing header,
+  html.doc-printing .no-print {
+    display: none !important;
+  }
+  html.doc-printing .print-only {
+    display: block !important;
+  }
+  html.doc-printing,
+  html.doc-printing body,
+  html.doc-printing #root,
+  html.doc-printing #root > div,
+  html.doc-printing #root > div > div {
+    height: auto !important;
+    overflow: visible !important;
+    background: #fff !important;
+  }
+  html.doc-printing main {
+    overflow: visible !important;
+    padding: 0 !important;
+  }
+  html.doc-printing .doc-block {
+    break-inside: avoid;
+    content-visibility: visible !important;
+    border-color: #cbd5e1 !important;
+  }
+  html.doc-printing .doc-view * {
+    color: #000 !important;
+    background: transparent !important;
+  }
+}
+
+/* --- Kontrast (WCAG AA, UI-19) -------------------------------------------
+   Acik temada beyaz uzerinde slate-400 (2.56:1) ve koyu temada slate-900
+   uzerinde slate-500/600 (3.7:1 / 2.4:1) metinler okunmuyordu. Acik koyu
+   varyanti AYRICA verilmis ogelere (dark:text-*) dokunulmaz.
+   V5: sayfa zemini artik renkli gecis; slate-500 (#64748b) gecisin en koyu
+   noktasinda 3.8:1'e dusuyordu. Acik temada eski soluk metin slate-600'e
+   iner: slate-400 asagidaki kuralla, slate-500 tailwind.config.js `textColor`
+   uzerinden (`--ui-muted-legacy`; hover / durum siniflari oldugu gibi calisir).
+   Koyu temada slate-400 ve slate-500 metinler ayni yolla (`--ui-muted-400`,
+   `--ui-muted-legacy`) text-3 tonuna acilir. */
+html:not(.dark) .text-slate-400 {
+  color: #475569; /* slate-600: beyazda 7.6:1, zemin gecisinin en kotu noktasinda >= 4.8:1 */
+}
+/* Dolu durum zemini (bg-ui-err) koyu temada ACIK bir tondur; ustundeki beyaz
+   metin 1.9:1 kaliyordu (bildirim sayaci, on kosul rozeti). Koyu murekkep. */
+html.dark .bg-ui-err.text-white {
+  color: rgb(var(--ui-err-bg));
+}
+/* Bos hucre isareti ("—", "·"): `text-slate-300 dark:text-slate-600` cifti iki
+   temada da 1.5:1 / 2.1:1 kaliyordu. Soluk metin rolune (text-3) baglanir;
+   hover rengi olan simge dugmeleri kapsam disi (kendi hover sinifi calissin). */
+.text-slate-300.dark\:text-slate-600:not([class*='hover:text-']) {
+  color: rgb(var(--ui-text-3));
+}
+html.dark .text-slate-600:not([class*='dark:text-']) {
+  color: #cbd5e1; /* slate-300 */
+}
+/* Koyu karsiligi verilmemis renkli -600 metinler (kartta 3-4:1) acik role
+   baglanir. -700 / -800 BILEREK yok: acik zeminli kutularda koyu kalmalidir.
+   Kendi hover metin rengi olan ogeler kapsam disi (hover rengi calissin). */
+html.dark .text-rose-600:not([class*='dark:text-']):not([class*='hover:text-']) {
+  color: rgb(var(--ui-err));
+}
+html.dark .text-emerald-600:not([class*='dark:text-']):not([class*='hover:text-']) {
+  color: rgb(var(--ui-ok));
+}
+html.dark .text-amber-600:not([class*='dark:text-']):not([class*='hover:text-']) {
+  color: rgb(var(--ui-warn));
+}
+html.dark .text-brand-600:not([class*='dark:text-']):not([class*='hover:text-']) {
+  color: rgb(var(--ui-accent));
+}
+
+/* Tartışma / bulgu çapası: şartname bloğunda odaklanan metin alıntısının vurgusu. */
+mark.ui-anchor-mark {
+  background: rgb(var(--ui-warn-bg));
+  color: inherit;
+  border-radius: 2px;
+  box-shadow: 0 0 0 2px rgb(var(--ui-warn) / 0.55);
+}
+
+/* ============================================================================
+   CAM KATMANI (V5, 26 §13.11) — yari saydam yuzeyler. TEK YERDEN yonetilir.
+
+   Nasil calisir
+   -------------
+   1. Dolgu saydamligi bir CSS degiskenidir. `bg-ui-surface` / `bg-ui-surface-2`
+      (tailwind.config.js `backgroundColor`) dolgusunu `--ui-glass-a` /
+      `--ui-glass-a2` ile carpar; `bg-ui-bg` sayfa zeminini gosterir
+      (`--ui-canvas-a`: 0 = saydam). Sinif adlari ve JSX degismez.
+   2. Baglam yalniz bu degiskenleri degistirir (degiskenler miras alinir):
+        akis yuzeyi (kart, panel, giris)   --ui-glass-flow    bulaniklik YOK
+        kabuk (ust cubuk, ray, alt gezinme) --ui-glass-shell   bulaniklik YOK
+        acilir katman (pencere, menu, ...)  --ui-glass-float   bulaniklik VAR
+        yapiskan / konumlu oge              1 (opak)           bulaniklik YOK
+        tablo tasiyan yuzey                 1 (opak)           bulaniklik YOK
+   3. Bulaniklik (backdrop-filter) yalniz ACILIR KATMANLARDA ve pencere
+      perdesinde vardir; tablo satiri / hucresi gibi tekrar eden ogelerde asla.
+      Pencere ve panel gibi icinde baska pencere acilabilen katmanlarda
+      bulaniklik `::before` yaprak ogesindedir: `backdrop-filter` tasiyan bir
+      kap, icindeki `position: fixed` ogeleri kendine hapseder (ic ice pencere
+      bozulurdu). Menu / secenek listesi yaprak oldugu ve kendi icinde
+      kaydigi icin dogrudan tasir.
+   4. Eski `bg-white` / `bg-slate-50` / `dark:bg-slate-900|800` yuzeyleri ayni
+      degiskenlere kopru ile baglanir (yalniz `--tw-bg-opacity`; renk ve
+      hover / durum siniflari oldugu gibi calisir).
+   5. `!important` yok. Geri dusus: `backdrop-filter` desteklenmiyorsa acilir
+      katman opaklasir; azaltilmis saydamlik tercihinde her yuzey opaktir;
+      azaltilmis hareket tercihinde bulaniklik kapanir ve acilir katman
+      opaklasir; yazdirmada cam katmani hic uygulanmaz.
+   ========================================================================== */
+@media screen {
+  /* --- 1. Sayfa zemini: sabit, sakin renk gecisi (kaydirmayla oynamaz) --- */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background: var(--ui-canvas);
+  }
+  /* Tam ekran sayfa kokleri zemini ortmez (giris, proje secimi, yonetim). */
+  html :is(.min-h-screen, .h-screen).bg-slate-100 {
+    background-color: transparent;
+  }
+
+  /* --- 2. Koruma: altindan icerik kayabilen ogeler OPAK kalir -------------
+     Yapiskan baslik / sabit sutun / konumlu kutu saydam olursa alttaki metin
+     ustune biner. Ozgullugu 0 (:where): asagidaki tarifler bunu gecersiz kilar. */
+  :where(
+    [class~='sticky'],
+    [class*=':sticky'],
+    [class~='fixed'],
+    [class*=':fixed'],
+    [class~='absolute'],
+    [class*=':absolute'],
+    [style*='position: sticky'],
+    [style*='position: fixed'],
+    [style*='position: absolute']
+  ) {
+    --ui-glass-a: 1;
+    --ui-glass-a2: 1;
+    --ui-canvas-a: 1;
+  }
+
+  /* Tablo tasiyan yuzey de opaktir: sabit sutun ve yapiskan baslik hucreleri
+     (yukaridaki kuralla opak) satirin geri kalaniyla ayni tonda kalir; uzun
+     tabloda okunabilirlik once gelir. `:has()` yoksa yalniz ton farki olusur. */
+  :where(.card, .bg-ui-surface, .bg-white):has(table, [role='grid'], [role='treegrid']) {
+    --ui-glass-a: 1;
+    --ui-glass-a2: 1;
+  }
+
+  /* --- 3. Kabuk: ust cubuk, alt gezinme, sol ray (akis icinde durur) ------- */
+  :is(header, nav, aside, footer):is(.bg-ui-surface, .bg-white):not(
+      [class~='sticky'],
+      [class*=':sticky'],
+      [class~='fixed'],
+      [class~='absolute']
+    ) {
+    --ui-glass-a: var(--ui-glass-shell);
+    --ui-glass-a2: var(--ui-glass-flow2);
+    --ui-canvas-a: 0;
+  }
+  @media (min-width: 1024px) {
+    /* Ray genis ekranda akis icindedir (lg:static); dar ekranda cekmecedir. */
+    :is(aside, nav)[class~='fixed'][class~='lg:static']:is(.bg-ui-surface, .bg-white) {
+      --ui-glass-a: var(--ui-glass-shell);
+      --ui-glass-a2: var(--ui-glass-flow2);
+      --ui-canvas-a: 0;
+    }
+  }
+
+  /* --- 4. Acilir katman: pencere, acilir panel, yan panel, bildirim -------
+     "Yuzey + yukseklik golgesi" = acilir katman. Icinde baska pencere
+     acilabildigi icin bulaniklik ::before yapraginda (bkz. 3. madde). */
+  .ui-glass-float,
+  [role='dialog'].card,
+  :is(.bg-ui-surface, .bg-white, .card):is(
+    .shadow-e2,
+    .shadow-e3,
+    .shadow-lg,
+    .shadow-xl,
+    .shadow-2xl
+  ) {
+    --ui-glass-a: var(--ui-glass-float);
+    --ui-glass-a2: var(--ui-glass-float);
+    --ui-canvas-a: 0.5;
+    isolation: isolate;
+  }
+  :is(
+    .ui-glass-float,
+    :is(.bg-ui-surface, .bg-white, .card):is(
+      .shadow-e2,
+      .shadow-e3,
+      .shadow-lg,
+      .shadow-xl,
+      .shadow-2xl
+    )
+  ):not(
+    [class~='fixed'],
+    [class~='absolute'],
+    [class~='sticky'],
+    [class~='relative'],
+    [style*='position']
+  ) {
+    position: relative;
+  }
+  :is(
+    .ui-glass-float,
+    [role='dialog'].card,
+    :is(.bg-ui-surface, .bg-white, .card):is(
+      .shadow-e2,
+      .shadow-e3,
+      .shadow-lg,
+      .shadow-xl,
+      .shadow-2xl
+    )
+  )::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    pointer-events: none;
+    -webkit-backdrop-filter: var(--ui-glass-filter);
+    backdrop-filter: var(--ui-glass-filter);
+  }
+  /* Menu ve secenek listesi yapraktir ve kendi icinde kayar: dogrudan tasir. */
+  :is([role='menu'], [role='listbox']):is(.bg-ui-surface, .bg-white) {
+    --ui-glass-a: var(--ui-glass-float);
+    --ui-glass-a2: var(--ui-glass-float);
+    -webkit-backdrop-filter: var(--ui-glass-filter);
+    backdrop-filter: var(--ui-glass-filter);
+  }
+  :is([role='menu'], [role='listbox']):is(.bg-ui-surface, .bg-white)::before {
+    content: none;
+  }
+  @media (max-width: 1023.98px) {
+    /* Dar ekranda ray icerigin ustune acilan cekmecedir: acilir katman. */
+    :is(aside, nav)[class~='fixed'][class~='lg:static']:is(.bg-ui-surface, .bg-white) {
+      /* Kenar boyunca bulaniklik zayiflar (tarayici kenari yansitir): biraz daha dolgun. */
+      --ui-glass-a: calc(var(--ui-glass-float) + 0.06);
+      --ui-glass-a2: var(--ui-glass-float);
+      isolation: isolate;
+    }
+    :is(aside, nav)[class~='fixed'][class~='lg:static']:is(.bg-ui-surface, .bg-white)::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      z-index: -1;
+      pointer-events: none;
+      -webkit-backdrop-filter: var(--ui-glass-filter);
+      backdrop-filter: var(--ui-glass-filter);
+    }
+  }
+
+  /* --- 5. Eski sinif koprusu (yalniz dolgu saydamligi) --------------------- */
+  html:not(.dark) .bg-white:not(.rounded-full) {
+    --tw-bg-opacity: var(--ui-glass-a);
+  }
+  html:not(.dark) .bg-slate-50 {
+    --tw-bg-opacity: var(--ui-glass-a2);
+  }
+  html.dark .dark\:bg-slate-900 {
+    --tw-bg-opacity: var(--ui-glass-a);
+    background-color: rgb(var(--ui-surface) / var(--tw-bg-opacity, 1));
+  }
+  html.dark .dark\:bg-slate-800 {
+    --tw-bg-opacity: var(--ui-glass-a2);
+    background-color: rgb(var(--ui-surface-2) / var(--tw-bg-opacity, 1));
+  }
+  /* Koyu temada eski slate renkleri de belirteclere baglanir. Ozgulluk (0,2,1):
+     hover / focus / disabled durum siniflari ((0,3,0) ve ustu) yine calisir. */
+  html.dark [class*='dark:bg-slate-800/'] {
+    background-color: rgb(var(--ui-surface-2) / 0.7);
+  }
+  html.dark [class*='dark:hover:bg-slate-800']:hover {
+    background-color: rgb(var(--ui-surface-2));
+  }
+  /* Ayni ogede koyu durum kenarligi (secili, hata) varsa o kazanir. */
+  html.dark
+    :is(.dark\:border-slate-700, .dark\:border-slate-800, [class*='dark:border-slate-800/']):where(
+      :not(
+        [class*='dark:border-brand'],
+        [class*='dark:border-rose'],
+        [class*='dark:border-amber'],
+        [class*='dark:border-emerald']
+      )
+    ) {
+    border-color: rgb(var(--ui-line));
+  }
+  html.dark
+    :is(.dark\:divide-slate-700, .dark\:divide-slate-800)
+    > :not([hidden])
+    ~ :not([hidden]) {
+    border-color: rgb(var(--ui-line));
+  }
+
+  /* --- 6. Vurgu dolgusu: mavi -> mor hafif gecis --------------------------- */
+  .bg-ui-accent {
+    background-image: linear-gradient(135deg, rgb(var(--ui-accent)), rgb(var(--ui-accent-2)));
+  }
+}
+
+/* --- 7. Geri dususler ------------------------------------------------------ */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root,
+  :root.dark {
+    --ui-glass-float: 0.98;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root,
+  :root.dark {
+    --ui-glass-float: 1;
+    --ui-glass-filter: none;
+    --ui-scrim-filter: none;
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  :root,
+  :root.dark {
+    --ui-glass-flow: 1;
+    --ui-glass-flow2: 1;
+    --ui-glass-shell: 1;
+    --ui-glass-float: 1;
+    --ui-glass-filter: none;
+    --ui-scrim-filter: none;
+  }
+}
+@media print {
+  :root,
+  :root.dark {
+    --ui-glass-flow: 1;
+    --ui-glass-flow2: 1;
+    --ui-canvas-a: 1;
+  }
+}
+
+/* ============================================================================
+   YAZI OLCEGI VE YOGUNLUK — tek merkez. Asagidaki sabit piksel siniflari
+   (text-[10px] ... text-[18px]) BILEREK burada yeniden eslenir: sinif adi 11 px
+   yazsa da ekranda en az --ui-fs-min (12 px) gorunur. Katmansizdir ve dosyanin
+   sonundadir; esit ozgullukte yardimci siniflari sirayla gecer. [data-density]
+   tasiyan alan (belge agaci, tablo) ayni degiskenleri degistirir.
+   ========================================================================== */
+[data-density='compact'] {
+  --ui-fs-min: 12px;
+  --ui-lh-xs: 0.9375rem;
+  --ui-fs-md: 12px;
+  --ui-fs-sm: 13px;
+  --ui-lh-sm: 1.125rem;
+  --ui-fs-lg: 13px;
+  --ui-lh-doc: 18px;
+}
+[data-density='comfortable'] {
+  --ui-fs-min: 13px;
+  --ui-fs-xs: 13px;
+  --ui-lh-xs: 1.125rem;
+  --ui-fs-md: 15px;
+  --ui-fs-sm: 15px;
+  --ui-lh-sm: 1.375rem;
+  --ui-fs-lg: 16px;
+  --ui-lh-doc: 25px;
+}
+[data-density] {
+  font-size: var(--ui-fs-md);
+}
+.text-\[9px\],
+.text-\[10px\],
+.text-\[10\.5px\],
+.text-\[11px\],
+.text-\[12px\] {
+  font-size: var(--ui-fs-min);
+}
+.text-\[12\.5px\],
+.text-\[13px\] {
+  font-size: var(--ui-fs-md);
+}
+.text-\[14px\] {
+  font-size: var(--ui-fs-lg);
+}
+/* Belge bolum basliklari govde metnine (--ui-fs-lg) gore olceklenir: her
+   yogunlukta baslik, altindaki metinden buyuk kalir. */
+.text-\[15px\] {
+  font-size: calc(var(--ui-fs-lg) + 1px);
+}
+.text-\[16px\] {
+  font-size: calc(var(--ui-fs-lg) + 2px);
+}
+.text-\[18px\] {
+  font-size: calc(var(--ui-fs-lg) + 4px);
+}
+.rte-content.leading-\[22px\] {
+  line-height: var(--ui-lh-doc);
+}
+
+/* --- 8. Hareket katmanı (2.5) -----------------------------------------------
+   Kısa, sade geçişler. Hepsi `prefers-reduced-motion: reduce` altında kapanır (öneri 47). */
+@keyframes gx-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes gx-pop {
+  0% {
+    transform: scale(1);
+  }
+  40% {
+    transform: scale(1.18);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+@keyframes gx-shake {
+  0%,
+  100% {
+    transform: none;
+  }
+  25% {
+    transform: translateX(-3px);
+  }
+  75% {
+    transform: translateX(3px);
+  }
+}
+@keyframes gx-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+@keyframes gx-slide-out {
+  to {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+}
+@keyframes gx-draw {
+  from {
+    stroke-dashoffset: var(--gx-len, 100);
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes gx-shimmer {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
+}
+@keyframes gx-fly {
+  0% {
+    opacity: 0;
+    transform: translate(-10px, 6px) scale(0.8);
+  }
+  30% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(28px, -14px) scale(0.9);
+  }
+}
+@keyframes gx-shrink {
+  to {
+    opacity: 0;
+    transform: translate(40px, 14px) scale(0.2);
+  }
+}
+@keyframes gx-toast-in {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.gx-page {
+  animation: gx-fade-in 150ms ease-out both;
+}
+.gx-pop {
+  animation: gx-pop 260ms ease-out;
+}
+.gx-shake {
+  animation: gx-shake 280ms ease-in-out;
+}
+.gx-pulse {
+  animation: gx-pulse 1.6s ease-in-out infinite;
+}
+.gx-done {
+  animation: gx-slide-out 320ms ease-in forwards;
+}
+.gx-draw {
+  stroke-dasharray: var(--gx-len, 100);
+  animation: gx-draw 450ms ease-out both;
+}
+.gx-fly {
+  animation: gx-fly 900ms ease-in forwards;
+}
+.gx-trash {
+  transform-origin: right bottom;
+  animation: gx-shrink 260ms ease-in forwards;
+}
+/* Sürüklenen blok: hafif gölge ve soluklaşma. */
+.gx-dragging {
+  opacity: 0.6;
+  box-shadow: 0 6px 16px rgb(0 0 0 / 0.18);
+}
+/* Blok türü dönüşünde renk geçişi. */
+[role='treeitem'][data-kind] {
+  transition:
+    background-color 400ms ease,
+    border-color 400ms ease,
+    color 400ms ease;
+}
+.gx-toast {
+  animation: gx-toast-in 180ms ease-out both;
+}
+.gx-skeleton {
+  background: linear-gradient(
+    90deg,
+    rgb(var(--ui-surface-2)) 25%,
+    rgb(var(--ui-line)) 37%,
+    rgb(var(--ui-surface-2)) 63%
+  );
+  background-size: 400% 100%;
+  animation: gx-shimmer 1.4s linear infinite;
+}
+.gx-press:active {
+  transform: scale(0.97);
+}
+.gx-press {
+  transition: transform 90ms ease-out;
+}
+.gx-select-row {
+  transition: background-color 150ms ease;
+}
+/* Gezinme: etkin sayfa çubuğu içeri kayarak belirir (yalnız CSS; tek öğe, ayrı kaydırıcı yok). */
+@keyframes gx-bar-in {
+  from {
+    opacity: 0;
+    transform: translateY(-60%) scaleY(0.2);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.gx-nav-bar {
+  animation: gx-bar-in 200ms ease-out both;
+}
+/* Tema değişimi: kök ve gövde renkleri yumuşak geçer. */
+html,
+body {
+  transition:
+    background-color 220ms ease,
+    color 220ms ease;
+}
+/* Kalın, yüksek kontrastlı odak halkası (öneri 48). */
+:focus-visible {
+  outline: 2px solid rgb(var(--ui-accent));
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .gx-page,
+  .gx-pop,
+  .gx-shake,
+  .gx-pulse,
+  .gx-done,
+  .gx-draw,
+  .gx-toast,
+  .gx-skeleton,
+  .qv-row-closed {
+    animation: none;
+  }
+  .qv-needle {
+    transition: none;
+  }
+  .gx-fly,
+  .gx-trash {
+    animation: none;
+  }
+  [role='treeitem'][data-kind] {
+    transition: none;
+  }
+  .gx-press {
+    transition: none;
+  }
+  .gx-press:active {
+    transform: none;
+  }
+}
+
+/* --- Kalite kadrani ve dogrulama grafikleri (qv) -----------------------------
+   Kapatilan bulgu satiri soluklasir; kadran ibresi yumusak doner (hareket azaltma ustte kapatir). */
+@keyframes qv-row-close {
+  from {
+    opacity: 1;
+    background-color: rgb(var(--ui-ok-bg));
+  }
+  to {
+    opacity: 0.7;
+    background-color: transparent;
+  }
+}
+.qv-row-closed {
+  animation: qv-row-close 420ms ease-out both;
+}
+.qv-needle {
+  transition: transform 600ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* Tek renkli (mono) degisken: yazdirmada otomatik, ekranda `mono` ozelligiyle. Dilimler
+   koyuluk farkiyla ayrilir; anlam zaten acik metin listesinde de yer alir. */
+.qv-mono .qv-fill {
+  fill: rgb(0 0 0 / var(--qv-ink, 0.6));
+}
+.qv-mono .qv-stroke {
+  stroke: rgb(0 0 0 / var(--qv-ink, 0.6));
+}
+@media print {
+  .qv-chart .qv-fill {
+    fill: rgb(0 0 0 / var(--qv-ink, 0.6));
+  }
+  .qv-chart .qv-stroke {
+    stroke: rgb(0 0 0 / var(--qv-ink, 0.6));
+  }
+  .qv-chart {
+    break-inside: avoid;
+  }
+  .qv-needle {
+    transition: none;
+  }
+}
+
+/* --- 9. Seviye renkleri (TİD, SGD, ASGD, TDAP, TAD) -------------------------
+   `r g b` üçlüleri; utils/levelTokens.js `rgb(var(--lvl-x) / a)` ile kullanır. Rozet kısaltmayı
+   yazar (renk tek başına anlam taşımaz); iki tema ayrı değerlerle kontrastı korur. */
+:root {
+  --lvl-tid: 146 78 0;
+  --lvl-sgd: 91 33 182;
+  --lvl-asgd: 3 105 161;
+  --lvl-tdap: 176 20 90;
+  --lvl-tad: 13 110 100;
+}
+:root.dark {
+  --lvl-tid: 252 196 110;
+  --lvl-sgd: 196 170 255;
+  --lvl-asgd: 125 211 252;
+  --lvl-tdap: 249 168 212;
+  --lvl-tad: 110 231 210;
+}
+
+/* html[lang] supplies Turkish dotted/dotless I casing. Keep uppercase
+   labels and acronyms. This changes presentation, never document text. */
+@media screen {
+  html :where(h1, h2, h3, h4, h5, h6, [role="heading"], th, summary, .btn,
+    .vmg-phases button, .card-title, .panel-title, .section-title, .page-title,
+    [role="columnheader"], [role="rowheader"], [role="toolbar"] a,
+    button, input[type="button"], input[type="submit"], [role="tab"],
+    [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"],
+    [role="button"]:not(.dm-card), nav a, [aria-current="page"]) {
+    text-transform: capitalize;
+  }
+
+  html :where(.rte-content, [contenteditable="true"], [data-preserve-case], code, pre, kbd,
+    .font-mono:not(button), .normal-case, .dm-card, .spec-print, [role="tooltip"],
+    textarea, input:not([type="button"]):not([type="submit"]), select),
+  html :where(.rte-content, [contenteditable="true"], [data-preserve-case], .spec-print)
+    :where(h1, h2, h3, h4, h5, h6, th, [role="heading"]) {
+    text-transform: none;
+  }
+}
+
+/* Shared page header, in normal flow even with help text and wrapped controls. */
+@media screen {
+  .gx-page-bar,
+  .sx-page-head.gx-page-bar,
+  .vmg header.gx-page-bar {
+    @apply flex min-w-0 shrink-0 flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border border-ui-line bg-ui-surface px-2 py-1;
+    min-height: 44px;
+    position: static;
+  }
+  .gx-page-bar > * { min-width: 0; max-width: 100%; }
+  .gx-page-bar :is(h1, h2):not(.sr-only) {
+    @apply text-base font-bold leading-tight tracking-tight text-ui-text;
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+  .gx-page-bar > :has([data-heading-help][aria-expanded="true"]) {
+    flex: 1 1 100%;
+  }
+  .gx-page-bar.gx-editor-bar { display: block; padding: 0; }
+  .gx-map-page:has(> .gx-page-bar + [data-testid="document-map"] > .dm-canvas:first-child) {
+    gap: 0;
+  }
+  .gx-map-page > .gx-page-bar:has(+ [data-testid="document-map"] > .dm-canvas:first-child) {
+    border-bottom-width: 0;
+    border-bottom-left-radius: 0;
+    border-bottom-right-radius: 0;
+  }
+  .gx-map-page > .gx-page-bar + [data-testid="document-map"]:not([data-full]) > .dm-canvas:first-child {
+    border-top-left-radius: 0;
+    border-top-right-radius: 0;
+  }
+}

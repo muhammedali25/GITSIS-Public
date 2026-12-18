@@ -1,0 +1,28 @@
+export const mapImpactMotionKeys = {
+  tr: {
+    show: 'Etkisini göster',
+    close: 'İzi kapat',
+    review: 'Bağı incele',
+    title: 'Etki incelemesi',
+    hint: 'İz, kayıtlı okların tersine ilerler. Dolaylı ilişkiler olası etkilere işaret eder.',
+    empty: 'Görünen dokümanlar arasında bu dokümanı karşılayan veya doğrulayan yok.',
+    count: (n) => `İncelenecek doküman sayısı ${n}.`,
+    stop: 'İz ilk şüpheli bağda durdu.',
+    details: 'Kayıtlı bağlar',
+    references: 'Doğrudan atıflar iz dışında tutuldu.',
+    depth: (n) => `${n}. adım`,
+  },
+  en: {
+    show: 'Show impact',
+    close: 'Close trace',
+    review: 'Review link',
+    title: 'Impact review',
+    hint: 'The trace runs against the stored arrows. Indirect relationships indicate possible impact.',
+    empty: 'No visible documents satisfy or verify this document.',
+    count: (n) => `Documents to review: ${n}.`,
+    stop: 'The trace stopped at the first suspect link.',
+    details: 'Stored links',
+    references: 'Direct references are excluded from the trace.',
+    depth: (n) => `Step ${n}`,
+  },
+}

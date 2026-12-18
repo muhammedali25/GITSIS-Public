@@ -1,0 +1,491 @@
+/* motion-product-tree.css — Ürün ağacı tuvali (pages/productTree/ProductTreeCanvas.jsx).
+   Hareketlerde YALNIZ transform / opacity oynar; süreler 120–320 ms, eğri motion-docmap.css ile
+   aynı (cubic-bezier(0.2, 0.8, 0.2, 1)). Yerleşim kayması (kart + bağ) JS ile (treeMotion.js) aynı
+   karede sürülür; burada kart içi durumlar (kaldırma, hedef halkası, yanıp sönme, iniş) vardır.
+   prefers-reduced-motion: reduce iken hepsi kapanır (dosya sonu). */
+
+/* --- Seviye paleti: seviye N -> (N-1) mod 6. Açık temada 100 zemin + 800 yazı, koyu temada 900 zemin
+   + 100 yazı (etiket yazısı iki temada da AA); --pt-c kart üst çizgisi (>= 3:1). ------------------ */
+:root {
+  --pt-c-1: 37 99 235;
+  --pt-t-1: 219 234 254;
+  --pt-i-1: 30 64 175;
+  --pt-c-2: 124 58 237;
+  --pt-t-2: 237 233 254;
+  --pt-i-2: 91 33 182;
+  --pt-c-3: 5 150 105;
+  --pt-t-3: 209 250 229;
+  --pt-i-3: 6 95 70;
+  --pt-c-4: 180 83 9;
+  --pt-t-4: 254 243 199;
+  --pt-i-4: 146 64 14;
+  --pt-c-5: 225 29 72;
+  --pt-t-5: 255 228 230;
+  --pt-i-5: 159 18 57;
+  --pt-c-6: 71 85 105;
+  --pt-t-6: 226 232 240;
+  --pt-i-6: 30 41 59;
+  --pt-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+:root.dark {
+  --pt-c-1: 96 165 250;
+  --pt-t-1: 30 58 138;
+  --pt-i-1: 219 234 254;
+  --pt-c-2: 167 139 250;
+  --pt-t-2: 76 29 149;
+  --pt-i-2: 237 233 254;
+  --pt-c-3: 52 211 153;
+  --pt-t-3: 6 78 59;
+  --pt-i-3: 209 250 229;
+  --pt-c-4: 251 191 36;
+  --pt-t-4: 120 53 15;
+  --pt-i-4: 254 243 199;
+  --pt-c-5: 251 113 133;
+  --pt-t-5: 136 19 55;
+  --pt-i-5: 255 228 230;
+  --pt-c-6: 148 163 184;
+  --pt-t-6: 51 65 85;
+  --pt-i-6: 226 232 240;
+}
+[data-lv='1'] {
+  --pt-c: var(--pt-c-1);
+  --pt-t: var(--pt-t-1);
+  --pt-i: var(--pt-i-1);
+}
+[data-lv='2'] {
+  --pt-c: var(--pt-c-2);
+  --pt-t: var(--pt-t-2);
+  --pt-i: var(--pt-i-2);
+}
+[data-lv='3'] {
+  --pt-c: var(--pt-c-3);
+  --pt-t: var(--pt-t-3);
+  --pt-i: var(--pt-i-3);
+}
+[data-lv='4'] {
+  --pt-c: var(--pt-c-4);
+  --pt-t: var(--pt-t-4);
+  --pt-i: var(--pt-i-4);
+}
+[data-lv='5'] {
+  --pt-c: var(--pt-c-5);
+  --pt-t: var(--pt-t-5);
+  --pt-i: var(--pt-i-5);
+}
+[data-lv='6'] {
+  --pt-c: var(--pt-c-6);
+  --pt-t: var(--pt-t-6);
+  --pt-i: var(--pt-i-6);
+}
+.pt-level {
+  background: rgb(var(--pt-t));
+  color: rgb(var(--pt-i));
+}
+
+/* --- Tuval ------------------------------------------------------------------------------------- */
+.pt-canvas {
+  touch-action: none;
+  cursor: default;
+  background-color: rgb(var(--ui-surface-2));
+  background-image: radial-gradient(rgb(var(--ui-line)) 1px, transparent 1.2px);
+  outline: none;
+}
+.pt-canvas[data-pan='true'],
+.pt-canvas[data-space='true'] {
+  cursor: grab;
+}
+.pt-canvas[data-panning='true'] {
+  cursor: grabbing;
+}
+.pt-canvas[data-drop='bad'] {
+  cursor: not-allowed;
+}
+.pt-world {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+  will-change: transform;
+}
+.pt-edges {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  overflow: visible;
+  pointer-events: none;
+}
+.pt-edge {
+  fill: none;
+  stroke: rgb(var(--ui-text-3) / 0.55);
+  stroke-width: 1.5px;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  transition: opacity 160ms ease-out;
+}
+.pt-edge[data-dim='true'] {
+  opacity: 0.25;
+}
+.pt-edge[data-hl='true'] {
+  stroke: rgb(var(--ui-accent) / 0.85);
+  stroke-width: 2px;
+}
+
+/* --- Düğüm: .pt-node (konum: JS) > .pt-shell (kaldırma / aralanma) > .pt-card --------------------- */
+.pt-node {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 50% 0;
+}
+.pt-node[data-ghost='true'] {
+  pointer-events: none;
+}
+.pt-shell {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transition:
+    transform 200ms var(--pt-ease),
+    opacity 160ms ease-out;
+}
+.pt-card {
+  position: relative;
+  height: 100%;
+  border-radius: 12px;
+  border: 1px solid rgb(var(--ui-line));
+  background: rgb(var(--ui-surface));
+  box-shadow: var(--ui-e1);
+  overflow: hidden;
+  cursor: pointer;
+  outline: none;
+}
+.pt-card::before {
+  /* seviye rengi üst çizgi */
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 3px;
+  background: rgb(var(--pt-c));
+}
+.pt-card[data-pending='true'] {
+  border-style: dashed;
+}
+/* Seçim halkası: kartın dışında, ölçek + saydamlıkla gelir (kutu gölgesi canlandırılmaz). */
+.pt-ring {
+  position: absolute;
+  inset: -4px;
+  border-radius: 15px;
+  border: 2px solid rgb(var(--ui-accent));
+  pointer-events: none;
+  opacity: 0;
+  transform: scale(0.97);
+  transition:
+    opacity 160ms ease-out,
+    transform 220ms var(--pt-ease);
+}
+.pt-node[data-selected='true'] .pt-ring {
+  opacity: 1;
+  transform: none;
+}
+.pt-card:focus-visible + .pt-ring,
+.pt-node:has(.pt-card:focus-visible) .pt-ring {
+  opacity: 1;
+  transform: none;
+}
+
+/* Üstüne gelince / odakta görünen denetimler: yer AYRILMIŞTIR (yalnız saydamlık değişir). */
+.pt-ctl {
+  opacity: 0;
+  transition: opacity 140ms ease-out;
+}
+.pt-node:hover .pt-ctl,
+.pt-node:focus-within .pt-ctl,
+.pt-node[data-selected='true'] .pt-ctl,
+.pt-node[data-menu='true'] .pt-ctl {
+  opacity: 1;
+}
+.pt-canvas[data-dragging='true'] .pt-ctl {
+  opacity: 0;
+}
+@media (hover: none) {
+  .pt-ctl {
+    opacity: 1;
+  }
+}
+.pt-toggle {
+  transition:
+    opacity 140ms ease-out,
+    transform 200ms var(--pt-ease);
+}
+.pt-toggle-chev {
+  transform: rotate(90deg);
+  transition: transform 200ms var(--pt-ease);
+}
+.pt-toggle[aria-expanded='false'] .pt-toggle-chev {
+  transform: none;
+}
+
+/* Arama: eşleşmeyenler soluk; eşleşenler bir kez nabız atar. */
+.pt-node[data-dim='true'] .pt-shell {
+  opacity: 0.3;
+}
+@keyframes pt-hit {
+  0% {
+    transform: scale(1);
+  }
+  40% {
+    transform: scale(1.045);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+.pt-shell[data-hit='true'] {
+  animation: pt-hit 320ms var(--pt-ease) 1;
+}
+
+/* Belge bağlandı: kart bir kez parlar, yeni rozet yukarıdan iner. */
+@keyframes pt-flash {
+  0% {
+    opacity: 0.55;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+.pt-flash {
+  position: absolute;
+  inset: 0;
+  border-radius: 12px;
+  background: rgb(var(--ui-accent) / 0.22);
+  pointer-events: none;
+  opacity: 0;
+}
+.pt-node[data-flash='true'] .pt-flash {
+  animation: pt-flash 520ms ease-out 1;
+}
+@keyframes pt-land {
+  0% {
+    opacity: 0;
+    transform: translateY(-10px) scale(0.7);
+  }
+  70% {
+    opacity: 1;
+    transform: translateY(1px) scale(1.04);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+.pt-chip[data-land='true'] {
+  animation: pt-land 300ms var(--pt-ease) both;
+}
+
+/* --- Sürükleme ----------------------------------------------------------------------------------- */
+/* Kaynak yer tutucu: kartın içi kaybolur, kesik çizgili çerçeve kalır. */
+.pt-node[data-placeholder='true'] .pt-card {
+  border-style: dashed;
+  border-color: rgb(var(--ui-text-3) / 0.6);
+  background: transparent;
+  box-shadow: none;
+}
+.pt-node[data-placeholder='true'] .pt-card > * {
+  opacity: 0;
+}
+.pt-node[data-placeholder='true'] .pt-ctl,
+.pt-node[data-placeholder='true'] .pt-ring {
+  opacity: 0;
+}
+/* İşaretçiyi izleyen kaldırılmış kopya. */
+.pt-ghost {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 60;
+  pointer-events: none;
+  transform-origin: 0 0;
+}
+.pt-ghost-in {
+  transform: scale(1.03);
+  box-shadow: var(--ui-e3, 0 12px 32px rgb(0 0 0 / 0.18));
+  border-radius: 12px;
+  animation: pt-lift 160ms var(--pt-ease) both;
+}
+@keyframes pt-lift {
+  from {
+    transform: scale(1);
+    opacity: 0.85;
+  }
+  to {
+    transform: scale(1.03);
+    opacity: 1;
+  }
+}
+.pt-ghost-reason {
+  opacity: 0;
+  transition: opacity 120ms ease-out;
+}
+.pt-ghost[data-bad='true'] .pt-ghost-reason {
+  opacity: 1;
+}
+.pt-ghost[data-bad='true'] .pt-ghost-in {
+  opacity: 0.85;
+}
+/* Geçersiz hedefler (kendisi + alt dalı) soluk. */
+.pt-node[data-invalid='true'] .pt-shell {
+  opacity: 0.4;
+}
+/* Hedef halkası (çocuk olarak bırak) + altındaki çocuk alanı ışıması. */
+.pt-target {
+  position: absolute;
+  inset: -5px;
+  border-radius: 16px;
+  border: 2px solid rgb(var(--ui-accent));
+  background: rgb(var(--ui-accent) / 0.06);
+  pointer-events: none;
+  opacity: 0;
+  transform: scale(0.96);
+  transition:
+    opacity 120ms ease-out,
+    transform 180ms var(--pt-ease);
+}
+.pt-glow {
+  position: absolute;
+  left: 8%;
+  right: 8%;
+  top: calc(100% + 10px);
+  height: 40px;
+  border-radius: 9999px;
+  background: radial-gradient(closest-side, rgb(var(--ui-accent) / 0.28), transparent);
+  pointer-events: none;
+  opacity: 0;
+  transform: scaleX(0.6);
+  transition:
+    opacity 140ms ease-out,
+    transform 220ms var(--pt-ease);
+}
+.pt-node[data-drop='child'] .pt-target,
+.pt-node[data-drop='child'] .pt-glow {
+  opacity: 1;
+  transform: none;
+}
+.pt-node[data-drop='bad'] .pt-target {
+  opacity: 1;
+  transform: none;
+  border-color: rgb(var(--ui-err));
+  border-style: dashed;
+  background: transparent;
+}
+/* Araya koyma: komşular aralanır, ince çizgi (uç kapaklı) belirir. */
+.pt-node[data-part='left'] .pt-shell {
+  transform: translateX(-10px);
+}
+.pt-node[data-part='right'] .pt-shell {
+  transform: translateX(10px);
+}
+.pt-insert {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 120ms ease-out;
+}
+.pt-insert[data-on='true'] {
+  opacity: 1;
+}
+.pt-insert-line {
+  position: absolute;
+  left: -1.5px;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  border-radius: 2px;
+  background: rgb(var(--ui-accent));
+}
+.pt-insert-cap {
+  position: absolute;
+  left: -6px;
+  width: 12px;
+  height: 3px;
+  border-radius: 2px;
+  background: rgb(var(--ui-accent));
+}
+
+/* --- Kısayol sayfası / menüler yaylanarak belirir ---------------------------------------------- */
+@keyframes pt-pop {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.pt-pop {
+  animation: pt-pop 160ms var(--pt-ease) both;
+}
+
+/* --- Tam ekran: çerçeve sayfayı kaplar (Fullscreen API varsa o da) ----------------------------- */
+.pt-full {
+  position: fixed;
+  inset: 0;
+  z-index: 39;
+  padding: 8px;
+  background: rgb(var(--ui-bg));
+}
+
+/* --- Boş durum: üç adımlı ipucu sırayla belirir -------------------------------------------------- */
+@keyframes pt-step-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.pt-step {
+  animation: pt-step-in 240ms var(--pt-ease) both;
+}
+.pt-step:nth-child(2) {
+  animation-delay: 80ms;
+}
+.pt-step:nth-child(3) {
+  animation-delay: 160ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pt-shell,
+  .pt-ring,
+  .pt-ctl,
+  .pt-toggle,
+  .pt-toggle-chev,
+  .pt-edge,
+  .pt-target,
+  .pt-glow,
+  .pt-insert,
+  .pt-ghost-reason {
+    transition: none;
+  }
+  .pt-shell[data-hit='true'],
+  .pt-node[data-flash='true'] .pt-flash,
+  .pt-chip[data-land='true'],
+  .pt-ghost-in,
+  .pt-pop,
+  .pt-step {
+    animation: none;
+  }
+  .pt-node[data-part='left'] .pt-shell,
+  .pt-node[data-part='right'] .pt-shell {
+    transform: none;
+  }
+}

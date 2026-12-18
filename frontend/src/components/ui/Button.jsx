@@ -1,0 +1,68 @@
+// ============================================================================
+//  Button.jsx — Duğme ve ikon duğmesi (05 §5.4). Tek biçim: birincil / ikincil /
+//  hayalet / tehlikeli; 26 (sm) · 32 (md) · 40 (lg) px. Yalnız ikonlu duğme
+//  `label` (aria-label + ipucu) ZORUNLU tutar.
+// ============================================================================
+import { forwardRef } from 'react'
+import Tooltip from './Tooltip.jsx'
+
+const VARIANT = {
+  primary: 'ui-accent-fill bg-ui-accent text-ui-accent-fg border border-transparent',
+  secondary: 'border border-ui-field bg-ui-surface text-ui-text hover:bg-ui-surface-2',
+  ghost: 'border border-transparent text-ui-text-2 hover:bg-ui-surface-3 hover:text-ui-text',
+  danger: 'border border-ui-err/50 bg-ui-err-bg text-ui-err hover:brightness-95',
+}
+const SIZE = {
+  sm: 'h-[26px] gap-1 px-2 text-xs',
+  md: 'h-8 gap-1.5 px-3 text-[13px]',
+  lg: 'h-10 gap-2 px-4 text-sm',
+}
+const ICON_SIZE = { sm: 'h-[26px] w-[26px]', md: 'h-8 w-8', lg: 'h-10 w-10' }
+
+const base =
+  'ui-focus inline-flex shrink-0 select-none items-center justify-center rounded-md font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50'
+
+export const Button = forwardRef(function Button(
+  { variant = 'secondary', size = 'md', loading = false, className = '', children, ...rest },
+  ref,
+) {
+  return (
+    <button
+      ref={ref}
+      type="button"
+      aria-busy={loading || undefined}
+      {...rest}
+      disabled={rest.disabled || loading}
+      className={`gx-press ${base} ${VARIANT[variant]} ${SIZE[size]} ${className}`}
+    >
+      {loading && (
+        <span
+          aria-hidden="true"
+          className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-current border-t-transparent"
+        />
+      )}
+      {children}
+    </button>
+  )
+})
+
+export const IconButton = forwardRef(function IconButton(
+  { label, shortcut = null, variant = 'ghost', size = 'md', className = '', children, ...rest },
+  ref,
+) {
+  return (
+    <Tooltip label={label} shortcut={shortcut}>
+      <button
+        ref={ref}
+        type="button"
+        aria-label={label}
+        {...rest}
+        className={`${base} ${VARIANT[variant]} ${ICON_SIZE[size]} ${className}`}
+      >
+        {children}
+      </button>
+    </Tooltip>
+  )
+})
+
+export default Button

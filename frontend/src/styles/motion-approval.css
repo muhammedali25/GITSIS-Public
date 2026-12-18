@@ -1,0 +1,217 @@
+/* ============================================================================
+   motion-approval.css — onay ekranlarının hareketleri (ma-*). Her biri kısa ve tek seferliktir;
+   en altta prefers-reduced-motion açıksa hepsi kapatılır (son durum yine görünür kalır).
+   ============================================================================ */
+
+/* 31: onay veren kişinin halkası yeşile döner (kalıcı halka + tek seferlik büyüyüp oturma). */
+.ma-ring-ok {
+  border-radius: 9999px;
+  box-shadow: 0 0 0 2px rgb(var(--ui-ok));
+}
+@keyframes ma-ring-pop {
+  0% {
+    box-shadow: 0 0 0 0 rgb(var(--ui-ok) / 0.7);
+  }
+  60% {
+    box-shadow: 0 0 0 6px rgb(var(--ui-ok) / 0);
+  }
+  100% {
+    box-shadow: 0 0 0 2px rgb(var(--ui-ok));
+  }
+}
+.ma-ring-pop {
+  animation: ma-ring-pop 600ms ease-out both;
+}
+
+/* 32: dört göz kilidi kısa sallanır, açıklama aşağıdan kayarak gelir. */
+@keyframes ma-lock-shake {
+  0%,
+  100% {
+    transform: none;
+  }
+  20% {
+    transform: translateX(-3px) rotate(-8deg);
+  }
+  45% {
+    transform: translateX(3px) rotate(8deg);
+  }
+  70% {
+    transform: translateX(-2px) rotate(-4deg);
+  }
+}
+.ma-lock-shake {
+  display: inline-flex;
+  animation: ma-lock-shake 420ms ease-in-out;
+}
+@keyframes ma-slide-down {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.ma-slide-down {
+  animation: ma-slide-down 260ms ease-out 120ms both;
+}
+
+/* 33: imza kabul edildi — mühür basılır (büyükten oturur). */
+@keyframes ma-stamp {
+  0% {
+    opacity: 0;
+    transform: scale(1.7) rotate(-6deg);
+  }
+  55% {
+    opacity: 1;
+    transform: scale(0.92) rotate(0deg);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+.ma-stamp {
+  display: inline-flex;
+  animation: ma-stamp 420ms cubic-bezier(0.2, 0.8, 0.3, 1) both;
+}
+
+/* 34: onay adımları sırayla dolar. */
+@keyframes ma-seg-fill {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+.ma-seg {
+  transform-origin: left center;
+}
+.ma-seg-on {
+  animation: ma-seg-fill 260ms ease-out both;
+  animation-delay: calc(var(--ma-i, 0) * 110ms);
+}
+
+/* 35: davet edilen kişinin satırı listeye kayarak girer. */
+@keyframes ma-slide-in {
+  from {
+    opacity: 0;
+    transform: translateX(-14px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.ma-slide-in {
+  animation: ma-slide-in 300ms ease-out both;
+}
+
+/* 36: kilit açılır (kulp yukarı kalkar) ve solar. */
+@keyframes ma-unlock {
+  0% {
+    opacity: 1;
+    transform: none;
+  }
+  40% {
+    opacity: 1;
+    transform: translateY(-4px) rotate(-14deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-12px) rotate(-22deg);
+  }
+}
+.ma-unlock {
+  display: inline-flex;
+  transform-origin: 30% 100%;
+  animation: ma-unlock 700ms ease-in forwards;
+}
+
+/* 37: durum rozeti değişince eski ve yeni çapraz solar. */
+@keyframes ma-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes ma-fade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+.ma-fade-in {
+  animation: ma-fade-in 240ms ease-out both;
+}
+.ma-fade-out {
+  animation: ma-fade-out 240ms ease-out both;
+  pointer-events: none;
+}
+
+/* 38: "düzenleme istendi" rozeti görülene kadar nabız atar. */
+@keyframes ma-attn {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgb(var(--ui-warn) / 0.55);
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgb(var(--ui-warn) / 0);
+  }
+}
+.ma-attn {
+  border-radius: 4px;
+  animation: ma-attn 1.4s ease-out infinite;
+}
+
+/* 40: zil yeni bildirimde bir kez sallanır. */
+@keyframes ma-bell {
+  0%,
+  100% {
+    transform: none;
+  }
+  15% {
+    transform: rotate(16deg);
+  }
+  35% {
+    transform: rotate(-14deg);
+  }
+  55% {
+    transform: rotate(9deg);
+  }
+  75% {
+    transform: rotate(-5deg);
+  }
+}
+.ma-bell {
+  display: inline-flex;
+  transform-origin: 50% 10%;
+  animation: ma-bell 700ms ease-in-out 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ma-ring-pop,
+  .ma-lock-shake,
+  .ma-slide-down,
+  .ma-stamp,
+  .ma-seg-on,
+  .ma-slide-in,
+  .ma-fade-in,
+  .ma-attn,
+  .ma-bell {
+    animation: none;
+  }
+  .ma-ring-pop {
+    box-shadow: 0 0 0 2px rgb(var(--ui-ok));
+  }
+  .ma-unlock,
+  .ma-fade-out {
+    display: none;
+  }
+}

@@ -1,0 +1,285 @@
+/* ==========================================================================
+   admin-plus.css — 50 madde (38–44): şifremi unuttum, sistem denetimi süzgeçleri,
+   sistem durumu, yedekleme, proje arşivi / kopya, çöp kutusu toplu seçimi.
+   Açık ve koyu tema; en küçük yazı 12px; hareket prefers-reduced-motion'da kapalı.
+   ========================================================================== */
+
+.ap-link {
+  font-weight: 600;
+  color: rgb(37 99 235);
+  background: none;
+  border: 0;
+  padding: 0.25rem 0;
+  cursor: pointer;
+}
+.ap-link:hover {
+  text-decoration: underline;
+}
+.ap-link:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.dark .ap-link {
+  color: rgb(147 197 253);
+}
+
+/* Bilgi / hata / başarı kutusu */
+.ap-note {
+  border-radius: 0.5rem;
+  border: 1px solid rgb(191 219 254);
+  background: rgb(239 246 255);
+  color: rgb(30 58 138);
+  padding: 0.5rem 0.75rem;
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+.ap-note--error {
+  border-color: rgb(253 164 175);
+  background: rgb(255 241 242);
+  color: rgb(159 18 57);
+}
+.ap-note--ok {
+  border-color: rgb(110 231 183);
+  background: rgb(236 253 245);
+  color: rgb(6 95 70);
+}
+.ap-note--warn {
+  border-color: rgb(252 211 77);
+  background: rgb(255 251 235);
+  color: rgb(120 53 15);
+}
+.dark .ap-note {
+  border-color: rgb(30 64 175 / 0.6);
+  background: rgb(23 37 84 / 0.45);
+  color: rgb(191 219 254);
+}
+.dark .ap-note--error {
+  border-color: rgb(136 19 55 / 0.6);
+  background: rgb(76 5 25 / 0.45);
+  color: rgb(253 164 175);
+}
+.dark .ap-note--ok {
+  border-color: rgb(6 95 70 / 0.6);
+  background: rgb(2 44 34 / 0.45);
+  color: rgb(167 243 208);
+}
+.dark .ap-note--warn {
+  border-color: rgb(146 64 14 / 0.6);
+  background: rgb(69 26 3 / 0.45);
+  color: rgb(253 230 138);
+}
+
+/* Sayaç rozeti (bekleyen sıfırlama istekleri) */
+.ap-count {
+  display: inline-flex;
+  min-width: 1.5rem;
+  justify-content: center;
+  border-radius: 9999px;
+  background: rgb(217 119 6);
+  color: #fff;
+  font-size: 0.75rem;
+  font-weight: 700;
+  padding: 0.0625rem 0.5rem;
+}
+.dark .ap-count {
+  background: rgb(245 158 11);
+  color: rgb(28 25 23);
+}
+
+/* Sessiz kehribar etiket (hız sınırına takılan sıfırlama isteği) */
+.ap-tag-warn {
+  display: inline-block;
+  border-radius: 0.375rem;
+  border: 1px solid rgb(252 211 77);
+  background: rgb(255 251 235);
+  color: rgb(120 53 15);
+  font-size: 0.75rem;
+  font-weight: 500;
+  padding: 0 0.375rem;
+}
+.dark .ap-tag-warn {
+  border-color: rgb(146 64 14 / 0.6);
+  background: rgb(69 26 3 / 0.45);
+  color: rgb(253 230 138);
+}
+
+/* Denetim süzgeçleri */
+.ap-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.75rem;
+}
+.ap-filter {
+  display: flex;
+  flex-direction: column;
+  min-width: 9rem;
+}
+.ap-filter--wide {
+  flex: 1 1 14rem;
+}
+.ap-filter-actions {
+  display: flex;
+  gap: 0.5rem;
+  margin-left: auto;
+}
+
+/* Sistem durumu satırları */
+.ap-status-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.ap-status-row {
+  display: grid;
+  grid-template-columns: 1rem minmax(9rem, 14rem) 1fr;
+  gap: 0.75rem;
+  align-items: start;
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid rgb(241 245 249);
+}
+.ap-status-row:last-child {
+  border-bottom: 0;
+}
+.dark .ap-status-row {
+  border-bottom-color: rgb(30 41 59);
+}
+.ap-dot {
+  width: 0.75rem;
+  height: 0.75rem;
+  margin-top: 0.3rem;
+  border-radius: 9999px;
+  background: rgb(16 185 129);
+}
+.ap-dot--warn {
+  background: rgb(245 158 11);
+}
+.ap-dot--error {
+  background: rgb(225 29 72);
+}
+.ap-status-label {
+  font-weight: 600;
+  font-size: 0.875rem;
+}
+.ap-status-value {
+  font-size: 0.875rem;
+}
+.ap-status-hint {
+  display: block;
+  margin-top: 0.125rem;
+  font-size: 0.75rem;
+  color: rgb(100 116 139);
+}
+.dark .ap-status-hint {
+  color: rgb(148 163 184);
+}
+
+/* Komut kutusu (yedek / geri yükleme) */
+.ap-code {
+  display: block;
+  white-space: pre-wrap;
+  word-break: break-all;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.8125rem;
+  border-radius: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  background: rgb(241 245 249);
+  color: rgb(15 23 42);
+}
+.dark .ap-code {
+  background: rgb(15 23 42);
+  color: rgb(226 232 240);
+}
+.ap-progress {
+  max-height: 12rem;
+  overflow: auto;
+}
+
+/* Arşiv şeridi (proje içinde, sakin) */
+.ap-archive-banner {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 1rem;
+  font-size: 0.875rem;
+  border-bottom: 1px solid rgb(203 213 225);
+  background: rgb(241 245 249);
+  color: rgb(51 65 85);
+}
+.dark .ap-archive-banner {
+  border-bottom-color: rgb(51 65 85);
+  background: rgb(30 41 59);
+  color: rgb(203 213 225);
+}
+
+/* Proje kartı arşiv rozeti ve görünüm seçici */
+.ap-archived-tag {
+  display: inline-block;
+  border-radius: 9999px;
+  padding: 0.0625rem 0.5rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  background: rgb(226 232 240);
+  color: rgb(51 65 85);
+}
+.dark .ap-archived-tag {
+  background: rgb(51 65 85);
+  color: rgb(226 232 240);
+}
+.ap-seg {
+  display: inline-flex;
+  border-radius: 0.5rem;
+  padding: 0.125rem;
+  background: rgb(226 232 240);
+}
+.dark .ap-seg {
+  background: rgb(30 41 59);
+}
+.ap-seg button {
+  border: 0;
+  background: none;
+  border-radius: 0.375rem;
+  padding: 0.25rem 0.75rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: rgb(71 85 105);
+  cursor: pointer;
+  transition: background-color 150ms ease;
+}
+.ap-seg button[aria-pressed='true'] {
+  background: #fff;
+  color: rgb(15 23 42);
+}
+.dark .ap-seg button {
+  color: rgb(148 163 184);
+}
+.dark .ap-seg button[aria-pressed='true'] {
+  background: rgb(51 65 85);
+  color: #fff;
+}
+
+/* Çöp kutusu toplu işlem çubuğu */
+.ap-bulkbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.5rem;
+  border: 1px solid rgb(191 219 254);
+  background: rgb(239 246 255);
+  font-size: 0.875rem;
+  color: rgb(30 58 138);
+}
+.dark .ap-bulkbar {
+  border-color: rgb(30 64 175 / 0.6);
+  background: rgb(23 37 84 / 0.45);
+  color: rgb(191 219 254);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ap-seg button {
+    transition: none;
+  }
+}

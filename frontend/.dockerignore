@@ -1,0 +1,13 @@
+node_modules
+pnpm-debug.log
+pnpm-debug.log*
+.env
+.env.*
+!.env.example
+.git
+dist
+dist-ssr
+# Only generated reports at the frontend root. src/pages/coverage is source.
+/coverage/
+test-results/
+# nginx conf is needed in final image; keep it

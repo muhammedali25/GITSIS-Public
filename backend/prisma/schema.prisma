@@ -1,0 +1,4138 @@
+// ============================================================================
+//  schema.prisma  —  GITSIS / RMT veri tabani semasi (PostgreSQL).
+//  Tum veri PROJE bazli izole edilir (project-isolated). Bir proje silinince
+//  ona ait tum kayitlar cascade ile temizlenir.
+//  Tablolar: Users, SystemRoles, Projects, ProjectFields, Requirements,
+//            TestCases, TraceabilityLinks, GlossaryTerms, AuditLogs,
+//            RefreshTokens, SystemAuditLogs.
+//  Issue #97: Personnel (passcode) ve proje-bazli Role modelleri KALDIRILDI.
+//  Tek kimlik dunyasi: User (sifre ile) -> SystemRole (roleKey, izinler).
+//  Onay oylari tamamen User tabanlidir (voterId = User UUID).
+//  Issue #85: User password -> passwordHash; sistem geneli auth olaylari
+//            SystemAuditLog'a, refresh token ozetleri RefreshToken'a yazilir.
+// ============================================================================
+
+generator client {
+  provider      = "prisma-client-js"
+  previewFeatures = ["views"]
+  // Debian slim (ARM64) icin dogru sorgu motoru ikili dosyasi uretilsin.
+  binaryTargets = ["native", "linux-arm64-openssl-3.0.x", "debian-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// --- Kullanicilar (kimlik dogrulama) ---------------------------------------
+//  Issue #85: Auth epik altyapisi — password -> passwordHash, clearanceLevel
+//  (ABAC, #87'de tuketilir), isActive / failedAttempts / lockedUntil kolonlari
+//  (kilitleme mantigi #86'da).
+//  `role` KORUNUR: display adi + eski veri fallback'i (PM_ROLE).
+//  Issue #101: Admin bir ROL'dur — ayri `systemRole` kolonu KALDIRILDI;
+//  konsol erisimi yalnizca `roleKey === 'admin'` ile belirlenir.
+model User {
+  id                 String          @id @default(uuid())
+  username           String          @unique
+  passwordHash       String
+  // LDAP user passwords never enter this database. Local accounts cannot be
+  // silently claimed by a directory user with the same username.
+  authProvider       String          @default("local")
+  ldapId             String?         @unique
+  ldapDn             String?
+  ldapSyncedAt       DateTime?
+  name               String
+  initials           String?
+  role               String          @default("System Engineer")
+  // Issue #101: sistem-geneli sabit role anahtari (SystemRole.key). `role`
+  // display adi olarak korunur; yetki bu anahtardan turetilir. Eski verilerde
+  // null olabilir (o zaman `role` eslesmesi - PM_ROLE - gecerli kalir).
+  roleKey            String?
+  // Inert legacy column retained for rollback. No personal classification is read or set by the application.
+  clearanceLevel     Int             @default(1)
+  isActive           Boolean         @default(true)
+  failedAttempts     Int             @default(0)
+  lockedUntil        DateTime?
+  // AUTH-10: varsayilan/admin tarafindan belirlenen parola. true iken yalniz
+  // parola degistirme + kimlik + cikis uclari calisir (403 PASSWORD_CHANGE_REQUIRED).
+  // Yalniz yerel (authProvider='local') hesaplarda etkilidir.
+  mustChangePassword Boolean         @default(false)
+  // Asama 5 (AUTH-01/AUTH-11/AUTHZ-07): oturum surumu. Access token `tv`
+  // tasir; requireAuth'un her istekteki DB okumasinda bu degerle karsilastirilir.
+  // Parola degisimi/sifirlamasi, pasiflestirme, rol/gizlilik degisimi bunu
+  // arttirir -> daha once verilmis TUM access token'lar aninda gecersizlesir.
+  tokenVersion       Int             @default(0)
+  // Adim 10 (parola politikasi): son parola belirleme zamani (sure dolumu icin; NULL = createdAt).
+  passwordChangedAt  DateTime?
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @default(now()) @updatedAt
+  // Issue #103: proje uyeligi User.projectId yerine coktan-coga ProjectMember
+  // uzerinden modellenir. PM'ler uyelik kaydi OLMADAN tum projelere erisir.
+  memberships        ProjectMember[]
+
+  // --- Sorumlu kullanici (is atama) ---------------------------------------
+  //  #114/#115'in coklu atama ozelligi Personel yerine USER tabanlidir
+  //  (#97 Personel'i kaldirdi). Atanabilmek icin kullanicinin projede
+  //  ProjectMember uyeligi olmalidir (bkz. src/assignees.js).
+  assignedRequirements   Requirement[]         @relation("RequirementAssignee")
+  assignedTestCases      TestCase[]            @relation("TestCaseAssignee")
+  requirementAssignments RequirementAssignee[]
+  testCaseAssignments    TestCaseAssignee[]
+
+  refreshTokens           RefreshToken[]
+  // Issue #105: kullanici bazli kayitli gorunumler (filtre + sutun + satir duzeni).
+  savedViews              SavedView[]
+  // Faz 1: madde duzenleme kilitleri (Polarion tarzi, kotumser).
+  editLocks               EditLock[]
+  // Faz 2 (IP-2.3): bildirim e-postasi (istege bagli; yalniz ic SMTP sunucusu).
+  email                   String?
+  notifications           Notification[]
+  notificationPreferences NotificationPreference[]
+  watches                 Watch[]
+  // Kabuk+: sik kullanilanlar ve kullanici dili (nullable; null = tarayici tercihi).
+  language                String?
+  favorites               UserFavorite[]
+  // Adim 10: parola gecmisi (politika `historyCount` > 0 iken yeniden kullanim reddi).
+  passwordHistory         PasswordHistory[]
+}
+
+// --- Proje uyeligi (Issue #103, coktan-coga) --------------------------------
+//  PM (roleKey='pm') uyelik kaydi TUTMAZ — erisimi isPM yoluyla saglanir.
+//  Normal kullanici yalnizca buradaki kayitlarla projelere girer; uyeligi
+//  olmayan kullanici hicbir projeyi goremez (liste + guard 403). Yetki
+//  kaynagi User.roleKey -> SystemRole kalir (proje-bazli override YOK).
+model ProjectMember {
+  id        String   @id @default(uuid())
+  projectId String
+  userId    String
+  // Faz 0 (Karar 4 / Y-6): kullanicinin BU projedeki rolu (SystemRole.key;
+  // SystemRole rol SABLONLARI katalogudur). Etkin proje izinleri buradan
+  // cozulur; User.roleKey yalniz sistem seviyesi yetenekler (proje acma,
+  // admin) ve yeni uyelikte onerilen varsayilan roldur. NULL = eski (goc
+  // oncesi) satir: User.roleKey'e duser (scripts/migrate-project-roles.mjs
+  // tum eski satirlari doldurur).
+  roleKey   String?
+  joinedAt  DateTime @default(now())
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, userId])
+  @@index([projectId])
+  @@index([userId])
+  @@index([projectId, roleKey])
+}
+
+// --- Sistem-geneli sabit roller (Issue #101) --------------------------------
+//  Personel/passcode dunyasindaki proje-bazli `Role` modelinden AYRI: bu,
+//  User.role icin SISTEM seviyesinde tanimli cekirdek roller + izinleridir
+//  (PM / System Engineer / Developer / Admin...). `permissions` 12 kademeli
+//  izin JSON'udur (frontend utils/permissions.js semasi). isSystem=true olan
+//  roller silinemez (yalnizca pasiflestirilebilir) — DO-178C tasarim karari.
+//  Ileride ozel (custom) rol eklemek icin zemin: isSystem=false + admin CRUD.
+model SystemRole {
+  id          String   @id @default(uuid())
+  key         String   @unique // 'pm' | 'system_engineer' | 'developer' | ...
+  name        String
+  // Faz 0: rol secicide gosterilen kisa aciklama (GET /api/roles).
+  description String   @default("")
+  permissions Json     @default("{}")
+  isSystem    Boolean  @default(false)
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @default(now()) @updatedAt
+}
+
+// --- Refresh tokenlari (Issue #85) -----------------------------------------
+//  #86'da kullanilacak: ham token ASLA saklanmaz, yalnizca SHA-256 ozeti
+//  (tokenHash) tutulur. Kullanici silinince tokenlari da cascade ile silinir.
+model RefreshToken {
+  id        String    @id @default(uuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  revokedAt DateTime?
+  // Asama 5 (AUTH-11): rotasyonla tuketildigi an. Tuketilmis bir belirtec
+  // (yaris penceresi disinda) yeniden sunulursa calinma sayilir: kullanicinin
+  // tum oturumlari sonlandirilir (refresh iptal + tokenVersion++).
+  rotatedAt DateTime?
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+// --- Sistem geneli denetim kayitlari (Issue #85) ---------------------------
+//  Proje-ceperli AuditLog'dan AYRI: auth/system olaylari (login, lock,
+//  admin islemleri) global olarak buraya yazilir. userId null olabilir
+//  (ornegin basarisiz login — kimlik dogrulanamamis).
+model SystemAuditLog {
+  id        String   @id @default(uuid())
+  userId    String?
+  action    String
+  metadata  Json     @default("{}")
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@index([createdAt])
+}
+
+// --- Giris kisitlama sayaclari (Asama 5, AUTH-03 kalanlari) -----------------
+//  (hesap + kaynak) cifti kilidi, hesap geneli yavaslatma ve kaynak (IP) hiz
+//  siniri sayaclari surec belleginde degil burada tutulur: yeniden baslatmada
+//  kaybolmaz, birden cok backend ornegi arasinda paylasilir. Satirlar atomik
+//  INSERT ... ON CONFLICT DO UPDATE ile guncellenir; zamanlar epoch-ms (saat
+//  dilimi bagimsiz). `expiresAtMs` gecmis satirlar periyodik olarak silinir.
+//  scope: 'pair' (subject=kullanici, source=IP) | 'account' (source='') |
+//         'rl:<limiter>' (subject=limiter anahtari, source='').
+model LoginThrottle {
+  scope         String
+  subject       String
+  source        String  @default("")
+  count         Int     @default(0)
+  firstAtMs     BigInt
+  lastAtMs      BigInt
+  lockedUntilMs BigInt?
+  expiresAtMs   BigInt
+
+  @@id([scope, subject, source])
+  @@index([expiresAtMs])
+  @@index([subject])
+}
+
+// --- Silinen kullanici mezar tasi (AUTH-19) ---------------------------------
+//  Kullanici silinince AuditLog.actor / RequirementHistory.changedBy gibi
+//  FK'siz UUID'ler sahipsiz kalmasin diye kimlik ozeti (ad/kullanici adi)
+//  silme aninda buraya yazilir. id = silinen User.id (ayni UUID). Parola,
+//  belirtec ya da dizin kimligi SAKLANMAZ.
+model UserTombstone {
+  id        String   @id
+  username  String
+  name      String
+  roleKey   String?
+  deletedAt DateTime @default(now())
+  deletedBy String?
+
+  @@index([username])
+}
+
+// Administrative connection settings are encrypted before persistence.
+model SystemSetting {
+  key       String   @id
+  value     String
+  updatedAt DateTime @updatedAt
+}
+
+// --- Projeler ---------------------------------------------------------------
+model Project {
+  addressKey String? @unique
+  whatIfPublications WhatIfPublication[]
+  approvalDeadlines   ApprovalDeadline[]
+  approvalDelegations ApprovalDelegation[]
+  documentApprovalRounds    DocumentApprovalRound[]
+  documentApprovalDecisions DocumentApprovalDecision[]
+  documentVisits            DocumentVisit[]
+  documentPendingChanges    DocumentPendingChange[]
+  componentDocuments        ComponentDocument[]
+  // Urun agaci (08-urun-agaci-tasarimi): derinlige gore seviye adlari. Bos = varsayilan adlar
+  // (Urun, Alt sistem, Birim, Parca; daha derini "Seviye N").
+  componentLevels           String[] @default([])
+  id                                 String   @id @default(uuid())
+  name                               String
+  description                        String   @default("")
+  // text_id onegi: <codePrefix>-<TIP>-<NNN> (orn. PROJ-USR-001).
+  // Proje bazlidir; bos birakilirsa DEFAULT_CODE_PREFIX kullanilir.
+  codePrefix                         String   @default("PROJ")
+  // --- Parca No (Part No) yapilandirmasi (Issue #135) ---------------------
+  //  partNoFormat : bicim sablonu. 'N' = rakam, diger karakterler ayirac
+  //                 olarak aynen korunur (orn. "NNN.NN.NNN" -> 320.00.001).
+  //  partNoBlockStep : KOK seviyedeki dallara otomatik blok atanirken
+  //                 kullanilan adim (orn. 10 -> 010, 020, 030...). Dal kendi
+  //                 blogunu `partNoBlock` ile elle de belirleyebilir (hem
+  //                 Requirement hem Component uzerinde ayni anlamda).
+  partNoFormat                       String   @default("NNN.NN.NNN")
+  partNoBlockStep                    Int      @default(10)
+  // --- Onay politikasi (TRC-04/05/06, DOM-03) -------------------------------
+  //  Varsayilanlar bugunku davranisi korur (hepsi kapali / 1 onaylayici).
+  //  requireFourEyes  : kaydin yazari/son icerik degistireni onay OYU veremez.
+  //  requireSignature : onay/red oyu, oy verenin parolasiyla elektronik imza ister.
+  //  minApprovers     : konsensus icin en az bu kadar FARKLI onaylayan kullanici.
+  requireFourEyes                    Boolean  @default(false)
+  requireSignature                   Boolean  @default(false)
+  minApprovers                       Int      @default(1)
+  // --- Faz 1 (Karar 1/5): proje profili ------------------------------------
+  //  Proje acilirken secilir: 'general' | 'do178c' | 'empty'. Belge tiplerini
+  //  (DocumentType) tohumlar; tipler sonradan proje bazinda duzenlenir.
+  profile                            String   @default("general")
+  // --- Faz 2 (IP-2.5): onay oyu icin kapanmis gozden gecirme sarti ---------
+  //  true iken bir kayda ONAY oyu yalniz GUNCEL surumu kapanmis bir gozden
+  //  gecirme kampanyasinda kapsanmissa ve acik engelleyici/onemli bulgusu
+  //  yoksa verilebilir (src/reviewGate.js). Varsayilan kapali (bugunku davranis).
+  approvalRequiresClosedReview       Boolean  @default(false)
+  // --- 1b (IP-1.1 / IP-1.2): yapilandirilabilir veri modeli ----------------
+  //  Madde tipi / bag tipi / bag kurali her degisikliginde artar; 0 = proje
+  //  model satiri tasimiyor (YERLESIK model gecerli, src/dataModel.js).
+  //  Istemciler modeli bu surumle onbellege alir.
+  dataModelVersion                   Int      @default(0)
+  // --- 5a (IP-5.3 / IP-5.4): belge baseline'i -------------------------------
+  //  baselineRequiresApproved : true iken belge baseline'i, kapsamdaki tum
+  //                 maddeler onayli ve acik engelleyici/onemli bulgu yokken
+  //                 alinabilir (aksi 409 BASELINE_PRECONDITIONS). Varsayilan
+  //                 KAPALI: ayni denetimler yalniz UYARI olarak raporlanir.
+  //  baselineSignatureRoles   : baseline imza anlamlari listesi
+  //                 [{ key, label, required, fourEyes, order }]; NULL = yerlesik
+  //                 varsayilan (Hazirlayan / Kontrol eden / Onaylayan).
+  baselineRequiresApproved           Boolean  @default(false)
+  baselineSignatureRoles             Json?
+  // --- Faz 3 (IP-3.1 / IP-3.5): supheli yayilimi ve degisiklik talebi --------
+  //  suspectPropagation : 'direct' (varsayilan; bugunku tek adim) | 'transitive'
+  //                       (bag tipi bayraklarina gore yon tutarli zincirleme).
+  //  suspectMaxDepth    : zincirleme yayilimin derinlik siniri (1..50).
+  //  changeRequiresRequest : true iken imzali belge baseline'indaki bir ogeyi
+  //                       duzenlemek acik ve onayli bir degisiklik talebi ister
+  //                       (409 CHANGE_REQUEST_REQUIRED). Varsayilan KAPALI.
+  //  changeRequestCloseRequiresApproval : true iken talep kapanisi kapsamdaki
+  //                       ogelerin yeniden onaylanmis olmasini ister.
+  suspectPropagation                 String   @default("direct")
+  suspectMaxDepth                    Int      @default(10)
+  changeRequiresRequest              Boolean  @default(false)
+  changeRequestCloseRequiresApproval Boolean  @default(false)
+  // --- Asama 6 (IP-6.3): yazim kalitesi -------------------------------------
+  //  qualitySettings         : kural ac/kapa, ciddiyet, zorunluluk kipi, ozel
+  //                            belirsiz sozcukler, EARS kipi (quality.js
+  //                            normalizeQualitySettings). NULL = varsayilan.
+  //  approvalRequiresQuality : true iken acik ENGELLEYICI kalite bulgusu olan
+  //                            ogeye onay oyu verilemez (409 QUALITY_REQUIRED).
+  //  changeNoteRequired      : 'never' (varsayilan) | 'approved_documents' | 'always'
+  //                            icerik degisikliginde degisiklik notu zorunlulugu.
+  qualitySettings                    Json?
+  approvalRequiresQuality            Boolean  @default(false)
+  changeNoteRequired                 String   @default("never")
+  // --- 5b (IP-5.1): yapilandirilabilir yasam dongusu ---------------------------
+  //  Workflow satiri her degisiklikte artar; 0 = proje satir tasimiyor (profilin
+  //  YERLESIK yasam dongusu gecerli, src/workflow.js BUILTIN_WORKFLOWS).
+  workflowVersion                    Int      @default(0)
+  // Adim 10 (IP-9.3): proje bu kurum sablonundan acildiysa (bilgi; sablon degisikligi projeyi degistirmez).
+  createdFromTemplateId              String?
+  // --- Adim 10 (IP-9.7, SK-5): tehlike / risk modulu --------------------------
+  //  hazardsEnabled        : modul acik mi (varsayilan KAPALI = bugunku davranis).
+  //  hazardSettings        : risk matrisi, emniyet seviyesi listesi, emniyet gereksinimi
+  //                          olcutu, kabul kurallari (src/hazards.js normalizeHazardSettings).
+  //                          NULL = profilin varsayilan matrisi (src/hazardProfiles.js).
+  //  hazardSettingsVersion : ayar her degisikliginde artar (degerlendirme bu surumu saklar).
+  hazardsEnabled                     Boolean  @default(false)
+  // L12 / D19: uzman modullerin proje varsayilani { <modul>: true | false } (yalniz
+  // profil varsayilanindan sapmalar; NULL = sapma yok). Anahtarlar frontend/src/utils/expertModules.js.
+  expertModules                      Json?
+  // Optional choices and default for newly assigned document labels. Existing labels are immutable on settings changes.
+  documentClassification             Json?
+  hazardSettings                     Json?
+  hazardSettingsVersion              Int      @default(0)
+  // Madde 42: arsiv (salt okunur; varsayilan listede gizli; geri alinabilir). NULL = etkin proje.
+  archivedAt                         DateTime?
+  archivedBy                         String?
+  archiveReason                      String?
+  createdAt                          DateTime @default(now())
+  updatedAt                          DateTime @default(now()) @updatedAt
+
+  fields               ProjectField[]
+  attributeDefs        AttributeDefinition[]
+  requirements         Requirement[]
+  testCases            TestCase[]
+  links                TraceabilityLink[]
+  glossary             GlossaryTerm[]
+  audit                AuditLog[]
+  whatIfScenarios      WhatIfScenario[]
+  whatIfEffortRevisions WhatIfEffortRevision[]
+  linkBulkBatches      LinkBulkBatch[]
+  importUndoBatches    ImportUndoBatch[]
+  testResultImports    TestResultImportBatch[]
+  members              ProjectMember[]
+  approvals            Approval[]
+  snapshots            ProjectSnapshot[]
+  baselineSets         BaselineSet[]
+  navGroups            NavGroup[]
+  navItems             NavItem[]
+  history              RequirementHistory[]
+  documents            ProjectDocument[]
+  trashArchives        TrashArchive[]
+  comments             Comment[]
+  savedViews           SavedView[]
+  components           Component[]
+  idCounters           IdCounter[]
+  usedIdentifiers      UsedIdentifier[]
+  qualityResults       QualityResult[]
+  qualityFindings      QualityFinding[]
+  qualityWaivers       QualityWaiver[]
+  qualityCandidates    QualityCandidateFinding[]
+  backgroundJobs      ProjectBackgroundJob[]
+  expiredAuditPackages AuditPackageTombstone[]
+  // Faz 1: belge zinciri
+  documentTypes        DocumentType[]
+  specDocuments        Document[]
+  documentNodes        DocumentNode[]
+  // Belge haritasi: belgeler arasi serbest baglar ve tuval konumlari
+  documentLinks        DocumentLink[]
+  documentMapPositions DocumentMapPosition[]
+  documentMapAnnotations DocumentMapAnnotation[]
+  complianceRecords    ComplianceRecord[]
+  editLocks            EditLock[]
+  ingestions           IngestionProposal[]
+  // Faz 2: gozden gecirme
+  commentThreads       CommentThread[]
+  changeProposals      ChangeProposal[]
+  reviewCampaigns      ReviewCampaign[]
+  reviewRecords        ReviewRecord[]
+  notifications        Notification[]
+  watches              Watch[]
+  favorites            UserFavorite[]
+  // 1b: veri modeli
+  itemTypes            ItemType[]
+  linkTypes            LinkType[]
+  linkRules            LinkRule[]
+  // 5a: oge surumleri ve baseline imzalari
+  itemVersions         ItemVersion[]
+  baselineSignatories  BaselineSignatory[]
+  baselineSignatures   BaselineSignature[]
+  // Faz 3: supheli nedenleri ve degisiklik talepleri
+  suspectCauses        SuspectCause[]
+  changeRequests       ChangeRequest[]
+  changeRequestTargets ChangeRequestTarget[]
+  changeRequestImpacts ChangeRequestImpact[]
+  // 7a: Word sablonu, yakalama kurallari, Word gidis-donus
+  documentTemplates    DocumentTemplate[]
+  captureRuleSets      CaptureRuleSet[]
+  roundTripExports     RoundTripExport[]
+  roundTripOperations  RoundTripOperation[]
+  // 5b: yasam dongusu
+  workflows            Workflow[]
+  workflowTransitions  WorkflowTransition[]
+  // Adim 10 (Asama 4 kalani, Asama 8): test plani / dongu / ortam, kusur, ek, olcum, pano, zamanlanmis rapor
+  testEnvironments     TestEnvironment[]
+  testPlans            TestPlan[]
+  testCycles           TestCycle[]
+  defects              Defect[]
+  attachments          Attachment[]
+  metricSnapshots      MetricSnapshot[]
+  dashboards           Dashboard[]
+  scheduledReports     ScheduledReport[]
+  generatedReports     GeneratedReport[]
+  // Adim 10 (IP-9.7): tehlike kaydi, bagi, risk degerlendirmesi, kalinti risk kabulu
+  hazards              Hazard[]
+  hazardLinks          HazardLink[]
+  hazardAssessments    HazardAssessment[]
+  hazardAcceptances    HazardAcceptance[]
+  docxDerivedImages DocxDerivedImage[]
+  verificationActivityTypes          VerificationActivityType[]
+  verificationActivities             RequirementVerificationActivity[]
+}
+
+// --- Proje SILME gerekcesi (izlenebilirlik) ---------------------------------
+//  Proje silinince o projeye ait AuditLog kayitlari da CASCADE ile silinir
+//  (Project.audit FK, onDelete: Cascade) — yani "neden silindi" gerekcesini
+//  normal AuditLog'a yazmak anlamsizdir, o kayit projeyle BIRLIKTE yok olur.
+//  Bu tablo projeye FK ILE BAGLI DEGILDIR (duz string id + ad kopyasi) —
+//  proje silindikten SONRA da izlenebilir kalir. Yalnizca PM gorebilir
+//  (GET /api/project-deletions).
+model ProjectDeletionLog {
+  id                String             @id @default(uuid())
+  projectId         String
+  projectName       String
+  reason            String
+  actor             String?
+  // BSL-26: silme aninda cozulmus aktor adi ve arsivlenen denetim satiri sayisi.
+  actorName         String?
+  archivedAuditRows Int                @default(0)
+  deletedAt         DateTime           @default(now())
+  archivedAudit     ArchivedAuditLog[]
+}
+
+// --- Silinen projenin denetim izi arsivi (BSL-26) ---------------------------
+//  Proje silinince AuditLog satirlari CASCADE ile gider; silmeden ONCE ayni
+//  transaction'da buraya kopyalanir. Aktor adi/kullanici adi YAZMA ANINDA
+//  cozulur (sonradan kullanici silinse de okunur). FK'siz proje kimligi;
+//  satirlar degistirilemez/silinemez (ldap-abac.sql tetikleyicisi). Yalniz
+//  admin disa aktarir (GET /api/admin/project-deletions/:id/audit).
+model ArchivedAuditLog {
+  id             String             @id
+  deletionId     String
+  projectId      String
+  clearanceLevel Int                @default(1)
+  action         String
+  entityType     String?
+  entityId       String?
+  textId         String?
+  field          String?
+  oldValue       String?
+  newValue       String?
+  message        String?
+  reason         String?
+  actor          String?
+  actorName      String?
+  actorUsername  String?
+  createdAt      DateTime
+  archivedAt     DateTime           @default(now())
+  deletion       ProjectDeletionLog @relation(fields: [deletionId], references: [id], onDelete: Restrict)
+
+  @@index([deletionId, createdAt])
+  @@index([projectId])
+}
+
+// --- Snaphotlar (baseline / sürüm) ----------------------------------------
+//  Belirli bir andaki proje verisinin donmus kopyası. SnapshotItem,
+//  o andaki tüm Requirement/TestCase/GlossaryTerm + Link kayıtlarını
+//  JSON blob olarak saklar (salt okunur, gelecek restore/diff için).
+model ProjectSnapshot {
+  // Legacy snapshots default to the highest level until the forward backfill
+  // computes the maximum classification of their frozen and live contents.
+  clearanceLevel       Int                 @default(5)
+  id                   String              @id @default(uuid())
+  projectId            String
+  name                 String
+  // --- Baseline etiketleme (Issue #128) -----------------------------------
+  //  label       : surum etiketi (v1.0, SRR, PDR, CDR...). Serbest metin —
+  //                proje/sirket sozlugu degisebilir, sabit liste dayatilmaz.
+  //  description : aciklama/gerekce ("neden bu noktada donduruldu").
+  //  isBaseline  : RESMI baseline mi? Isaretliyse kayit DONDURULUR:
+  //                duzenlenemez, normal yoldan silinemez (bkz. baselines.js).
+  //  kind        : 'manual'   — kullanicinin aldigi siradan snapshot
+  //                'baseline' — resmi baseline (isBaseline=true ile birlikte)
+  //                'safety'   — restore ONCESI otomatik alinan guvenlik
+  //                             kopyasi; islemin geri alinabilmesini saglar.
+  //  reason      : baseline/guvenlik kopyasi icin zorunlu gerekce metni.
+  //  restoredFromId: 'safety' kayitlarinda, hangi snapshot'a donulurken
+  //                alindigini gosterir (izlenebilirlik). FK DEGILDIR: kaynak
+  //                snapshot sonradan silinse de bu iz kalmalidir.
+  label                String?
+  description          String              @default("")
+  isBaseline           Boolean             @default(false)
+  kind                 String              @default("manual")
+  reason               String?
+  restoredFromId       String?
+  // --- Baseline KAPSAMI (Issue #128) --------------------------------------
+  //  DOORS'ta baseline MODUL (dokuman) seviyesinde alinir. Burada modul =
+  //  sol menu sayfasi (pageKey; bkz. src/modules.js).
+  //
+  //  scope     : 'project' — tum proje (modules = null)
+  //              'module'  — yalnizca `modules` listesindeki modul(ler)
+  //  modules   : kapsamdaki pageKey listesi; proje kapsaminda NULL.
+  //  moduleKey : kapsam TEK modulse o modul. Surum gecmisi bu alana gore
+  //              ayrilir: her modulun sayaci bagimsiz ilerler.
+  //  version   : ayni kapsam icindeki kacinci BASELINE (1'den baslar).
+  //              Siradan snapshot/guvenlik kopyasi surum almaz -> null.
+  //  setId     : birden cok modul baseline'i tek bir SET altinda toplandiysa
+  //              (orn. "CDR paketi" = SRS v1.0 + SDD v1.2), o set.
+  scope                String              @default("project")
+  modules              Json?
+  moduleKey            String?
+  version              Int?
+  setId                String?
+  // --- 5a (IP-5.4): BELGE kapsamli baseline (scope = 'document') ----------
+  //  documentId          : kok belge (FK DEGIL: belge silinse de baseline
+  //                        donmus kayit olarak kalir ve kimligi izlenebilir).
+  //  documentIds         : kapsamdaki belgeler (kok + istege bagli alt belgeler).
+  //  documentVersionLabel: baseline'in kaydettigi belge surum etiketi (belge
+  //                        icinde asla yeniden kullanilmaz).
+  //  contentHash         : belgenin ICERIK ozeti (degisti mi denetimi icin;
+  //                        butunluk ozetinden ayri: zaman damgalari girmez).
+  documentId           String?
+  documentIds          Json?
+  documentVersionLabel String?
+  contentHash          String?
+  createdBy            String?
+  createdAt            DateTime            @default(now())
+  project              Project             @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  signatories          BaselineSignatory[]
+  signatures           BaselineSignature[]
+  // Set silinirse iceri̇ndeki̇ modul baseline'lari KALIR (SetNull): baseline
+  // dondurulmus bir kayittir, bir gruplamanin kaldirilmasi onu yok etmez.
+  set                  BaselineSet?        @relation(fields: [setId], references: [id], onDelete: SetNull)
+  items                SnapshotItem[]
+
+  @@unique([projectId, name])
+  @@index([projectId])
+  @@index([projectId, createdAt])
+  @@index([projectId, isBaseline])
+  @@index([projectId, moduleKey])
+  @@index([setId])
+  @@index([projectId, clearanceLevel])
+  @@index([projectId, documentId])
+}
+
+// --- Baseline SET (proje baseline'i) ---------------------------------------
+//  Birden cok MODUL baseline'ini tek bir teslim noktasi altinda toplar:
+//  "CDR paketi" = SRS v1.0 + SDD v1.2 + Test Plani v1.0. Setin kendisi de ad
+//  ve surum etiketi alir. Icerdigi baseline'lar ayri ProjectSnapshot
+//  satirlaridir; her biri KENDI modul surum gecmisinde ilerler.
+model BaselineSet {
+  id          String            @id @default(uuid())
+  projectId   String
+  name        String
+  label       String?
+  description String            @default("")
+  reason      String?
+  createdBy   String?
+  createdAt   DateTime          @default(now())
+  project     Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  snapshots   ProjectSnapshot[]
+
+  @@unique([projectId, name])
+  @@index([projectId])
+}
+
+model SnapshotItem {
+  id         String          @id @default(uuid())
+  snapshotId String
+  // 'requirement' | 'testcase' | 'glossary' | 'link' | 'attributeDef' |
+  // 'navLayout' | 'externalLink'.
+  //   externalLink (Issue #128): bir ucu KAPSAM DISINDA kalan bag. Geri
+  //   yuklenmez (hedef bu baseline'in parcasi degildir) ama hedefin o anki
+  //   text_id'si ve SURUMU ile birlikte saklanir, boylece izlenebilirlik
+  //   zinciri modul baseline'inda da kopmaz.
+  entityType String
+  entityId   String
+  data       Json // o anki kaydın tam kopyası (field-by-field)
+  createdAt  DateTime        @default(now())
+  snapshot   ProjectSnapshot @relation(fields: [snapshotId], references: [id], onDelete: Cascade)
+
+  @@index([snapshotId])
+  @@index([snapshotId, entityType])
+  @@index([entityType, entityId])
+}
+
+// --- Yorumlar (ana varliklar uzerinde ekip ici iletisim) --------------------
+//  ONAY/REVIEW SURECINDEN BAGIMSIZDIR: yorum eklemek bir kaydin durumunu,
+//  onayini veya kilidini ETKILEMEZ; yalnizca ekip ici not/soru alanidir.
+//
+//  GENERIC: tek tablo tum ana varliklara hizmet eder (entityType + entityId).
+//  Bu yuzden entityId'ye foreign key KONULMAZ — hedef tablo satira gore
+//  degisir. Varligin gercekten ayni projede oldugu YAZMA aninda dogrulanir
+//  (bkz. src/comments.js assertEntityInProject).
+//
+//  authorName / authorRole ANLIK KOPYADIR: kullanici silinse ya da rolu
+//  degisse bile yorumun yazildigi andaki kimlik korunur (izlenebilirlik).
+model Comment {
+  clearanceLevel Int      @default(1)
+  id             String   @id @default(uuid())
+  projectId      String
+  entityType     String // 'requirement' | 'testcase' | 'glossary'
+  entityId       String
+  // Issue #97: tek kimlik dunyasi — yazan her zaman User.id'dir.
+  authorId       String
+  authorName     String
+  authorRole     String?
+  text           String
+  createdAt      DateTime @default(now())
+  project        Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  // Bir varligin yorumlari kronolojik cekilir; sorgu deseni birebir bu index.
+  @@index([projectId, entityType, entityId, createdAt])
+  @@index([projectId])
+  @@index([projectId, clearanceLevel])
+}
+
+// Separate from live rows, including downloads, search and raw SQL joins.
+model TrashArchive {
+  id             String   @id @default(uuid())
+  projectId      String
+  kind           String
+  originalId     String
+  title          String
+  code           String?
+  clearanceLevel Int
+  deletedAt      DateTime @default(now())
+  deletedBy      String
+  deletedByName  String
+  deleteReason   String
+  payload        Json
+  content        Bytes?
+  project        Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, kind, originalId])
+  @@index([projectId, kind, deletedAt, id])
+}
+
+// --- Proje Dokumanlari (Dokuman Kutuphanesi) -------------------------------
+//  Kullanicinin bilgisayarindan yukledigi PDF / Excel belgeleri. Dosya icerigi
+//  (bytea) veritabaninda saklanir; boylece backend konteyneri yeniden
+//  olusturulsa bile kutuphane kalici kalir (DB Docker volume uzerindedir).
+//  Listeleme sorgulari `content` alanini ASLA secmez (bkz. src/documents.js).
+model ProjectDocument {
+  id                  String              @id @default(uuid())
+  projectId           String
+  fileName            String
+  ext                 String // '.pdf' | '.xlsx' | '.xls'
+  mimeType            String
+  size                Int // bayt
+  description         String              @default("")
+  uploadedBy          String?
+  content             Bytes
+  // Issue: dokumandan metin secerek gereksinim olusturma. Yukleme aninda
+  // cikarilan duz metin; kullanici bunun uzerinde secim yapar ve secimin
+  // karakter araligi gereksinime kaynak olarak yazilir. Bu yuzden metnin
+  // KARARLI olmasi sart: bir kez cikarilir, bir daha degismez (aksi halde
+  // eski gereksinimlerin sourceStart/End araliklari kayar).
+  extractedText       String?
+  // 'pending' | 'ready' | 'unsupported' (orn. eski .xls) | 'failed'
+  textStatus          String              @default("pending")
+  // AUTHZ-06/IMX-15: gizlilik etiketi (ABAC; db.js `classified` kumesi suzer).
+  clearanceLevel      Int                 @default(1)
+  createdAt           DateTime            @default(now())
+  project             Project             @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  // Bu dokumandan turetilmis gereksinimler. Dokuman silinirse gereksinim
+  // SILINMEZ (SetNull) — bkz. Requirement.sourceDocument.
+  sourcedRequirements Requirement[]       @relation("RequirementSource")
+  // Faz 1: bu dosyadan beslenen belge kaplari ve madde cikarma onerileri.
+  specDocuments       Document[]          @relation("DocumentSourceFile")
+  ingestions          IngestionProposal[]
+  // 7a: bu dosyayi saklayan Word sablonu surumleri (silme engellenir).
+  templates           DocumentTemplate[]
+  // Adim 10 (IP-4.7): bu dosyaya isaret eden ekler (silme engellenir).
+  attachments         Attachment[]
+  fileIntentLinks     FileIntentLink[]
+  docxImages DocxDerivedImage[] @relation("DocxImageSource")
+  docxOrigin DocxDerivedImage? @relation("DocxImageFile")
+  verificationEvidence RequirementVerificationActivity[]
+
+  @@unique([projectId, id])
+
+  @@index([projectId])
+  @@index([projectId, createdAt])
+  @@index([projectId, clearanceLevel])
+}
+
+// --- Onay oylari (consensus, Issue #97: tamamen User tabanli) ---------------
+//  Bir gereksinim/test icin bir kullanicinin onayi. voterId artik HER ZAMAN
+//  User UUID'sidir (eski 'PM' sentinel'i ve personnelId kaldirildi). Gerekli
+//  oy verenler = PM'ler + projeye atanmis, o bilesende approve izni olan
+//  uyeler (bkz. backend/src/cascade.js getRequiredVoters).
+model Approval {
+  clearanceLevel       Int       @default(1)
+  id                   String    @id @default(uuid())
+  projectId            String
+  entityType           String
+  entityId             String
+  voterId              String
+  voterName            String
+  // Issue #126: satir artik bir "oy yuvasi"dir. Onay havuzu (getRequiredVoters)
+  // disindan gelen yetkililer de bu tabloya 'pending' ile davet edilir.
+  //   'approve' -> onayladi (konsensusa sayilir)
+  //   'reject'  -> reddetti (konsensusu bloklar)
+  //   'pending' -> onaya davet edildi, henuz oy vermedi (konsensusu bloklar)
+  decision             String    @default("approve")
+  // Oyun gerekcesi ("Yorum Ekle"). Oy kaydiyla birebir iliskilidir.
+  comment              String?
+  // Davet eden kullanici (User.id). Dolu ise satir bir davetten dogmustur;
+  // oy geri cekildiginde satir SILINMEZ, 'pending'e doner (davet korunur).
+  invitedById          String?
+  // Belge onay listesiyle ONAYLANAN kaydin onaylayan oylari (gorev tanimi 27).
+  // Yalniz kayit onayliyken anlamlidir: liste sonradan degisse ya da kayit belgeden
+  // ciksa bile onay, verildigi kisilerle gecerli kalir.
+  requested            Boolean   @default(false)
+  // Elektronik imza (Project.requireSignature acikken doldurulur). Parola ASLA
+  // saklanmaz; yalnizca imza ani, anlami ve imzalanan icerik surumu tutulur.
+  signedAt             DateTime?
+  signatureMeaning     String? // 'approve' | 'reject'
+  signedContentVersion Int? // varligin `version` degeri (imza aninda)
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @default(now()) @updatedAt
+  project              Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, entityType, entityId, voterId])
+  @@index([projectId, entityType, entityId])
+  @@index([projectId, clearanceLevel])
+}
+
+// --- BILESEN (Component) — ELLE tanimli urun kirilimi (Issue #138) ---------
+//  Issue #129'da "Bilesenler" sayfasi PBS agacindan TURETILIYORDU: bir
+//  gereksinim dugumunun alt kirilimi varsa o dugum bilesen sayiliyordu. Bu,
+//  gercek calisma sirasinin TERSIDIR — ekip once urunun bilesenlerini
+//  (Su Pompasi Unitesi, MODA, MODB...) tanimlar, gereksinimler bunun USTUNE
+//  kurulur. Bu tablo bileseni KENDI BASINA bir kayit yapar: gereksinim
+//  olmadan da var olur, elle olusturulur, duzenlenir, silinir, siralanir ve
+//  kendi altina alt bilesen alabilir.
+//
+//  TURETILMIS bilesenler kaybolmaz: mevcut projeler PBS kaynagiyla calismaya
+//  devam eder; tek seferlik ice aktarma (POST .../components/import-from-pbs)
+//  agaci bu tabloya cevirir (bkz. src/components.js).
+//
+//  SIRALAMA (sortIndex): kullanicinin verdigi sira KORUNUR — ada ya da
+//  numaraya gore yeniden siralanmaz. Kardesler arasinda benzersiz degildir
+//  (esitlikte createdAt belirler); tasima/siralama islemleri araligi yeniden
+//  numaralar.
+//
+//  PARCA NO (#135): bilesen kendi basina bir kayit oldugu icin urun kimligi
+//  de ARTIK BURADA yasar. Otomatik atama yalnizca ONERIDIR: kullanici
+//  numarayi bos birakabilir ya da elle verebilir. Proje icinde TEKILDIR.
+model Component {
+  clearanceLevel Int      @default(1)
+  id             String   @id @default(uuid())
+  projectId      String
+  parentId       String?
+  name           String
+  description    String   @default("")
+  partNo         String?
+  // Bu dalin COCUKLARINA verecegi onek (orn. MODA -> "320"); bos ise
+  // dugumun kendi Parca No'sunun blok bolumu kullanilir (bkz. src/partNo.js).
+  partNoBlock    String?
+  sortIndex      Int      @default(0)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @default(now()) @updatedAt
+
+  project       Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  // Alt bilesen: ust silinirse alt kirilim de silinir. Sunucu yine de
+  // kullanicidan onay ister (force) — sessiz toplu silme YOKTUR.
+  parent        Component?    @relation("ComponentTree", fields: [parentId], references: [id], onDelete: Cascade)
+  children      Component[]   @relation("ComponentTree")
+  // Bilesene bagli gereksinimler. Bilesen silinince gereksinim SILINMEZ,
+  // yalnizca bag bosa duser (SetNull).
+  requirements  Requirement[] @relation("RequirementComponent")
+  // Faz 1: alt sistem belgesi bu bilesene aittir (istege bagli).
+  specDocuments Document[]
+  // Urun agaci: kalem <-> belge bagi (cok-cok). Document.componentId "birincil" kalemdir.
+  documentLinks ComponentDocument[]
+
+  @@unique([projectId, partNo])
+  @@index([projectId, parentId])
+  @@index([projectId, clearanceLevel])
+}
+
+// Urun agaci (08-urun-agaci-tasarimi): bir belge birden cok kaleme, bir kalem birden cok belgeye
+// baglanir. Kendi gizlilik etiketi YOKTUR: bag, okuyan HEM kalemi HEM belgeyi gorebiliyorsa
+// gorunur (db.js clearancePolicy iki ucu birden suzer).
+model ComponentDocument {
+  id          String   @id @default(uuid())
+  projectId   String
+  componentId String
+  documentId  String
+  createdAt   DateTime @default(now())
+  createdBy   String?
+
+  project   Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  component Component @relation(fields: [componentId], references: [id], onDelete: Cascade)
+  document  Document  @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@unique([componentId, documentId])
+  @@index([projectId])
+  @@index([documentId])
+}
+
+// --- Dinamik "Alan" (Field / Disiplin) secenekleri (proje bazli) -----------
+model ProjectField {
+  id        String  @id @default(uuid())
+  projectId String
+  name      String
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, name])
+  @@index([projectId])
+}
+
+// --- Sol menu duzeni: gruplar + sayfa yerlesimi (proje bazli) --------------
+//  ONEMLI: Kullanici yalnizca GRUPLAMA yapar; gereksinim/test TIPLERI ve
+//  sayfa anahtarlari (pageKey) SABITTIR (bkz. navDefaults.js). Boylece
+//  DO-178C hiyerarsi kurallari ve 12 kademeli izin matrisi etkilenmez.
+model NavGroup {
+  id        String    @id @default(uuid())
+  projectId String
+  name      String
+  order     Int       @default(0)
+  createdAt DateTime  @default(now())
+  project   Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  items     NavItem[]
+
+  @@unique([projectId, name])
+  @@index([projectId])
+}
+
+model NavItem {
+  id          String    @id @default(uuid())
+  projectId   String
+  // null => grupsuz (en ust seviyede gorunur). Grup silinince item'lar
+  // SetNull ile grupsuz seviyeye duser; hicbir sayfa kaybolmaz.
+  groupId     String?
+  // Temel sayfa tipi (SABIT liste — navDefaults.js NAV_PAGE_KEYS).
+  // Ayni pageKey birden fazla menu ogesinde kullanilabilir: kullanici bir
+  // gruba ayni tipten birden cok "ozel sayfa" ekleyebilir (farkli ad/filtre).
+  pageKey     String
+  // Ozel sayfa etiketi. null => varsayilan i18n etiketi kullanilir.
+  label       String?
+  // Ozel sayfanin Alan (disiplin) filtresi. null => filtre yok, tam liste.
+  // Tipler sabit kaldigi icin ayrisma bu filtre uzerinden saglanir.
+  fieldFilter String?
+  // Ozel sayfanin gereksinim TIPI filtresi (yalnizca birden fazla tipi
+  // birlikte gosteren pageKey'lerde anlamlidir, orn. req-subsystem'in
+  // Software/Hardware Requirement'i birlikte gosterdigi durum). null =>
+  // filtre yok, o pageKey'in tum tipleri birlikte gosterilir. Gecerli
+  // degerler navDefaults.js PAGE_TYPE_OPTIONS ile sinirlidir.
+  typeFilter  String?
+  order       Int       @default(0)
+  project     Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  group       NavGroup? @relation(fields: [groupId], references: [id], onDelete: SetNull)
+
+  @@index([projectId])
+}
+
+// --- Gereksinimler (User / System / Software / Hardware) --------------------
+model Requirement {
+  id                        String                @id @default(uuid())
+  projectId                 String
+  // PBS (Urun Agaci) hiyerarsisi — adjacency list (Issue #9).
+  // TraceabilityLink 'Satisfies' cok-ebeveynli izlenebilirlik semantigini
+  // korur; parentId ise agac gezinme icin TEK ebeveynli yapiyi tutar.
+  parentId                  String?
+  text_id                   String
+  title                     String                @default("") // opsiyonel — bos ise UI aciklamayi baslik yerine gosterir
+  description               String                @default("")
+  type                      String // 'User Requirement' | 'System Requirement' | 'Software Requirement' | 'Hardware Requirement'
+  field                     String? // dinamik Alan / disiplin
+  status                    String                @default("In Review")
+  // Asama 1 (K8/REQ-09): iyimser kilit — her icerik guncellemesinde artar;
+  // PUT gövdesindeki expectedVersion farkliysa 409 VERSION_CONFLICT.
+  version                   Int                   @default(1)
+  // Modular oznitelikler (Priority, DAL Level, ve projeye ozel her turlu ek
+  // alan) artik sabit kolon degil; AttributeDefinition tarafindan tanimlanan
+  // semaya gore bu JSONB torbada saklanir. Bkz. src/attributes.js.
+  attributes                Json                  @default("{}")
+  author                    String?
+  approvalStatus            String                @default("Pending") // 'Pending' | 'Approved'
+  // 5b: yasam dongusu durumu (son ELLE gecis; NULL = baslangic). Etkin durum
+  // onay durumuyla birlikte hesaplanir (workflow.js effectiveState). Icerik degil:
+  // surum artirmaz.
+  workflowState             String?
+  locked                    Boolean               @default(false) // onaylandiginda kilitlenir
+  clearanceLevel            Int                   @default(1) // Issue #85: ABAC (#87) icin — varsayilan 1
+  relatedDocuments          String[]              @default([]) // Etki analizinde gosterilen ilgili dokuman/etiket listesi
+  // --- Kaynak izlenebilirligi (dokumandan metin secerek olusturma) --------
+  //  Gereksinim bir dokuman pasajindan turetildiyse burada baglanir.
+  //  ONEMLI: Dokuman silinince gereksinim SILINMEZ; yalnizca bag bosa duser
+  //  (onDelete: SetNull). Alinti ve dokuman adi ANLIK KOPYA olarak saklanir
+  //  ki bag koptuktan sonra da UI "kaynak dokuman silinmis: <ad>" diyebilsin.
+  sourceDocumentId          String?
+  sourceStart               Int? // extractedText icindeki karakter araligi [start, end)
+  sourceEnd                 Int?
+  sourceQuote               String? // secilen pasajin kopyasi (dokuman silinse de kalir)
+  sourceDocumentName        String? // dokuman adinin anlik kopyasi
+  // --- Sorumlu kullanici (is atama) ---------------------------------------
+  //  #97/A karari: atama USER tabanlidir (eski Personnel degil); atanabilmek
+  //  icin kullanicinin projede ProjectMember uyeligi olmalidir. Kullanici
+  //  silinince gereksinim SILINMEZ, atama bosa duser (SetNull).
+  assigneeId                String?
+  // --- Parca No (Part No) — Issue #135 -------------------------------------
+  //  PBS agacinin dugumleri ayni zamanda URUN kirilimidir (montaj / alt
+  //  montaj / donanim / gomulu yazilim). "Bilesenler" sayfasi (#129) bu
+  //  agactan turetildigi icin parca kimligi BURADA, dugumun kendisinde
+  //  yasar — ayri bir tablo (ve ayri bir ekran) gerekmez.
+  //
+  //  Numara DALA baglidir: ust dugum kendi blogunu belirler (partNoBlock,
+  //  orn. MODA -> "320"), cocuk o bloktan siradaki bos numarayi alir. Boylece
+  //  ayni ADA sahip iki dugum (MODA/ALT1 ve MODB/ALT1) farkli numara alir ve
+  //  birbirinden ayirt edilir. Proje icinde TEKILDIR; silinen numara bir daha
+  //  kullanilmaz (audit kara listesi, bkz. src/partNo.js).
+  partNo                    String?
+  partNoBlock               String?
+  // --- Bagli BILESEN (Issue #138) ------------------------------------------
+  //  Gereksinim, elle tanimlanmis bir bilesene baglanabilir. Bag ZORUNLU
+  //  DEGILDIR: bilesen gereksinim olmadan, gereksinim de bilesen olmadan var
+  //  olabilir. Bilesen silinirse bag bosa duser (SetNull) — gereksinim kalir.
+  componentId               String?
+  // --- Faz 1 (IP-1.9): planlanan dogrulama yontemi -------------------------
+  //  'T' (Test) | 'A' (Analiz) | 'D' (Gosterim) | 'I' (Muayene) ya da NULL.
+  //  Dogrulama matrisi ve izlenebilirlik matrisi once bunu, yoksa dogrulayan
+  //  testin verificationMethod'unu kullanir.
+  plannedVerificationMethod String?
+  // K9 (REQ-13/DOM-10): soft-delete — satir silinmez, cop kutusuna tasinir.
+  //  db.js istek-kapsamli genisletme varsayilan `deletedAt: null` suzgeci uygular.
+  deletedAt                 DateTime?
+  deletedBy                 String? // User.id
+  deleteReason              String?
+  createdAt                 DateTime              @default(now())
+  updatedAt                 DateTime              @default(now()) @updatedAt
+  project                   Project               @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  // Faz 1: belgedeki yeri (en fazla bir dugum) ve uyum kaydi (musteri maddesi).
+  documentNode              DocumentNode?
+  compliance                ComplianceRecord?
+  sourceDocument            ProjectDocument?      @relation("RequirementSource", fields: [sourceDocumentId], references: [id], onDelete: SetNull)
+  parent                    Requirement?          @relation("RequirementTree", fields: [parentId], references: [id], onDelete: SetNull)
+  component                 Component?            @relation("RequirementComponent", fields: [componentId], references: [id], onDelete: SetNull)
+  children                  Requirement[]         @relation("RequirementTree")
+  history                   RequirementHistory[]
+  assignee                  User?                 @relation("RequirementAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  // Coklu atama: bir gereksinim birden fazla kisiye verilebilir. assigneeId
+  // bu listenin ILK elemaninin kopyasidir (bkz. src/assignees.js).
+  assignees                 RequirementAssignee[]
+
+  @@unique([projectId, text_id])
+  @@unique([projectId, partNo])
+  @@index([projectId, type])
+  @@index([projectId, parentId])
+  @@index([sourceDocumentId])
+  @@index([projectId, assigneeId])
+  @@index([projectId, componentId])
+  @@index([projectId, clearanceLevel])
+  @@index([projectId, deletedAt])
+}
+
+// --- Gereksinim versiyon gecmisi (SCD Type 4) ------------------------------
+//  Issue #57: Her ICERIK degisiminde (title/description/field + attributes
+//  icindeki priority/dal_level) ESKI durumun tam kopyasi bu tabloya yazilir.
+//  Ana tablo guncel durumu tasir; bu tablo gecmis versiyonlari saklar.
+//  version sayaci gereksinim bazli 1'den baslar; her satir, degisikligi
+//  yapan UPDATE kaydina (AuditLog) auditLogId ile baglanir (kim neyi
+//  degistirdi tek yerden izlenir). Otomatik status/approval cascade'leri bu
+//  tabloya YAZMAZ (yalnizca PUT ile yapilan icerik degisimleri tetikler).
+model RequirementHistory {
+  id               String      @id @default(uuid())
+  projectId        String
+  requirementId    String
+  version          Int // gereksinim bazli, 1'den baslar
+  // Ana tablo alan kopyasi (degisiklik ONCESI durum)
+  text_id          String
+  title            String      @default("")
+  description      String      @default("")
+  type             String
+  field            String?
+  status           String
+  approvalStatus   String      @default("Pending")
+  locked           Boolean     @default(false)
+  attributes       Json        @default("{}")
+  author           String?
+  relatedDocuments String[]    @default([])
+  changedAt        DateTime    @default(now())
+  changedBy        String?
+  // Faz 2 (IP-2.4): degisiklik kabul edilen bir oneriden geldiyse onun kimligi.
+  changeProposalId String?
+  auditLogId       String?     @unique
+  requirement      Requirement @relation(fields: [requirementId], references: [id], onDelete: Cascade)
+  project          Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  auditLog         AuditLog?   @relation(fields: [auditLogId], references: [id], onDelete: SetNull)
+
+  @@unique([requirementId, version])
+  @@index([projectId])
+  @@index([requirementId])
+}
+
+// --- Test Senaryolari (Acceptance / System / Sub-system Test) ---------------
+model TestCase {
+  id                 String             @id @default(uuid())
+  projectId          String
+  clearanceLevel     Int                @default(1)
+  text_id            String
+  // Asama 1 (K8): iyimser kilit (bkz. Requirement.version).
+  version            Int                @default(1)
+  title              String             @default("")
+  description        String             @default("")
+  type               String // 'Acceptance Test' | 'System Test' | 'Sub-system Test'
+  field              String? // gereksinimden otomatik kopyalanir
+  // K7 (DOM-01): ESKI alan — artik yalniz `verificationStatus`un AYNASIDIR
+  //  (Passed -> 'Approved', Failed -> 'Rejected', digerleri -> 'In Review').
+  //  Elle/oyla yazilmaz; testRuns.js recomputeTestVerdicts turetir.
+  status             String             @default("In Review")
+  // --- K7 (TRC-07/08/22): test TANIMI (onaylanan icerik) -------------------
+  //  steps: [{ action, expected }] (sirali). Bu uc alan + title/description
+  //  ICERIKtir: degisimi oylari sifirlar, surumu artirir ve mevcut kosumlari
+  //  bayatlatir (icerik parmak izi, bkz. testRuns.js CONTENT_HASH).
+  verificationMethod String             @default("Test") // 'Inspection' | 'Analysis' | 'Demonstration' | 'Test'
+  preconditions      String             @default("")
+  steps              Json               @default("[]")
+  // DOGRULAMA ekseni (onaydan BAGIMSIZ): en son GECERLI kosumdan turetilir.
+  //  'Not Run' | 'Passed' | 'Failed' | 'Blocked' | 'Stale' (kosum var ama hepsi eski icerige ait)
+  verificationStatus String             @default("Not Run")
+  // Modular oznitelikler (Priority, DAL Level, projeye ozel ek alanlar).
+  attributes         Json               @default("{}")
+  author             String?
+  approvalStatus     String             @default("Pending") // 'Pending' | 'Approved'
+  // 5b: yasam dongusu durumu (bkz. Requirement.workflowState).
+  workflowState      String?
+  locked             Boolean            @default(false) // onaylandiginda kilitlenir
+  // Sorumlu kullanici — bkz. Requirement.assigneeId (#97/A: User tabanli).
+  assigneeId         String?
+  // K9 (REQ-13/DOM-10): soft-delete — satir silinmez, cop kutusuna tasinir.
+  //  db.js istek-kapsamli genisletme varsayilan `deletedAt: null` suzgeci uygular.
+  deletedAt          DateTime?
+  deletedBy          String? // User.id
+  deleteReason       String?
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @default(now()) @updatedAt
+  project            Project            @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  assignee           User?              @relation("TestCaseAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  // Coklu atama — bkz. Requirement.assignees.
+  assignees          TestCaseAssignee[]
+  // K7: kosum kayitlari (append-only).
+  runs               TestRun[]
+  // Faz 1: test aciklama belgesindeki yeri (en fazla bir dugum).
+  documentNode       DocumentNode?
+  // Adim 10 (IP-4.4): test planlarindaki yeri.
+  planItems          TestPlanItem[]
+
+  @@unique([projectId, text_id])
+  @@index([projectId, type])
+  @@index([projectId, assigneeId])
+  @@index([projectId, clearanceLevel])
+  @@index([projectId, deletedAt])
+}
+
+// --- K7 (TRC-07/08/22, DOM-01): test KOSUM kaydi ----------------------------
+//  APPEND-ONLY: guncelleme/silme ucu yoktur; db.js istemcisi TestRun uzerinde
+//  update/delete islemlerini reddeder. Gizlilik testin etiketinden gelir
+//  (db.js: { testCase: clearanceWhere }), cop kutusundaki testin kosumlari
+//  gorunmez. Kosum, yapildigi andaki test icerigine parmak iziyle (contentHash)
+//  baglanir: icerik degisince kosum BAYATLAR ve hukmu saymaz.
+//  projectId bilerek FK degil (Project modeline dokunmamak icin); proje
+//  silinince TestCase -> TestRun zinciriyle CASCADE silinir.
+model TestRun {
+  id                 String   @id @default(uuid())
+  seq                Int      @unique @default(autoincrement()) // kayit sirasi (en son kosum)
+  projectId          String
+  testCaseId         String
+  testVersion        Int // TestCase.version (kosum aninda)
+  contentHash        String // test icerik parmak izi (kosum aninda)
+  result             String // 'Passed' | 'Failed' | 'Blocked'
+  executedById       String // User.id — DAIMA oturum kullanicisi
+  executedByName     String
+  executedAt         DateTime @default(now())
+  environment        String   @default("")
+  build              String   @default("")
+  notes              String   @default("")
+  stepResults        Json     @default("[]") // [{ index, result, actual }]
+  evidence           String   @default("")
+  evidenceDocumentId String? // ayni projenin ProjectDocument.id'si
+  definitionApproved Boolean  @default(false) // kosum aninda tanim onayli miydi
+  definitionSnapshot Json     @default("{}") // kosulan tanimin kopyasi
+  // Adim 10 (IP-4.4): kosumun test dongusu ve ortami (kosum aninda; append-only).
+  cycleId            String?
+  environmentId      String?
+  createdAt          DateTime @default(now())
+  testCase           TestCase @relation(fields: [testCaseId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, testCaseId])
+  @@index([testCaseId, seq])
+  @@index([cycleId])
+}
+
+// --- Coklu sorumlu kullanici atamasi (Issue #114/#115) ---------------------
+//  Bir gereksinime/teste BIRDEN FAZLA sorumlu atanabilir. Sira ONEMLIDIR:
+//  atama sirasi `order` ile saklanir, UI atananlari bu sirayla gosterir
+//  (bkz. ViewModal "Atanan Kisiler" bolumu).
+//
+//  Geriye donuk uyumluluk: Requirement/TestCase.assigneeId KORUNUR ve daima
+//  bu listenin ILK elemanina esitlenir (eski istemciler ve raporlar tek
+//  atamayi okumaya devam eder). Tek dogruluk kaynagi bu tablodur.
+//
+//  Issue #97/A: eskiden Personnel'a baglanan bu tablolar artik User'a baglidir
+//  (tek kimlik dunyasi). Kullanici silinince YALNIZCA atama satiri silinir
+//  (Cascade); kaydin kendisi silinmez — kayit projeye aittir, kisiye degil.
+model RequirementAssignee {
+  requirementId String
+  userId        String
+  order         Int         @default(0)
+  createdAt     DateTime    @default(now())
+  requirement   Requirement @relation(fields: [requirementId], references: [id], onDelete: Cascade)
+  user          User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([requirementId, userId])
+  @@index([userId])
+  @@index([requirementId, order])
+}
+
+model TestCaseAssignee {
+  testCaseId String
+  userId     String
+  order      Int      @default(0)
+  createdAt  DateTime @default(now())
+  testCase   TestCase @relation(fields: [testCaseId], references: [id], onDelete: Cascade)
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([testCaseId, userId])
+  @@index([userId])
+  @@index([testCaseId, order])
+}
+
+// --- Dinamik oznitelik tanimlari (Priority / DAL Level / ozel alanlar) -----
+//  Proje bazli, admin (PM) tarafindan yonetilebilen semaya gore Requirement
+//  ve TestCase kayitlarinin `attributes` JSONB torbasindaki degerler
+//  dogrulanir. `system=true` olanlar (Priority, DAL Level) uygulamanin
+//  varsayilan/gomulu oznitelikleridir; silinemez ama duzenlenebilir.
+model AttributeDefinition {
+  id           String   @id @default(uuid())
+  projectId    String
+  entityType   String // 'requirement' | 'testcase' | 'both'
+  key          String // makine-okur anahtar, orn. 'priority', 'risk_score'
+  label        String // UI'da gosterilen etiket
+  dataType     String   @default("text") // 'text' | 'number' | 'boolean' | 'date' | 'select'
+  options      Json? // dataType='select' icin [{ "value": "...", "label": "..." }, ...]
+  multiple     Boolean  @default(false)
+  required     Boolean  @default(false)
+  defaultValue String?
+  order        Int      @default(0)
+  system       Boolean  @default(false) // gomulu (Priority/DAL Level) ise true; silinemez
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @default(now()) @updatedAt
+  project      Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, entityType, key])
+  @@index([projectId])
+}
+
+// --- Izlenebilirlik baglari -------------------------------------------------
+//  type = 'Satisfies' | 'Verifies' | 'Assigned To'
+//    Satisfies : fromId = UST gereksinim, toId = ALT gereksinim
+//                (User <- System, System <- Software/Hardware)
+//    Verifies  : fromId = gereksinim,      toId = test senaryosu
+//    Assigned To: fromId = gereksinim,     toId = glossary terimi
+model TraceabilityLink {
+  clearanceLevel    Int            @default(1)
+  id                String         @id @default(uuid())
+  projectId         String
+  fromId            String
+  toId              String
+  type              String
+  // Issue #57: Kaynak (fromId) gereksinimde ICERIK degisikligi oldugunda bu
+  // bag 'supheli' (suspect) isaretlenir — alt gereksinimler (Satisfies) ve
+  // testler (Verifies) icin. approve izni olanlar temizleyebilir.
+  isSuspect         Boolean        @default(false)
+  // Faz 0 (Y-2): supheliligin YONU. isSuspect tek dogruluk kaynagidir
+  // (= kaynak VEYA hedef); bu iki bayrak hangi ucun degistigini soyler.
+  //   suspectFromSource : fromId (ust gereksinim) icerigi degisti
+  //   suspectFromTarget : toId (alt gereksinim / test tanimi) icerigi degisti
+  // Eski satirlarda (ya da baseline geri yuklemesinde) isSuspect=true iken
+  // ikisi de false olabilir: yon bilinmiyor = kaynak kabul edilir.
+  suspectFromSource Boolean        @default(false)
+  suspectFromTarget Boolean        @default(false)
+  createdAt         DateTime       @default(now())
+  createdBy         String?
+  // D1: bag duzeyinde istege bagli gerekce (en cok 2000 karakter; yollar dogrular).
+  rationale         String?
+  project           Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  // Faz 3 (IP-3.1): supheliligin NEDEN kaydi (bag basina birden cok neden).
+  suspectCauses     SuspectCause[]
+
+  @@unique([projectId, fromId, toId, type])
+  @@index([projectId, type])
+  @@index([projectId, clearanceLevel])
+  @@index([projectId, toId])
+  @@index([projectId, fromId])
+}
+
+// --- Sozluk (Glossary) ------------------------------------------------------
+model GlossaryTerm {
+  id           String    @id @default(uuid())
+  projectId    String
+  text_id      String
+  term         String
+  definition   String    @default("")
+  author       String?
+  // K9 (REQ-13/DOM-10): soft-delete — satir silinmez, cop kutusuna tasinir.
+  //  db.js istek-kapsamli genisletme varsayilan `deletedAt: null` suzgeci uygular.
+  deletedAt    DateTime?
+  deletedBy    String? // User.id
+  deleteReason String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @default(now()) @updatedAt
+  project      Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, text_id])
+  @@index([projectId])
+  @@index([projectId, deletedAt])
+}
+
+// --- Degisiklik Tarihcesi (Audit Log) ---------------------------------------
+// Private, durable undo receipt. Public audits contain only its batch ID/count.
+model LinkBulkBatch {
+  id             String   @id @default(uuid())
+  projectId      String
+  actorId        String
+  clearanceLevel Int      @default(1)
+  endpointIds    String[]
+  payload        Json
+  createdAt      DateTime @default(now())
+  expiresAt      DateTime
+  undoneAt       DateTime?
+  project        Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, actorId])
+  @@index([projectId, clearanceLevel])
+  @@index([endpointIds], type: Gin)
+}
+
+// Private replay receipt for a confirmed JUnit import.
+model TestResultImportBatch {
+  id               String   @id @default(uuid())
+  projectId        String
+  cycleId          String
+  actorId          String
+  requestId        String
+  requestHash      String
+  sourceDocumentId String
+  testCaseIds      String[]
+  applied          Json
+  clearanceLevel   Int      @default(1)
+  createdAt        DateTime @default(now())
+  project          Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, cycleId, actorId, requestId])
+  @@index([projectId, clearanceLevel])
+  @@index([testCaseIds], type: Gin)
+}
+
+model AuditLog {
+  whatIfBinding WhatIfPublishedArtifact?
+  clearanceLevel Int                 @default(1)
+  id             String              @id @default(uuid())
+  projectId      String
+  action         String
+  entityType     String?
+  entityId       String?
+  textId         String?
+  field          String?
+  oldValue       String?
+  newValue       String?
+  message        String?
+  // Silme (ve ileride baska "geri alinamaz" islemler) icin ZORUNLU gerekce
+  // metni — izlenebilirlik: "neden silindi" DB degisikligiyle BIRLIKTE
+  // saklanir. Yalnizca DELETE/UNLINK/*_DELETE turu action'larda doldurulur;
+  // digerlerinde (CREATE/UPDATE) null kalir. Sunucu tarafinda zorunlu
+  // kilinir (bkz. server.js requireReason).
+  reason         String?
+  actor          String?
+  createdAt      DateTime            @default(now())
+  project        Project             @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  historyEntry   RequirementHistory? // Issue #57: versiyon satirinin bagli oldugu audit kaydi
+  verificationActivityScope VerificationActivityAuditScope?
+
+  @@unique([projectId, id])
+
+  @@index([projectId])
+  @@index([projectId, clearanceLevel])
+  @@index([projectId, createdAt(sort: Desc)])
+  @@index([projectId, entityId])
+}
+
+// --- Kayitli Gorunumler (Saved Views) --------------------------------------
+//  Bir liste sayfasinin (navKey) FILTRE + SUTUN + SATIR duzenini isimlendirip
+//  kalici saklar. sessionStorage'daki gecici filtre durumunun aksine bu kayit
+//  KULLANICI bazlidir ve oturum kapaninca kaybolmaz.
+//
+//  scope:
+//    'user'    -> yalnizca sahibi gorur (userId dolu)
+//    'project' -> proje geneli / paylasilan gorunum (userId NULL). Su an
+//                 yalnizca PM olusturabilir; ileride paylasim/izin kurallari
+//                 bu alan uzerinden genisletilir (modelleme hazir).
+//
+//  filters   : useEntityFilters semasi { q, type, field, status, assignee, attrs }
+//  columns   : SIRALI sutun duzeni [{ key, visible }] — sira listedeki sira.
+//  rowLayout : { pageSize, sortBy, sortDir } — sayfa boyutu + siralama.
+//  Hepsi JSONB: sutun kumesi projeye gore degisir (modular oznitelikler),
+//  sabit kolon semasi tutmak anlamsiz olurdu.
+//
+//  isDefault: sayfa acildiginda otomatik secilen gorunum. Ayni (proje, sahip,
+//  navKey) ucgeninde EN FAZLA BIR tane olur (uygulama katmaninda garanti
+//  edilir — bkz. src/views.js setDefaultView).
+model SavedView {
+  id        String   @id @default(uuid())
+  projectId String
+  // null => proje geneli (paylasilan) gorunum; dolu => kisisel gorunum.
+  userId    String?
+  // Hangi liste sayfasina ait (nav item anahtari — useEntityFilters ile ayni).
+  navKey    String
+  name      String
+  scope     String   @default("user") // 'user' | 'project'
+  isDefault Boolean  @default(false)
+  filters   Json     @default("{}")
+  columns   Json     @default("[]")
+  rowLayout Json     @default("{}")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user      User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, navKey])
+  @@index([projectId, userId, navKey])
+}
+
+// Forward data upgrades that must run once after declarative schema changes.
+model SystemMigration {
+  key       String   @id
+  appliedAt DateTime @default(now())
+}
+
+// --- Kimlik sayaclari + omur boyu "kullanildi" kaydi (Faz 1: REQ-02/03/08, BSL-20/21, PERF-06) ---
+//  `classified` DEGIL (db.js clearance suzgecine girmez): text_id / Parca No
+//  uretimi aktorun gizlilik seviyesinden bagimsiz, atomik ve O(1) olmali.
+//  IdCounter   : scope = text_id oneki (orn. "PROJ-USR") ya da "pn:<blok>".
+//  UsedIdentifier: kind = 'text_id' | 'partNo'; kayit silinse de kalir.
+model IdCounter {
+  projectId String
+  scope     String
+  value     Int     @default(0)
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@id([projectId, scope])
+}
+
+model UsedIdentifier {
+  projectId String
+  kind      String
+  value     String
+  createdAt DateTime @default(now())
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@id([projectId, kind, value])
+}
+
+// ============================================================================
+//  Faz 1 — BELGE ZINCIRI (IP-1.1 kucultulmus, IP-1.3, IP-1.5, IP-1.7)
+// ============================================================================
+
+// --- Belge tipi (proje bazli, duzenlenebilir) ---------------------------------
+//  Proje profilinden (src/docProfiles.js katalogu) tohumlanir; PM/belge
+//  yoneticisi sonradan ekler/duzenler. `role` raporlarin belgeyi nasil
+//  yorumlayacagini soyler (customer = musteri isterleri, system, subsystem,
+//  test-plan, test-description, software-high, software-low, report, generic).
+model DocumentType {
+  id            String   @id @default(uuid())
+  projectId     String
+  key           String
+  name          String
+  shortCode     String
+  role          String   @default("generic")
+  description   String   @default("")
+  // Normalde tasidigi dugum turleri ve gereksinim / test seviyeleri (oneri;
+  // turetme ve yerlestirme varsayilanlari buradan okunur).
+  nodeKinds     String[] @default([])
+  reqTypes      String[] @default([])
+  testTypes     String[] @default([])
+  // Bu tipteki belgede olusturulan maddeler icin onerilen kimlik on eki (bilgi).
+  idPrefix      String?
+  repeatable    Boolean  @default(false)
+  optional      Boolean  @default(false)
+  // Uretilen rapor (Dogrulama Matrisi, Izlenebilirlik Matrisi): belge kabi olusturulmaz.
+  generated     Boolean  @default(false)
+  // 7a: belge tipinin kayitli cikti profili (yerlesim, sutunlar, bant, filigran ...).
+  exportProfile Json     @default("{}")
+  // V6: tip davranis farklari veri olarak (src/docTypeFeatures.js): yalniz role gore degistirilen
+  // anahtarlar; bos nesne = rol varsayilanlari (bugunku davranis).
+  features      Json     @default("{}")
+  // Belge haritasi: sablonsuz belge icin kurulan, YALNIZ o belgeye ait tip (adi belgenin adidir).
+  // Belge silinince temizlenir; okunabilir belgesi olmayan uye bu tipi hic gormez (gizlilik).
+  dedicated     Boolean  @default(false)
+  // Optional authoring label for a free-form type. Does not assign a workflow role.
+  authoringPurpose String?
+  sortIndex     Int      @default(0)
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @default(now()) @updatedAt
+  project       Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, key])
+  @@index([projectId])
+}
+
+// --- Belge kabi (DOORS formal modulu / Polarion LiveDoc karsiligi) -------------
+//  `classified`: heading/text dugumleri belgenin etiketini miras alir.
+//  `code` proje icinde tekildir ve DEGISMEZ; silinen belgenin kodu bir daha
+//  kullanilmaz (UsedIdentifier kind='documentCode').
+model Document {
+  cmsNumberRequestId String? @unique
+  qdmsProcess      QdmsProcess?
+  clearanceLevel   Int              @default(1)
+  id               String           @id @default(uuid())
+  projectId        String
+  typeKey          String
+  code             String
+  // Editable business metadata; the internal code and historical identifiers stay stable.
+  documentNumber   String           @default("")
+  stockNumber      String           @default("")
+  title            String
+  versionLabel     String           @default("")
+  // 'draft' | 'in_review' | 'approved' | 'obsolete'
+  status           String           @default("draft")
+  description      String           @default("")
+  ownerId          String?
+  parentDocumentId String?
+  // Musteri belgesi icin orijinal dosya (Belge Kutuphanesi).
+  sourceDocumentId String?
+  // Alt sistem belgesi icin bilesen (istege bagli).
+  componentId      String?
+  // 7a: musteri belgesinin yakalama kural seti (sonraki revizyonda varsayilan).
+  captureRuleSetId String?
+  // Adim 10 (5b kalani): belgenin son ELLE yasam dongusu gecisi (NULL = hic gecis yok;
+  // belge yasam dongusu yalniz `appliesTo` icinde `document:*` / `document:<tip>` olan tanimla).
+  workflowState    String?
+  // Belge onay listesi (gorev tanimi 27): belgedeki TUM maddeleri bu kisiler onaylar.
+  // Bos = belge henuz onaya gonderilmedi (onay havuzu). Listeyi yalniz belgeyi ilk
+  // onaya gonderen (approvalSentById) ve proje yurutucusu degistirir.
+  approverIds      String[]         @default([])
+  approvalSentById String?
+  approvalSentAt   DateTime?
+  // Dongu 2 (K2-2/5/8): belgenin onayi tamamlandi (son acik madde oylamayla onaylandi ya da durum
+  // 'approved' saklandi). Anlati kilidi bu SAKLI bilgidir; yalniz POST .../reopen temizler.
+  approvalCompletedAt DateTime?
+  // Belge onayi (07-belge-onayi-tasarimi): her zaman duzenleyenler. "Her zaman duzenleyebilir"
+  // isaretli onaylayanlar da burada tutulur (approverIds ile kesisim = editAlways).
+  editorIds        String[]         @default([])
+  createdBy        String?
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @default(now()) @updatedAt
+  project          Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  parent           Document?        @relation("DocumentTree", fields: [parentDocumentId], references: [id], onDelete: SetNull)
+  children         Document[]       @relation("DocumentTree")
+  sourceDocument   ProjectDocument? @relation("DocumentSourceFile", fields: [sourceDocumentId], references: [id], onDelete: SetNull)
+  component        Component?       @relation(fields: [componentId], references: [id], onDelete: SetNull)
+  nodes            DocumentNode[]
+  // Belge haritasi (documentMap.js): giden / gelen belge baglari ve tuval konumu.
+  linksFrom        DocumentLink[]       @relation("DocumentLinkFrom")
+  linksTo          DocumentLink[]       @relation("DocumentLinkTo")
+  fileIntentLinks  FileIntentLink[]
+  mapPosition      DocumentMapPosition?
+  approvalRounds   DocumentApprovalRound[]
+  visits           DocumentVisit[]
+  pendingChanges   DocumentPendingChange[]
+  componentLinks   ComponentDocument[]
+
+  @@unique([projectId, code])
+  @@index([projectId])
+  @@index([projectId, typeKey])
+  @@index([projectId, clearanceLevel])
+}
+
+// Never recycle an issued number when its document or project is removed.
+model CmsNumberRequest {
+  id             String   @id @default(uuid())
+  projectId      String
+  createdBy      String
+  username       String
+  number         String
+  claimKey       String?  @unique
+  allocationId   String?  @unique
+  status         String   @default("requesting")
+  clearanceLevel Int
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([projectId, createdBy, status])
+}
+
+// QDMS is opt-in per document. Pending commands survive a lost response or process restart.
+model QdmsProcess {
+  documentId    String   @id
+  document      Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  projectId     String
+  stage         String   @default("draft")
+  revision      Int      @default(1)
+  reviewerIds   String[]
+  controllerIds String[]
+  approverId    String?
+  publisherId   String?
+  localReview   Json?
+  reviewNotes   DocumentReviewNote[]
+  deadlineAt    DateTime?
+  taskId        String?
+  pending       Json?
+  sourceHash    String?
+  verificationEvidence Json?
+  fileHash      String?
+  templateId    String?
+  versionLabel  String?
+  clearanceLevel Int    @default(1)
+  approvedAt    DateTime?
+  approvedBy    String?
+  signatureAt   DateTime?
+  baselineId    String?  @unique
+  destination   String?
+  storagePath   String?
+  publishedAt   DateTime?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  comments      QdmsComment[]
+  artifact      QdmsArtifact?
+
+  @@index([projectId, stage])
+}
+
+// GİTSİS içindeki turlar dış hizmetin görevleri ve teslim makbuzlarından bağımsızdır.
+model DocumentReviewNote {
+  id           String   @id @default(uuid())
+  documentId   String
+  process      QdmsProcess @relation(fields: [documentId], references: [documentId], onDelete: Cascade)
+  stage        String
+  round        Int
+  nodeId       String?
+  parentId     String?
+  userId       String
+  authorName   String
+  body         String
+  createdAt    DateTime @default(now())
+  resolvedAt   DateTime?
+  resolvedBy   String?
+  resolution   String?
+
+  @@index([documentId, createdAt])
+}
+
+// Kept separately so reading the task or listing comments never loads the file.
+model QdmsArtifact {
+  documentId String   @id
+  process    QdmsProcess @relation(fields: [documentId], references: [documentId], onDelete: Cascade)
+  fileName   String
+  bytes      Bytes
+  createdAt  DateTime @default(now())
+}
+
+model QdmsComment {
+  id         String   @id @default(uuid())
+  documentId String
+  process    QdmsProcess @relation(fields: [documentId], references: [documentId], onDelete: Cascade)
+  stage      String
+  nodeId     String?
+  userId     String
+  authorName String
+  body       String
+  createdAt  DateTime @default(now())
+
+  @@index([documentId, createdAt])
+}
+
+// --- Belge haritasi: belgeler arasi bag (documentMap.js) ----------------------
+//  Okuma yonu: "from KARSILAR / DOGRULAR / ATIF YAPAR to".
+//  kind: 'satisfies' | 'verifies' | 'references'. satisfies + verifies birlikte
+//  dongusuz kalir; references serbesttir. Document.parentDocumentId = belgenin
+//  EN ESKI satisfies/verifies baginin hedefi (ayni transaction'da esitlenir).
+//  Gizlilik: ayri etiket yok; iki ucundan birini okuyamayan kullaniciya bag
+//  hic dondurulmez (uygulama katmani).
+model DocumentLink {
+  id             String   @id @default(uuid())
+  projectId      String
+  fromDocumentId String
+  toDocumentId   String
+  kind           String
+  customName     String?
+  note           String   @default("")
+  createdBy      String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @default(now()) @updatedAt
+  project        Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  fromDocument   Document @relation("DocumentLinkFrom", fields: [fromDocumentId], references: [id], onDelete: Cascade)
+  toDocument     Document @relation("DocumentLinkTo", fields: [toDocumentId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, fromDocumentId, toDocumentId, kind])
+  @@index([projectId])
+}
+
+// --- Belge haritasi: tuval konumu (proje basina ortak, kullaniciya ozel degil) --
+//  x / y: blogun sol ust kosesi (dunya birimi).
+model DocumentMapPosition {
+  documentId String   @id
+  projectId  String
+  x          Float
+  y          Float
+  // Blok rengi: '' | blue | green | amber | rose | violet | slate
+  color      String   @default("")
+  updatedAt  DateTime @default(now()) @updatedAt
+  document   Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  project    Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+}
+
+// Harita ek aciklamalari: grup cercevesi ('frame') ve yapiskan not ('note'). Proje basina ortak.
+// UYARI: metin gizlilik seviyesinden bagimsiz tum proje uyelerince okunur.
+model DocumentMapAnnotation {
+  id        String   @id @default(uuid())
+  projectId String
+  kind      String
+  x         Float
+  y         Float
+  w         Float
+  h         Float
+  text      String   @default("")
+  color     String   @default("")
+  createdBy String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+}
+
+// --- Belge dugumu (sirali agac) -----------------------------------------------
+//  kind: 'heading' | 'requirement' (Requirement'a isaret) | 'text' (bilgi metni)
+//        | 'testItem' (TestCase'e isaret) | 'clause' (ayiklanmamis kaynak madde)
+//  sortKey: kardesler arasi kesirli sira anahtari (src/sortKey.js); yeniden
+//  siralama yalniz tasinan dugumu gunceller. Bolum numaralari okumada hesaplanir.
+//  Bir gereksinim/test en fazla BIR dugumde bulunur (@unique). Kaydin kendisi
+//  cop kutusuna gidince dugum gizlenir, geri yuklenince ayni yerde gorunur;
+//  kalici silmede dugum de gider (Cascade).
+//  Gizlilik: clearanceLevel = max(belge, oge) — ldap-abac.sql tetikleyicisi.
+model DocumentNode {
+  clearanceLevel Int            @default(1)
+  id             String         @id @default(uuid())
+  projectId      String
+  documentId     String
+  parentNodeId   String?
+  sortKey        String
+  kind           String
+  requirementId  String?        @unique
+  testCaseId     String?        @unique
+  heading        String?
+  body           String?
+  // Kaynak (musteri) madde numarasi ve kaynak capasi.
+  clauseNo       String?
+  sourcePage     Int?
+  sourceStart    Int?
+  sourceEnd      Int?
+  attributes     Json           @default("{}")
+  version        Int            @default(1)
+  createdBy      String?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @default(now()) @updatedAt
+  project        Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  document       Document       @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  parent         DocumentNode?  @relation("DocumentNodeTree", fields: [parentNodeId], references: [id], onDelete: Cascade)
+  fileIntentLinks FileIntentLink[]
+  children       DocumentNode[] @relation("DocumentNodeTree")
+  requirement    Requirement?   @relation(fields: [requirementId], references: [id], onDelete: Cascade)
+  testCase       TestCase?      @relation(fields: [testCaseId], references: [id], onDelete: Cascade)
+
+  @@index([documentId, parentNodeId])
+  @@index([projectId])
+  @@index([projectId, clearanceLevel])
+}
+
+// --- Uyum kaydi (musteri maddesi basina) ---------------------------------------
+//  status: 'compliant' | 'partial' | 'non_compliant' | 'not_applicable' | 'not_assessed'
+//  Gizlilik maddenin (gereksinimin) etiketini tasir (tetikleyici).
+model ComplianceRecord {
+  clearanceLevel Int         @default(1)
+  id             String      @id @default(uuid())
+  projectId      String
+  requirementId  String      @unique
+  status         String      @default("not_assessed")
+  justification  String      @default("")
+  remark         String      @default("")
+  responsibleId  String?
+  version        Int         @default(1)
+  updatedBy      String?
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @default(now()) @updatedAt
+  project        Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  requirement    Requirement @relation(fields: [requirementId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+  @@index([projectId, clearanceLevel])
+}
+
+// --- Madde duzenleme kilidi (kotumser, Polarion tarzi) ------------------------
+//  Onay `locked` bayragindan (onaylandi-donduruldu) FARKLIDIR. Bir oge
+//  (requirement | testcase | documentNode) ayni anda tek kisiye kilitlenir;
+//  hareketsizlikte (EDIT_LOCK_TTL_MINUTES, varsayilan 15) duser. Sahibinin
+//  oturumu iptal edilince (tokenVersion artar) ya da hesabi pasiflesince kilit
+//  gecersiz sayilir. `classified` degildir: yalniz kimlik + sahip tutar; okuma
+//  daima ogenin gorunurlugu uzerinden yapilir.
+model EditLock {
+  id           String   @id @default(uuid())
+  projectId    String
+  entityType   String
+  entityId     String
+  userId       String
+  userName     String
+  tokenVersion Int
+  acquiredAt   DateTime @default(now())
+  expiresAt    DateTime
+  project      Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([entityType, entityId])
+  @@index([projectId])
+  @@index([userId])
+}
+
+// İşlem kaydı yalnızca içe aktaran üyeye açıktır. Manifest istemciye gönderilmez.
+model ImportUndoBatch {
+  id             String    @id @default(uuid())
+  projectId      String
+  actorId        String
+  kind           String
+  clearanceLevel Int
+  counts         Json
+  manifest       Json
+  createdAt      DateTime  @default(now())
+  undoneAt       DateTime?
+  project        Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, actorId, createdAt, id])
+}
+
+// --- Musteri belgesi madde cikarma onerisi (ayiklama taslagi) -----------------
+//  status: 'draft' | 'ocr_required' | 'committed' | 'discarded'
+//  candidates: aday maddeler (JSON dizi; ayiklama kararlariyla birlikte).
+//  previousDocumentId: yeni revizyon ice alinirken karsilastirilan belge kabi.
+model IngestionProposal {
+  clearanceLevel        Int              @default(1)
+  id                    String           @id @default(uuid())
+  projectId             String
+  sourceDocumentId      String?
+  sourceFileName        String
+  previousDocumentId    String?
+  targetDocumentId      String?
+  status                String           @default("draft")
+  textSource            String           @default("text-layer")
+  // 7a: kullanilan yakalama kural seti ve surumu (yoksa yerlesik varsayilan).
+  captureRuleSetId      String?
+  captureRuleSetVersion Int?
+  candidates            Json             @default("[]")
+  summary               Json             @default("{}")
+  version               Int              @default(1)
+  createdBy             String?
+  committedBy           String?
+  committedAt           DateTime?
+  createdAt             DateTime         @default(now())
+  updatedAt             DateTime         @default(now()) @updatedAt
+  project               Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  sourceDocument        ProjectDocument? @relation(fields: [sourceDocumentId], references: [id], onDelete: SetNull)
+
+  @@index([projectId, createdAt])
+  @@index([projectId, clearanceLevel])
+}
+
+// ============================================================================
+//  Faz 2 — COK ROLLU GOZDEN GECIRME VE DEGISIKLIK ONERILERI (IP-2.2 .. IP-2.7)
+//  Gizlilik: CommentThread / ChangeProposal / ReviewFinding / ReviewItem
+//  etiketleri ogenin etiketinden asagi inemez (ldap-abac.sql tetikleyicisi);
+//  alt satirlar (yorum, olay, isaret, katilimci) ustlerinin etiketini db.js'te
+//  iliski suzgeciyle miras alir.
+// ============================================================================
+
+// --- Zincirli yorum (IP-2.2) ------------------------------------------------
+//  entityType: 'requirement' | 'testcase' | 'documentNode' | 'glossary'.
+//  status: 'open' | 'resolved' | 'reopened'. Capa (istege bagli): alan +
+//  [start,end) + alinti + capanin yapildigi oge surumu (surum degisince
+//  okumada "eski surume ait" isareti). legacyCommentId: eski duz Comment
+//  satirindan goc edilen zincir (goc defteri 'comment-threads-v1').
+model CommentThread {
+  clearanceLevel  Int             @default(1)
+  id              String          @id @default(uuid())
+  projectId       String
+  entityType      String
+  entityId        String
+  status          String          @default("open")
+  anchorField     String?
+  anchorStart     Int?
+  anchorEnd       Int?
+  anchorQuote     String?
+  anchorVersion   Int?
+  createdBy       String
+  createdByName   String
+  resolvedBy      String?
+  resolvedAt      DateTime?
+  reopenedBy      String?
+  reopenedAt      DateTime?
+  commentCount    Int             @default(0)
+  lastActivityAt  DateTime        @default(now())
+  legacyCommentId String?         @unique
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @default(now()) @updatedAt
+  project         Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  comments        ThreadComment[]
+
+  @@index([projectId, entityType, entityId])
+  @@index([projectId, status])
+  @@index([projectId, clearanceLevel])
+}
+
+//  Silme YUMUSAKTIR (mezar tasi): metin korunur ama okumada gizlenir.
+//  mentions: anilan kullanici kimlikleri (uyelik + gizlilik + okuma izni
+//  yazma aninda dogrulanir).
+model ThreadComment {
+  id           String              @id @default(uuid())
+  projectId    String
+  threadId     String
+  authorId     String
+  authorName   String
+  authorRole   String?
+  body         String
+  mentions     String[]            @default([])
+  editCount    Int                 @default(0)
+  editedAt     DateTime?
+  deletedAt    DateTime?
+  deletedBy    String?
+  deleteReason String?
+  createdAt    DateTime            @default(now())
+  thread       CommentThread       @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  edits        ThreadCommentEdit[]
+
+  @@index([threadId, createdAt])
+  @@index([projectId, authorId])
+}
+
+//  Yorumun duzeltme gecmisi: her duzeltmede ONCEKI metin.
+model ThreadCommentEdit {
+  id               String        @id @default(uuid())
+  commentId        String
+  previousBody     String
+  previousMentions String[]      @default([])
+  editedBy         String
+  editedAt         DateTime      @default(now())
+  comment          ThreadComment @relation(fields: [commentId], references: [id], onDelete: Cascade)
+
+  @@index([commentId, editedAt])
+}
+
+// --- Degisiklik onerisi (IP-2.4) --------------------------------------------
+//  field: 'title' | 'description' | 'plannedVerificationMethod' (gereksinim)
+//         | 'verificationMethod' | 'preconditions' (test) | 'heading' | 'body'
+//         (belge dugumu) | 'attributes.<anahtar>' (ozel oznitelik; deger JSON).
+//  status: 'open' | 'accepted' | 'partially_accepted' | 'rejected' |
+//          'withdrawn' | 'superseded'. Kabul ogenin NORMAL guncelleme yolundan
+//  gecer (server.js updateRequirementItem / updateTestCaseItem,
+//  specDocuments.js updateDocumentNode). diff: kelime duzeyi fark (yeniden
+//  hesaplanabilir; iki deger de saklanir).
+model ChangeProposal {
+  targetLink WhatIfTargetProposal?
+  whatIfBinding WhatIfPublishedArtifact?
+  clearanceLevel Int       @default(1)
+  id             String    @id @default(uuid())
+  projectId      String
+  seq            Int
+  entityType     String
+  entityId       String
+  field          String
+  baseVersion    Int
+  baseValue      String
+  proposedValue  String
+  appliedValue   String?
+  rationale      String    @default("")
+  status         String    @default("open")
+  diff           Json      @default("[]")
+  proposerId     String
+  proposerName   String
+  campaignId     String?
+  findingId      String?   @unique
+  decidedBy      String?
+  decidedByName  String?
+  decidedAt      DateTime?
+  decisionReason String?
+  appliedVersion Int?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @default(now()) @updatedAt
+  project        Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, seq])
+  @@index([projectId, entityType, entityId, status])
+  @@index([projectId, status])
+  @@index([projectId, proposerId])
+  @@index([projectId, clearanceLevel])
+}
+
+// --- Gozden gecirme kampanyasi (IP-2.5) -------------------------------------
+//  status: 'draft' | 'open' | 'in_disposition' | 'closed' | 'cancelled'.
+//  scopeType: 'document' | 'nodes' | 'items'; scope ACILISTA cozulur ve her
+//  oge acilis anindaki surumuyle ReviewItem olarak dondurulur.
+//  requiredRoles: zorunlu proje rolleri (varsayilan system_engineer, designer,
+//  test_engineer, pm). Moderator = olusturan (proje lideri devredebilir).
+model ReviewCampaign {
+  clearanceLevel    Int                 @default(1)
+  id                String              @id @default(uuid())
+  projectId         String
+  seq               Int
+  title             String
+  purpose           String              @default("")
+  status            String              @default("draft")
+  scopeType         String
+  documentId        String?
+  scopeNodeIds      String[]            @default([])
+  scopeItems        Json                @default("[]")
+  requiredRoles     String[]            @default([])
+  dueAt             DateTime?
+  moderatorId       String
+  createdBy         String
+  openedAt          DateTime?
+  openedBy          String?
+  dispositionAt     DateTime?
+  closedAt          DateTime?
+  closedBy          String?
+  closeSignedAt     DateTime?
+  cancelledAt       DateTime?
+  cancelledBy       String?
+  cancelReason      String?
+  dueSoonNotifiedAt DateTime?
+  overdueNotifiedAt DateTime?
+  version           Int                 @default(1)
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @default(now()) @updatedAt
+  project           Project             @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  participants      ReviewParticipant[]
+  items             ReviewItem[]
+  findings          ReviewFinding[]
+  record            ReviewRecord?
+
+  @@unique([projectId, seq])
+  @@index([projectId, status])
+  @@index([projectId, clearanceLevel])
+}
+
+//  Adli gozden geciren. roleKey: kampanyadaki rolu (proje rolunden ya da
+//  kampanyaya ozel atanir). verdict: 'acceptable' | 'acceptable_with_findings'
+//  | 'not_acceptable' (kampanya basina TEK karar; kapanisa kadar degisebilir).
+//  waived: moderator gerekceyle muaf tuttu (kapanisi bloklamaz).
+model ReviewParticipant {
+  id               String         @id @default(uuid())
+  projectId        String
+  campaignId       String
+  userId           String
+  userName         String
+  roleKey          String
+  required         Boolean        @default(true)
+  verdict          String?
+  verdictComment   String?
+  verdictAt        DateTime?
+  signedAt         DateTime?
+  signatureMeaning String?
+  waived           Boolean        @default(false)
+  waivedBy         String?
+  waivedAt         DateTime?
+  waiveReason      String?
+  // Faz 11: son hatirlatma zamani (hatirlatma hiz siniri)
+  lastRemindedAt   DateTime?
+  // Asama 6 kalanlari: ACIK kampanyadan cikarilan gozden geciren (bulgulari
+  // korunur; kapanis engellerinde sayilmaz; yeni bulgu / karar veremez).
+  removedAt        DateTime?
+  removedBy        String?
+  removeReason     String?
+  createdAt        DateTime       @default(now())
+  campaign         ReviewCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+
+  @@unique([campaignId, userId])
+  @@index([projectId, userId])
+}
+
+//  Kapsamdaki oge (acilista dondurulur). entityType: 'requirement' |
+//  'testcase' | 'documentNode'. contentAtStart: gozden gecirilen alanlarin
+//  acilistaki kopyasi ("acilistan beri degisti" farki bunun uzerinden).
+//  versionAtClose: kapanista ogenin surumu (onay kapisi bununla eslesir).
+model ReviewItem {
+  clearanceLevel Int              @default(1)
+  id             String           @id @default(uuid())
+  projectId      String
+  campaignId     String
+  entityType     String
+  entityId       String
+  label          String           @default("")
+  // Izin bileseni (req-user, test-system ...; baslik/metin dugumunde NULL).
+  component      String?
+  sortIndex      Int              @default(0)
+  sectionNumber  String?
+  versionAtStart Int
+  contentAtStart Json             @default("{}")
+  versionAtClose Int?
+  // Faz 11: kapsam gecmisi. addedAt: acildiktan SONRA eklendiyse zamani (NULL =
+  // acilista dondurulmus); removedAt: kapsamdan cikarildiysa zamani (satir ve
+  // gecmisi korunur); scopeLog: [{ action: 'add'|'remove', at, by, byName,
+  // reason, version }] (kayit bunu aynen tasir).
+  addedAt        DateTime?
+  removedAt      DateTime?
+  scopeLog       Json             @default("[]")
+  createdAt      DateTime         @default(now())
+  campaign       ReviewCampaign   @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  marks          ReviewItemMark[]
+  findings       ReviewFinding[]
+
+  @@unique([campaignId, entityType, entityId])
+  @@index([projectId, entityType, entityId])
+  @@index([campaignId, sortIndex])
+}
+
+//  Gozden gecirenin "incelendi" isareti (ilerleme olcumu). versionReviewed
+//  ogenin isaret anindaki surumu; oge sonra degisirse isaret bayatlar.
+model ReviewItemMark {
+  id              String     @id @default(uuid())
+  campaignId      String
+  itemId          String
+  userId          String
+  versionReviewed Int
+  reviewedAt      DateTime   @default(now())
+  item            ReviewItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+
+  @@unique([itemId, userId])
+  @@index([campaignId, userId])
+}
+
+//  Bulgu. type: 'comment' | 'question' | 'change_proposal'; severity:
+//  'blocking' | 'major' | 'minor'. status: 'open' | 'dispositioned' |
+//  'reopened' | 'closed' | 'withdrawn'. disposition: 'accepted' |
+//  'partially_accepted' | 'rejected'. change_proposal bulgusu bir
+//  ChangeProposal'a sahiptir (proposalId).
+model ReviewFinding {
+  clearanceLevel       Int                  @default(1)
+  id                   String               @id @default(uuid())
+  projectId            String
+  campaignId           String
+  itemId               String
+  seq                  Int
+  entityType           String
+  entityId             String
+  type                 String
+  severity             String
+  text                 String
+  anchorField          String?
+  anchorStart          Int?
+  anchorEnd            Int?
+  anchorQuote          String?
+  anchorVersion        Int?
+  authorId             String
+  authorName           String
+  authorRoleKey        String?
+  status               String               @default("open")
+  disposition          String?
+  dispositionRationale String?
+  dispositionedBy      String?
+  dispositionedByName  String?
+  dispositionedAt      DateTime?
+  closedBy             String?
+  closedAt             DateTime?
+  reopenCount          Int                  @default(0)
+  proposalId           String?              @unique
+  // Faz 11: bulguya bagli tartisma zinciri (CommentThread.id); bulgu kapanirken
+  // zincirin cozulmesi onerilir.
+  threadId             String?
+  createdAt            DateTime             @default(now())
+  updatedAt            DateTime             @default(now()) @updatedAt
+  campaign             ReviewCampaign       @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  item                 ReviewItem           @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  events               ReviewFindingEvent[]
+
+  @@unique([projectId, seq])
+  @@index([campaignId, status])
+  @@index([projectId, entityType, entityId])
+  @@index([projectId, authorId])
+  @@index([projectId, clearanceLevel])
+}
+
+//  Bulgunun yasam olaylari (acildi, karara baglandi, dogrulandi, itiraz...).
+model ReviewFindingEvent {
+  id          String        @id @default(uuid())
+  findingId   String
+  action      String
+  actorId     String
+  actorName   String
+  fromStatus  String?
+  toStatus    String?
+  disposition String?
+  text        String?
+  createdAt   DateTime      @default(now())
+  finding     ReviewFinding @relation(fields: [findingId], references: [id], onDelete: Cascade)
+
+  @@index([findingId, createdAt])
+}
+
+// --- Gozden gecirme kaydi (IP-2.6) ------------------------------------------
+//  Kapanista uretilir ve DEGISTIRILEMEZ (ldap-abac.sql tetikleyicisi; yalniz
+//  gizlilik etiketi yukseltilebilir, proje silinirken gider). content: tam
+//  kayit (kim hangi surumu gozden gecirdi, bulgular, kararlar, karar
+//  verenler, muafiyetler, imzalar); contentHash: content'in kararli JSON'unun
+//  SHA-256'si. entityIds: kapsamdaki ogeler (baseline kaniti icin).
+model ReviewRecord {
+  clearanceLevel Int            @default(1)
+  id             String         @id @default(uuid())
+  projectId      String
+  campaignId     String         @unique
+  content        Json
+  contentHash    String
+  entityIds      String[]       @default([])
+  signed         Boolean        @default(false)
+  createdBy      String
+  createdAt      DateTime       @default(now())
+  project        Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  campaign       ReviewCampaign @relation(fields: [campaignId], references: [id], onDelete: NoAction)
+
+  @@index([projectId, createdAt])
+  @@index([projectId, clearanceLevel])
+}
+
+// --- Bildirim (IP-2.3) ------------------------------------------------------
+//  Kullanici basina uygulama ici bildirim. target: derin bag ({ page,
+//  projectId, entityType, entityId, documentId, nodeId, threadId,
+//  campaignId, findingId, proposalId }). groupKey + count: kisa surede ayni
+//  konudaki ardisik olaylar tek satirda toplanir. clearanceLevel: icerigin
+//  etiketi (alicinin seviyesi yetmiyorsa icerik yazilmaz: redacted=true).
+model Notification {
+  whatIfBinding WhatIfPublishedArtifact?
+  clearanceLevel Int       @default(1)
+  id             String    @id @default(uuid())
+  userId         String
+  projectId      String?
+  type           String
+  title          String
+  body           String    @default("")
+  target         Json      @default("{}")
+  actorId        String?
+  actorName      String?
+  groupKey       String?
+  count          Int       @default(1)
+  redacted       Boolean   @default(false)
+  readAt         DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @default(now()) @updatedAt
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  project        Project?  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([userId, readAt, updatedAt])
+  @@index([userId, groupKey, readAt])
+  @@index([userId, updatedAt])
+}
+
+//  Olay tipi basina kullanici tercihi (satir yoksa katalog varsayilani).
+model NotificationPreference {
+  userId    String
+  eventType String
+  inApp     Boolean  @default(true)
+  email     Boolean  @default(false)
+  updatedAt DateTime @default(now()) @updatedAt
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, eventType])
+}
+
+//  Izleme: entityType 'requirement' | 'testcase' | 'document' | 'documentNode' | 'campaign'.
+model Watch {
+  id         String   @id @default(uuid())
+  userId     String
+  projectId  String
+  entityType String
+  entityId   String
+  createdAt  DateTime @default(now())
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  project    Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, entityType, entityId])
+  @@index([projectId, entityType, entityId])
+}
+
+//  E-posta giden kutusu. status: 'pending' | 'sending' | 'sent' | 'dead'.
+//  Arka plan gondericisi (src/mailer.js) yalniz YAPILANDIRILMIS SMTP sunucusuna
+//  baglanir; hata -> artan bekleme ile yeniden deneme (nextAttemptAt).
+model OutboundMail {
+  whatIfBinding WhatIfPublishedArtifact?
+  id             String    @id @default(uuid())
+  userId         String?
+  notificationId String?
+  toAddress      String
+  subject        String
+  textBody       String
+  htmlBody       String
+  status         String    @default("pending")
+  attempts       Int       @default(0)
+  nextAttemptAt  DateTime  @default(now())
+  lockedUntil    DateTime?
+  lastError      String?
+  sentAt         DateTime?
+  createdAt      DateTime  @default(now())
+
+  @@index([status, nextAttemptAt])
+  @@index([userId])
+}
+
+// ============================================================================
+//  1b — YAPILANDIRILABILIR VERI MODELI (IP-1.1, IP-1.2; src/dataModel.js)
+//  Proje yapilandirmasidir (DocumentType / AttributeDefinition gibi), proje
+//  icerigi DEGILDIR: gizlilik etiketi tasimaz (db.js `classified` disinda).
+//  Kullanim sayilari ve tutarlilik listeleri istek kapsamindaki gizlilik
+//  suzgeciyle uretilir (dataModelRoutes.js).
+// ============================================================================
+
+// --- Madde tipi ---------------------------------------------------------------
+//  key DEGISMEZ ve Requirement.type / TestCase.type kolonuna yazilan degerdir
+//  (yerlesiklerde bugunku dizgi: "System Requirement"). prefix yalniz YENI
+//  kimlikler icin kullanilir; mevcut kimlikler asla degismez.
+model ItemType {
+  id                  String   @id @default(uuid())
+  projectId           String
+  key                 String
+  kind                String
+  nameTr              String
+  nameEn              String
+  description         String   @default("")
+  // Rapor seviyesi: user | system | subsystem | other (sabit sutunlu raporlar).
+  level               String   @default("other")
+  rank                Int      @default(0)
+  prefix              String
+  icon                String?
+  color               String?
+  defaultAttributes   Json     @default("{}")
+  // Izin matrisi bileseni (req-user | req-system | req-subsystem | test-*).
+  permissionComponent String
+  isSystem            Boolean  @default(false)
+  isActive            Boolean  @default(true)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @default(now()) @updatedAt
+  project             Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, key])
+  @@index([projectId])
+}
+
+// --- Bag tipi -------------------------------------------------------------------
+//  key DEGISMEZ ve TraceabilityLink.type kolonuna yazilan degerdir. definesTree
+//  projede tek tipte true'dur (agac ustu == birincil bag, hierarchy.js).
+model LinkType {
+  id                    String   @id @default(uuid())
+  projectId             String
+  key                   String
+  forwardNameTr         String
+  forwardNameEn         String
+  backwardNameTr        String
+  backwardNameEn        String
+  description           String   @default("")
+  category              String
+  definesTree           Boolean  @default(false)
+  countsAsVerification  Boolean  @default(false)
+  suspectOnSourceChange Boolean  @default(false)
+  suspectOnTargetChange Boolean  @default(false)
+  // Bag yetkisinin okundugu izin anahtari (link_satisfies | link_verifies | link_assigned).
+  permissionKey         String   @default("link_satisfies")
+  cardinality           Json     @default("{}")
+  rank                  Int      @default(0)
+  isSystem              Boolean  @default(false)
+  isActive              Boolean  @default(true)
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @default(now()) @updatedAt
+  project               Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, key])
+  @@index([projectId])
+}
+
+// --- Bag kurali -------------------------------------------------------------------
+//  (bag tipi, kaynak madde tipi, hedef madde tipi). isPrimaryParentRule yalniz
+//  agaci tanimlayan bag tipinde: kaynak tip hedef tipin birincil (agac) ustu
+//  olabilir. Kural silmek/sikilastirmak veri SILMEZ.
+model LinkRule {
+  id                  String   @id @default(uuid())
+  projectId           String
+  linkTypeKey         String
+  fromItemType        String
+  toItemType          String
+  allowed             Boolean  @default(true)
+  isPrimaryParentRule Boolean  @default(false)
+  rank                Int      @default(0)
+  isSystem            Boolean  @default(false)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @default(now()) @updatedAt
+  project             Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, linkTypeKey, fromItemType, toItemType])
+  @@index([projectId, linkTypeKey])
+}
+
+// ============================================================================
+//  5a — Belge baseline'i, imza, oge surumleri (IP-5.2 / IP-5.3 / IP-5.4)
+// ============================================================================
+
+// --- Oge surumu (IP-5.2, G-6) -------------------------------------------------
+//  Requirement / TestCase / DocumentNode satirinin `version` degeri her
+//  degistiginde (ve olusturmada) satirin TAM kopyasi buraya yazilir. Yazan
+//  veritabani tetikleyicisidir (ldap-abac.sql gitsis_capture_item_version):
+//  hangi yazma yolu olursa olsun surum kaydi kacmaz ve degisiklikle AYNI
+//  transaction'dadir. Kim / not / oneri / geri donus bilgisi uygulamanin ayni
+//  transaction'da kurdugu `gitsis.version_meta` ayarindan okunur.
+//  DEGISTIRILEMEZ (gitsis_item_version_immutable): yalniz gizlilik etiketi
+//  yukseltilebilir; proje silinince gider. Etiket = ogenin o anki etiketi;
+//  oge etiketi yukselince surumleri de yukselir.
+model ItemVersion {
+  clearanceLevel      Int      @default(1)
+  id                  String   @id @default(uuid())
+  projectId           String
+  // 'requirement' | 'testcase' | 'documentNode'
+  itemKind            String
+  itemId              String
+  version             Int
+  data                Json
+  // Icerik alanlarinin SHA-256 ozeti (onay durumu / zaman damgasi haric).
+  contentHash         String
+  changedAt           DateTime @default(now())
+  changedBy           String?
+  changeNote          String?
+  changeProposalId    String?
+  revertedFromVersion Int?
+  // 'create' | 'update' | 'revert' | 'restore' | 'proposal' | 'import' | 'backfill' | 'system' | 'reject'
+  source              String   @default("system")
+  // Faz 3 (IP-3.5): bu surum hangi degisiklik talebinin uygulanmasinda yazildi.
+  changeRequestId     String?
+  // Faz 3 (IP-3.1): "anlami degistirmeyen duzeltme" — supheli yayilimi yapilmadi.
+  cosmetic            Boolean  @default(false)
+  project             Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([itemKind, itemId, version])
+  @@index([projectId, itemKind, itemId])
+  @@index([projectId, clearanceLevel])
+  @@index([projectId, changeRequestId])
+}
+
+// --- Baseline imzacisi (IP-5.3) ----------------------------------------------
+//  Adi verilmis imzaci + anlami (Hazirlayan / Kontrol eden / Onaylayan ...).
+//  Imzalanmamis satir gerekceyle kaldirilabilir; imza ayri, degistirilemez
+//  satirdir (BaselineSignature). Gizlilik baseline'dan gelir (db.js).
+model BaselineSignatory {
+  id           String          @id @default(uuid())
+  projectId    String
+  snapshotId   String
+  meaning      String
+  meaningLabel String
+  userId       String
+  required     Boolean         @default(true)
+  sortIndex    Int             @default(0)
+  invitedBy    String?
+  createdAt    DateTime        @default(now())
+  project      Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  snapshot     ProjectSnapshot @relation(fields: [snapshotId], references: [id], onDelete: Cascade)
+
+  @@unique([snapshotId, meaning, userId])
+  @@index([projectId, userId])
+  @@index([snapshotId])
+}
+
+// --- Baseline imzasi (IP-5.3) --------------------------------------------------
+//  Parola yeniden dogrulanarak (signature.js) atilir; parola SAKLANMAZ.
+//  Imza baseline'in butunluk ozetine (integrityHash) ve icerik ozetine baglidir.
+//  DEGISTIRILEMEZ (gitsis_baseline_signature_immutable): UPDATE/DELETE reddedilir;
+//  proje silinince gider. Gizlilik baseline'dan gelir (db.js).
+model BaselineSignature {
+  id                   String          @id @default(uuid())
+  projectId            String
+  snapshotId           String
+  signatoryId          String?
+  meaning              String
+  meaningLabel         String
+  // 'approved' | 'conditional' | 'rejected' | 'reviewed'
+  decision             String          @default("approved")
+  comment              String?
+  signerId             String
+  signerName           String
+  method               String          @default("password")
+  integrityHash        String
+  contentHash          String?
+  documentVersionLabel String?
+  signedAt             DateTime        @default(now())
+  project              Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  snapshot             ProjectSnapshot @relation(fields: [snapshotId], references: [id], onDelete: Cascade)
+
+  @@unique([snapshotId, meaning, signerId])
+  @@index([projectId, signerId])
+  @@index([snapshotId])
+}
+
+// ============================================================================
+//  Faz 3 — Uctan uca etki, supheli nedenleri, degisiklik talebi (IP-3.1..3.5)
+// ============================================================================
+
+// --- Supheli nedeni (IP-3.1) ----------------------------------------------------
+//  Bir bagin NEDEN supheli oldugu: hangi oge (origin), hangi surum degisimi
+//  (fromVersion -> toVersion), kim, ne zaman, dogrudan mi zincirleme mi (depth,
+//  viaLinkId, path). Bir baga birden cok neden yazilabilir; bir nedeni
+//  temizlemek digerlerini temizlemez. side: nedenin kurdugu bayrak
+//  ('source' -> suspectFromSource, 'target' -> suspectFromTarget).
+//  status: 'open' | 'cleared'. clearResolution: 'not_affected' | 'updated'.
+//  Gizlilik: max(bag, kaynak oge) — ldap-abac.sql tetikleyicisi; asla dusmez.
+model SuspectCause {
+  clearanceLevel  Int              @default(1)
+  id              String           @id @default(uuid())
+  projectId       String
+  linkId          String
+  side            String
+  originType      String
+  originId        String
+  originCode      String?
+  fromVersion     Int?
+  toVersion       Int?
+  depth           Int              @default(1)
+  viaLinkId       String?
+  path            String[]         @default([])
+  mode            String           @default("direct")
+  changeRequestId String?
+  changedBy       String?
+  changedAt       DateTime         @default(now())
+  status          String           @default("open")
+  clearedAt       DateTime?
+  clearedBy       String?
+  clearResolution String?
+  clearReason     String?
+  createdAt       DateTime         @default(now())
+  project         Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  link            TraceabilityLink @relation(fields: [linkId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, linkId, status])
+  @@index([projectId, originId])
+  @@index([projectId, status])
+  @@index([projectId, clearanceLevel])
+}
+
+// --- Degisiklik talebi (IP-3.5) -------------------------------------------------
+//  code: "DT-<NNN>" proje icinde tekil ve DEGISMEZ; silinen talebin kodu bir daha
+//  kullanilmaz (UsedIdentifier kind='changeRequestCode').
+//  status: draft | submitted | in_analysis | approved | rejected | deferred |
+//          in_implementation | implemented | verified | closed
+//  Gizlilik: kapsamdaki ogelerin en yuksegi (tetikleyici; asla dusmez).
+//  Yumusak silme yalniz taslakta (deletedAt; db.js varsayilan suzgec).
+model ChangeRequest {
+  whatIfBinding WhatIfPublishedArtifact?
+  clearanceLevel           Int                   @default(1)
+  id                       String                @id @default(uuid())
+  projectId                String
+  seq                      Int
+  code                     String
+  title                    String
+  description              String                @default("")
+  justification            String                @default("")
+  category                 String                @default("other")
+  priority                 String                @default("medium")
+  originKind               String                @default("internal")
+  originRef                String                @default("")
+  originFindingId          String?
+  originTestRunId          String?
+  requesterId              String
+  requesterName            String
+  ownerId                  String?
+  status                   String                @default("draft")
+  effortNotes              String                @default("")
+  riskNotes                String                @default("")
+  decision                 String?
+  decisionRationale        String?
+  decisionBoard            Json                  @default("[]")
+  decidedBy                String?
+  decidedByName            String?
+  decidedAt                DateTime?
+  decisionSignedAt         DateTime?
+  decisionSignatureMeaning String?
+  raisedAgainstBaselineId  String?
+  incorporatedInBaselineId String?
+  attachmentIds            String[]              @default([])
+  threadId                 String?
+  version                  Int                   @default(1)
+  submittedAt              DateTime?
+  analysisStartedAt        DateTime?
+  implementationStartedAt  DateTime?
+  implementedAt            DateTime?
+  verifiedAt               DateTime?
+  closedAt                 DateTime?
+  closeReason              String?
+  waivers                  Json                  @default("[]")
+  deletedAt                DateTime?
+  deletedBy                String?
+  deleteReason             String?
+  createdAt                DateTime              @default(now())
+  updatedAt                DateTime              @default(now()) @updatedAt
+  project                  Project               @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  targets                  ChangeRequestTarget[]
+  events                   ChangeRequestEvent[]
+  impacts                  ChangeRequestImpact[]
+
+  @@unique([projectId, seq])
+  @@unique([projectId, code])
+  @@index([projectId, status])
+  @@index([projectId, ownerId])
+  @@index([projectId, requesterId])
+  @@index([projectId, clearanceLevel])
+  @@index([projectId, deletedAt])
+}
+
+//  Talebin kapsamindaki oge (hedef) ve amaclanan degisiklik. status:
+//  'pending' | 'implemented' | 'waived'. scopeExtension: uygulama sirasinda
+//  kapsami genisleterek eklendi. Gizlilik: ogenin etiketi (tetikleyici).
+model ChangeRequestTarget {
+  proposalLinks WhatIfTargetProposal[]
+  whatIfBinding WhatIfPublishedArtifact?
+  clearanceLevel     Int           @default(1)
+  id                 String        @id @default(uuid())
+  projectId          String
+  changeRequestId    String
+  entityType         String
+  entityId           String
+  code               String        @default("")
+  label              String        @default("")
+  intendedChange     String        @default("")
+  proposalId         String?
+  status             String        @default("pending")
+  scopeExtension     Boolean       @default(false)
+  baseVersion        Int?
+  implementedVersion Int?
+  implementedAt      DateTime?
+  implementedBy      String?
+  waivedReason       String?
+  waivedBy           String?
+  waivedAt           DateTime?
+  addedBy            String?
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @default(now()) @updatedAt
+  project            Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  changeRequest      ChangeRequest @relation(fields: [changeRequestId], references: [id], onDelete: Cascade)
+
+  @@unique([changeRequestId, entityType, entityId])
+  @@index([projectId, entityType, entityId])
+  @@index([projectId, clearanceLevel])
+}
+
+//  Talebin olay gecmisi (gecis, karar, kapsam, uygulama). Denetim satirindan
+//  ayri, talep ekraninin zaman cizelgesi. Gizlilik talepten gelir (db.js).
+model ChangeRequestEvent {
+  whatIfBinding WhatIfPublishedArtifact?
+  id              String        @id @default(uuid())
+  projectId       String
+  changeRequestId String
+  action          String
+  fromStatus      String?
+  toStatus        String?
+  reason          String?
+  actorId         String?
+  actorName       String?
+  data            Json          @default("{}")
+  createdAt       DateTime      @default(now())
+  changeRequest   ChangeRequest @relation(fields: [changeRequestId], references: [id], onDelete: Cascade)
+
+  @@index([changeRequestId, createdAt])
+}
+
+//  Donmus etki analizi (motorun ciktisi, analiz aninda) + SHA-256 ozeti.
+//  Etiket = icerdigi ogelerin en yuksegi (itemIds; tetikleyiciyle yukselir).
+model ChangeRequestImpact {
+  whatIfBinding WhatIfPublishedArtifact?
+  clearanceLevel  Int           @default(1)
+  id              String        @id @default(uuid())
+  projectId       String
+  changeRequestId String
+  seq             Int
+  data            Json
+  hash            String
+  itemIds         String[]      @default([])
+  summary         Json          @default("{}")
+  createdBy       String?
+  createdByName   String?
+  createdAt       DateTime      @default(now())
+  project         Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  changeRequest   ChangeRequest @relation(fields: [changeRequestId], references: [id], onDelete: Cascade)
+
+  @@unique([changeRequestId, seq])
+  @@index([projectId, clearanceLevel])
+}
+
+// ============================================================================
+//  7a — WORD SABLONU, YAKALAMA KURALLARI, WORD GIDIS-DONUS
+// ============================================================================
+
+// --- Belge tipi basina Word sablonu (surumlu) -----------------------------------
+//  Sablon dosyasi Belge Kutuphanesinde (ProjectDocument, gizlilik etiketiyle)
+//  saklanir; onceki surumler korunur, tip basina en cok bir satir isActive.
+model DocumentTemplate {
+  clearanceLevel Int             @default(1)
+  id             String          @id @default(uuid())
+  projectId      String
+  typeKey        String
+  version        Int
+  fileId         String
+  fileName       String
+  isActive       Boolean         @default(true)
+  report         Json            @default("{}")
+  placeholders   String[]        @default([])
+  note           String          @default("")
+  createdBy      String?
+  createdAt      DateTime        @default(now())
+  project        Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  file           ProjectDocument @relation(fields: [fileId], references: [id], onDelete: NoAction)
+
+  @@unique([projectId, typeKey, version])
+  @@index([projectId, typeKey])
+  @@index([projectId, clearanceLevel])
+}
+
+// --- Yakalama kural seti (madde cikarma icin kullanici kurallari) ----------------
+//  Kurallar veridir (JSON, captureRules.js normalizeRules); her degisiklik yeni
+//  surum satiri yazar. Icerik degil yapilandirma: gizlilik etiketi tasimaz.
+model CaptureRuleSet {
+  id          String                  @id @default(uuid())
+  projectId   String
+  name        String
+  description String                  @default("")
+  customer    String                  @default("")
+  rules       Json                    @default("{}")
+  version     Int                     @default(1)
+  createdBy   String?
+  updatedBy   String?
+  createdAt   DateTime                @default(now())
+  updatedAt   DateTime                @default(now()) @updatedAt
+  project     Project                 @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  versions    CaptureRuleSetVersion[]
+
+  @@unique([projectId, name])
+  @@index([projectId])
+}
+
+model CaptureRuleSetVersion {
+  id        String         @id @default(uuid())
+  ruleSetId String
+  version   Int
+  rules     Json
+  note      String         @default("")
+  createdBy String?
+  createdAt DateTime       @default(now())
+  ruleSet   CaptureRuleSet @relation(fields: [ruleSetId], references: [id], onDelete: Cascade)
+
+  @@unique([ruleSetId, version])
+}
+
+// --- Word gidis-donus disa aktarimi (dis inceleme) --------------------------------
+//  items: disa aktarilan her ogenin { entityType, entityId, code, version,
+//  title, text } kopyasi (geri alinan dosyadaki duzenlemeyi ayirt etmek icin).
+model RoundTripExport {
+  clearanceLevel Int       @default(1)
+  id             String    @id @default(uuid())
+  projectId      String
+  documentId     String
+  baselineId     String?
+  items          Json      @default("[]")
+  itemCount      Int       @default(0)
+  imports        Int       @default(0)
+  lastImportAt   DateTime?
+  createdBy      String?
+  createdAt      DateTime  @default(now())
+  project        Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, documentId])
+  @@index([projectId, clearanceLevel])
+}
+
+// Private replay markers survive a removed target. Never return a stored DTO.
+model RoundTripOperation {
+  key       String  @id
+  projectId String
+  resultId  String
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+}
+
+// --- Asama 6 (IP-6.3 .. IP-6.6): yazim kalitesi ---------------------------
+//  Ogenin son kalite cozumlemesi (TEK satir / oge). itemVersion veya
+//  settingsHash guncel degilse sonuc BAYATTIR ve okunurken yeniden hesaplanir.
+//  Etiket = ogenin etiketi (ldap-abac.sql gitsis_label_item_reference).
+model QualityResult {
+  id             String   @id @default(uuid())
+  projectId      String
+  entityType     String // 'requirement' | 'testcase'
+  entityId       String
+  itemVersion    Int
+  settingsHash   String
+  score          Int
+  language       String
+  earsPattern    String?
+  earsConforming Boolean?
+  findingCount   Int      @default(0)
+  clearanceLevel Int      @default(1)
+  analyzedAt     DateTime @default(now())
+  project        Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, entityType, entityId])
+  @@index([projectId])
+}
+
+//  Kalite bulgusu (cozumlemenin urettigi; kural katalogu quality.js RULES).
+//  spanKey = kural + isaretli parcanin katlanmis metni (muafiyet anahtari).
+model QualityFinding {
+  id             String   @id @default(uuid())
+  projectId      String
+  entityType     String
+  entityId       String
+  itemVersion    Int
+  ruleId         String
+  severity       String // 'blocking' | 'major' | 'minor' | 'info'
+  message        String
+  suggestion     String   @default("")
+  start          Int      @default(0)
+  end            Int      @default(0)
+  excerpt        String   @default("")
+  spanKey        String
+  data           Json?
+  clearanceLevel Int      @default(1)
+  createdAt      DateTime @default(now())
+  project        Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, entityType, entityId])
+  @@index([projectId, ruleId])
+}
+
+//  Kalite muafiyeti: oge + spanKey basina; yeni surumlerde de gecerli, isaretli
+//  parca metinden cikinca devre disi (bulgu artik o anahtari uretmez).
+model QualityWaiver {
+  id             String   @id @default(uuid())
+  projectId      String
+  entityType     String
+  entityId       String
+  ruleId         String
+  spanKey        String
+  excerpt        String   @default("")
+  reason         String
+  waivedBy       String?
+  waivedByName   String?
+  waivedAt       DateTime @default(now())
+  clearanceLevel Int      @default(1)
+  project        Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, entityType, entityId, spanKey])
+  @@index([projectId])
+}
+
+// ---------------------------------------------------------------------------
+//  5b (IP-5.1): yapilandirilabilir yasam dongusu (sozlesme 15).
+//  Workflow: proje basina durumlar + gecisler (JSON; workflow.js validateWorkflow).
+//  appliesTo: madde tipi anahtarlari; isDefault: listede olmayan tipler.
+//  Satiri olmayan proje profilin yerlesik yasam dongusuyle calisir.
+// ---------------------------------------------------------------------------
+model Workflow {
+  id          String   @id @default(uuid())
+  projectId   String
+  key         String
+  name        String
+  description String   @default("")
+  appliesTo   Json     @default("[]")
+  isDefault   Boolean  @default(false)
+  isActive    Boolean  @default(true)
+  states      Json
+  transitions Json
+  resetState  String?
+  version     Int      @default(1)
+  // Adim 10: otomatik gecisler [{ event: 'review_closed' | 'consensus', from[], to }] (bos = bugun).
+  automations Json     @default("[]")
+  createdBy   String?
+  updatedBy   String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @default(now()) @updatedAt
+  project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, key])
+  @@index([projectId])
+}
+
+// Gecis kaydi: append-only (DB tetikleyicisi gitsis_workflow_transition_immutable),
+// ogenin etiketini tasir (gitsis_label_item_reference).
+model WorkflowTransition {
+  id               String    @id @default(uuid())
+  projectId        String
+  entityType       String
+  entityId         String
+  itemCode         String    @default("")
+  itemVersion      Int       @default(1)
+  workflowKey      String
+  transitionKey    String
+  fromState        String
+  toState          String
+  automatic        Boolean   @default(false)
+  reason           String?
+  actorId          String?
+  actorName        String?
+  signed           Boolean   @default(false)
+  signatureMeaning String?
+  signedAt         DateTime?
+  clearanceLevel   Int       @default(1)
+  createdAt        DateTime  @default(now())
+  project          Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, entityType, entityId, createdAt])
+}
+
+// ============================================================================
+//  Adim 10 — parola politikasi, proje sablonu, Asama 4 kalani (test plani,
+//  dongu, ortam, kusur, ek), Asama 8 (olcum anlik goruntusu, pano, zamanlanmis rapor)
+//  (sozlesme 16-dogrulama-rapor-yonetim-api-sozlesmesi.md)
+// ============================================================================
+model PasswordHistory {
+  id           String   @id @default(uuid())
+  userId       String
+  passwordHash String
+  createdAt    DateTime @default(now())
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+}
+
+// Kurum duzeyi proje yapisi sablonu (IP-9.3, SK-10 b): icerik YOK, yalniz yapi.
+model ProjectTemplate {
+  id                String   @id @default(uuid())
+  key               String   @unique
+  name              String
+  description       String   @default("")
+  profile           String   @default("general")
+  content           Json
+  contentHash       String
+  summary           Json     @default("{}")
+  sourceProjectId   String?
+  sourceProjectName String   @default("")
+  // En gizli yapisal ogenin etiketi (bos belge kaplari); listeleme bu seviyeyle suzulur.
+  clearanceLevel    Int      @default(1)
+  isActive          Boolean  @default(true)
+  version           Int      @default(1)
+  createdBy         String?
+  createdByName     String   @default("")
+  updatedBy         String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @default(now()) @updatedAt
+}
+
+model TestEnvironment {
+  id            String      @id @default(uuid())
+  projectId     String
+  name          String
+  description   String      @default("")
+  configuration Json        @default("{}")
+  isActive      Boolean     @default(true)
+  createdBy     String?
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @default(now()) @updatedAt
+  project       Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  cycles        TestCycle[]
+
+  @@unique([projectId, name])
+  @@index([projectId])
+}
+
+model TestPlan {
+  id             String         @id @default(uuid())
+  projectId      String
+  code           String
+  title          String
+  description    String         @default("")
+  // 'draft' | 'active' | 'closed'
+  status         String         @default("draft")
+  clearanceLevel Int            @default(1)
+  version        Int            @default(1)
+  createdBy      String?
+  createdByName  String         @default("")
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @default(now()) @updatedAt
+  project        Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  items          TestPlanItem[]
+  cycles         TestCycle[]
+
+  @@unique([projectId, code])
+  @@index([projectId])
+}
+
+model TestPlanItem {
+  id         String   @id @default(uuid())
+  projectId  String
+  planId     String
+  testCaseId String
+  sortIndex  Int      @default(0)
+  addedBy    String?
+  addedAt    DateTime @default(now())
+  plan       TestPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+  testCase   TestCase @relation(fields: [testCaseId], references: [id], onDelete: Cascade)
+
+  @@unique([planId, testCaseId])
+  @@index([projectId, testCaseId])
+}
+
+model TestCycle {
+  id             String           @id @default(uuid())
+  projectId      String
+  planId         String
+  seq            Int
+  name           String
+  build          String           @default("")
+  environmentId  String?
+  // 'planned' | 'in_progress' | 'completed' | 'cancelled'
+  status         String           @default("planned")
+  plannedStart   DateTime?
+  plannedEnd     DateTime?
+  startedAt      DateTime?
+  completedAt    DateTime?
+  clearanceLevel Int              @default(1)
+  version        Int              @default(1)
+  createdBy      String?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @default(now()) @updatedAt
+  project        Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  plan           TestPlan         @relation(fields: [planId], references: [id], onDelete: Cascade)
+  environment    TestEnvironment? @relation(fields: [environmentId], references: [id], onDelete: SetNull)
+
+  @@unique([planId, seq])
+  @@index([projectId])
+}
+
+model Defect {
+  id             String       @id @default(uuid())
+  projectId      String
+  code           String
+  title          String
+  description    String       @default("")
+  // 'critical' | 'major' | 'minor' | 'trivial'
+  severity       String       @default("major")
+  // 'open' | 'in_progress' | 'resolved' | 'verified' | 'closed' | 'rejected'
+  status         String       @default("open")
+  resolution     String       @default("")
+  externalRef    String       @default("")
+  testRunId      String?
+  testCaseId     String?
+  cycleId        String?
+  stepIndex      Int?
+  assigneeId     String?
+  clearanceLevel Int          @default(1)
+  version        Int          @default(1)
+  createdBy      String?
+  createdByName  String       @default("")
+  closedAt       DateTime?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @default(now()) @updatedAt
+  project        Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  links          DefectLink[]
+
+  @@unique([projectId, code])
+  @@index([projectId, status])
+  @@index([testRunId])
+}
+
+model DefectLink {
+  id             String   @id @default(uuid())
+  projectId      String
+  defectId       String
+  // 'requirement' | 'testcase' | 'testrun'
+  entityType     String
+  entityId       String
+  // 'reveals' (kosum/test kusuru ortaya cikardi) | 'affects' (kusur gereksinimi etkiler)
+  kind           String   @default("reveals")
+  clearanceLevel Int      @default(1)
+  createdBy      String?
+  createdAt      DateTime @default(now())
+  defect         Defect   @relation(fields: [defectId], references: [id], onDelete: Cascade)
+
+  @@unique([defectId, entityType, entityId, kind])
+  @@index([projectId, entityType, entityId])
+}
+
+model FileIntentLink {
+  id         String          @id @default(uuid())
+  projectId  String
+  documentId String
+  fileId     String
+  headingId  String?
+  createdBy  String
+  createdAt  DateTime        @default(now())
+  document   Document        @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  file       ProjectDocument @relation(fields: [fileId], references: [id], onDelete: NoAction)
+  heading    DocumentNode?   @relation(fields: [headingId], references: [id], onDelete: SetNull)
+
+  @@unique([documentId, fileId])
+  @@index([projectId, fileId])
+  @@index([headingId])
+}
+
+model Attachment {
+  id             String          @id @default(uuid())
+  projectId      String
+  // 'testrun' | 'requirement' | 'testcase' | 'defect'
+  entityType     String
+  entityId       String
+  documentId     String
+  summary        String          @default("")
+  clearanceLevel Int             @default(1)
+  createdBy      String?
+  createdByName  String          @default("")
+  createdAt      DateTime        @default(now())
+  invalidatedAt  DateTime?
+  invalidatedBy  String?
+  invalidReason  String?
+  project        Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  document       ProjectDocument @relation(fields: [documentId], references: [id], onDelete: NoAction)
+
+  @@index([projectId, entityType, entityId])
+  @@index([documentId])
+}
+
+// Gunluk olcum anlik goruntusu (IP-8.1). metrics.byLevel[1..5]: gizlilik seviyesine
+// gore toplanabilir sayaclar (okuyan yalniz kendi seviyesine kadarini toplar).
+model MetricSnapshot {
+  id         String   @id @default(uuid())
+  projectId  String
+  // 'project' | belge kimligi
+  scopeKey   String
+  documentId String?
+  day        String
+  metrics    Json
+  createdAt  DateTime @default(now())
+  project    Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, scopeKey, day])
+  @@index([projectId, day])
+}
+
+model Dashboard {
+  id        String   @id @default(uuid())
+  projectId String
+  // NULL = proje panosu; dolu = kullanicinin kendi panosu
+  ownerId   String?
+  name      String
+  widgets   Json     @default("[]")
+  isDefault Boolean  @default(false)
+  version   Int      @default(1)
+  createdBy String?
+  updatedBy String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, ownerId])
+}
+
+model ScheduledReport {
+  id         String    @id @default(uuid())
+  projectId  String
+  ownerId    String
+  name       String
+  kind       String
+  params     Json      @default("{}")
+  // 'daily' | 'weekly'
+  frequency  String    @default("weekly")
+  weekday    Int?
+  hour       Int       @default(7)
+  recipients Json      @default("[]")
+  isActive   Boolean   @default(true)
+  lastRunAt  DateTime?
+  nextRunAt  DateTime
+  lastStatus String    @default("")
+  lastError  String?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @default(now()) @updatedAt
+  project    Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([isActive, nextRunAt])
+  @@index([projectId])
+}
+
+// Zamanlanmis raporun alici basina uretilen ciktisi (alicinin O ANKI yetkisi ve gizlilik
+// seviyesiyle). E-posta yalniz baglanti tasir; dosya kimlik dogrulamali uctan indirilir.
+model GeneratedReport {
+  id                String   @id @default(uuid())
+  projectId         String
+  scheduledReportId String?
+  recipientId       String
+  kind              String
+  fileName          String
+  mimeType          String
+  content           Bytes
+  size              Int
+  clearanceLevel    Int      @default(1)
+  createdAt         DateTime @default(now())
+  project           Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([recipientId, createdAt])
+  @@index([projectId])
+  @@index([createdAt])
+}
+
+// ============================================================================
+//  Adim 10 (IP-9.7, 09 SK-5): tehlike / risk yonetimi (sozlesme 17)
+//  Modul proje bazinda acilir (Project.hazardsEnabled, varsayilan kapali).
+// ============================================================================
+
+// Tehlike kaydi (HZ-NNN; kod degismez, yeniden kullanilmaz — UsedIdentifier kind
+// `hazardCode`). Etiket baglarinin en yuksegine cikar ve DUSMEZ (ldap-abac.sql).
+// Soft delete yalniz taslakta (deletedAt). Guncel degerlendirme ve kabul isaretcileri
+// hizli sorgu icindir; gecmis HazardAssessment / HazardAcceptance satirlarinda (append-only).
+model Hazard {
+  id                   String             @id @default(uuid())
+  projectId            String
+  code                 String
+  title                String
+  // Zengin metin (cleanRichText + prepareRichText).
+  description          String             @default("")
+  causes               Json               @default("[]")
+  effects              Json               @default("[]")
+  // Asama / isletim durumu (serbest metin) ve kategori.
+  phase                String             @default("")
+  category             String             @default("")
+  // Emniyet seviyesi (DAL vb.): hazardSettings.safetyLevels anahtari; zorunlu degil.
+  safetyLevel          String?
+  ownerId              String?
+  // 'draft' | 'open' | 'controlled' | 'accepted' | 'closed' | 'obsolete'
+  status               String             @default("draft")
+  initialAssessmentId  String?
+  initialSeverity      String?
+  initialProbability   String?
+  initialRiskClass     String?
+  residualAssessmentId String?
+  residualSeverity     String?
+  residualProbability  String?
+  residualRiskClass    String?
+  fmeaSeverity         Int?
+  fmeaOccurrence       Int?
+  fmeaDetection        Int?
+  // Gecerli kalinti risk kabulu (yeni kalinti degerlendirmesinde ya da yeniden acmada NULL olur).
+  acceptanceId         String?
+  clearanceLevel       Int                @default(1)
+  version              Int                @default(1)
+  createdBy            String?
+  createdByName        String             @default("")
+  closedAt             DateTime?
+  deletedAt            DateTime?
+  deletedBy            String?
+  deleteReason         String?
+  createdAt            DateTime           @default(now())
+  updatedAt            DateTime           @default(now()) @updatedAt
+  project              Project            @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  links                HazardLink[]
+  assessments          HazardAssessment[]
+  acceptances          HazardAcceptance[]
+
+  @@unique([projectId, code])
+  @@index([projectId, status])
+  @@index([projectId, ownerId])
+  @@index([projectId, clearanceLevel])
+}
+
+// Tehlike -> oge bagi. kind 'mitigation' (emniyet gereksinimi tehlikeyi azaltir; yalniz
+// gereksinim) | 'related' (gereksinim / test). Etiket ogenin etiketinden asagi inemez.
+model HazardLink {
+  id             String   @id @default(uuid())
+  projectId      String
+  hazardId       String
+  // 'requirement' | 'testcase'
+  entityType     String
+  entityId       String
+  kind           String   @default("mitigation")
+  rationale      String   @default("")
+  clearanceLevel Int      @default(1)
+  createdBy      String?
+  createdAt      DateTime @default(now())
+  hazard         Hazard   @relation(fields: [hazardId], references: [id], onDelete: Cascade)
+  project        Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([hazardId, entityType, entityId, kind])
+  @@index([projectId, entityType, entityId])
+}
+
+// Risk degerlendirmesi (append-only, DB tetikleyicisi): baslangic ya da kalinti.
+// Matris o anki surumuyle saklanir (riskClass donmus; matris sonradan degisse de kayit ayni).
+model HazardAssessment {
+  id               String   @id @default(uuid())
+  projectId        String
+  hazardId         String
+  seq              Int
+  // 'initial' | 'residual'
+  kind             String
+  severity         String
+  severityLabel    String   @default("")
+  probability      String
+  probabilityLabel String   @default("")
+  riskClass        String
+  riskClassLabel   String   @default("")
+  // 'unacceptable' | 'requires_acceptance' | 'acceptable'
+  acceptability    String
+  settingsVersion  Int      @default(0)
+  rationale        String   @default("")
+  assessedBy       String?
+  assessedByName   String   @default("")
+  clearanceLevel   Int      @default(1)
+  createdAt        DateTime @default(now())
+  hazard           Hazard   @relation(fields: [hazardId], references: [id], onDelete: Cascade)
+  project          Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([hazardId, seq])
+  @@index([projectId, kind])
+}
+
+// Kalinti risk kabulu (append-only, DB tetikleyicisi): yetkili rol, gerekce, istege bagli
+// e-imza (parola dogrulamasi; parola saklanmaz), kabul edilen degerlendirme.
+model HazardAcceptance {
+  id             String    @id @default(uuid())
+  projectId      String
+  hazardId       String
+  assessmentId   String
+  riskClass      String
+  riskClassLabel String    @default("")
+  rationale      String
+  acceptedBy     String
+  acceptedByName String    @default("")
+  roleKey        String    @default("")
+  signed         Boolean   @default(false)
+  signedAt       DateTime?
+  clearanceLevel Int       @default(1)
+  createdAt      DateTime  @default(now())
+  hazard         Hazard    @relation(fields: [hazardId], references: [id], onDelete: Cascade)
+  project        Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, hazardId])
+}
+
+// ── Sorgu ve kullanım destekleri (adım 12) ──
+// "Son girişinizden beri" (sözleşme 19 §6): kullanıcı + proje başına son görülme
+// zamanı ve o anki görev kutusu sayıları (içerik yok). Yabancı anahtar yok (Project /
+// User modellerine geri ilişki eklenmez); proje silinince satırları DB tetikleyicisi
+// siler (prisma/ldap-abac.sql, gitsis_project_visit_cleanup).
+model ProjectVisit {
+  userId          String
+  projectId       String
+  lastVisitAt     DateTime
+  previousVisitAt DateTime?
+  workCounts      Json      @default("{}")
+  updatedAt       DateTime  @default(now()) @updatedAt
+
+  @@id([userId, projectId])
+  @@index([projectId])
+}
+
+// ── Bağlantılar (adım 11) ──
+// Dis sistem baglantilari (sozlesme 18). Kurulum duzeyinde uc (yonetici), proje duzeyinde
+// baglama (proje lideri), oge <-> dis kayit bagi, giden is kuyrugu (arka plan, istekleri
+// bekletmez) ve klasik DOORS kimlik eslemesi + esleme profili. Project'e Prisma iliskisi
+// YOKTUR (mevcut modele alan eklememek icin): proje silinince satirlar ldap-abac.sql
+// tetikleyicisiyle gider; etiketler ogenin etiketini tasir (tetikleyici).
+model IntegrationEndpoint {
+  id               String               @id @default(uuid())
+  // 'openproject'
+  kind             String
+  name             String               @unique
+  baseUrl          String
+  allowHttp        Boolean              @default(false)
+  maxClearance     Int                  @default(1)
+  caPem            String               @default("")
+  timeoutMs        Int                  @default(15000)
+  maxResponseBytes Int                  @default(2097152)
+  isActive         Boolean              @default(true)
+  // AES-256-GCM (AAD = uc kimligi + koken + guven ayarlari): yalniz kaydedildigi sunucu icin cozulur
+  secretEnc        String?
+  version          Int                  @default(1)
+  lastTestAt       DateTime?
+  lastTestOk       Boolean?
+  createdBy        String?
+  createdAt        DateTime             @default(now())
+  updatedAt        DateTime             @default(now()) @updatedAt
+  bindings         IntegrationBinding[]
+}
+
+model IntegrationBinding {
+  id                  String              @id @default(uuid())
+  projectId           String
+  endpointId          String
+  externalProjectId   String
+  externalProjectName String              @default("")
+  // 'push' | 'pull' | 'both'
+  direction           String              @default("both")
+  mapping             Json                @default("{}")
+  isActive            Boolean             @default(true)
+  version             Int                 @default(1)
+  lastPulledAt        DateTime?
+  createdBy           String?
+  createdAt           DateTime            @default(now())
+  updatedAt           DateTime            @default(now()) @updatedAt
+  endpoint            IntegrationEndpoint @relation(fields: [endpointId], references: [id], onDelete: Restrict)
+  links               ExternalLink[]
+  jobs                IntegrationJob[]
+
+  @@unique([projectId, endpointId])
+  @@index([endpointId])
+}
+
+model ExternalLink {
+  id                String             @id @default(uuid())
+  projectId         String
+  bindingId         String
+  endpointId        String
+  // 'requirement' | 'defect'
+  entityType        String
+  entityId          String
+  externalId        String             @default("")
+  externalUrl       String             @default("")
+  externalTitle     String             @default("")
+  externalStatus    String             @default("")
+  externalType      String             @default("")
+  externalUpdatedAt DateTime?
+  lockVersion       Int?
+  // 'pending_create' | 'pending_verify' | 'linked' | 'error' | 'missing'
+  state             String             @default("pending_create")
+  lastError         String             @default("")
+  lastErrorCode     String             @default("")
+  syncedVersion     Int?
+  suggestion        String             @default("")
+  lastSyncedAt      DateTime?
+  clearanceLevel    Int                @default(1)
+  createdBy         String?
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @default(now()) @updatedAt
+  binding           IntegrationBinding @relation(fields: [bindingId], references: [id], onDelete: Cascade)
+
+  @@unique([bindingId, entityType, entityId])
+  @@index([projectId, entityType, entityId])
+  @@index([bindingId, externalId])
+  // Adim 11b: silme temizleme tetikleyicisi (gitsis_cleanup_integration_entity) icin.
+  @@index([entityId])
+}
+
+model IntegrationJob {
+  id             String             @id @default(uuid())
+  projectId      String
+  endpointId     String
+  bindingId      String
+  linkId         String?
+  // 'create_work_package' | 'verify_link' | 'pull_status' | 'post_comment'
+  kind           String
+  entityType     String             @default("")
+  entityId       String             @default("")
+  payload        Json               @default("{}")
+  // 'pending' | 'running' | 'done' | 'dead'
+  status         String             @default("pending")
+  attempts       Int                @default(0)
+  nextAttemptAt  DateTime           @default(now())
+  lockedUntil    DateTime?
+  lastError      String?
+  lastErrorCode  String?
+  clearanceLevel Int                @default(1)
+  createdBy      String?
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @default(now()) @updatedAt
+  doneAt         DateTime?
+  binding        IntegrationBinding @relation(fields: [bindingId], references: [id], onDelete: Cascade)
+
+  @@index([status, nextAttemptAt])
+  @@index([projectId, status])
+  @@index([linkId])
+  @@index([entityId])
+}
+
+// Klasik DOORS: modul (SPECIFICATION) + Absolute Number / ReqIF.ForeignID ve SPEC-OBJECT
+// kimliginin GITSIS ogesiyle eslemesi; bag (SPEC-RELATION) kimlikleri de burada.
+model ExternalIdentity {
+  id             String    @id @default(uuid())
+  projectId      String
+  // 'doors'
+  system         String
+  profileId      String?
+  sourceKey      String
+  externalKey    String
+  specObjectId   String    @default("")
+  // 'requirement' | 'link'
+  entityType     String
+  entityId       String
+  meta           Json      @default("{}")
+  clearanceLevel Int       @default(1)
+  createdBy      String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @default(now()) @updatedAt
+  lastImportedAt DateTime?
+
+  @@unique([projectId, system, sourceKey, entityType, externalKey])
+  @@index([projectId, system, entityType, entityId])
+  @@index([projectId, system, specObjectId])
+  @@index([entityId])
+}
+
+model DoorsMappingProfile {
+  id        String   @id @default(uuid())
+  projectId String
+  key       String
+  name      String
+  content   Json     @default("{}")
+  version   Int      @default(1)
+  isActive  Boolean  @default(true)
+  createdBy String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
+
+  @@unique([projectId, key])
+}
+
+// ── Denetim paketi (adım 13) ──
+// Belge baseline'indan denetciye verilecek kanit paketi (tek ZIP). Proje modeline iliski
+// alani EKLENMEZ (birlestirme dostu); proje silinince satirlar ldap-abac.sql temizlik
+// tetikleyicisiyle gider. Uretilen paket ve parcalari DEGISTIRILEMEZ (DB tetikleyicisi;
+// yalniz gizlilik etiketi yukseltilebilir). Etiket = icerigin en yuksegi (db.js classified).
+model AuditPackage {
+  id             String              @id @default(uuid())
+  projectId      String
+  seq            Int
+  // DP-NNN: degismez, yeniden kullanilmaz (UsedIdentifier kind 'auditPackageCode')
+  code           String
+  title          String              @default("")
+  baselineIds    String[]            @default([])
+  documentIds    String[]            @default([])
+  options        Json                @default("{}")
+  // 'queued' | 'generating' | 'ready' | 'failed'
+  status         String              @default("queued")
+  progress       Json                @default("{}")
+  manifest       Json?
+  objectives     Json?
+  warnings       Json                @default("[]")
+  // paketin okunmasi icin gereken tip okuma izinleri: { requirement: [...], testcase: [...] }
+  contentTypes   Json                @default("{}")
+  contentHash    String?
+  manifestHash   String?
+  size           Int                 @default(0)
+  chunkCount     Int                 @default(0)
+  fileName       String              @default("")
+  clearanceLevel Int                 @default(1)
+  errorCode      String?
+  error          String?
+  createdBy      String
+  createdByName  String              @default("")
+  createdAt      DateTime            @default(now())
+  startedAt      DateTime?
+  completedAt    DateTime?
+  updatedAt      DateTime            @default(now()) @updatedAt
+  chunks         AuditPackageChunk[]
+
+  @@unique([projectId, seq])
+  @@unique([projectId, code])
+  @@index([projectId, createdAt])
+  @@index([projectId, clearanceLevel])
+}
+
+// Paketin ZIP baytlari (en fazla 4 MB'lik parcalar; sira = seq).
+model AuditPackageChunk {
+  packageId String
+  seq       Int
+  size      Int
+  data      Bytes
+  package   AuditPackage @relation(fields: [packageId], references: [id], onDelete: Cascade)
+
+  @@id([packageId, seq])
+}
+
+// Amac katalogu ayarlari (proje verisi). Satir yoksa profilin yerlesik katalogu okunur.
+model AuditObjectiveCatalog {
+  projectId String   @id
+  // uygulanabilir seviye listesi (orn. ["A","B","C","D"])
+  levels    Json     @default("[]")
+  // 'do178c' | 'empty' | 'custom'
+  source    String   @default("custom")
+  version   Int      @default(1)
+  updatedBy String?
+  updatedAt DateTime @default(now()) @updatedAt
+}
+
+// Amac (tablo / sira kimligi + kurumun kendi sozcukleriyle kisa ozet; standart metni YOK).
+model AuditObjective {
+  id        String   @id @default(uuid())
+  projectId String
+  key       String
+  tableRef  String
+  rowRef    String   @default("")
+  summary   String
+  levels    String[] @default([])
+  checks    String[] @default([])
+  evidence  String[] @default([])
+  sortIndex Int      @default(0)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
+
+  @@unique([projectId, key])
+  @@index([projectId, sortIndex])
+}
+
+// Elle degerlendirme (append-only; DB tetikleyicisi).
+model AuditObjectiveAssessment {
+  id             String   @id @default(uuid())
+  projectId      String
+  objectiveKey   String
+  packageId      String?
+  // 'satisfied' | 'partial' | 'not_satisfied' | 'not_applicable'
+  status         String
+  note           String   @default("")
+  fileId         String?
+  clearanceLevel Int      @default(1)
+  assessedBy     String
+  assessedByName String   @default("")
+  createdAt      DateTime @default(now())
+
+  @@index([projectId, objectiveKey, createdAt])
+  @@index([packageId])
+}
+
+// K6: append-only ordered plans. Historical operations also protect the parent scope.
+model WhatIfScenario {
+  conversion WhatIfConversion?
+  id             String            @id @default(uuid())
+  projectId      String
+  seq            Int
+  code           String
+  name           String
+  description    String            @default("")
+  ownerId        String
+  visibility     String            @default("private")
+  status         String            @default("draft")
+  version        Int               @default(1)
+  planVersion    Int               @default(1)
+  clearanceLevel Int               @default(1)
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @default(now()) @updatedAt
+  project        Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  analyses        WhatIfAnalysis[]
+  dependencies    WhatIfDependency[]
+  operations     WhatIfOperation[]
+  events         WhatIfEvent[]
+
+  @@unique([projectId, id])
+  @@unique([projectId, seq])
+  @@unique([projectId, code])
+  @@index([projectId, createdAt, id])
+}
+
+model WhatIfOperation {
+  structure       Json?
+  structuralHash  String?
+  scopeRefs WhatIfOperationRef[]
+  id              String         @id @default(uuid())
+  projectId       String
+  scenarioId      String
+  planVersion     Int
+  position        Int
+  operationId     String
+  kind            String
+  entityType      String
+  entityId        String
+  baseVersion     Int
+  field           String
+  proposedValue   String
+  sourceType      String
+  sourceComponent String
+  clearanceLevel  Int            @default(1)
+  scenario        WhatIfScenario @relation(fields: [projectId, scenarioId], references: [projectId, id], onDelete: Cascade)
+
+  @@unique([scenarioId, planVersion, position])
+  @@unique([scenarioId, planVersion, operationId])
+  @@index([projectId, entityType, entityId])
+}
+
+model WhatIfEvent {
+  id         String         @id @default(uuid())
+  projectId  String
+  scenarioId String
+  actorId    String
+  action     String
+  reason     String?
+  createdAt  DateTime       @default(now())
+  scenario   WhatIfScenario @relation(fields: [projectId, scenarioId], references: [projectId, id], onDelete: Cascade)
+
+  @@index([projectId, scenarioId, createdAt])
+}
+
+model WhatIfDependency {
+  projectId       String
+  scenarioId      String
+  kind            String
+  entityId        String
+  sourceType      String         @default("")
+  sourceComponent String         @default("")
+  clearanceLevel  Int            @default(1)
+  scenario        WhatIfScenario @relation(fields: [projectId, scenarioId], references: [projectId, id], onDelete: Cascade)
+
+  @@id([scenarioId, kind, entityId, sourceType, sourceComponent], map: "WhatIfDependency_pkey")
+  @@index([projectId, kind, entityId])
+}
+
+model WhatIfAnalysis {
+  conversion WhatIfConversion?
+  id             String              @id @default(uuid())
+  projectId      String
+  scenarioId     String
+  seq            Int
+  planVersion    Int
+  clearanceLevel Int                 @default(1)
+  data           Json
+  hash           String
+  createdBy      String
+  createdAt      DateTime            @default(now())
+  scenario       WhatIfScenario      @relation(fields: [projectId, scenarioId], references: [projectId, id], onDelete: Cascade)
+  refs           WhatIfAnalysisRef[]
+
+  @@unique([projectId, id])
+  @@unique([scenarioId, seq])
+}
+
+model WhatIfAnalysisRef {
+  projectId       String
+  analysisId      String
+  kind            String
+  entityId        String
+  sourceType      String         @default("")
+  sourceComponent String         @default("")
+  clearanceLevel  Int            @default(1)
+  analysis        WhatIfAnalysis @relation(fields: [projectId, analysisId], references: [projectId, id], onDelete: Cascade)
+
+  @@id([analysisId, kind, entityId, sourceType, sourceComponent], map: "WhatIfAnalysisRef_pkey")
+  @@index([projectId, kind, entityId])
+}
+
+model WhatIfEffortRevision {
+  action       String   @default("WHAT_IF_EFFORT_MODEL_UPDATE")
+  projectId    String
+  version      Int
+  coefficients Json
+  reason       String
+  actorId      String
+  createdAt    DateTime @default(now())
+  project      Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@id([projectId, version])
+}
+
+
+model WhatIfPublication {
+  id String @id @default(uuid())
+  projectId String
+  project Project @relation(fields:[projectId],references:[id],onDelete:Cascade)
+  refs WhatIfPublicationRef[]
+  artifacts WhatIfPublishedArtifact[]
+  readers WhatIfPublicationReader[]
+  conversion WhatIfConversion?
+  @@unique([projectId,id])
+}
+model WhatIfPublicationRef {
+  projectId String
+  publicationId String
+  kind String
+  entityId String
+  sourceType String @default("")
+  sourceComponent String @default("")
+  clearanceLevel Int @default(1)
+  publication WhatIfPublication @relation(fields:[projectId,publicationId],references:[projectId,id],onDelete:Cascade)
+  @@id([publicationId,kind,entityId,sourceType,sourceComponent],map:"WhatIfPublicationRef_pkey")
+  @@index([projectId,kind,entityId])
+}
+view WhatIfPublicationReader {
+  publicationId String
+  userId String
+  level Int
+  publication WhatIfPublication @relation(fields:[publicationId],references:[id])
+  @@unique([publicationId,userId,level])
+}
+model WhatIfPublishedArtifact {
+  id String @id @default(uuid())
+  projectId String
+  publicationId String
+  publication WhatIfPublication @relation(fields:[projectId,publicationId],references:[projectId,id],onDelete:Cascade)
+  changeRequestId String? @unique
+  changeRequest ChangeRequest? @relation(fields:[changeRequestId],references:[id],onDelete:Cascade)
+  targetId String? @unique
+  target ChangeRequestTarget? @relation(fields:[targetId],references:[id],onDelete:Cascade)
+  eventId String? @unique
+  event ChangeRequestEvent? @relation(fields:[eventId],references:[id],onDelete:Cascade)
+  impactId String? @unique
+  impact ChangeRequestImpact? @relation(fields:[impactId],references:[id],onDelete:Cascade)
+  proposalId String? @unique
+  proposal ChangeProposal? @relation(fields:[proposalId],references:[id],onDelete:Cascade)
+  auditId String? @unique
+  audit AuditLog? @relation(fields:[auditId],references:[id],onDelete:Cascade)
+  notificationId String? @unique
+  notification Notification? @relation(fields:[notificationId],references:[id],onDelete:Cascade)
+  mailId String? @unique
+  mail OutboundMail? @relation(fields:[mailId],references:[id],onDelete:Cascade)
+
+  @@index([projectId,publicationId])
+}
+model WhatIfConversion {
+  scenarioId String @id
+  projectId String
+  analysisId String @unique
+  publicationId String @unique
+  changeRequestId String @unique
+  requestHash String
+  receipt Json
+  createdAt DateTime @default(now())
+  scenario WhatIfScenario @relation(fields:[projectId,scenarioId],references:[projectId,id],onDelete:Cascade)
+  analysis WhatIfAnalysis @relation(fields:[projectId,analysisId],references:[projectId,id],onDelete:Cascade)
+  publication WhatIfPublication @relation(fields:[projectId,publicationId],references:[projectId,id],onDelete:NoAction)
+  @@unique([projectId,scenarioId])
+  @@unique([projectId,analysisId])
+  @@unique([projectId,publicationId])
+}
+model WhatIfTargetProposal {
+  targetId String
+  proposalId String @unique
+  position Int
+  target ChangeRequestTarget @relation(fields:[targetId],references:[id],onDelete:Cascade)
+  proposal ChangeProposal @relation(fields:[proposalId],references:[id],onDelete:Cascade)
+  @@id([targetId,proposalId])
+  @@unique([targetId,position])
+}
+
+
+model WhatIfOperationRef {
+  rowId String
+  kind String
+  entityId String
+  sourceType String @default("")
+  sourceComponent String @default("")
+  clearanceLevel Int
+  operation WhatIfOperation @relation(fields:[rowId],references:[id],onDelete:Cascade)
+  @@id([rowId,kind,entityId,sourceType,sourceComponent],map:"WhatIfOperationRef_pkey")
+}
+
+// K9: advisory consistency pairs and reader-private topic gaps.
+model QualityCandidateFinding {
+  id             String                     @id @default(uuid())
+  projectId      String
+  scopeKey       String
+  documentId     String?
+  ownerKey       String
+  key            String
+  rule           String
+  settingsHash   String
+  coverageHash   String?
+  aKind          String
+  aId            String
+  aVersion       Int
+  aType          String
+  aComponent     String?
+  aPlacementId   String?
+  aDocId         String?
+  bKind          String?
+  bId            String?
+  bVersion       Int?
+  bType          String?
+  bComponent     String?
+  bPlacementId   String?
+  bDocId         String?
+  edgeId         String?
+  evidence       Json
+  clearanceLevel Int                        @default(1)
+  createdAt      DateTime                   @default(now())
+  updatedAt      DateTime                   @default(now()) @updatedAt
+  project        Project                    @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  decisions      QualityCandidateDecision[]
+
+  @@unique([projectId, id])
+  @@unique([projectId, scopeKey, ownerKey, key])
+  @@index([projectId, documentId, ownerKey, updatedAt, id])
+  @@index([projectId, aKind, aId])
+  @@index([projectId, bKind, bId])
+  @@index([projectId, aPlacementId])
+  @@index([projectId, bPlacementId])
+  @@index([projectId, aDocId])
+  @@index([projectId, bDocId])
+  @@index([projectId, edgeId])
+}
+
+// The private decision history doubles as the audit record for waive/restore.
+model QualityCandidateDecision {
+  id             String                  @id @default(uuid())
+  seq            BigInt                  @unique @default(autoincrement())
+  projectId      String
+  findingId      String
+  settingsHash   String
+  coverageHash   String?
+  action         String
+  reason         String
+  actorId        String
+  clearanceLevel Int                     @default(1)
+  createdAt      DateTime                @default(now())
+  finding        QualityCandidateFinding @relation(fields: [projectId, findingId], references: [projectId, id], onDelete: Cascade)
+
+  @@index([projectId, findingId, settingsHash, seq])
+}
+
+// K11: official, project-defined A/I/D evidence. Requirement identity remains
+// fixed through purge; the insert trigger verifies the live same-project source.
+model VerificationActivityType {
+  projectId  String
+  key        String
+  family     String
+  nameTr     String
+  nameEn     String
+  active     Boolean                           @default(true)
+  version    Int                               @default(1)
+  project    Project                           @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  activities RequirementVerificationActivity[]
+
+  @@id([projectId, key])
+}
+
+model RequirementVerificationActivity {
+  id                  String                          @id
+  seq                 BigInt                          @unique @default(autoincrement())
+  projectId           String
+  requirementId       String
+  requirementType     String
+  permissionComponent String
+  activityTypeKey     String
+  family              String
+  typeNameTr          String
+  typeNameEn          String
+  result              String
+  notes               String?
+  evidenceDocumentId  String
+  actorId             String
+  actorName           String
+  recordedAt          DateTime                        @default(now())
+  requirementVersion  Int
+  hashVersion         Int                             @default(1)
+  contentHash         String
+  clearanceLevel      Int                             @default(1)
+  requestId           String
+  requestFingerprint  String
+  project             Project                         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  activityType        VerificationActivityType        @relation(fields: [projectId, activityTypeKey], references: [projectId, key], onDelete: NoAction)
+  evidence            ProjectDocument                 @relation(fields: [projectId, evidenceDocumentId], references: [projectId, id], onDelete: NoAction)
+  auditScope          VerificationActivityAuditScope?
+
+  @@unique([projectId, id])
+  @@unique([projectId, requirementId, actorId, requestId], map: "verification_activity_request_key")
+  @@index([projectId, requirementId, seq(sort: Desc)], map: "verification_activity_requirement_seq")
+  @@index([projectId, evidenceDocumentId], map: "verification_activity_evidence")
+}
+
+model VerificationActivityAuditScope {
+  projectId  String
+  auditId    String
+  activityId String
+  audit      AuditLog                        @relation(fields: [projectId, auditId], references: [projectId, id], onDelete: Cascade)
+  activity   RequirementVerificationActivity @relation(fields: [projectId, activityId], references: [projectId, id], onDelete: Cascade)
+
+  @@id([projectId, auditId])
+  @@unique([projectId, activityId])
+}
+
+model DocxDerivedImage {
+  projectId        String
+  sourceDocumentId String
+  digest           String
+  imageDocumentId  String @unique
+  project          Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  source           ProjectDocument @relation("DocxImageSource", fields: [sourceDocumentId], references: [id], onDelete: NoAction)
+  image            ProjectDocument @relation("DocxImageFile", fields: [imageDocumentId], references: [id], onDelete: NoAction)
+
+  @@id([projectId, sourceDocumentId, digest])
+  @@index([sourceDocumentId])
+}
+
+// Internal, durable project work. Only a current lease may produce domain effects.
+model ProjectBackgroundJob {
+  id                String    @id @default(uuid())
+  kind              String
+  projectId         String
+  sourceId          String?
+  actorId           String
+  dedupeKey         String
+  selectors         Json
+  access            Json
+  state             String    @default("queued")
+  attempt           Int       @default(0)
+  maxAttempts       Int       @default(3)
+  availableAt       DateTime  @default(now())
+  leaseToken        String?
+  leaseUntil        DateTime?
+  cancelRequestedAt DateTime?
+  progress          Json      @default("{}")
+  result            Json?
+  errorCode         String?
+  startedAt         DateTime?
+  finishedAt        DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @default(now()) @updatedAt
+  project           Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  items             ProjectBackgroundJobItem[]
+
+  @@index([kind, state, availableAt, createdAt])
+  @@index([kind, state, leaseUntil])
+  @@index([projectId, kind, actorId])
+}
+
+// Stable references and expected revisions for a durable bulk-quality scan.
+model ProjectBackgroundJobItem {
+  jobId      String
+  seq        Int
+  entityType String
+  entityId   String
+  version    Int
+  job        ProjectBackgroundJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@id([jobId, seq])
+  @@unique([jobId, entityType, entityId])
+}
+
+// Minimal restricted tombstone for an expired package. Code reservations and assessments are independent.
+model AuditPackageTombstone {
+  id             String   @id
+  projectId      String
+  clearanceLevel Int
+  contentTypes   Json
+  expiredAt      DateTime @default(now())
+  project        Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, clearanceLevel])
+}
+
+// --- 50 madde (31): onay son tarihi -------------------------------------------
+//  scope: 'document' (belge onay listesi; targetId = Document.id) | 'requirement' | 'testcase'
+//  (sade onay akisi; targetId = kaydin kimligi). Hatirlatici reviews.js runReviewReminders
+//  dongusunde calisir (approvalDeadlines.js); bildirildi alanlari tekrar gonderimi engeller.
+model ApprovalDeadline {
+  id                String    @id @default(uuid())
+  projectId         String
+  scope             String
+  targetId          String
+  dueAt             DateTime
+  setById           String?
+  dueSoonNotifiedAt DateTime?
+  overdueNotifiedAt DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @default(now()) @updatedAt
+  project           Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, scope, targetId])
+  @@index([dueAt])
+}
+
+// --- 50 madde (32): belge onayinin devri ---------------------------------------
+//  Onaylayan (fromUserId) bekleyen onayini belgenin baska uygun uyesine (toUserId) devreder
+//  ya da Proje Yurutucusu (byUserId) devreder. Belge listesi ayni transaction'da degisir.
+model ApprovalDelegation {
+  id         String   @id @default(uuid())
+  projectId  String
+  documentId String
+  fromUserId String
+  toUserId   String
+  byUserId   String
+  reason     String
+  createdAt  DateTime @default(now())
+  project    Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, documentId])
+}
+
+// --- Belge onayi (07-belge-onayi-tasarimi) ----------------------------------------
+//  Onay turu: belge onaya gonderilince acilir; status 'open' | 'completed' | 'withdrawn'.
+//  startVersions: gonderim anindaki bloklar { nodeId: { version, parentNodeId, sortKey, kind,
+//  itemId, itemVersion } }; endVersions: tamamlanma anindaki ayni ozet. Belge basina en
+//  fazla bir acik tur (kismi tekil dizin ldap-abac.sql).
+model DocumentApprovalRound {
+  id            String    @id @default(uuid())
+  projectId     String
+  documentId    String
+  no            Int
+  status        String    @default("open")
+  sentById      String?
+  sentAt        DateTime  @default(now())
+  dueAt         DateTime?
+  note          String?
+  completedAt   DateTime?
+  closedById    String?
+  closedAt      DateTime?
+  closeReason   String?
+  startVersions Json      @default("{}")
+  endVersions   Json?
+  approverIds   String[]  @default([])
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @default(now()) @updatedAt
+  project       Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  document      Document  @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  decisions     DocumentApprovalDecision[]
+
+  @@unique([documentId, no])
+  @@index([projectId, status])
+}
+
+//  Karar: decision 'approve' | 'changes'. invalidatedAt dolu 'approve' gecersizdir (icerik
+//  degisti). 'changes' karari sahibin "yeniden bakin" demesiyle answeredAt alir.
+model DocumentApprovalDecision {
+  id                   String                @id @default(uuid())
+  projectId            String
+  documentId           String
+  roundId              String
+  userId               String
+  decision             String
+  comment              String?
+  signedAt             DateTime?
+  signatureMeaning     String?
+  decidedAt            DateTime              @default(now())
+  invalidatedAt        DateTime?
+  invalidatedReason    String?
+  invalidationNotified Boolean               @default(false)
+  answeredAt           DateTime?
+  versionSummary       Json?
+  project              Project               @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  round                DocumentApprovalRound @relation(fields: [roundId], references: [id], onDelete: Cascade)
+
+  @@unique([roundId, userId])
+  @@index([projectId, userId])
+}
+
+//  Kisi x belge son bakis (previousAt = bir onceki bakis; "son bakisimdan beri").
+model DocumentVisit {
+  id         String    @id @default(uuid())
+  projectId  String
+  documentId String
+  userId     String
+  visitedAt  DateTime  @default(now())
+  previousAt DateTime?
+  project    Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  document   Document  @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@unique([documentId, userId])
+}
+
+//  Bekleyen degisiklik (tasarim 5.1): yonetici olmayanin belgedeki degisikligi. Alan basina
+//  (field) ya da yapisal ('structure': kind added | removed | moved). baseValue / baseVersion /
+//  basePosition: son kabul edilmis icerik (red bunu geri yukler). status pending | accepted |
+//  rejected | withdrawn. Yazan DB tetikleyicisidir (ldap-abac.sql gitsis_doc_track_*), silme
+//  onerisi uygulamadir.
+model DocumentPendingChange {
+  id           String    @id @default(uuid())
+  projectId    String
+  documentId   String
+  nodeId       String
+  itemType     String
+  itemId       String
+  field        String
+  kind         String
+  baseVersion  Int?
+  baseValue    Json?
+  basePosition Json?
+  authorIds    String[]  @default([])
+  firstAt      DateTime  @default(now())
+  lastAt       DateTime  @default(now())
+  status       String    @default("pending")
+  decidedById  String?
+  decidedAt    DateTime?
+  note         String?
+  project      Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  document     Document  @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@index([documentId, status])
+  @@index([projectId, status])
+}
+
+// Kabuk+ (23): kullanici basina sik kullanilanlar (belge / gereksinim / test). Sunucuda
+// durur ki tarayici degisince de gelsin. Liste okunamayan kayitlari sessizce atar.
+model UserFavorite {
+  id         String   @id @default(uuid())
+  userId     String
+  projectId  String
+  entityType String
+  entityId   String
+  createdAt  DateTime @default(now())
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  project    Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, entityType, entityId])
+  @@index([userId, projectId])
+}
+
+// Madde 38: "Sifremi unuttum" — yonetici aracili sifirlama istegi (+ SMTP varsa tek kullanimlik
+// baglanti). Bilinmeyen / kurumsal / pasif hesap istekleri de satir olarak tutulur (hiz siniri
+// sayimi icin; userId NULL veya status 'void'); yonetici listesi yalniz bekleyen yerel hesaplari gosterir.
+// tokenHash: baglanti belirtecinin SHA-256 ozeti (belirtecin kendisi saklanmaz), 30 dk, tek kullanim.
+model PasswordResetRequest {
+  id             String    @id @default(uuid())
+  userId         String?
+  usernameKey    String
+  ip             String    @default("")
+  status         String    @default("pending")
+  tokenHash      String?   @unique
+  tokenExpiresAt DateTime?
+  tokenUsedAt    DateTime?
+  resolvedAt     DateTime?
+  resolvedBy     String?
+  note           String?
+  createdAt      DateTime  @default(now())
+
+  @@index([status, createdAt])
+  @@index([usernameKey, createdAt])
+  @@index([ip, createdAt])
+  @@index([userId])
+}

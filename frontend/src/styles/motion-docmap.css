@@ -1,0 +1,739 @@
+/* motion-docmap.css — Belge haritası: tuval görünümü ve kısa hareketler (120–320 ms).
+   Düğümlerde yalnız transform / opacity oynar. Her hareket prefers-reduced-motion'da kapanır. */
+
+/* --- Tuval ------------------------------------------------------------------ */
+.dm-canvas {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  overscroll-behavior: contain;
+  cursor: default;
+}
+.dm-canvas[data-pan='ready'] {
+  cursor: grab;
+}
+.dm-canvas[data-pan='active'] {
+  cursor: grabbing;
+}
+.dm-canvas[data-linking='true'] {
+  cursor: crosshair;
+}
+.dm-layer {
+  transform-origin: 0 0;
+}
+
+/* --- Düğüm ------------------------------------------------------------------ */
+.dm-node {
+  position: absolute;
+  left: 0;
+  top: 0;
+}
+.dm-card {
+  transition:
+    opacity 160ms ease-out,
+    box-shadow 160ms ease-out,
+    border-color 160ms ease-out;
+}
+.dm-node[data-dim='true'] .dm-card {
+  opacity: 0.38;
+}
+.dm-node[data-selected='true'] .dm-card {
+  border-color: rgb(var(--ui-accent));
+  box-shadow:
+    0 0 0 1px rgb(var(--ui-accent)),
+    var(--ui-e2);
+}
+.dm-node[data-dragging='true'] .dm-card {
+  box-shadow: var(--ui-e3);
+}
+.dm-node[data-target='invalid'] .dm-card {
+  opacity: 0.4;
+}
+.dm-node[data-target='candidate'] .dm-card {
+  border-color: rgb(var(--ui-ok));
+  box-shadow:
+    0 0 0 2px rgb(var(--ui-ok) / 0.7),
+    var(--ui-e2);
+}
+
+/* Portlar: üzerine gelince / odakta belirir. */
+.dm-port {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  margin: -6px 0 0 -6px;
+  border-radius: 9999px;
+  border: 2px solid rgb(var(--ui-accent));
+  background: rgb(var(--ui-surface));
+  opacity: 0;
+  transform: scale(0.6);
+  transition:
+    opacity 140ms ease-out,
+    transform 140ms ease-out;
+  cursor: crosshair;
+}
+/* Görünmez tutma alanı: ekranda ~24 px (yakınlaştırmadan bağımsız; --dm-k katmandaki ölçek). Çok
+   uzaktayken bloğun tamamını yutmasın diye dünya biriminde en çok 48. Görünen nokta küçük kalır. */
+.dm-port::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: min(calc(24px / var(--dm-k, 1)), 48px);
+  height: min(calc(24px / var(--dm-k, 1)), 48px);
+  transform: translate(-50%, -50%);
+  border-radius: 9999px;
+  cursor: crosshair;
+}
+.dm-node:hover .dm-port,
+.dm-node:focus-within .dm-port,
+.dm-node[data-selected='true'] .dm-port {
+  opacity: 1;
+  transform: none;
+}
+.dm-port:hover {
+  transform: scale(1.25);
+  background: rgb(var(--ui-accent));
+}
+
+/* 1 Düğüm girişi: ölçek + belirme. */
+@keyframes dm-node-in {
+  from {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.dm-card {
+  animation: dm-node-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+
+/* 4 Geçerli hedef nabzı: halka bloğun DIŞ kabında (.dm-card overflow-hidden; orada kırpılırdı). */
+@keyframes dm-pulse {
+  0% {
+    opacity: 0.7;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.08);
+  }
+}
+.dm-node[data-target='valid']::after,
+.dm-node[data-target='candidate']::after {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border-radius: 15px;
+  border: 2px solid rgb(var(--ui-ok));
+  pointer-events: none;
+  animation: dm-pulse 1.1s ease-out infinite;
+}
+
+/* --- Kenarlar --------------------------------------------------------------- */
+.dm-edge {
+  cursor: pointer;
+  transition: opacity 160ms ease-out;
+}
+.dm-edge[data-dim='true'] {
+  opacity: 0.18;
+}
+.dm-edge-line {
+  transition: stroke-width 200ms ease-out;
+}
+.dm-edge:hover .dm-edge-halo,
+.dm-edge[data-active='true'] .dm-edge-halo {
+  stroke-opacity: 0.18;
+}
+.dm-edge-halo {
+  stroke-opacity: 0;
+  transition: stroke-opacity 140ms ease-out;
+}
+.dm-edge-kind-satisfies {
+  color: rgb(var(--ui-accent));
+}
+.dm-edge-kind-verifies {
+  color: rgb(var(--lvl-tad));
+}
+.dm-edge-kind-appendix,
+.dm-edge-kind-derived {
+  color: rgb(var(--ui-accent));
+}
+.dm-edge-kind-supports,
+.dm-edge-kind-other,
+.dm-edge-kind-references {
+  color: rgb(var(--ui-text-3));
+}
+.dm-pill-bg {
+  fill: rgb(var(--ui-surface));
+  stroke: currentColor;
+  stroke-opacity: 0.55;
+}
+.dm-pill-text {
+  fill: rgb(var(--ui-text));
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.dm-rule-mark path:first-child {
+  fill: rgb(var(--ui-warn));
+  stroke: rgb(var(--ui-surface));
+}
+.dm-rule-mark path:last-child {
+  fill: none;
+  stroke: rgb(var(--ui-surface));
+}
+.dm-warn-dot {
+  fill: rgb(var(--ui-warn));
+  stroke: rgb(var(--ui-surface));
+}
+
+/* 2 Yeni kenar "çizilir": ayrı katman yolu (pathLength=1) dashoffset ile. */
+@keyframes dm-draw {
+  from {
+    stroke-dashoffset: 1;
+    opacity: 1;
+  }
+  80% {
+    opacity: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+    opacity: 0;
+  }
+}
+@keyframes dm-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.dm-edge-draw {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+  opacity: 0;
+  animation: dm-draw 320ms ease-out;
+}
+.dm-edge[data-fresh='true'] .dm-edge-line {
+  animation: dm-fade-in 320ms ease-in both;
+}
+
+/* 3 Lastik çizgi: akan kesik çizgi. */
+@keyframes dm-flow {
+  to {
+    stroke-dashoffset: -16;
+  }
+}
+.dm-rubber {
+  stroke-dasharray: 6 4;
+  animation: dm-flow 320ms linear infinite;
+}
+
+/* 7 Şüpheli kenarda yavaş akan uyarı kesiği. */
+.dm-suspect-flow {
+  stroke: rgb(var(--ui-warn));
+  stroke-dasharray: 3 13;
+  animation: dm-flow 2.4s linear infinite;
+}
+
+/* The arrow and kind-specific strokes stay in place. Negative offset reveals
+   the halo from the TO end back to FROM, or just to the warning at halfway. */
+.dm-impact {
+  max-width: min(23rem, calc(100% - 1.5rem));
+  max-height: 42%;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  touch-action: pan-y;
+  overscroll-behavior: contain;
+  user-select: text;
+}
+.dm-canvas[data-impact] .dm-suspect-flow {
+  animation: none;
+}
+.dm-impact-path {
+  pointer-events: none;
+  stroke: currentColor;
+  stroke-opacity: 0.28;
+  stroke-dasharray: 1 1;
+  stroke-dashoffset: 0;
+}
+.dm-impact-path[data-stop] {
+  stroke: rgb(var(--ui-warn));
+  stroke-opacity: 0.55;
+  stroke-dasharray: 0.5 1.5;
+  stroke-dashoffset: -0.5;
+}
+.dm-node[data-impact]::after {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  inset: -5px;
+  border-radius: 16px;
+  border: 2px solid rgb(var(--ui-accent));
+}
+.dm-node[data-impact='stop']::after {
+  border: 3px dashed rgb(var(--ui-warn));
+}
+@keyframes dm-impact-trace {
+  from {
+    stroke-dashoffset: -1;
+    stroke-opacity: 0.8;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .dm-impact-path {
+    animation-name: dm-impact-trace;
+    animation-fill-mode: backwards;
+    animation-timing-function: ease-in-out;
+  }
+  .dm-node[data-impact]::after {
+    animation: dm-fade-in 160ms ease-out var(--impact-delay) backwards;
+  }
+}
+
+/* 6 Kapsam hapı belirir (sayı CountUp ile yükselir). */
+@keyframes dm-pill-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.dm-pill {
+  animation: dm-pill-in 240ms ease-out both;
+}
+
+/* 8 Açılır panel yaylanır. */
+@keyframes dm-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.94) translateY(4px);
+  }
+  70% {
+    opacity: 1;
+    transform: scale(1.015);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+.dm-pop {
+  transform-origin: top left;
+  animation: dm-pop 240ms cubic-bezier(0.34, 1.4, 0.64, 1) both;
+}
+
+/* Geri alma çipi. */
+@keyframes dm-chip-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.dm-chip {
+  animation: dm-chip-in 200ms ease-out both;
+}
+
+/* --- Blok / not rengi paleti (madde 11). Açık temada 100 tonu zemin + 800 tonu yazı, koyu temada
+   900 zemin + 100 yazı: etiket yazısı her iki temada AA (>= 4.5:1; mapPalette testi denetler).
+   --dm-col-*: kenar çubuğu ve çerçeve çizgisi; kart, tuval ve kendi tonu üstünde >= 3:1 (grafik öğe,
+   exportMap testi iki temada denetler). */
+:root {
+  --dm-col-blue: 37 99 235;
+  --dm-tint-blue: 219 234 254;
+  --dm-ink-blue: 30 64 175;
+  --dm-col-green: 5 150 105;
+  --dm-tint-green: 209 250 229;
+  --dm-ink-green: 6 95 70;
+  --dm-col-amber: 180 83 9;
+  --dm-tint-amber: 254 243 199;
+  --dm-ink-amber: 146 64 14;
+  --dm-col-rose: 225 29 72;
+  --dm-tint-rose: 255 228 230;
+  --dm-ink-rose: 159 18 57;
+  --dm-col-violet: 124 58 237;
+  --dm-tint-violet: 237 233 254;
+  --dm-ink-violet: 91 33 182;
+  --dm-col-slate: 71 85 105;
+  --dm-tint-slate: 226 232 240;
+  --dm-ink-slate: 30 41 59;
+}
+:root.dark {
+  --dm-col-blue: 96 165 250;
+  --dm-tint-blue: 30 58 138;
+  --dm-ink-blue: 219 234 254;
+  --dm-col-green: 52 211 153;
+  --dm-tint-green: 6 78 59;
+  --dm-ink-green: 209 250 229;
+  --dm-col-amber: 251 191 36;
+  --dm-tint-amber: 120 53 15;
+  --dm-ink-amber: 254 243 199;
+  --dm-col-rose: 251 113 133;
+  --dm-tint-rose: 136 19 55;
+  --dm-ink-rose: 255 228 230;
+  --dm-col-violet: 167 139 250;
+  --dm-tint-violet: 76 29 149;
+  --dm-ink-violet: 237 233 254;
+  --dm-col-slate: 148 163 184;
+  --dm-tint-slate: 51 65 85;
+  --dm-ink-slate: 226 232 240;
+}
+.dm-node,
+.dm-ann,
+.dm-swatch {
+  --dm-c: var(--ui-text-3);
+  --dm-t: var(--ui-surface);
+  --dm-i: var(--ui-text);
+}
+[data-color='blue'] {
+  --dm-c: var(--dm-col-blue);
+  --dm-t: var(--dm-tint-blue);
+  --dm-i: var(--dm-ink-blue);
+}
+[data-color='green'] {
+  --dm-c: var(--dm-col-green);
+  --dm-t: var(--dm-tint-green);
+  --dm-i: var(--dm-ink-green);
+}
+[data-color='amber'] {
+  --dm-c: var(--dm-col-amber);
+  --dm-t: var(--dm-tint-amber);
+  --dm-i: var(--dm-ink-amber);
+}
+[data-color='rose'] {
+  --dm-c: var(--dm-col-rose);
+  --dm-t: var(--dm-tint-rose);
+  --dm-i: var(--dm-ink-rose);
+}
+[data-color='violet'] {
+  --dm-c: var(--dm-col-violet);
+  --dm-t: var(--dm-tint-violet);
+  --dm-i: var(--dm-ink-violet);
+}
+[data-color='slate'] {
+  --dm-c: var(--dm-col-slate);
+  --dm-t: var(--dm-tint-slate);
+  --dm-i: var(--dm-ink-slate);
+}
+.dm-accent {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 4px;
+  background: rgb(var(--dm-c));
+}
+.dm-tag {
+  background: rgb(var(--dm-t));
+  color: rgb(var(--dm-i));
+}
+.dm-swatch-dot {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 9999px;
+  background: rgb(var(--dm-c));
+  border: 1px solid rgb(var(--ui-line));
+}
+.dm-swatch[data-color=''] .dm-swatch-dot {
+  background: transparent;
+  border-style: dashed;
+}
+
+/* --- Bağ katmanı: boş alan tıklaması altındaki çerçevelere / tuvale geçer --------------------- */
+.dm-edges {
+  pointer-events: none;
+}
+.dm-edge {
+  pointer-events: visiblePainted;
+}
+
+/* --- Zincir vurgusu (madde 14), süzgeç soluklaştırma (madde 6, 17), bul (madde 3) -------------- */
+.dm-node[data-chain='near'] .dm-card {
+  border-color: rgb(var(--ui-accent) / 0.7);
+}
+.dm-node[data-chain='far'] .dm-card {
+  border-color: rgb(var(--ui-accent) / 0.35);
+}
+.dm-edge[data-chain='far'] .dm-edge-line {
+  stroke-opacity: 0.55;
+}
+.dm-node[data-faded='true'] .dm-card {
+  opacity: 0.28;
+}
+.dm-edge[data-faded='true'] {
+  opacity: 0.12;
+}
+@keyframes dm-flash {
+  0% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.12);
+  }
+}
+.dm-node[data-flash='true']::before {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border-radius: 16px;
+  border: 3px solid rgb(var(--ui-accent));
+  pointer-events: none;
+  animation: dm-flash 900ms ease-out 2;
+}
+
+/* --- Bağ üstüne gelme (madde 48): kalınlaşır, üste çıkar (çağıran sona çizer), ipucu ---------- */
+.dm-edge[data-hover='true'] .dm-edge-line {
+  stroke-width: 4.5px;
+}
+.dm-edge[data-hover='true'] .dm-edge-halo,
+.dm-edge[data-hl='true'] .dm-edge-halo {
+  stroke-opacity: 0.16;
+}
+.dm-tip {
+  max-width: 320px;
+}
+
+/* --- Hizalama kılavuzları (madde 15) ve alan seçimi (madde 1) -------------------------------- */
+.dm-guide {
+  stroke: rgb(var(--ui-accent));
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+  stroke-dasharray: 4 3;
+}
+.dm-marquee {
+  border: 1px solid rgb(var(--ui-accent));
+  background: rgb(var(--ui-accent) / 0.08);
+  border-radius: 4px;
+}
+
+/* --- Notlar ve çerçeveler (madde 7, 8) --------------------------------------------------------- */
+.dm-ann {
+  position: absolute;
+  left: 0;
+  top: 0;
+}
+.dm-frame {
+  border-radius: 16px;
+  border: 1.5px solid rgb(var(--dm-c));
+  background: rgb(var(--dm-t) / 0.35);
+  pointer-events: none;
+}
+.dm-frame-label {
+  pointer-events: auto;
+  cursor: move;
+  background: rgb(var(--dm-t));
+  color: rgb(var(--dm-i));
+}
+.dm-frame[data-selected='true'],
+.dm-frame[data-receiving='true'] {
+  box-shadow: 0 0 0 2px rgb(var(--dm-c));
+}
+.dm-frame[data-receiving='true'] {
+  background: rgb(var(--dm-t) / 0.75);
+  border-style: dashed;
+}
+.dm-frame-grip {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  pointer-events: auto;
+  width: 24px;
+  height: 24px;
+  transform: translate(-50%, -50%) scale(clamp(0.6, calc(1 / var(--dm-k, 1)), 2));
+}
+.dm-frame-grip::after {
+  content: '';
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  background: rgb(var(--ui-surface));
+  border: 2px solid rgb(var(--dm-c));
+  opacity: 0.6;
+}
+.dm-frame-grip:hover::after,
+.dm-frame[data-selected='true'] .dm-frame-grip::after {
+  opacity: 1;
+  box-shadow: 0 0 0 2px rgb(var(--ui-surface));
+}
+.dm-frame:not([data-selected='true'])
+  .dm-frame-grip:not([data-ann-handle='se']):not(:hover)::after {
+  opacity: 0;
+}
+.dm-frame-preview {
+  position: absolute;
+  pointer-events: none;
+  border-radius: 12px;
+  border: 2px dashed rgb(var(--dm-col-blue));
+  background: rgb(var(--dm-col-blue) / 0.12);
+}
+.dm-frame-preview span {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  padding: 2px 6px;
+  font-size: 12px;
+  white-space: nowrap;
+  border-radius: 6px;
+  color: rgb(var(--ui-text));
+  background: rgb(var(--ui-surface));
+}
+.dm-frame-tools {
+  display: flex;
+  flex-wrap: wrap;
+  width: max-content;
+  max-width: calc(100% - 32px);
+  gap: 4px;
+  align-items: center;
+  justify-content: center;
+  z-index: 12;
+  position: absolute;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 6px 10px;
+  cursor: auto;
+  font-size: 13px;
+  line-height: 1.4;
+  background: rgb(var(--ui-surface));
+  color: rgb(var(--ui-text));
+  box-shadow: var(--ui-e2);
+  border: 1px solid rgb(var(--ui-line));
+  border-radius: 14px;
+}
+.dm-frame-tools button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 8px;
+  min-height: 30px;
+  min-width: 30px;
+  border-radius: 8px;
+  font-weight: 600;
+}
+.dm-frame-tools button:hover,
+.dm-frame-tools button:focus-visible,
+.dm-frame-tools button[aria-pressed='true'] {
+  background: rgb(var(--ui-surface-2));
+  outline: 1px solid currentColor;
+}
+.dm-frame-tools .dm-swatch-dot {
+  width: 16px;
+  height: 16px;
+}
+.dm-note {
+  border-radius: 10px;
+  border: 1px solid rgb(var(--dm-c) / 0.55);
+  background: rgb(var(--dm-t));
+  color: rgb(var(--ui-text));
+  box-shadow: var(--ui-e1);
+  cursor: move;
+}
+.dm-ann[data-selected='true'] {
+  outline: 2px solid rgb(var(--ui-accent));
+  outline-offset: 2px;
+}
+.dm-ann-handle {
+  position: absolute;
+  right: -7px;
+  bottom: -7px;
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  border: 2px solid rgb(var(--ui-accent));
+  background: rgb(var(--ui-surface));
+  pointer-events: auto;
+  cursor: nwse-resize;
+  opacity: 0;
+  transition: opacity 140ms ease-out;
+}
+.dm-ann:hover .dm-ann-handle,
+.dm-ann:focus-within .dm-ann-handle,
+.dm-ann[data-selected='true'] .dm-ann-handle {
+  opacity: 1;
+}
+
+/* --- Tam ekran (madde 16): Fullscreen API sayfayı tam ekran yapar; harita sayfayı kaplar.
+   Açılır paneller (z 40+) ve iletişim kutuları üstte kalır. API yoksa yalnız bu sınıf. ------- */
+.dm-full {
+  position: fixed;
+  inset: 0;
+  z-index: 39;
+  padding: 8px;
+  background: rgb(var(--ui-bg));
+}
+.dm-full .dm-canvas {
+  height: 100%;
+}
+
+/* --- Bağ listesi yan paneli (madde 50) ---------------------------------------------------------- */
+@keyframes dm-sheet-in {
+  from {
+    opacity: 0;
+    transform: translateX(12px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.dm-sheet {
+  animation: dm-sheet-in 200ms ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dm-node[data-flash='true']::before,
+  .dm-sheet {
+    animation: none;
+  }
+  .dm-ann-handle {
+    transition: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dm-card,
+  .dm-edge-draw,
+  .dm-rubber,
+  .dm-suspect-flow,
+  .dm-pill,
+  .dm-pop,
+  .dm-chip,
+  .dm-edge[data-fresh='true'] .dm-edge-line,
+  .dm-node[data-target='valid']::after,
+  .dm-node[data-target='candidate']::after {
+    animation: none;
+  }
+  .dm-edge-draw {
+    opacity: 0;
+  }
+  .dm-card,
+  .dm-port,
+  .dm-edge,
+  .dm-edge-line,
+  .dm-edge-halo {
+    transition: none;
+  }
+}
+@media print {
+  .dm-card,
+  .dm-edge-draw,
+  .dm-rubber,
+  .dm-suspect-flow,
+  .dm-pill,
+  .dm-pop,
+  .dm-chip {
+    animation: none;
+  }
+}

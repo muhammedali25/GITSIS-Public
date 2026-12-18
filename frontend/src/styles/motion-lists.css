@@ -1,0 +1,184 @@
+/* Liste hareketleri ve Bağ kur ayracı. Hareket sınıfları prefers-reduced-motion'a uyar. */
+
+/* ---- Bağ kur: yeniden boyutlanır paneller (yalnız yan yana düzende) ---- */
+.lw-pane-wrap {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  flex: 1 1 0;
+}
+.lw-divider {
+  display: none;
+}
+@media (min-width: 1024px) {
+  .lw-pane-left {
+    flex: 0 0 calc(var(--lw-left, 50) * 1%);
+  }
+  .lw-divider {
+    display: block;
+    flex: 0 0 6px;
+    margin: 0 -3px;
+    cursor: col-resize;
+    border-radius: 3px;
+    background: transparent;
+    touch-action: none;
+    position: relative;
+    z-index: 1;
+  }
+  .lw-divider::after {
+    content: '';
+    position: absolute;
+    inset: 0 2px;
+    border-radius: 2px;
+    background: var(--ui-line, #cbd5e1);
+  }
+  .lw-divider:hover::after,
+  .lw-divider[data-active='true']::after {
+    background: var(--ui-accent, #2563eb);
+  }
+}
+
+/* ---- Tablo satırı hareketleri (hooks/useRowMotion.js `data-motion` özniteliğini koyar) ---- */
+@keyframes ml-flash {
+  from {
+    background-color: rgb(253 224 71 / 0.6);
+  }
+  to {
+    background-color: rgb(253 224 71 / 0);
+  }
+}
+@keyframes ml-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes ml-fade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+@keyframes ml-collapse-cell {
+  from {
+    max-height: var(--ml-h, 48px);
+    opacity: 1;
+  }
+  to {
+    max-height: 0;
+    opacity: 0;
+  }
+}
+@keyframes ml-collapse-td {
+  to {
+    padding-top: 0;
+    padding-bottom: 0;
+    border-color: transparent;
+  }
+}
+tr[data-motion='new'] > td {
+  animation: ml-flash 1400ms ease-out;
+}
+tr[data-motion='in'] {
+  animation: ml-fade-in 220ms ease-out backwards;
+  animation-delay: calc(var(--ml-i, 0) * 18ms);
+}
+tr[data-motion='fade'] {
+  pointer-events: none;
+  animation: ml-fade-out 180ms ease-in forwards;
+}
+tr[data-motion='collapse'] {
+  pointer-events: none;
+}
+tr[data-motion='collapse'] > td {
+  animation: ml-collapse-td 260ms ease-in forwards;
+}
+tr[data-motion='collapse'] .ml-cell {
+  overflow: hidden;
+  animation: ml-collapse-cell 260ms ease-in forwards;
+}
+
+/* ---- Satır üstüne gelince eylem düğmeleri kayarak belirir (yalnız fareli aygıtta; klavye odağı ve
+        seçili / etkin satırda ve açık menüde her zaman görünür) ---- */
+@media (hover: hover) and (pointer: fine) {
+  .ml-row-actions {
+    opacity: 0;
+    transform: translateX(10px);
+    transition:
+      opacity 140ms ease-out,
+      transform 140ms ease-out;
+  }
+  tr:hover .ml-row-actions,
+  tr:focus-within .ml-row-actions,
+  tr[data-active='true'] .ml-row-actions,
+  tr[data-selected='true'] .ml-row-actions,
+  .ml-row-actions:has([aria-expanded='true']),
+  .ml-row-actions:focus-within {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* ---- Satır ayrıntısı açılınca yükseklik animasyonu (grid satırı 0fr -> 1fr) ---- */
+@keyframes ml-expand-in {
+  from {
+    grid-template-rows: 0fr;
+    opacity: 0;
+  }
+  to {
+    grid-template-rows: 1fr;
+    opacity: 1;
+  }
+}
+.ml-expand {
+  display: grid;
+  animation: ml-expand-in 200ms ease-out;
+}
+.ml-expand > * {
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* ---- Seçili sayısı: değer değişince alttan yuvarlanarak gelir ---- */
+@keyframes ml-roll-in {
+  from {
+    opacity: 0;
+    transform: translateY(70%);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.ml-roll {
+  display: inline-block;
+  animation: ml-roll-in 200ms ease-out;
+}
+
+/* ---- Başlık sıralama oku: artan/azalan arasında döner ---- */
+.ml-sort-arrow {
+  transform-origin: 4.5px 6px;
+  transition: transform 180ms ease-out;
+}
+.ml-sort-arrow[data-dir='desc'] {
+  transform: rotate(180deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  tr[data-motion] > td,
+  tr[data-motion],
+  tr[data-motion='collapse'] .ml-cell,
+  .ml-expand,
+  .ml-roll {
+    animation: none;
+  }
+  .ml-row-actions,
+  .ml-sort-arrow {
+    transition: none;
+  }
+}

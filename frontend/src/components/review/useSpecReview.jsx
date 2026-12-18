@@ -1,0 +1,237 @@
+// ============================================================================
+//  useSpecReview — Şartname görünümünün tartışma katmanı. SpecDocument yalnız bu kancayı bağlar:
+//   * belge zincirleri (GET /threads?documentId=) -> bloklardaki açık tartışma çipleri;
+//   * seçili metinden tartışma başlatma (çapa), odaklanan zincir çapasının vurgusu, `?thread=` derin bağı.
+//  Gözden geçirme kampanyaları kalktı (07-belge-onayi 2.3): eski `?review=` / `?finding=` bağları
+//  adresten düşürülür; dönüşteki gözden geçirme alanları etkisizdir (SpecDocument aynı biçimi okur).
+//  Dönüş: { active:false, campaign:null, meta(node), ctxReview:null, discussionCtx, banner:null,
+//           sidePanel:null, dialogs:null, selectionBar, onKey() -> false, ownsItem(node),
+//           reloadThreads, openThreads(nodeId) }
+// ============================================================================
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useApp } from '../../context/AppContext.jsx'
+import { useAuth } from '../../context/AuthContext.jsx'
+import { useDocumentWindow } from '../../context/DocumentWindow.jsx'
+import { getThread, listThreads } from '../../services/discussionService.js'
+import { assigneeIdsOf } from '../../utils/assignees.js'
+import { applyAnchorMarks } from './anchor.js'
+import SelectionBar from './SelectionBar.jsx'
+
+export const entityKeyOf = (node) =>
+  node.kind === 'requirement'
+    ? `requirement:${node.requirementId}`
+    : node.kind === 'testItem'
+      ? `testcase:${node.testCaseId}`
+      : `documentNode:${node.id}`
+export const entityIdOf = (node) =>
+  node.kind === 'requirement'
+    ? node.requirementId
+    : node.kind === 'testItem'
+      ? node.testCaseId
+      : node.id
+
+async function readThreads(projectId, documentId, current) {
+  const out = []
+  let cursor = null
+  for (let i = 0; i < 5; i += 1) {
+    const res = await listThreads(projectId, {
+      documentId,
+      status: 'active',
+      limit: 200,
+      ...(cursor ? { cursor } : {}),
+    })
+    out.push(...(res?.data || []))
+    cursor = res?.nextCursor
+    if (!cursor || !current()) break
+  }
+  return out
+}
+
+/** Eski gözden geçirme bağlarının adres anahtarları: açılışta düşürülür (yönlendirme). */
+export const LEGACY_REVIEW_PARAMS = ['review', 'finding']
+
+const inactiveKey = () => false
+
+export function useSpecReview({
+  projectId,
+  docId,
+  doc,
+  nodes,
+  byId,
+  params,
+  setParams,
+  select,
+  jumpTo,
+  docVersion,
+}) {
+  const app = useApp()
+  const { paused } = useDocumentWindow()
+  const { currentUser, isProjectLead } = useAuth()
+  const me = currentUser?.id
+
+  // --- Eski `?review=` / `?finding=` bağları: adres temizlenir, belge normal açılır -----------------
+  const hasLegacy = LEGACY_REVIEW_PARAMS.some((k) => params.has(k))
+  useEffect(() => {
+    if (paused || !hasLegacy) return
+    setParams(
+      (p) => {
+        const x = new URLSearchParams(p)
+        for (const k of LEGACY_REVIEW_PARAMS) x.delete(k)
+        return x
+      },
+      { replace: true },
+    )
+  }, [paused, hasLegacy, setParams])
+
+  // --- Zincirler ---------------------------------------------------------------------------
+  const [threads, setThreads] = useState([])
+  const threadRequest = useRef(0)
+  const loadThreads = useCallback(async () => {
+    if (paused || !projectId || !docId) return
+    const request = ++threadRequest.current
+    const current = () => request === threadRequest.current
+    try {
+      const rows = await readThreads(projectId, docId, current)
+      if (current()) setThreads(rows)
+    } catch {
+      if (current()) setThreads([])
+    }
+  }, [paused, projectId, docId])
+  useEffect(() => {
+    loadThreads()
+    return () => { threadRequest.current += 1 }
+  }, [loadThreads, docVersion])
+  const threadCounts = useMemo(() => {
+    const m = new Map()
+    for (const th of threads) {
+      const k = `${th.entityType}:${th.entityId}`
+      m.set(k, (m.get(k) || 0) + 1)
+    }
+    return m
+  }, [threads])
+  const nodeByKey = useMemo(() => {
+    const m = new Map()
+    for (const n of nodes) m.set(entityKeyOf(n), n)
+    return m
+  }, [nodes])
+
+  const meta = useCallback(
+    (node) => {
+      const n = threadCounts.get(entityKeyOf(node)) || 0
+      return n ? { threads: n } : null
+    },
+    [threadCounts],
+  )
+
+  // --- Tartışma odağı ----------------------------------------------------------------------------------
+  const [focusThreadId, setFocusThreadId] = useState(params.get('thread') || null)
+  const [draftAnchor, setDraftAnchor] = useState(null)
+  const [tabRequest, setTabRequest] = useState(null)
+  const [focusAnchor, setFocusAnchor] = useState(null) // { nodeId, anchor, id }
+  const nonce = useRef(0)
+  const requestTab = useCallback((node, tab) => {
+    nonce.current += 1
+    setTabRequest({ tab, entityId: entityIdOf(node), nonce: nonce.current })
+  }, [])
+
+  const focusThread = useCallback(
+    (thread) => {
+      setFocusThreadId(thread.id)
+      const node = nodeByKey.get(`${thread.entityType}:${thread.entityId}`)
+      if (node) {
+        select(node.id)
+        jumpTo(node.id, 'center')
+        requestTab(node, 'comments')
+        setFocusAnchor(
+          thread.anchor && !thread.anchor.outdated
+            ? { nodeId: node.id, anchor: thread.anchor, id: thread.id }
+            : null,
+        )
+      }
+    },
+    [nodeByKey, select, jumpTo, requestTab],
+  )
+  // ?thread= derin bağı
+  const threadParam = params.get('thread')
+  const handledThread = useRef(null)
+  const onThread = useRef(focusThread)
+  onThread.current = focusThread
+  const hasNodes = nodes.length > 0
+  useEffect(() => {
+    if (paused || !threadParam || handledThread.current === threadParam || !hasNodes) return
+    let cancelled = false
+    getThread(projectId, threadParam)
+      .then((thread) => {
+        if (cancelled) return
+        handledThread.current = threadParam
+        onThread.current(thread)
+      })
+      .catch(() => {})
+    return () => { cancelled = true }
+  }, [paused, threadParam, hasNodes, projectId, docId])
+
+  // Odaklanan çapanın vurgusu: blok yeniden çizilince de tazelenir.
+  useEffect(() => {
+    if (paused || !focusAnchor) return undefined
+    const el = document.getElementById(`spec-node-${focusAnchor.nodeId}`)
+    if (!el) return undefined
+    applyAnchorMarks(el, [{ ...focusAnchor.anchor, id: focusAnchor.id }])
+    el.querySelector('mark.ui-anchor-mark')?.scrollIntoView?.({ block: 'nearest' })
+    return () => applyAnchorMarks(el, [])
+  }, [paused, focusAnchor, docVersion, nodes])
+
+  const discussionCtx = useMemo(
+    () => ({ focusThreadId, focusThread, draftAnchor, setDraftAnchor, tabRequest }),
+    [focusThreadId, focusThread, draftAnchor, tabRequest],
+  )
+
+  // --- Seçimden tartışma başlatma ------------------------------------------------------------------------
+  const onSelectionDiscuss = useCallback(
+    ({ anchor, nodeId }) => {
+      const node = byId.get(nodeId)
+      if (!node || (node.kind === 'heading' && !anchor)) return
+      select(nodeId)
+      setDraftAnchor({ ...anchor, entityId: entityIdOf(node) })
+      requestTab(node, 'comments')
+    },
+    [byId, select, requestTab],
+  )
+
+  const ownsItem = useCallback(
+    (node) => {
+      if (isProjectLead) return true
+      if (node.kind === 'requirement') {
+        const r = app.requirements.find((x) => x.id === node.requirementId)
+        return assigneeIdsOf(r).includes(me)
+      }
+      return Boolean(doc?.ownerId && doc.ownerId === me)
+    },
+    [isProjectLead, app.requirements, me, doc?.ownerId],
+  )
+
+  const openThreads = useCallback(
+    (nodeId) => {
+      const node = byId.get(nodeId)
+      if (!node) return
+      select(nodeId)
+      requestTab(node, 'comments')
+    },
+    [byId, select, requestTab],
+  )
+
+  return {
+    active: false,
+    campaign: null,
+    meta,
+    ctxReview: null,
+    discussionCtx,
+    banner: null,
+    sidePanel: null,
+    dialogs: null,
+    selectionBar: <SelectionBar onDiscuss={onSelectionDiscuss} />,
+    onKey: inactiveKey,
+    ownsItem,
+    reloadThreads: loadThreads,
+    openThreads,
+  }
+}
