@@ -2,6 +2,8 @@
 //  RequestId.jsx — Hata govdesindeki `requestId` (X-Request-Id) icin kucuk,
 //  kopyalanabilir "Hata kodu: …" etiketi. Kullanici destege bu kodu iletir.
 // ============================================================================
+import ActionMark from '../ui/ActionMark.jsx'
+import { IconCopy } from './Icons.jsx'
 import { useEffect, useState } from 'react'
 import { useLang } from '../../context/LanguageContext.jsx'
 
@@ -12,19 +14,21 @@ export default function RequestId({ id, className = '' }) {
 
 function RequestCode({ id, className }) {
   const { t } = useLang()
-  const [feedback, setFeedback] = useState(null)
+  const [state, setState] = useState('idle')
   useEffect(() => {
-    if (!feedback?.copied) return
-    const timer = setTimeout(() => setFeedback(null), 1500)
+    if (state !== 'success') return
+    const timer = setTimeout(() => setState('idle'), 1500)
     return () => clearTimeout(timer)
-  }, [feedback])
+  }, [state])
 
   const copy = async () => {
+    if (state === 'pending') return
+    setState('pending')
     try {
       await navigator.clipboard.writeText(String(id))
-      setFeedback({ copied: true })
+      setState('success')
     } catch {
-      setFeedback({ copied: false })
+      setState('error')
     }
   }
   return (
@@ -38,13 +42,20 @@ function RequestCode({ id, className }) {
       <button
         type="button"
         onClick={copy}
+        aria-busy={state === 'pending' || undefined}
+        disabled={state === 'pending'}
+        data-action-state={state}
+        data-measure={t('err.requestIdCopied')}
         aria-label={t('err.requestIdCopyAria', { id })}
         data-testid="request-id-copy"
-        className="rounded border border-current px-1 py-0 text-[10px] font-semibold underline-offset-2 hover:underline"
+        className="gx-press gx-request-copy inline-grid items-center gap-x-1 rounded border border-current px-1 py-0 text-[10px] font-semibold underline-offset-2 hover:underline"
       >
-        {feedback?.copied ? t('err.requestIdCopied') : t('err.requestIdCopy')}
+        <ActionMark state={state}>
+          <IconCopy size={15} />
+        </ActionMark>
+        {state === 'success' ? t('err.requestIdCopied') : t('err.requestIdCopy')}
       </button>
-      {feedback?.copied === false && (
+      {state === 'error' && (
         <span role="status" className="basis-full">
           {t('ux262.a.copyFallback')}
         </span>

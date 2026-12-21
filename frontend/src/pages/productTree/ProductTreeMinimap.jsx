@@ -52,21 +52,26 @@ export default function ProductTreeMinimap({ layout, selectedId, apiRef, onJump,
   const jump = (e) => {
     const svg = e.currentTarget
     const r = svg.getBoundingClientRect()
-    const pt = minimapToWorld(frameRef.current, { x: e.clientX - r.left, y: e.clientY - r.top })
+    if (!r.width || !r.height) return
+    const pt = minimapToWorld(frameRef.current, {
+      x: ((e.clientX - r.left) * W) / r.width,
+      y: ((e.clientY - r.top) * H) / r.height,
+    })
     onJump?.(pt)
   }
 
   return (
     <div
-      className="absolute bottom-3 right-3 z-10 rounded-lg border border-ui-line bg-ui-surface p-1.5 shadow-e2"
+      className="rounded-lg border border-ui-line bg-ui-surface p-1.5 shadow-e2"
       data-testid="pt-minimap"
     >
       <svg
         width={W}
         height={H}
+        viewBox={`0 0 ${W} ${H}`}
         role="img"
         aria-label={label}
-        className="block cursor-pointer"
+        className="block h-auto max-w-full cursor-pointer"
         onPointerDown={(e) => {
           e.stopPropagation()
           e.currentTarget.setPointerCapture?.(e.pointerId)

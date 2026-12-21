@@ -47,7 +47,7 @@ export default function SpecBaselinesPage({ onNavigate }) {
   const baselineId = params.get('baselineId')
   const tab = params.get('tab') === 'compare' ? 'compare' : 'detail'
   const autoSign = params.get('sign') === '1'
-  const { documents } = useSpecDocuments(projectId)
+  const { documents, truncated, error: documentsError } = useSpecDocuments(projectId)
   const doc = useMemo(() => documents.find((d) => d.id === docId) || null, [documents, docId])
   const readOnly = Boolean(workflow.data?.managed || doc?.rights?.qdmsManaged)
   const qdmsBaselineId = workflow.data?.managed ? workflow.data.baselineId : undefined
@@ -244,6 +244,8 @@ export default function SpecBaselinesPage({ onNavigate }) {
               <BaselineList
                 projectId={projectId}
                 docId={docId}
+                doc={doc}
+                lookupDocument={Boolean(!doc && (truncated || documentsError))}
                 baselines={rows}
                 currentUserId={currentUser?.id}
                 readOnly={readOnly}

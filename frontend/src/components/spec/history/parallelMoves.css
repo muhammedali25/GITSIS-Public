@@ -1,0 +1,192 @@
+/* Only pages containing moves reserve a continuous channel between editions. */
+.gs-move-grid {
+  --move-tracks: minmax(0, 1fr) clamp(2.5rem, 9%, 6rem) minmax(0, 1fr);
+  display: grid;
+  container-type: inline-size;
+  position: relative;
+  isolation: isolate;
+  grid-template-columns: var(--move-tracks);
+}
+.gs-move-row {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: var(--move-tracks);
+}
+.gs-move-row > :last-child {
+  grid-column: 3;
+}
+.gs-move-row + .gs-move-row > * {
+  border-top: 1px solid rgb(var(--ui-line));
+}
+.gs-move-row > [data-move-end] {
+  background-color: color-mix(in srgb, rgb(var(--ui-accent)) 4%, transparent);
+}
+.gs-move-row > [data-move-end][data-active='true'] {
+  background-color: color-mix(in srgb, rgb(var(--ui-accent)) 11%, transparent);
+}
+.gs-move-row > [data-move-end]:first-child {
+  border-right: 2px solid rgb(var(--ui-accent));
+}
+.gs-move-row > [data-move-end]:last-child {
+  border-left: 2px solid rgb(var(--ui-accent));
+}
+.gs-move-gap {
+  background-color: rgb(var(--ui-surface-2) / 0.5);
+}
+.gs-move-button {
+  max-width: 100%;
+  flex-wrap: wrap;
+  cursor: pointer;
+}
+.gs-move-button:hover,
+.gs-move-button:focus-visible {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.gs-move-row > [data-move-end]:focus-within {
+  outline: 3px solid rgb(var(--ui-accent));
+  outline-offset: -3px;
+  background-color: color-mix(in srgb, rgb(var(--ui-accent)) 17%, transparent);
+}
+.gs-move-row .gs-move-button:focus {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+/* Absolutely positioned grid items use the specified grid lines as their
+   containing block. Their paths never affect the height of a text row. */
+.gs-move-grid > .gs-move-link {
+  position: absolute;
+  grid-column: 2 / 3;
+  inset: 0 7px;
+  transform: translateY(22px);
+  pointer-events: none;
+  color: rgb(var(--ui-accent));
+  stroke-width: 2;
+}
+.gs-move-link > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+/* The permanent stroke remains visible throughout the separate colour pass. */
+.gs-move-link > .gs-move-trace {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  color: rgb(var(--ui-accent-soft-fg));
+}
+.gs-move-link [data-move-tip] {
+  position: absolute;
+  z-index: 1;
+  width: 10px;
+  height: 24px;
+  transform: translateY(-50%);
+}
+.gs-move-link [data-move-tip]::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 0;
+  transform: translateY(-50%);
+  background-color: currentColor;
+}
+.gs-move-link [data-move-tip='left'] {
+  top: 0;
+  left: -4px;
+}
+.gs-move-link [data-move-tip='left']::before {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+.gs-move-link [data-move-tip='right'] {
+  top: 100%;
+  right: -5px;
+}
+.gs-move-link [data-move-tip='right']::before {
+  width: 10px;
+  height: 12px;
+  clip-path: polygon(0 0, 100% 50%, 0 100%, 22% 50%);
+}
+.gs-move-link[data-direction='up'] [data-move-tip='left'] {
+  top: 100%;
+}
+.gs-move-link[data-direction='level'] {
+  height: 12px;
+}
+.gs-move-link[data-direction='level'] [data-move-tip='right'],
+.gs-move-link[data-direction='up'] [data-move-tip='right'] {
+  top: 0;
+}
+.gs-move-link[data-active='true'] {
+  z-index: 1;
+  stroke-width: 3;
+  color: rgb(var(--ui-accent-soft-fg));
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-motion='reduced']) .gs-move-link[data-trace] > .gs-move-trace {
+    animation: gs-move-draw 960ms cubic-bezier(0.3, 0.1, 0.35, 1);
+  }
+  /* If only the destination is on screen, mark it immediately while the
+     stroke travels towards it. The arrow never draws back to the origin. */
+  html:not([data-motion='reduced'])
+    .gs-move-link[data-trace='right']
+    [data-move-tip='right']::before {
+    animation: gs-move-tip-in 720ms ease-out;
+    transform-origin: right center;
+  }
+  html:not([data-motion='reduced']) .gs-move-button:focus {
+    animation: gs-move-arrive 720ms ease-out;
+  }
+  @keyframes gs-move-tip-in {
+    35% {
+      transform: translateY(-50%) scale(1.45);
+    }
+    100% {
+      transform: translateY(-50%) scale(1);
+    }
+  }
+  @keyframes gs-move-draw {
+    from {
+      clip-path: inset(-8px 100% -8px -6px);
+      opacity: 1;
+    }
+    72% {
+      clip-path: inset(-8px -6px);
+      opacity: 1;
+    }
+    to {
+      clip-path: inset(-8px -6px);
+      opacity: 0;
+    }
+  }
+  @keyframes gs-move-arrive {
+    from {
+      box-shadow: 0 0 0 3px rgb(var(--ui-accent) / 0.55);
+    }
+    to {
+      box-shadow: 0 0 0 11px rgb(var(--ui-accent) / 0);
+    }
+  }
+}
+@container (max-width: 639px) {
+  .gs-move-row > [data-edition] {
+    padding-inline: 0.4rem;
+  }
+  /* Keep the jump button beside the tip when the section and code wrap. */
+  .gs-move-row .gs-move-button {
+    order: -1;
+    min-width: 0;
+  }
+  .gs-move-row > [data-edition='left'] .gs-move-button {
+    margin-left: auto;
+  }
+}
+@media (forced-colors: active) {
+  .gs-move-link [data-move-tip]::before {
+    background-color: CanvasText;
+  }
+}

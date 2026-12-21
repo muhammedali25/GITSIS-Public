@@ -20,6 +20,7 @@ async function readGrants(tx, req) {
     level: currentClearance() ?? 1,
     canRead: permits(perms, 'read'),
     types: allowedTypes(perms, 'read', 'requirement'),
+    testTypes: allowedTypes(perms, 'read', 'testcase'),
     components: permits(perms, 'read') ? (perms.read.components ?? []) : [],
   };
 }
@@ -30,7 +31,7 @@ export async function guardedIngestions(
   pid,
   { id, sourceDocumentId, status, limit = 1, headers = false } = {},
 ) {
-  const { level, types, components, canRead } = await readGrants(tx, req);
+  const { level, types, testTypes, components, canRead } = await readGrants(tx, req);
   const projection = headers
     ? Prisma.sql`
     p.id,p."projectId",p.status,p."sourceDocumentId",p."sourceFileName",p."previousDocumentId",p."targetDocumentId",
@@ -39,6 +40,18 @@ export async function guardedIngestions(
     : Prisma.sql`p.*`;
   return tx.$queryRaw`SELECT ${projection} FROM "IngestionProposal" p
     WHERE p."projectId"=${pid} AND (p."previousDocumentId" IS NULL OR ${canRead}) AND gitsis_ingestion_revision_visible(p,${level}::int,${types}::text[],${components}::text[])
+    AND (p.summary->>'testRevision' IS DISTINCT FROM 'true' OR (
+      jsonb_typeof(p.summary->'_revisionReadScope'->'tests')='array'
+      AND NOT EXISTS (
+        SELECT 1 FROM jsonb_array_elements(p.summary->'_revisionReadScope'->'tests') captured(v)
+        LEFT JOIN "DocumentNode" n ON n.id=v->>0 AND n."projectId"=p."projectId"
+          AND n."documentId"=p."previousDocumentId" AND n.kind='testItem' AND n."testCaseId"=v->>1
+        LEFT JOIN "TestCase" t ON t.id=n."testCaseId" AND t."projectId"=p."projectId" AND t."deletedAt" IS NULL
+        WHERE t.id IS NULL OR n."clearanceLevel">${level} OR t."clearanceLevel">${level}
+          OR NOT COALESCE(t.type=ANY(${testTypes}::text[]) AND v->>2=ANY(${testTypes}::text[])
+            AND v->>3=ANY(${components}::text[]), false)
+      )
+    ))
     ${id === undefined ? Prisma.empty : Prisma.sql`AND p.id=${String(id)}`}
     ${sourceDocumentId ? Prisma.sql`AND p."sourceDocumentId"=${String(sourceDocumentId)}` : Prisma.empty}
     ${status ? Prisma.sql`AND p.status=${String(status)}` : Prisma.empty}
@@ -68,5 +81,12 @@ export async function captureRevisionScope(tx, req, pid, fid, did, prior, legacy
   if (!evidence.refs) throw bad('Önceki belgeye erişim doğrulanamadı.', 403, 'PERMISSION_DENIED');
   const union = new Map((prior?.refs ?? []).map((ref) => [JSON.stringify(ref), ref]));
   for (const ref of evidence.refs) union.set(JSON.stringify(ref), ref);
-  return { version: 1, file: fid, document: did, legacy: prior?.legacy ?? legacy, refs: [...union.values()] };
+  return {
+    version: 1,
+    file: fid,
+    document: did,
+    legacy: prior?.legacy ?? legacy,
+    refs: [...union.values()],
+    ...(prior?.tests ? { tests: prior.tests } : {}),
+  };
 }

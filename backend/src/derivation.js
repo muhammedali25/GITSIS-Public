@@ -32,12 +32,20 @@ import {
   plainText,
 } from './chainCommon.js';
 import { isValidClearanceLevel } from './constants.js';
+import { documentRequirementIds } from './tdk28.js';
 import { componentKeyOf, currentModel, TREE_LINK_TYPE } from './dataModel.js';
 import { validateLink, validateParentType } from './logic.js';
 import { cleanRichText } from './sanitize.js';
 import { assertClearance } from './access.js';
 import { userPermissions, permits } from './permissions.js';
-import { siblings, buildOutline, loadDocumentNodes, loadDocumentForWrite, ensureRulesAfterPlacementTx } from './specDocuments.js';
+import {
+  siblings,
+  assertParent,
+  buildOutline,
+  loadDocumentNodes,
+  loadDocumentForWrite,
+  ensureRulesAfterPlacementTx,
+} from './specDocuments.js';
 import { withDocxWriteScope } from './docxWriteScope.js';
 import { assertMapItemLink } from './mapItemLinks.js';
 import { keyAfter, keyBetween } from './sortKey.js';
@@ -99,7 +107,8 @@ export function derivationRouter() {
         throw bad('count değeri 1 ile 20 arasında olmalıdır.', 400, 'INVALID_FIELD');
       const derive = async (tx, req) => {
         const sources = await tx.requirement.findMany({ where: { projectId: pid, id: { in: [...new Set(ids)] } } });
-        if (sources.length !== new Set(ids).size) throw bad('Kaynak gereksinimlerden biri bulunamadı.', 404, 'NOT_FOUND');
+        if (sources.length !== new Set(ids).size)
+          throw bad('Kaynak gereksinimlerden biri bulunamadı.', 404, 'NOT_FOUND');
         const ordered = ids.filter((x, i) => ids.indexOf(x) === i).map((id) => sources.find((s) => s.id === id));
         for (const t of new Set(sources.map((s) => s.type)))
           await assertPerm(req, 'read', componentKeyOf('requirement', t));
@@ -132,7 +141,8 @@ export function derivationRouter() {
               'LOCKED_PARENT',
             );
         }
-        const groups = mode === 'combined' ? [ordered] : ordered.flatMap((s) => Array.from({ length: count }, () => [s]));
+        const groups =
+          mode === 'combined' ? [ordered] : ordered.flatMap((s) => Array.from({ length: count }, () => [s]));
         if (groups.length > DERIVE_MAX_CHILDREN)
           throw bad(`Tek istekte en fazla ${DERIVE_MAX_CHILDREN} gereksinim türetilir.`, 400, 'INVALID_FIELD');
         const items = Array.isArray(b.items) ? b.items : null;
@@ -187,51 +197,54 @@ export function derivationRouter() {
         const actor = actorOf(req);
         const batchId = randomUUID();
         const project = await tx.project.findUnique({ where: { id: pid } });
-        let parentNode = null;
+        const parentNode = await assertParent(tx, doc, b.parentNodeId, 'requirement');
         let key = null;
         let upper = null;
-        if (b.parentNodeId) {
-          parentNode = await tx.documentNode.findFirst({ where: { id: String(b.parentNodeId), documentId: doc.id } });
-          if (!parentNode || parentNode.kind === 'text')
-            throw bad('Üst düğüm bu belgede bulunamadı.', 400, 'INVALID_NODE_PARENT');
-        }
         const sibs = await siblings(tx, doc.id, parentNode?.id ?? null);
         if (b.afterNodeId) {
           const i = sibs.findIndex((s) => s.id === b.afterNodeId);
           if (i < 0)
-            throw bad(
-              'afterNodeId ile belirtilen düğüm aynı üst düğümün altında olmalıdır.',
-              400,
-              'INVALID_POSITION',
-            );
+            throw bad('afterNodeId ile belirtilen düğüm aynı üst düğümün altında olmalıdır.', 400, 'INVALID_POSITION');
           key = sibs[i].sortKey;
           upper = sibs[i + 1]?.sortKey ?? null;
         } else key = sibs.at(-1)?.sortKey ?? null;
         const created = [];
+        const docType = await tx.documentType.findUnique({
+          where: { projectId_key: { projectId: pid, key: doc.typeKey } },
+          select: { idPrefix: true },
+        });
+        const idsForDocument = await documentRequirementIds(tx, pid, doc, docType, specs.length, b.tdk28Group);
         let links = 0;
         for (const { group, primary, spec } of specs) {
           let nodeId;
-          const row = await createRequirementTx(tx, pid, project, {
-            ...spec,
-            author,
-            actor,
-            message: `Türetildi [${batchId.slice(0, 8)}]: ${group.map((s) => s.text_id).join(', ')} -> yeni ${type} (${doc.code}).`,
-          }, async (child) => {
-            const sortKey = upper ? keyBetween(key || null, upper) : keyAfter(key);
-            key = sortKey;
-            const node = await tx.documentNode.create({
-              data: {
-                projectId: pid,
-                documentId: doc.id,
-                parentNodeId: parentNode?.id ?? null,
-                sortKey,
-                kind: 'requirement',
-                requirementId: child.id,
-                createdBy: actor,
-              },
-            });
-            nodeId = node.id;
-          });
+          const row = await createRequirementTx(
+            tx,
+            pid,
+            project,
+            {
+              ...spec,
+              textId: idsForDocument[created.length],
+              author,
+              actor,
+              message: `Türetildi [${batchId.slice(0, 8)}]: ${group.map((s) => s.text_id).join(', ')} -> yeni ${type} (${doc.code}).`,
+            },
+            async (child) => {
+              const sortKey = upper ? keyBetween(key || null, upper) : keyAfter(key);
+              key = sortKey;
+              const node = await tx.documentNode.create({
+                data: {
+                  projectId: pid,
+                  documentId: doc.id,
+                  parentNodeId: parentNode?.id ?? null,
+                  sortKey,
+                  kind: 'requirement',
+                  requirementId: child.id,
+                  createdBy: actor,
+                },
+              });
+              nodeId = node.id;
+            },
+          );
           if (primary) links += 1; // birincil bag (hierarchy.js, LINK audit'i orada)
           for (const s of group)
             if (s !== primary && (await linkSatisfiesTx(tx, pid, s, row, actor, batchId))) links += 1;

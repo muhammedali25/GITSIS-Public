@@ -114,6 +114,7 @@ export default function DocBaselinesPanel({
           <BaselineList
             projectId={projectId}
             docId={doc.id}
+            doc={doc}
             baselines={rows}
             currentUserId={currentUser?.id}
             isLead={isProjectLead && !readOnly}

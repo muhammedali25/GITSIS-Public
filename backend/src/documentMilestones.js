@@ -1,23 +1,21 @@
 import { prisma } from './chainCommon.js';
 import { effectiveStage } from './qdmsState.js';
+import { currentClearance } from './access.js';
+import { userPermissions } from './permissions.js';
 
 // Called with documents already visible to this reader. Keep participant names,
 // decisions and the review history out of both public projections.
-export async function documentMilestones(pid, ids) {
+export async function documentMilestones(pid, ids, req) {
   const out = new Map();
   if (!ids.length) return out;
   const [flows, baselines] = await Promise.all([
-    prisma.qdmsProcess.findMany({
-      where: { projectId: pid, documentId: { in: ids } },
-      select: {
-        documentId: true,
-        stage: true,
-        deadlineAt: true,
-        localReview: true,
-        reviewerIds: true,
-        controllerIds: true,
-      },
-    }),
+    // Keep snapshots, excerpts and the audit journal out of the map query.
+    prisma.$queryRaw`
+      SELECT "documentId", stage, "clearanceLevel", "deadlineAt", "reviewerIds", "controllerIds",
+          CASE WHEN "localReview" IS NOT NULL THEN jsonb_build_object(
+            'done', "localReview"->'done', 'reviewedHash', "localReview"->'reviewedHash')
+          END AS "localReview"
+      FROM "QdmsProcess" WHERE "projectId" = ${pid} AND "documentId" = ANY(${ids}::text[])`,
     prisma.projectSnapshot.findMany({
       where: { projectId: pid, documentId: { in: ids }, scope: 'document', isBaseline: true },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
@@ -67,7 +65,40 @@ export async function documentMilestones(pid, ids) {
       for (const n of nodes) open.add(n.documentId);
     }
   }
-  const ready = new Set(finished);
+  const ready = new Set();
+  // Never project an outdated response as completed. Only fully answered
+  // rounds need the live comparison. Bound concurrency for large maps.
+  if (finished.length) {
+    const permissions = req ? await userPermissions(prisma, req) : null;
+    const { documentItemRows, documentLevel } = await import('./documentRounds.js');
+    const { captureLocalReviewContent } = await import('./wordPublication.js');
+    const { reviewStatus } = await import('./reviewRounds.js');
+    const indexed = new Map(flows.map((flow) => [flow.documentId, flow]));
+    const docs = await prisma.document.findMany({ where: { projectId: pid, id: { in: finished } } });
+    const members = new Set(
+      (
+        await prisma.projectMember.findMany({
+          where: { projectId: pid, user: { isActive: true } },
+          select: { userId: true },
+        })
+      ).map((m) => m.userId),
+    );
+    const inspect = async (doc) => {
+      const flow = indexed.get(doc.id);
+      const level = Math.max(flow.clearanceLevel || 1, await documentLevel(prisma, doc));
+      if (currentClearance() != null && level > currentClearance()) return;
+      const items = await documentItemRows(prisma, doc);
+      try {
+        const content = await captureLocalReviewContent(prisma, { pid, doc, level, items, user: { permissions } });
+        const status = reviewStatus(flow, content, members);
+        if (status.finished && !status.needsReviewReturn) ready.add(doc.id);
+      } catch (error) {
+        // If a placement changed during a read, keep the active stage until refresh.
+        if (![403, 404, 409, 422].includes(error?.status)) throw error;
+      }
+    };
+    for (let i = 0; i < docs.length; i += 3) await Promise.all(docs.slice(i, i + 3).map(inspect));
+  }
   for (const f of flows) {
     const stage = f.localReview ? f.stage : effectiveStage(f);
     const milestone = ready.has(f.documentId)

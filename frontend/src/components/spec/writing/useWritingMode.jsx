@@ -23,6 +23,7 @@ import { getEditability, saveRequirement, saveTestCase } from '../../../services
 import WritingBlockEditor from './WritingBlockEditor.jsx'
 import {
   applyFieldsToNode,
+  canQuickInsert,
   candidatesFrom,
   diffOfValues,
   entityOfNode,
@@ -31,6 +32,7 @@ import {
   labelOfNode,
   lockTargetOfNode,
   newItemAfter,
+  quickPlacements,
   QUIET_SKIP_CODES,
   runtimeReasonFromError,
   skipReasonOf,
@@ -80,7 +82,8 @@ const isBlankNode = (node) => {
 /**
  * env: {
  *   ready, projectId, docId, doc, nodes, visible, byId,
- *   load({silent}) -> { nodes } | null,  refreshApp(),
+ *   load({silent}) -> { nodes } | null, refreshApp(), onItemSaved(kind, row),
+ *   onInsert(nodeId, 'after' | 'lastChild', 'requirement-new') — formu açar
  *   select(id), jumpTo(id, block), lockApi, refreshLocks, lockOf(node),
  *   canEditNode(node), canManage, docLocked, reqOf(id), can(perm, comp), componentKeyOf(kind, type),
  *   methods, t, busy (tam alan formu açık mı),
@@ -215,7 +218,7 @@ export default function useWritingMode(env) {
     overlay.current = new Map()
     setEditability(EMPTY_MAP)
     setAuto({ phase: 'idle', at: null, nodeId: null, refused: null })
-  }, [env.docId, setCur])
+  }, [env.projectId, env.docId, setCur])
 
   // --- Atlama nedeni ----------------------------------------------------------------------------
   // `direct`: kullanıcı bu bloğu kendisi açıyor. Geçici düzenleme kilidi bilgisiyle reddedilmez;
@@ -265,7 +268,10 @@ export default function useWritingMode(env) {
   // --- Bloğu aç -----------------------------------------------------------------------------------
   /** @returns {Promise<'ok'|'skipped'|'locked'|'error'>} */
   const openNode = useCallback(
-    async (node0, { announce = true, direct = false } = {}) => {
+    async (
+      node0,
+      { announce = true, direct = false, startDiagram = false, stationary = false } = {},
+    ) => {
       const e = envRef.current
       if (pausedRef.current || !node0) return 'error'
       const node = freshNode(node0)
@@ -310,6 +316,8 @@ export default function useWritingMode(env) {
       setCur({
         nodeId: node.id,
         snapshot: node,
+        startDiagram,
+        stationary,
         status: 'editing',
         error: '',
         conflict: null,
@@ -400,8 +408,20 @@ export default function useWritingMode(env) {
     if (paused || !c?.reveal) return
     const e = envRef.current
     if (!e.byId.has(c.nodeId)) return
-    e.select(c.nodeId)
-    e.jumpTo(c.nodeId, 'nearest')
+    // Başlık veya metin zaten görünüyorsa uzun formun alt kenarını kovalama.
+    const field = document.activeElement
+    const row = field?.closest('[role="treeitem"][data-node-id]')
+    const view =
+      !c.stationary && row?.id === 'spec-node-' + c.nodeId
+        ? row.closest('[data-testid="spec-scroll"]')?.getBoundingClientRect()
+        : null
+    const box = view && field.getBoundingClientRect()
+    const visible = box?.height > 0 && box.top >= view.top && box.bottom <= view.bottom
+    if (c.stationary || visible) e.select(c.nodeId, { stationary: true })
+    else {
+      e.select(c.nodeId)
+      e.jumpTo(c.nodeId, 'nearest')
+    }
     patch({ reveal: false })
   }, [paused, cur, env.byId, patch])
 
@@ -411,6 +431,16 @@ export default function useWritingMode(env) {
     if (kind === 'requirement') return saveRequirement(e.projectId, node.requirementId, body)
     if (kind === 'testcase') return saveTestCase(e.projectId, node.testCaseId, body)
     return patchNode(e.projectId, e.docId, node.id, body)
+  }, [])
+
+  // Geçmiş yalnız sunucunun doğruladığı madde sürümünü görür. Düzenleyicinin
+  // sürüm tahmini ve henüz kaydedilmemiş alanları bu yola girmez.
+  const syncSavedItem = useCallback((node, response) => {
+    const { entity, id } = entityOfNode(node)
+    if (entity === 'documentNode') return false
+    if (id && Number.isFinite(response?.version) && (!response.id || response.id === id))
+      envRef.current.onItemSaved?.(entity, { ...response, id })
+    return true
   }, [])
 
   const failSave = useCallback(
@@ -463,6 +493,7 @@ export default function useWritingMode(env) {
     async (values) => {
       const c = curRef.current
       if (!c) return false
+      const scope = overlay.current
       const node = c.snapshot
       const { kind, fields } = diffOfValues(node, values)
       const body = {
@@ -501,7 +532,7 @@ export default function useWritingMode(env) {
           }
         }
       } catch (err) {
-        if (!alive.current) return false
+        if (!alive.current || overlay.current !== scope) return false
         if (triedSession && err?.code === 'CHANGE_REQUEST_REQUIRED') {
           // Hatırlanan talep bu öğeyi kapsamıyor: sessizce genişletilmez, kullanıcı bu blok için kendisi seçer.
           patch({ cr: null })
@@ -512,7 +543,7 @@ export default function useWritingMode(env) {
         failSave(err, node)
         return false
       }
-      if (!alive.current) return true
+      if (!alive.current || overlay.current !== scope) return false
       envRef.current.lockApi.markReleased()
       envRef.current.refreshLocks?.()
       {
@@ -530,12 +561,13 @@ export default function useWritingMode(env) {
       clearTimeout(timers.current.saved)
       timers.current.saved = setTimeout(() => alive.current && setSaved(null), SAVED_FLASH_MS)
       setCur(null)
-      // Arkada: belge + canlı kayıtlar yenilenir; akış beklemez.
-      void Promise.resolve(envRef.current.load?.({ silent: true })).catch(() => {})
-      void Promise.resolve(envRef.current.refreshApp?.()).catch(() => {})
+      if (!syncSavedItem(node, resp)) {
+        void Promise.resolve(envRef.current.load?.({ silent: true })).catch(() => {})
+        void Promise.resolve(envRef.current.refreshApp?.()).catch(() => {})
+      }
       return true
     },
-    [patch, send, failSave, setCur],
+    [patch, send, failSave, setCur, syncSavedItem],
   )
 
   // --- Otomatik kayıt ---------------------------------------------------------------------------------
@@ -604,12 +636,13 @@ export default function useWritingMode(env) {
       if ((kind === 'requirement' || kind === 'testcase') && values.cosmetic === true)
         body.cosmetic = true
       setAuto((a) => ({ ...a, phase: 'saving', nodeId: c.nodeId, refused: null }))
+      const scope = overlay.current
       const run = (async () => {
         let resp
         try {
           resp = await send(node, kind, body)
         } catch (err) {
-          if (!alive.current) return false
+          if (!alive.current || overlay.current !== scope) return false
           if (
             isOfflineError(err) ||
             (typeof navigator !== 'undefined' && navigator.onLine === false)
@@ -627,7 +660,7 @@ export default function useWritingMode(env) {
           if (curRef.current?.nodeId === node.id) failSave(err, node)
           return false
         }
-        if (!alive.current) return true
+        if (!alive.current || overlay.current !== scope) return false
         const base = c.versionOverride ?? versionOfNode(node)
         const v = Number.isFinite(resp?.version)
           ? resp.version
@@ -642,7 +675,7 @@ export default function useWritingMode(env) {
         const at = Date.now()
         if (told.current.offline === node.id) told.current.offline = null
         setAuto({ phase: 'saved', at, nodeId: node.id, refused: null })
-        if (!pausedRef.current)
+        if (!syncSavedItem(node, resp) && !pausedRef.current)
           void Promise.resolve(envRef.current.load?.({ silent: true })).catch(() => {})
         return true
       })()
@@ -659,7 +692,7 @@ export default function useWritingMode(env) {
         return (await autosaveRef.current(queued)) || ok
       return ok
     },
-    [autoReasonOf, send, failSave, setCur, say],
+    [autoReasonOf, send, failSave, setCur, say, syncSavedItem],
   )
   const autosaveRef = useRef(autosave)
   autosaveRef.current = autosave
@@ -679,22 +712,32 @@ export default function useWritingMode(env) {
   const createAfter = useCallback(
     async (node, newBody) => {
       const e = envRef.current
+      const sameDocument = () =>
+        alive.current &&
+        envRef.current.docId === e.docId &&
+        envRef.current.projectId === e.projectId
+      let cancelMotion
       try {
         const created = await createNode(e.projectId, e.docId, newBody)
-        if (envRef.current.docId !== e.docId) return
+        if (!sameDocument()) return
+        cancelMotion = e.markInsertion?.(created?.id)
         const [fresh] = await Promise.all([
           e.load?.({ silent: true }),
           Promise.resolve(e.refreshApp?.()).catch(() => {}),
         ])
+        if (!sameDocument() || !envRef.current.ready) return cancelMotion?.()
         const fn = fresh?.nodes?.find((x) => x.id === created?.id)
         if (!fn) {
+          cancelMotion?.()
           say(e.t('wr.new.created'), 'info')
           return
         }
-        const r = await openNode(fn, { announce: true })
+        const r = await openNode(fn, { announce: true, stationary: true })
         if (r === 'ok')
           say(e.t('wr.new.opened', { what: labelOfNode(fn, e.t(`spec.kind.${fn.kind}`)) }), 'info')
       } catch (err) {
+        cancelMotion?.()
+        if (!sameDocument() || !envRef.current.ready) return
         say(specErrorText(err, e.t, 'form.saveError'), 'warn')
         // Süreklilik: yazılmakta olan bloğa dön.
         const back = envRef.current.byId.get(node.id)
@@ -707,38 +750,60 @@ export default function useWritingMode(env) {
   /** Editör eylemi: dir = next | prev | new | stay. */
   const onAdvance = useCallback(
     async (values, dirty0, dir) => {
-      if (autoInFlight.current) await settleAutosave()
+      const inserting = dir === 'new'
+      if (autoInFlight.current) {
+        const start = curRef.current
+        await settleAutosave()
+        // Otomatik kayıt beklenirken değişen taslağı eski değerlerle kapatma.
+        if (
+          inserting &&
+          (curRef.current?.nodeId !== start?.nodeId ||
+            JSON.stringify(handle.current?.getValues()) !== JSON.stringify(values))
+        )
+          return
+      }
       const c = curRef.current
       if (!c || c.status === 'saving' || busy.current) return
+      if (
+        inserting &&
+        (pausedRef.current || c.status !== 'editing' || (c.conflict && c.versionOverride == null))
+      )
+        return
       const e = envRef.current
       const node = c.snapshot
       // Otomatik kayıt az önce yazdıysa kirlilik güncel anlık görüntüye göre yeniden hesaplanır.
-      const dirty = dirty0 && Object.keys(diffOfValues(node, values).fields).length > 0
+      const fields = diffOfValues(node, values).fields
+      const dirty = (dirty0 || inserting) && Object.keys(fields).length > 0
       busy.current = true
       setMoving(true)
       try {
-        if (dir === 'new') {
-          const plan = newItemAfter(node, {
-            doc: e.doc,
-            can: e.can,
-            componentKeyOf: e.componentKeyOf,
-            // Gözden geçirmede yapı değiştirilmez (belge araçlarıyla aynı kural).
-            canManage: e.canManage && !e.reviewActive,
-            byId: e.byId,
-          })
+        if (inserting) {
+          const plan = newItemAfter(e.byId.get(node.id), e, dir)
           if (!plan.ok) {
             patch({ error: e.t(plan.reason) })
             return
           }
-          if (!dirty && isBlankNode(node)) {
+          const next = dirty ? applyFieldsToNode(node, fields) : node
+          if (isBlankNode(next)) {
             patch({ error: e.t('wr.new.fillFirst') })
             return
           }
           if (dirty) {
             const ok = await saveCurrent(values)
             if (!ok) return
-          } else closeEditor({ focus: false })
-          await createAfter(node, plan.body)
+          } else await closeEditor({ focus: false })
+          const latest = envRef.current
+          if (!alive.current || latest.docId !== e.docId || latest.projectId !== e.projectId) return
+          const current = newItemAfter(latest.byId.get(node.id), latest, dir)
+          if (
+            !current.ok ||
+            current.body.parentNodeId !== plan.body.parentNodeId ||
+            current.body.afterNodeId !== plan.body.afterNodeId
+          ) {
+            say(latest.t(current.ok ? 'wr.new.notAllowed' : current.reason), 'warn')
+            return
+          }
+          await createAfter(node, current.body)
           return
         }
         if (!dirty) {
@@ -756,7 +821,7 @@ export default function useWritingMode(env) {
         setMoving(false)
       }
     },
-    [patch, saveCurrent, closeEditor, createAfter, goFrom, focusBlock, settleAutosave],
+    [patch, saveCurrent, closeEditor, createAfter, goFrom, focusBlock, settleAutosave, say],
   )
 
   // --- Hata içi eylemler -------------------------------------------------------------------------------
@@ -851,7 +916,7 @@ export default function useWritingMode(env) {
   // --- Dışarıdan çağrılanlar --------------------------------------------------------------------------
   /** Bloğu aç (çift tık, Enter, "Düzenle", yeni eklenen blok). Kirli açık blok varsa önce o biter. */
   const open = useCallback(
-    async (target) => {
+    async (target, { startDiagram = false, stationary = false } = {}) => {
       const e = envRef.current
       const node =
         typeof target === 'string' ? e.byId.get(target) : e.byId.get(target?.id) || target
@@ -878,7 +943,7 @@ export default function useWritingMode(env) {
           void e.lockApi.release()
           setCur(null)
         }
-        const r = await openNode(node, { direct: true })
+        const r = await openNode(node, { direct: true, startDiagram, stationary })
         return r === 'ok'
       } finally {
         busy.current = false
@@ -917,6 +982,8 @@ export default function useWritingMode(env) {
       <WritingBlockEditor
         key={`${cur.nodeId}:${cur.editorKey}`}
         node={cur.snapshot}
+        startDiagram={cur.startDiagram && cur.editorKey === 0}
+        canContinue={newItemAfter(node, env).ok}
         methods={env.methods}
         projectId={env.projectId}
         status={cur.status}
@@ -942,15 +1009,30 @@ export default function useWritingMode(env) {
     )
   }
 
-  /** SpecBlock'a giden küçük durum: atlama nedeni (yalnız düzenleyici açıkken) + "kaydedildi". */
+  // Artı gösterildikten sonra belge, yetki veya düzenleme durumu değişmiş olabilir.
+  const quickInsert = useCallback((nodeId, where) => {
+    const e = envRef.current
+    if (pausedRef.current || busy.current || curRef.current || !canQuickInsert(e)) return
+    const node = e.byId.get(nodeId)
+    if (!quickPlacements(node, e.byId).includes(where)) return
+    e.onInsert(nodeId, where, 'requirement-new')
+  }, [])
+  const offerInsert = !paused && !session && canQuickInsert(env)
+
+  /** SpecBlock'a giden küçük durum: atlama nedeni, kayıt ve ekleme seçenekleri. */
   const blockState = (node) => {
     const isCur = cur?.nodeId === node.id
     const reason = !session || isCur ? null : skipOf(node)
     const quiet = reason && QUIET_SKIP_CODES.includes(reason.code)
     const skip = reason && !quiet ? { code: reason.code, text: skipText(reason) } : null
     const savedHere = saved?.nodeId === node.id
-    if (!skip && !savedHere) return null
-    return { ...(skip ? { skip } : null), ...(savedHere ? { saved: true } : null) }
+    const placements = offerInsert ? quickPlacements(node, env.byId) : []
+    if (!skip && !savedHere && !placements.length) return null
+    return {
+      ...(skip ? { skip } : null),
+      ...(savedHere ? { saved: true } : null),
+      ...(placements.length ? { placements, quickInsert } : null),
+    }
   }
 
   // Açık bloğun otomatik kayıt durumu (çizilmez; ayrı durum şeridi yoktur). Hata / "elle kaydedin"

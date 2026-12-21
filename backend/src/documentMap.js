@@ -463,7 +463,16 @@ export function documentMapRouter() {
         where: { projectId: pid },
         orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
         take: DOC_LIST_MAX + 1,
-        select: { id: true, code: true, title: true, versionLabel: true, status: true, typeKey: true },
+        select: {
+          id: true,
+          code: true,
+          title: true,
+          versionLabel: true,
+          status: true,
+          typeKey: true,
+          ownerId: true,
+          euroOfficeFormat: true,
+        },
       });
       const truncated = docs.length > DOC_LIST_MAX;
       // 17b: istege bagli suzgec (status virgullu liste, q kod/baslik); yalniz belgeleri daraltir, bag iki ucu kalirsa doner.
@@ -502,7 +511,7 @@ export function documentMapRouter() {
       const [types, counts, positions, links, canEdit, annotations, milestones, revisions] = await Promise.all([
         prisma.documentType.findMany({
           where: { projectId: pid },
-          select: { key: true, name: true, shortCode: true, nodeKinds: true },
+          select: { key: true, name: true, shortCode: true, nodeKinds: true, authoringPurpose: true },
         }),
         ids.length
           ? prisma.documentNode.groupBy({
@@ -528,7 +537,7 @@ export function documentMapRouter() {
           where: { projectId: pid },
           orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
         }),
-        documentMilestones(pid, ids),
+        documentMilestones(pid, ids, req),
         documentRevisions(pid, list),
       ]);
       const typeOf = new Map(types.map((t) => [t.key, t]));
@@ -548,8 +557,11 @@ export function documentMapRouter() {
             status: d.status,
             typeKey: d.typeKey,
             typeName: t?.name ?? null,
+            authoringPurpose: t?.authoringPurpose ?? null,
+            ...(d.euroOfficeFormat === 'xlsx' && { officeFormat: 'xlsx' }),
             shortCode: t?.shortCode ?? null,
             contentKinds: t?.nodeKinds ?? [],
+            ...(t?.authoringPurpose === 'text' && d.ownerId !== req.auth?.userId && { commentOnly: true }),
             itemCount: countOf.get(d.id) ?? 0,
             x: p ? p.x : null,
             y: p ? p.y : null,

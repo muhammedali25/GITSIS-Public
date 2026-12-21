@@ -185,9 +185,7 @@ function DashboardDetails({ onNavigate, children }) {
           >
             <StatCard
               label={t('dash.coverage')}
-              value={
-                <AnimatedNumber value={cov.score} format={(n) => formatPercent(Math.round(n))} />
-              }
+              value={<AnimatedNumber value={cov.score} percent />}
               sub={t('dash.coverage.sub', { covered: cov.coveredCount, total: cov.total })}
               icon={<IconShield size={18} />}
               accent={cov.score >= 80 ? 'emerald' : cov.score >= 50 ? 'amber' : 'rose'}
@@ -212,12 +210,7 @@ function DashboardDetails({ onNavigate, children }) {
           >
             <StatCard
               label={t('dash.verified')}
-              value={
-                <AnimatedNumber
-                  value={ver.verifiedScore}
-                  format={(n) => formatPercent(Math.round(n))}
-                />
-              }
+              value={<AnimatedNumber value={ver.verifiedScore} percent />}
               sub={t('dash.verified.sub', { v: ver.counts[VERIFICATION.VERIFIED], n: ver.total })}
               icon={<IconCheckCircle size={18} />}
               accent={

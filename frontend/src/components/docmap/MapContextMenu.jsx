@@ -8,12 +8,41 @@
 // ============================================================================
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import '../ui/contextActions.css'
 import { placePopover } from './mapMath.js'
 
 const ITEM = '[role^="menuitem"]:not([aria-disabled="true"])'
 
-export default function MapContextMenu({ anchor, containerRef, label, items, onClose, testId }) {
+export default function MapContextMenu({
+  anchor,
+  containerRef,
+  label,
+  items,
+  onClose,
+  testId,
+  portalTarget,
+}) {
   const ref = useRef(null)
+  const [branch, setBranch] = useState(null)
+  const en = document.documentElement.lang.startsWith('en')
+  // A colour chooser already owns the secondary level.
+  const grouped = items.length > 5 && !items.some((i) => i.keep || i.checked != null)
+  const inMore = grouped && branch === label
+  const visible = !grouped
+    ? items
+    : inMore
+      ? [{ key: '__back', label: en ? '‹ Back' : '‹ Geri', back: true }, ...items.slice(3)]
+      : [
+          ...items.slice(0, 3),
+          {
+            key: '__more',
+            label: en ? 'More Actions' : 'Diğer İşlemler',
+            keep: true,
+            branch: true,
+            separatorBefore: true,
+          },
+        ]
+  const restore = useRef(true)
   const closeRef = useRef(onClose)
   closeRef.current = onClose
   const [pos, setPos] = useState({ x: -9999, y: -9999 })
@@ -23,38 +52,60 @@ export default function MapContextMenu({ anchor, containerRef, label, items, onC
   useLayoutEffect(() => {
     const host = containerRef?.current?.getBoundingClientRect?.()
     const el = ref.current
-    const size = { w: el?.offsetWidth || 220, h: el?.offsetHeight || items.length * 32 + 8 }
+    const size = { w: el?.offsetWidth || 220, h: el?.offsetHeight || visible.length * 32 + 8 }
     const win = { w: window.innerWidth || 0, h: window.innerHeight || 0 }
     setPos(
       placePopover({ x: (host?.left || 0) + ax, y: (host?.top || 0) + ay }, size, win, {
         flipGap: 4,
       }),
     )
-  }, [ax, ay, containerRef, items.length])
+  }, [ax, ay, containerRef, visible.length, inMore, label])
 
   // Odak menüye taşınmadan önce açan öğeyi sakla.
   useLayoutEffect(() => {
     const opener = document.activeElement
     return () => {
-      if (opener && typeof opener.focus === 'function' && document.contains(opener))
+      if (
+        restore.current &&
+        opener &&
+        typeof opener.focus === 'function' &&
+        document.contains(opener)
+      )
         opener.focus({ preventScroll: true })
     }
   }, [])
 
   // Açılınca ilk etkin öğe; öğeler değişince (alt liste) yine ilk öğe.
-  const sig = items.map((i) => i.key).join('|')
+  const sig = visible.map((i) => i.key).join('|')
   useLayoutEffect(() => {
-    ref.current?.querySelector(ITEM)?.focus({ preventScroll: true })
+    const root = ref.current
+    if (root) root.scrollTop = 0
+    ;(root?.querySelector(ITEM) || root?.querySelector('[role^=menuitem]') || root)?.focus({
+      preventScroll: true,
+    })
   }, [sig])
 
   useEffect(() => {
-    const onDown = (e) => {
-      if (ref.current && !ref.current.contains(e.target)) closeRef.current?.()
+    const onBlurWin = () => {
+      restore.current = false
+      closeRef.current?.()
     }
-    const onBlurWin = () => closeRef.current?.()
+    const onDown = (e) => {
+      if (ref.current && !ref.current.contains(e.target)) onBlurWin()
+    }
+    const onScroll = (e) => {
+      if (e.target === window || !ref.current?.contains(e.target)) onBlurWin()
+    }
+    document.addEventListener('contextmenu', onDown, true)
+    window.addEventListener('scroll', onScroll, true)
+    for (const type of ['blur', 'popstate', 'hashchange']) window.addEventListener(type, onBlurWin)
     document.addEventListener('pointerdown', onDown, true)
     window.addEventListener('resize', onBlurWin)
     return () => {
+      document.removeEventListener('contextmenu', onDown, true)
+      window.removeEventListener('scroll', onScroll, true)
+      for (const type of ['blur', 'popstate', 'hashchange'])
+        window.removeEventListener(type, onBlurWin)
       document.removeEventListener('pointerdown', onDown, true)
       window.removeEventListener('resize', onBlurWin)
     }
@@ -62,6 +113,10 @@ export default function MapContextMenu({ anchor, containerRef, label, items, onC
 
   const select = (item) => {
     if (item.disabled) return
+    if (item.branch || item.back) {
+      setBranch(item.branch ? label : null)
+      return
+    }
     if (!item.keep) onClose?.()
     item.onSelect?.()
   }
@@ -74,12 +129,28 @@ export default function MapContextMenu({ anchor, containerRef, label, items, onC
       e.preventDefault()
       list[(n + list.length) % list.length]?.focus()
     }
-    if (e.key === 'ArrowDown') go(i + 1)
+    if (inMore && (e.key === 'Escape' || e.key === 'ArrowLeft')) {
+      e.preventDefault()
+      setBranch(null)
+    } else if (e.key === 'ArrowDown') go(i + 1)
     else if (e.key === 'ArrowUp') go(i - 1)
     else if (e.key === 'Home') go(0)
     else if (e.key === 'End') go(list.length - 1)
-    else if (e.key === 'Escape' || e.key === 'Tab') {
+    else if (e.key === 'ArrowRight' && list[i]?.getAttribute('aria-haspopup') === 'menu') {
       e.preventDefault()
+      list[i].click()
+    } else if (e.key.length === 1 && e.key !== ' ' && !e.ctrlKey && !e.altKey && !e.metaKey) {
+      const locale = document.documentElement.lang.startsWith('en') ? 'en' : 'tr'
+      const char = e.key.toLocaleLowerCase(locale)
+      const next = [...list.slice(i + 1), ...list.slice(0, i + 1)].find((el) =>
+        el.textContent.trim().toLocaleLowerCase(locale).startsWith(char),
+      )
+      if (next) {
+        e.preventDefault()
+        next.focus()
+      }
+    } else if (e.key === 'Escape' || e.key === 'Tab') {
+      if (e.key === 'Escape') e.preventDefault()
       onClose?.()
     }
   }
@@ -91,13 +162,36 @@ export default function MapContextMenu({ anchor, containerRef, label, items, onC
       aria-label={label}
       data-testid={testId}
       data-dm-overlay=""
+      data-context-panel=""
+      tabIndex={-1}
+      onClick={(e) => e.stopPropagation()}
       onKeyDown={onKeyDown}
       onPointerDown={(e) => e.stopPropagation()}
-      onContextMenu={(e) => e.preventDefault()}
-      style={{ left: pos.x, top: pos.y }}
+      onContextMenu={(e) => {
+        e.stopPropagation()
+        if (!e.shiftKey) e.preventDefault()
+      }}
+      style={
+        window.innerWidth <= 540
+          ? {
+              left: 8,
+              top: 'auto',
+              bottom: 'max(8px, env(safe-area-inset-bottom))',
+              maxHeight: '68dvh',
+            }
+          : { left: pos.x, top: pos.y }
+      }
       className="dm-pop fixed z-[60] max-h-[calc(100dvh-1rem)] max-w-[calc(100vw-1rem)] overflow-auto min-w-[min(200px,95vw)] rounded-lg border border-ui-line bg-ui-surface py-1 text-[13px] shadow-e3"
     >
-      {items.map((item) => (
+      {label && (
+        <div
+          aria-hidden="true"
+          className="max-w-xs border-b border-ui-line px-3 py-1.5 text-xs font-semibold text-ui-text-2 break-words"
+        >
+          {label}
+        </div>
+      )}
+      {visible.map((item) => (
         <div key={item.key}>
           {item.separatorBefore && (
             <div role="separator" className="my-1 border-t border-ui-line" />
@@ -115,7 +209,7 @@ export default function MapContextMenu({ anchor, containerRef, label, items, onC
               if (e.key === 'Enter' || e.key === ' ') {
                 e.preventDefault()
                 e.stopPropagation()
-                select(item)
+                if (!e.repeat) select(item)
               }
             }}
             data-testid={item.testId}
@@ -132,13 +226,16 @@ export default function MapContextMenu({ anchor, containerRef, label, items, onC
                 <span className="dm-swatch-dot" />
               </span>
             )}
-            <span className="min-w-0 flex-1">{item.label}</span>
+            <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+              {item.label}
+              {item.disabled && item.reason && <span className="block text-xs">{item.reason}</span>}
+            </span>
             {item.checked && <span aria-hidden="true">✓</span>}
             {item.keep && <span aria-hidden="true">›</span>}
           </button>
         </div>
       ))}
     </div>,
-    document.body,
+    portalTarget || document.fullscreenElement || document.body,
   )
 }

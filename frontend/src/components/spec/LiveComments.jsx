@@ -14,6 +14,7 @@ import { post } from '../../services/apiClient.js'
 import { getSessionNotice, subscribeSessionClock } from '../../utils/sessionClock.js'
 import { IconComment } from '../common/Icons.jsx'
 import { LiveExample } from './CoffeeSnapshot.jsx'
+import { motionOff, onMotionStop } from './liveEffects.js'
 
 export const LiveCommentContext = createContext(null)
 const visible = () => !document.hidden && !getSessionNotice() && navigator.onLine !== false
@@ -31,25 +32,78 @@ export function useInlineDrafts(entityId) {
   if (ctx.guest && matches(ctx.guest) && !rows.length) return [{ ...ctx.guest, paused: ctx.paused }]
   return rows
 }
+const inks = ['text-ui-violet', 'text-ui-info', 'text-ui-ok', 'text-ui-accent', 'text-ui-warn']
+function inkFor(userId) {
+  let index = 0
+  for (const char of String(userId)) index = (index * 31 + char.charCodeAt(0)) % inks.length
+  return inks[index]
+}
+
+function DraftCaret({ text, ink }) {
+  const caret = useRef(null)
+  const idleTimer = useRef(null)
+  const { paused } = useDocumentWindow()
+  useEffect(() => {
+    const el = caret.current
+    // Tercih yazım sırasında değişirse eski vurguyu yeniden oynatma.
+    const stop = () => {
+      clearTimeout(idleTimer.current)
+      el.classList.remove('gs-caret-write')
+    }
+    const unsubscribe = onMotionStop(stop)
+    return () => {
+      unsubscribe()
+      stop()
+    }
+  }, [])
+  useEffect(() => {
+    const el = caret.current
+    clearTimeout(idleTimer.current)
+    if (paused || motionOff()) {
+      el.classList.remove('gs-caret-write')
+      return
+    }
+    // Keep one steady caret throughout a burst of incoming text.
+    el.classList.add('gs-caret-write')
+    idleTimer.current = setTimeout(() => el.classList.remove('gs-caret-write'), 320)
+  }, [text, paused])
+  return <span ref={caret} aria-hidden="true" className={'gs-draft-caret ' + ink} />
+}
+
+function DraftExample({ text }) {
+  const [still, setStill] = useState(motionOff)
+  useEffect(() => {
+    if (!still) return onMotionStop(() => setStill(true))
+  }, [still])
+  return still ? <>“{text}”</> : <LiveExample text={text} />
+}
+
 export function InlineDraftList({ drafts }) {
   const { t } = useLang()
-  return drafts.map((d) => (
-    <article
-      key={d.userId}
-      data-testid="live-comment-preview"
-      className="rounded-xl border border-ui-line bg-ui-surface-2 p-3 text-[13px]"
-    >
-      <div className="flex flex-wrap items-center gap-1.5 text-xs">
-        <IconComment size={14} />
-        <strong>{d.name}</strong>
-        {d.demo && <span className="text-ui-warn">Demo</span>}
-        <span className="text-ui-text-2">{t('docLive.pending')}</span>
-      </div>
-      <p dir="auto" className="mt-1.5 whitespace-pre-wrap leading-5 [overflow-wrap:anywhere]">
-        {d.demo && !d.paused ? <LiveExample key={d.nodeId + d.text} text={d.text} /> : d.text}
-      </p>
-    </article>
-  ))
+  const reader = useContext(LiveDraftContext)
+  const shared = useMemo(() => new Set(reader?.drafts), [reader?.drafts])
+  return drafts.map((d) => {
+    // Only the owner provider contains real previews. No selection or keystroke data.
+    const ink = !d.demo && shared.has(d) ? inkFor(d.userId) : null
+    return (
+      <article
+        key={d.userId}
+        data-testid="live-comment-preview"
+        className="rounded-xl border border-ui-line bg-ui-surface-2 p-3 text-[13px]"
+      >
+        <div className="flex flex-wrap items-center gap-1.5 text-xs">
+          <IconComment size={14} />
+          <strong className={`min-w-0 [overflow-wrap:anywhere] ${ink || ''}`}>{d.name}</strong>
+          {d.demo && <span className="text-ui-warn">Demo</span>}
+          <span className="text-ui-text-2">{t('docLive.pending')}</span>
+        </div>
+        <p dir="auto" className="mt-1.5 whitespace-pre-wrap leading-5 [overflow-wrap:anywhere]">
+          {d.demo && !d.paused ? <DraftExample key={d.nodeId + d.text} text={d.text} /> : d.text}
+          {ink && d.text && <DraftCaret text={d.text} ink={ink} />}
+        </p>
+      </article>
+    )
+  })
 }
 function subscribe(sync) {
   const unsubscribe = subscribeSessionClock(sync)
@@ -67,7 +121,16 @@ function subscribe(sync) {
 }
 
 // Only a visible owner view listens. No message text is returned by a presence request.
-export function useLiveComments({ projectId, docId, ownerId, userId, tab, people, nodes, enabled }) {
+export function useLiveComments({
+  projectId,
+  docId,
+  ownerId,
+  userId,
+  tab,
+  people,
+  nodes,
+  enabled,
+}) {
   const active = !!(enabled && projectId && docId && ownerId && userId)
   const owner = active && ownerId === userId && !!tab
   const path = '/projects/' + encodeURIComponent(projectId) + '/document-presence/live-comment'
@@ -124,7 +187,9 @@ export function useLiveComments({ projectId, docId, ownerId, userId, tab, people
     }
   }, [owner, path, scope, userId, docId, tab])
   const present =
-    active && !owner && people.some((p) => !p.demo && p.userId === ownerId && !['history', 'table'].includes(p.mode))
+    active &&
+    !owner &&
+    people.some((p) => !p.demo && p.userId === ownerId && !['history', 'table'].includes(p.mode))
   const writer = useMemo(() => {
     if (!active || owner) return null
     // Serialize updates so a delayed response cannot put back a cleared draft.

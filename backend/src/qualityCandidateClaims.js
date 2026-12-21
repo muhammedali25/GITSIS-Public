@@ -37,7 +37,7 @@ const exactUnits = new Map(
     ([symbol, factor]) => [symbol, { dimension: 'size', factor }],
   ),
 );
-const knownUnit = (symbol) => exactUnits.get(symbol) || units.get(fold(symbol));
+export const knownUnit = (symbol) => exactUnits.get(symbol) || units.get(fold(symbol));
 const wordsOf = (text) => [...text.matchAll(WORD)];
 const lexical = (text) => wordsOf(text).map((m) => m[0]);
 

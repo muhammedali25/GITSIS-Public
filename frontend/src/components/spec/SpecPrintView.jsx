@@ -13,6 +13,7 @@ import { useLang } from '../../context/LanguageContext.jsx'
 import { useDocumentWindow } from '../../context/DocumentWindow.jsx'
 import { useRichProject } from '../../context/RichTextContext.js'
 import { preparePrintContent, printImageJob } from './printImages.js'
+import { HeadingDirectory } from './WritingLayout.jsx'
 import Modal from '../common/Modal.jsx'
 import RichContent from '../rich/RichContent.jsx'
 import { clearanceDisplay, MIN_CLEARANCE_LEVEL } from '../../utils/clearance.js'
@@ -86,7 +87,7 @@ function PrintNode({ node, html, t }) {
   )
 }
 
-export default function SpecPrintView({ doc, nodes, onDone }) {
+export default function SpecPrintView({ doc, nodes, onDone, showToc = false }) {
   const { paused } = useDocumentWindow()
   const { t, lang } = useLang()
   const ref = useRef(null)
@@ -243,6 +244,7 @@ export default function SpecPrintView({ doc, nodes, onDone }) {
                       .join(' · ')}
                   </p>
                 </header>
+                {!content.error && showToc && <HeadingDirectory nodes={nodes} print />}
                 {!content.error &&
                   (nodes || []).map((n) => (
                     <PrintNode key={n.id} node={n} html={content.html.get(n.id)} t={t} />

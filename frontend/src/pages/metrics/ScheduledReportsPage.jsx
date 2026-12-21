@@ -12,6 +12,7 @@ import { useApp } from '../../context/AppContext.jsx'
 import { useAuth } from '../../context/AuthContext.jsx'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { Badge, Button, EmptyState } from '../../components/ui/index.js'
+import ContextActions, { actionTarget } from '../../components/ui/ContextActions.jsx'
 import Modal from '../../components/common/Modal.jsx'
 import ReasonModal from '../../components/common/ReasonModal.jsx'
 import * as ms from '../../services/metricsService.js'
@@ -287,7 +288,8 @@ function ReportDialog({ open, onClose, onSaved, initial }) {
 }
 
 export default function ScheduledReportsPage() {
-  const { t } = useLang()
+  const { t, lang } = useLang()
+  const en = lang === 'en'
   const { projectId } = useApp()
   const { isProjectLead } = useAuth()
   const [params] = useSearchParams()
@@ -296,6 +298,34 @@ export default function ScheduledReportsPage() {
   const [sch, setSch] = useState({ loading: true, rows: [], error: '' })
   const [dlg, setDlg] = useState(null) // null | {} | schedule
   const [del, setDel] = useState(null)
+  const [inspect, setInspect] = useState(null)
+  const [pending, setPending] = useState(null)
+  const [downloads, setDownloads] = useState([])
+  const inspected = sch.rows.find((row) => row.id === inspect?.id)
+  const askRun = (s) => setInspect({ id: s.id, run: true })
+  const edit = (s) =>
+    setDlg({
+      id: s.id,
+      name: s.name,
+      kind: s.kind,
+      frequency: s.frequency,
+      weekday: s.weekday ?? 1,
+      hour: s.hour,
+      days: s.params?.days ?? 30,
+      openOnly: s.params?.openOnly !== false,
+      cycleId: s.params?.cycleId || '',
+      recipients: s.recipients || [],
+    })
+  const utc = (value) => {
+    if (!value || !Number.isFinite(Date.parse(value))) return '—'
+    return (
+      new Intl.DateTimeFormat(en ? 'en-GB' : 'tr-TR', {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+        timeZone: 'UTC',
+      }).format(new Date(value)) + ' UTC'
+    )
+  }
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
 
@@ -323,15 +353,22 @@ export default function ScheduledReportsPage() {
   }, [loadGen, loadSch])
 
   const download = async (r) => {
+    if (downloads.includes(r.id)) return
+    setDownloads((ids) => [...ids, r.id])
     setError('')
     try {
       const f = await ms.downloadGeneratedReport(projectId, r.id)
       saveBlob(f.blob, f.filename || r.fileName || 'rapor.xlsx')
     } catch (err) {
       setError(errorText(err, t, t('s10.rep.downloadError')))
+    } finally {
+      setDownloads((ids) => ids.filter((id) => id !== r.id))
     }
   }
   const run = async (s) => {
+    if (!isProjectLead || pending || !inspect?.run || inspect.id !== s.id) return
+    setPending(s.id)
+    setInspect(null)
     setError('')
     setNotice('')
     try {
@@ -340,14 +377,21 @@ export default function ScheduledReportsPage() {
       await Promise.all([loadGen(), loadSch()])
     } catch (err) {
       setError(errorText(err, t, t('s10.rep.runError')))
+    } finally {
+      setPending(null)
     }
   }
   const toggle = async (s) => {
+    if (!isProjectLead || pending) return
+    setPending(s.id)
+    setError('')
     try {
       await ms.updateScheduledReport(projectId, s.id, { isActive: !s.isActive })
       await loadSch()
     } catch (err) {
       setError(errorText(err, t, t('form.saveError')))
+    } finally {
+      setPending(null)
     }
   }
   const when = (s) =>
@@ -383,6 +427,7 @@ export default function ScheduledReportsPage() {
           <ul className="divide-y divide-ui-line rounded-md border border-ui-line">
             {gen.rows.map((r) => (
               <li
+                {...actionTarget}
                 key={r.id}
                 data-testid="generated-row"
                 aria-current={focusId === r.id ? 'true' : undefined}
@@ -395,10 +440,23 @@ export default function ScheduledReportsPage() {
                   size="sm"
                   className="ml-auto"
                   onClick={() => download(r)}
+                  data-context-delegate=""
+                  loading={downloads.includes(r.id)}
                   data-testid="generated-download"
                 >
                   {t('s10.rep.download')}
                 </Button>
+                <ContextActions
+                  label={r.fileName || t(`s10.rep.kind.${r.kind}`)}
+                  items={[
+                    {
+                      key: 'download',
+                      label: en ? 'Download Report' : 'Raporu İndir',
+                      disabled: downloads.includes(r.id),
+                      onSelect: () => download(r),
+                    },
+                  ]}
+                />
               </li>
             ))}
           </ul>
@@ -423,6 +481,7 @@ export default function ScheduledReportsPage() {
           <ul className="space-y-2">
             {sch.rows.map((s) => (
               <li
+                {...actionTarget}
                 key={s.id}
                 data-testid="schedule-row"
                 data-active={s.isActive ? 'true' : 'false'}
@@ -436,6 +495,42 @@ export default function ScheduledReportsPage() {
                   <span className="ml-auto text-xs text-ui-text-3">
                     {t('s10.rep.recipientsN', { n: (s.recipients || []).length })}
                   </span>
+                  <ContextActions
+                    label={s.name}
+                    items={[
+                      {
+                        key: 'status',
+                        label: en ? 'Show Run Status' : 'Çalışma Durumunu Göster',
+                        onSelect: () => setInspect({ id: s.id }),
+                      },
+                      isProjectLead && {
+                        key: 'edit',
+                        label: en ? 'Edit Schedule' : 'Zamanlamayı Düzenle',
+                        disabled: pending === s.id,
+                        onSelect: () => edit(s),
+                      },
+                      isProjectLead && {
+                        key: 'run',
+                        label: t('s10.rep.runNow'),
+                        disabled: Boolean(pending),
+                        onSelect: () => askRun(s),
+                      },
+                      isProjectLead && {
+                        key: 'toggle',
+                        label: s.isActive ? (en ? 'Pause' : 'Duraklat') : t('s10.rep.activate'),
+                        disabled: Boolean(pending),
+                        onSelect: () => toggle(s),
+                      },
+                      isProjectLead && {
+                        key: 'delete',
+                        label: en ? 'Delete Schedule' : 'Zamanlamayı Sil',
+                        disabled: pending === s.id,
+                        danger: true,
+                        separatorBefore: true,
+                        onSelect: () => setDel(s),
+                      },
+                    ]}
+                  />
                 </div>
                 <p className="mt-1 text-[12px] text-ui-text-3" data-testid="schedule-status">
                   {t('s10.rep.last')}: {s.lastRunAt ? formatDateTime(s.lastRunAt) : '—'}
@@ -445,35 +540,35 @@ export default function ScheduledReportsPage() {
                 </p>
                 {isProjectLead && (
                   <div className="mt-2 flex flex-wrap gap-2">
-                    <Button size="sm" onClick={() => run(s)} data-testid="rep-run">
+                    <Button
+                      size="sm"
+                      data-context-delegate=""
+                      disabled={Boolean(pending)}
+                      onClick={() => askRun(s)}
+                      data-testid="rep-run"
+                    >
                       {t('s10.rep.runNow')}
                     </Button>
                     <Button
                       size="sm"
-                      onClick={() =>
-                        setDlg({
-                          id: s.id,
-                          name: s.name,
-                          kind: s.kind,
-                          frequency: s.frequency,
-                          weekday: s.weekday ?? 1,
-                          hour: s.hour,
-                          days: s.params?.days ?? 30,
-                          openOnly: s.params?.openOnly !== false,
-                          cycleId: s.params?.cycleId || '',
-                          recipients: s.recipients || [],
-                        })
-                      }
+                      disabled={pending === s.id}
+                      onClick={() => edit(s)}
                       data-testid="rep-edit"
                     >
                       {t('s10.rep.edit')}
                     </Button>
-                    <Button size="sm" onClick={() => toggle(s)} data-testid="rep-toggle">
+                    <Button
+                      size="sm"
+                      disabled={Boolean(pending)}
+                      onClick={() => toggle(s)}
+                      data-testid="rep-toggle"
+                    >
                       {s.isActive ? t('s10.rep.deactivate') : t('s10.rep.activate')}
                     </Button>
                     <Button
                       size="sm"
                       variant="danger"
+                      disabled={pending === s.id}
                       onClick={() => setDel(s)}
                       data-testid="rep-delete"
                     >
@@ -486,8 +581,45 @@ export default function ScheduledReportsPage() {
           </ul>
         )}
       </section>
+      {inspected && (!inspect.run || isProjectLead) && (
+        <Modal
+          open
+          title={inspect.run ? t('s10.rep.runNow') : en ? 'Run Status' : 'Çalışma Durumu'}
+          onClose={() => setInspect(null)}
+          footer={
+            inspect.run && (
+              <div className="flex flex-wrap justify-end gap-2">
+                <Button onClick={() => setInspect(null)}>{t('form.cancel')}</Button>
+                <Button
+                  variant="primary"
+                  disabled={Boolean(pending)}
+                  data-testid="rep-run-confirm"
+                  onClick={() => run(inspected)}
+                >
+                  {t('s10.rep.runNow')}
+                </Button>
+              </div>
+            )
+          }
+        >
+          <div className="space-y-2 break-words text-sm text-ui-text">
+            <p className="font-semibold">
+              {inspected.name} ·{' '}
+              {t('s10.rep.recipientsN', { n: inspected.recipients?.length ?? 0 })}
+            </p>
+            <p>
+              {t('s10.rep.last')} · {utc(inspected.lastRunAt)} · {inspected.lastStatus || '—'}
+            </p>
+            {inspected.lastError && <p className="text-ui-err">{inspected.lastError}</p>}
+            <p>
+              {t('s10.rep.next')} ·{' '}
+              {inspected.isActive ? utc(inspected.nextRunAt) : t('s10.rep.inactive')}
+            </p>
+          </div>
+        </Modal>
+      )}
       <ReportDialog
-        open={Boolean(dlg)}
+        open={Boolean(dlg && isProjectLead)}
         initial={dlg?.id ? dlg : null}
         onClose={() => setDlg(null)}
         onSaved={async () => {
@@ -496,7 +628,7 @@ export default function ScheduledReportsPage() {
         }}
       />
       <ReasonModal
-        open={Boolean(del)}
+        open={Boolean(del && isProjectLead)}
         onClose={() => setDel(null)}
         onConfirm={async (reason) => {
           await ms.deleteScheduledReport(projectId, del.id, reason)

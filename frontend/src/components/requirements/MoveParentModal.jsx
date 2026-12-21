@@ -24,7 +24,12 @@ export default function MoveParentModal({ open, onClose, requirement, onMoved })
   )
   const { model } = useDataModel()
   const { current, retry } = useCheckedLinkPairs({
-    open, projectId, subjectId: live?.id, model, links, rows: requirements,
+    open,
+    projectId,
+    subjectId: live?.id,
+    model,
+    links,
+    rows: requirements,
   })
   const targets = useMemo(() => {
     if (!live) return { parentType: null, allowed: [], blocked: [], otherTypeCount: 0 }
@@ -105,8 +110,12 @@ export default function MoveParentModal({ open, onClose, requirement, onMoved })
         )}
         <p className="text-sm text-slate-600 dark:text-slate-300">
           {current?.error ? (
-            <button type="button" onClick={retry}>{t('linkadd.checkFailed')} {t('linkadd.retry')}</button>
-          ) : t(!current ? 'app.loading' : candidates.length ? 'linkadd.direct' : 'linkadd.noTarget')}
+            <button type="button" onClick={retry}>
+              {t('linkadd.checkFailed')} {t('linkadd.retry')}
+            </button>
+          ) : (
+            t(!current ? 'app.loading' : candidates.length ? 'linkadd.direct' : 'linkadd.noTarget')
+          )}
         </p>
         <ParentPicker
           value={parentId}

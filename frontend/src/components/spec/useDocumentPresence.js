@@ -1,8 +1,44 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { flyMarker, motionOff, visibleBlock, visibleBox } from './liveEffects.js'
 import { get, post } from '../../services/apiClient.js'
 import { getSessionNotice, subscribeSessionClock } from '../../utils/sessionClock.js'
 
 const EMPTY = []
+const item = (id) => document.getElementById('spec-node-' + id)
+function shoulder(block, mode) {
+  if (!visibleBlock(block)) return null
+  const icon = ['edit', 'comment'].includes(mode) ? mode : 'read'
+  return block?.querySelector(`[data-live-item] [data-activity="${icon}"]`)
+}
+
+// Record only on a real change of item, before React removes the old badge.
+function departures(previous, people, userId) {
+  if (!previous.length || motionOff()) return EMPTY
+  const old = new Map(previous.map((p) => [p.userId, p]))
+  const targets = []
+  const routes = new Set()
+  for (const person of people) {
+    const prior = old.get(person.userId)
+    if (
+      !prior?.nodeId ||
+      !person.nodeId ||
+      prior.nodeId === person.nodeId ||
+      person.userId === userId ||
+      !person.userId ||
+      prior.demo ||
+      person.demo
+    )
+      continue
+    // Aynı iki toplu simge arasındaki eşzamanlı geçişler tek iz paylaşır.
+    const route = JSON.stringify([prior.nodeId, prior.mode, person.nodeId, person.mode])
+    if (routes.has(route)) continue
+    routes.add(route)
+    const block = item(prior.nodeId)
+    const source = visibleBox(shoulder(block, prior.mode))
+    if (source) targets.push({ block, source, id: person.nodeId, mode: person.mode })
+  }
+  return targets
+}
 const interval = 4000
 const tabKey = () =>
   Array.from(crypto.getRandomValues(new Uint8Array(16)), (n) =>
@@ -23,6 +59,7 @@ export function useDocumentPresence({
   simulation = EMPTY,
 }) {
   const [state, setState] = useState(null)
+  const flights = useRef(EMPTY)
   const [tab] = useState(tabKey)
   const scope = JSON.stringify([projectId, userId, docId])
   const info = useRef()
@@ -40,6 +77,7 @@ export function useDocumentPresence({
       request,
       comment,
       signature,
+      previous = EMPTY,
       visible = false,
       sent = false,
       last = 0,
@@ -90,18 +128,29 @@ export function useDocumentPresence({
       try {
         sent = true
         const data = docId
-          ? await post(path, { tab, seq: ++sequence.current, documentId: docId, ...location() }, opt)
+          ? await post(
+              path,
+              { tab, seq: ++sequence.current, documentId: docId, ...location() },
+              opt,
+            )
           : await get(path, undefined, opt)
         if (stopped || controller.signal.aborted) return
         const people = data?.people || EMPTY
         const next = JSON.stringify(people)
-        if (next !== signature) setState({ scope, people })
+        if (next !== signature) {
+          flights.current =
+            docId && info.current.mode === 'read' ? departures(previous, people, userId) : EMPTY
+          previous = people
+          setState({ scope, people })
+        }
         signature = next
         failures = 0
       } catch (err) {
         if (stopped || controller.signal.aborted) return
         failures++
         signature = null
+        previous = EMPTY
+        flights.current = EMPTY
         setState({ scope, people: EMPTY, unavailable: true })
         if ([401, 403, 404, 409].includes(err?.status)) failures = 4
       } finally {
@@ -118,8 +167,11 @@ export function useDocumentPresence({
       request?.abort()
       request = null
       signature = null
+      previous = EMPTY
+      flights.current = EMPTY
       if (!stopped) setState(null)
-      if (docId && sent) void post(path, { tab, seq: ++sequence.current, leave: true }, config).catch(() => {})
+      if (docId && sent)
+        void post(path, { tab, seq: ++sequence.current, leave: true }, config).catch(() => {})
       sent = false
     }
     function visibility() {
@@ -161,6 +213,28 @@ export function useDocumentPresence({
 
   const current = enabled && state?.scope === scope ? state : null
   const actual = current?.people || EMPTY
+  useLayoutEffect(() => {
+    const moves = flights.current
+    flights.current = EMPTY
+    if (!moves.length || !actual.length || mode !== 'read' || motionOff()) return
+    // Tüm hedefleri işaretleri eklemeden önce aynı yerleşimde ölç.
+    const paths = []
+    for (const { block, source, id, mode: activity } of moves) {
+      const target = item(id)
+      const tree = block.closest('[role="tree"]')
+      if (!tree?.contains(target) || !block.isConnected) continue
+      const oldPosition = document.elementFromPoint(
+        source.left + source.width / 2,
+        source.top + source.height / 2,
+      )
+      if (!block.contains(oldPosition)) continue
+      const button = shoulder(target, activity)
+      const dest = visibleBox(button)
+      if (dest) paths.push({ source, dest, color: getComputedStyle(button).color })
+    }
+    const cleanup = paths.map(({ source, dest, color }) => flyMarker(source, dest, 'person', color))
+    return () => cleanup.forEach((remove) => remove?.())
+  }, [actual, mode])
   const people = useMemo(
     () => (enabled && simulation.length ? [...actual, ...simulation] : actual),
     [enabled, actual, simulation],

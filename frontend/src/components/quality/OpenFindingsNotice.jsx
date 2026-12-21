@@ -10,6 +10,7 @@ import { onWaiversChanged } from '../../services/qualityEvents.js'
 import { ENTITY_TYPES, getItemQuality, getOpenFindings } from '../../services/qualityService.js'
 import { IconAlert } from '../common/Icons.jsx'
 import { useT } from '../rich/useT.js'
+import { getUiLang } from '../../utils/uiLang.js'
 import { clip, ruleKey, sortFindings } from './qualityUtils.js'
 
 const ITEM_ROWS = 5
@@ -60,7 +61,8 @@ export default function OpenFindingsNotice({
 
   const ruleName = (id) => (t(ruleKey(id)) === ruleKey(id) ? id : t(ruleKey(id)))
   const findingText = (f) =>
-    f.excerpt ? `${ruleName(f.ruleId)} · “${clip(f.excerpt, 48)}”` : ruleName(f.ruleId)
+    f.messages?.[getUiLang()] ??
+    (f.excerpt ? `${ruleName(f.ruleId)} · “${clip(f.excerpt, 48)}”` : ruleName(f.ruleId))
   const box = (blocking, title, children) => (
     <div
       role="status"

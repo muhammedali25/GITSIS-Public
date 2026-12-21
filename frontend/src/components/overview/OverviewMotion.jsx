@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef } from 'react'
 import { useLangOptional } from '../../context/LanguageContext.jsx'
+import FlowNumber from './FlowNumber.jsx'
 import './overview-motion.css'
 
 import { useMotionValue, useReducedMotion } from '../../hooks/useMotionValue.js'
@@ -8,7 +9,7 @@ export { useReducedMotion }
 export function useOverviewLayoutMotion(ref) {
   const reduced = useReducedMotion(ref)
   const previous = useRef(null)
-  const animation = useRef(null)
+  const movement = useRef(null)
   const measure = useRef(null)
 
   useLayoutEffect(() => {
@@ -26,16 +27,33 @@ export function useOverviewLayoutMotion(ref) {
       const last = previous.current
       previous.current = point
       const noMotion = reduced || el.closest('.ov-dashboard')?.dataset.motion === 'reduced'
-      if (noMotion) animation.current?.cancel()
-      if (!noMotion && last && (last.x !== point.x || last.y !== point.y) && el.animate) {
-        animation.current?.cancel()
-        animation.current = el.animate(
-          [
-            { transform: `translate(${last.x - point.x}px,${last.y - point.y}px)` },
-            { transform: 'none' },
-          ],
-          { duration: 180, easing: 'ease-out' },
-        )
+      const current = movement.current
+      if (noMotion) {
+        current?.animation.cancel()
+        movement.current = null
+        return
+      }
+      if (!last || (last.x === point.x && last.y === point.y) || !el.animate) return
+
+      // Retarget a quick second move from the card's visible position.
+      const progress = current?.animation.effect?.getComputedTiming().progress
+      const remaining = progress == null ? 0 : 1 - progress
+      let dx = last.x - point.x + (current?.dx ?? 0) * remaining
+      let dy = last.y - point.y + (current?.dy ?? 0) * remaining
+      current?.animation.cancel()
+      // Expanding a whole panel should not slide every card across the new content.
+      if (Math.max(Math.abs(dx), Math.abs(dy)) > 192) {
+        const scale = 12 / Math.hypot(dx, dy)
+        dx *= scale
+        dy *= scale
+      }
+      movement.current = {
+        dx,
+        dy,
+        animation: el.animate(
+          [{ transform: `translate(${dx}px,${dy}px)` }, { transform: 'none' }],
+          { duration: 180, easing: 'cubic-bezier(0.2, 0.75, 0.25, 1)' },
+        ),
       }
     }
     measure.current()
@@ -70,28 +88,43 @@ export function useOverviewLayoutMotion(ref) {
       children.disconnect()
       window.removeEventListener('resize', schedule)
       if (frame !== null) window.cancelAnimationFrame(frame)
-      animation.current?.cancel()
+      movement.current?.animation.cancel()
+      movement.current = null
       previous.current = null
     }
   }, [ref])
 }
 
-export function AnimatedNumber({ value, format }) {
+function NumericFallback({ value, display }) {
   const node = useRef(null)
   const shown = useMotionValue(node, value)
-  const lang = useLangOptional()?.lang || 'tr'
-  const display = (n) =>
-    Number.isFinite(n)
-      ? format
-        ? format(n)
-        : new Intl.NumberFormat(lang, {
-            maximumFractionDigits: Number.isInteger(value) ? 0 : 2,
-          }).format(n)
-      : '—'
   return (
-    <span ref={node} className="ov-number">
+    <span ref={node}>
       <span aria-hidden="true">{display(shown)}</span>
-      <span className="ov-sr-only">{display(value)}</span>
+      <span className="sr-only">{display(value)}</span>
+    </span>
+  )
+}
+
+export function AnimatedNumber({ value, percent = false }) {
+  const lang = useLangOptional()?.lang || 'tr'
+  const format = { maximumFractionDigits: percent || Number.isInteger(value) ? 0 : 2 }
+  const prefix = percent && lang === 'tr' ? '%' : ''
+  const suffix = percent && lang !== 'tr' ? '%' : ''
+  const formatter = new Intl.NumberFormat(lang, format)
+  const display = (n) => (Number.isFinite(n) ? prefix + formatter.format(n) + suffix : '—')
+  return (
+    <span className="ov-number">
+      <FlowNumber
+        value={value}
+        text={display(value)}
+        locale={lang}
+        format={format}
+        prefix={prefix}
+        suffix={suffix}
+      >
+        <NumericFallback value={value} display={display} />
+      </FlowNumber>
     </span>
   )
 }

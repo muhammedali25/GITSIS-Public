@@ -48,8 +48,8 @@ export const GAP_CHIP_ORDER = Object.freeze([
   'noPair',
 ])
 
-// Yalnız etkinse gösterilen yongalar: "Herhangi bir eksik" (eski `flag=any`) Yöntemi yok / Testi yok
-// yongalarının bileşimidir; "Uyum değerlendirilmedi" uyum durumu yongalarıyla aynı işi görür.
+// GİM'de "Herhangi bir eksik" yöntem veya test boşluklarını tek seçimde gösterir.
+// Diğer görünümlerde bu birleşik süzgeç yalnız etkinse gösterilir.
 const ONLY_WHEN_ACTIVE = new Set(['anyGap', 'notAssessed'])
 // Yalnız uyum bağlamında (uyum sütunları görünür ve kapsamda uyumu izlenen madde var) anlamlı yongalar.
 const COMPLIANCE_GAPS = new Set(['sourceRemoved', 'notAssessed'])
@@ -64,7 +64,14 @@ const finite = (v) => (Number.isFinite(v) ? v : undefined)
  *   * Özet henüz yokken yalnız etkin yongalar kalır (yükleme sırasında yonga sıçraması olmaz).
  * @returns {{ total:number|undefined, unit:'item'|'rows', gaps:{key,count}[], statuses:{key,count}[] }}
  */
-export function chipModel({ summary, rows = 'item', gap = [], status = [], complianceColumns }) {
+export function chipModel({
+  summary,
+  rows = 'item',
+  gap = [],
+  status = [],
+  complianceColumns,
+  preset,
+}) {
   const chain = rows === 'chain'
   const s = summary || {}
   const comp = complianceColumns && s.compliance ? s.compliance : null
@@ -88,7 +95,7 @@ export function chipModel({ summary, rows = 'item', gap = [], status = [], compl
     const active = gap.includes(key)
     if (!active) {
       if (!summary) continue
-      if (ONLY_WHEN_ACTIVE.has(key)) continue
+      if (ONLY_WHEN_ACTIVE.has(key) && !(key === 'anyGap' && preset === 'gim')) continue
       if (key === 'noParent' && chain) continue
       if (COMPLIANCE_GAPS.has(key) && !comp) continue
       if (key === 'noPair' && counts.noPair === undefined) continue

@@ -98,7 +98,7 @@ function offsetFor(p1, p2) {
 }
 
 // Kübik Bezier -> { d, mid (t=0.5), angle (t=1 teğeti, radyan) }.
-function bezier(p1, c1, c2, p2) {
+export function bezier(p1, c1, c2, p2) {
   const f = (n) => Math.round(n * 100) / 100
   const d = `M ${f(p1.x)} ${f(p1.y)} C ${f(c1.x)} ${f(c1.y)}, ${f(c2.x)} ${f(c2.y)}, ${f(p2.x)} ${f(p2.y)}`
   const mid = {
@@ -235,7 +235,7 @@ function obstacleList(obstacles, a, b) {
  * @param {{x:number,y:number,w?:number,h?:number}} fromRect
  * @param {{x:number,y:number,w?:number,h?:number}} toRect
  * @param {Array<{x:number,y:number,w?:number,h?:number}>|Map<string,{x:number,y:number,w?:number,h?:number}>|null} [obstacles]
- * @param {{lane?:number}} [opts]
+ * @param {{lane?:number, fromPort?:string, toPort?:string}} [opts] Sürüklemede tutulan uçlar.
  * @returns {{d:string, mid:{x:number,y:number}, fromPort:'top'|'right'|'bottom'|'left', toPort:'top'|'right'|'bottom'|'left', angle:number, from:{x:number,y:number}, to:{x:number,y:number}}}
  *   `angle`: bitiş noktasındaki gidiş yönü (ok başı için, radyan); `from`/`to`: uç noktalar.
  */
@@ -243,19 +243,22 @@ export function edgePath(fromRect, toRect, obstacles = null, opts = {}) {
   const a = normRect(fromRect)
   const b = normRect(toRect)
   const lane = num(opts && opts.lane)
-  const fromPort = sideToward(a, b)
-  const toPort = sideToward(b, a)
+  const fixedFrom = SIDES.includes(opts?.fromPort) ? opts.fromPort : null
+  const fromPort = fixedFrom || sideToward(a, b)
+  const fixedPort = SIDES.includes(opts?.toPort) ? opts.toPort : null
+  const toPort = fixedPort || sideToward(b, a)
   const p1 = ports(a)[fromPort]
   const p2 = ports(b)[toPort]
   const off = offsetFor(p1, p2)
   const base = build(a, b, fromPort, toPort, off, lane)
   const obs = obstacleList(obstacles, a, b)
-  if (!obs.length || hits(base, a, b, obs) === 0) return finish(base, fromPort, toPort)
+  if ((!fixedPort && !obs.length) || hits(base, a, b, obs) === 0)
+    return finish(base, fromPort, toPort)
 
   // Düz yol bir bloğa çarpıyor: port çiftleri × kavis uzaklıkları; engelsizlerden en kısası.
   let best = null
-  for (const fp of SIDES)
-    for (const tp of SIDES)
+  for (const fp of fixedFrom ? [fixedFrom] : SIDES)
+    for (const tp of fixedPort ? [fixedPort] : SIDES)
       for (const o of [off, ...BOW_OFFSETS]) {
         const g = build(a, b, fp, tp, o, lane)
         const n = hits(g, a, b, obs)
@@ -273,10 +276,10 @@ export function edgePath(fromRect, toRect, obstacles = null, opts = {}) {
  * @param {{x:number,y:number}} point dünya koordinatında hedef nokta
  * @returns {{d:string, mid:{x:number,y:number}, fromPort:string, angle:number, from:{x:number,y:number}, to:{x:number,y:number}}}
  */
-export function edgePathToPoint(fromRect, point) {
+export function edgePathToPoint(fromRect, point, sourcePort) {
   const a = normRect(fromRect)
   const pt = { x: num(point && point.x), y: num(point && point.y), w: 0, h: 0 }
-  const fromPort = sideToward(a, pt)
+  const fromPort = SIDES.includes(sourcePort) ? sourcePort : sideToward(a, pt)
   const p1 = ports(a)[fromPort]
   const p2 = { x: pt.x, y: pt.y }
   const off = offsetFor(p1, p2)

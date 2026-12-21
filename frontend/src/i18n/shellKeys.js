@@ -79,7 +79,7 @@ export const SHELL_STRINGS = {
     'shell.sc.closePanel': 'Yan paneli kapat',
     'shell.sc.then': 'sonra',
     'shell.sc.note':
-      'G tuşundan sonra B ile Dokümanlar, İ veya I ile İşlerim, C ile Çıktılar açılır.',
+      'G tuşundan sonra B ile Dokümanlar, İ veya I ile İşlerim, C ile Aktarım Ve Kayıtlar açılır.',
     // --- Tablo yoğunluğu, iz sütunları, yan panel ----------------------------
     'shell.density': 'Yoğunluk',
     'shell.density.compact': 'Sıkı',
@@ -241,7 +241,7 @@ export const SHELL_STRINGS = {
     'shell.sc.open': 'Open the focused record',
     'shell.sc.closePanel': 'Close the side panel',
     'shell.sc.then': 'then',
-    'shell.sc.note': 'After G: B opens Documents, I opens My work, C opens Outputs.',
+    'shell.sc.note': 'After G: B opens Documents, I opens My work, C opens Transfers And Records.',
     'shell.density': 'Density',
     'shell.density.compact': 'Compact',
     'shell.density.normal': 'Normal',

@@ -172,8 +172,8 @@ export async function loadProjectGraph(
   const testById = new Map(tests.map((t) => [t.id, t]));
   const docById = new Map(docs.map((d) => [d.id, d]));
   const documentLinks = edges.filter(
-    (edge) => edge.fromDocumentId !== edge.toDocumentId &&
-      docById.has(edge.fromDocumentId) && docById.has(edge.toDocumentId),
+    (edge) =>
+      edge.fromDocumentId !== edge.toDocumentId && docById.has(edge.fromDocumentId) && docById.has(edge.toDocumentId),
   );
   // Belge haritasi: parentDocumentId baglardan esitlenir; okunamayan ust belgenin kimligi grafige girmez.
   for (const d of docs) if (d.parentDocumentId && !docById.has(d.parentDocumentId)) d.parentDocumentId = null;

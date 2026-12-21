@@ -29,6 +29,8 @@ export const bad = (message, status = 400, code, extra) =>
 
 // PostgreSQL protects indirect writes (imports, bulk edits). Never expose driver text.
 export function qdmsWriteError(e) {
+  if ([e?.meta?.database_error, e?.meta?.message, e?.message].some((s) => s?.includes?.('EURO_OFFICE_NATIVE')))
+    return bad('Bu dokümanı klasik metin editöründe yeniden açın.', 409, 'EURO_OFFICE_NATIVE');
   if (!['P2004', 'P2010', 'P2019', '23514'].includes(e?.code) && e?.name !== 'PrismaClientUnknownRequestError')
     return null;
   const reason = [e?.meta?.database_error, e?.meta?.message, e?.message]

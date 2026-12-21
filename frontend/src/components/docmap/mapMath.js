@@ -16,6 +16,40 @@ import {
 
 import { LINK_KINDS as KINDS } from '../../utils/documentRelations.js'
 export { KINDS }
+
+const narrativePurposes = ['structured', 'text', 'design', 'analysis']
+
+// Older document types only specify which kinds of nodes can be inserted.
+// A zero count alone tells us nothing about a document's purpose.
+export function mapPurpose(doc) {
+  const purpose = doc.authoringPurpose
+  if (purpose === 'requirement' || purpose === 'test' || narrativePurposes.includes(purpose))
+    return purpose
+  const kinds = Array.isArray(doc.contentKinds) ? doc.contentKinds : []
+  const req = kinds.includes('requirement')
+  const test = kinds.includes('testItem')
+  if (req !== test) return req ? 'requirement' : 'test'
+  if (doc.commentOnly) return 'text'
+  if (!req && kinds.includes('text')) return 'prose'
+  return 'other'
+}
+
+export function mapCaption(doc, t) {
+  const purpose = mapPurpose(doc)
+  if (purpose === 'text' && doc.officeFormat === 'xlsx') {
+    const type = t('spec.new.content.text') + ' · Excel'
+    return { purpose, type, count: '', label: type }
+  }
+  const hasItems = purpose === 'requirement' || purpose === 'test' || purpose === 'other'
+  const type =
+    purpose === 'other' || purpose === 'prose'
+      ? doc.typeName && doc.typeName !== doc.title
+        ? doc.typeName
+        : t('dmap.node.' + purpose)
+      : t('spec.new.content.' + purpose)
+  const count = hasItems && doc.itemCount > 0 ? t('dmap.node.items', { n: doc.itemCount }) : ''
+  return { purpose, type, count, label: [type, count].filter(Boolean).join(' · ') }
+}
 /** Konum kaydı bekleme süresi (ms): sürükleme/ok tuşu dizisi tek istekte toplanır. */
 export const SAVE_DEBOUNCE_MS = 600
 /** Sürükleme eşiği (ekran px): altı tıklamadır. */
@@ -138,6 +172,35 @@ export function linkOptions(links, fromId, toId, except = null) {
   return { kinds, valid: open.length > 0, reason }
 }
 
+// Bir yönde tüm türler doluysa seçim penceresinden ters yönde bağ kurulabilir.
+export function dropOptions(links, from, to) {
+  const options = linkOptions(links, from, to)
+  if (options.valid) return options
+  const reverse = linkOptions(links, to, from)
+  return reverse.valid ? { ...reverse, reverseOnly: true } : options
+}
+
+// Only the preview needs a yes/no result. If any non-structural kind is free,
+// it cannot close a cycle. The actual drop still checks the latest graph.
+const nonStructural = new Set(KINDS.filter((kind) => !isStructuralKind(kind)))
+const availableTarget = Object.freeze({ valid: true })
+export function linkTargets(links, from, order) {
+  const occupied = new Map()
+  for (const link of links) {
+    if (link.fromDocumentId !== from || !nonStructural.has(link.kind)) continue
+    const to = link.toDocumentId
+    if (!occupied.has(to)) occupied.set(to, new Set())
+    occupied.get(to).add(link.kind)
+  }
+  const targets = new Map()
+  for (const id of order) {
+    if (id === from) continue
+    const free = (occupied.get(id)?.size ?? 0) < nonStructural.size
+    targets.set(id, free ? availableTarget : dropOptions(links, from, id))
+  }
+  return targets
+}
+
 /** Seçili düğümün komşuları: { ids:Set (kendisi dahil), linkIds:Set } ya da null. */
 export function focusSet(selectedId, links) {
   if (!selectedId) return null
@@ -148,12 +211,18 @@ export function focusSet(selectedId, links) {
 /**
  * Bloğun TEK durum satırı (öncelik sırasıyla): şüpheli bağ > eksik kapsam (bu belgenin
  * karşıladığı/doğruladığı belgeye göre en düşük) > madde yok > bağ yok > tamam.
- * @returns {{key:string, params?:object, tone:'warn'|'info'|'muted'|'ok'}}
+ * @returns {{key:string|null, params?:object, tone:'warn'|'info'|'muted'|'ok'}}
  */
 export function statusLine(doc, links, byId) {
   const mine = (links || []).filter((l) => l.fromDocumentId === doc.id || l.toDocumentId === doc.id)
   const suspect = mine.reduce((s, l) => s + (Number(l.suspect) || 0), 0)
   if (suspect > 0) return { key: 'dmap.status.suspect', params: { n: suspect }, tone: 'warn' }
+  const purpose = mapPurpose(doc)
+  if (purpose === 'prose' || narrativePurposes.includes(purpose)) {
+    return mine.length
+      ? { key: 'dmap.status.references', params: { n: mine.length }, tone: 'muted' }
+      : { key: null, tone: 'muted' }
+  }
   let low = null
   for (const l of mine) {
     if (!isStructuralKind(l.kind) || l.fromDocumentId !== doc.id || l.coverage?.percent == null)
@@ -328,6 +397,13 @@ export function laneMap(links) {
 /** Porttan bloğun İÇİNE bakan ok açısı (radyan): yeni belge -> bu blok yönü için. */
 export function inwardAngle(port) {
   return { top: Math.PI / 2, bottom: -Math.PI / 2, left: 0, right: Math.PI }[port] ?? 0
+}
+
+// Ok başını kartın kenarına 3 birim sok, çizgi ucunu ört.
+export function arrowTransform({ to, angle }) {
+  const x = to.x + Math.cos(angle) * 3
+  const y = to.y + Math.sin(angle) * 3
+  return `translate(${x} ${y}) rotate(${(angle * 180) / Math.PI})`
 }
 
 /** Geçici (sunucu yanıtı beklenen) bağ mı? */

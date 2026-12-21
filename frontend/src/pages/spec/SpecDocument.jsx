@@ -63,6 +63,7 @@ import {
 import {
   IconArrowDown,
   IconCheck,
+  IconComment,
   IconDoc,
   IconList,
   IconPanelRight,
@@ -75,6 +76,7 @@ import {
 } from '../../components/common/Icons.jsx'
 import ToolPanel from '../../components/shell/ToolPanel.jsx'
 import OutlineAppendDialog from '../../components/spec/OutlineAppendDialog.jsx'
+import ClassicOffice from '../../components/spec/ClassicOffice.jsx'
 import DocumentAttachmentsPanel from '../../components/spec/DocumentAttachmentsPanel.jsx'
 import { libraryAccept } from '../../services/fileIntentService.js'
 import TrashItemImpact, { trashBlocker } from '../../components/spec/TrashItemImpact.jsx'
@@ -91,6 +93,7 @@ import DuplicateDialog from '../../components/common/DuplicateDialog.jsx'
 import VerifyingTestDialog from '../../components/tests/VerifyingTestDialog.jsx'
 import { verifyingTestTypeOf } from '../../utils/duplicate.js'
 import SpecExportMenu from '../../components/spec/SpecExportMenu.jsx'
+import WordCoverDialog from '../../components/spec/WordCoverDialog.jsx'
 import {
   DocumentPickerDialog,
   DocumentPropertiesDialog,
@@ -99,6 +102,7 @@ import { DocStatusBadge } from '../../components/spec/specBadges.jsx'
 import WorkflowBadge from '../../components/workflow/WorkflowBadge.jsx'
 import { badgeOf } from '../../utils/workflow.js'
 import { displayDocStatus, narrativeLockedOf } from '../../utils/docStatus.js'
+import { nativeDocumentFormat } from '../../utils/documentView.js'
 import { animateOut } from '../../utils/motion.js'
 import ItemLifecycle from '../../components/workflow/ItemLifecycle.jsx'
 import useItemWorkflow from '../../hooks/useItemWorkflow.js'
@@ -110,6 +114,7 @@ import WatchToggle from '../../components/review/WatchToggle.jsx'
 import FavoriteStar from '../../components/shell/FavoriteStar.jsx'
 import DocumentApproval from '../../components/approval/DocumentApproval.jsx'
 import { ReviewComments } from '../../components/qdms/LocalReviewPanel.jsx'
+import OfficeComments from '../../components/spec/OfficeComments.jsx'
 import QdmsPanel from '../../components/qdms/QdmsPanel.jsx'
 import useQdmsWorkflow, { qdmsPolicy } from '../../components/qdms/useQdmsWorkflow.js'
 import { qdmsText } from '../../i18n/qdms.js'
@@ -122,6 +127,12 @@ import { useDocumentPresence } from '../../components/spec/useDocumentPresence.j
 import LivePeople, { ActivityNavigation } from '../../components/spec/LivePeople.jsx'
 import StageBadge from '../../components/spec/StageBadge.jsx'
 import useWritingMode from '../../components/spec/writing/useWritingMode.jsx'
+import useInsertionMotion, {
+  InsertionSnapshot,
+} from '../../components/spec/writing/useInsertionMotion.js'
+import { usePurposeGuide } from '../../components/spec/writing/usePurposeGuide.js'
+import { noneToReport, notApplicable } from '../../components/spec/writing/purposeGuide.js'
+import { SectionQuality } from '../../components/spec/writing/SectionGuidance.jsx'
 import { scrollWithin } from '../../components/spec/writing/writingModel.js'
 import { decisionIndex } from '../../utils/itemStatus.js'
 import { dataRev, isStaleSnapshot, linksRev } from '../../utils/dataRev.js'
@@ -193,6 +204,11 @@ import BaselineReadiness, {
 import { ADD_KIND_ICONS } from '../../components/common/actionIcons.js'
 import FirstStepHint, { firstItemBody } from '../../components/spec/FirstStepHint.jsx'
 import SpecPrintView from '../../components/spec/SpecPrintView.jsx'
+import {
+  useWritingPresentation,
+  WritingPresentation,
+  WritingDirectory,
+} from '../../components/spec/WritingPresentation.jsx'
 import useDocReplace from '../../components/spec/replace/useDocReplace.jsx'
 import useNotePolicy from '../../components/spec/writing/useNotePolicy.js'
 import { AUTOSAVE_PREF } from '../../components/spec/writing/autosave.js'
@@ -214,8 +230,10 @@ import { verificationMethodLabel } from '../../utils/testVerification.js'
 
 // Tablo kipi (Bağ matrisi) yalnız açıldığında yüklenir: Yaz kipi matrisin kodunu taşımaz.
 const LinkMatrix = lazy(() => import('../../components/matrix/LinkMatrix.jsx'))
+const SectionResources = lazy(() => import('../../components/spec/writing/SectionResources.jsx'))
 
 export const CHUNK = 60
+const PANEL_OVERLAY_BELOW = 1100
 // B2-3: onaylı belgede değişmeyen anlatı düğümleri (sunucu NARRATIVE_NODE_KINDS ile aynı).
 const NARRATIVE_KINDS = ['heading', 'text', 'clause']
 // V6: ekleme menülerinin sıraları; içerik belge tipinin verisinden (documentModel.insertKindsFor).
@@ -236,8 +254,15 @@ function toolbarInsertKinds(allowed) {
     list = ['testItem-new', ...list.filter((k) => k !== 'testItem-new')]
   return list
 }
+const peerKind = (node) =>
+  node.kind === 'requirement' || node.kind === 'testItem' ? node.kind + '-new' : node.kind
 // SpecContext'te kararli sarmalayiciyla sunulan islevler (bkz. ctxLatest).
 const CTX_FN_KEYS = [
+  'onGuideAction',
+  'canInsertPeer',
+  'onInsertPeer',
+  'onPanel',
+  'panelTabs',
   'lockOf',
   'kindTargets',
   'onSelect',
@@ -353,6 +378,9 @@ function DocumentWorkspace({ onNavigate }) {
   const nodeParam = params.get('node')
   const itemParam = params.get('item')
   const documentScope = JSON.stringify([projectId, docId])
+  const [officeTools, setOfficeTools] = useState(null)
+  const [officeEditing, setOfficeEditing] = useState(false)
+  const [officeReadEpoch, setOfficeReadEpoch] = useState(0)
   const documentScopeRef = useRef(documentScope)
   documentScopeRef.current = documentScope
   const [inspection, setInspection] = useState(null)
@@ -509,7 +537,12 @@ function DocumentWorkspace({ onNavigate }) {
       !qdmsLocked && (can(perm, comp) || (docGrant && DOC_GRANT_PERMS.includes(perm))),
     [can, docGrant, qdmsLocked],
   )
-  const canManage = docCan('manage_documents') && !wfLocksDoc
+  const nativeFormat = nativeDocumentFormat(doc)
+  const spreadsheet = nativeFormat === 'xlsx'
+  const officeLayout = Boolean(
+    doc?.type?.authoringPurpose === 'text' && (nativeFormat || doc.officeAvailable),
+  )
+  const canManage = docCan('manage_documents') && !wfLocksDoc && !officeLayout
   // 07-belge-onayi: belge yöneticisi (sahip / yürütücü). Haklar gelmiyorsa (eski sunucu) bugünkü gibi.
   const docRights = doc?.rights || null
   const docManager = docRights
@@ -527,6 +560,17 @@ function DocumentWorkspace({ onNavigate }) {
     () => params.get('compare') !== 'versions',
   )
   const nodes = doc ? state.data?.nodes || EMPTY : EMPTY
+  const sections = usePurposeGuide(projectId, spreadsheet ? null : doc, nodes, lang)
+  const sectionById = useMemo(
+    () => new Map(sections.filter((s) => s.nodeId).map((s) => [s.nodeId, s])),
+    [sections],
+  )
+  const guideRequest = useRef(null)
+  const [guideSaving, setGuideSaving] = useState(false)
+  useEffect(() => {
+    if (activeResource?.kind === 'section' && !sectionById.has(activeResource.nodeId))
+      setResource(null)
+  }, [activeResource, sectionById])
   const rememberAddress = useProjectAddress()?.remember
   useEffect(() => {
     if (doc && nodes.length) rememberAddress?.(doc.id, nodes)
@@ -642,12 +686,14 @@ function DocumentWorkspace({ onNavigate }) {
   const selectedId = nodeParam && byId.has(nodeParam) ? nodeParam : null
   const selectedNode = selectedId ? byId.get(selectedId) : null
   const [panelDismissed, setPanelDismissed] = useState(false)
+  const [commentRequest, setCommentRequest] = useState(null)
   // Değişiklikler panelini kapatan işlev (kanca aşağıda kurulur): bir kaydı / bloğu açıkça açmak
   // (`opts.open`: bloğa tıklama, bağ, tablo satırı) Değişiklikler panelinin yerine o paneli
   // gösterir; klavyeyle gezinme ve değişikliğe atlama paneli değiştirmez.
   const closeChangesPanelRef = useRef(null)
   const initialScroll = useRef(null)
   const clickAnchor = useRef(null)
+  const selectionIntent = useRef(0)
   const [pendingScroll, setPendingScroll] = useState(null)
   const scrollRef = useRef(null)
   // Panel ilk kez açılınca satırlar yeniden akar. Yalnız bu yerleşim farkını telafi et.
@@ -661,14 +707,30 @@ function DocumentWorkspace({ onNavigate }) {
   }, [selectedId, panelDismissed])
   const select = useCallback(
     (nodeId, opts) => {
+      selectionIntent.current += 1
+      setCommentRequest(null)
       if (!opts?.fromLink) initialScroll.current = nodeId ? docId + ':' + nodeId : null
       if (opts?.stationary) {
         setPendingScroll(null)
         const el = document.getElementById('spec-node-' + nodeId)
-        clickAnchor.current = el ? { el, id: nodeId, top: el.getBoundingClientRect().top } : null
+        // Seçili satırda kalem açıldığında masaüstünde seçim ve panel değişmez.
+        // Bu durumda konum düzeltmesi çalışmaz, eski konumu da saklama.
+        const sameRow = opts.keepPanel && !phone && el?.getAttribute('aria-selected') === 'true'
+        // Hareketin ara konumu panelin oluşturduğu yerleşim farkı değildir.
+        clickAnchor.current =
+          el && !sameRow && !el.classList.contains('spec-insert-current')
+            ? { el, id: nodeId, top: el.getBoundingClientRect().top }
+            : null
       } else clickAnchor.current = null
       // `keepPanel`: düzenleyici bloktan bloğa geçerken kapatılmış kayıt paneli yeniden açılmaz.
-      if (!opts?.keepPanel) setPanelDismissed(false)
+      // Dar ekranda otomatik açılan panel yeni satırı örter. Satıra bilinçli
+      // dokunulduğunda, aynı satır seçili olsa bile, panel her zamanki gibi açılır.
+      if (!opts?.keepPanel) {
+        const covered =
+          opts?.inserted &&
+          window.matchMedia?.(`(max-width: ${PANEL_OVERLAY_BELOW - 1}px)`)?.matches
+        setPanelDismissed(Boolean(covered))
+      }
       if (nodeId && opts?.open) closeChangesPanelRef.current?.()
       if (nodeId) setBaselinesOpen(false)
       setParams(
@@ -687,7 +749,7 @@ function DocumentWorkspace({ onNavigate }) {
         { replace: true, preventScrollReset: true },
       )
     },
-    [byId, setParams, docId],
+    [byId, setParams, docId, phone],
   )
   // ?item=<id> ile gelindiyse (derin bağ) bu belgedeki düğümü seç.
   const resolvedItem = useRef(null)
@@ -723,7 +785,7 @@ function DocumentWorkspace({ onNavigate }) {
         : ['document', 'descendants'],
     [tableDefaults],
   )
-  const tableMode = viewParam === 'table' && inspectionMode === 'live'
+  const tableMode = !officeLayout && viewParam === 'table' && inspectionMode === 'live'
   const docMode = inspectionMode === 'history' ? 'history' : tableMode ? 'table' : 'write'
   const tableStateFrom = useCallback(
     (search) => {
@@ -829,8 +891,18 @@ function DocumentWorkspace({ onNavigate }) {
     [visible, renderCount, pinnedAt],
   )
   const remaining = visible.length - rendered.length
-  // Hareket: belge oturduktan sonra ilk kez çizilen az sayıda blok (yeni blok, açılan bölümün çocukları)
-  // yukarıdan kayar; ilk yükleme ve "daha fazla göster" öbekleri (> 30 blok) animasyonsuz kalır.
+  const insertionMotion = useRef(null)
+  // Aynı belgeye geri dönülse de eski ekleme yeni oturumda seçim yapmasın.
+  useLayoutEffect(() => {
+    selectionIntent.current += 1
+  }, [documentScope, paused, tableMode, officeLayout, inspectionMode])
+  const markInsertion = useInsertionMotion(
+    scrollRef,
+    paused || tableMode || officeLayout || inspectionMode !== 'live' ? null : documentScope,
+    byId,
+    insertionMotion,
+  )
+  // İlk yükleme ve büyük öbekler (> 30 blok) dışında yeni bloklar yerinde belirir.
   const seenIds = useRef({ doc: null, ids: null })
   const enteringIds = useMemo(() => {
     const seen = seenIds.current
@@ -1406,10 +1478,13 @@ function DocumentWorkspace({ onNavigate }) {
     n.kind === 'text' && !(n.body || '').replace(/<[^>]*>/g, '').trim() && !n.childCount
 
   const onInsert = useCallback(
-    async (nodeId, where, kind) => {
+    async (nodeId, where, kind, guideInsert = null) => {
       if (!canManage) return
       const anchor = nodeId ? byId.get(nodeId) : null
-      const placement = anchor ? insertPlacement(anchor, where) : { position: 'last' }
+      if (nodeId && !anchor) return
+      if (!placementAllowsKind(byId, anchor, where, baseKindOf(kind))) return
+      const placement = insertPlacement(anchor, where, byId, baseKindOf(kind))
+      const intent = ++selectionIntent.current
       // Daraltılmış bölüme eklenen blok görünsün.
       if (anchor && where === 'lastChild')
         setCollapsed((s) => {
@@ -1425,15 +1500,31 @@ function DocumentWorkspace({ onNavigate }) {
           const created = await createNode(projectId, docId, {
             kind,
             ...placement,
-            ...(kind === 'heading' ? { heading: t('spec.heading.new') } : { body: '' }),
+            ...(kind === 'heading'
+              ? { heading: t('spec.heading.new') }
+              : { body: guideInsert?.body || '' }),
           })
+          if (documentScopeRef.current !== scope) return
+          const cancelMotion = markInsertion(created.id)
+          if (guideInsert) invalidateSpecDocuments(projectId)
           const fresh = await load({ silent: true })
           // Bu arada başka belgeye geçildiyse orada seçim ve düzenleme başlatılmaz.
           if (documentScopeRef.current !== scope) return
-          const n = fresh?.nodes.find((x) => x.id === created.id) || created
-          select(n.id)
-          jumpTo(n.id, 'center')
-          writingRef.current?.open(n)
+          const n = fresh?.nodes.find((x) => x.id === created.id)
+          if (!n) return cancelMotion?.()
+          if (intent !== selectionIntent.current || !routeWriter.current) return
+          if (guideInsert) {
+            if (writingRef.current?.session) return
+            select(n.id, { keepPanel: true })
+            if (!guideInsert.body)
+              await writingRef.current?.open(n, {
+                startDiagram: guideInsert.diagram,
+                stationary: true,
+              })
+            return
+          }
+          select(n.id, { inserted: true })
+          writingRef.current?.open(n, { stationary: true })
         } catch (err) {
           fail(err)
         }
@@ -1449,8 +1540,8 @@ function DocumentWorkspace({ onNavigate }) {
       t,
       load,
       select,
-      jumpTo,
       fail,
+      markInsertion,
       narrativeLocked,
       approvedNotice,
     ],
@@ -1467,7 +1558,10 @@ function DocumentWorkspace({ onNavigate }) {
   )
 
   const submitInsert = async (body, opts) => {
+    const intent = ++selectionIntent.current
     const created = await createNode(projectId, docId, { ...insertDlg.placement, ...body })
+    if (documentScopeRef.current !== documentScope) return
+    const cancelMotion = markInsertion(created.id)
     // "Ekle ve yenisini ekle": pencere açık kalır, sıradaki madde bir öncekinin SONRASINA gelir.
     if (opts?.keepOpen) {
       setInsertDlg((d) =>
@@ -1479,12 +1573,18 @@ function DocumentWorkspace({ onNavigate }) {
           : d,
       )
     } else setInsertDlg(null)
-    await app.refresh?.()
+    try {
+      await app.refresh?.()
+    } catch (error) {
+      cancelMotion?.()
+      throw error
+    }
     const fresh = await load({ silent: true })
     const n = fresh?.nodes.find((x) => x.id === created.id)
-    if (n && !opts?.keepOpen) {
-      select(n.id, { itemId: n.requirementId || n.testCaseId })
-      jumpTo(n.id, 'center')
+    if (!n || documentScopeRef.current !== documentScope) return cancelMotion?.()
+    // Pencere kapandıktan sonra yenileme sürerken yapılan seçimi geri alma.
+    if (!opts?.keepOpen && intent === selectionIntent.current && routeWriter.current) {
+      select(n.id, { itemId: n.requirementId || n.testCaseId, inserted: true })
     }
   }
 
@@ -1692,8 +1792,35 @@ function DocumentWorkspace({ onNavigate }) {
     null
 
   // --- Yerinde düzenleyici: bloktan bloğa kesintisiz yazım; her öğe ayrı kilitlenir ve kaydedilir ----
+  const presentation = useWritingPresentation(currentUser?.id, docId, lang)
+  // Blok ve açık Geçmiş paneli aynı kayıt yanıtını kullansın. İki kopyayı
+  // birlikte güncellemek, eski kopya denetiminin dokümanı yeniden okumasını önler.
+  const onItemSaved = (kind, saved) => {
+    const requirement = kind === 'requirement'
+    const field = requirement ? 'requirement' : 'testCase'
+    const idField = requirement ? 'requirementId' : 'testCaseId'
+    const live = (requirement ? reqById : testById).get(saved.id)
+    if (live?.version > saved.version) return
+    setState((s) => {
+      if (s.scope !== documentScope || !s.data?.nodes) return s
+      const next = s.data.nodes.map((n) => {
+        if (n[idField] !== saved.id || !n[field] || n[field].version > saved.version) return n
+        return { ...n, [field]: { ...n[field], ...saved } }
+      })
+      return { ...s, data: { ...s.data, nodes: next } }
+    })
+    if (live) app.applyRow?.(kind, { ...live, ...saved })
+  }
   const writing = useWritingMode({
-    ready: !qdmsLocked && state.status === 'ready' && inspectionMode === 'live' && !tableMode,
+    onItemSaved,
+    onInsert,
+    markInsertion,
+    ready:
+      !officeLayout &&
+      !qdmsLocked &&
+      state.status === 'ready' &&
+      inspectionMode === 'live' &&
+      !tableMode,
     reviewActive: sr.active,
     projectId,
     docId,
@@ -1703,8 +1830,8 @@ function DocumentWorkspace({ onNavigate }) {
     byId,
     load,
     refreshApp: app.refresh,
-    select: (id) => {
-      select(id, { keepPanel: true })
+    select: (id, opts) => {
+      select(id, { keepPanel: true, stationary: opts?.stationary })
       // Telefonda panel tam ekrandır: düzenleyicinin üstünde kalmaz.
       if (phone) setPanelDismissed(true)
     },
@@ -1775,7 +1902,7 @@ function DocumentWorkspace({ onNavigate }) {
   )
 
   // --- Odak kipi: ray, alt gezinme ve yan bölmeler gizlenir; Ctrl+Shift+F aç/kapat, Esc çıkar ---
-  const focusMode = Boolean(focusPref) && inspectionMode === 'live' && !tableMode
+  const focusMode = Boolean(focusPref) && inspectionMode === 'live' && !tableMode && !officeLayout
   useEffect(() => {
     if (paused || !focusMode) return undefined
     const root = document.documentElement
@@ -1784,6 +1911,7 @@ function DocumentWorkspace({ onNavigate }) {
   }, [focusMode, paused])
   const focusKeyRef = useRef(null)
   focusKeyRef.current = (e) => {
+    if (officeLayout) return
     if (e.defaultPrevented || e.isComposing) return
     const mod = e.ctrlKey || e.metaKey
     // U24: Ctrl+F "Belgede ara…"ya odaklanır, Ctrl+H Değiştir'i açar (Yaz görünümünde; odak
@@ -1831,17 +1959,20 @@ function DocumentWorkspace({ onNavigate }) {
       liveContentRef.current?.querySelector('[data-testid="doc-add"]')?.click()
       return
     }
+    const intent = ++selectionIntent.current
     try {
       const scope = documentScopeRef.current
       const created = await createNode(projectId, docId, body)
+      if (documentScopeRef.current !== scope) return
+      const cancelMotion = markInsertion(created.id)
       const fresh = await load({ silent: true })
       if (documentScopeRef.current !== scope) return
       void Promise.resolve(app.refresh?.()).catch(() => {})
       const n = fresh?.nodes?.find((x) => x.id === created?.id)
-      if (!n) return
-      select(n.id)
-      jumpTo(n.id, 'center')
-      writingRef.current?.open(n)
+      if (!n) return cancelMotion?.()
+      if (intent !== selectionIntent.current || !routeWriter.current) return
+      select(n.id, { inserted: true })
+      writingRef.current?.open(n, { stationary: true })
     } catch (err) {
       fail(err)
     }
@@ -1887,6 +2018,7 @@ function DocumentWorkspace({ onNavigate }) {
   // --- Canlı güncelleme: başkalarının kayıtları açık belgeye sayfa yenilenmeden gelir ----------
   const scene = useCoffeeScene({
     projectId,
+    demoAccount: currentUser,
     managed,
     doc,
     nodes,
@@ -1946,6 +2078,8 @@ function DocumentWorkspace({ onNavigate }) {
       }),
     [components, documents, attributeDefs, labelOf, t],
   )
+  const changesAvailable =
+    classic || Boolean(workflow.data?.local && workflow.data.blockers?.includes('PENDING_CHANGES'))
   const changes = useDocumentChanges({
     projectId,
     docId,
@@ -1954,7 +2088,12 @@ function DocumentWorkspace({ onNavigate }) {
     byId,
     version,
     // Tablo kipinde değişiklik arayüzü yoktur: istek de yapılmaz.
-    ready: classic && state.status === 'ready' && inspectionMode === 'live' && !tableMode,
+    ready:
+      !spreadsheet &&
+      changesAvailable &&
+      state.status === 'ready' &&
+      inspectionMode === 'live' &&
+      !tableMode,
     me: currentUser?.id ?? null,
     onReload: async () => {
       await load({ silent: true })
@@ -2119,7 +2258,7 @@ function DocumentWorkspace({ onNavigate }) {
     },
     [can, qdmsLocked, isProjectLead, dataModel],
   )
-  // Araç çubuğundaki "Türet": blok menüsündeki "alt gereksinim türet" ile aynı izin ve tip kuralı.
+  // Araç çubuğundaki seçim için izin ve tip kuralı.
   // Seçim yoksa önce alt karşılığı olmayan gereksinimler, hepsinin karşılığı varsa tümü kaynak olur.
   const derivable = useMemo(
     () => nodes.filter((n) => n.kind === 'requirement' && n.requirementId && relatedOf(n)?.child),
@@ -2133,7 +2272,31 @@ function DocumentWorkspace({ onNavigate }) {
   // durumlar baglam kimligini degistirmez, boylece 2000 bloktan yalniz ilgili olan yeniden
   // cizilir (SpecBlock memo). Islevler cagri aninda en guncel kapanisi cagirir.
   const ctxLatest = useRef({})
+  const canInsertPeer = (node) =>
+    canManage &&
+    !paused &&
+    !sr.active &&
+    !writing.session &&
+    !fullEdit &&
+    insertKinds.includes(peerKind(node)) &&
+    !(narrativeLocked && NARRATIVE_KINDS.includes(node.kind)) &&
+    placementAllowsKind(byId, node, 'after', node.kind)
+  const canReadRuns = (row) =>
+    Boolean(row?.type && !row.deletedAt && can('read', componentKeyOf('test', row.type)))
   ctxLatest.current = {
+    onGuideAction: (id, action) => guideAction(id, action),
+    canInsertPeer,
+    onInsertPeer: (id) => {
+      const node = byId.get(id)
+      if (node && canInsertPeer(node)) onInsert(id, 'after', peerKind(node))
+    },
+    onPanel: (id, tab) => locateReviewNode(id, tab),
+    panelTabs: (node) => ({
+      item:
+        (node.kind === 'requirement' && reqById.has(node.requirementId)) ||
+        (node.kind === 'testItem' && testById.has(node.testCaseId)),
+      runs: node.kind === 'testItem' && canReadRuns(testById.get(node.testCaseId)),
+    }),
     lockOf,
     kindTargets: (n) => {
       if (n.pendingChange) return []
@@ -2146,11 +2309,24 @@ function DocumentWorkspace({ onNavigate }) {
     onSelect: (id) => select(id, { open: true, stationary: true }),
     onToggleCheck: toggleCheck,
     onToggleCollapse: toggleCollapse,
-    onStartEdit: (id) => writing.open(id),
+    onStartEdit: (id) => writing.open(id, { stationary: true }),
     onFields: startFullEdit,
     onStructure,
     onPromote,
-    onDerive: (id) => setDeriveIds([id]),
+    onDerive: (id) => {
+      const node = byId.get(id)
+      if (
+        !node ||
+        !canManage ||
+        sr.active ||
+        paused ||
+        !canEditNode(node) ||
+        !relatedOf(node)?.child
+      )
+        return
+      const lock = lockOf(node)
+      if (!lock || lock.mine) setDeriveIds([id])
+    },
     onVerifyingTest: (id) => setVerifyReqId(byId.get(id)?.requirementId || null),
     onDuplicate: (id) => setDupNodeId(id),
     related: relatedOf,
@@ -2172,6 +2348,7 @@ function DocumentWorkspace({ onNavigate }) {
   const ctx = useMemo(
     () => ({
       ...stableFns,
+      presentation: presentation.value,
       isLead: !qdmsLocked && isProjectLead,
       qdmsLocked,
       methods,
@@ -2184,6 +2361,7 @@ function DocumentWorkspace({ onNavigate }) {
     }),
     [
       stableFns,
+      presentation.value,
       isProjectLead,
       qdmsLocked,
       methods,
@@ -2232,6 +2410,7 @@ function DocumentWorkspace({ onNavigate }) {
   )
   const keyRef = useRef(null)
   keyRef.current = (e) => {
+    if (officeLayout) return
     // Yaz kipine özgü kısayollar: geçmişte ve Tabloda (matrisin kendi klavyesi var) çalışmaz.
     if (inspectionMode !== 'live' || tableMode) return
     if (e.defaultPrevented || e.ctrlKey || e.metaKey) return
@@ -2254,6 +2433,7 @@ function DocumentWorkspace({ onNavigate }) {
       e.key === 'Tab' &&
       n &&
       canManage &&
+      (e.shiftKey || (n.kind !== 'requirement' && n.kind !== 'testItem')) &&
       e.target?.getAttribute?.('role') === 'treeitem'
     ) {
       e.preventDefault()
@@ -2282,14 +2462,21 @@ function DocumentWorkspace({ onNavigate }) {
 
   // --- Kabuk: konum izi, panel açık bildirimi ---------------------------------------------
   const section = useMemo(() => sectionLabelOf(nodes, selectedNode), [nodes, selectedNode])
-  const itemRow = itemParam ? reqById.get(itemParam) || testById.get(itemParam) || null : null
+  const liveItem = itemParam ? reqById.get(itemParam) || testById.get(itemParam) || null : null
   const itemKind =
     itemParam && reqById.has(itemParam)
       ? 'requirement'
       : itemParam && testById.has(itemParam)
         ? 'test'
         : null
+  const blockItem = itemKind === 'requirement' ? selectedNode?.requirement : selectedNode?.testCase
+  const itemRow =
+    liveItem && blockItem?.id === liveItem.id && blockItem.version > (liveItem.version ?? 0)
+      ? { ...liveItem, ...blockItem }
+      : liveItem
   const inspectionBlocked = Boolean(
+    guideSaving ||
+    officeEditing ||
     fullEdit ||
     writing.session ||
     sr.active ||
@@ -2377,7 +2564,7 @@ function DocumentWorkspace({ onNavigate }) {
       setInspection({ scope: documentScope, kind: 'history' })
       return
     }
-    if (viewParam || nodeParam || itemParam) return
+    if (officeLayout || viewParam || nodeParam || itemParam) return
     if (readDocView(currentUser?.id ?? null, docId) === 'table')
       setParams((p) => withTableParams(p, ''), { replace: true })
     // yalnız belge açılışında
@@ -2404,6 +2591,32 @@ function DocumentWorkspace({ onNavigate }) {
     },
     [docId, byId, setParams],
   )
+  // Navigate within the active view. In table mode the document filters,
+  // scroll position and column selection stay mounted while reading a thread.
+  const locateReviewNode = (id, tab = 'comments') => {
+    if (!byId.has(id) || inspectionMode !== 'live' || inspectionBlocked || officeLayout)
+      return false
+    if (liveContentRef.current?.querySelector('[data-unsaved-draft="true"]')) {
+      emitNotice('di.navigation.blocked', 'warning')
+      return false
+    }
+    if (focusMode) setFocusPref(false)
+    setBaselinesOpen(false)
+    if (changes.panelOpen) changes.setPanelOpen(false)
+    select(id, { open: true })
+    setCommentRequest({ nodeId: id, tab })
+    if (!tableMode) {
+      const ancestors = new Set()
+      let node = byId.get(id)
+      while (node?.parentNodeId && !ancestors.has(node.parentNodeId)) {
+        ancestors.add(node.parentNodeId)
+        node = byId.get(node.parentNodeId)
+      }
+      setCollapsed((previous) => new Set([...previous].filter((key) => !ancestors.has(key))))
+      setInsightTarget({ scope: documentScope, nodeId: id, block: 'nearest' })
+    }
+    return true
+  }
   const goToInsight = useCallback(
     (destination) => {
       if (
@@ -2490,7 +2703,7 @@ function DocumentWorkspace({ onNavigate }) {
       return
     }
     if (!visible.some((node) => node.id === insightTarget.nodeId)) return
-    jumpTo(insightTarget.nodeId, 'center')
+    jumpTo(insightTarget.nodeId, insightTarget.block || 'center')
     setInsightTarget(null)
   }, [insightTarget, documentScope, visible, jumpTo])
   // Koşum kaydı sürümü artırmaz, şüphe temizleme bağ sayısını değiştirmez: imzalar ikisini de görür.
@@ -2559,9 +2772,15 @@ function DocumentWorkspace({ onNavigate }) {
     onNext: visIdx >= 0 && visIdx < visible.length - 1 ? () => step(1) : null,
   }
   let panel = null
-  const reviewCount = workflow.data?.local
-    ? workflow.data.comments.filter((c) => c.nodeId === selectedId && !c.resolvedAt).length
-    : 0
+  const reviewCounts = useMemo(() => {
+    const counts = new Map()
+    if (workflow.data?.local)
+      for (const c of workflow.data.comments || []) {
+        if (c.nodeId && !c.resolvedAt) counts.set(c.nodeId, (counts.get(c.nodeId) || 0) + 1)
+      }
+    return counts
+  }, [workflow.data?.local, workflow.data?.comments])
+  const reviewCount = reviewCounts.get(selectedId) || 0
   const reviewNotes =
     workflow.data?.local &&
     managed &&
@@ -2571,15 +2790,43 @@ function DocumentWorkspace({ onNavigate }) {
       <ReviewComments workflow={workflow} q={q} nodeId={selectedId} nodes={nodes} />
     ) : null
   if (panelOpen) {
+    const sectionQuality =
+      sections.length > 0 && !focusMode ? (
+        <SectionQuality
+          key={documentScope}
+          sections={sections}
+          currentId={section?.id}
+          compact={Boolean(itemRow && itemKind)}
+          onJump={(nodeId) => {
+            if (!goToInsight({ page: 'spec-document', documentId: docId, nodeId })) return
+            setCollapsed((prev) => {
+              if (!prev.has(nodeId)) return prev
+              const next = new Set(prev)
+              next.delete(nodeId)
+              return next
+            })
+            if (phone) setPanelDismissed(true)
+            else setCommentRequest({ nodeId, tab: 'quality' })
+          }}
+        />
+      ) : null
     if (itemRow && itemKind) {
       panel = (
         <ItemReviewPanel
           key={itemRow.id}
+          sectionQuality={sectionQuality}
           row={itemRow}
           kind={itemKind === 'requirement' ? 'requirement' : 'testcase'}
           projectId={projectId}
           canComment={classic}
           canResolve={ownsDocument}
+          commentRequest={commentRequest?.nodeId === selectedId ? commentRequest : null}
+          showRuns={itemKind === 'test' && canReadRuns(itemRow)}
+          canRecordRun={
+            itemKind === 'test' &&
+            canReadRuns(itemRow) &&
+            can('execute_test', componentKeyOf('test', itemRow.type))
+          }
           reviewNotes={reviewNotes}
           reviewCount={reviewCount}
           onClose={() => setPanelDismissed(true)}
@@ -2593,8 +2840,10 @@ function DocumentWorkspace({ onNavigate }) {
       panel = (
         <NodePanel
           key={selectedNode.id}
+          sectionQuality={sectionQuality}
           discussionsReadOnly={managed}
           canResolve={ownsDocument}
+          commentRequest={commentRequest?.nodeId === selectedId ? commentRequest : null}
           reviewNotes={reviewNotes}
           reviewCount={reviewCount}
           node={selectedNode}
@@ -2607,10 +2856,13 @@ function DocumentWorkspace({ onNavigate }) {
     }
   }
 
+  const officeEditable =
+    ownsDocument && !qdmsLocked && !narrativeLocked && !docWfData?.editBlocked && !doc?.commentOnly
+  const baselineReadOnly = !classic || (spreadsheet && !officeEditable)
   if (baselinesOpen && doc) {
     panel = (
       <DocBaselinesPanel
-        readOnly={!classic}
+        readOnly={baselineReadOnly}
         qdmsBaselineId={qdmsBaselineId}
         projectId={projectId}
         doc={doc}
@@ -2640,7 +2892,7 @@ function DocumentWorkspace({ onNavigate }) {
   }
   // Değişiklikler paneli açıkken girdiye tıklama ve gezinme paneli değiştirmez; bir kaydı / bloğu
   // açıkça açmak (select({ open }), openRecord) paneli kapatır ve o paneli gösterir.
-  if (classic && changes.panelOpen && !tableMode && !baselinesOpen) {
+  if (changesAvailable && changes.panelOpen && !tableMode && !baselinesOpen) {
     panel = (
       <ChangesPanel
         api={changes}
@@ -2713,10 +2965,30 @@ function DocumentWorkspace({ onNavigate }) {
       nodes={nodes}
       selectedId={selectedId}
       editing={inspectionBlocked}
-      onChanged={() => {
+      onLocateNode={officeLayout || inspectionBlocked ? undefined : locateReviewNode}
+      onOpenBlocker={
+        inspectionBlocked
+          ? undefined
+          : (code) => {
+              if (code === 'QUALITY_REQUIRED')
+                onNavigate?.('doc-quality', `doc=${encodeURIComponent(doc.id)}`)
+              if (code === 'PENDING_CHANGES') {
+                if (tableMode) {
+                  rememberTable()
+                  writeDocView(currentUser?.id ?? null, docId, 'doc')
+                  setParams((p) => withoutTableParams(p), { replace: true })
+                }
+                openChanges()
+              }
+            }
+      }
+      onChanged={async (reloadCopy = false) => {
         invalidateSpecDocuments(projectId)
-        void load({ silent: true })
         void baselineApi.reload()
+        const loaded = await load({ silent: true })
+        if (loaded && reloadCopy && officeLayout && !ownsDocument && !officeEditing)
+          setOfficeReadEpoch((v) => v + 1)
+        return Boolean(loaded)
       }}
     />
   )
@@ -2738,7 +3010,7 @@ function DocumentWorkspace({ onNavigate }) {
   if (inspectionMode !== 'live') {
     return (
       <section className="flex h-full min-h-0 flex-col" data-testid="spec-document-inspection">
-        <header className="gx-page-bar mx-3 my-2">
+        <header className="gx-page-bar gx-inspection-bar mx-3 my-2">
           <span className="font-mono text-xs text-ui-text-3">{doc.code}</span>
           <h1 data-preserve-case="" className="min-w-0 text-lg font-bold text-ui-text">
             {doc.title}
@@ -2777,6 +3049,7 @@ function DocumentWorkspace({ onNavigate }) {
                 currentVersion={doc.versionLabel}
                 compareInitially={params.get('compare') === 'versions'}
                 onCompare={() => setHistoryBaselines(false)}
+                onShowBaselines={historyBaselines ? undefined : () => setHistoryBaselines(true)}
                 key={documentScope}
                 projectId={projectId}
                 docId={doc.id}
@@ -2790,7 +3063,7 @@ function DocumentWorkspace({ onNavigate }) {
                 data-testid="history-baselines"
               >
                 <DocBaselinesPanel
-                  readOnly={!classic}
+                  readOnly={baselineReadOnly}
                   qdmsBaselineId={qdmsBaselineId}
                   projectId={projectId}
                   doc={doc}
@@ -2872,6 +3145,61 @@ function DocumentWorkspace({ onNavigate }) {
   const openResource = (kind, file = null, node = selectedNode) => {
     setMoreOpen(false)
     setResource({ scope: documentScope, kind, file, nodeId: node?.id })
+  }
+  const guideBlocked = paused || inspectionBlocked || tableMode || Boolean(fullPending.current)
+  const canWriteGuide = (node) => {
+    if (!node || node.kind !== 'heading' || node.pendingChange || !ownsDocument || !canAppend)
+      return false
+    const lock = lockOf(node)
+    return (
+      (!lock || lock.mine) &&
+      insertKinds.includes('text') &&
+      placementAllowsKind(byId, node, 'lastChild', 'text')
+    )
+  }
+  const guideReady = () => {
+    if (guideBlocked || liveContentRef.current?.querySelector('[data-unsaved-draft="true"]')) {
+      emitNotice('di.navigation.blocked', 'warning')
+      return false
+    }
+    return true
+  }
+  const insertSectionText = async (id, body = '', diagram = false) => {
+    if (!guideReady() || !canWriteGuide(byId.get(id)) || guideRequest.current) return
+    const request = { body, diagram }
+    guideRequest.current = request
+    setGuideSaving(true)
+    setResource(null)
+    try {
+      await onInsert(id, 'lastChild', 'text', request)
+    } finally {
+      guideRequest.current = null
+      setGuideSaving(false)
+    }
+  }
+  const guideAction = (id, action) => {
+    const section = sectionById.get(id)
+    const node = byId.get(id)
+    if (!section || !node || activeResource || dialogIsOpen() || !guideReady()) return
+    if (action === 'skip' || action === 'none') {
+      if (section.status !== 'missing') return
+      const phrase = action === 'skip' ? notApplicable : noneToReport
+      return insertSectionText(id, `<p>${phrase(doc.purposeLanguage || lang)}</p>`)
+    }
+    if (action === 'write' || action === 'diagram')
+      return insertSectionText(id, '', action === 'diagram')
+    if (action === 'versions') return setMode('history')
+    if (['components', 'links', 'tests', 'references'].includes(action)) {
+      if (action === 'links' && !canWriteGuide(node)) return
+      setMoreOpen(false)
+      setResource({ scope: documentScope, kind: 'section', nodeId: id, action })
+    }
+  }
+  const resourceSection =
+    activeResource?.kind === 'section' && sectionById.get(activeResource.nodeId)
+  const closeCover = () => {
+    setResource(null)
+    if (doc.purposeKey) void load({ silent: true })
   }
   const canDropFile =
     canAppend &&
@@ -3011,6 +3339,42 @@ function DocumentWorkspace({ onNavigate }) {
       : null,
   }
   const outlineDrawerShown = !showOutlinePane && !tableMode && !focusMode
+  // Workbook reviews share the discussion panel but never use the text selection bridge.
+  const officeWorkflow =
+    spreadsheet && workflow.data
+      ? { ...workflow, data: { ...workflow.data, textReview: false } }
+      : workflow
+  const officeLabel = (key) => {
+    if (!spreadsheet || key !== 'officeCommentOnly') return q(key)
+    if (!doc.officeAvailable || !workflow.data?.cellSource)
+      return lang === 'en'
+        ? 'Only the owner can edit this spreadsheet. Comments apply to the whole document.'
+        : 'Hesap tablosunu yalnızca sahibi düzenleyebilir. Yorumlar dokümanın tamamına eklenir.'
+    return lang === 'en'
+      ? 'Only the owner can edit this spreadsheet. You can comment on the workbook or attach the active cell.'
+      : 'Hesap tablosunu yalnızca sahibi düzenleyebilir. Tablonun geneline yorum yazabilir veya etkin hücreyi ekleyebilirsiniz.'
+  }
+  const officeEntry = doc.type?.authoringPurpose === 'text' && (
+    <ClassicOffice
+      key={documentScope + ':' + officeReadEpoch}
+      projectId={projectId}
+      doc={doc}
+      lang={lang}
+      canEdit={officeEditable}
+      isOwner={ownsDocument}
+      blocked={paused || inspectionBlocked || Boolean(activeResource)}
+      autoOpen={officeLayout}
+      toolbar={officeTools}
+      onEditing={setOfficeEditing}
+      onHistory={() => openInspection('history')}
+      onProperties={() => setPropsOpen(true)}
+      onSaved={() => {
+        invalidateSpecDocuments(projectId)
+        void load({ silent: true })
+        void baselineApi.reload()
+      }}
+    />
+  )
 
   return (
     <DocumentProviders
@@ -3039,8 +3403,8 @@ function DocumentWorkspace({ onNavigate }) {
           >
             {/* Üst şerit: kimlik + durum; sağda belge işleri. Sığdığı sürece tek satırdır; sığmazsa
                 kırpılmaz, sarar (belge adı en az 8rem yer ister, sağ grup kendi içinde de sarar). */}
-            <header className="gx-page-bar gx-editor-bar mx-3 my-2">
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-2 py-1">
+            <header className={`gx-page-bar gx-editor-bar mx-3 ${officeLayout ? 'my-1' : 'my-2'}`}>
+              <div className="gx-editor-line flex flex-wrap items-center gap-x-2 gap-y-1 px-2 py-1">
                 <span
                   className="max-w-[50vw] shrink-0 truncate rounded bg-ui-accent-soft px-1.5 py-0.5 font-mono text-xs font-bold text-ui-accent-soft-fg"
                   title={titleWithVersion(
@@ -3050,8 +3414,15 @@ function DocumentWorkspace({ onNavigate }) {
                 >
                   {doc.documentNumber || doc.code}
                 </span>
-                <div className="min-w-[11rem] flex-1 space-y-0.5">
+                <div
+                  className={
+                    officeLayout
+                      ? 'flex min-w-[8rem] flex-1 items-center gap-3'
+                      : 'min-w-[11rem] flex-1 space-y-0.5'
+                  }
+                >
                   <h1
+                    data-motion-title=""
                     data-preserve-case=""
                     className="truncate text-base font-semibold text-ui-text"
                     title={titleWithVersion(doc.title)}
@@ -3060,12 +3431,15 @@ function DocumentWorkspace({ onNavigate }) {
                   </h1>
                   <div
                     data-testid="doc-owner"
-                    className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-ui-text-2"
+                    className={`${officeLayout ? 'hidden min-w-0 max-w-[45%] xl:flex' : 'flex flex-wrap'} items-center gap-x-1.5 gap-y-0.5 text-xs text-ui-text-2`}
+                    title={doc.ownerName || undefined}
                   >
                     <IconUser size={14} className="shrink-0" />
-                    <span>{t('spec.owner.label')}</span>
-                    <span aria-hidden="true">·</span>
-                    <span className="font-semibold text-ui-text [overflow-wrap:anywhere]">
+                    <span className={officeLayout ? 'sr-only' : ''}>{t('spec.owner.label')}</span>
+                    {!officeLayout && <span aria-hidden="true">·</span>}
+                    <span
+                      className={`font-semibold text-ui-text ${officeLayout ? 'truncate' : '[overflow-wrap:anywhere]'}`}
+                    >
                       {doc.ownerName ||
                         (ownsDocument && currentUser.name) ||
                         t(doc.ownerId ? 'spec.owner.unknown' : 'spec.owner.unassigned')}
@@ -3109,310 +3483,322 @@ function DocumentWorkspace({ onNavigate }) {
                 ) : (
                   <DocStatusBadge status={shownStatus()} />
                 )}
-                <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-2">
+                <div className="gx-editor-tools ml-auto flex max-w-full flex-wrap items-center justify-end gap-2">
                   {livePeople}
                   {qdmsPanel}
-                  {!phone && headerJobs}
-                  <div className="flex items-center gap-2" data-testid="doc-primary-tools">
-                    {outlineDrawerShown && (
-                      <Button
-                        ref={outlineDrawerTriggerRef}
-                        size="sm"
-                        aria-haspopup="dialog"
-                        aria-expanded={outlineDrawerOpen}
-                        aria-label={t('spec.outline.open')}
-                        onClick={() => setOutlineDrawerOpen(true)}
-                        data-gate-free=""
-                        data-testid="doc-outline-open"
-                      >
-                        <IconList size={14} />
-                        <span className="max-sm:sr-only">{t('spec.outline.open')}</span>
-                      </Button>
-                    )}
-                    {!tableMode && canManage && !sr.active && insertKinds.length > 0 && (
-                      <Menu
-                        label={t('sn.doc.add')}
-                        tooltip={false}
-                        items={addMenuItems()}
-                        header={addPlace}
-                        triggerClassName="ui-focus inline-flex h-8 shrink-0 items-center gap-1 rounded-md bg-ui-accent px-2.5 text-[13px] font-semibold text-ui-accent-fg hover:brightness-110"
-                        buttonProps={{
-                          'data-testid': 'doc-add',
-                          'aria-label': `${t('sn.doc.add')}: ${addPlace}`,
-                        }}
-                        trigger={
-                          <>
-                            <IconPlus size={14} />
-                            <span className="max-sm:sr-only">{t('sn.doc.add')}</span>
-                          </>
-                        }
-                      />
-                    )}
-                    {/* "Diğer": belge işlerinin tek açılır sütunu. Kapalıyken de bağlıdır (kendi
-                      pencereleri ve odak iadesi çalışsın), yalnız gizlenir. */}
-                    <ToolPanel
-                      label={t('sn.doc.more')}
-                      testId="doc-more"
-                      panelTestId="doc-more-tools"
-                      panelId="doc-more-tools"
-                      size="sm"
-                      toggleProps={{ 'data-gate-free': '' }}
-                      open={moreOpen}
-                      onOpenChange={setMoreOpen}
-                    >
-                      {phone && headerJobs}
-                      <details className="spec-tool-group" open>
-                        <summary className="ui-focus cursor-pointer rounded-lg px-2 py-2 text-[13px] font-semibold text-ui-text hover:bg-ui-surface-2">
-                          {t('spec.tools.files')}
-                        </summary>
-                        <div className="flex flex-col items-stretch gap-1.5 px-1 pb-2 pt-1 [&>button]:w-full [&>span>button]:w-full [&>div>button]:flex-1">
-                          <span className="contents" data-gate-free="">
-                            <SpecExportMenu
-                              readOnly={qdmsLocked}
-                              block
-                              onApplied={() => load({ silent: true })}
-                              projectId={projectId}
-                              documentId={doc.id}
-                              typeKey={doc.type?.key || doc.typeKey || ''}
-                              doc={doc}
-                              table={{
-                                state: exportTableState,
-                                includeTests: exportTableState.scope !== 'project',
-                              }}
-                            />
-                          </span>
-                          <Button
-                            size="sm"
-                            disabled={printing || nodes.length === 0}
-                            onClick={() => {
-                              setMoreOpen(false)
-                              setPrinting(true)
-                            }}
-                            data-testid="doc-print"
-                          >
-                            <IconDoc size={14} />
-                            {printing ? t('ep.print.preparing') : t('ep.print.action')}
-                          </Button>
-                          <Button
-                            size="sm"
-                            data-testid="doc-attachments"
-                            onClick={() => openResource('files')}
-                          >
-                            {t('fileIntent.attachments')}
-                          </Button>
+                  {officeLayout ? <div className="contents" ref={setOfficeTools} /> : officeEntry}
+                  {!officeLayout && !phone && headerJobs}
+                  {!officeLayout && (
+                    <div className="flex items-center gap-2" data-testid="doc-primary-tools">
+                      {outlineDrawerShown && (
+                        <Button
+                          ref={outlineDrawerTriggerRef}
+                          size="sm"
+                          aria-haspopup="dialog"
+                          aria-expanded={outlineDrawerOpen}
+                          aria-label={t('spec.outline.open')}
+                          onClick={() => setOutlineDrawerOpen(true)}
+                          data-gate-free=""
+                          data-testid="doc-outline-open"
+                        >
+                          <IconList size={14} />
+                          <span className="max-sm:sr-only">{t('spec.outline.open')}</span>
+                        </Button>
+                      )}
+                      {!tableMode && inspectionMode === 'live' && (
+                        <div data-gate-free="">
+                          <WritingPresentation presentation={presentation} />
                         </div>
-                      </details>
-                      <details className="spec-tool-group">
-                        <summary className="ui-focus cursor-pointer rounded-lg px-2 py-2 text-[13px] font-semibold text-ui-text hover:bg-ui-surface-2">
-                          {t('spec.tools.review')}
-                        </summary>
-                        <div className="flex flex-col items-stretch gap-1.5 px-1 pb-2 pt-1 [&>button]:w-full [&>span>button]:w-full [&>div>button]:flex-1">
-                          <BaselineChip
-                            compact
-                            last={doc.lastBaseline}
-                            changed={doc.changedSinceBaseline}
-                            open={baselinesOpen}
-                            onClick={() => {
-                              setMoreOpen(false)
-                              setBaselinesOpen((o) => !o)
-                              setPanelDismissed(true)
-                            }}
-                            mark={
-                              // Panel açılıp kapanınca da yeniden okunur: geçici hata rozette "?" olarak kalmaz.
-                              <ReadinessMark
-                                projectId={projectId}
-                                documentId={doc.id}
-                                refreshKey={`${insightRefreshKey}:${baselinesOpen}`}
-                              />
-                            }
-                          />
-                          {!tableMode &&
-                            (changes.pendingCount > 0 ||
-                              changes.visitCount > 0 ||
-                              changes.modeOn) && (
-                              <ChangesControl
-                                api={changes}
-                                onOpen={() => {
-                                  setMoreOpen(false)
-                                  setBaselinesOpen(false)
-                                }}
-                              />
-                            )}
-                          <Button
-                            size="sm"
-                            onClick={() =>
-                              onNavigate?.('doc-quality', `doc=${encodeURIComponent(doc.id)}`)
-                            }
-                            data-testid="doc-quality-open"
-                          >
-                            <IconShield size={14} />
-                            {t('qa.page.open')}
-                          </Button>
-                          {doc.sourceDocumentId && (
-                            <Button
-                              ref={sourceOpenerRef}
-                              size="sm"
-                              disabled={inspectionBlocked}
-                              title={inspectionBlocked ? t('sourceCompare.blocked') : undefined}
-                              onClick={() => openInspection('source')}
-                              data-testid="source-comparison-toggle"
-                            >
-                              <IconPanelRight size={14} />
-                              {t('sourceCompare.title')}
-                            </Button>
-                          )}
-                          {!tableMode &&
-                            derivable.length > 0 &&
-                            !sr.active &&
-                            checked.size === 0 && (
-                              <Button
-                                size="sm"
-                                onClick={() =>
-                                  setDeriveIds(
-                                    (derivableUncovered.length
-                                      ? derivableUncovered
-                                      : derivable
-                                    ).map((n) => n.id),
-                                  )
-                                }
-                                title={t('sn.doc.deriveHint')}
-                                data-testid="doc-derive"
-                              >
-                                <IconArrowDown size={14} />
-                                {t('spec.act.derive')}
-                              </Button>
-                            )}
-                          {docWfData && (
+                      )}
+                      {!tableMode && canManage && !sr.active && insertKinds.length > 0 && (
+                        <Menu
+                          label={t('sn.doc.add')}
+                          tooltip={false}
+                          items={addMenuItems()}
+                          header={addPlace}
+                          triggerClassName="ui-focus inline-flex h-8 shrink-0 items-center gap-1 rounded-md bg-ui-accent px-2.5 text-[13px] font-semibold text-ui-accent-fg hover:brightness-110"
+                          buttonProps={{
+                            'data-testid': 'doc-add',
+                            'aria-label': `${t('sn.doc.add')}: ${addPlace}`,
+                          }}
+                          trigger={
                             <>
-                              {wfNote && (
-                                <p
-                                  className="text-[11px] text-ui-text-3"
-                                  data-testid="wf-edit-blocked"
-                                >
-                                  {wfNote}
-                                </p>
-                              )}
-                              <ItemLifecycle
-                                variant="actions"
-                                entityType="document"
-                                row={{ id: doc.id, text_id: doc.code, title: doc.title }}
-                                workflow={docWf}
-                                readOnly={!classic || !ownsDocument || !can('manage_documents')}
-                                onChanged={async () => {
-                                  await load({ silent: true })
-                                }}
-                              />
+                              <IconPlus size={14} />
+                              <span className="max-sm:sr-only">{t('sn.doc.add')}</span>
                             </>
-                          )}
-                        </div>
-                      </details>
-                      {!tableMode && (
-                        <details className="spec-tool-group">
+                          }
+                        />
+                      )}
+                      {/* "Diğer": belge işlerinin tek açılır sütunu. Kapalıyken de bağlıdır (kendi
+                      pencereleri ve odak iadesi çalışsın), yalnız gizlenir. */}
+                      <ToolPanel
+                        label={t('sn.doc.more')}
+                        testId="doc-more"
+                        panelTestId="doc-more-tools"
+                        panelId="doc-more-tools"
+                        size="sm"
+                        toggleProps={{ 'data-gate-free': '' }}
+                        open={moreOpen}
+                        onOpenChange={setMoreOpen}
+                      >
+                        {phone && headerJobs}
+                        <details className="spec-tool-group" open>
                           <summary className="ui-focus cursor-pointer rounded-lg px-2 py-2 text-[13px] font-semibold text-ui-text hover:bg-ui-surface-2">
-                            {t('spec.tools.view')}
+                            {t('spec.tools.files')}
                           </summary>
                           <div className="flex flex-col items-stretch gap-1.5 px-1 pb-2 pt-1 [&>button]:w-full [&>span>button]:w-full [&>div>button]:flex-1">
+                            <span className="contents" data-gate-free="">
+                              <SpecExportMenu
+                                onWordCover={() => openResource('word-cover')}
+                                readOnly={qdmsLocked}
+                                block
+                                onApplied={() => load({ silent: true })}
+                                projectId={projectId}
+                                documentId={doc.id}
+                                typeKey={doc.type?.key || doc.typeKey || ''}
+                                doc={doc}
+                                table={{
+                                  state: exportTableState,
+                                  includeTests: exportTableState.scope !== 'project',
+                                }}
+                              />
+                            </span>
                             <Button
                               size="sm"
-                              aria-pressed={coverageOn}
+                              disabled={printing || nodes.length === 0}
                               onClick={() => {
-                                setCoverageOn((v) => !v)
                                 setMoreOpen(false)
+                                setPrinting(true)
                               }}
-                              className={
-                                coverageOn
-                                  ? '!border-ui-accent !bg-ui-accent-soft !text-ui-accent-soft-fg'
-                                  : ''
-                              }
-                              data-testid="coverage-toggle"
+                              data-testid="doc-print"
                             >
-                              <IconTarget size={14} />
-                              {t('spec.cov.toggle')}
+                              <IconDoc size={14} />
+                              {printing ? t('ep.print.preparing') : t('ep.print.action')}
                             </Button>
                             <Button
                               size="sm"
-                              aria-expanded={miniMapOpen}
-                              aria-controls="document-minimap-pane"
-                              onClick={() => {
-                                setMiniMapOpen((open) => !open)
-                                setMoreOpen(false)
-                              }}
-                              data-testid="document-minimap-toggle"
+                              data-testid="doc-attachments"
+                              onClick={() => openResource('files')}
                             >
-                              <IconSidebar size={14} />
-                              {t('di.map.title')}
+                              {t('fileIntent.attachments')}
                             </Button>
-                            <Button
-                              size="sm"
-                              aria-pressed={focusMode}
-                              title={t('ep.focus.hint')}
-                              onClick={() => {
-                                setMoreOpen(false)
-                                setFocusPref(!focusPref)
-                              }}
-                              data-testid="doc-focus-toggle"
-                            >
-                              <IconEye size={14} />
-                              {t('ep.focus.toggle')}
-                              <kbd className="ui-kbd ml-auto max-sm:hidden">Ctrl Shift F</kbd>
-                            </Button>
-                            <DensityControl value={density} onChange={setDensity} />
                           </div>
                         </details>
-                      )}
-                      <details className="spec-tool-group">
-                        <summary className="ui-focus cursor-pointer rounded-lg px-2 py-2 text-[13px] font-semibold text-ui-text hover:bg-ui-surface-2">
-                          {t('spec.tools.settings')}
-                        </summary>
-                        <div className="flex flex-col items-stretch gap-1.5 px-1 pb-2 pt-1 [&>button]:w-full [&>span>button]:w-full [&>div>button]:flex-1">
-                          <WatchToggle entityType="document" entityId={doc.id} variant="row" />
-                          <FavoriteStar
-                            variant="row"
-                            entityType="document"
-                            entityId={doc.id}
-                            projectId={doc.projectId}
-                            code={doc.code || ''}
-                            title={doc.title || ''}
-                          />
-                          {!qdmsLocked && can('manage_documents') && (
-                            <Button
-                              size="sm"
+                        <details className="spec-tool-group">
+                          <summary className="ui-focus cursor-pointer rounded-lg px-2 py-2 text-[13px] font-semibold text-ui-text hover:bg-ui-surface-2">
+                            {t('spec.tools.review')}
+                          </summary>
+                          <div className="flex flex-col items-stretch gap-1.5 px-1 pb-2 pt-1 [&>button]:w-full [&>span>button]:w-full [&>div>button]:flex-1">
+                            <BaselineChip
+                              compact
+                              last={doc.lastBaseline}
+                              changed={doc.changedSinceBaseline}
+                              open={baselinesOpen}
                               onClick={() => {
                                 setMoreOpen(false)
-                                setPropsOpen(true)
+                                setBaselinesOpen((o) => !o)
+                                setPanelDismissed(true)
                               }}
-                              data-testid="doc-props-open"
-                            >
-                              <IconSettings size={14} />
-                              {t('spec.props.title')}
-                            </Button>
-                          )}
-                          {!qdmsLocked && !tableMode && (
+                              mark={
+                                // Panel açılıp kapanınca da yeniden okunur: geçici hata rozette "?" olarak kalmaz.
+                                <ReadinessMark
+                                  projectId={projectId}
+                                  documentId={doc.id}
+                                  refreshKey={`${insightRefreshKey}:${baselinesOpen}`}
+                                />
+                              }
+                            />
+                            {!tableMode &&
+                              (changes.pendingCount > 0 ||
+                                changes.visitCount > 0 ||
+                                changes.modeOn) && (
+                                <ChangesControl
+                                  api={changes}
+                                  onOpen={() => {
+                                    setMoreOpen(false)
+                                    setBaselinesOpen(false)
+                                  }}
+                                />
+                              )}
                             <Button
                               size="sm"
-                              aria-pressed={autosavePref !== false}
-                              title={t('ep.auto.pref.hint')}
-                              onClick={() => setAutosavePref(autosavePref === false)}
-                              data-testid="writing-autosave-pref"
+                              onClick={() =>
+                                onNavigate?.('doc-quality', `doc=${encodeURIComponent(doc.id)}`)
+                              }
+                              data-testid="doc-quality-open"
                             >
-                              <IconCheck size={14} />
-                              {t('ep.auto.pref')}
+                              <IconShield size={14} />
+                              {t('qa.page.open')}
                             </Button>
-                          )}
-                        </div>
-                      </details>
-                      <span className="text-center text-xs text-ui-text-3" data-testid="doc-counts">
-                        {t('spec.counts', {
-                          r: docStats.requirements,
-                          h: outline.length,
-                          ti: nodes.filter((n) => n.kind === 'testItem').length,
-                        })}
-                      </span>
-                    </ToolPanel>
-                  </div>
+                            {doc.sourceDocumentId && (
+                              <Button
+                                ref={sourceOpenerRef}
+                                size="sm"
+                                disabled={inspectionBlocked}
+                                title={inspectionBlocked ? t('sourceCompare.blocked') : undefined}
+                                onClick={() => openInspection('source')}
+                                data-testid="source-comparison-toggle"
+                              >
+                                <IconPanelRight size={14} />
+                                {t('sourceCompare.title')}
+                              </Button>
+                            )}
+                            {!tableMode &&
+                              derivable.length > 0 &&
+                              !sr.active &&
+                              checked.size === 0 && (
+                                <Button
+                                  size="sm"
+                                  onClick={() =>
+                                    setDeriveIds(
+                                      (derivableUncovered.length
+                                        ? derivableUncovered
+                                        : derivable
+                                      ).map((n) => n.id),
+                                    )
+                                  }
+                                  title={t('sn.doc.deriveHint')}
+                                  data-testid="doc-derive"
+                                >
+                                  <IconArrowDown size={14} />
+                                  {t('spec.act.derive')}
+                                </Button>
+                              )}
+                            {docWfData && (
+                              <>
+                                {wfNote && (
+                                  <p
+                                    className="text-[11px] text-ui-text-3"
+                                    data-testid="wf-edit-blocked"
+                                  >
+                                    {wfNote}
+                                  </p>
+                                )}
+                                <ItemLifecycle
+                                  variant="actions"
+                                  entityType="document"
+                                  row={{ id: doc.id, text_id: doc.code, title: doc.title }}
+                                  workflow={docWf}
+                                  readOnly={!classic || !ownsDocument || !can('manage_documents')}
+                                  onChanged={async () => {
+                                    await load({ silent: true })
+                                  }}
+                                />
+                              </>
+                            )}
+                          </div>
+                        </details>
+                        {!tableMode && (
+                          <details className="spec-tool-group">
+                            <summary className="ui-focus cursor-pointer rounded-lg px-2 py-2 text-[13px] font-semibold text-ui-text hover:bg-ui-surface-2">
+                              {t('spec.tools.view')}
+                            </summary>
+                            <div className="flex flex-col items-stretch gap-1.5 px-1 pb-2 pt-1 [&>button]:w-full [&>span>button]:w-full [&>div>button]:flex-1">
+                              <Button
+                                size="sm"
+                                aria-pressed={coverageOn}
+                                onClick={() => {
+                                  setCoverageOn((v) => !v)
+                                  setMoreOpen(false)
+                                }}
+                                className={
+                                  coverageOn
+                                    ? '!border-ui-accent !bg-ui-accent-soft !text-ui-accent-soft-fg'
+                                    : ''
+                                }
+                                data-testid="coverage-toggle"
+                              >
+                                <IconTarget size={14} />
+                                {t('spec.cov.toggle')}
+                              </Button>
+                              <Button
+                                size="sm"
+                                aria-expanded={miniMapOpen}
+                                aria-controls="document-minimap-pane"
+                                onClick={() => {
+                                  setMiniMapOpen((open) => !open)
+                                  setMoreOpen(false)
+                                }}
+                                data-testid="document-minimap-toggle"
+                              >
+                                <IconSidebar size={14} />
+                                {t('di.map.title')}
+                              </Button>
+                              <Button
+                                size="sm"
+                                aria-pressed={focusMode}
+                                title={t('ep.focus.hint')}
+                                onClick={() => {
+                                  setMoreOpen(false)
+                                  setFocusPref(!focusPref)
+                                }}
+                                data-testid="doc-focus-toggle"
+                              >
+                                <IconEye size={14} />
+                                {t('ep.focus.toggle')}
+                                <kbd className="ui-kbd ml-auto max-sm:hidden">Ctrl Shift F</kbd>
+                              </Button>
+                              <DensityControl value={density} onChange={setDensity} />
+                            </div>
+                          </details>
+                        )}
+                        <details className="spec-tool-group">
+                          <summary className="ui-focus cursor-pointer rounded-lg px-2 py-2 text-[13px] font-semibold text-ui-text hover:bg-ui-surface-2">
+                            {t('spec.tools.settings')}
+                          </summary>
+                          <div className="flex flex-col items-stretch gap-1.5 px-1 pb-2 pt-1 [&>button]:w-full [&>span>button]:w-full [&>div>button]:flex-1">
+                            <WatchToggle entityType="document" entityId={doc.id} variant="row" />
+                            <FavoriteStar
+                              variant="row"
+                              entityType="document"
+                              entityId={doc.id}
+                              projectId={doc.projectId}
+                              code={doc.code || ''}
+                              title={doc.title || ''}
+                            />
+                            {!qdmsLocked && can('manage_documents') && (
+                              <Button
+                                size="sm"
+                                onClick={() => {
+                                  setMoreOpen(false)
+                                  setPropsOpen(true)
+                                }}
+                                data-testid="doc-props-open"
+                              >
+                                <IconSettings size={14} />
+                                {t('spec.props.title')}
+                              </Button>
+                            )}
+                            {!qdmsLocked && !tableMode && (
+                              <Button
+                                size="sm"
+                                aria-pressed={autosavePref !== false}
+                                title={t('ep.auto.pref.hint')}
+                                onClick={() => setAutosavePref(autosavePref === false)}
+                                data-testid="writing-autosave-pref"
+                              >
+                                <IconCheck size={14} />
+                                {t('ep.auto.pref')}
+                              </Button>
+                            )}
+                          </div>
+                        </details>
+                        <span
+                          className="text-center text-xs text-ui-text-3"
+                          data-testid="doc-counts"
+                        >
+                          {t('spec.counts', {
+                            r: docStats.requirements,
+                            h: outline.length,
+                            ti: nodes.filter((n) => n.kind === 'testItem').length,
+                          })}
+                        </span>
+                      </ToolPanel>
+                    </div>
+                  )}
                 </div>
-                {windowControls}
               </div>
+              {windowControls}
             </header>
 
             <CoffeeSnapshot
@@ -3424,7 +3810,7 @@ function DocumentWorkspace({ onNavigate }) {
               }}
             />
             {sr.banner}
-            {managed && qdmsLocked && (
+            {managed && qdmsLocked && !officeLayout && (
               <p
                 role="status"
                 className="border-b border-ui-line bg-ui-surface-2 px-4 py-1.5 text-xs text-ui-text-2"
@@ -3433,8 +3819,57 @@ function DocumentWorkspace({ onNavigate }) {
                 {workflow.data?.managed && ` · ${q(workflow.data.stage)}`}
               </p>
             )}
-            {classic && <ChangeDialogs api={changes} />}
+            {changesAvailable && <ChangeDialogs api={changes} />}
             {!qdmsLocked && replaceApi.dialog}
+            {!spreadsheet && activeResource?.kind === 'word-cover' && (
+              <WordCoverDialog
+                key={documentScope}
+                projectId={projectId}
+                doc={doc}
+                process={knownProcess}
+                members={personnel}
+                onClose={closeCover}
+                onProperties={
+                  !qdmsLocked && can('manage_documents')
+                    ? () => {
+                        closeCover()
+                        setPropsOpen(true)
+                      }
+                    : undefined
+                }
+              />
+            )}
+            {resourceSection && !guideBlocked && (
+              <Suspense fallback={<SkeletonRows rows={2} label={t('app.loading')} />}>
+                <SectionResources
+                  key={documentScope + resourceSection.key}
+                  projectId={projectId}
+                  doc={doc}
+                  nodes={nodes}
+                  section={{ ...resourceSection, action: activeResource.action }}
+                  onClose={() => {
+                    setResource(null)
+                    if (activeResource.action === 'links') void load({ silent: true })
+                  }}
+                  onInsert={
+                    canWriteGuide(byId.get(resourceSection.nodeId))
+                      ? (body) => insertSectionText(resourceSection.nodeId, body)
+                      : null
+                  }
+                  onTest={(id, nodeId) => {
+                    if (!guideReady()) return
+                    setResource(null)
+                    if (nodeId) locateReviewNode(nodeId, 'runs')
+                    else openRecord('testcase', id)
+                  }}
+                  onOpen={(id) => {
+                    if (!guideReady()) return
+                    setResource(null)
+                    onNavigate('spec-document', `doc=${encodeURIComponent(id)}`)
+                  }}
+                />
+              </Suspense>
+            )}
             {activeResource?.kind === 'outline' && canAppend && (
               <OutlineAppendDialog
                 open
@@ -3497,7 +3932,12 @@ function DocumentWorkspace({ onNavigate }) {
               }}
             />
             {printing && (
-              <SpecPrintView doc={doc} nodes={nodes} onDone={() => setPrinting(false)} />
+              <SpecPrintView
+                doc={doc}
+                nodes={nodes}
+                showToc={presentation.value.printToc}
+                onDone={() => setPrinting(false)}
+              />
             )}
             <p role="status" aria-live="polite" className="sr-only" data-testid="live-announce">
               {live.count ? t('spec.live.updated', { n: live.count }) : ''}
@@ -3581,209 +4021,280 @@ function DocumentWorkspace({ onNavigate }) {
               </div>
             )}
 
-            <SplitPane
-              side={focusMode ? null : panel}
-              width={panelWidth}
-              onWidthChange={setPanelWidth}
-              resizeLabel={t('shell.panel.resize')}
-            >
-              {tableMode ? (
-                <div
-                  className="flex min-h-0 min-w-0 flex-1 flex-col bg-ui-bg"
-                  data-testid="doc-table-mode"
-                  onDoubleClickCapture={qdmsLocked ? guardLockedCell : undefined}
-                  onKeyDownCapture={qdmsLocked ? guardLockedCell : undefined}
-                  onClickCapture={qdmsLocked ? guardLockedCell : undefined}
-                >
-                  <p className="px-4 pb-1 pt-2 text-[12px] text-ui-text-3">
-                    {t('docPage.table.hint')}
-                  </p>
-                  <Suspense fallback={<SkeletonRows rows={6} label={t('matrix.loading')} />}>
-                    <LinkMatrix
-                      key={documentScope + ':' + qdmsLocked}
-                      embedded
-                      projectId={projectId}
-                      state={tableState}
-                      onStateChange={onTableState}
-                      defaultPreset={tableDefaults.preset}
-                      scopes={tableScopes}
-                      includeTests={tableIncludeTests}
-                      title={doc.title}
-                      onOpenItem={openTableItem}
-                      onNavigate={onNavigate}
+            {officeLayout ? (
+              <div className="relative flex min-h-0 min-w-0 flex-1">
+                {officeEntry}
+                {managed &&
+                  workflow.data?.local &&
+                  workflow.data.visible &&
+                  workflow.data.stage !== 'draft' && (
+                    <OfficeComments
+                      key={workflow.scope + (spreadsheet ? ':xlsx' : ':docx')}
+                      toolbar={officeTools}
+                      workflow={officeWorkflow}
+                      q={officeLabel}
+                      nodes={spreadsheet ? EMPTY : nodes}
+                      spreadsheet={spreadsheet && Boolean(doc.officeAvailable)}
+                      phone={phone}
+                      paused={paused}
                     />
-                  </Suspense>
-                </div>
-              ) : (
-                <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
-                  {showOutlinePane && !focusMode && (
-                    <div className="contents" data-gate-free="">
-                      <SpecOutline ref={outlineRef} {...outlineProps} />
-                    </div>
                   )}
-                  {miniMapOpen && !focusMode && (
-                    <div
-                      id="document-minimap-pane"
-                      className="flex min-h-0 shrink-0"
-                      data-gate-free=""
-                    >
-                      <DocumentMiniMap
-                        projectId={projectId}
-                        documentId={doc.id}
-                        activeNodeId={selectedId}
-                        refreshKey={insightRefreshKey}
-                        onJump={(nodeId) =>
-                          goToInsight({ page: 'spec-document', documentId: docId, nodeId })
-                        }
-                      />
-                    </div>
-                  )}
+              </div>
+            ) : (
+              <SplitPane
+                side={focusMode ? null : panel}
+                overlayBelow={PANEL_OVERLAY_BELOW}
+                width={panelWidth}
+                onWidthChange={setPanelWidth}
+                resizeLabel={t('shell.panel.resize')}
+              >
+                {tableMode ? (
                   <div
-                    ref={scrollRef}
-                    data-window-scroll=""
-                    onScroll={onScroll}
-                    // `relative`: içerideki görünmez (sr-only) öğeler bu alanda kalır; yoksa
-                    // sayfanın tamamı kaydırılabilir hâle gelir.
-                    className="relative min-h-0 flex-1 overflow-y-auto bg-ui-bg px-4 py-4 sm:px-6"
-                    data-testid="spec-scroll"
+                    className="flex min-h-0 min-w-0 flex-1 flex-col bg-ui-bg"
+                    data-testid="doc-table-mode"
+                    onDoubleClickCapture={qdmsLocked ? guardLockedCell : undefined}
+                    onKeyDownCapture={qdmsLocked ? guardLockedCell : undefined}
+                    onClickCapture={qdmsLocked ? guardLockedCell : undefined}
                   >
-                    {focusMode && (
-                      <div className="ep-focus-exit">
-                        <Button
-                          size="sm"
-                          onClick={() => setFocusPref(false)}
-                          title={t('ep.focus.hint')}
-                          data-testid="doc-focus-exit"
-                        >
-                          {t('ep.focus.exit')} <kbd className="ui-kbd">Esc</kbd>
-                        </Button>
-                      </div>
-                    )}
-                    {nodes.length === 0 &&
-                    visible.length === 0 &&
-                    canManage &&
-                    !sr.active &&
-                    insertKinds.length > 0 ? (
-                      <FirstStepHint
-                        onFirstItem={addFirstItem}
-                        canHeading={insertKinds.includes('heading')}
-                        onHeading={() => onInsert(null, 'end', 'heading')}
-                        onText={
-                          insertKinds.includes('text') && !narrativeLocked
-                            ? () => onInsert(null, 'end', 'text')
-                            : null
-                        }
-                        onImport={onNavigate ? () => onNavigate('import') : null}
-                      />
-                    ) : nodes.length === 0 && visible.length === 0 ? (
-                      <EmptyState
-                        title={t('spec.view.empty')}
-                        hint={
-                          canManage && insertKinds.length > 0
-                            ? t(
-                                insertKinds.includes('requirement-new') ||
-                                  insertKinds.includes('clause')
-                                  ? 'spec.view.empty.hint'
-                                  : insertKinds.includes('testItem-new')
-                                    ? 'spec.view.empty.hint.test'
-                                    : 'spec.view.empty.hint.text',
-                              )
+                    <p className="px-4 pb-1 pt-2 text-[12px] text-ui-text-3">
+                      {t('docPage.table.hint')}
+                    </p>
+                    <Suspense fallback={<SkeletonRows rows={6} label={t('matrix.loading')} />}>
+                      <LinkMatrix
+                        key={documentScope + ':' + qdmsLocked}
+                        embedded
+                        readOnly={qdmsLocked || wfLocksDoc}
+                        projectId={projectId}
+                        state={tableState}
+                        onStateChange={onTableState}
+                        defaultPreset={tableDefaults.preset}
+                        scopes={tableScopes}
+                        includeTests={tableIncludeTests}
+                        title={doc.title}
+                        onOpenItem={openTableItem}
+                        renderReviewAction={
+                          workflow.data?.local &&
+                          managed &&
+                          workflow.data.visible &&
+                          workflow.data.stage !== 'draft'
+                            ? (row) => {
+                                if (
+                                  !row.nodeId ||
+                                  row.documentId !== docId ||
+                                  !byId.has(row.nodeId)
+                                )
+                                  return null
+                                const count = reviewCounts.get(row.nodeId) || 0
+                                const label =
+                                  t('ap.tab.comments') +
+                                  ' · ' +
+                                  (row.cells?.['item.id'] || doc.code)
+                                return (
+                                  <button
+                                    className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold text-ui-accent hover:bg-ui-accent-soft focus-visible:ring-2"
+                                    type="button"
+                                    title={label}
+                                    aria-label={label}
+                                    disabled={inspectionBlocked}
+                                    onClick={() => locateReviewNode(row.nodeId)}
+                                  >
+                                    <IconComment size={15} />
+                                    {count > 0 && count}
+                                  </button>
+                                )
+                              }
                             : undefined
                         }
-                        icon={<IconDoc size={28} />}
+                        onNavigate={onNavigate}
                       />
-                    ) : (
-                      <div
-                        role="tree"
-                        aria-label={doc.title}
-                        className={`mx-auto ${focusMode ? 'ep-focus-column' : 'max-w-[880px]'} ${
-                          density === 'compact'
-                            ? 'space-y-1'
-                            : density === 'comfortable'
-                              ? 'space-y-3'
-                              : 'space-y-1.5'
-                        }`}
-                        data-density={density}
-                      >
-                        {rendered.map((n) => {
-                          const v = viewOf(n)
-                          const lk = lockOf(n)
-                          const removedHere = removedPlaces.before.get(n.id)
-                          return (
-                            <Fragment key={n.id}>
-                              {removedHere?.map((b, i) => (
-                                <RemovedPlaceholder
-                                  key={`removed-${b.nodeId || i}`}
-                                  block={b}
-                                  level={removedLevel(b)}
-                                />
-                              ))}
-                              <SpecBlock
-                                node={n}
-                                change={classic ? changes.nodeChanges.get(n.id) || null : null}
-                                req={v.req}
-                                trace={v.trace}
-
-                                ind={v.ind}
-                                selected={n.id === selectedId}
-                                checked={checked.has(n.id)}
-                                editor={writing.renderEditor(n)}
-                                writing={writing.blockState(n)}
-                                fresh={live.changed.has(n.id)}
-                                people={presence.grouped.get(n.id)}
-                                lock={lk}
-                                coverage={v.cov}
-                                dropHint={dropHint && dropHint.nodeId === n.id ? dropHint : null}
-                                hit={Boolean(hitSet?.has(n.id))}
-                                collapsed={collapsed.has(n.id)}
-
-                                canStructure={canManage && !sr.active}
-                                canEdit={
-                                  canEditNode(n) &&
-                                  !fullEdit &&
-                                  writing.editingId !== n.id &&
-                                  (!sr.active || sr.ownsItem(n))
-                                }
-                                density={density}
-                                meta={sr.meta(n)}
-                                epoch={epoch}
-                                entering={Boolean(enteringIds?.has(n.id))}
-                                moved={movedMark?.id === n.id}
-                                traceOld={movedMark?.oldPrev === n.id}
-                              />
-                            </Fragment>
-                          )
-                        })}
-                        {remaining <= 0 &&
-                          removedPlaces.end.map((b, i) => (
-                            <RemovedPlaceholder
-                              key={`removed-end-${b.nodeId || i}`}
-                              block={b}
-                              level={removedLevel(b)}
-                            />
-                          ))}
-                        <div ref={sentinelRef} aria-hidden="true" className="h-1" />
-                        {remaining > 0 && (
-                          <div className="flex justify-center py-3">
-                            <Button
-                              size="sm"
-                              onClick={() => setRenderCount((c) => c + CHUNK * 3)}
-                              data-testid="show-more"
-                            >
-                              {t('spec.showMore', { n: remaining })}
-                            </Button>
-                          </div>
-                        )}
+                    </Suspense>
+                  </div>
+                ) : (
+                  <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
+                    {showOutlinePane && !focusMode && (
+                      <div className="contents" data-gate-free="">
+                        <SpecOutline ref={outlineRef} {...outlineProps} />
                       </div>
                     )}
-                    {/* Değişiklik gezgini belge ağacının (role=tree) dışındadır. */}
-                    {changesShown && (
-                      <ChangeNavigator ids={changeIds} current={selectedId} onGo={jumpToChange} />
+                    {miniMapOpen && !focusMode && (
+                      <div
+                        id="document-minimap-pane"
+                        className="flex min-h-0 shrink-0"
+                        data-gate-free=""
+                      >
+                        <DocumentMiniMap
+                          projectId={projectId}
+                          documentId={doc.id}
+                          activeNodeId={selectedId}
+                          refreshKey={insightRefreshKey}
+                          onJump={(nodeId) =>
+                            goToInsight({ page: 'spec-document', documentId: docId, nodeId })
+                          }
+                        />
+                      </div>
                     )}
+                    <div
+                      ref={scrollRef}
+                      data-window-scroll=""
+                      onScroll={onScroll}
+                      // `relative`: içerideki görünmez (sr-only) öğeler bu alanda kalır; yoksa
+                      // sayfanın tamamı kaydırılabilir hâle gelir.
+                      className="relative min-h-0 flex-1 overflow-y-auto bg-ui-bg px-4 py-4 sm:px-6"
+                      data-testid="spec-scroll"
+                    >
+                      <InsertionSnapshot motion={insertionMotion} byId={byId} />
+                      {focusMode && (
+                        <div className="ep-focus-exit">
+                          <Button
+                            size="sm"
+                            onClick={() => setFocusPref(false)}
+                            title={t('ep.focus.hint')}
+                            data-testid="doc-focus-exit"
+                          >
+                            {t('ep.focus.exit')} <kbd className="ui-kbd">Esc</kbd>
+                          </Button>
+                        </div>
+                      )}
+                      {inspectionMode === 'live' && !focusMode && (
+                        <WritingDirectory
+                          presentation={presentation}
+                          nodes={nodes}
+                          onJump={(nodeId) =>
+                            goToInsight({ page: 'spec-document', documentId: docId, nodeId })
+                          }
+                        />
+                      )}
+                      {nodes.length === 0 &&
+                      visible.length === 0 &&
+                      canManage &&
+                      !sr.active &&
+                      insertKinds.length > 0 ? (
+                        <FirstStepHint
+                          onFirstItem={addFirstItem}
+                          canHeading={insertKinds.includes('heading')}
+                          onHeading={() => onInsert(null, 'end', 'heading')}
+                          onText={
+                            insertKinds.includes('text') && !narrativeLocked
+                              ? () => onInsert(null, 'end', 'text')
+                              : null
+                          }
+                          onImport={onNavigate ? () => onNavigate('import') : null}
+                        />
+                      ) : nodes.length === 0 && visible.length === 0 ? (
+                        <EmptyState
+                          title={t('spec.view.empty')}
+                          hint={
+                            canManage && insertKinds.length > 0
+                              ? t(
+                                  insertKinds.includes('requirement-new') ||
+                                    insertKinds.includes('clause')
+                                    ? 'spec.view.empty.hint'
+                                    : insertKinds.includes('testItem-new')
+                                      ? 'spec.view.empty.hint.test'
+                                      : 'spec.view.empty.hint.text',
+                                )
+                              : undefined
+                          }
+                          icon={<IconDoc size={28} />}
+                        />
+                      ) : (
+                        <div
+                          role="tree"
+                          aria-label={doc.title}
+                          className={`mx-auto ${focusMode ? 'ep-focus-column' : 'max-w-[880px]'} ${
+                            density === 'compact'
+                              ? 'space-y-1'
+                              : density === 'comfortable'
+                                ? 'space-y-3'
+                                : 'space-y-1.5'
+                          }`}
+                          data-density={density}
+                        >
+                          {rendered.map((n) => {
+                            const v = viewOf(n)
+                            const lk = lockOf(n)
+                            const guide = !focusMode && sectionById.get(n.id)
+                            const removedHere = removedPlaces.before.get(n.id)
+                            return (
+                              <Fragment key={n.id}>
+                                {removedHere?.map((b, i) => (
+                                  <RemovedPlaceholder
+                                    key={`removed-${b.nodeId || i}`}
+                                    block={b}
+                                    level={removedLevel(b)}
+                                  />
+                                ))}
+                                <SpecBlock
+                                  node={n}
+                                  guide={guide}
+                                  canWriteGuide={Boolean(guide && canWriteGuide(n))}
+                                  guideBlocked={Boolean(guide && guideBlocked)}
+                                  change={classic ? changes.nodeChanges.get(n.id) || null : null}
+                                  req={v.req}
+                                  trace={v.trace}
+
+                                  ind={v.ind}
+                                  selected={n.id === selectedId}
+                                  checked={checked.has(n.id)}
+                                  editor={writing.renderEditor(n)}
+                                  writing={writing.blockState(n)}
+                                  fresh={live.changed.has(n.id)}
+                                  people={presence.grouped.get(n.id)}
+                                  lock={lk}
+                                  coverage={v.cov}
+                                  dropHint={dropHint && dropHint.nodeId === n.id ? dropHint : null}
+                                  hit={Boolean(hitSet?.has(n.id))}
+                                  collapsed={collapsed.has(n.id)}
+
+                                  canStructure={canManage && !sr.active}
+                                  panelAvailable={!inspectionBlocked}
+                                  canEdit={
+                                    canEditNode(n) &&
+                                    !fullEdit &&
+                                    writing.editingId !== n.id &&
+                                    (!sr.active || sr.ownsItem(n))
+                                  }
+                                  density={density}
+                                  meta={sr.meta(n)}
+                                  epoch={epoch}
+                                  entering={Boolean(enteringIds?.has(n.id))}
+                                  moved={movedMark?.id === n.id}
+                                  traceOld={movedMark?.oldPrev === n.id}
+                                />
+                              </Fragment>
+                            )
+                          })}
+                          {remaining <= 0 &&
+                            removedPlaces.end.map((b, i) => (
+                              <RemovedPlaceholder
+                                key={`removed-end-${b.nodeId || i}`}
+                                block={b}
+                                level={removedLevel(b)}
+                              />
+                            ))}
+                          <div ref={sentinelRef} aria-hidden="true" className="h-1" />
+                          {remaining > 0 && (
+                            <div className="flex justify-center py-3">
+                              <Button
+                                size="sm"
+                                onClick={() => setRenderCount((c) => c + CHUNK * 3)}
+                                data-testid="show-more"
+                              >
+                                {t('spec.showMore', { n: remaining })}
+                              </Button>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                      {/* Değişiklik gezgini belge ağacının (role=tree) dışındadır. */}
+                      {changesShown && (
+                        <ChangeNavigator ids={changeIds} current={selectedId} onGo={jumpToChange} />
+                      )}
+                    </div>
                   </div>
-                </div>
-              )}
-            </SplitPane>
+                )}
+              </SplitPane>
+            )}
           </div>
 
           <InsertDialog
@@ -3795,7 +4306,7 @@ function DocumentWorkspace({ onNavigate }) {
             doc={doc}
             testCases={testCases}
             methods={methods}
-            can={can}
+            can={docCan}
           />
           <DeriveDialog
             open={Boolean(deriveIds)}

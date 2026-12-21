@@ -1,0 +1,113 @@
+# İsteğe bağlı Linux eklentisi. Yalnız compose.yaml ile birlikte kullanılır.
+# Kurulum, anahtar ve geri alma için README.md dosyasına bakın.
+x-office-secret: &office-secret "${EURO_OFFICE_SECRET:?Euro-Office için en az 32 baytlık bağımsız anahtar gerekli}"
+x-office-public: &office-public "${EURO_OFFICE_PUBLIC_URL:?Tarayıcıdaki tam HTTPS kökenini ve /euro-office yolunu girin}"
+x-office-logging: &office-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+services:
+  backend:
+    networks: [office]
+    environment:
+      EURO_OFFICE_ENABLED: "1"
+      EURO_OFFICE_SECRET: *office-secret
+      EURO_OFFICE_SERVER_URL: "http://euro-office:80"
+      EURO_OFFICE_BACKEND_URL: "http://backend:4001"
+      EURO_OFFICE_PUBLIC_URL: *office-public
+
+  frontend:
+    networks: [office, office-auth]
+    volumes:
+      - ./frontend/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./frontend/nginx/euro-office.conf:/etc/nginx/euro-office/editor.conf:ro
+
+  # nginx auth_request için. Anahtar frontend'e verilmez. Veritabanına ve
+  # DocumentServer'a erişmeyen bu süreç mevcut imajdaki jsonwebtoken'ı kullanır.
+  euro-office-auth:
+    image: gitsis-public-backend:latest
+    networks: [office-auth]
+    user: node
+    working_dir: /app/backend
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    restart: unless-stopped
+    logging: *office-logging
+    environment:
+      EURO_OFFICE_SECRET: *office-secret
+      EURO_OFFICE_PUBLIC_URL: *office-public
+    entrypoint:
+      - node
+      - --input-type=commonjs
+      - -e
+      - |
+        const http = require('node:http')
+        const jwt = require('jsonwebtoken')
+        const key = process.env.EURO_OFFICE_SECRET
+        const url = new URL(process.env.EURO_OFFICE_PUBLIC_URL)
+        if (Buffer.byteLength(key) < 32 || key.trim() !== key)
+          throw Error('EURO_OFFICE_SECRET must contain at least 32 bytes without surrounding spaces')
+        if (url.protocol !== 'https:' || url.origin + '/euro-office' !== process.env.EURO_OFFICE_PUBLIC_URL)
+          throw Error('EURO_OFFICE_PUBLIC_URL must be the HTTPS origin plus /euro-office')
+        http.createServer((req, res) => {
+          if (req.url === '/health') return res.writeHead(204).end()
+          const auth = req.headers.authorization
+          if (req.url !== '/verify' || !auth?.startsWith('Bearer ')) return res.writeHead(403).end()
+          try {
+            jwt.verify(auth.slice(7), key, { algorithms: ['HS256'] })
+            res.writeHead(204).end()
+          } catch {
+            res.writeHead(403).end()
+          }
+        }).listen(8081, '0.0.0.0')
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8081/health').then(r => process.exit(r.ok ? 0 : 1))"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+
+  euro-office:
+    image: ghcr.io/euro-office/documentserver:v9.3.9@sha256:3ec9b42a7cae7eddea198a458a0ad1bb3aaf660a878b00ebe610030a580ae152
+    networks: [office]
+    depends_on:
+      euro-office-auth:
+        condition: service_healthy
+    restart: unless-stopped
+    stop_grace_period: 2m
+    logging: *office-logging
+    environment:
+      JWT_ENABLED: "true"
+      JWT_SECRET: *office-secret
+      JWT_HEADER: "Authorization"
+      JWT_IN_BODY: "false"
+      EXAMPLE_ENABLED: "false"
+      ADMINPANEL_ENABLED: "false"
+      WOPI_ENABLED: "false"
+      # Yalnız izole office ağındaki backend:4001 için gereklidir.
+      ALLOW_PRIVATE_IP_ADDRESS: "true"
+      ALLOW_META_IP_ADDRESS: "false"
+      USE_UNAUTHORIZED_STORAGE: "false"
+    volumes:
+      - office-cache:/var/lib/euro-office/documentserver
+      - office-private:/var/www/euro-office/Data
+      - office-postgresql:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1/healthcheck | grep -qx true"]
+      interval: 20s
+      timeout: 8s
+      start_period: 120s
+      retries: 5
+
+networks:
+  office:
+    internal: true
+  office-auth:
+    internal: true
+
+volumes:
+  office-cache:
+  office-private:
+  office-postgresql:

@@ -45,10 +45,11 @@ export const DOCUMENT_CHANGE_NOTIFICATION_TYPES = new Set(['change_rejected', 'c
 
 /**
  * Bildirim hedefi (`target`) -> uygulama içi yer: { page, search }.
- * `redacted` bildirimde yalnız sunucunun verdiği hedef (genel: görev kutusu) kullanılır.
+ * Kısıtlı bildirim, eski bir kayıt bağlantısı taşısa bile yalnızca görev kutusunu açar.
  * Belge hedefi `approval` / `changes` bayrağı taşıyabilir (İşlerim satırı).
  */
 export function targetLocation(n) {
+  if (n?.redacted) return { page: 'review', search: '' }
   const tg = n?.target || {}
   const q = new URLSearchParams()
   const set = (k, v) => v && q.set(k, v)

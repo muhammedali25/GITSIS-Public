@@ -127,9 +127,7 @@ export default function Glossary() {
       <div className="gx-page-bar">
         <h2 className="text-base font-bold text-slate-900 dark:text-white">{t('nav.glossary')}</h2>
         <p className="text-xs text-slate-500 dark:text-slate-400">
-          <span className="font-bold text-slate-800 dark:text-slate-100">
-            {visibleRows.length}
-          </span>{' '}
+          <span className="font-bold text-slate-800 dark:text-slate-100">{visibleRows.length}</span>{' '}
           {t('glo.records')}
         </p>
         <Tabs

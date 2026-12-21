@@ -66,7 +66,14 @@ const directory = (pid) => {
 
 // Keep a single internal route contract for existing page components. Only the
 // address bar and shared links carry the translated path and selection.
-export default function ProjectAddress({ children, project, actor, ready, external, onRetryProjects }) {
+export default function ProjectAddress({
+  children,
+  project,
+  actor,
+  ready,
+  external,
+  onRetryProjects,
+}) {
   const location = useLocation()
   const t = useLangOptional()?.t || ((key) => key)
   const [resolved, setResolved] = useState(null)

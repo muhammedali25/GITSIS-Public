@@ -19,7 +19,14 @@ export default function DeleteItemDialog({ tree, open, itemId, onClose, onDelete
     setImpact(null)
     setFailed(false)
     Promise.resolve(tree.deleteImpact(itemId))
-      .then((r) => live && setImpact(r || { children: 0, requirements: 0, documents: 0 }))
+      .then((r) => {
+        if (!live) return
+        if (
+          [r?.children, r?.requirements, r?.documents].every((n) => Number.isInteger(n) && n >= 0)
+        )
+          setImpact({ ...r, itemId })
+        else setFailed(true)
+      })
       .catch(() => live && setFailed(true))
     return () => {
       live = false
@@ -63,6 +70,7 @@ export default function DeleteItemDialog({ tree, open, itemId, onClose, onDelete
       warning={warning}
       hint={t('ptp.del.reasonHint')}
       confirmLabel={t('ptp.delete')}
+      confirmDisabled={!item || !impact || impact.itemId !== itemId || failed}
       onConfirm={async (reason) => {
         await tree.remove(itemId, reason, { inline: true })
         onDeleted?.(itemId)

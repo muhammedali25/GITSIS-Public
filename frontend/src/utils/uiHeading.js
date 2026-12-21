@@ -1,6 +1,6 @@
 // Only interface labels, before substitution. Never alter values typed by users.
 const labelKey =
-  /(?:^|\.)(?:title|heading|header|button|btn|cta|tab|menuItem|dialogTitle|pageTitle|sectionTitle|actionLabel|buttonLabel|tabLabel|columnTitle|groupTitle|panelTitle|toolbarTitle|[a-zA-Z]+(?:Title|Heading|Button|Btn|CTA))$|^(?:nav|tabs|vmg\.phase)\.[^.]+$|^vmg\.[^.]+\.[ab]$|\.(?:tabs|buttons|headings|columns|phases)\.[^.]+$/
+  /(?:^|\.)(?:title|heading|header|button|btn|cta|tab|menuItem|dialogTitle|pageTitle|sectionTitle|actionLabel|buttonLabel|tabLabel|columnTitle|groupTitle|panelTitle|toolbarTitle|[a-zA-Z]+(?:Title|Heading|Button|Btn|CTA))$|^(?:nav|sn\.nav|tabs|vmg\.phase)\.[^.]+$|^vmg\.[^.]+\.[ab]$|\.(?:tabs|buttons|headings|columns|phases)\.[^.]+$/
 
 export function uiHeading(template, lang = 'tr') {
   if (typeof template !== 'string') return template
@@ -14,8 +14,16 @@ export function uiHeading(template, lang = 'tr') {
   )
 }
 
+// Column menus also contain notices and sentences, which retain sentence case.
+const columnMessage =
+  /^matrix\.columns\.(?:atLeastOne|limit|noAttributes|notForRows|unknownDropped|moreSelected)$/
+
+export function interfaceText(key, value, lang) {
+  return labelKey.test(key) && !columnMessage.test(key) ? uiHeading(value, lang) : value
+}
+
 export function prepareUiHeadings(dictionary, lang) {
   for (const [key, value] of Object.entries(dictionary)) {
-    if (labelKey.test(key)) dictionary[key] = uiHeading(value, lang)
+    dictionary[key] = interfaceText(key, value, lang)
   }
 }

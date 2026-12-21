@@ -349,7 +349,8 @@ export function normalizeQualitySettings(raw) {
       if (!RULE_BY_ID.has(id) || !r || typeof r !== 'object') continue;
       const out = {};
       if (typeof r.enabled === 'boolean') out.enabled = r.enabled;
-      if (SEVERITIES.includes(r.severity)) out.severity = r.severity;
+      if (SEVERITIES.includes(r.severity) && !(RULE_BY_ID.get(id).advisory && r.severity === 'blocking'))
+        out.severity = r.severity;
       if (Object.keys(out).length) rules[id] = out;
     }
   const oc = s.obligationConvention || {};
@@ -608,9 +609,9 @@ function passivePredicate(word) {
   if (!base || base === 'bil' || base === 'gel') return false;
   // "katılmak", "dokunmak" vb. sözlükte bağımsız eylemlerdir.
   if (hasVerbRoot(base) && base !== 'silin') return false;
-  if (/[iu]l$/.test(base)) return hasVerbRoot(base.slice(0,-2));
-  if (/l[iu]n$/.test(base)) return hasVerbRoot(base.slice(0,-2));
-  return /[aeiou]n$/.test(base) && hasVerbRoot(base.slice(0,-1));
+  if (/[iu]l$/.test(base)) return hasVerbRoot(base.slice(0, -2));
+  if (/l[iu]n$/.test(base)) return hasVerbRoot(base.slice(0, -2));
+  return /[aeiou]n$/.test(base) && hasVerbRoot(base.slice(0, -1));
 }
 
 // -acak/-ecek bir yüklem, sıfat-fiil veya isim olabilir. Bütün kip kuralları
@@ -654,7 +655,7 @@ function turkishObligations(sentence) {
         /(?:^|\s)(?:bir|iki|uc|dort|bes|alti|yedi|sekiz|dokuz|on|her|tum|adet|farkli|sicak|soguk|\d+)\s+$/.test(prev)
       )
         return false;
-      if (next === 've' && hasNominalReading(tail.trim().split(/\s+/,2)[1] || '')) return false;
+      if (next === 've' && hasNominalReading(tail.trim().split(/\s+/, 2)[1] || '')) return false;
     }
     // "Kullanılacak sensör veriyi ölçmelidir" tek yüklem içerir.
     // "Sistem ölçecek ve kaydedecektir" iki yüklem içerir.
@@ -695,7 +696,17 @@ export function splitSentences(text) {
   return out;
 }
 
-const requirementOnly = new Set(['QA-NO-OBLIGATION','QA-MULTIPLE','QA-MIXED-OBLIGATION','QA-CONVENTION','QA-NEGATIVE','QA-PASSIVE','QA-EARS','QA-DESIGN','QA-TOLERANCE']);
+const requirementOnly = new Set([
+  'QA-NO-OBLIGATION',
+  'QA-MULTIPLE',
+  'QA-MIXED-OBLIGATION',
+  'QA-CONVENTION',
+  'QA-NEGATIVE',
+  'QA-PASSIVE',
+  'QA-EARS',
+  'QA-DESIGN',
+  'QA-TOLERANCE',
+]);
 const wordCount = (s) => (String(s).match(/[\p{L}\p{N}]+/gu) || []).length;
 
 /** Muafiyet anahtari: isaretli parcanin katlanmis + bosluk daraltilmis metni (kisa ozet). */
@@ -813,9 +824,10 @@ export function analyzeText(input, opts = {}) {
   let anyObligation = false;
   for (const s of sentences) {
     const fs = folded.slice(s.start, s.end);
-    if(on('QA-REFERENCE')) for(const m of vagueReferences(fs)) add('QA-REFERENCE', s.start + m.index, s.start + m.index + m[0].length);
+    if (on('QA-REFERENCE'))
+      for (const m of vagueReferences(fs)) add('QA-REFERENCE', s.start + m.index, s.start + m.index + m[0].length);
     let obl;
-    if (isTest) obl=[];
+    if (isTest) obl = [];
     else if (lang === 'en') {
       obl = matchesOf(RE.shall, fs).map((m) => ({ i: m.index, len: m[0].length, form: m[1] }));
       for (const o of obl) oblForms.add(o.form.startsWith('is ') || o.form.startsWith('are ') ? 'must' : o.form);
@@ -828,7 +840,9 @@ export function analyzeText(input, opts = {}) {
         if (o.negative && on('QA-NEGATIVE')) add('QA-NEGATIVE', start, start + o.len);
         if (on('QA-PASSIVE') && o.form === 'meli' && !fs.includes('tarafindan') && passivePredicate(o.word)) {
           const verb = plain.slice(start, start + o.len);
-          add('QA-PASSIVE',start,start+o.len,{message:{tr:'“' + verb + '” eylemini hangi kişi veya sistem gerçekleştirecek?'}});
+          add('QA-PASSIVE', start, start + o.len, {
+            message: { tr: '“' + verb + '” eylemini hangi kişi veya sistem gerçekleştirecek?' },
+          });
         }
         const expected = settings.obligationConvention.tr;
         if (on('QA-CONVENTION') && expected !== 'any' && expected !== o.form)
@@ -955,17 +969,19 @@ function dedupe(findings) {
 
 export function stepFindings(steps, settings, lang) {
   if (!settings.enabled) return [];
-  return stepIssues(steps).filter(issue => ruleEnabled(settings,issue.ruleId)).map(issue => {
-    const { ruleId, field, step, key, excerpt } = issue;
-    const rule = RULE_BY_ID.get(ruleId);
-    const f = makeFinding(settings,lang,ruleId,'',0,0,{
-      keyText: step + ' ' + field + ' ' + key,
-      data: { step, field },
+  return stepIssues(steps)
+    .filter((issue) => ruleEnabled(settings, issue.ruleId))
+    .map((issue) => {
+      const { ruleId, field, step, key, excerpt } = issue;
+      const rule = RULE_BY_ID.get(ruleId);
+      const f = makeFinding(settings, lang, ruleId, '', 0, 0, {
+        keyText: step + ' ' + field + ' ' + key,
+        data: { step, field },
+      });
+      f.excerpt = excerpt.slice(0, 200);
+      f.message = (lang === 'en' ? 'Step ' + step : step + '. adım') + ' · ' + rule.explanation[lang];
+      return f;
     });
-    f.excerpt = excerpt.slice(0,200);
-    f.message = (lang === 'en' ? 'Step ' + step : step + '. adım') + ' · ' + rule.explanation[lang];
-    return f;
-  });
 }
 
 /** Oge: metin kurallari + oge kurallari. item: { description|body, title, plannedVerificationMethod, attributes } */
@@ -978,7 +994,7 @@ export function analyzeItem(item, opts = {}) {
   const extra = [];
   if (on('QA-EMPTY') && res.plain.replace(/\s+/g, ' ').trim().length < Math.max(1, settings.minDescriptionChars))
     extra.push(makeFinding(settings, lang, 'QA-EMPTY', res.plain, 0, res.plain.length, { keyText: '' }));
-  if(opts.kind === 'testcase') extra.push(...stepFindings(item.steps,settings,lang));
+  if (opts.kind === 'testcase') extra.push(...stepFindings(item.steps, settings, lang));
   if (opts.kind !== 'testcase' && opts.kind !== 'documentNode') {
     if (on('QA-NO-METHOD') && settings.requireVerificationMethod && !item.plannedVerificationMethod)
       extra.push(makeFinding(settings, lang, 'QA-NO-METHOD', res.plain, 0, 0, { keyText: '' }));

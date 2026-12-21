@@ -1,0 +1,48 @@
+/* Keep the existing press and action mark as the fallback on older engines.
+   Scale is the first transition in index.css. Leave theme colours, focus,
+   and the extra opacity transition on interface code buttons independent. */
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timing-function: linear(0, 1)) {
+    html:root:not([data-motion='reduced']) button.gx-press {
+      transition-duration: 350ms, 185ms, 185ms, 185ms, 215ms, 185ms;
+      transition-timing-function: var(--gx-button-release), ease, ease, ease, ease, ease;
+    }
+    html:root:not([data-motion='reduced'])
+      button.gx-press:enabled:active:not([aria-disabled='true']) {
+      scale: 0.964;
+      transition-duration: 150ms, 185ms, 185ms, 185ms, 215ms, 185ms;
+      transition-timing-function: var(--gx-button-press), ease, ease, ease, ease, ease;
+    }
+
+    /* Only CopyButton and the request-code copier confirm a clipboard write.
+       A click or a pending action ending is never enough to play this. */
+    html:not([data-motion='reduced'])
+      button.gx-press[data-action-state='success']:is([data-copied='true'], .gx-request-copy) {
+      animation: gx-copy-release 400ms var(--gx-button-release);
+    }
+    html:not([data-motion='reduced'])
+      button.gx-press:is([data-copied='true'], .gx-request-copy)
+      > .gx-action-mark[data-state='success']
+      > svg {
+      animation: gx-copy-check 400ms var(--gx-copy-check) 30ms backwards;
+    }
+  }
+}
+
+@keyframes gx-copy-release {
+  0% {
+    translate: 0 0;
+    animation-timing-function: ease-out;
+  }
+  12.5% {
+    translate: 0 1.25px;
+  }
+  100% {
+    translate: 0 0;
+  }
+}
+@keyframes gx-copy-check {
+  from {
+    transform: translateY(2px) rotate(-12deg) scale(0.58);
+  }
+}

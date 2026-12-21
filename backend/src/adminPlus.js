@@ -647,10 +647,10 @@ export async function systemStatus({ probe = false, ldapSettings } = {}) {
 const BACKUP_FILE_RE = /\.(dump|dump\.enc|backup|sql|sql\.gz)$/i;
 export const BACKUP_COMMANDS = Object.freeze({
   // Tur 2 (O6): betikler depo kokundeki scripts/ dizinindedir (backend/scripts degil).
-  backup: 'BACKUP_DIR=<yedek dizini> bash scripts/backup.sh   # depo kökünden; Windows: scripts\\backup.ps1',
+  backup: 'BACKUP_DIR="/path/to/backups" bash scripts/backup.sh',
   restore:
-    "createdb -O gitsis gitsis_rmt_restore && bash scripts/restore.sh <yedek dosyası> --target 'postgresql://…/gitsis_rmt_restore'",
-  docs: 'OPERATIONS.md §2',
+    "createdb -O gitsis_public gitsis_public_restore && bash scripts/restore.sh '/path/to/backup.dump' --target 'postgresql://gitsis_public@localhost/gitsis_public_restore'",
+  docs: 'README.md · scripts/restore.sh --help',
 });
 const backupRun = {
   running: false,

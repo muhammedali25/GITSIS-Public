@@ -1,11 +1,25 @@
 import { defineConfig } from 'vitest/config'
 import { loadEnv } from 'vite'
-import { cwd } from 'node:process'
+import { cwd, env } from 'node:process'
 import react from '@vitejs/plugin-react'
 import { readFileSync } from 'node:fs'
 
 // Surum bilgisi "Hesabim" sayfasinda gosterilir (package.json tek kaynak).
 const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'))
+
+// For local development point at the HTTPS GİTSİS gateway, never an external
+// CDN. The gateway owns prefix routing, allowed paths and DS authorization.
+const officeGateway = env.VITE_EURO_OFFICE_GATEWAY
+const prepareOfficeRequest = (req) => {
+  req.removeHeader('cookie')
+  req.removeHeader('proxy-authorization')
+  // Keep the signed editor file links on the same origin as the local iframe.
+  // Never take the forwarded host or scheme from an incoming request.
+  if (env.VITE_OFFICE_LOCAL_PREVIEW === '1') {
+    req.setHeader('host', 'localhost:5173')
+    req.setHeader('x-forwarded-proto', 'http')
+  }
+}
 
 export default defineConfig({
   plugins: [
@@ -25,13 +39,27 @@ export default defineConfig({
     port: 5173,
     open: true,
     proxy: {
+      ...(officeGateway && {
+        '/euro-office/': {
+          target: officeGateway,
+          changeOrigin: true,
+          ws: true,
+          secure: true,
+          configure(proxy) {
+            proxy.on('proxyReq', prepareOfficeRequest)
+            proxy.on('proxyReqWs', prepareOfficeRequest)
+          },
+        },
+      }),
       '/api': {
-        target: process.env.VITE_PROXY_TARGET || 'http://localhost:4001', // eslint-disable-line no-undef
+        target: env.VITE_PROXY_TARGET || 'http://localhost:4001',
         changeOrigin: true,
       },
     },
   },
   test: {
+    // The Word frame receives this stylesheet as text. Do not stub it out.
+    css: { include: [/\/officeChrome\.css(?:\?|$)/] },
     environment: 'jsdom',
     include: ['src/**/__tests__/**/*.{test,spec}.{js,jsx}'],
     // CI kosuculari yerel makineden birkac kat yavas: 25 satirli tablo testleri

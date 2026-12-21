@@ -78,7 +78,7 @@ export const MODEL_STRINGS = {
     // --- Diyagram --------------------------------------------------------------------------
     'dm.diagram.title': 'Model diyagramı',
     'dm.diagram.desc':
-      'Gereksinimler yalnız doğrudan bağlı belgelerdeki gereksinimlerle veya testlerle ilişkilendirilebilir. Bağın yönünü belgeler arasındaki ilişki belirler.',
+      'Gereksinimler yalnız doğrudan bağlı dokümanlardaki gereksinimlerle veya testlerle ilişkilendirilebilir. Bağın yönünü dokümanlar arasındaki ilişki belirler.',
     'dm.diagram.aria':
       'Madde tipleri ve bağ kuralları diyagramı. Aynı bilgi aşağıdaki tablolarda da vardır.',
     'dm.diagram.legend': 'Bağ türleri (göster / gizle)',
@@ -95,8 +95,7 @@ export const MODEL_STRINGS = {
 
     // --- Madde tipleri ---------------------------------------------------------------------
     'dm.item.title': 'Madde tipleri',
-    'dm.item.desc':
-      'Gereksinim, test ve sözlük türleri tüm projelerde sabittir.',
+    'dm.item.desc': 'Gereksinim, test ve sözlük türleri tüm projelerde sabittir.',
     'dm.item.new': 'Yeni madde tipi',
     'dm.item.edit': 'Madde tipini düzenle',
     'dm.item.name': 'Ad',
@@ -409,10 +408,8 @@ export const MODEL_STRINGS = {
       'Click a type or press Enter to select it; hover an edge to read what it means.',
     'dm.diagram.noEdges': 'No rule connects to this type.',
 
-
     'dm.item.title': 'Item types',
-    'dm.item.desc':
-      'Requirement, test and glossary types are fixed across projects.',
+    'dm.item.desc': 'Requirement, test and glossary types are fixed across projects.',
     'dm.item.new': 'New item type',
     'dm.item.edit': 'Edit item type',
     'dm.item.name': 'Name',

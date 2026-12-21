@@ -29,6 +29,7 @@ import { currentClearance } from './access.js';
 import { userPermissions, permits, allowedTypes } from './permissions.js';
 import { componentKeyOf, currentModel } from './dataModel.js';
 import { signatureRolesOf, signatureSummary } from './docBaselines.js';
+import { addVersionContentChanges } from './timelineContentChanges.js';
 
 const S = Prisma.sql;
 const arr = (list) => (list.length ? S`ARRAY[${Prisma.join(list)}]::text[]` : S`ARRAY[]::text[]`);
@@ -130,7 +131,7 @@ async function collect(pid, entityType, item, ctx, kinds) {
           CASE WHEN ${canSeeVersionRequest} THEN v."changeRequestId" END AS "changeRequestId", v."revertedFromVersion", v.cosmetic
         FROM "ItemVersion" v LEFT JOIN "User" u ON u.id = v."changedBy"
         WHERE v."projectId" = ${pid} AND v."itemKind" = ${entityType} AND v."itemId" = ${id}
-        ORDER BY v."changedAt" DESC LIMIT ${SOURCE_CAP}`,
+        ORDER BY v."changedAt" DESC, v.version DESC LIMIT ${SOURCE_CAP}`,
     );
   if (want('vote'))
     q.push(
@@ -448,10 +449,17 @@ export async function itemTimeline(req, pid, entityType, id, query = {}) {
   const redacted = all.filter((e) => !e.visible).length;
   const events = all.filter((e) => e.visible && kinds.has(e.kind));
   const asc = query.order === 'asc';
-  events.sort((a, b) => (asc ? a.at - b.at : b.at - a.at) || String(a.kind).localeCompare(String(b.kind)));
+  events.sort(
+    (a, b) =>
+      (asc ? a.at - b.at : b.at - a.at) ||
+      String(a.kind).localeCompare(String(b.kind)) ||
+      (a.kind === 'version' ? (asc ? a.version - b.version : b.version - a.version) : 0),
+  );
   const limit = Math.min(MAX_LIMIT, Math.max(1, Number.parseInt(query.limit, 10) || 50));
   const offset = decodeCursor(query.cursor);
   const page = events.slice(offset, offset + limit).map(shape);
+  // Keep snapshots out of the common event query and load only this page's version pairs.
+  await addVersionContentChanges(prisma, page, pid, entityType, row.id, ctx);
   const counts = {};
   for (const e of events) counts[e.kind] = (counts[e.kind] || 0) + 1;
   return {

@@ -7,6 +7,7 @@
 //   Component  : sayfa bileseni (React.lazy ile yuklenebilir)
 //   fill       : true ise sayfa tum yuksekligi kullanir (bolunmus panel icin)
 //   permission : { key, component? } — yoksa sayfa herkese gorunur
+import { lazy } from 'react'
 import { CHAIN_ENTRIES } from '../pages/chain/chainEntries.js'
 import { REVIEW_ENTRIES } from '../pages/review/reviewEntries.js'
 import { ACCOUNT_ENTRIES } from '../pages/account/accountEntries.js'
@@ -43,4 +44,23 @@ export const CHAIN_PAGES = [
   ...HAZARD_ENTRIES,
   ...LINK_WORKBENCH_ENTRIES,
   ...PRODUCT_TREE_ENTRIES,
+  {
+    key: 'interface-management',
+    workspace: 'docs',
+    labelKey: 'ifm.nav',
+    subKey: 'ifm.help',
+    Component: lazy(() => import('../pages/InterfaceManagement.jsx')),
+    permission: { key: 'read' },
+    ownTitle: true,
+    navAfter: 'product-tree',
+  },
+  {
+    key: 'document-compatibility',
+    workspace: 'docs',
+    labelKey: 'page.documentCompatibility.title',
+    Component: lazy(() => import('../pages/DocumentCompatibility.jsx')),
+    permission: { key: 'read' },
+    ownTitle: true,
+    navAfter: 'interface-management',
+  },
 ]

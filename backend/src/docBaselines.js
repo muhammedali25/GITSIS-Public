@@ -1,4 +1,4 @@
-import {availableVersion, versionNumber} from './documentVersion.js';
+import { availableVersion, versionNumber } from './documentVersion.js';
 // ============================================================================
 //  docBaselines.js — 5a (IP-5.3 / IP-5.4): BELGE baseline'i, surum etiketi,
 //  imza, fark, kirmizi cizgili cikti, eski surume donus ve belgeyi geri yukleme.
@@ -32,6 +32,7 @@ import express from 'express';
 import { parallelPage, versionLines } from './parallelVersions.js';
 import { Prisma } from '@prisma/client';
 import { assertClearance, currentClearance, withAccessScope } from './access.js';
+import { isValidClearanceLevel } from './constants.js';
 import {
   prisma,
   bad,
@@ -47,8 +48,9 @@ import {
   DEFAULT_DOCUMENT_VERSION_LABEL,
 } from './chainCommon.js';
 import { userPermissions, permits } from './permissions.js';
-import { componentKeyOf } from './dataModel.js';
+import { componentKeyOf, REQUIREMENT_TYPE_KEY, TEST_TYPE_KEY } from './dataModel.js';
 import { computeItemsHash, integrityOfItems } from './baselines.js';
+import { assertOfficeRestoreAllowed, isNativeOffice, readOfficeArtifact } from './euroOfficeArtifact.js';
 import {
   captureDocumentItems,
   documentScope,
@@ -216,20 +218,71 @@ export async function assertBaselineManager(req, db = prisma) {
 }
 const docIdsOf = (s) => (Array.isArray(s.documentIds) ? s.documentIds : s.documentId ? [s.documentId] : []);
 
-// Frozen documents contain complete items. Check the captured type keys against
-// the current project role, including items since removed from the live document.
+// Exact built-ins from 2.6.3. These keys are valid only in frozen documents.
+// Never infer a grant from a prefix, a custom label or a snapshot's own metadata.
+const historicalRequirements = new Map([
+  ['User Requirement', 'req-user'],
+  ['System Requirement', 'req-system'],
+  ['Software Requirement', 'req-subsystem'],
+  ['Hardware Requirement', 'req-subsystem'],
+]);
+const historicalTests = new Map([
+  ['Acceptance Test', 'test-acceptance'],
+  ['System Test', 'test-system'],
+  ['Sub-system Test', 'test-subsystem'],
+]);
+
+// A document snapshot is read as a whole, including the frozen ends of external
+// links. Return only keys checked for this snapshot, never a live model alias.
 export async function assertDocumentSnapshotRead(req, pid, snapshotId) {
   const perms = await userPermissions(prisma, req);
+  const denied = () => bad('Bu doküman sürümündeki tüm maddeler için okuma izni gerekiyor.', 403, 'PERMISSION_DENIED');
+  const level = currentClearance() ?? 1;
   const kinds = await prisma.$queryRaw`
-    SELECT DISTINCT i."entityType", i.data->>'type' AS type
-    FROM "ProjectSnapshot" s JOIN "SnapshotItem" i ON i."snapshotId" = s.id
-    WHERE s.id = ${snapshotId} AND s."projectId" = ${pid} AND s.scope = 'document'
-      AND i."entityType" IN ('requirement', 'testcase')`;
-  for (const item of kinds) {
-    const key = item.type && componentKeyOf(item.entityType, item.type);
-    if (!key || !permits(perms, 'read', key))
-      throw bad('Bu doküman sürümündeki tüm maddeler için okuma izni gerekiyor.', 403, 'PERMISSION_DENIED');
+    WITH captured AS (
+      SELECT DISTINCT s.id, s."clearanceLevel" AS ceiling,
+        COALESCE(i.data->'clearanceLevel', to_jsonb(s."clearanceLevel")) AS marking,
+        COALESCE(i.data->'outsideClearanceLevel', to_jsonb(s."clearanceLevel")) AS outside,
+        CASE WHEN i."entityType" = 'externalLink' THEN i.data->>'outsideEntityType' ELSE i."entityType" END AS entity,
+        CASE WHEN i."entityType" = 'externalLink' THEN i.data->>'outsideType' ELSE i.data->>'type' END AS type
+      FROM "ProjectSnapshot" s JOIN "SnapshotItem" i ON i."snapshotId" = s.id
+      WHERE s.id = ${snapshotId} AND s."projectId" = ${pid} AND s.scope = 'document'
+        AND s."clearanceLevel" <= ${level} AND i."entityType" IN ('requirement', 'testcase', 'externalLink')
+    )
+    SELECT c.*, m.id AS "definitionId", m.data AS definition
+    FROM captured c LEFT JOIN "SnapshotItem" m
+      ON m."snapshotId" = c.id AND m."entityType" = 'itemType' AND m."entityId" = c.type`;
+  const reqTypes = new Set();
+  const testTypes = new Set();
+  for (const { entity, type, definitionId, definition, marking, outside, ceiling } of kinds) {
+    // 2.6.3 did not store a separate outside label. Never export a snapshot
+    // whose own marking understates the classification of a captured item.
+    if (![ceiling, marking, outside].every((n) => isValidClearanceLevel(n) && n <= ceiling)) throw denied();
+    if (entity === 'glossary' && type === 'Glossary') continue;
+    if (entity !== 'requirement' && entity !== 'testcase') throw denied();
+    const requirement = entity === 'requirement';
+    const currentType = requirement ? REQUIREMENT_TYPE_KEY : TEST_TYPE_KEY;
+    const current = componentKeyOf(entity, currentType);
+    const original =
+      type === currentType ? current : (requirement ? historicalRequirements : historicalTests).get(type);
+    if (
+      !original ||
+      current === 'unknown-item-type' ||
+      !permits(perms, 'read', current) ||
+      !permits(perms, 'read', original)
+    )
+      throw denied();
+    if (
+      definitionId != null &&
+      (definition?.key !== type ||
+        definition.kind !== (requirement ? 'requirement' : 'test') ||
+        definition.permissionComponent !== original ||
+        definition.isSystem !== true)
+    )
+      throw denied();
+    (requirement ? reqTypes : testTypes).add(type);
   }
+  return { reqTypes: [...reqTypes], testTypes: [...testTypes] };
 }
 
 async function loadBaseline(req, pid, docId, baselineId) {
@@ -413,12 +466,18 @@ export const DEFAULT_VERSION_LABEL = DEFAULT_DOCUMENT_VERSION_LABEL;
 
 function revisionView(stored, last, changed, used) {
   const cur = String(stored ?? '');
-  if (!last) return { versionLabel: versionNumber(cur), versionState: 'draft', lastBaselineLabel: null, storedVersionLabel: cur };
+  if (!last)
+    return {
+      versionLabel: versionNumber(cur),
+      versionState: 'draft',
+      lastBaselineLabel: null,
+      storedVersionLabel: cur,
+    };
   const lastLabel = last.documentVersionLabel ? versionNumber(last.documentVersionLabel) : null;
   const frozenLabel = used.has(cur);
   let versionLabel = versionNumber(cur);
   let versionState = 'draft';
-  if (frozenLabel && changed) versionLabel = availableVersion(cur,used);
+  if (frozenLabel && changed) versionLabel = availableVersion(cur, used);
   else if (frozenLabel) versionState = 'baselined';
   return { versionLabel, versionState, lastBaselineLabel: lastLabel, storedVersionLabel: cur };
 }
@@ -441,7 +500,12 @@ export async function documentRevisions(pid, docs, opts = {}) {
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       select: { id: true, documentId: true, documentVersionLabel: true, contentHash: true },
     });
-    const processes = snaps.length ? await qdmsGuardsFor(db,docs.map(d=>d.id)) : new Map();
+    const processes = snaps.length
+      ? await qdmsGuardsFor(
+          db,
+          docs.map((d) => d.id),
+        )
+      : new Map();
     const lastOf = new Map();
     for (const s of snaps) if (!lastOf.has(s.documentId)) lastOf.set(s.documentId, s);
     for (const doc of docs) {
@@ -451,7 +515,7 @@ export async function documentRevisions(pid, docs, opts = {}) {
         continue;
       }
       const used = await usedVersionLabels(db, pid, doc.id);
-      if(last.documentVersionLabel) used.add(last.documentVersionLabel);
+      if (last.documentVersionLabel) used.add(last.documentVersionLabel);
       let changed = false;
       // Etiket henuz dondurulmamissa (elle ilerletilmis) icerik ozeti sonucu degistirmez.
       if (processes.get(doc.id)?.stage !== 'published' && used.has(String(doc.versionLabel ?? ''))) {
@@ -643,6 +707,9 @@ async function writeDocumentBaseline(tx, req, pid, docs, ctx) {
       hidden: cap.hidden,
     });
   const st = stateFromItems(cap.items);
+  // A local approval stores only the immutable reference. Verify it before publishing the snapshot.
+  for (const frozen of st.documents.values())
+    if (isNativeOffice(frozen)) await readOfficeArtifact(tx, pid, frozen, req.query?.lang);
   const contentHash = documentContentHash(st);
   const warnings =
     ctx.kind === 'baseline' ? await baselineWarnings(tx, pid, st, Boolean(ctx.blocking), { enforce: true }) : [];
@@ -719,7 +786,7 @@ async function hasManagedDocument(db, docs) {
     db,
     docs.map((d) => d.id),
   );
-  return guards.size > 0 || docs.some(d=>d.ownerId);
+  return guards.size > 0 || docs.some((d) => d.ownerId);
 }
 
 // Her iki resmi yolda da etiket, içerik, bütünlük ve denetim tek işlemde yazılır.
@@ -960,11 +1027,25 @@ async function liveRows(db, pid, ids) {
   return map;
 }
 
+async function assertRestorableSource(db, pid, st, lang) {
+  assertOfficeRestoreAllowed(st.documents.values(), lang);
+  const current = await db.document.findMany({
+    where: {
+      projectId: pid,
+      id: { in: [...st.documents.keys()] },
+      OR: [{ euroOfficeHash: { not: null } }, { euroOfficeFormat: { not: null } }],
+    },
+    select: { euroOfficeHash: true, euroOfficeFormat: true },
+  });
+  assertOfficeRestoreAllowed(current, lang);
+}
+
 /**
  * Secili (ya da farkli olan tum) maddelerin baseline icerigine donus plani.
  * @returns {{ willChange, cannotRevert, unchanged }}
  */
 async function planRevert(req, pid, st, entityIds) {
+  await assertRestorableSource(prisma, pid, st, req.query?.lang);
   const perms = await userPermissions(prisma, req);
   const userId = req.auth.userId;
   const targets = [];
@@ -1187,7 +1268,7 @@ async function planRestore(req, pid, doc, snap, st, { trashNewItems }) {
   items.cannotRevert = items.cannotRevert.filter(
     (c) => !(c.entityType === 'documentNode' && recreated.has(c.entityId)),
   );
-  const blocked = await blockCompletedDocuments(prisma, pid, outline, items);
+  const blocked = await blockCompletedDocuments(prisma, pid, outline, items, req.query?.lang);
   // Geri yuklenmeyenler (bilgi): baglar, uyum kayitlari, belge ust verisi.
   const liveSide = await sideOf(req, pid, doc, 'live', snap);
   const { changes } = diffStates(st, liveSide.st);
@@ -1205,7 +1286,7 @@ async function planRestore(req, pid, doc, snap, st, { trashNewItems }) {
  * (reason DOCUMENT_APPROVED) olur ve geri yukleme 409 ile reddedilir (guvenlik kopyasindan once).
  * @returns {Promise<null | { code: 'DOCUMENT_APPROVED', documentIds: string[] }>}
  */
-async function blockCompletedDocuments(db, pid, outline, items) {
+async function blockCompletedDocuments(db, pid, outline, items, lang) {
   const edits = [...items.willChange, ...outline.trash];
   const ids = edits.map((w) => w.entityId);
   const editRows = ids.length
@@ -1225,9 +1306,12 @@ async function blockCompletedDocuments(db, pid, outline, items) {
   for (const w of edits) if (editDoc.has(w.entityId)) docsOf.set(w, [editDoc.get(w.entityId)]);
   const touched = [...new Set([...docsOf.values()].flat().filter(Boolean))];
   if (!touched.length) return null;
-  const docs = await db.$queryRaw`SELECT id, status, "approvalCompletedAt", "clearanceLevel" FROM "Document"
+  const docs =
+    await db.$queryRaw`SELECT id, status, "approvalCompletedAt", "clearanceLevel", "euroOfficeHash", "euroOfficeFormat"
+    FROM "Document"
     WHERE "projectId" = ${pid} AND id = ANY(${touched}::text[])`;
   for (const d of docs) assertClearance(d.clearanceLevel);
+  assertOfficeRestoreAllowed(docs, lang);
   if (docs.length !== touched.length) throw bad('Belge değişti. Ön izlemeyi yenileyin.', 409, 'PLAN_STALE');
   const locked = new Set(docs.filter((d) => d.status === 'approved' || d.approvalCompletedAt).map((d) => d.id));
   if (!locked.size) return null;
@@ -1615,12 +1699,20 @@ export function docBaselineRouter() {
       const format = String(req.query.format || 'docx');
       if (!['docx', 'html', 'xlsx'].includes(format))
         throw bad('Çıktı biçimi (format) docx, html veya xlsx olmalıdır.', 400, 'INVALID_FORMAT');
-      const lang = String(req.query.lang || 'tr') === 'en' ? 'en' : 'tr';
+      const lang = String(req.query?.lang || 'tr') === 'en' ? 'en' : 'tr';
       const doc = await loadDoc(pid, req.params.docId);
       const d = await documentDiff(req, pid, doc, req.query.from, req.query.to);
       const project = await projectRow(pid);
       let marking = 1;
       for (const side of [d.from, d.to]) {
+        if ([...side.st.documents.values()].some(isNativeOffice))
+          throw bad(
+            lang === 'en'
+              ? 'Download the original files to compare these two versions.'
+              : 'Bu iki sürümü karşılaştırmak için özgün dosyalarını indirin.',
+            409,
+            'EURO_OFFICE_DIFF_UNSUPPORTED',
+          );
         for (const n of side.st.nodes.values()) marking = Math.max(marking, n.clearanceLevel || 1);
         for (const i of side.st.items.values()) marking = Math.max(marking, i.data.clearanceLevel || 1);
         for (const x of side.st.documents.values()) marking = Math.max(marking, x.clearanceLevel || 1);
@@ -1976,6 +2068,7 @@ export function docBaselineRouter() {
       if (!plan.willChange.length)
         throw bad('Geri alınacak madde yok.', 400, 'NO_CHANGE', { cannotRevert: plan.cannotRevert });
       const out = await projectTx(pid, async (tx) => {
+        await assertRestorableSource(tx, pid, st, req.query?.lang);
         const applied = await applyRevertTx(tx, req, pid, s, plan.willChange, reason);
         await audit(tx, pid, {
           action: 'DOCUMENT_REVERT',
@@ -2027,7 +2120,9 @@ export function docBaselineRouter() {
       const plan = await planRestore(req, pid, doc, s, st, { trashNewItems });
       const actor = actorOf(req);
       const out = await projectTx(pid, async (tx) => {
-        const blocked = plan.blocked || (await blockCompletedDocuments(tx, pid, plan.outline, plan.items));
+        await assertRestorableSource(tx, pid, st, req.query?.lang);
+        const blocked =
+          plan.blocked || (await blockCompletedDocuments(tx, pid, plan.outline, plan.items, req.query?.lang));
         if (blocked)
           throw bad('Belge onaylı. Geri yüklemek için önce belgeyi yeniden açın.', 409, 'DOCUMENT_APPROVED', {
             documentIds: blocked.documentIds,

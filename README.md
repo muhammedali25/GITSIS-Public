@@ -1,4 +1,4 @@
-# GİTSİS 3.0.0
+# GİTSİS 3.4.0
 
 Gereksinimleri, test senaryolarını ve dokümanlar arasındaki izlenebilirliği aynı projede yönetin. Doküman haritasında ilişkileri tanımlayın, madde düzeyinde bağ kurun, yorumları çözün ve onaylanan kopyaları versiyonlar halinde karşılaştırın.
 
@@ -14,6 +14,20 @@ Docker Engine ve Docker Compose v2 kullanın. İlk derleme paket kaynaklarına v
 4. http://127.0.0.1:8080 adresinde admin hesabıyla ilk oturumu açın ve parolayı değiştirin. Dış erişim için kendi TLS sonlandırmanızı, güvenilen vekilleri ve uygulama adresini yapılandırın.
 
 Veri depolarını ve veritabanını birlikte yedekleyin. Yedeklerinizi bağımsız bir ortamda geri yüklemeyi doğrulayın. Bu kaynak kopyası çevrimdışı kurulum imajı içermez.
+
+## Bu Kopyanın Kapsamı
+
+Bu sürümde doküman amacı seçimi, izlenebilirlik, arayüz yönetimi, gözden geçirme, sürüm karşılaştırması, doküman uyumluluğu, tablo aktarımı ve diyagram araçları yer alır. Türkçe ve İngilizce Word çıktıları için bağımsız, logosuz sayfa düzenleri kullanılır. Bunlar kurum onaylı yayın formları değildir.
+
+Aynı bağımsız kurulumu güncellerken önce mevcut sürümü, veri dosyalarını, veritabanını ve özel ayarlarınızı birlikte yedekleyin. Güncellemeyi yalıtılmış bir kopyada deneyin. Veritabanı şeması değiştiğinde geri dönmek için eski uygulamayla birlikte aynı tarihteki yedeği geri yükleyin.
+
+## İsteğe Bağlı Ofis Editörü
+
+Temel kurulumda gömülü ofis hizmeti kapalıdır. Etkinleştirmek için kendi HTTPS adresinizi ve /euro-office yolunu EURO_OFFICE_PUBLIC_URL değişkenine yazın. EURO_OFFICE_SECRET için en az 32 baytlık bağımsız, rastgele bir anahtar kullanın. Ayrı editör imajı için kayıt hizmetine erişim gerekir.
+
+    docker compose -f compose.yaml -f compose.override.yaml -f compose.euro-office.yaml up -d --build
+
+Kapatmadan önce açık düzenlemelerin kaydedildiğini doğrulayın. Aynı dosya listesiyle hizmetleri durdurun ve temel kurulumu yeniden başlatın. Veri birimlerini silmeyin.
 
 ## Üçüncü Taraf Bileşenleri
 

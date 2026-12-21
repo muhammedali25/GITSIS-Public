@@ -12,6 +12,7 @@ import { nodeTitleOf } from '../spec/documentModel.js'
 import Participants, { field } from './Participants.jsx'
 import WorkflowActions from './WorkflowActions.jsx'
 import { qdmsPolicy } from './useQdmsWorkflow.js'
+import WorkflowHandoff, { LocalHandoff } from './WorkflowHandoff.jsx'
 
 export function QdmsPreview() {
   const { lang } = useLang()
@@ -184,6 +185,7 @@ function WorkflowBody({
         {data && (
           <>
             <Status data={data} policy={policy} q={q} />
+            {connected && <WorkflowHandoff workflow={workflow} q={q} />}
             {!connected && <QdmsPreview />}
             {data.managed && connected && (
               <WorkflowActions
@@ -296,8 +298,21 @@ export default function QdmsPanel(props) {
   const { data, unavailable, scope, refresh } = props.workflow
   const [opened, setOpened] = useState(null)
   const connected = !unavailable && data?.enabled === true && data?.ready === true
-  if(props.previewStage && props.previewStage !== 'draft' && !data?.managed && !unavailable) return <PreviewWorkflow q={q} stage={props.previewStage} onExit={props.onExitPreview} doc={props.doc} />
-  if (data?.local) return <LocalReviewPanel key={scope} {...props} q={q} />
+  if (props.previewStage && props.previewStage !== 'draft' && !data?.managed && !unavailable)
+    return (
+      <PreviewWorkflow
+        q={q}
+        stage={props.previewStage}
+        onExit={props.onExitPreview}
+        doc={props.doc}
+      />
+    )
+  if (data?.local)
+    return (
+      <LocalHandoff.Provider value={props.workflow}>
+        <LocalReviewPanel key={scope} {...props} q={q} />
+      </LocalHandoff.Provider>
+    )
   if (
     data?.legacy ||
     (!data && !unavailable) ||

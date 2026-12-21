@@ -371,6 +371,19 @@ export async function deleteComponent(prisma, projectId, id, { force = false } =
 
 async function deleteComponentTx(prisma, projectId, id, force) {
   const impact = await deleteImpact(prisma, projectId, id);
+  // Deleting a whole branch must not silently remove its interface definitions.
+  const { interfacesInstalled } = await import('./interfacesAccess.js');
+  if (await interfacesInstalled(prisma)) {
+    const interfaces = await prisma.$queryRaw`
+      SELECT 1 FROM "ProjectInterface" WHERE "projectId" = ${projectId}
+        AND ("sourceId" = ANY(${impact.ids}::text[]) OR "targetId" = ANY(${impact.ids}::text[])) LIMIT 1`;
+    if (interfaces.length)
+      throw bad(
+        'Bu dalda arayüze bağlı bileşen var. Önce Arayüz Yönetimi’nde bağlantıyı güncelleyin.',
+        409,
+        'COMPONENT_HAS_INTERFACE',
+      );
+  }
   if (force !== true && (impact.childCount > 0 || impact.requirementCount > 0 || impact.documentCount > 0)) {
     throw Object.assign(
       new Error(

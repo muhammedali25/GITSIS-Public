@@ -8,8 +8,12 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useApp } from '../../context/AppContext.jsx'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { Badge, Button } from '../ui/index.js'
+import ContextActions, { actionTarget } from '../ui/ContextActions.jsx'
+import { visibleCodeAction } from './visibleCodeAction.js'
+import Modal from '../common/Modal.jsx'
 import ReasonModal from '../common/ReasonModal.jsx'
 import TestRunModal from '../tests/TestRunModal.jsx'
+import { RunSuccessHost, useRunSuccess } from '../tests/RunSuccess.jsx'
 import TestResultImportDialog from './resultImport/TestResultImportDialog.jsx'
 import DefectCreateDialog from './DefectCreateDialog.jsx'
 import ProgressBar from './ProgressBar.jsx'
@@ -19,21 +23,25 @@ import { formatDateTime } from '../../utils/format.js'
 
 const ROW_TONE = { Passed: 'ok', Failed: 'err', Blocked: 'warn', 'Not Run': 'neutral' }
 
-export default function CycleView({
-  cycleId,
-  canManage,
-  canExecute,
-  canImport,
-  onBack,
-  onOpenDefect,
-}) {
-  const { t } = useLang()
+export default function CycleView(props) {
+  return (
+    <RunSuccessHost>
+      <CycleRuns {...props} />
+    </RunSuccessHost>
+  )
+}
+
+function CycleRuns({ cycleId, canManage, canExecute, canImport, onBack, onOpenDefect }) {
+  const { t, lang } = useLang()
+  const en = lang === 'en'
+  const [infoId, setInfoId] = useState(null)
   const { projectId, testCases, refresh } = useApp()
   const [state, setState] = useState({ loading: true, error: '', cycle: null })
   const [runRow, setRunRow] = useState(null)
   const [defectRun, setDefectRun] = useState(null)
   const [cancelOpen, setCancelOpen] = useState(false)
   const [importOpen, setImportOpen] = useState(false)
+  const { recorded } = useRunSuccess()
   const [notice, setNotice] = useState('')
 
   const load = useCallback(async () => {
@@ -88,6 +96,7 @@ export default function CycleView({
   const open = cycle.status === 'planned' || cycle.status === 'in_progress'
   const importAvailable = open && canImport && cycle.id === cycleId
   const next = vs.CYCLE_TRANSITIONS[cycle.status] || []
+  const info = cycle.rows?.find((row) => row.latestRun && row.testCaseId === infoId)
 
   return (
     <div className="space-y-4" data-testid="cycle-view" data-status={cycle.status}>
@@ -155,71 +164,109 @@ export default function CycleView({
             </tr>
           </thead>
           <tbody className="divide-y divide-ui-line">
-            {(cycle.rows || []).map((r) => (
-              <tr
-                key={r.testCaseId}
-                data-testid="cycle-row"
-                data-status={r.status}
-                data-stale={r.stale ? 'true' : 'false'}
-              >
-                <td className="whitespace-nowrap px-3 py-1.5 font-mono text-xs font-semibold">
-                  {r.code}
-                </td>
-                <td className="px-3 py-1.5">{r.title}</td>
-                <td className="px-3 py-1.5">
-                  <span className="flex flex-wrap items-center gap-1">
-                    <Badge tone={ROW_TONE[r.status] || 'neutral'}>
-                      {t(`s10.cyc.row.${r.status.replace(' ', '')}`)}
-                    </Badge>
-                    {r.stale && (
-                      <Badge
-                        tone="violet"
-                        data-testid="cycle-row-stale"
-                        title={t('tv.runs.staleHint')}
-                      >
-                        {t('tv.runs.stale')}
+            {(cycle.rows || []).map((r) => {
+              const definition = testById.get(r.testCaseId)
+              const run = canExecute && open && cycle.id === cycleId
+              const defect =
+                canExecute &&
+                cycle.id === cycleId &&
+                r.latestRun?.id &&
+                ['Failed', 'Blocked'].includes(r.latestRun.result ?? r.status)
+              const showRun = () => run && definition && setRunRow(definition)
+              const showDefect = () => defect && setDefectRun(r.latestRun)
+              return (
+                <tr
+                  {...actionTarget}
+                  key={r.testCaseId}
+                  data-testid="cycle-row"
+                  data-status={r.status}
+                  data-stale={r.stale ? 'true' : 'false'}
+                >
+                  <td className="whitespace-nowrap px-3 py-1.5 font-mono text-xs font-semibold">
+                    {r.code}
+                  </td>
+                  <td className="px-3 py-1.5">{r.title}</td>
+                  <td className="px-3 py-1.5">
+                    <span className="flex flex-wrap items-center gap-1">
+                      <Badge tone={ROW_TONE[r.status] || 'neutral'}>
+                        {t(`s10.cyc.row.${r.status.replace(' ', '')}`)}
                       </Badge>
+                      {r.stale && (
+                        <Badge
+                          tone="violet"
+                          data-testid="cycle-row-stale"
+                          title={t('tv.runs.staleHint')}
+                        >
+                          {t('tv.runs.stale')}
+                        </Badge>
+                      )}
+                    </span>
+                  </td>
+                  <td className="px-3 py-1.5 text-xs text-ui-text-2">
+                    {r.latestRun ? (
+                      <>
+                        {r.latestRun.executedByName || '—'} ·{' '}
+                        {formatDateTime(r.latestRun.executedAt)}
+                        {r.latestRun.build ? ` · ${r.latestRun.build}` : ''}
+                      </>
+                    ) : (
+                      '—'
                     )}
-                  </span>
-                </td>
-                <td className="px-3 py-1.5 text-xs text-ui-text-2">
-                  {r.latestRun ? (
-                    <>
-                      {r.latestRun.executedByName || '—'} · {formatDateTime(r.latestRun.executedAt)}
-                      {r.latestRun.build ? ` · ${r.latestRun.build}` : ''}
-                    </>
-                  ) : (
-                    '—'
-                  )}
-                </td>
-                <td className="px-3 py-1.5 text-right">
-                  <span className="inline-flex flex-wrap justify-end gap-1.5">
-                    {canExecute && open && (
-                      <Button
-                        size="sm"
-                        variant="primary"
-                        onClick={() => setRunRow(testById.get(r.testCaseId) || null)}
-                        disabled={!testById.get(r.testCaseId)}
-                        data-testid="cycle-run"
-                      >
-                        {t('s10.cyc.run')}
-                      </Button>
-                    )}
-                    {canExecute &&
-                      r.latestRun &&
-                      (r.status === 'Failed' || r.status === 'Blocked') && (
+                  </td>
+                  <td className="px-3 py-1.5 text-right">
+                    <span className="inline-flex flex-wrap justify-end gap-1.5">
+                      {run && (
                         <Button
                           size="sm"
-                          onClick={() => setDefectRun(r.latestRun)}
-                          data-testid="cycle-open-defect"
+                          variant="primary"
+                          onClick={showRun}
+                          disabled={!definition}
+                          data-testid="cycle-run"
                         >
+                          {t('s10.cyc.run')}
+                        </Button>
+                      )}
+                      {defect && (
+                        <Button size="sm" onClick={showDefect} data-testid="cycle-open-defect">
                           {t('s10.def.open')}
                         </Button>
                       )}
-                  </span>
-                </td>
-              </tr>
-            ))}
+                      <ContextActions
+                        label={r.code || r.title}
+                        items={[
+                          r.latestRun && {
+                            key: 'info',
+                            label: en ? 'Show Latest Run' : 'Son Koşum Bilgilerini Göster',
+                            onSelect: () => setInfoId(r.testCaseId),
+                          },
+                          run && {
+                            key: 'run',
+                            label: en ? 'Open Run Form' : 'Koşum Formunu Aç',
+                            onSelect: showRun,
+                            disabled: !definition,
+                            reason: !definition
+                              ? en
+                                ? 'Test definition is not loaded.'
+                                : 'Test tanımı yüklenmedi.'
+                              : undefined,
+                          },
+                          defect && {
+                            key: 'defect',
+                            label: en ? 'Open Defect Form' : 'Hata Kaydı Formunu Aç',
+                            onSelect: showDefect,
+                          },
+                          visibleCodeAction(
+                            r.code,
+                            lang,
+                            en ? 'Copy Test Code' : 'Test Kodunu Kopyala',
+                          ),
+                        ]}
+                      />
+                    </span>
+                  </td>
+                </tr>
+              )
+            })}
             {(cycle.rows || []).length === 0 && (
               <tr>
                 <td colSpan={5} className="px-3 py-3 text-ui-text-3">
@@ -230,6 +277,36 @@ export default function CycleView({
           </tbody>
         </table>
       </div>
+      {info && (
+        <Modal
+          open
+          title={info.code + ' · ' + t('s10.cyc.col.lastRun')}
+          subtitle={cycle.name}
+          onClose={() => setInfoId(null)}
+        >
+          <div className="space-y-2 text-sm text-ui-text [overflow-wrap:anywhere]">
+            <p>{info.title}</p>
+            <p>
+              {t('s10.cyc.row.' + info.status.replace(' ', ''))} ·{' '}
+              {formatDateTime(info.latestRun.executedAt)} · {info.latestRun.executedByName || '—'}
+            </p>
+            <p>
+              {en ? 'Test Version' : 'Test Sürümü'} · {info.latestRun.testVersion ?? '—'}
+            </p>
+            {info.latestRun.build && (
+              <p>
+                {en ? 'Build' : 'Derleme'} · {info.latestRun.build}
+              </p>
+            )}
+            {info.latestRun.environment && (
+              <p>
+                {en ? 'Environment' : 'Ortam'} · {info.latestRun.environment}
+              </p>
+            )}
+            {info.stale && <p className="text-ui-warn">{t('tv.runs.staleHint')}</p>}
+          </div>
+        </Modal>
+      )}
       <TestRunModal
         open={Boolean(runRow)}
         onClose={() => setRunRow(null)}
@@ -245,8 +322,10 @@ export default function CycleView({
           cycleClearanceLevel={cycle.clearanceLevel}
           onClose={() => setImportOpen(false)}
           // Sonuç alma test hükümlerini değiştirir: döngüyle birlikte proje koleksiyonları da okunur.
-          onImported={() => {
-            Promise.resolve(refresh?.()).catch(() => {})
+          onImported={(result) => {
+            Promise.resolve(refresh?.())
+              .then(() => recorded(result))
+              .catch(() => {})
             load()
           }}
         />

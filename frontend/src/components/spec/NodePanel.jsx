@@ -34,26 +34,33 @@ export default function NodePanel({
   onNext,
   docId = null,
   discussionsReadOnly = false,
+  sectionQuality,
   reviewNotes,
+  commentRequest,
   canResolve,
   reviewCount = 0,
 }) {
   const { t } = useLang()
   const { projectId } = useApp()
   const uid = useId()
-  const [tab, setTab] = useState('comments')
+  const [tab, setTab] = useState(commentRequest?.tab === 'quality' ? 'quality' : 'comments')
   const ctx = useDiscussionCtx()
   const threadsApi = useThreads(projectId, 'documentNode', node.id)
   const active = reviewNotes
     ? reviewCount
     : threadsApi.threads.filter((x) => x.status !== 'resolved').length
-  useEffect(() => setTab('comments'), [node.id])
+  useEffect(() => {
+    setTab(commentRequest?.tab === 'quality' ? 'quality' : 'comments')
+  }, [node.id, commentRequest])
   useEffect(() => {
     const req = ctx?.tabRequest
     if (req && req.entityId === node.id) setTab(req.tab || 'comments')
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ctx?.tabRequest?.nonce, node.id])
-  const shownTab = ['versions', 'properties'].includes(tab) ? tab : 'comments'
+  const shownTab =
+    ['versions', 'properties'].includes(tab) || (sectionQuality && tab === 'quality')
+      ? tab
+      : 'comments'
   const a = node.attributes || {}
   const title = nodeTitleOf(node) || t(`spec.kind.${node.kind}`)
   return (
@@ -92,8 +99,9 @@ export default function NodePanel({
         value={shownTab}
         onChange={setTab}
         testIdPrefix="node-tab-"
-        className="px-2"
+        className={sectionQuality ? 'flex-wrap px-1 [&>button]:!px-2' : 'px-2'}
         tabs={[
+          ...(sectionQuality ? [{ key: 'quality', label: t('qa.tab') }] : []),
           { key: 'properties', label: t('shell.panel.tab.properties') },
           {
             key: 'comments',
@@ -104,6 +112,11 @@ export default function NodePanel({
           { key: 'versions', label: t('bl.tab.versions') },
         ]}
       />
+      {shownTab === 'quality' && (
+        <div {...tabPanelProps(`${uid}-node`, shownTab)} className="px-3 py-2.5">
+          {sectionQuality}
+        </div>
+      )}
       {shownTab === 'comments' && (
         <div {...tabPanelProps(`${uid}-node`, shownTab)} className="px-3 py-2.5">
           {reviewNotes}

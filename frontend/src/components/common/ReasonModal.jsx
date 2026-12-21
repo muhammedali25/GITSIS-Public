@@ -135,7 +135,12 @@ export default function ReasonModal({
           <button
             type="button"
             onClick={submit}
-            disabled={busy || confirmDisabled || reason.trim().length < MIN_LEN || (Boolean(ackLabel) && !ack)}
+            disabled={
+              busy ||
+              confirmDisabled ||
+              reason.trim().length < MIN_LEN ||
+              (Boolean(ackLabel) && !ack)
+            }
             className={tone === 'danger' ? 'btn-danger' : 'btn-primary'}
             data-testid="reason-modal-confirm"
           >

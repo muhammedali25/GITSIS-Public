@@ -88,13 +88,15 @@ export function candidateSources(scope, { withText = false } = {}) {
       r."clearanceLevel", p.id AS "placementId", p."documentId",
       p."clearanceLevel" AS "placementClearance",
       (${documentId}::text IS NULL OR p."documentId" IS NOT DISTINCT FROM ${documentId}) AS "inScope",
-      r.type = ANY(${customerTypes}::text[]) AS customer
+      (COALESCE(p.customer, false) OR r.type = ANY(${customerTypes}::text[])) AS customer
       ${withText ? S`, r.description AS html` : Prisma.empty}
     FROM "Requirement" r
     LEFT JOIN LATERAL (
-      SELECT n.id, n."documentId", GREATEST(n."clearanceLevel", d."clearanceLevel") AS "clearanceLevel"
+      SELECT n.id, n."documentId", GREATEST(n."clearanceLevel", d."clearanceLevel") AS "clearanceLevel",
+        COALESCE(dt.role = 'customer', d."typeKey" = 'customer-requirements') AS customer
       FROM "DocumentNode" n
       JOIN "Document" d ON d."projectId" = n."projectId" AND d.id = n."documentId"
+      LEFT JOIN "DocumentType" dt ON dt."projectId" = d."projectId" AND dt.key = d."typeKey"
       WHERE n."projectId" = r."projectId" AND n."requirementId" = r.id
         AND n."clearanceLevel" <= ${level} AND d."clearanceLevel" <= ${level}
     ) p ON true

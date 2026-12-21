@@ -8,9 +8,8 @@
 //  koyma çizgisi, aralanan komşular ve hayalet kart DOM'a doğrudan yazılır.
 //
 //  Hareket (treeMotion.js + motion-product-tree.css): yerleşim değişince kartlar ve bağlar aynı
-//  karede kayar (FLIP); yeni kart üstün alt ucundan büyür; silinen yerinde küçülüp söner; açılan
-//  dalın çocukları 30 ms arayla dökülür, kapanan dal üstüne hızlıca toplanır; ilk açılış seviye
-//  seviye (en çok 600 ms, ziyaret başına bir kez). Hareket kapalıysa her şey anında.
+//  karede kayar (FLIP). Dallar üst karta doğru toplanır, açılırken aynı yolu izler.
+//  Seviye seviye giriş, listeye geçip dönüldüğünde tekrarlanmaz.
 //
 //  Klavye (role=tree, gezici odak): ← → kardeşler, ↑ üst, ↓ ilk çocuk (kapalıysa açar), Home/End,
 //  Enter ayrıntı, Insert / + alt kalem, F2 yerinde ad, Delete sil, Alt+oklar taşı (← → sıra,
@@ -44,21 +43,24 @@ import { DOCUMENT_MIME, hasDocumentDrag } from './listMoves.js'
 import { childrenOf, keyMove, navTarget, parentIdOf } from './treeModel.js'
 import { CARD_H, NODE_W, cullLayout, edgePath, layoutTree } from './treeLayout.js'
 import { insertionMarker, invalidSet, isPendingId, resolveDrop } from './dropTarget.js'
+import { partActions } from './partActions.js'
 import {
-  COLLAPSE_MS,
   EASE_IN,
+  EASE_OUT,
   ENTER_MS,
   EXIT_MS,
   GLIDE_MS,
   INTRO_TOTAL_MS,
-  STAGGER_MS,
-  EASE_OUT,
+  branchTrack,
   createAnimator,
+  filterTrack,
   motionAllowed,
+  sequenceBranches,
 } from './treeMotion.js'
 import ProductTreeNode from './ProductTreeNode.jsx'
 import ProductTreeMinimap from './ProductTreeMinimap.jsx'
 import '../../styles/motion-product-tree.css'
+import './branchMotion.css'
 
 export const CULL_AT = 300
 export const ZOOM_MIN = 0.2
@@ -66,10 +68,13 @@ export const ZOOM_MAX = 2
 const EDGE_BAND = 48
 const AUTO_PAN_MAX = 14
 const HOVER_EXPAND_MS = 600
-const MAX_STAGGER = 12
 const GRID = 20
 const noop = () => {}
 const quiet = (p) => Promise.resolve(p).catch(noop)
+const inView = (p, vp) =>
+  !vp.w ||
+  !vp.h ||
+  (p.x + NODE_W >= vp.x && p.x <= vp.x + vp.w && p.y + CARD_H >= vp.y && p.y <= vp.y + vp.h)
 
 const clampK = (k, minimum = ZOOM_MIN) => Math.min(ZOOM_MAX, Math.max(minimum, k))
 export function zoomAround(view, pt, factor, minimum = ZOOM_MIN) {
@@ -88,15 +93,21 @@ const sameDrop = (a, b) =>
 
 export default function ProductTreeCanvas({
   tree,
+  partTree = tree,
+  introRef,
   expanded,
   onToggle,
   selectedId,
   onSelect,
   onOpen,
+  onExplode,
   onAddChild,
   onEdit,
   onRequestDelete,
   onRequestLinkDocs,
+  onRequestLinkReqs,
+  onLevels,
+  onCms,
   matches = null,
   matchNonce = 0,
   firstMatchId = null,
@@ -120,11 +131,11 @@ export default function ProductTreeCanvas({
   const edgeEls = useRef(new Map())
   const prevRef = useRef(null)
   const prevIds = useRef(new Set())
-  const introDone = useRef(false)
+  const localIntroDone = useRef(false)
+  const introDone = introRef ?? localIntroDone
   const viewReady = useRef(false)
   const minScale = useRef(ZOOM_MIN)
   const dropFromRef = useRef(null)
-  const pendingPlan = useRef(null)
   const candRef = useRef(null)
   const panRef = useRef(null)
   const pinchRef = useRef(null)
@@ -144,9 +155,12 @@ export default function ProductTreeCanvas({
   const [renamingId, setRenamingId] = useState(null)
   const [menu, setMenu] = useState(null)
   const [drag, setDrag] = useState(null)
-  const [ghosts, setGhosts] = useState([])
+  const [transition, setTransition] = useState(null)
+  const [groups, setGroups] = useState(() => new Map())
 
   const index = tree.index
+  const parts = partTree.index
+  const narrowed = parts !== index
   const indexRef = useRef(index)
   indexRef.current = index
   const treeRef = useRef(tree)
@@ -156,8 +170,50 @@ export default function ProductTreeCanvas({
   keyOfRef.current = keyOf
   const canEdit = Boolean(tree.canEdit)
 
+  // Group only the existing direct leaves. Moves and edits still use the complete index.
+  const toggleGroup = useCallback(
+    (id) => {
+      setGroups((prev) => {
+        const next = new Map(prev)
+        if (next.has(id)) next.delete(id)
+        else {
+          const leaves = childrenOf(parts, id).filter(
+            (part) => !isPendingId(part.id) && !childrenOf(index, part.id).length,
+          )
+          if (leaves.length) next.set(id, new Set(leaves.map((part) => part.id)))
+        }
+        return next
+      })
+    },
+    [parts, index],
+  )
+  // Search and external selection must always be able to reveal a grouped item.
+  useEffect(() => {
+    if (!groups.size) return
+    const next = new Map(groups)
+    for (const [id, leaves] of groups) {
+      if (!expanded.has(id) || !index.byId.has(id) || matches || leaves.has(selectedId)) {
+        next.delete(id)
+      }
+    }
+    if (next.size !== groups.size) setGroups(next)
+  }, [groups, expanded, index, matches, selectedId])
+  const { displayIndex, counts } = useMemo(() => {
+    const counts = new Map()
+    if (!groups.size || matches) return { displayIndex: parts, counts }
+    const children = new Map(parts.children)
+    for (const [id, leaves] of groups) {
+      if (!expanded.has(id) || leaves.has(selectedId)) continue
+      const all = childrenOf(parts, id)
+      const kept = all.filter((part) => !leaves.has(part.id) || childrenOf(index, part.id).length)
+      if (all.length === kept.length) continue
+      counts.set(id, all.length - kept.length)
+      children.set(id, kept)
+    }
+    return { displayIndex: { ...parts, children }, counts }
+  }, [parts, groups, index, expanded, matches, selectedId])
   const isOpen = useCallback((id) => expanded.has(id), [expanded])
-  const layout = useMemo(() => layoutTree(index, isOpen), [index, isOpen])
+  const layout = useMemo(() => layoutTree(displayIndex, isOpen), [displayIndex, isOpen])
   const layoutRef = useRef(layout)
   layoutRef.current = layout
   const cullOn = layout.order.length > CULL_AT
@@ -166,6 +222,13 @@ export default function ProductTreeCanvas({
   const revealRef = useRef(null)
   const focusReq = useRef(null)
   const showMinimap = layout.order.length >= 8
+  const minimapLayout = showMinimap ? layout : transition?.closingMap
+
+  // Dal açıldığında harita yeniden kurulabilir veya ölçeği değişebilir.
+  // Kullanıcının ilk kaydırmasını beklemeden çerçeveyi mevcut görünüme yerleştir.
+  useLayoutEffect(() => {
+    minimapApi.current?.setViewport(viewportWorld(viewRef.current, sizeRef.current))
+  }, [minimapLayout])
 
   const animator = useMemo(
     () =>
@@ -175,13 +238,16 @@ export default function ProductTreeCanvas({
       }),
     [],
   )
-  useEffect(() => () => animator.stop(false), [animator])
 
   // --- Görünüm (ref + doğrudan DOM) ------------------------------------------------------------
   const applyView = useCallback(() => {
     const v = viewRef.current
     const w = worldRef.current
-    if (w) w.style.transform = `translate(${v.x}px, ${v.y}px) scale(${v.k})`
+    if (w) {
+      w.style.transform = `translate(${v.x}px, ${v.y}px) scale(${v.k})`
+      // Sığdırılmış geniş ağaçlarda da bağlantının ekrandaki kalınlığını koru.
+      w.style.setProperty('--pt-line-min', `${1 / v.k}px`)
+    }
     const host = hostRef.current
     if (host) {
       const g = GRID * v.k
@@ -204,11 +270,18 @@ export default function ProductTreeCanvas({
       }
     }
   }, [])
-  const stopTween = () => {
+  const stopTween = useCallback(() => {
     if (tweenRef.current && typeof cancelAnimationFrame === 'function')
       cancelAnimationFrame(tweenRef.current)
     tweenRef.current = 0
-  }
+  }, [])
+  useEffect(
+    () => () => {
+      stopTween()
+      animator.stop()
+    },
+    [animator, stopTween],
+  )
   const setView = useCallback(
     (v) => {
       viewRef.current = { x: v.x, y: v.y, k: clampK(v.k, minScale.current) }
@@ -225,10 +298,11 @@ export default function ProductTreeCanvas({
         return
       }
       const from = { ...viewRef.current }
+      if (from.x === to.x && from.y === to.y && from.k === to.k) return
       let start = null
       const step = (now) => {
         if (start == null) start = now
-        const p = Math.min(1, (now - start) / GLIDE_MS)
+        const p = motionAllowed() ? Math.min(1, (now - start) / GLIDE_MS) : 1
         const e = EASE_OUT(p)
         setView(
           p === 1
@@ -243,7 +317,7 @@ export default function ProductTreeCanvas({
       }
       tweenRef.current = requestAnimationFrame(step)
     },
-    [setView],
+    [setView, stopTween],
   )
   const panBy = (dx, dy) => {
     const v = viewRef.current
@@ -356,8 +430,19 @@ export default function ProductTreeCanvas({
     if (!cullRect) return { ids: extraIds, edges: [] }
     const c = cullLayout(layout, cullRect)
     for (const x of extraIds) c.ids.add(x)
+    // Yeni yerleşimde alan dışına çıkacak kardeşleri hareket bitmeden sökme.
+    if (transition) {
+      for (const id of layout.order) {
+        const tr = transition.tracks.get(keyOf(id))
+        if (tr && tr.from.o !== 0 && inView(tr.from, cullRect)) c.ids.add(id)
+      }
+      const drawn = new Set(c.edges.map((e) => e.to))
+      for (const e of layout.edges) {
+        if (!drawn.has(e.to) && (c.ids.has(e.from) || c.ids.has(e.to))) c.edges.push(e)
+      }
+    }
     return { ids: layout.order.filter((id) => c.ids.has(id)), edges: c.edges }
-  }, [cullOn, cullRect, layout, extraIds])
+  }, [cullOn, cullRect, layout, extraIds, transition, keyOf])
 
   const docById = useMemo(
     () => new Map((tree.documents || []).map((d) => [d.id, d])),
@@ -369,10 +454,10 @@ export default function ProductTreeCanvas({
   )
   const sibPos = useMemo(() => {
     const m = new Map()
-    for (const list of index.children.values())
+    for (const list of displayIndex.children.values())
       list.forEach((it, i) => m.set(it.id, [i + 1, list.length]))
     return m
-  }, [index])
+  }, [displayIndex])
   const selPath = useMemo(() => {
     const s = new Set()
     let cur = selectedId && index.byId.has(selectedId) ? selectedId : null
@@ -392,197 +477,243 @@ export default function ProductTreeCanvas({
     null
 
   // --- Yerleşim değişimi: FLIP planı -------------------------------------------------------------
-  const runPlan = useCallback(
-    (plan) => {
-      const tracks = new Map()
-      for (const [k, tr] of plan.tracks) if (tr.exit || nodeEls.current.has(k)) tracks.set(k, tr)
-      animator.run({
-        tracks,
-        edges: plan.edges,
-        rest: plan.rest,
-        onDone: plan.ghostKeys.size
-          ? () => setGhosts((g) => g.filter((x) => !plan.ghostKeys.has(x.gkey)))
-          : undefined,
-      })
-    },
-    [animator],
-  )
-
   useLayoutEffect(() => {
-    const L = layout
     const kf = keyOfRef.current
+    const prev = prevRef.current
+    const filtering = prev && prev.narrowed !== narrowed
+    let changed = !prev || prev.pos.size !== layout.order.length
     const next = {
+      narrowed,
       pos: new Map(),
       idOf: new Map(),
       parentKeyOf: new Map(),
       items: new Map(),
       depth: new Map(),
+      siblings: new Map(),
+      badges: new Map(),
+      groupOffsets: new Map(),
+      minimap: showMinimap ? layout : null,
     }
-    for (const id of L.order) {
-      const n = L.nodes.get(id)
+    // Karma dalda +N rozeti aç/kapa düğmesinin solunda. Dönüşümden önceki
+    // yerel ölçü, tuval yakınlaştırılsa da iki yönde aynı noktayı verir.
+    for (const id of counts.keys()) {
+      if (!childrenOf(displayIndex, id).length) continue
+      const badge = nodeEls.current.get(kf(id))?.querySelector('.pt-group')
+      if (!badge?.offsetWidth) continue
+      const offset = badge.offsetLeft + badge.offsetWidth / 2 - NODE_W / 2
+      for (const leaf of groups.get(id) || []) {
+        if (!layout.nodes.has(leaf) && parentIdOf(index, leaf) === id)
+          next.groupOffsets.set(kf(leaf), offset)
+      }
+    }
+    for (const id of layout.order) {
+      const n = layout.nodes.get(id)
       const key = kf(id)
+      const parent = n.parentId ? kf(n.parentId) : null
+      const old = prev?.pos.get(key)
+      if (!old || old.x !== n.x || old.y !== n.y || prev.parentKeyOf.get(key) !== parent)
+        changed = true
       next.pos.set(key, { x: n.x, y: n.y })
       next.idOf.set(key, id)
-      next.parentKeyOf.set(key, n.parentId ? kf(n.parentId) : null)
+      next.parentKeyOf.set(key, parent)
       next.items.set(key, index.byId.get(id))
       next.depth.set(key, n.depth)
+      next.siblings.set(key, sibPos.get(id))
+      const kidCount = childrenOf(displayIndex, id).length
+      if (kidCount) next.badges.set(key, { kidCount, hiddenCount: layout.hidden.get(id) || 0 })
     }
-    const prev = prevRef.current
     const beforeIds = prevIds.current
     prevRef.current = next
     prevIds.current = new Set(index.byId.keys())
-    if (!L.order.length) {
-      // Boş ağaçla açıldı: ilk eklenen kalem "büyüyerek" gelir (açılış gösterisi yok).
+    if (!layout.order.length) {
       if (!prev) introDone.current = true
+      animator.stop()
       return
     }
     if (!viewReady.current) fit(false)
     const motion = motionAllowed()
     const rest = (k) => next.pos.get(k) || null
+    const parentOf = (k) => next.parentKeyOf.get(k)
     const tracks = new Map()
-
-    // İlk açılış: seviye seviye (ziyaret başına bir kez).
-    if (!prev || (!prev.pos.size && !introDone.current)) {
-      if (!introDone.current && motion) {
-        introDone.current = true
-        let maxD = 1
-        for (const d of next.depth.values()) maxD = Math.max(maxD, d)
-        const step = maxD > 1 ? Math.min(110, (INTRO_TOTAL_MS - ENTER_MS) / (maxD - 1)) : 0
-        for (const [key, to] of next.pos)
-          tracks.set(key, {
-            from: { x: to.x, y: to.y - 12, s: 0.97, o: 0 },
-            to: { ...to, s: 1, o: 1 },
-            delay: (next.depth.get(key) - 1) * step,
-            dur: ENTER_MS,
-          })
-        const edges = L.edges.map((e) => ({ parent: kf(e.from), child: kf(e.to) }))
-        runPlan({ tracks, edges, rest, ghostKeys: new Set() })
-      }
-      introDone.current = true
+    // Aynı yerleşimde veri yenilemesi veya geçici kimliğin değişmesi hareketi başa sarmasın.
+    if (!changed && !dropFromRef.current) {
+      if (!motion) animator.stop()
       return
     }
-    introDone.current = true
 
     const dropFrom = dropFromRef.current
     dropFromRef.current = null
-    const rank = new Map()
-    for (const [key, to] of next.pos) {
-      let from = animator.positionOf(key) || prev.pos.get(key)
-      if (dropFrom && dropFrom.key === key) from = { ...dropFrom.pos, s: 1, o: 1 }
-      if (from) {
-        const moved =
-          Math.abs(from.x - to.x) > 0.5 ||
-          Math.abs(from.y - to.y) > 0.5 ||
-          (from.s ?? 1) !== 1 ||
-          (from.o ?? 1) !== 1
-        if (moved) tracks.set(key, { from, to: { ...to, s: 1, o: 1 }, dur: GLIDE_MS })
-        continue
-      }
-      const id = next.idOf.get(key)
-      const pk = next.parentKeyOf.get(key)
-      if (!beforeIds.has(id)) {
-        // Yeni kalem: üstün alt ucundan büyür.
-        const anchor = pk ? next.pos.get(pk) : null
+    const intro = !introDone.current && !prev?.pos.size
+    introDone.current = true
+    if (!motion) {
+      if (animator.busy()) animator.run({ tracks, rest, parentOf })
+      return
+    }
+
+    if (!prev || intro) {
+      if (!intro) return
+      let maxD = 1
+      for (const d of next.depth.values()) maxD = Math.max(maxD, d)
+      const step = maxD > 1 ? Math.min(48, (INTRO_TOTAL_MS - ENTER_MS) / (maxD - 1)) : 0
+      for (const [key, to] of next.pos)
         tracks.set(key, {
-          from: anchor
-            ? { x: anchor.x, y: anchor.y + CARD_H * 0.5, s: 0.35, o: 0 }
-            : { x: to.x, y: to.y - 12, s: 0.9, o: 0 },
-          to: { ...to, s: 1, o: 1 },
+          from: { x: to.x, y: to.y - 6, s: 0.99, o: 0 },
+          to,
+          delay: (next.depth.get(key) - 1) * step,
           dur: ENTER_MS,
         })
-        continue
+      const edges = layout.edges.map((e) => ({ parent: kf(e.from), child: kf(e.to) }))
+      animator.run({ tracks, edges, rest, parentOf })
+      return
+    }
+
+    // Önce-sıra sayesinde çocuğun iki ucunu planlarken üst kartın rotası hazırdır.
+    for (const [key, to] of next.pos) {
+      const parent = parentOf(key)
+      const from =
+        dropFrom?.key === key ? dropFrom.pos : animator.positionOf(key) || prev.pos.get(key)
+      const returning = animator.positionOf(`x:${key}`)
+      if (from) {
+        if (from.x !== to.x || from.y !== to.y || (from.s ?? 1) !== 1 || (from.o ?? 1) !== 1)
+          tracks.set(key, filtering ? filterTrack(from, to, narrowed) : { from, to, dur: GLIDE_MS })
+      } else if (filtering) {
+        tracks.set(key, filterTrack(null, to, narrowed, returning))
+      } else if (parent && (returning || beforeIds.has(next.idOf.get(key)))) {
+        const upper = tracks.get(parent)
+        tracks.set(
+          key,
+          branchTrack({
+            parent,
+            start: upper?.from || rest(parent),
+            end: rest(parent),
+            from: returning,
+            to,
+            groupOffset: prev.groupOffsets.get(key),
+            level: (upper?.level ?? -1) + 1,
+            siblings: next.siblings.get(key),
+            closing: false,
+          }),
+        )
+      } else {
+        // Yeni kalem, yerleşimdeki üstünün altından büyür.
+        const p = parent && (tracks.get(parent)?.from || rest(parent))
+        const origin = p ? { x: p.x, y: p.y + CARD_H * (p.s ?? 1) } : { x: to.x, y: to.y - 6 }
+        tracks.set(key, { from: { ...origin, s: 0.88, o: 0 }, to, dur: ENTER_MS })
       }
-      // Açılan dal: önceden görünen en yakın atadan dökülür.
-      let a = pk
-      while (a && !prev.pos.has(a)) a = next.parentKeyOf.get(a)
-      const anchor = a ? next.pos.get(a) : null
-      const r = rank.get(a) || 0
-      rank.set(a, r + 1)
-      tracks.set(key, {
-        from: anchor ? { x: anchor.x, y: anchor.y + 20, s: 0.6, o: 0 } : { ...to, s: 0.9, o: 0 },
-        to: { ...to, s: 1, o: 1 },
-        delay: Math.min(r, MAX_STAGGER) * STAGGER_MS,
-        dur: ENTER_MS,
+    }
+
+    const edges = []
+    for (const e of layout.edges) {
+      const child = kf(e.to)
+      const parent = kf(e.from)
+      if (tracks.has(child) || tracks.has(parent)) edges.push({ parent, child })
+    }
+
+    // Kapanan alt ağaç da aynı üstten alta sırayı izler. Bir başka dal açıldığında
+    // henüz toplanmamış kartların son görünen karesi kaybolmaz.
+    const ghosts = []
+    const resolve = treeRef.current.resolveId || ((x) => x)
+    const previousArea = prev.pos.size > CULL_AT ? cullRect : null
+    const close = (g, from) => {
+      const { gkey, parentKey } = g
+      const parent = next.pos.has(parentKey) ? parentKey : `x:${parentKey}`
+      const upper = tracks.get(parent)
+      const start = upper?.from || rest(parent)
+      const end = upper?.to || rest(parent)
+      const item = index.byId.get(resolve(g.id))
+      if (filtering && item) {
+        tracks.set(gkey, filterTrack(from, null, narrowed))
+      } else if (item && start && end) {
+        tracks.set(
+          gkey,
+          branchTrack({
+            parent,
+            start,
+            end,
+            from,
+            groupOffset: next.groupOffsets.get(g.key),
+            level: (upper?.level ?? -1) + 1,
+            siblings: g.siblings,
+            closing: true,
+          }),
+        )
+      } else {
+        tracks.set(gkey, {
+          from,
+          to: { ...from, s: 0.96, o: 0 },
+          dur: EXIT_MS,
+          ease: EASE_IN,
+          exit: true,
+        })
+      }
+      if (start) edges.push({ parent, child: gkey })
+      ghosts.push({
+        ...g,
+        // Kapanan kartın içeriğini her çizimde güncel görünür dizinden al.
+        // Yalnız silme geçişi önceki kartın kısa süreli kopyasını kullanır.
+        id: item?.id ?? g.id,
+        item: item ? null : g.item,
+        pos: from,
+        edgeFrom: start,
+        drawCard: !previousArea || inView(from, previousArea),
       })
     }
 
-    // Çıkanlar: kapanan dal üstüne toplanır; silinen yerinde küçülüp söner.
-    const born = []
-    if (motion) {
-      const resolve = treeRef.current.resolveId || ((x) => x)
-      for (const [key, p] of prev.pos) {
-        if (next.pos.has(key)) continue
-        const from = animator.positionOf(key) || { ...p, s: 1, o: 1 }
-        if ((from.o ?? 1) < 0.05) continue
-        const id = prev.idOf.get(key)
-        const alive = index.byId.has(resolve(id))
-        let to
-        let dur
-        if (alive) {
-          let a = prev.parentKeyOf.get(key)
-          while (a && !next.pos.has(a)) a = prev.parentKeyOf.get(a)
-          const anchor = a ? next.pos.get(a) : null
-          to = anchor ? { x: anchor.x, y: anchor.y + 20, s: 0.6, o: 0 } : { ...from, s: 0.9, o: 0 }
-          dur = COLLAPSE_MS
-        } else {
-          to = { ...from, s: 0.85, o: 0 }
-          dur = EXIT_MS
-        }
-        const gkey = `x:${key}`
-        tracks.set(gkey, { from, to, dur, ease: EASE_IN, exit: true })
-        born.push({
-          gkey,
+    for (const [key, p] of prev.pos) {
+      if (next.pos.has(key)) continue
+      close(
+        {
           key,
-          id,
+          gkey: `x:${key}`,
+          id: prev.idOf.get(key),
           item: prev.items.get(key),
           depth: prev.depth.get(key),
-          pos: { x: from.x, y: from.y },
+          siblings: prev.siblings.get(key),
+          badge: prev.badges.get(key),
           parentKey: prev.parentKeyOf.get(key),
-        })
-      }
+        },
+        animator.positionOf(key) || p,
+      )
     }
-    const edges = []
-    for (const e of L.edges) {
-      const ck = kf(e.to)
-      const pk = kf(e.from)
-      if (tracks.has(ck) || tracks.has(pk)) edges.push({ parent: pk, child: ck })
+    for (const g of transition?.ghosts || []) {
+      const from = animator.positionOf(g.gkey)
+      if (from && !next.pos.has(g.key) && index.byId.has(resolve(g.id))) close(g, from)
     }
-    const ghostKeys = new Set(born.map((g) => g.gkey))
-    for (const g of born) {
-      if (!g.parentKey) continue
-      const parent = next.pos.has(g.parentKey)
-        ? g.parentKey
-        : ghostKeys.has(`x:${g.parentKey}`)
-          ? `x:${g.parentKey}`
-          : null
-      if (parent) {
-        g.edgeParent = parent
-        g.edgeFrom = next.pos.get(parent) || born.find((x) => x.gkey === parent)?.pos || null
-        edges.push({ parent, child: g.gkey })
-      }
+    if (!tracks.size && !animator.busy()) return
+    sequenceBranches(tracks)
+    const keep = ghosts.length > 0 || cullOn
+    animator.run({
+      tracks,
+      edges,
+      rest,
+      parentOf,
+      onDone: keep ? () => setTransition(null) : undefined,
+    })
+    if (keep && animator.busy()) {
+      const closingMap = !showMinimap && ghosts.some((g) => !g.item) ? prev.minimap : null
+      setTransition({ tracks, ghosts, closingMap })
     }
-    if (!tracks.size) return
-    const plan = { tracks, edges, rest, ghostKeys }
-    if (born.length) {
-      pendingPlan.current = plan
-      setGhosts((old) => [
-        ...old.filter((x) => !ghostKeys.has(x.gkey) && !next.pos.has(x.key)),
-        ...born,
-      ])
-    } else runPlan(plan)
-    // Sürükleme sürerken (ör. üstünde beklenen dal açıldı) hedef göstergesi yeniden hesaplanır.
     if (dragRef.current) refreshDropRef.current?.()
-  }, [layout, index, animator, runPlan, fit, applyView])
+  }, [
+    layout,
+    narrowed,
+    index,
+    animator,
+    fit,
+    introDone,
+    sibPos,
+    transition,
+    cullOn,
+    cullRect,
+    displayIndex,
+    counts,
+    groups,
+    showMinimap,
+  ])
 
   useLayoutEffect(() => {
-    const plan = pendingPlan.current
-    if (!plan) return
-    pendingPlan.current = null
-    runPlan(plan)
-  }, [ghosts, runPlan])
-
-  // Görünür küme değişince (kaydırma) yeni kartlar konumlarını React'ten alır; canlandırmadakiler
-  // canlandırıcıdan (bir sonraki karede yazılır).
+    animator.sync()
+  }, [animator, visible, transition])
 
   // --- Odak ve seçim ----------------------------------------------------------------------------
   const focusCard = useCallback((id) => {
@@ -627,7 +758,17 @@ export default function ProductTreeCanvas({
 
   // Odak isteği (arama Enter, silme sonrası): kart yerleşimde varsa odaklanır.
   useEffect(() => {
-    if (focusTarget?.id) focusReq.current = focusTarget.id
+    if (!focusTarget?.id) return
+    focusReq.current = focusTarget.id
+    setGroups((prev) => {
+      for (const [id, leaves] of prev) {
+        if (!leaves.has(focusTarget.id)) continue
+        const next = new Map(prev)
+        next.delete(id)
+        return next
+      }
+      return prev
+    })
   }, [focusTarget])
   useEffect(() => {
     const id = focusReq.current
@@ -838,15 +979,13 @@ export default function ProductTreeCanvas({
     if (gw && to) {
       const kf = keyOfRef.current
       const L = layoutRef.current
-      const near = new Map()
       const edges = []
       for (const e of L.edges)
         if (e.to === d.id || e.from === d.id) {
           edges.push({ parent: kf(e.from), child: kf(e.to) })
-          for (const id of [e.from, e.to])
-            near.set(kf(id), { x: L.nodes.get(id).x, y: L.nodes.get(id).y })
         }
       animator.run({
+        continueLayout: true,
         tracks: new Map([
           [
             d.key,
@@ -854,7 +993,7 @@ export default function ProductTreeCanvas({
           ],
         ]),
         edges,
-        rest: (k) => near.get(k) || null,
+        rest: (k) => prevRef.current.pos.get(k) || null,
       })
     }
   }
@@ -1053,14 +1192,41 @@ export default function ProductTreeCanvas({
   }, [])
 
   // --- Tıklama (olay devri) ---------------------------------------------------------------------
-  const openMenuAt = (id, el) => {
+  const openMenuAt = (id, el, point) => {
     const host = hostRef.current?.getBoundingClientRect()
     const r = el?.getBoundingClientRect?.()
     const anchor =
       host && r ? { x: r.right - host.left - 4, y: r.bottom - host.top + 4 } : { x: 24, y: 24 }
     setFocusedId(id)
     onSelect?.(id)
-    setMenu({ id, anchor })
+    setMenu({ id, anchor: point || anchor })
+  }
+  const onContextMenu = (e) => {
+    if (
+      e.shiftKey ||
+      e.defaultPrevented ||
+      dragRef.current ||
+      !e.currentTarget.contains(e.target) ||
+      e.target.closest(
+        'input,button,textarea,select,label,a,img,[contenteditable],[role="menu"],[role="dialog"]',
+      )
+    )
+      return
+    const card = e.target.closest('[data-pt-id]')
+    if (!card) return
+    const selection = window.getSelection()
+    if (selection && !selection.isCollapsed && selection.containsNode?.(card, true)) return
+    const id = card.getAttribute('data-pt-id')
+    if (!index.byId.has(id)) return
+    e.preventDefault()
+    e.stopPropagation()
+    const rect = e.currentTarget.getBoundingClientRect()
+    focusCard(id)
+    openMenuAt(
+      id,
+      card,
+      e.clientX || e.clientY ? { x: e.clientX - rect.left, y: e.clientY - rect.top } : null,
+    )
   }
   const onClick = (e) => {
     if (suppressClick.current) return
@@ -1074,7 +1240,10 @@ export default function ProductTreeCanvas({
       const docId = e.target.closest('[data-pt-action]').getAttribute('data-doc-id')
       if (docId) onOpenDoc?.(docId)
     } else if (action === 'toggle') onToggle?.(id)
-    else if (action === 'add') onAddChild?.(id)
+    else if (action === 'ungroup') {
+      toggleGroup(id)
+      focusCard(id)
+    } else if (action === 'add') onAddChild?.(id)
     else if (action === 'more-docs') {
       onSelect?.(id)
       onOpen?.(id)
@@ -1091,7 +1260,7 @@ export default function ProductTreeCanvas({
 
   // --- Klavye -------------------------------------------------------------------------------------
   const onKeyDown = (e) => {
-    if (isTypingTarget(e.target) || dragRef.current) return
+    if (e.defaultPrevented || isTypingTarget(e.target) || dragRef.current) return
     const id = rovingId
     if (!id) return
     const k = e.key
@@ -1099,7 +1268,7 @@ export default function ProductTreeCanvas({
     if (arrow && e.altKey) {
       e.preventDefault()
       if (!canEdit) return
-      const to = keyMove(index, id, k)
+      const to = keyMove(index, id, k, parts)
       if (to) {
         if (to.parentId && !expanded.has(to.parentId)) onToggle?.(to.parentId, true)
         quiet(tree.move(id, to)).then(() => focusCard(id))
@@ -1109,7 +1278,11 @@ export default function ProductTreeCanvas({
     if (e.altKey || e.ctrlKey || e.metaKey) return
     if (arrow || k === 'Home' || k === 'End') {
       e.preventDefault()
-      const r = navTarget(index, id, k, isOpen)
+      if (k === 'ArrowDown' && counts.has(id) && !childrenOf(displayIndex, id).length) {
+        toggleGroup(id)
+        return
+      }
+      const r = navTarget(displayIndex, id, k, isOpen)
       if (r.expand) onToggle?.(r.expand, true)
       if (r.id) moveFocus(r.id)
       return
@@ -1128,11 +1301,14 @@ export default function ProductTreeCanvas({
       e.preventDefault()
       onRequestDelete?.(id)
     } else if ((k === 'F10' && e.shiftKey) || k === 'ContextMenu') {
+      if (e.target.closest?.('input,button,textarea,select,label,a,img,[contenteditable]')) return
       e.preventDefault()
+      e.stopPropagation()
       openMenuAt(id, nodeElOf(id))
     } else if (k === '*') {
       e.preventDefault()
-      onToggle?.(id)
+      if (counts.has(id)) toggleGroup(id)
+      else onToggle?.(id)
     }
   }
   const onRenameDone = useCallback(
@@ -1199,6 +1375,7 @@ export default function ProductTreeCanvas({
     apiRef,
     () => ({
       fit: () => fit(true),
+      ungroupAll: () => setGroups(new Map()),
       zoomIn: () => zoomBy(1.25),
       zoomOut: () => zoomBy(1 / 1.25),
       center: (id) => centerOnId(id),
@@ -1212,38 +1389,36 @@ export default function ProductTreeCanvas({
   )
 
   // --- Menü -----------------------------------------------------------------------------------
-  const menuItems = useMemo(() => {
-    if (!menu) return []
-    const id = menu.id
-    const pending = isPendingId(id)
-    const items = [{ key: 'open', label: t('pt.menu.open'), onSelect: () => onOpen?.(id) }]
-    if (canEdit) {
-      items.push(
+  const menuPart = menu && index.byId.get(menu.id)
+  const canGroup =
+    menuPart &&
+    !matches &&
+    expanded.has(menu.id) &&
+    childrenOf(parts, menu.id).some(
+      (part) => !isPendingId(part.id) && !childrenOf(index, part.id).length,
+    )
+  const menuItems = menuPart
+    ? partActions(
+        menu.id,
         {
-          key: 'add',
-          label: t('pt.menu.addChild'),
-          onSelect: () => onAddChild?.(id),
-          disabled: pending,
+          tree: partTree,
+          expanded,
+          onToggle,
+          onOpen,
+          onExplode,
+          onGroup: canGroup ? toggleGroup : null,
+          groupedCount: counts.get(menu.id),
+          onAddChild,
+          onEdit,
+          onRequestDelete,
+          onRequestLinkDocs,
+          onRequestLinkReqs,
+          onLevels,
+          onCms,
         },
-        { key: 'edit', label: t('pt.menu.edit'), onSelect: () => onEdit?.(id), disabled: pending },
-        {
-          key: 'docs',
-          label: t('pt.menu.linkDocs'),
-          onSelect: () => onRequestLinkDocs?.(id),
-          disabled: pending,
-        },
-        {
-          key: 'delete',
-          label: t('pt.menu.delete'),
-          onSelect: () => onRequestDelete?.(id),
-          danger: true,
-          separatorBefore: true,
-          disabled: pending,
-        },
+        t,
       )
-    }
-    return items
-  }, [menu, canEdit, t, onOpen, onAddChild, onEdit, onRequestLinkDocs, onRequestDelete])
+    : []
 
   // --- Çizim ------------------------------------------------------------------------------------
   const registerNode = useCallback((key, el) => {
@@ -1256,7 +1431,7 @@ export default function ProductTreeCanvas({
   }
 
   const dragItem = drag ? index.byId.get(drag.id) : null
-  const ghostPos = (g) => g.pos
+  const ghosts = transition?.ghosts.filter((g) => g.item || index.byId.has(g.id)) || []
 
   return (
     <div
@@ -1264,6 +1439,7 @@ export default function ProductTreeCanvas({
       className="pt-canvas relative h-full min-h-0 w-full overflow-hidden"
       data-testid="pt-canvas"
       data-dragging={drag ? 'true' : undefined}
+      onContextMenu={onContextMenu}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
@@ -1301,6 +1477,7 @@ export default function ProductTreeCanvas({
                 key={ck}
                 ref={edgeRef(ck)}
                 className="pt-edge"
+                data-pt-child={ck}
                 d={edgePath(p, c)}
                 data-dim={matches && !matches.has(e.to) ? 'true' : undefined}
                 data-hl={selPath.has(e.to) ? 'true' : undefined}
@@ -1313,6 +1490,9 @@ export default function ProductTreeCanvas({
                 key={g.gkey}
                 ref={edgeRef(g.gkey)}
                 className="pt-edge"
+                data-pt-child={g.gkey}
+                data-dim={matches && !matches.has(g.id) ? 'true' : undefined}
+                data-hl={selPath.has(g.id) ? 'true' : undefined}
                 d={edgePath(g.edgeFrom, g.pos)}
               />
             ) : null,
@@ -1323,7 +1503,7 @@ export default function ProductTreeCanvas({
           const item = index.byId.get(id)
           const key = keyOf(id)
           const docs = docsOf(id)
-          const kids = childrenOf(index, id).length
+          const kids = childrenOf(displayIndex, id).length
           const [pos, size] = sibPos.get(id) || [1, 1]
           return (
             <ProductTreeNode
@@ -1338,6 +1518,7 @@ export default function ProductTreeCanvas({
               docCount={docs.length || Number(item?.documentCount) || 0}
               reqCount={Number(item?.requirementCount) || 0}
               kidCount={kids}
+              groupedCount={counts.get(id) || 0}
               hiddenCount={layout.hidden.get(id) || 0}
               open={expanded.has(id)}
               selected={selectedId === id}
@@ -1359,25 +1540,34 @@ export default function ProductTreeCanvas({
             />
           )
         })}
-        {ghosts.map((g) => (
-          <ProductTreeNode
-            key={g.gkey}
-            nodeKey={g.gkey}
-            id={g.id}
-            item={g.item}
-            pos={ghostPos(g)}
-            depth={g.depth || 1}
-            levelLabel={tree.levelName(g.depth || 1)}
-            docs={[]}
-            docCount={Number(g.item?.documentCount) || 0}
-            reqCount={Number(g.item?.requirementCount) || 0}
-            kidCount={0}
-            hiddenCount={0}
-            ghost
-            t={t}
-            registerNode={registerNode}
-          />
-        ))}
+        {ghosts.map((g) => {
+          if (!g.drawCard) return null
+          // Toplanırken belge rozetleri karttan önce kaybolmasın.
+          const item = index.byId.get(g.id) || g.item
+          const docs = index.byId.has(g.id) ? docsOf(g.id) : []
+          return (
+            <ProductTreeNode
+              key={g.gkey}
+              nodeKey={g.gkey}
+              id={g.id}
+              item={item}
+              pos={g.pos}
+              depth={g.depth || 1}
+              levelLabel={tree.levelName(g.depth || 1)}
+              docs={docs}
+              docCount={docs.length || Number(item?.documentCount) || 0}
+              reqCount={Number(item?.requirementCount) || 0}
+              kidCount={g.badge?.kidCount || 0}
+              hiddenCount={g.badge?.hiddenCount || 0}
+              open={Boolean(g.badge && !g.badge.hiddenCount)}
+              selected={selectedId === g.id}
+              dim={Boolean(matches) && !matches.has(g.id)}
+              ghost
+              t={t}
+              registerNode={registerNode}
+            />
+          )
+        })}
         <div ref={insertRef} className="pt-insert" aria-hidden="true">
           <span className="pt-insert-line" />
           <span className="pt-insert-cap" style={{ top: -1 }} />
@@ -1452,20 +1642,23 @@ export default function ProductTreeCanvas({
         </button>
       </div>
 
-      {showMinimap && (
-        <ProductTreeMinimap
-          layout={layout}
-          selectedId={selectedId}
-          apiRef={minimapApi}
-          label={t('pt.minimap')}
-          onJump={(pt) => {
-            const v = viewRef.current
-            const s = sizeRef.current
-            stopTween()
-            setView({ x: s.w / 2 - pt.x * v.k, y: s.h / 2 - pt.y * v.k, k: v.k })
-          }}
-        />
-      )}
+      {/* Sabit taşıyıcı, hızlı yön değişiminde o anki saydamlıktan devam eder. */}
+      <div className="pt-minimap absolute bottom-3 right-3 z-10" aria-hidden={!showMinimap}>
+        {minimapLayout && (
+          <ProductTreeMinimap
+            layout={minimapLayout}
+            selectedId={selectedId}
+            apiRef={minimapApi}
+            label={t('pt.minimap')}
+            onJump={(pt) => {
+              const v = viewRef.current
+              const s = sizeRef.current
+              stopTween()
+              setView({ x: s.w / 2 - pt.x * v.k, y: s.h / 2 - pt.y * v.k, k: v.k })
+            }}
+          />
+        )}
+      </div>
 
       {drag &&
         dragItem &&
@@ -1499,11 +1692,11 @@ export default function ProductTreeCanvas({
           document.body,
         )}
 
-      {menu && (
+      {menuPart && menuItems.length > 0 && (
         <MapContextMenu
           anchor={menu.anchor}
           containerRef={hostRef}
-          label={t('pt.menu.label')}
+          label={[t('pt.menu.label'), menuPart.partNo, menuPart.name].filter(Boolean).join(' · ')}
           items={menuItems}
           testId="pt-menu"
           onClose={() => setMenu(null)}

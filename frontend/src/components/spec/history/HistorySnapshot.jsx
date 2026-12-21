@@ -1,4 +1,6 @@
-import { useCallback, useId, useState } from 'react'
+import { useCallback, useId, useLayoutEffect, useRef, useState } from 'react'
+import { prefersReducedMotion } from '../../../utils/motion.js'
+import './versionMotion.css'
 import { useLang } from '../../../context/LanguageContext.jsx'
 import { getHistoryBaselineItem } from '../../../services/documentHistoryService.js'
 import { stripHtml } from '../../../utils/format.js'
@@ -67,12 +69,34 @@ function SnapshotRow({ row, frozen, projectId, docId, baselineId }) {
   )
 }
 
-export default function HistorySnapshot({ projectId, docId, point, state }) {
+export default function HistorySnapshot({ projectId, docId, point, state, direction }) {
   const { t } = useLang()
   const headingId = useId()
   const [visible, setVisible] = useState(FROZEN_PAGE_SIZE)
   const frozen = point.kind === 'baseline'
   const data = state.data
+  const root = useRef(null)
+  const ready = Boolean(data) && state.pages === 1
+  useLayoutEffect(() => {
+    if (!ready || !direction || document.hidden || prefersReducedMotion()) return
+    const section = root.current
+    section.dataset.gsScrub = direction
+    let timer
+    const clear = () => {
+      section.removeEventListener('animationend', finish)
+      section.removeEventListener('animationcancel', finish)
+      clearTimeout(timer)
+      delete section.dataset.gsScrub
+    }
+    const finish = (event) => {
+      if (event.animationName === 'gs-snapshot-in') clear()
+    }
+    section.addEventListener('animationend', finish)
+    section.addEventListener('animationcancel', finish)
+    // Fallback when the pseudo-element is never painted (e.g. a hidden panel).
+    timer = setTimeout(clear, 520)
+    return clear
+  }, [direction, ready])
   const rows = frozen ? (data?.outline || []).slice(0, visible) : data?.nodes || []
   const total = frozen ? data?.outline?.length : data?.total
   const hasMore = frozen ? visible < total : data?.nextOffset != null
@@ -84,11 +108,13 @@ export default function HistorySnapshot({ projectId, docId, point, state }) {
   const documents = new Map((data?.documents || []).map((doc) => [doc.id, doc]))
   return (
     <section
+      ref={root}
       aria-labelledby={headingId}
+      aria-busy={state.loading}
       className="min-w-0 space-y-3 rounded-lg border border-ui-line bg-ui-surface p-3 sm:p-4"
       data-testid="document-history-snapshot"
     >
-      <h3 id={headingId} className="text-sm font-bold">
+      <h3 id={headingId} className="gs-snapshot-title text-sm font-bold">
         {t(frozen ? 'docHistory.frozenOutline' : 'docHistory.outline')}
       </h3>
       <HistoryStatus

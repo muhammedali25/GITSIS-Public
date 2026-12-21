@@ -20,7 +20,6 @@ export function parseSource(value) {
   return { kind: s.slice(0, i), key: s.slice(i + 1) }
 }
 
-
 // Yalnız madde bağı taşıyan doğrudan kenarlar. Atıf bir üst ilişkisi değildir.
 const ITEM_EDGES = new Set(['satisfies', 'derived', 'verifies'])
 
@@ -30,21 +29,28 @@ export function mappedDirections(edges, source, target) {
   const keys = new Set()
   for (const { fromDocumentId: from, toDocumentId: to, kind } of edges) {
     if (!ITEM_EDGES.has(kind) || from === to) continue
-    const direction = from === source && to === target ? 'reverse'
-      : to === source && from === target ? 'forward' : ''
-    if (direction) keys.add((kind === 'verifies' ? LINK_TYPE.VERIFIES : LINK_TYPE.SATISFIES) + '|' + direction)
+    const direction =
+      from === source && to === target
+        ? 'reverse'
+        : to === source && from === target
+          ? 'forward'
+          : ''
+    if (direction)
+      keys.add((kind === 'verifies' ? LINK_TYPE.VERIFIES : LINK_TYPE.SATISFIES) + '|' + direction)
   }
   return keys
 }
 
 export function workbenchPairs(pairs, directions) {
-  return (pairs || []).map(pair => {
-    const allowed = (pair.allowed || []).filter(a => {
+  return (pairs || []).map((pair) => {
+    const allowed = (pair.allowed || []).filter((a) => {
       if (![LINK_TYPE.SATISFIES, LINK_TYPE.VERIFIES].includes(a.type)) return false
       if (directions && !directions.has(a.type + '|' + a.direction)) return false
       const forward = a.direction === 'forward'
-      return a.fromId === (forward ? pair.sourceId : pair.targetId)
-        && a.toId === (forward ? pair.targetId : pair.sourceId)
+      return (
+        a.fromId === (forward ? pair.sourceId : pair.targetId) &&
+        a.toId === (forward ? pair.targetId : pair.sourceId)
+      )
     })
     return { ...pair, allowed }
   })
@@ -346,9 +352,8 @@ export function bulkBody(option, allPairs, { abortOnError = false, rationale = '
     if (candidate) return [{ fromId: candidate.fromId, toId: candidate.toId, type: candidate.type }]
     // Ön denetim dışında, doğrudan verilen uç çiftleri için eski yardımcı sözleşmesi.
     if ('allowed' in p || 'blocked' in p || 'existing' in p || option.pairs) return []
-    const [fromId, toId] = option.direction === 'reverse'
-      ? [p.targetId, p.sourceId]
-      : [p.sourceId, p.targetId]
+    const [fromId, toId] =
+      option.direction === 'reverse' ? [p.targetId, p.sourceId] : [p.sourceId, p.targetId]
     return [{ fromId, toId, type: option.type }]
   })
   // D1: isteğe bağlı ortak bağ gerekçesi (boşsa gönderilmez).

@@ -224,6 +224,7 @@ model SystemSetting {
 
 // --- Projeler ---------------------------------------------------------------
 model Project {
+  euroOfficeFiles EuroOfficeFile[]
   addressKey String? @unique
   whatIfPublications WhatIfPublication[]
   approvalDeadlines   ApprovalDeadline[]
@@ -358,6 +359,7 @@ model Project {
   comments             Comment[]
   savedViews           SavedView[]
   components           Component[]
+  interfaces           ProjectInterface[]
   idCounters           IdCounter[]
   usedIdentifiers      UsedIdentifier[]
   qualityResults       QualityResult[]
@@ -482,6 +484,7 @@ model ArchivedAuditLog {
 //  o andaki tüm Requirement/TestCase/GlossaryTerm + Link kayıtlarını
 //  JSON blob olarak saklar (salt okunur, gelecek restore/diff için).
 model ProjectSnapshot {
+  wordPublication DocumentWordPublication?
   // Legacy snapshots default to the highest level until the forward backfill
   // computes the maximum classification of their frozen and live contents.
   clearanceLevel       Int                 @default(5)
@@ -790,10 +793,46 @@ model Component {
   specDocuments Document[]
   // Urun agaci: kalem <-> belge bagi (cok-cok). Document.componentId "birincil" kalemdir.
   documentLinks ComponentDocument[]
+  outgoingInterfaces ProjectInterface[] @relation("InterfaceSource")
+  incomingInterfaces ProjectInterface[] @relation("InterfaceTarget")
 
+  @@unique([projectId, id], map: "Component_projectId_id_interfaces_key")
   @@unique([projectId, partNo])
   @@index([projectId, parentId])
   @@index([projectId, clearanceLevel])
+}
+
+// The deployment migration also enforces case-insensitive code uniqueness,
+// distinct endpoints, a positive period and deferred component constraints.
+model ProjectInterface {
+  id                   String   @id @default(uuid())
+  projectId            String
+  code                 String   @db.VarChar(80)
+  name                 String   @db.VarChar(200)
+  sourceId             String
+  targetId             String
+  kind                 String
+  protocol             String   @default("") @db.VarChar(200)
+  messageId            String   @default("") @db.VarChar(120)
+  signal               String   @default("") @db.VarChar(200)
+  unit                 String   @default("") @db.VarChar(64)
+  periodMs             Float?
+  description          String   @default("") @db.VarChar(4000)
+  documentIds          String[] @default([])
+  requirementIds       String[] @default([])
+  testIds              String[] @default([])
+  impactDocumentIds    String[] @default([])
+  impactRequirementIds String[] @default([])
+  impactTestIds        String[] @default([])
+  revision             Int      @default(1)
+  needsReview          Boolean  @default(false)
+  project              Project   @relation(fields: [projectId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  source               Component @relation("InterfaceSource", fields: [projectId, sourceId], references: [projectId, id], onDelete: NoAction, onUpdate: NoAction)
+  target               Component @relation("InterfaceTarget", fields: [projectId, targetId], references: [projectId, id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([projectId, sourceId], map: "ProjectInterface_source")
+  @@index([projectId, targetId], map: "ProjectInterface_target")
+  @@index([documentIds], type: Gin, map: "ProjectInterface_documents")
 }
 
 // Urun agaci (08-urun-agaci-tasarimi): bir belge birden cok kaleme, bir kalem birden cok belgeye
@@ -1427,11 +1466,50 @@ model DocumentType {
   @@index([projectId])
 }
 
+// Content-addressed revisions remain readable from document snapshots.
+model EuroOfficeFile {
+  projectId  String
+  documentId String
+  hash       String
+  content    Bytes
+  createdAt  DateTime @default(now())
+  project    Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  @@id([projectId, documentId, hash])
+}
+
+model EuroOfficeSession {
+  id         String @id @default(uuid())
+  projectId  String
+  documentId String
+  userId     String
+  tv         Int
+  level      Int
+  key        String @unique
+  sourceHash String
+  editable   Boolean
+  state      String @default("editing")
+  initial    Bytes?
+  draft      Bytes?
+  revision   Int @default(0)
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  document   Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  @@index([documentId, userId])
+  @@index([expiresAt])
+}
+
 // --- Belge kabi (DOORS formal modulu / Polarion LiveDoc karsiligi) -------------
 //  `classified`: heading/text dugumleri belgenin etiketini miras alir.
 //  `code` proje icinde tekildir ve DEGISMEZ; silinen belgenin kodu bir daha
 //  kullanilmaz (UsedIdentifier kind='documentCode').
 model Document {
+  coverMetadata DocumentWordCover?
+  retiredNumbers Tdk28DeletedRequirement[]
+  euroOfficeHash String?
+  euroOfficeSize Int?
+  // Null keeps previous Word files and non-Office documents unchanged.
+  euroOfficeFormat String?
+  euroOfficeSessions EuroOfficeSession[]
   cmsNumberRequestId String? @unique
   qdmsProcess      QdmsProcess?
   clearanceLevel   Int              @default(1)
@@ -1493,6 +1571,49 @@ model Document {
   @@index([projectId])
   @@index([projectId, typeKey])
   @@index([projectId, clearanceLevel])
+}
+
+// Keep a removed number with its document. Deleting the original requirement
+// must not release its identifier, so requirementId intentionally has no FK.
+model Tdk28DeletedRequirement {
+  documentId     String
+  document       Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  requirementId  String
+  text_id        String
+  type           String
+  clearanceLevel Int
+  parentNodeId   String?
+  sortKey        String
+
+  @@id([documentId, requirementId])
+  @@index([requirementId])
+}
+
+// Immutable publication and the access scope needed to download it.
+model DocumentWordPublication {
+  baselineId     String          @id
+  baseline       ProjectSnapshot @relation(fields: [baselineId], references: [id], onDelete: Cascade)
+  publishedAt    DateTime
+  ownerId        String
+  approverId     String
+  format         String
+  language       String
+  clearanceLevel Int
+  scopeCount     Int
+  fileIds        String[]
+  referenceScope Json            @db.JsonB
+  contextScope   Json            @default("[]") @db.JsonB
+  fileName       String
+  fileHash       String
+  bytes          Bytes
+}
+
+model DocumentWordCover {
+  documentId String   @id
+  document   Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  wordCover  Json     @db.JsonB
+  revision   Int      @default(1)
+  updatedAt  DateTime @default(now()) @updatedAt
 }
 
 // Never recycle an issued number when its document or project is removed.

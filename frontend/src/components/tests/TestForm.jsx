@@ -314,7 +314,12 @@ export default function TestForm({ open, onClose, editing }) {
           <span className="label" id={`${uid}-steps-label`}>
             {t('tv.steps')}
           </span>
-          <StepsEditor projectId={projectId} entityId={isEdit ? editing?.id : undefined} rows={stepRows} onChange={setStepRows} />
+          <StepsEditor
+            projectId={projectId}
+            entityId={isEdit ? editing?.id : undefined}
+            rows={stepRows}
+            onChange={setStepRows}
+          />
           {isEdit && (
             <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
               {t('tv.editResetNote')}

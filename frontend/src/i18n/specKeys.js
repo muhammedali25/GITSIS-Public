@@ -7,6 +7,7 @@
 export const SPEC_STRINGS = {
   tr: {
     'page.specDocuments.title': 'Dokümanlar',
+    'page.documentCompatibility.title': 'Doküman Uyumluluk Merkezi',
     'page.specDocuments.sub': 'Dokümanlarınızı hazırlayın ve haritada birbirine bağlayın',
     'page.specDocument.title': 'Şartname',
     'page.specDocument.sub': 'Dokümanın sıralı, numaralı görünümü; yerinde düzenleme',
@@ -16,7 +17,7 @@ export const SPEC_STRINGS = {
     'spec.new.button': 'Yeni doküman',
     'spec.new.title': 'Yeni doküman',
     'spec.new.sub':
-      'Dokümana ad, kısa kod ve içerik türü verin; hazır şablon yoktur. Kod değişmez.',
+      'Dokümanın adını, sabit kısa kodunu ve türünü belirleyin. Şablon kullanmak için bir amaç seçin.',
     'spec.new.namePh': 'Örn. Sistem Gereksinimleri',
     'spec.new.shortCode': 'Kısa kod',
     'spec.new.shortCode.help': 'Addaki baş harflerden önerilir. Doküman kodu bu koddur.',
@@ -25,8 +26,12 @@ export const SPEC_STRINGS = {
     'spec.new.content': 'İçerik',
     'spec.attach.accept': 'Buraya şu dosya türlerini bırakabilirsiniz: {formats}',
     'spec.new.content.requirement': 'Gereksinim',
-    'spec.new.content.requirement.help': 'TİD, SGD veya YGÖ için gereksinim maddeleri ve düz metin',
+    'spec.new.content.requirement.help':
+      'Teknik şartname, sistem, arayüz ve konfigürasyon elemanı gereksinimleri ile düz metin',
     'spec.new.content.design': 'Tasarım',
+    'spec.new.content.structured': 'Yapılandırılmış Doküman',
+    'spec.new.content.structured.help':
+      'Test planları, tasarım, arayüz kontrolü, sürüm açıklamaları, analiz ve raporlar',
     'spec.new.content.design.help': 'Mimari, arayüz ve tasarım açıklamaları (YTT, DTT)',
     'spec.new.content.test': 'Test',
     'spec.new.content.test.help': 'Test senaryoları, beklenen sonuçlar ve düz metin',
@@ -220,7 +225,7 @@ export const SPEC_STRINGS = {
     'spec.review.add': 'Yorum ekle',
     'spec.review.empty': 'Henüz yorum yok.',
     'spec.tools.files': 'Dosyalar ve yazdırma',
-    'spec.tools.review': 'İnceleme ve sürümler',
+    'spec.tools.review': 'Gözden Geçirme Ve Versiyonlar',
     'spec.tools.view': 'Görünüm',
     'spec.tools.settings': 'Doküman ayarları',
     'spec.act.edit': 'Düzenle',
@@ -250,16 +255,19 @@ export const SPEC_STRINGS = {
     'spec.node.converted.text': 'Madde açıklamaya çevrildi',
     'spec.node.converted.heading': 'Madde başlığa çevrildi',
     'spec.node.convert.purge.title': 'Maddeyi çöp kutusuna taşı',
-    'spec.node.convert.purge.warning': "Madde bu dokümandan çıkar ve projenin çöp kutusuna taşınır. Tüm bağları kaldırılır. Bağlı kayıtlar korunur, ancak kapsam değişebilir.",
-    'spec.trash.links': "Kaldırılacak görünür bağ sayısı {n}",
-    'spec.trash.none': "Bu madde için görünür bağ bulunamadı.",
-    'spec.trash.partial': "Liste eksik olabilir. Listelenmeyen bağlar da kaldırılır.",
-    'spec.trash.restore': "Geri yüklerseniz maddeyi dokümana yeniden eklemeniz gerekebilir. Yalnızca hâlâ geçerli bağlar geri kurulur.",
-    'spec.trash.locked': "Bu madde kilitli olduğu için çöp kutusuna taşınamaz.",
-    'spec.trash.children': "Bu maddeye bağlı alt maddeler veya alt bloklar var. Önce bunları başka bir yere taşıyın.",
-    'spec.trash.requirement': "Gereksinim",
-    'spec.trash.test': "Test",
-    'spec.trash.term': "Terim",
+    'spec.node.convert.purge.warning':
+      'Madde bu dokümandan çıkar ve projenin çöp kutusuna taşınır. Tüm bağları kaldırılır. Bağlı kayıtlar korunur, ancak kapsam değişebilir.',
+    'spec.trash.links': 'Kaldırılacak görünür bağ sayısı {n}',
+    'spec.trash.none': 'Bu madde için görünür bağ bulunamadı.',
+    'spec.trash.partial': 'Liste eksik olabilir. Listelenmeyen bağlar da kaldırılır.',
+    'spec.trash.restore':
+      'Geri yüklerseniz maddeyi dokümana yeniden eklemeniz gerekebilir. Yalnızca hâlâ geçerli bağlar geri kurulur.',
+    'spec.trash.locked': 'Bu madde kilitli olduğu için çöp kutusuna taşınamaz.',
+    'spec.trash.children':
+      'Bu maddeye bağlı alt maddeler veya alt bloklar var. Önce bunları başka bir yere taşıyın.',
+    'spec.trash.requirement': 'Gereksinim',
+    'spec.trash.test': 'Test',
+    'spec.trash.term': 'Terim',
     'spec.node.convert.text.title': 'Açıklamaya çevir',
     'spec.node.convert.text.warning':
       'Blok açıklama metni olur; gereksinim kaydı çöp kutusuna gider ve bağları kalkar. Onaylı, alt maddesi ya da alt bloğu olan kayıt çevrilemez.',
@@ -371,7 +379,8 @@ export const SPEC_STRINGS = {
     'spec.err.CANNOT_OUTDENT': 'Bölümden çıkarılamaz: blok zaten en üst düzeyde.',
     'spec.err.SAME_DOCUMENT': 'Farklı bir hedef doküman seçin.',
     'spec.err.NODE_HAS_CHILDREN': 'Alt bloğu olan blok aktarılamaz; önce alt blokları taşıyın.',
-    'spec.err.INVALID_DERIVATION': 'Bu iki madde için doküman haritasında uygun bir bağlantı bulunmuyor.',
+    'spec.err.INVALID_DERIVATION':
+      'Bu iki madde için doküman haritasında uygun bir bağlantı bulunmuyor.',
     'spec.err.INVALID_METHOD': 'Planlanan doğrulama yöntemi geçersiz.',
     'spec.err.INVALID_FIELD': 'Bir alan geçersiz ya da çok uzun.',
     'spec.err.REASON_REQUIRED': 'Gerekçe gerekli (en az 3 harf ya da rakam).',
@@ -389,6 +398,7 @@ export const SPEC_STRINGS = {
     'spec.field.stockNumber.help':
       'Stock number of the system or product described by this document; separate from Part No.',
     'page.specDocuments.title': 'Documents',
+    'page.documentCompatibility.title': 'Document Compatibility Center',
     'page.specDocuments.sub': 'Write your documents and link them to each other on the map',
     'page.specDocument.title': 'Specification',
     'page.specDocument.sub': 'Ordered, numbered view of the document; edit in place',
@@ -398,7 +408,7 @@ export const SPEC_STRINGS = {
     'spec.new.button': 'New document',
     'spec.new.title': 'New document',
     'spec.new.sub':
-      'Give the document a name, a short code and a content kind; there are no ready-made templates. The code never changes.',
+      'Set the document name, permanent short code and type. Choose a purpose to use a template.',
     'spec.new.namePh': 'e.g. System Requirements',
     'spec.new.shortCode': 'Short code',
     'spec.new.shortCode.help':
@@ -408,10 +418,14 @@ export const SPEC_STRINGS = {
     'spec.new.content': 'Content',
     'spec.attach.accept': 'You can drop these file types here: {formats}',
     'spec.new.content.requirement': 'Requirements',
-    'spec.new.content.requirement.help': 'Requirements, headings and plain text',
+    'spec.new.content.requirement.help':
+      'System, interface and configuration item requirements, technical specifications and plain text',
     'spec.new.content.test': 'Tests',
     'spec.new.content.test.help': 'Test scenarios, headings and plain text',
     'spec.new.content.design': 'Design',
+    'spec.new.content.structured': 'Structured Document',
+    'spec.new.content.structured.help':
+      'Test plans, design, interface control, version descriptions, analysis and reports',
     'spec.new.content.design.help': 'Architecture, interface and design descriptions',
     'spec.new.content.analysis': 'Analysis and reports',
     'spec.new.content.analysis.help': 'Methods, findings and evaluation results',
@@ -624,16 +638,19 @@ export const SPEC_STRINGS = {
     'spec.node.converted.text': 'Item converted to note',
     'spec.node.converted.heading': 'Item converted to heading',
     'spec.node.convert.purge.title': 'Move item to trash',
-    'spec.node.convert.purge.warning': "This item leaves the document and moves to the project trash. All its links are removed. Linked records remain, but coverage may change.",
-    'spec.trash.links': "Visible links to be removed · {n}",
-    'spec.trash.none': "No links are visible for this item.",
-    'spec.trash.partial': "The preview may be incomplete. Unlisted links will also be removed.",
-    'spec.trash.restore': "If restored, the item may need to be added back to the document. Only links that are still valid can be restored.",
-    'spec.trash.locked': "This item is locked and cannot be moved to trash.",
-    'spec.trash.children': "Move the child items or blocks elsewhere before moving this item to trash.",
-    'spec.trash.requirement': "Requirement",
-    'spec.trash.test': "Test",
-    'spec.trash.term': "Term",
+    'spec.node.convert.purge.warning':
+      'This item leaves the document and moves to the project trash. All its links are removed. Linked records remain, but coverage may change.',
+    'spec.trash.links': 'Visible links to be removed · {n}',
+    'spec.trash.none': 'No links are visible for this item.',
+    'spec.trash.partial': 'The preview may be incomplete. Unlisted links will also be removed.',
+    'spec.trash.restore':
+      'If restored, the item may need to be added back to the document. Only links that are still valid can be restored.',
+    'spec.trash.locked': 'This item is locked and cannot be moved to trash.',
+    'spec.trash.children':
+      'Move the child items or blocks elsewhere before moving this item to trash.',
+    'spec.trash.requirement': 'Requirement',
+    'spec.trash.test': 'Test',
+    'spec.trash.term': 'Term',
     'spec.node.convert.text.title': 'Convert to note',
     'spec.node.convert.text.warning':
       'The block becomes a note text; the requirement record moves to the trash and its links are removed. An approved item, or one with child items or child blocks, cannot be converted.',
@@ -749,7 +766,8 @@ export const SPEC_STRINGS = {
     'spec.err.SAME_DOCUMENT': 'The target document is the same document.',
     'spec.err.NODE_HAS_CHILDREN':
       'A block with child blocks cannot be transferred; move its children first.',
-    'spec.err.INVALID_DERIVATION': 'There is no compatible connection for these items on the document map.',
+    'spec.err.INVALID_DERIVATION':
+      'There is no compatible connection for these items on the document map.',
     'spec.err.INVALID_METHOD': 'Invalid planned verification method.',
     'spec.err.INVALID_FIELD': 'A field is invalid or too long.',
     'spec.err.REASON_REQUIRED': 'A reason is required (at least 3 letters or digits).',

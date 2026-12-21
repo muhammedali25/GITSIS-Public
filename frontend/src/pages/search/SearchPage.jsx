@@ -1,4 +1,5 @@
 import HeadingHelp from '../../components/common/HeadingHelp.jsx'
+import ContextActions, { actionTarget } from '../../components/ui/ContextActions.jsx'
 // ============================================================================
 //  SearchPage.jsx — "Ara" (Aşama 2b-3, Y-3): sunucu tarafı tam metin arama sayfası (araçlar).
 //  Kod, başlık, açıklama (HTML'siz), öznitelik, bölüm numarası, test adımı, belge başlığı, sözlük,
@@ -103,12 +104,20 @@ export function paramsFromFilters(f) {
   return p
 }
 
-function ResultRow({ r, onOpen, showProject, t }) {
+function ResultRow({ r, onOpen, showProject, onFilter, t }) {
+  const { lang } = useLang()
+  const en = lang === 'en'
+  const type = t(`nav2.search.type.${r.type}`)
+  const caption = r.code || r.title || type
   const crumbs = r.breadcrumb?.length ? r.breadcrumb : null
   return (
-    <li className="border-b border-ui-line last:border-b-0">
+    <li
+      {...actionTarget}
+      className="flex items-center gap-1 border-b border-ui-line pr-2 last:border-b-0"
+    >
       <a
         href="#open"
+        data-context-delegate=""
         data-result
         data-testid="search-result"
         data-type={r.type}
@@ -116,7 +125,7 @@ function ResultRow({ r, onOpen, showProject, t }) {
           e.preventDefault()
           onOpen(r)
         }}
-        className="ui-focus block px-3 py-2.5 hover:bg-ui-surface-2"
+        className="ui-focus block min-w-0 flex-1 px-3 py-2.5 hover:bg-ui-surface-2"
       >
         <div className="flex flex-wrap items-center gap-2">
           <Badge tone="neutral">{t(`nav2.search.type.${r.type}`)}</Badge>
@@ -155,6 +164,27 @@ function ResultRow({ r, onOpen, showProject, t }) {
           </p>
         )}
       </a>
+      <ContextActions
+        label={`${caption} · ${en ? 'Result Actions' : 'Sonuç İşlemleri'}`}
+        items={[
+          resultLink(r) && {
+            key: 'open',
+            label: en ? 'Open Result' : 'Sonucu Aç',
+            onSelect: () => onOpen(r),
+          },
+          RESULT_TYPES.includes(r.type) && {
+            key: 'type',
+            label: en ? `Show Only This Type · ${type}` : `Yalnız Bu Türü Göster · ${type}`,
+            onSelect: () => onFilter({ types: [r.type] }),
+          },
+          r.status &&
+            STATUSES.includes(r.status) && {
+              key: 'status',
+              label: en ? 'Show Same Status' : 'Aynı Durumdakileri Göster',
+              onSelect: () => onFilter({ status: r.status }),
+            },
+        ]}
+      />
     </li>
   )
 }
@@ -350,7 +380,11 @@ function ProjectSearch({ projectId }) {
             {t('nav2.search.title')}
           </h1>
         </HeadingHelp>
-        <form role="search" onSubmit={onSubmit} className="flex min-w-0 flex-1 basis-72 flex-wrap items-center gap-2">
+        <form
+          role="search"
+          onSubmit={onSubmit}
+          className="flex min-w-0 flex-1 basis-72 flex-wrap items-center gap-2"
+        >
           <input
             type="search"
             value={draft}
@@ -608,6 +642,7 @@ function ProjectSearch({ projectId }) {
                   key={`${r.projectId}:${r.type}:${r.id}`}
                   r={r}
                   onOpen={open}
+                  onFilter={setFilters}
                   showProject={filters.scope === 'all'}
                   t={t}
                 />

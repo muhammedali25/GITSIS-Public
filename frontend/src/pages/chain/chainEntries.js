@@ -8,7 +8,7 @@ import { lazy } from 'react'
 export const CHAIN_ENTRIES = [
   {
     key: 'ingestion',
-    workspace: 'docs',
+    workspace: 'outputs',
     // 2b-3 (K-1): gezintide yalnız "İçe aktar" merkezi görünür; sihirbaz adresi aynen çalışır.
     hidden: true,
     labelKey: 'chain.nav.ingestion',
@@ -19,7 +19,7 @@ export const CHAIN_ENTRIES = [
   },
   {
     key: 'capture-rules',
-    workspace: 'docs',
+    workspace: 'outputs',
     // 7a: İçe aktar merkezinden ve müşteri belgesi sihirbazından açılır; gezintide ayrı giriş yoktur.
     hidden: true,
     labelKey: 'tpl.cap.nav',

@@ -5,9 +5,11 @@
 //  madde panelinin başlığına bağlanır; palet ve belge değiştirici aynı depoyu kullanır.
 //  `variant="row"`: belgenin "Diğer" listesinde WatchToggle'ın satır biçimiyle aynı yazılı düğme.
 // ============================================================================
+import { useEffect, useState } from 'react'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { emitNotice } from '../../utils/notify.js'
 import { Button, Tooltip } from '../ui/index.js'
+import ActionMark from '../ui/ActionMark.jsx'
 import { useActiveProjectId, useFavorites } from './useFavorites.js'
 
 export function StarGlyph({ filled, size = 15 }) {
@@ -41,24 +43,41 @@ export default function FavoriteStar({
   const activeProjectId = useActiveProjectId()
   const { has, isPending, toggle } = useFavorites()
   const pid = projectId ?? activeProjectId
+  const [result, setResult] = useState(null)
+  useEffect(() => {
+    if (!result) return
+    const timer = setTimeout(() => setResult(null), 1500)
+    return () => clearTimeout(timer)
+  }, [result])
   if (!entityId || !pid) return null
   const on = has(entityType, entityId)
   const busy = isPending(entityType, entityId)
   const label = busy ? t('ux262.e.favoritePending') : on ? t('fav.remove') : t('fav.add')
-  const onClick = () =>
-    toggle({ projectId: pid, entityType, entityId, code, title }).catch(() =>
-      emitNotice('fav.failed'),
-    )
+  const target = JSON.stringify([pid, entityType, entityId])
+  const state = result?.target === target && result.on === on ? result.state : 'idle'
+  const onClick = async () => {
+    setResult(null)
+    try {
+      // The store changes optimistically. Only the resolved write confirms it.
+      // false means a successful removal, undefined means no write.
+      const saved = await toggle({ projectId: pid, entityType, entityId, code, title })
+      if (typeof saved === 'boolean') setResult({ target, on: saved, state: 'success' })
+    } catch {
+      setResult({ target, on, state: 'error' })
+      emitNotice('fav.failed')
+    }
+  }
   if (variant === 'row')
     return (
       <Button
         className="min-h-[36px] w-full"
         onClick={onClick}
         loading={busy}
+        actionIcon={<StarGlyph filled={on} size={14} />}
+        actionState={state}
         aria-pressed={on}
         data-testid="favorite-star"
       >
-        {!busy && <StarGlyph filled={on} size={14} />}
         {label}
       </Button>
     )
@@ -71,19 +90,15 @@ export default function FavoriteStar({
         aria-busy={busy}
         disabled={busy}
         data-testid="favorite-star"
+        data-action-state={busy ? 'pending' : state}
         onClick={onClick}
-        className={`ui-focus inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md hover:bg-ui-surface-3 ${
+        className={`gx-press ui-focus inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md hover:bg-ui-surface-3 ${
           on ? 'text-ui-warn' : 'text-ui-text-3 hover:text-ui-text'
         } ${className}`}
       >
-        {busy ? (
-          <span
-            aria-hidden="true"
-            className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-current border-t-transparent"
-          />
-        ) : (
+        <ActionMark state={busy ? 'pending' : state}>
           <StarGlyph filled={on} size={size} />
-        )}
+        </ActionMark>
       </button>
     </Tooltip>
   )

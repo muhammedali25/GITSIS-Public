@@ -10,6 +10,7 @@
 //    POST   /document-types/apply-profile         profilin eksik tiplerini ekle (proje lideri)
 //    GET    /spec-documents                       belge listesi (sinirli)
 //    POST   /spec-documents                       belge olustur       (manage_documents)
+//         multipart: metadata + file               serbest DOCX/XLSX   (+ read, write, ingest_document)
 //    GET    /spec-documents/unfiled               hicbir belgede olmayan gereksinimler (sayfali);
 //                                                 ?kind=testcase testleri listeler; totals ikisinin sayisi
 //    GET    /spec-documents/:docId                belge + dugum agaci (duz DFS listesi)
@@ -28,9 +29,18 @@
 //  DEGISTIRMEZ; bolum numaralari okumada hesaplanir.
 // ============================================================================
 import { documentClassFor } from './documentClassification.js';
+import { readWordCover, saveWordCover, wordCoverState } from './wordCover.js';
+import { mountCompatibilityRoutes } from './documentCompatibility.js';
+import { purposeSummary, purposeView, requestedPurpose } from './documentPurpose.js';
+import { officeSettings } from './euroOfficeProtocol.js';
+import { MAX_OFFICE_BYTES } from './euroOfficeStorage.js';
+import { prepareFreeSpreadsheet } from './freeSpreadsheet.js';
+import { prepareFreeWord } from './freeWordImport.js';
 import { withDocxWriteScope } from './docxWriteScope.js';
 import { cmsConfig } from './cmsAdapter.js';
 import express from 'express';
+import multer from 'multer';
+import { promisify } from 'node:util';
 import { createHash, randomBytes } from 'node:crypto';
 import { profileModelRows } from './dataModelProfiles.js';
 import {
@@ -80,6 +90,7 @@ import { setVersionMeta, versionSourceOf } from './versionMeta.js';
 import { optionalChangeNote, normalizeReason, isMeaningfulReason } from './reason.js';
 import { afterItemChangeTx } from './proposals.js';
 import { prepareNewTestCase, createTestCaseTx } from './itemCreate.js';
+import { documentRequirementIds, nextTdk28Ids, readDeletedRequirements, rememberRequirement } from './tdk28.js';
 import { assertMayUnlistTx } from './approverLists.js';
 import { moveToTrash } from './trashPlus.js';
 import { recomputeProjectApprovals } from './approvals.js';
@@ -109,7 +120,10 @@ import {
 import { assertQdmsEdit, qdmsContentLocked, qdmsDisplayStatus, qdmsGuardOf, qdmsGuardsFor } from './qdmsGuard.js';
 import { documentMilestones } from './documentMilestones.js';
 import { cmsNumberRouter, consumeCmsNumber, prepareCmsNumber } from './cmsNumbers.js';
-import { applyOutlineTx, mountOutlineRoutes, outlineUpload, prepareOutline } from './outlineStart.js';
+import { applyOutlineTx, applyPurposeTx, mountOutlineRoutes, prepareOutline } from './outlineStart.js';
+import { invalidPlan, limitError as outlineLimit } from './outlinePlan.js';
+import { TEMPLATE_LIMITS } from './docxTemplate.js';
+import { uploadGate } from './uploadGate.js';
 
 export const DOC_NODE_MAX = 20000;
 export const DOC_LIST_MAX = 500;
@@ -225,6 +239,7 @@ export const CUSTOM_CONTENT_NODE_KINDS = Object.freeze({
   requirement: ['heading', 'text', 'requirement', 'clause'],
   design: ['heading', 'text'],
   analysis: ['heading', 'text'],
+  structured: ['heading', 'text'],
   test: ['heading', 'text', 'testItem'],
   mixed: ['heading', 'text', 'requirement', 'clause', 'testItem'],
   text: ['heading', 'text'],
@@ -233,7 +248,7 @@ export const CUSTOM_CONTENTS = Object.keys(CUSTOM_CONTENT_NODE_KINDS);
 
 /**
  * POST /spec-documents `custom` gövdesini doğrular: ad 1–120 karakter, kısaltma mevcut kural
- * (documentTypeNameFields), içerik dört değerden biri.
+ * (documentTypeNameFields), içerik desteklenen bir yazım türü.
  * @returns {{name: string, shortCode: string, content: string}}
  */
 export function normalizeCustomDocument(input) {
@@ -446,6 +461,11 @@ export async function redactHiddenParents(db, pid, docs) {
 
 export function documentView(d, extra = {}) {
   return {
+    ...(d.euroOfficeFormat === 'xlsx'
+      ? { officeFormat: 'xlsx', nativeSpreadsheet: true, officeBytes: d.euroOfficeSize }
+      : d.euroOfficeHash
+        ? { nativeWord: true, wordBytes: d.euroOfficeSize }
+        : {}),
     id: d.id,
     projectId: d.projectId,
     typeKey: d.typeKey,
@@ -806,12 +826,14 @@ export async function imagePlacementTx(tx, doc, headingId) {
 }
 
 /** Ust dugum kurali + derinlik + dongu. */
-async function assertParent(db, doc, parentNodeId, kind, movingId = null) {
+export async function assertParent(db, doc, parentNodeId, kind, movingId = null) {
   if (!parentNodeId) return null;
   const parent = await db.documentNode.findFirst({ where: { id: String(parentNodeId), documentId: doc.id } });
   if (!parent) throw bad('Üst düğüm bu dokümanda bulunamadı.', 400, 'INVALID_NODE_PARENT');
   if (kind === 'heading' && parent.kind !== 'heading')
     throw bad('Başlık yalnızca başka bir başlığın altına konabilir.', 400, 'INVALID_NODE_PARENT');
+  if (['requirement', 'testItem'].includes(kind) && ['requirement', 'testItem'].includes(parent.kind))
+    throw bad('Bir madde başka bir maddenin içine yerleştirilemez.', 400, 'INVALID_NODE_PARENT');
   if (!CONTAINER_KINDS.has(parent.kind))
     throw bad(`“${parent.kind}” türündeki düğümün altına düğüm eklenemez.`, 400, 'INVALID_NODE_PARENT');
   // Dongu + derinlik: ust zinciri yukari yuru.
@@ -1326,9 +1348,7 @@ const DEFAULT_DOC_DESCRIPTION = 'Mevcut modül sayfasından otomatik oluşturuld
 const LEGACY_DEFAULT_TITLES = [
   { typeKey: 'customer-requirements', code: 'KG', from: 'Kullanıcı Gereksinimleri', to: 'Müşteri Gereksinimleri' },
 ];
-const DEFAULT_TEST_DOCS = [
-  { typeKey: 'test-description', code: 'TST', title: 'Testler' },
-];
+const DEFAULT_TEST_DOCS = [{ typeKey: 'test-description', code: 'TST', title: 'Testler' }];
 const natural = new Intl.Collator('en', { numeric: true });
 
 /**
@@ -1367,8 +1387,8 @@ export async function createDefaultDocuments(tx, project, { actor = null } = {})
       })
     ).map((n) => n.testCaseId),
   );
-  const byId = new Map(reqs.map(r => [r.id, r]));
-  const depth = r => !r.parentId ? 0 : byId.get(r.parentId)?.parentId ? 2 : 1;
+  const byId = new Map(reqs.map((r) => [r.id, r]));
+  const depth = (r) => (!r.parentId ? 0 : byId.get(r.parentId)?.parentId ? 2 : 1);
   const alive = reqs.filter((r) => !r.deletedAt);
   const { ordered } = buildDocumentOrder(alive, { types: null, rootId: null });
   const order = new Map(ordered.map((e, i) => [e.node.id, i]));
@@ -1659,9 +1679,120 @@ export function documentProfilesRouter() {
   return r;
 }
 
+// /spec-documents already accepts "payload" for outline creation. Parse the
+// stream once, in either part order, and keep the original outline limit.
+const parseCreation = promisify(
+  multer({
+    storage: multer.memoryStorage(),
+    limits: { files: 1, fields: 1, parts: 3, fileSize: MAX_OFFICE_BYTES + 1, fieldSize: 1024 * 1024 },
+  }).single('file'),
+);
+async function readCreationUpload(req, res) {
+  const en = req.query.lang === 'en';
+  const invalidUpload = () =>
+    bad(
+      en ? 'Check the file and its metadata.' : 'Dosyayı ve doküman bilgilerini kontrol edin.',
+      400,
+      'INVALID_UPLOAD',
+    );
+  try {
+    await parseCreation(req, res);
+  } catch (error) {
+    if (req.body?.payload !== undefined && error.code?.startsWith('LIMIT_')) throw outlineLimit();
+    if (error.code === 'LIMIT_FILE_SIZE')
+      throw bad(
+        en ? 'The file exceeds the 20 MB limit.' : 'Dosya 20 MB boyut sınırını aşıyor.',
+        413,
+        'LIMIT_FILE_SIZE',
+      );
+    if (error.code === 'LIMIT_FIELD_VALUE')
+      throw bad(en ? 'Document metadata is too long.' : 'Doküman bilgileri çok uzun.', 413, 'UPLOAD_LIMIT_EXCEEDED');
+    throw invalidUpload();
+  }
+  const outline = Object.hasOwn(req.body, 'payload');
+  const field = outline ? 'payload' : 'metadata';
+  const invalid = outline ? invalidPlan : invalidUpload;
+  if (!req.file || Object.keys(req.body).length !== 1 || typeof req.body[field] !== 'string') throw invalid();
+  let body;
+  try {
+    body = JSON.parse(req.body[field]);
+  } catch {
+    throw invalid();
+  }
+  if (!body || typeof body !== 'object' || Array.isArray(body)) throw invalid();
+  req.body = body;
+  if (outline) {
+    if (req.file.size >= TEMPLATE_LIMITS.maxFileBytes) throw outlineLimit();
+    // The legacy payload is for headings only. It cannot double as native
+    // import metadata or attach a source document to a free-form upload.
+    if (
+      !body.outline ||
+      body.officeFormat !== undefined ||
+      body.metadata !== undefined ||
+      (body.custom?.content === 'text' && (body.typeKey !== undefined || body.sourceDocumentId !== undefined))
+    )
+      throw invalidPlan();
+    return null;
+  }
+  return req.file;
+}
+
+const nativeMetadata = new Set([
+  'custom',
+  'officeFormat',
+  'ownerId',
+  'title',
+  'code',
+  'documentNumber',
+  'cmsRequestId',
+  'stockNumber',
+  'description',
+  'clearanceLevel',
+  'status',
+  'componentId',
+  'parentDocumentId',
+  'linkTo',
+]);
+async function assertNativeCreation(req, body, upload) {
+  if (upload) {
+    await assertPerm(req, 'read');
+    await assertPerm(req, 'write');
+    await assertPerm(req, 'ingest_document');
+  }
+  const en = req.query.lang === 'en';
+  const actor = actorOf(req);
+  if (!actor || (upload && body.ownerId !== undefined && body.ownerId !== actor))
+    throw bad(
+      en ? 'You must own the imported document.' : 'Dokümanı yalnızca kendi adınıza içe aktarabilirsiniz.',
+      403,
+      'EURO_OWNER_ONLY',
+    );
+  if (body.custom?.content !== 'text')
+    throw bad(en ? 'Select a free-form document.' : 'Serbest Doküman seçin.', 400, 'EURO_TEXT_ONLY');
+  if (
+    (body.status !== undefined && body.status !== 'draft') ||
+    Object.keys(body).some((key) => !nativeMetadata.has(key)) ||
+    Object.keys(body.custom).some((key) => !['name', 'shortCode', 'content'].includes(key)) ||
+    Object.keys(body.linkTo ?? {}).some((key) => !['documentId', 'kind', 'customName', 'reverse'].includes(key))
+  )
+    throw bad(
+      en ? 'Create a draft without a purpose or outline.' : 'Amaç veya başlık ağacı eklemeden bir taslak oluşturun.',
+      400,
+      'DOCUMENT_PURPOSE_CONFLICT',
+    );
+}
+
 export function specDocumentRouter() {
   const r = express.Router({ mergeParams: true });
   r.use('/cms/document-numbers', cmsNumberRouter());
+  mountCompatibilityRoutes(r, {
+    withDocumentWriter,
+    readableTypes,
+    loadDocument,
+    loadDocumentForWrite,
+    assertNarrativeEditable,
+    maxNodes: DOC_NODE_MAX,
+  });
   mountOutlineRoutes(r);
 
   // ---- Belge tipleri -------------------------------------------------------
@@ -1894,6 +2025,7 @@ export function specDocumentRouter() {
         documentMilestones(
           pid,
           list.map((d) => d.id),
+          req,
         ),
       ]);
       const guards = await qdmsGuardsFor(
@@ -1923,16 +2055,26 @@ export function specDocumentRouter() {
 
   r.post(
     '/spec-documents',
-    outlineUpload,
+    (req, res, next) => (req.is('multipart/form-data') ? uploadGate(req, res, next) : next()),
     wrap(async (req, res) => {
       await assertPerm(req, 'manage_documents');
       const pid = req.params.pid;
+      const upload = req.is('multipart/form-data') ? await readCreationUpload(req, res) : null;
       const b = req.body || {};
+      const spreadsheet = b.officeFormat === 'xlsx';
+      if (b.officeFormat !== undefined && !spreadsheet)
+        throw bad(
+          req.query.lang === 'en' ? 'Unsupported document format.' : 'Desteklenmeyen doküman biçimi.',
+          400,
+          'INVALID_OFFICE_FORMAT',
+        );
+      if (upload || spreadsheet) await assertNativeCreation(req, b, upload);
       // Şablonsuz yol: `custom` verilirse belgeye özel tip aynı transaction'da kurulur; `typeKey` ile birlikte verilemez.
       const hasCustom = b.custom !== undefined && b.custom !== null;
       if (hasCustom && b.typeKey !== undefined && b.typeKey !== null && b.typeKey !== '')
         throw bad('typeKey ve custom birlikte verilemez.', 400, 'TYPEKEY_AND_CUSTOM');
       const custom = hasCustom ? normalizeCustomDocument(b.custom) : null;
+      const purpose = requestedPurpose(b, custom);
       const loadCreationType = async (db) => {
         const type = await loadVisibleType(db, pid, b.typeKey);
         if (type.generated) throw bad('Üretilen rapor tipleri için doküman oluşturulamaz.', 400, 'GENERATED_TYPE');
@@ -1959,11 +2101,17 @@ export function specDocumentRouter() {
         throw bad(`status ${DOCUMENT_STATUSES.join(' | ')} olmalı.`, 400, 'INVALID_FIELD');
       if (b.outline !== undefined && b.status === 'approved')
         throw bad('Başlıkları aktarmak için dokümanı taslak olarak oluşturun.', 409, 'DOCUMENT_APPROVED');
-      const outline = await prepareOutline(req);
+      const office = spreadsheet
+        ? await prepareFreeSpreadsheet(upload, req.query.lang)
+        : upload
+          ? await prepareFreeWord(upload, req.query.lang)
+          : null;
+      const outline = office ? null : await prepareOutline(req);
       if (outline && !custom) throw bad('Başlangıç için dokümana özel tip gereklidir.', 400, 'OUTLINE_SELECTION');
       const cmsProof = await prepareCmsNumber(req, level);
       const create = async (tx, fresh, project) => {
         await assertPerm(fresh, 'manage_documents');
+        if (office) await assertNativeCreation(fresh, b, upload);
         const lockedLevel = await documentClassFor(tx, pid, b.clearanceLevel);
         if (lockedLevel !== level)
           throw bad(
@@ -1995,8 +2143,9 @@ export function specDocumentRouter() {
             throw bad('Kaynak dosya dokümandan daha gizli olamaz.', 400, 'INVALID_CLEARANCE');
           sourceDocumentId = f.id;
         }
-        let ownerId = null;
-        if (b.ownerId) {
+        // Blank workbooks use the same member/owner rules as other empty documents.
+        let ownerId = upload ? actorOf(fresh) : null;
+        if (!upload && b.ownerId) {
           const m = await tx.projectMember.findFirst({
             where: { projectId: pid, userId: String(b.ownerId) },
             select: { userId: true },
@@ -2032,6 +2181,8 @@ export function specDocumentRouter() {
               status: b.status || 'draft',
               description: optString(b.description, 'description', 5000) || '',
               clearanceLevel: level,
+              ...(spreadsheet ? { euroOfficeFormat: 'xlsx' } : {}),
+              ...(office ? { euroOfficeHash: office.hash, euroOfficeSize: office.content.length } : {}),
               ownerId: ownerId ?? actorOf(req),
               parentDocumentId,
               sourceDocumentId,
@@ -2040,8 +2191,14 @@ export function specDocumentRouter() {
             },
           });
         const d = await createDoc();
+        if (office)
+          await tx.euroOfficeFile.create({
+            data: { projectId: pid, documentId: d.id, hash: office.hash, content: office.content },
+            select: { hash: true },
+          });
         await registerCode(tx, pid, code);
         if (outline) await applyOutlineTx(tx, fresh, d, type, outline, true);
+        if (purpose) await applyPurposeTx(tx, fresh, d, type, purpose);
         // Urun agaci: birincil kalem her zaman bir bagdir (ComponentDocument).
         if (d.componentId) await ensureComponentLink(tx, pid, d.id, d.componentId, actorOf(req));
         // Belge haritasi: ust belge bag olarak da yazilir (parentDocumentId esitlenir).
@@ -2058,6 +2215,7 @@ export function specDocumentRouter() {
           entityId: d.id,
           textId: d.code,
           actor: actorOf(req),
+          ...(office ? { field: 'euroOfficeHash', newValue: office.hash, clearanceLevel: d.clearanceLevel } : {}),
           message: `Doküman oluşturuldu: ${d.code} "${d.title}" (${type.name}).`,
         });
         // Yeni doküman ve seçilen yöndeki bağ birlikte kaydedilir.
@@ -2090,6 +2248,7 @@ export function specDocumentRouter() {
       await redactHiddenParents(prisma, pid, [doc]);
       res.status(201).json(
         documentView(doc, {
+          ...(purpose ? { purposeKey: purpose.cover.purposeKey, purposeLanguage: purpose.cover.language } : {}),
           ...revisionFields(null, doc),
           type: typeView(type),
           componentName: component?.name ?? null,
@@ -2166,7 +2325,12 @@ export function specDocumentRouter() {
       if (!component) doc.componentId = null; // gorunmeyen birincil kalemin kimligi de donmez
       // Okumadan ONCE: okuma sirasinda araya giren degisiklik bir sonraki yoklamada yakalanir.
       const revision = await documentRevision(req, doc);
-      const nodes = buildOutline(await loadDocumentNodes(req, doc.id));
+      const native = doc.euroOfficeFormat === 'xlsx' || Boolean(doc.euroOfficeHash);
+      const nodes = native ? [] : buildOutline(await loadDocumentNodes(req, doc.id));
+      const purpose = native ? {} : purposeView(await readWordCover(prisma, doc.id), nodes);
+      const deletedRequirements = native
+        ? []
+        : await readDeletedRequirements(prisma, doc, (await readableTypes(req)).req, req.auth.clearanceLevel, nodes);
       const locks = await locksFor(pid, nodes);
       const owner = doc.ownerId
         ? await prisma.user.findUnique({ where: { id: doc.ownerId }, select: { name: true } })
@@ -2182,9 +2346,20 @@ export function specDocumentRouter() {
       // 07-belge-onayi: belge haklari; blok basina bekleyen degisiklik ve (acik turda) turdan beri degisti.
       const { flags, round } = await nodeFlags(pid, doc);
       const rights = rightsFrom(req, doc, round, guards.get(doc.id));
+      let officeAvailable = false;
+      if (type?.authoringPurpose === 'text') {
+        // A missing secret must not prevent the rest of the application from opening.
+        try {
+          officeAvailable = Boolean(officeSettings());
+        } catch {
+          officeAvailable = false;
+        }
+      }
       await redactHiddenParents(prisma, pid, [doc]);
       res.json({
         document: documentView(doc, {
+          ...purpose,
+          ...(officeAvailable ? { officeAvailable } : {}),
           ...revisionFields(rev, doc),
           displayStatus: shown.get(doc.id),
           narrativeLocked: narrativeLocked || Boolean(rights.qdmsManaged && !rights.canEditContent),
@@ -2197,6 +2372,7 @@ export function specDocumentRouter() {
           lastBaseline: baseline.last,
           changedSinceBaseline: baseline.changedSinceBaseline,
         }),
+        deletedRequirements,
         nodes: nodes.map((n) => ({
           ...nodeView(n, locks),
           pendingChange: false,
@@ -2214,6 +2390,96 @@ export function specDocumentRouter() {
     wrap(async (req, res) => {
       const doc = await loadDocument(req.params.pid, req.params.docId);
       res.json({ revision: await documentRevision(req, doc) });
+    }),
+  );
+
+  r.get(
+    '/spec-documents/:docId/word-cover',
+    wrap(async (req, res) => {
+      const doc = await loadDocument(req.params.pid, req.params.docId);
+      const { view } = await wordCoverState(prisma, req, doc, await readableTypes(req));
+      res.set('Cache-Control', 'no-store').json(view);
+    }),
+  );
+
+  r.get(
+    '/spec-documents/:docId/purpose-summary',
+    wrap(async (req, res) => {
+      const { pid, docId } = req.params;
+      const result = await prisma.$transaction(
+        async (db) => {
+          const doc = await loadDocument(pid, docId, db);
+          const perms = await userPermissions(db, req);
+          const { view } = await wordCoverState(db, req, doc, {
+            req: allowedTypes(perms, 'read', 'requirement'),
+            test: allowedTypes(perms, 'read', 'testcase'),
+          });
+          return purposeSummary(db, doc, view, perms);
+        },
+        { isolationLevel: 'RepeatableRead', timeout: 30000 },
+      );
+      res.set('Cache-Control', 'no-store').json(result);
+    }),
+  );
+
+  r.get(
+    '/spec-documents/:docId/tdk14b-matrix.xlsx',
+    wrap(async (req, res) => {
+      const { pid, docId } = req.params;
+      const [{ documentLevel }, { collectTdkData }, { planWorkbook }] = await Promise.all([
+        import('./documentRounds.js'),
+        import('./tdkData.js'),
+        import('./tdk14Excel.js'),
+      ]);
+      // Read the cover, access scope and live links from the same project snapshot.
+      const { data, language } = await prisma.$transaction(
+        async (db) => {
+          const doc = await loadDocument(pid, docId, db);
+          const perms = await userPermissions(db, req);
+          const { view } = await wordCoverState(db, req, doc, {
+            req: allowedTypes(perms, 'read', 'requirement'),
+            test: allowedTypes(perms, 'read', 'testcase'),
+          });
+          if (!view.formats.includes('tdk14b'))
+            throw bad('Belge EK B test planına uygun değil.', 422, 'WORD_COVER_FORMAT');
+          if (doc.status !== 'draft' || doc.approvalCompletedAt)
+            throw bad('Matris yalnızca taslak belgeden indirilebilir.', 409, 'TDK_DRAFT_ONLY');
+          const level = await documentLevel(db, doc);
+          assertClearance(level);
+          const cover = view.wordCover;
+          const { data } = await collectTdkData(db, {
+            projectId: pid,
+            documentId: doc.id,
+            mode: 'tdk14b',
+            level,
+            perms,
+            cover: cover.language === 'en' ? cover : { ...cover, projectName: '' },
+          });
+          return { data, language: cover.language };
+        },
+        { isolationLevel: 'RepeatableRead', timeout: 30000 },
+      );
+      const buffer = await planWorkbook(data, language);
+      res
+        .set('Cache-Control', 'private, no-store')
+        .attachment(language === 'en' ? 'TDK14B-Matrix-DRAFT.xlsx' : 'TDK14B-Matris-TASLAK.xlsx')
+        .type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+        .send(buffer);
+    }),
+  );
+
+  r.patch(
+    '/spec-documents/:docId/word-cover',
+    wrap(async (req, res) => {
+      const { pid, docId } = req.params;
+      const result = await projectTx(pid, (tx) =>
+        withDocumentWriter(tx, req, pid, async (db, fresh) => {
+          const doc = await loadDocument(pid, docId, db);
+          const state = await wordCoverState(db, fresh, doc, await readableTypes(fresh, db));
+          return saveWordCover(db, fresh, doc, state, req.body);
+        }),
+      );
+      res.json(result);
     }),
   );
 
@@ -2289,8 +2555,8 @@ export function specDocumentRouter() {
       }
       const v = optString(b.versionLabel, 'versionLabel', 40);
       const { documentRevision: effectiveRevision } = await import('./docBaselines.js');
-      if(v !== undefined && v !== before.versionLabel && v !== (await effectiveRevision(pid,before))?.versionLabel)
-        throw bad('Doküman versiyonu otomatik belirlenir.',409,'VERSION_MANAGED');
+      if (v !== undefined && v !== before.versionLabel && v !== (await effectiveRevision(pid, before))?.versionLabel)
+        throw bad('Doküman versiyonu otomatik belirlenir.', 409, 'VERSION_MANAGED');
       const desc = optString(b.description, 'description', 5000);
       if (desc !== undefined) data.description = desc ?? '';
       if (b.status !== undefined) {
@@ -2435,6 +2701,8 @@ export function specDocumentRouter() {
       const kind = b.kind;
       if (!NODE_KINDS.includes(kind)) throw bad(`kind ${NODE_KINDS.join(' | ')} olmalı.`, 400, 'INVALID_KIND');
       await assertDocumentEdit(req, pid, doc);
+      if (b.tdk28Group !== undefined && (kind !== 'requirement' || b.requirementId))
+        throw bad('Grup yalnızca yeni gereksinim için seçilebilir.', 400, 'TDK28_INVALID');
       // Belge hakki (duzenleyen / onaydaki onaylayan) rolde ekleme izni olmasa da yeni madde blogu ekler.
       const roleEdit = await hasPerm(req, 'manage_documents');
       if (!roleEdit) req.documentGrant = new Set(['add_requirement', 'add_test']);
@@ -2506,26 +2774,28 @@ export function specDocumentRouter() {
         if (testSpec) {
           createdTest = await createTestCaseTx(tx, pid, {
             ...testSpec,
+            textId: (await nextTdk28Ids(tx, pid, doc, { test: true }))?.[0],
             author,
             actor,
             message: `Yeni test senaryosu: "${labelOf(testSpec)}" (${testSpec.type}) — doküman ${doc.code}.`,
           });
         }
-        const insertNode = (requirementId) => tx.documentNode.create({
-          data: {
-            projectId: pid,
-            documentId: doc.id,
-            parentNodeId: parent?.id ?? null,
-            sortKey,
-            kind,
-            requirementId,
-            testCaseId: existingTest?.id ?? createdTest?.id ?? null,
-            heading: kind === 'heading' ? b.heading.trim() : null,
-            body: nodeBody,
-            clauseNo: optString(b.clauseNo, 'clauseNo', 60) ?? null,
-            createdBy: actor,
-          },
-        });
+        const insertNode = (requirementId) =>
+          tx.documentNode.create({
+            data: {
+              projectId: pid,
+              documentId: doc.id,
+              parentNodeId: parent?.id ?? null,
+              sortKey,
+              kind,
+              requirementId,
+              testCaseId: existingTest?.id ?? createdTest?.id ?? null,
+              heading: kind === 'heading' ? b.heading.trim() : null,
+              body: nodeBody,
+              clauseNo: optString(b.clauseNo, 'clauseNo', 60) ?? null,
+              createdBy: actor,
+            },
+          });
         let n;
         if (reqSpec) {
           if (reqSpec.parent) {
@@ -2540,9 +2810,12 @@ export function specDocumentRouter() {
             });
           }
           created = await createRequirementTx(
-            tx, pid, project,
+            tx,
+            pid,
+            project,
             {
               ...reqSpec,
+              textId: (await documentRequirementIds(tx, pid, doc, docType, 1, b.tdk28Group))[0],
               author,
               actor,
               message: `Yeni gereksinim: "${labelOf(reqSpec)}" (${reqSpec.type}) — doküman ${doc.code}.`,
@@ -2850,6 +3123,7 @@ export function specDocumentRouter() {
       const out = await projectTx(pid, async (tx) => {
         await loadDocumentForWrite(pid, doc.id, req, tx);
         const n = await loadNode(tx, doc.id, n0.id);
+        await assertParent(tx, doc, n.parentNodeId, 'requirement', n.id);
         await assertEditable(tx, 'documentNode', n.id, req.auth.userId);
         // Donusturme bekleyen degisiklik olarak izlenmez (tur degisikligi geri yuklenemez); onaylar duser.
         await tx.$executeRaw`SELECT set_config('gitsis.pending_skip', 'on', true)`;
@@ -2872,17 +3146,25 @@ export function specDocumentRouter() {
             }
           : {};
         const attributes = { ...(spec.attributes || {}), ...(n.clauseNo ? { clause_no: n.clauseNo } : {}) };
-        const created = await createRequirementTx(tx, pid, project, {
-          ...spec,
-          attributes,
-          source,
-          author,
-          actor: actorOf(req),
-          message: `Kaynak madde gereksinime dönüştürüldü (${doc.code}${n.clauseNo ? ` §${n.clauseNo}` : ''}).`,
-        }, (row) => tx.documentNode.update({
-          where: { id: n.id },
-          data: { kind: 'requirement', requirementId: row.id, body: null, version: { increment: 1 } },
-        }));
+        const created = await createRequirementTx(
+          tx,
+          pid,
+          project,
+          {
+            ...spec,
+            textId: (await documentRequirementIds(tx, pid, doc, docType, 1, b.tdk28Group))[0],
+            attributes,
+            source,
+            author,
+            actor: actorOf(req),
+            message: `Kaynak madde gereksinime dönüştürüldü (${doc.code}${n.clauseNo ? ` §${n.clauseNo}` : ''}).`,
+          },
+          (row) =>
+            tx.documentNode.update({
+              where: { id: n.id },
+              data: { kind: 'requirement', requirementId: row.id, body: null, version: { increment: 1 } },
+            }),
+        );
         await audit(tx, pid, {
           action: 'NODE_PROMOTE',
           entityType: 'document-node',
@@ -2943,6 +3225,8 @@ export function specDocumentRouter() {
             .trim();
         const headingText = (row.title || plain(row.description)).slice(0, 500);
         if (to === 'heading' && !headingText) throw bad('Boş gereksinim başlığa dönüştürülemez.', 400, 'INVALID_FIELD');
+        // Conversion detaches the placement before the soft-delete trigger can see it.
+        await rememberRequirement(tx, row.id);
         if (to === 'purge') {
           await tx.documentNode.delete({ where: { id: n.id } });
         } else if (to === 'heading') {

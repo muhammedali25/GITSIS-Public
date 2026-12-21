@@ -11,13 +11,14 @@ export const SEVERITY_GLYPH = { blocking: '✕', major: '!', minor: '•', info:
 
 /** 14 §6.1 kural kimlikleri (katalog sunucudan gelir; bu liste yalnız i18n kapsama denetimi içindir). */
 export const RULE_IDS = [
-  "QA-BOUNDS",
-  "QA-REFERENCE",
-  "QA-TEST-ACTION",
-  "QA-TEST-EXPECTED",
-  "QA-TEST-OBSERVABLE",
-  "QA-TEST-REPEAT",
-  "QA-TEST-SPLIT",
+  'QA-TEST-CRITERIA',
+  'QA-BOUNDS',
+  'QA-REFERENCE',
+  'QA-TEST-ACTION',
+  'QA-TEST-EXPECTED',
+  'QA-TEST-OBSERVABLE',
+  'QA-TEST-REPEAT',
+  'QA-TEST-SPLIT',
   'QA-EMPTY',
   'QA-AMBIGUOUS',
   'QA-TBD',
@@ -110,7 +111,7 @@ export function locateFinding(value, f) {
 }
 
 /**
- * Düz metni alt çizgili / çizgisiz parçalara böler: [{ text, severity | null }]. Çakışan bulgularda
+ * Düz metni alt çizgili / çizgisiz parçalara böler: [{ text, severity | null, finding }]. Çakışan bulgularda
  * en ağır ciddiyet kazanır. Çizilecek bulgu yoksa ya da değer zengin metinse boş dizi.
  */
 export function underlineSegments(value, findings) {
@@ -120,7 +121,7 @@ export function underlineSegments(value, findings) {
   for (const f of findings || []) {
     if (f.waived || !isUnderlinable(f)) continue
     const span = locateFinding(text, f)
-    if (span) spans.push({ ...span, severity: f.severity })
+    if (span) spans.push({ ...span, severity: f.severity, finding: f })
   }
   if (!spans.length) return []
   const cuts = [...new Set([0, text.length, ...spans.flatMap((s) => [s.start, s.end])])].sort(
@@ -132,8 +133,8 @@ export function underlineSegments(value, findings) {
     const [worst] = sortFindings(spans.filter((s) => s.start <= from && s.end >= to))
     const severity = worst?.severity ?? null
     const last = out[out.length - 1]
-    if (last && last.severity === severity) last.text += text.slice(from, to)
-    else out.push({ text: text.slice(from, to), severity })
+    if (last && last.finding === worst?.finding) last.text += text.slice(from, to)
+    else out.push({ text: text.slice(from, to), severity, finding: worst?.finding })
   }
   return out
 }

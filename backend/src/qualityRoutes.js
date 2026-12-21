@@ -48,6 +48,7 @@ import {
 import { runExtractTask } from './extractWorker.js';
 import { XlsxStreamWriter, XLSX_STYLE } from './xlsxStream.js';
 import { richPlainText } from './richText.js';
+import { linkedAcceptanceFindings } from './qualityAcceptanceFindings.js';
 import {
   activeProjectJob,
   checkpointProjectJob,
@@ -166,7 +167,7 @@ function analysisInput(it) {
       description: it.row.description || '',
       plannedVerificationMethod: it.row.plannedVerificationMethod ?? null,
       attributes: it.row.attributes || {},
-      ...(it.entityType === 'testcase' ? {steps:it.row.steps} : {}),
+      ...(it.entityType === 'testcase' ? { steps: it.row.steps } : {}),
     },
   };
 }
@@ -686,6 +687,11 @@ export async function qualitySummary(db, pid, perms, { documentId = null } = {})
       if (f.severity === 'blocking') openBlocking += 1;
     }
   }
+  const linked = await linkedAcceptanceFindings(db, pid, readableTypes(perms), items, ctx.settings, { documentId });
+  for (const f of linked) {
+    bySeverity[f.severity] += 1;
+    byRule[f.ruleId] = (byRule[f.ruleId] || 0) + 1;
+  }
   return {
     scope: documentId ? 'document' : 'project',
     documentId,
@@ -714,7 +720,10 @@ export async function assertQualityGate(db, req, pid, entityType, entityId) {
           where: { id: entityId, projectId: pid },
           select: { ...ITEM_SELECT, plannedVerificationMethod: true },
         })
-      : await db.testCase.findFirst({ where: { id: entityId, projectId: pid }, select: { ...ITEM_SELECT, steps: true } });
+      : await db.testCase.findFirst({
+          where: { id: entityId, projectId: pid },
+          select: { ...ITEM_SELECT, steps: true },
+        });
   if (!row) return;
   const ctx = await loadQualityContext(db, pid);
   const q = await currentItemQuality(db, pid, { entityType, row }, ctx);
@@ -768,6 +777,8 @@ export async function openDocumentFindings(db, pid, perms, documentId) {
       ])
     : [[], []];
   const resultBy = new Map(results.map((r) => [r.key, r]));
+  const linked = await linkedAcceptanceFindings(db, pid, readableTypes(perms), items, ctx.settings, { documentId });
+  for (const f of linked) resultBy.get(`${f.entityType}:${f.entityId}`)?.findings.push(f);
   const waived = new Set(waivers.map((w) => `${w.entityType}:${w.entityId}:${w.spanKey}`));
   const bySeverity = Object.fromEntries(SEVERITIES.filter((s) => s !== 'info').map((s) => [s, 0]));
   const listed = [];
@@ -785,7 +796,7 @@ export async function openDocumentFindings(db, pid, perms, documentId) {
       total: open.length,
       findings: open
         .slice(0, OPEN_ITEM_FINDINGS)
-        .map(({ ruleId, severity, excerpt }) => ({ ruleId, severity, excerpt })),
+        .map(({ ruleId, severity, excerpt, messages }) => ({ ruleId, severity, excerpt, messages })),
     });
   }
   listed.sort(
@@ -869,7 +880,19 @@ async function scopeFindings(pid, perms, q) {
     const it = byId.get(f.entityId);
     return { ...f, code: it?.row.text_id ?? null, title: it?.row.title ?? '' };
   });
-  return { findings: filterFindings(shaped, { status: 'open', ...q }), stale, items: items.length };
+  const linked = await linkedAcceptanceFindings(prisma, pid, readableTypes(perms), items, ctx.settings, q);
+  return { findings: filterFindings([...linked, ...shaped], { status: 'open', ...q }), stale, items: items.length };
+}
+
+// Attach peer evidence only to interactive reads, never to the score, approval gate or AI input.
+async function itemQualityResponse(req, res) {
+  const { pid, entityType, id } = req.params;
+  const perms = await readPerms(req);
+  const it = await loadOneItem(pid, perms, entityType, id);
+  const ctx = await loadQualityContext(prisma, pid);
+  const result = await currentItemQuality(prisma, pid, it, ctx);
+  const linked = await linkedAcceptanceFindings(prisma, pid, readableTypes(perms), [it], ctx.settings);
+  res.json({ ...result, findings: [...linked, ...result.findings] });
 }
 
 export function qualityRouter() {
@@ -1013,11 +1036,16 @@ export function qualityRouter() {
       let { findings, score } = r;
       if (kind === 'testcase' && body.steps !== undefined) {
         const steps = body.steps;
-        if (!Array.isArray(steps) || steps.length > 200 || steps.some(row =>
-            !row || ['action','expected'].some(k => typeof row[k] !== 'string' || row[k].length > 4000))) {
-          throw bad('Geçersiz test adımları.',400,'VALIDATION');
+        if (
+          !Array.isArray(steps) ||
+          steps.length > 200 ||
+          steps.some(
+            (row) => !row || ['action', 'expected'].some((k) => typeof row[k] !== 'string' || row[k].length > 4000),
+          )
+        ) {
+          throw bad('Geçersiz test adımları.', 400, 'VALIDATION');
         }
-        findings = [...findings,...stepFindings(steps,ctx.settings,r.language)];
+        findings = [...findings, ...stepFindings(steps, ctx.settings, r.language)];
         score = qualityScore(findings);
       }
       if (item) {
@@ -1042,26 +1070,8 @@ export function qualityRouter() {
     }),
   );
 
-  router.get(
-    '/quality/items/:entityType/:id',
-    wrap(async (req, res) => {
-      const pid = req.params.pid;
-      const perms = await readPerms(req);
-      const it = await loadOneItem(pid, perms, req.params.entityType, req.params.id);
-      const ctx = await loadQualityContext(prisma, pid);
-      res.json(await currentItemQuality(prisma, pid, it, ctx));
-    }),
-  );
-  router.post(
-    '/quality/items/:entityType/:id/analyze',
-    wrap(async (req, res) => {
-      const pid = req.params.pid;
-      const perms = await readPerms(req);
-      const it = await loadOneItem(pid, perms, req.params.entityType, req.params.id);
-      const ctx = await loadQualityContext(prisma, pid);
-      res.json(await currentItemQuality(prisma, pid, it, ctx));
-    }),
-  );
+  router.get('/quality/items/:entityType/:id', wrap(itemQualityResponse));
+  router.post('/quality/items/:entityType/:id/analyze', wrap(itemQualityResponse));
 
   router.post(
     '/quality/jobs',
@@ -1424,8 +1434,8 @@ async function writeFindingsXlsx(req, res, pid, findings, langRaw) {
         `${f.ruleId} — ${RULE_BY_ID.get(f.ruleId)?.title?.[lang] || ''}`,
         SEV[lang][f.severity] || f.severity,
         f.excerpt,
-        f.message,
-        f.suggestion,
+        f.messages?.[lang] ?? f.message,
+        f.suggestions?.[lang] ?? f.suggestion,
         f.itemVersion,
         f.waived ? (lang === 'en' ? 'Yes' : 'Evet') : '',
       ]);

@@ -32,7 +32,10 @@ import { visibleWorkTotal } from '../hooks/useWorkCounts.js'
 import MyAssignments from './MyAssignments.jsx'
 import { INBOX_ICONS } from '../components/common/actionIcons.js'
 import { useShell } from '../components/shell/ShellContext.jsx'
+import NotificationBell from '../components/shell/NotificationBell.jsx'
 import { DueTag } from '../components/approval/ApprovalDue.jsx'
+import ContextActions, { actionTarget } from '../components/ui/ContextActions.jsx'
+import { copyToClipboard } from '../utils/unsavedText.js'
 
 export const INBOX_SECTIONS = [
   'documentApprovals',
@@ -85,13 +88,14 @@ function Card({ id, title, count, className = '', children }) {
   )
 }
 
-function RowBtn({ onClick, children, testId, layout = 'items-center gap-3' }) {
+function RowBtn({ onClick, children, testId, layout = 'items-center gap-3', context = false }) {
   return (
     <button
       type="button"
+      data-context-delegate={context ? '' : undefined}
       onClick={onClick}
       data-testid={testId}
-      className={`ui-focus flex w-full ${layout} px-4 py-2 text-left text-[13px] hover:bg-ui-surface-2`}
+      className={`ui-focus flex min-w-0 w-full ${layout} px-4 py-2 text-left text-[13px] hover:bg-ui-surface-2`}
     >
       {children}
     </button>
@@ -140,8 +144,54 @@ function PendingBadge({ row, testId }) {
 }
 
 /** Bölüm satırlarını çizen saf bileşen; `go(target)` ve `release(lock)` dışarıdan gelir. */
-export function InboxSections({ data, go, release, projectId = null, hideEmpty = false }) {
-  const { t } = useLang()
+export function InboxSections({
+  data,
+  go,
+  release,
+  projectId = null,
+  hideEmpty = false,
+  onProject,
+}) {
+  const { t, lang } = useLang()
+  const en = lang === 'en'
+  const documentActions = (row) => (
+    <ContextActions
+      label={row.code || row.title}
+      items={[
+        {
+          key: 'review',
+          label: en ? 'Open Review Panel' : 'İnceleme Panelini Aç',
+          onSelect: () => go(documentRowTarget(row)),
+        },
+        row.pendingChangeCount > 0 && {
+          key: 'pending',
+          label: en ? 'Show Pending Changes' : 'Bekleyen Değişiklikleri Göster',
+          onSelect: () => go(documentRowTarget(row, { changes: true })),
+        },
+        row.code && {
+          key: 'copy',
+          label: en ? 'Copy Document Code' : 'Doküman Kodunu Kopyala',
+          onSelect: async () => {
+            const ok = await copyToClipboard(row.code)
+            emitNotice('toast.raw', ok ? 'success' : 'error', {
+              text: ok
+                ? en
+                  ? 'Code copied.'
+                  : 'Kod kopyalandı.'
+                : en
+                  ? 'Could not copy the code.'
+                  : 'Kod kopyalanamadı.',
+            })
+          },
+        },
+        onProject && {
+          key: 'project',
+          label: en ? 'Show Work for This Project' : 'Bu Projenin İşlerini Göster',
+          onSelect: onProject,
+        },
+      ]}
+    />
+  )
   const counts = data?.counts || {}
   const hazardsOn = useHazardModule().enabled
   const mine = (rows) =>
@@ -173,8 +223,13 @@ export function InboxSections({ data, go, release, projectId = null, hideEmpty =
         {body('documentApprovals', (a) => {
           const st = myDocumentState(a)
           return (
-            <li key={`${a.projectId}:${a.documentId}:${a.roundId}`}>
+            <li
+              {...actionTarget}
+              className="flex items-center gap-1 pr-2"
+              key={`${a.projectId}:${a.documentId}:${a.roundId}`}
+            >
               <RowBtn
+                context
                 onClick={() => go(documentRowTarget(a))}
                 testId={`inbox-docapproval-${a.documentId}`}
                 layout="flex-col items-start gap-1 sm:flex-row sm:items-center sm:gap-3"
@@ -203,6 +258,7 @@ export function InboxSections({ data, go, release, projectId = null, hideEmpty =
                   {t(st.key)}
                 </Badge>
               </RowBtn>
+              {documentActions(a)}
             </li>
           )
         })}
@@ -214,8 +270,13 @@ export function InboxSections({ data, go, release, projectId = null, hideEmpty =
         className="xl:col-span-2"
       >
         {body('documentChangesRequested', (d) => (
-          <li key={`${d.projectId}:${d.documentId}:${d.roundId}`}>
+          <li
+            {...actionTarget}
+            className="flex items-center gap-1 pr-2"
+            key={`${d.projectId}:${d.documentId}:${d.roundId}`}
+          >
             <RowBtn
+              context
               onClick={() => go(documentRowTarget(d))}
               testId={`inbox-docchanges-${d.documentId}`}
             >
@@ -236,6 +297,7 @@ export function InboxSections({ data, go, release, projectId = null, hideEmpty =
               </span>
               <PendingBadge row={d} testId={`inbox-docchanges-pending-${d.documentId}`} />
             </RowBtn>
+            {documentActions(d)}
           </li>
         ))}
       </Card>
@@ -500,9 +562,11 @@ export function InboxSections({ data, go, release, projectId = null, hideEmpty =
 /** Tüm projeler görünümü (madde 25): işler projeye göre gruplanır; her satır kendi projesinde açılır. */
 export function AllProjectsWork({ data, goFor, release }) {
   const { t } = useLang()
+  const [projectFilter, setProjectFilter] = useState(null)
   const groups = (data?.byProject || []).filter(
     (p) => visibleWorkTotal(p.counts) > 0 || (p.counts?.myLocks ?? 0) > 0,
   )
+  const filtered = groups.find((project) => project.projectId === projectFilter)
   if (groups.length === 0)
     return (
       <p
@@ -515,7 +579,12 @@ export function AllProjectsWork({ data, goFor, release }) {
     )
   return (
     <div className="space-y-6" data-testid="allwork">
-      {groups.map((p) => (
+      {filtered && (
+        <Button size="sm" onClick={() => setProjectFilter(null)}>
+          {t('inbox.allProjects')} · {groups.length}
+        </Button>
+      )}
+      {(filtered ? [filtered] : groups).map((p) => (
         <section
           key={p.projectId}
           aria-labelledby={`allwork-${p.projectId}`}
@@ -532,6 +601,9 @@ export function AllProjectsWork({ data, goFor, release }) {
             data={{ ...data, counts: p.counts }}
             projectId={p.projectId}
             go={goFor(p.projectId)}
+            onProject={
+              !filtered && groups.length > 1 ? () => setProjectFilter(p.projectId) : undefined
+            }
             release={(l) => release(p.projectId, l)}
             hideEmpty
           />
@@ -542,6 +614,19 @@ export function AllProjectsWork({ data, goFor, release }) {
 }
 
 export default function ReviewHome({ onNavigate }) {
+  const shell = useShell()
+  if (!shell?.v2) return <Tasks onNavigate={onNavigate} />
+  return (
+    <div className="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(320px,32%)]">
+      <div className="min-w-0">
+        <Tasks onNavigate={onNavigate} />
+      </div>
+      <NotificationBell inline refresh={shell.notificationSeq} onNavigate={onNavigate} />
+    </div>
+  )
+}
+
+function Tasks({ onNavigate }) {
   const { t } = useLang()
   const app = useApp()
   const { projectId } = app

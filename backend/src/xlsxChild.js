@@ -49,25 +49,33 @@ function preview(workbook, _maxTextChars, maxResultBytes) {
   return { sheets, truncatedSheets: all.length > MAX_PREVIEW_SHEETS, totalSheets: all.length };
 }
 
-function text(workbook, maxTextChars) {
+function text(workbook, maxTextChars, _maxResultBytes, sheets) {
   const parts = [];
   let size = 0;
   const append = (line) => {
-    size += line.length + (parts.length > 0 ? 1 : 0);
+    size += line.length + (size > 0 ? 1 : 0);
     if (size > maxTextChars) throw limitError();
-    parts.push(line);
+    if (!sheets) parts.push(line);
   };
   for (const ws of workbook.worksheets) {
-    append(`# ${ws.name}`);
+    append(`# ${sheets ? ws.name.replace(/\r\n/g, '\n') : ws.name}`);
+    const rows = [];
     ws.eachRow((row) => {
-      const cells = Array.from({ length: row.cellCount }, (_, index) => cellText(row.findCell(index + 1)?.value));
+      const cells = Array.from({ length: row.cellCount }, (_, index) => {
+        const value = cellText(row.findCell(index + 1)?.value);
+        return sheets ? value.replace(/\r\n/g, '\n') : value;
+      });
       const length = cells.reduce((n, v) => n + v.length, Math.max(0, cells.length - 1));
       if (size + length > maxTextChars) throw limitError();
+      // Keep real cell boundaries for test revisions. An instruction may itself
+      // contain tabs or newlines. Do not use the truncated file-preview grid.
+      if (sheets) rows.push({ start: size + 1, cells });
       append(cells.join('\t'));
     });
+    if (sheets) sheets.push(rows);
     append('');
   }
-  return parts.join('\n');
+  return sheets ?? parts.join('\n');
 }
 
 function trace(workbook, _maxTextChars, maxResultBytes, forImport = false) {
@@ -170,7 +178,13 @@ async function run(mode, [maxInputBytes, maxExpandedBytes, maxEntries, maxResult
   }
 
   try {
-    const handlers = { preview, text, trace, 'trace-import': (...args) => trace(...args, true) };
+    const handlers = {
+      preview,
+      text,
+      trace,
+      'trace-import': (...args) => trace(...args, true),
+      'test-revision': (...args) => text(...args, []),
+    };
     const response = JSON.stringify({ ok: true, value: handlers[mode](workbook, maxTextChars, maxResultBytes) });
     if (Buffer.byteLength(response) > maxResultBytes) throw limitError();
     return response;

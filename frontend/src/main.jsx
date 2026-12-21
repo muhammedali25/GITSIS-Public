@@ -19,10 +19,20 @@ import '@fontsource/jetbrains-mono/400.css'
 import '@fontsource/jetbrains-mono/500.css'
 import '@fontsource/jetbrains-mono/600.css'
 import './index.css'
+import './styles/motion-feedback.css'
+import './components/common/ButtonMotion.js'
+import { initMotion } from './utils/motion.js'
 import { installPopstateGuard } from './utils/unsavedChanges.js'
+import { suppressBrowserMenu } from './components/ui/actionContext.js'
 
 // Geri/ileri tusu kaydedilmemis degisiklik uyarisini atlamasin (router'dan ONCE kurulur).
 installPopstateGuard()
+const releaseMotion = initMotion()
+const releaseMenu = suppressBrowserMenu(window)
+if (import.meta.hot) {
+  import.meta.hot.dispose(releaseMotion)
+  import.meta.hot.dispose(releaseMenu)
+}
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>

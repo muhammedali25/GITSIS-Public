@@ -1,0 +1,85 @@
+.writing-requirement-line {
+  overflow-wrap: anywhere;
+}
+
+.writing-requirement-line > * {
+  max-inline-size: 100%;
+}
+
+.writing-fields {
+  display: grid;
+  grid-template-columns: repeat(var(--field-count), minmax(0, 1fr));
+  inline-size: calc(var(--field-count) * 7.75rem);
+  column-gap: 0.75rem;
+  margin-inline-start: auto;
+  text-align: end;
+  font-size: 0.75rem;
+  line-height: 1.35;
+}
+
+.writing-fields dt {
+  font-size: 0.6875rem;
+}
+
+/* The editor already announces the unsaved state. Keep this cue out of the change gutter. */
+.writing-requirement-editor {
+  position: relative;
+}
+
+.writing-requirement-editor > [data-unsaved-draft='true']::before {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: -0.5rem;
+  border-inline-start: 2px solid rgb(var(--ui-warn));
+  pointer-events: none;
+}
+
+.writing-toc ol {
+  max-block-size: min(45vh, 28rem);
+  overflow-y: auto;
+  padding: 0.25rem;
+}
+
+.writing-toc-entry {
+  display: flex;
+  align-items: baseline;
+  gap: 0.625em;
+  inline-size: 100%;
+  overflow-wrap: anywhere;
+}
+
+.writing-toc-entry > span:first-child:not(:only-child) {
+  flex: none;
+  max-inline-size: 40%;
+}
+
+@media print {
+  .writing-print-toc {
+    margin-block-end: 12pt;
+  }
+
+  .writing-print-toc h2 {
+    font-size: 14pt;
+    break-after: avoid;
+  }
+
+  .writing-print-toc li {
+    padding-block: 2pt;
+    break-inside: avoid;
+  }
+
+  .ep-print-item .ep-print-title {
+    break-after: avoid;
+  }
+
+  .ep-print-item p {
+    orphans: 2;
+    widows: 2;
+  }
+
+  .ep-print-item tr,
+  .ep-print-steps > li {
+    break-inside: avoid;
+  }
+}

@@ -19,6 +19,8 @@ import { useSafeAuth } from '../../hooks/useSafeAuth.js'
 import { uploadDocument } from '../../services/dataService.js'
 import { createAttachment } from '../../services/verificationService.js'
 import { RUN_RESULTS, STEP_RESULTS, buildRunPayload } from '../../utils/testVerification.js'
+import { runSteps } from './runSteps.js'
+import { useRunSuccess } from './RunSuccess.jsx'
 
 // Belge Kutuphanesinin kabul ettigi turler ve ust sinir (sunucu: documents.js).
 const FILE_TYPES = [
@@ -71,6 +73,7 @@ export default function TestRunModal({
   defaults = null,
 }) {
   const { recordTestRun, refresh, projectId } = useApp()
+  const success = useRunSuccess()
   const { t } = useLang()
   // Dosya yukleme Belge Kutuphanesi iznidir (`write`); kosuma baglamak `execute_test`.
   const canUpload = Boolean(useSafeAuth().can('write'))
@@ -175,6 +178,7 @@ export default function TestRunModal({
         cycle?.id ? { ...payload, cycleId: cycle.id } : payload,
       )
       savedTestRef.current = testCase.id
+      success.recorded(res)
       onSaved?.(res, { environment: form.environment, build: form.build })
       if (files.length)
         await attach(
@@ -195,6 +199,7 @@ export default function TestRunModal({
   }
 
   const needsNotes = form.result === 'Failed' || form.result === 'Blocked'
+  const trail = runSteps(form.stepResults, open)
   let submitLabel = t('tv.run.save')
   if (queue) submitLabel = t(queue.index < queue.total ? 'tf.batch.saveNext' : 'tf.batch.saveLast')
   if (saved) submitLabel = t('tf.files.retry')
@@ -204,7 +209,7 @@ export default function TestRunModal({
     ? `${testCase?.text_id || ''} · ${cycle.planCode ? `${cycle.planCode} · ` : ''}${cycle.name || ''}`
     : testCase?.text_id
 
-  return (
+  const dialog = (
     <Modal
       persistent
       open={open}
@@ -291,11 +296,12 @@ export default function TestRunModal({
                   {t('tv.run.allPassed')}
                 </button>
               </div>
-              <ol className="space-y-2">
+              <ol className="run-step-trail">
                 {steps.map((s, i) => (
                   <li
                     key={i}
                     data-testid="run-step"
+                    {...trail(i)}
                     className="rounded-lg border border-slate-200 p-2 dark:border-slate-700"
                   >
                     <div className="mb-1.5 text-xs text-slate-600 dark:text-slate-300">
@@ -411,5 +417,11 @@ export default function TestRunModal({
         </fieldset>
       </form>
     </Modal>
+  )
+  return (
+    <>
+      {dialog}
+      {success.feedback}
+    </>
   )
 }

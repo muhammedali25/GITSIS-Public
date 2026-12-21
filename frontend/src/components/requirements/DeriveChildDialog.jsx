@@ -10,7 +10,14 @@ export default function DeriveChildDialog({ parent, onClose, onDone }) {
     <DeriveDialog
       open
       projectId={projectId}
-      sources={[{ requirementId: parent.id, type: parent.type, text_id: parent.text_id, locked: parent.locked }]}
+      sources={[
+        {
+          requirementId: parent.id,
+          type: parent.type,
+          text_id: parent.text_id,
+          locked: parent.locked,
+        },
+      ]}
       documents={documents}
       documentsLoading={loading}
       documentsError={error}

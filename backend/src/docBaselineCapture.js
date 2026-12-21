@@ -27,6 +27,7 @@
 // ============================================================================
 import crypto from 'node:crypto';
 import { currentClearance } from './access.js';
+import { isNativeOffice } from './euroOfficeArtifact.js';
 import { flatten } from './attributes.js';
 import { allowedTypes } from './permissions.js';
 import { getModel, VERIFICATION_LINK_TYPE } from './dataModel.js';
@@ -158,6 +159,8 @@ function linkEnd(row, entityType, placement) {
 export async function captureDocumentItems(db, pid, docs, opts = {}) {
   const light = Boolean(opts.light);
   const docIds = docs.map((d) => d.id);
+  // Native revisions are captured by reference. Their old outlines belong to history only.
+  const outlineIds = docs.filter((d) => !isNativeOffice(d)).map((d) => d.id);
   const level = currentClearance() ?? 5;
   const items = [];
   const push = (entityType, entityId, data) => items.push({ entityType, entityId, data });
@@ -171,13 +174,13 @@ export async function captureDocumentItems(db, pid, docs, opts = {}) {
     SELECT COUNT(*)::int AS n FROM "DocumentNode" n
       LEFT JOIN "Requirement" r ON r.id = n."requirementId"
       LEFT JOIN "TestCase" t ON t.id = n."testCaseId"
-     WHERE n."projectId" = ${pid} AND n."documentId" = ANY(${docIds})
+     WHERE n."projectId" = ${pid} AND n."documentId" = ANY(${outlineIds}::text[])
        AND (r.id IS NULL OR r."deletedAt" IS NULL) AND (t.id IS NULL OR t."deletedAt" IS NULL)
        AND (n."clearanceLevel" > ${level} OR COALESCE(r."clearanceLevel", 1) > ${level}
             OR COALESCE(t."clearanceLevel", 1) > ${level})`;
   const hidden = { nodes: hiddenRow?.n ?? 0, links: 0, unreadable: 0 };
 
-  const allNodes = await db.documentNode.findMany({ where: { projectId: pid, documentId: { in: docIds } } });
+  const allNodes = await db.documentNode.findMany({ where: { projectId: pid, documentId: { in: outlineIds } } });
   const reqIds0 = allNodes.filter((n) => n.requirementId).map((n) => n.requirementId);
   const testIds0 = allNodes.filter((n) => n.testCaseId).map((n) => n.testCaseId);
   const reqs = [];
@@ -208,13 +211,22 @@ export async function captureDocumentItems(db, pid, docs, opts = {}) {
   // Dosya verisi veya adı anlık görüntüye kopyalanmaz.
   const bindings = new Map();
   const fileLinks = await db.$queryRaw`
-    SELECT l."documentId", l."headingId", l."fileId", f."clearanceLevel"
+    SELECT l."documentId", l."headingId", l."fileId", f."clearanceLevel",
+           EXISTS (SELECT 1 FROM "DocumentNode" h
+                    WHERE h.id = l."headingId" AND h."projectId" = l."projectId" AND h."documentId" = l."documentId"
+                      AND h.kind = 'heading' AND h."requirementId" IS NULL AND h."testCaseId" IS NULL
+                      AND h."clearanceLevel" <= ${level}) AS "visibleHeading"
     FROM "FileIntentLink" l JOIN "ProjectDocument" f ON f.id = l."fileId" AND f."projectId" = l."projectId"
     WHERE l."projectId" = ${pid} AND l."documentId" = ANY(${docIds}::text[])
     ORDER BY l."documentId", l."fileId"`;
   const headings = new Set(nodes.filter((n) => n.kind === 'heading').map((n) => n.id));
   for (const link of fileLinks) {
-    if (link.clearanceLevel > level || (link.headingId && !headings.has(link.headingId))) {
+    // A native conversion retains attachment anchors but excludes the old
+    // outline from the snapshot. Verify the anchor without reading its text.
+    const validHeading = isNativeOffice(docById.get(link.documentId))
+      ? link.visibleHeading
+      : headings.has(link.headingId);
+    if (link.clearanceLevel > level || (link.headingId && !validHeading)) {
       hidden.links += 1;
       continue;
     }
@@ -248,6 +260,14 @@ export async function captureDocumentItems(db, pid, docs, opts = {}) {
       code: d.code,
       ...(d.documentNumber ? { documentNumber: d.documentNumber } : {}),
       ...(d.stockNumber ? { stockNumber: d.stockNumber } : {}),
+      ...(isNativeOffice(d)
+        ? {
+            euroOfficeHash: d.euroOfficeHash,
+            ...(d.euroOfficeSize != null ? { euroOfficeSize: d.euroOfficeSize } : {}),
+            // Omit null entirely so historical DOCX snapshot digests stay byte-for-byte stable.
+            ...(d.euroOfficeFormat != null ? { euroOfficeFormat: d.euroOfficeFormat } : {}),
+          }
+        : {}),
       ...(bindings.has(d.id) ? { fileLinksHash: sha256(JSON.stringify(bindings.get(d.id))) } : {}),
       title: d.title,
       versionLabel: i === 0 && opts.versionLabel != null ? opts.versionLabel : d.versionLabel,
@@ -627,7 +647,15 @@ const cmpFirst = (a, b) => (stable(a) < stable(b) ? -1 : 1);
 /** Belgenin ICERIK ozeti (degisti mi denetimi): zaman damgalari, surum sayaclari, kimlik disi alanlar girmez. */
 export function documentContentHash(st) {
   const docs = [...st.documents.values()]
-    .map((d) => [d.id, d.code, d.title, d.status, ...(d.fileLinksHash ? [d.fileLinksHash] : [])])
+    .map((d) => [
+      d.id,
+      d.code,
+      d.title,
+      d.status,
+      ...(d.fileLinksHash ? [d.fileLinksHash] : []),
+      ...(d.euroOfficeHash ? [['euroOfficeHash', d.euroOfficeHash]] : []),
+      ...(d.euroOfficeFormat != null ? [['euroOfficeFormat', d.euroOfficeFormat]] : []),
+    ])
     .sort(cmpFirst);
   const nodes = [...st.nodes.values()]
     .map((n) => [
@@ -758,6 +786,8 @@ export function diffStates(a, b) {
       'clearanceLevel',
       'ownerId',
       'fileLinksHash',
+      'euroOfficeHash',
+      'euroOfficeFormat',
     ])
       if (!sameValue(da[f], db[f])) fields.push(fieldChange(f, da[f], db[f], { text: f === 'title' }));
     if (fields.length) {

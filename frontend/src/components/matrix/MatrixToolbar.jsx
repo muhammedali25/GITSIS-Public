@@ -1,3 +1,4 @@
+import CopyButton from '../ui/CopyButton.jsx'
 // ============================================================================
 //  MatrixToolbar.jsx — Bağ matrisinin araç çubuğu: görünüm (hazır görünümler + kayıtlı görünümler),
 //  kapsam, satır biçimi ("Her madde bir satır" / "Her zincir bir satır"), tabloda arama,
@@ -202,14 +203,14 @@ export default function MatrixToolbar({
 
       <div className="ml-auto flex flex-wrap gap-2">
         {onShare && (
-          <Button
+          <CopyButton
             variant="ghost"
-            onClick={onShare}
+            onCopy={onShare}
             disabled={exportDisabled}
             data-testid="matrix-share"
           >
             {t('matrix.share')}
-          </Button>
+          </CopyButton>
         )}
         <Button aria-expanded={columnsOpen} onClick={onColumns} data-testid="matrix-columns">
           {t('matrix.columns')}

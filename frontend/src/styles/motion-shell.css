@@ -104,8 +104,8 @@ html:root.dark {
 }
 @keyframes sx-pop-in {
   from {
-    opacity: 0;
-    transform: scale(0.95);
+    opacity: 0.45;
+    transform: translateY(-7px);
   }
   to {
     opacity: 1;
@@ -265,10 +265,63 @@ button[aria-haspopup][aria-expanded='true'] svg.rotate-90 {
   transform: none;
 }
 
-/* 10. Komut paleti ortadan büyüyerek açılır */
+/* 10. Arama satırının konumu sonuç sayısından bağımsızdır. */
 .sx-pop-in {
-  transform-origin: center;
-  animation: sx-pop-in 150ms ease-out backwards;
+  min-width: 0;
+  overscroll-behavior: contain;
+}
+.sx-pop-in [role='listbox'] {
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
+  overflow-x: hidden;
+}
+.sx-pop-in [role='option'] {
+  overflow: clip;
+}
+.sx-pop-in [role='option'] button:focus-visible {
+  outline: 2px solid rgb(var(--ui-focus));
+  outline-offset: -2px;
+}
+@media (max-width: 26rem) {
+  .sx-pop-in [data-result-title] {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 1px;
+  }
+  .sx-pop-in [data-result-title] > span {
+    flex: auto;
+    max-width: 100%;
+  }
+  .sx-pop-in [role='option'] > :is(button, .ui-kbd) {
+    max-width: 32%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-motion='reduced']) .sx-pop-in {
+    animation: sx-pop-in 295ms cubic-bezier(0.2, 0.8, 0.22, 1) backwards;
+  }
+  html:not([data-motion='reduced']) .sx-pop-in :is([aria-pressed], [role='option']) {
+    transition: background-color 175ms ease-out;
+  }
+  html:not([data-motion='reduced']) .sx-pop-in [role='option'][aria-selected='true'] {
+    transition-duration: 135ms;
+  }
+}
+@media (max-height: 30rem) {
+  .gx-palette-shade {
+    padding-block: 0.5rem;
+  }
+  .sx-pop-in {
+    max-height: calc(100dvh - 1rem);
+    overflow-y: auto;
+  }
+  .sx-pop-in [role='listbox']:has([role='option']) {
+    min-height: 4.5rem;
+    max-height: none;
+  }
 }
 
 /* 21. Yeni blok yukarıdan kayar (aynı sınıf bölüm açılınca çocuk blokları da açar) */
@@ -421,8 +474,136 @@ button[aria-haspopup][aria-expanded='true'] svg.rotate-90 {
 .gx-rail {
   --rail-content: 12rem;
   --rail-ease: cubic-bezier(0.2, 0.8, 0.22, 1);
-  --rail-exit: cubic-bezier(0.45, 0, 0.28, 1);
   scrollbar-width: thin;
+  overscroll-behavior: contain;
+}
+/* The row itself handles right-click and keyboard commands. */
+.gx-rail-action {
+  position: relative;
+  min-width: 0;
+  border-radius: 0.5rem;
+}
+.gx-rail-action > .context-trigger {
+  display: none;
+}
+.gx-rail-heading {
+  margin: 8px 8px 0;
+}
+.gx-rail-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  height: 34px;
+  padding: 0 9px;
+  border: 1px solid rgb(var(--ui-line) / 0.58);
+  border-radius: 9px;
+  background: rgb(var(--ui-surface-2) / 0.48);
+  color: rgb(var(--ui-text-2));
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.105em;
+}
+.gx-rail-toggle > span {
+  white-space: nowrap;
+  overflow: hidden;
+}
+.gx-rail-toggle > svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+.gx-rail-toggle:is(:hover, :focus-visible) {
+  background: rgb(var(--ui-accent) / 0.1);
+  border-color: rgb(var(--ui-accent) / 0.42);
+}
+.gx-rail[data-collapsed='true']:not([data-moving]) .gx-rail-toggle {
+  justify-content: center;
+}
+.gx-rail[data-collapsed='true']:not([data-moving]) .gx-rail-toggle > span {
+  display: none;
+}
+.gx-rail[data-collapsed='true'] .gx-rail-toggle > span,
+.gx-rail[data-collapsed='true'] .gx-rail-button:not([data-nested]) .gx-rail-copy,
+.gx-rail-list[data-open='false'] .gx-rail-children > * {
+  opacity: 0;
+}
+/* Compensate for the tab's -1px bottom margin inside the scrolling strip. */
+[data-work-tabs] > button {
+  position: relative;
+  overflow: visible;
+}
+.gx-work-tab-line {
+  position: absolute;
+  inset: auto 0 -1px;
+  height: 2px;
+  background: rgb(var(--ui-accent));
+  transform-origin: left center;
+  pointer-events: none;
+  visibility: hidden;
+}
+[aria-current='page'] > .gx-work-tab-line {
+  visibility: inherit;
+}
+@media (forced-colors: active) {
+  .gx-work-tab-line {
+    border-bottom: 2px solid Highlight;
+  }
+}
+.gx-work-count {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  margin-inline-start: 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  line-height: 1;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+}
+.gx-rail-count {
+  position: absolute;
+  z-index: 1;
+  top: 1px;
+  left: 20px;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 3px;
+  font-size: 10px;
+  font-weight: 750;
+  line-height: 15px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  border-radius: 999px;
+  box-shadow: 0 0 0 1.5px rgb(var(--ui-surface));
+  pointer-events: none;
+}
+.gx-rail-button:has(.gx-rail-count) {
+  gap: 16px;
+  --rail-reserved: 5px;
+}
+.gx-rail[data-collapsed='true']:not([data-moving]) .gx-rail-button:not([data-nested]) {
+  height: 36px;
+  min-height: 36px;
+  padding-inline: 0;
+  gap: 0;
+  justify-content: center;
+}
+.gx-rail[data-collapsed='true']:not([data-moving]) .gx-rail-copy[aria-hidden],
+.gx-rail[data-collapsed='true']:not([data-moving]) .gx-rail-list {
+  display: none;
+}
+.gx-rail[data-collapsed='true']:not([data-moving]) .gx-rail-count {
+  left: auto;
+  right: 0;
+}
+@media (pointer: coarse) {
+  .gx-rail .gx-rail-button {
+    min-height: 44px;
+  }
 }
 .gx-rail-button {
   min-width: 0;
@@ -443,21 +624,37 @@ button[aria-haspopup][aria-expanded='true'] svg.rotate-90 {
   overflow-wrap: anywhere;
 }
 .gx-rail-button:not([data-nested]) .gx-rail-copy {
-  /* Yatay dolgu, simge ve aralık. */
-  min-width: calc(var(--rail-content) - 18px - 18px - 11px);
+  /* Sabit satır genişliği, panel daralırken etiketin tekrar satırlara bölünmesini önler. */
+  flex: 0 0 calc(var(--rail-content) - 47px - var(--rail-reserved, 0px));
 }
-.gx-rail[data-collapsed='true'] .gx-rail-button:not([data-nested]) .gx-rail-copy {
-  visibility: hidden;
-  opacity: 0;
+.gx-rail-cursor {
+  display: none;
+  position: absolute;
+  inset: 0 auto auto 0;
+  border-radius: 0.375rem;
+  background: rgb(var(--ui-accent-soft));
 }
+.gx-rail-track[data-tracking] .gx-rail-cursor {
+  display: block;
+}
+.gx-rail-cursor::before {
+  content: '';
+  position: absolute;
+  inset: 0.375rem auto 0.375rem 0;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: rgb(var(--ui-accent));
+}
+/* Yerleşim gözlemlenemiyorsa veya hareket kapalıysa seçimi satır çizer. */
 .gx-rail-marker {
-  opacity: 0;
-  transform: scaleY(0.25);
+  display: none;
   pointer-events: none;
 }
-.gx-rail-button[aria-current='page'] .gx-rail-marker {
-  opacity: 1;
-  transform: scaleY(1);
+.gx-rail-track:not([data-tracking]) [aria-current='page'] {
+  background: rgb(var(--ui-accent-soft));
+}
+.gx-rail-track:not([data-tracking]) [aria-current='page'] .gx-rail-marker {
+  display: block;
 }
 .gx-rail-button[aria-expanded='true'] .gx-rail-chevron {
   transform: rotate(90deg);
@@ -478,7 +675,7 @@ button[aria-haspopup][aria-expanded='true'] svg.rotate-90 {
   color: rgb(var(--ui-accent));
 }
 
-/* Dokümanlar ve Araçlar aynı, içeriğin doğal yüksekliğine açılan ızgarayı kullanır. */
+/* Fractional tracks follow wrapped labels even while the rail itself is resizing. */
 .gx-rail-list {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -486,10 +683,17 @@ button[aria-haspopup][aria-expanded='true'] svg.rotate-90 {
   visibility: hidden;
   pointer-events: none;
 }
+.gx-rail-list[data-moving] {
+  visibility: inherit;
+}
 .gx-rail-list[data-open='true'] {
   grid-template-rows: 1fr;
   visibility: inherit;
   pointer-events: auto;
+}
+.gx-rail-list .ui-focus:focus-visible {
+  outline: 2px solid rgb(var(--ui-focus));
+  outline-offset: -2px;
 }
 .gx-rail-children {
   position: relative;
@@ -532,69 +736,66 @@ button[aria-haspopup][aria-expanded='true'] svg.rotate-90 {
   border-color: rgb(var(--ui-accent));
 }
 
+.gx-rail-backdrop[data-open='false'] {
+  opacity: 0;
+  pointer-events: none;
+}
+.gx-rail-backdrop[data-open='false']:not([data-moving]) {
+  visibility: hidden;
+}
 @media (max-width: 1023.98px) {
   .gx-rail[data-open='false'] {
-    visibility: hidden;
     pointer-events: none;
+  }
+  .gx-rail[data-open='false']:not([data-moving]) {
+    visibility: hidden;
   }
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .gx-rail-backdrop {
-    animation: gx-rail-shade 230ms ease-out;
-  }
-  @keyframes gx-rail-shade {
-    from {
-      opacity: 0;
-    }
-    to {
-      opacity: 1;
-    }
-  }
-  .gx-rail {
-    transition:
-      transform 280ms var(--rail-ease),
-      translate 280ms var(--rail-ease);
-  }
-  @media (max-width: 1023.98px) {
-    .gx-rail[data-open='false'] {
+  @media (min-width: 1024px) {
+    .gx-rail-toggle {
       transition:
-        transform 210ms var(--rail-exit),
-        translate 210ms var(--rail-exit),
-        visibility 0s linear 210ms;
+        background-color 180ms ease,
+        border-color 180ms ease,
+        color 180ms ease;
     }
-  }
-  @media (min-width: 64rem) {
-    .gx-rail {
-      transition: width 340ms cubic-bezier(0.16, 1, 0.3, 1);
-    }
-    .gx-rail[data-collapsed='true'] {
-      transition: width 250ms cubic-bezier(0.54, 0, 0.32, 1);
-    }
-  }
-  /* Rayın tamamı daralırken metinleri kenara ulaşmadan söndür. */
-  .gx-rail-children {
-    transition: opacity 145ms ease-out 85ms;
-  }
-  .gx-rail[data-collapsed='true'] .gx-rail-children {
-    opacity: 0;
-    transition: opacity 65ms ease-out;
-  }
-  .gx-rail-button:not([data-nested]) .gx-rail-copy {
-    --reveal: calc(85ms + var(--rail-order) * 20ms);
-    transition:
-      opacity 165ms ease-out var(--reveal),
-      transform 235ms var(--rail-ease) var(--reveal);
-  }
-  .gx-rail[data-collapsed='true'] .gx-rail-button:not([data-nested]) .gx-rail-copy {
-    transform: translateX(-6px);
-    transition:
-      opacity 70ms ease-out,
-      transform 110ms ease-out,
-      visibility 0s linear 70ms;
   }
   .gx-rail-icon {
-    transition: transform 220ms var(--rail-ease);
+    --rail-press: 330ms cubic-bezier(0.2, 1.6, 0.4, 1);
+    transition:
+      transform 320ms var(--rail-ease),
+      scale var(--rail-press);
+  }
+  .gx-rail-button[aria-current='page'] .gx-rail-icon {
+    scale: 1.08;
+  }
+  .gx-rail .gx-rail-button:active .gx-rail-icon,
+  .gx-rail .gx-rail-toggle:active svg {
+    /* Basış, açılmakta olan satırın transform geçişini kesmesin. */
+    --rail-press: 80ms ease-out;
+    scale: 0.82;
+  }
+  .gx-rail-toggle svg {
+    transition: scale var(--rail-press, 340ms cubic-bezier(0.2, 1.6, 0.4, 1));
+  }
+  html:not([data-motion='reduced']) .gx-rail-button::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: rgb(var(--ui-accent) / 0.14);
+    opacity: 0;
+    transform-origin: 18px center;
+    transition:
+      opacity 330ms ease-out,
+      transform 360ms var(--rail-ease);
+    pointer-events: none;
+  }
+  html:not([data-motion='reduced']) .gx-rail-button:active::after {
+    opacity: 1;
+    transform: scale(0.94, 0.88);
+    transition-duration: 75ms;
   }
   .gx-rail[data-collapsed='true'] .gx-rail-button:not([data-nested]) .gx-rail-icon {
     transform: translateX(0.5px) scale(1.06);
@@ -603,7 +804,7 @@ button[aria-haspopup][aria-expanded='true'] svg.rotate-90 {
     transform: scale(1.08);
   }
   .gx-rail-chevron {
-    transition: transform 260ms var(--rail-ease);
+    transition: transform 390ms var(--rail-ease);
   }
   .gx-rail-toggle-pane,
   .gx-rail-toggle-arrow {
@@ -615,126 +816,55 @@ button[aria-haspopup][aria-expanded='true'] svg.rotate-90 {
   .gx-rail[data-collapsed='true'] .gx-rail-toggle:hover .gx-rail-toggle-arrow {
     transform: rotate(180deg);
   }
-  .gx-rail-marker {
-    transition:
-      opacity 120ms ease-out,
-      transform 240ms var(--rail-ease);
-  }
-  .gx-rail-button[aria-current='page'] .gx-rail-marker {
-    transition-timing-function: ease-out, cubic-bezier(0.22, 1.35, 0.38, 1);
-  }
-
-  .gx-rail-list {
-    transition:
-      grid-template-rows 215ms var(--rail-exit),
-      visibility 0s linear 215ms;
-  }
-  .gx-rail-list[data-open='true'] {
-    transition: grid-template-rows 325ms var(--rail-ease);
-  }
-  /* One brief glint travels to the last branch. No idle animation. */
-  .gx-rail-children::after {
+  /* The list owns the layout. Trace its branch only during an actual open,
+     never on mount, keyboard focus, or when motion is disabled. */
+  .gx-rail-list[data-moving][data-open='true'] .gx-rail-children::after {
     content: '';
     position: absolute;
-    top: 0;
-    bottom: 6px;
-    left: 16px;
+    inset: 0 auto 6px 16px;
     width: 5px;
-    background: radial-gradient(circle at 50% 2.5px, rgb(var(--ui-accent)) 2px, transparent 2.5px);
-    filter: drop-shadow(0 0 3px rgb(var(--ui-accent) / 0.65));
     pointer-events: none;
+    background: radial-gradient(circle at 50% 2.5px, rgb(var(--ui-accent)) 2px, transparent 2.5px);
     opacity: 0;
-    transform: none;
-  }
-  .gx-rail-list[data-open='true'] .gx-rail-children::after {
-    animation: gx-rail-trace 420ms var(--rail-ease);
+    animation: gx-rail-trace 510ms ease-in-out;
   }
   @keyframes gx-rail-trace {
     0% {
       opacity: 0;
     }
-    18%,
-    68% {
-      opacity: 1;
+    20%,
+    65% {
+      opacity: 0.9;
     }
-    to {
+    100% {
       opacity: 0;
       transform: translateY(100%);
     }
   }
-  .gx-rail-children::before {
-    transition:
-      transform 305ms var(--rail-ease),
-      opacity 170ms ease-out;
-  }
-  .gx-rail-list[data-open='false'] .gx-rail-children::before {
-    transform: scaleY(0);
-    opacity: 0;
-    transition-duration: 195ms, 150ms;
-  }
-
-  /* Sadece içeriği kaydır, düğmelerin tıklama alanı sabit kalsın. */
-  .gx-rail-button[data-nested] {
-    --rail-delay: calc(25ms + var(--rail-order) * 24ms);
-    transition:
-      background-color 140ms,
-      color 140ms,
-      opacity 175ms ease-out var(--rail-delay);
-  }
-  .gx-rail-button[data-nested] .gx-rail-copy {
-    transition: transform 240ms var(--rail-ease) var(--rail-delay);
-  }
   .gx-rail-button[data-nested]::before {
-    transition:
-      transform 160ms var(--rail-ease) var(--rail-delay),
-      border-color 120ms;
-  }
-  .gx-rail-list[data-open='false'] .gx-rail-button::before {
-    transform: scale(0);
-  }
-  .gx-rail-button[data-nested] .gx-rail-icon {
-    transition: transform 240ms cubic-bezier(0.2, 1.25, 0.3, 1);
-  }
-  .gx-rail-list[data-open='true'] .gx-rail-button[data-nested] .gx-rail-icon {
-    animation: gx-rail-icon-in 270ms cubic-bezier(0.2, 1.28, 0.36, 1) var(--rail-delay) backwards;
-  }
-  @keyframes gx-rail-icon-in {
-    from {
-      transform: translateX(-6px) scale(0.7) rotate(-12deg);
-    }
-    to {
-      transform: none;
-    }
-  }
-  .gx-rail-list[data-open='false'] .gx-rail-button {
-    --rail-delay: calc((6 - var(--rail-order)) * 5ms);
-    opacity: 0;
-    transition-duration: 140ms, 140ms, 105ms;
-  }
-  .gx-rail-list[data-open='false'] .gx-rail-copy {
-    transform: translate(-9px, -3px);
-    transition-duration: 135ms;
-  }
-  .gx-rail-list[data-open='false'] .gx-rail-icon {
-    transform: scale(0.88);
-    transition-duration: 140ms;
-  }
-  .gx-rail-list[data-open='false'] .gx-rail-marker {
-    transform: scaleY(0.25);
-  }
-  .gx-rail-list[data-open='true'] .gx-rail-button:is(:hover, :focus-visible) .gx-rail-icon {
-    transform: translateX(2px);
-  }
-  .gx-rail-list[data-open='true']:has(:focus-visible),
-  .gx-rail-list[data-open='true'] .gx-rail-children:has(:focus-visible),
-  .gx-rail-button[data-nested]:focus-visible,
-  .gx-rail-button[data-nested]:focus-visible .gx-rail-copy {
-    transition: none;
+    transition: border-color 165ms;
   }
 }
+html[data-motion='reduced'] .gx-rail :is(.gx-rail-icon, .gx-rail-toggle svg) {
+  scale: none;
+}
+html[data-motion='reduced'] [data-work-tabs] > button,
+html[data-motion='reduced'] [data-work-tabs] .gx-work-count,
+html[data-motion='reduced'] :is(.gx-rail, .gx-rail *, .gx-rail-backdrop, .sx-pop-in, .sx-pop-in *),
+html[data-motion='reduced'] .gx-rail *::before,
+html[data-motion='reduced'] .gx-rail *::after {
+  animation: none !important;
+  transition: none !important;
+}
 @media (prefers-reduced-motion: reduce) {
-  .gx-rail .gx-rail-button,
-  .gx-rail .gx-pop {
+  [data-work-tabs] > button,
+  .gx-rail,
+  .gx-rail *,
+  .gx-rail *::before,
+  .gx-rail *::after,
+  .gx-rail-backdrop,
+  .sx-pop-in,
+  .sx-pop-in * {
     transition: none;
     animation: none;
   }

@@ -7,6 +7,7 @@ import { assertPermission, isProjectLead, userPermissions, allowedTypes } from '
 import { requireReason } from './reason.js';
 import { canReadHazards } from './hazardScope.js';
 import { archiveDocument, restoreDocument } from './trashDocuments.js';
+import { assertDiagramFileUnused } from './richRefs.js';
 
 const missing = () => bad('Kayıt bulunamadı.', 404, 'TRASH_NOT_FOUND');
 const conflict = () => bad('Bağlı kayıtlar değişti. İşlem tamamlanamadı.', 409, 'TRASH_CONFLICT');
@@ -45,7 +46,8 @@ async function authorize(tx, req, kind, restoring = false) {
 
 // Check physical references, including hidden rows and soft-deleted items. Never reveal
 // their IDs, labels or titles. The file row is already locked against new FK references.
-async function checkFile(tx, req, { pid, level }, id) {
+async function checkFile(tx, req, { pid, level }, id, ext) {
+  if (ext === '.png') await assertDiagramFileUnused(tx, pid, id);
   const perms = await userPermissions(tx, req);
   const readRisk = canReadHazards(perms, isProjectLead(req));
   const [links] = await tx.$queryRaw`
@@ -92,12 +94,13 @@ async function checkFile(tx, req, { pid, level }, id) {
 async function archiveFile(tx, req, ctx) {
   const { pid, actor, name, level, archiveId } = ctx;
   const id = req.params.id;
-  const [file] = await tx.$queryRaw`SELECT "fileName", size = octet_length(content) AS intact FROM "ProjectDocument"
+  const [file] =
+    await tx.$queryRaw`SELECT "fileName", ext, size = octet_length(content) AS intact FROM "ProjectDocument"
     WHERE id = ${id} AND "projectId" = ${pid} AND "clearanceLevel" <= ${level} FOR UPDATE`;
   if (!file) throw bad('Dosya bulunamadı.', 404, 'DOCUMENT_NOT_FOUND');
   await authorize(tx, req, 'file');
   const reason = requireReason(req);
-  await checkFile(tx, req, ctx, id);
+  await checkFile(tx, req, ctx, id, file.ext);
   if (!file.intact) throw conflict();
   // Transfer bytes within PostgreSQL. They never enter a list, audit payload or HTTP response.
   const n = await tx.$executeRaw`INSERT INTO "TrashArchive"

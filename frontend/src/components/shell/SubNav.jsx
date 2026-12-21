@@ -10,6 +10,9 @@ import { Menu } from '../ui/index.js'
 import { IconChevron, IconComponent, IconPlus } from '../common/Icons.jsx'
 import { PAGE_ICONS } from '../common/actionIcons.js'
 import DocSwitcher from './DocSwitcher.jsx'
+import WorkBadge from './WorkBadge.jsx'
+import { useWorkTabMotion } from './shellMotion.js'
+import { SECTION_ICONS } from './navigationIcons.jsx'
 import { isDocItem, pinnedDocs } from './docSwitch.js'
 
 function flattenComponents(entries, depth = 0, out = []) {
@@ -41,6 +44,8 @@ function DocTab({ it, active, onNavigate }) {
 
 export default function SubNav({
   items,
+  workTabs = false,
+  badges = {},
   active,
   onNavigate,
   componentEntries = [],
@@ -54,7 +59,9 @@ export default function SubNav({
   const { isProjectLead } = useAuth()
   const comps = showComponents ? flattenComponents(componentEntries) : []
   const compActive = comps.some((c) => c.key === active)
-  if (items.length <= 1 && comps.length === 0 && !onManageMenu) return null
+  const visible = items.length > 1 || comps.length > 0 || Boolean(onManageMenu)
+  const activeLine = useWorkTabMotion(visible && workTabs ? active : null)
+  if (!visible) return null
   const docItems = items.filter(isDocItem)
   const activeDocId = String(active || '').startsWith('spec-doc:') ? String(active).slice(9) : null
   const { pinned, needsSwitcher } = pinnedDocs(docItems, activeDocId, recentDocIds)
@@ -64,11 +71,13 @@ export default function SubNav({
     <nav
       aria-label={t('shell.subnav')}
       data-testid="shell-subnav"
+      data-work-tabs={workTabs || undefined}
       className="flex h-10 shrink-0 items-stretch gap-0.5 overflow-x-auto overflow-y-hidden border-b border-ui-line bg-ui-surface px-2 sm:px-3"
     >
       {items.map((it) => {
         const isActive = active === it.id
-        const Icon = PAGE_ICONS[it.pageKey]
+        const border = isActive && !workTabs ? 'border-ui-accent' : 'border-transparent'
+        const Icon = SECTION_ICONS[it.pageKey] || PAGE_ICONS[it.pageKey]
         if (needsSwitcher && isDocItem(it)) {
           if (!switcherDrawn) {
             switcherDrawn = true
@@ -100,14 +109,20 @@ export default function SubNav({
             aria-current={isActive ? 'page' : undefined}
             title={it.title || undefined}
             data-testid={`subnav-${it.id}`}
-            className={`ui-focus -mb-px inline-flex shrink-0 items-center border-b-2 px-3 text-[13px] font-semibold transition-colors ${
-              isActive
-                ? 'border-ui-accent text-ui-accent-soft-fg'
-                : 'border-transparent text-ui-text-2 hover:text-ui-text'
+            className={`ui-focus -mb-px inline-flex shrink-0 items-center border-b-2 px-3 text-[13px] font-semibold transition-colors ${border} ${
+              isActive ? 'text-ui-accent-soft-fg' : 'text-ui-text-2 hover:text-ui-text'
             }`}
           >
             {Icon && <Icon size={14} className="mr-1.5 shrink-0" />}
             {it.label}
+            {badges[it.id] && <WorkBadge value={badges[it.id]} />}
+            {workTabs && (
+              <span
+                ref={isActive ? activeLine : null}
+                className="gx-work-tab-line"
+                aria-hidden="true"
+              />
+            )}
           </button>
         )
       })}

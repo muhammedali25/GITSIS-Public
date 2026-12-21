@@ -70,6 +70,7 @@ import { keyAfter } from './sortKey.js';
 import { createTestCaseTx } from './itemCreate.js';
 import { validateAndMergeAttributes } from './attributes.js';
 import { nextTextIdBatch } from './idGen.js';
+import { nextTdk28Ids } from './tdk28.js';
 import { componentKeyOf, currentModel, setCurrentModel } from './dataModel.js';
 import {
   captureRevisionScope,
@@ -106,6 +107,8 @@ import { featuresOf } from './docTypeFeatures.js';
 import { prepareCmsNumber, consumeCmsNumber } from './cmsNumbers.js';
 import { planPictures } from './ingestionPictures.js';
 import { effective, sourceInventory, transferPlan, transferSummary, UNDECIDED_MODES } from './ingestionTransfer.js';
+import { testRevisionRows } from './ingestionTestRows.js';
+import { reviewTests, applyTestRevision } from './ingestionTestRevision.js';
 
 export const INGEST_MAX_CANDIDATES = 5000;
 export const INGEST_LIST_MAX = 200;
@@ -923,6 +926,20 @@ const isTestDocType = (t) =>
   Boolean(t) &&
   (t.role === 'test-description' || (t.nodeKinds?.includes('testItem') && !t.nodeKinds?.includes('requirement')));
 
+const isTestRevisionType = (type) => isTestDocType(type) || type?.authoringPurpose === 'test';
+
+// Both preview surfaces use the same physical rows, mapping and comparison.
+// A fresh import keeps its existing capture rules and creation path.
+async function extractCandidates(pid, previous, file, text, hints, body, preview = false) {
+  if (previous && isTestRevisionType(await targetTypeRow(pid, previous.typeKey))) {
+    const candidates = await testRevisionRows(file, text, hints, body.tableMaps, INGEST_MAX_CANDIDATES);
+    return { candidates, testRevision: true, capture: {}, split: { stats: {} } };
+  }
+  const capture = await resolveCaptureRules(prisma, pid, body, previous);
+  const split = await runSplit(text, hints, capture.rules || (preview ? normalizeRules({}) : null));
+  return { candidates: markRichCandidates(split.candidates, hints.rich), capture, split };
+}
+
 // Hedef tipin izin kontrolu: gereksinim tipi icin add_requirement bileseni; test belgesinde add_test.
 async function assertIngestPerm(req, pid, typeKey, proposalId, message, db = prisma) {
   const t = await targetTypeRow(pid, typeKey, proposalId, db);
@@ -1118,7 +1135,9 @@ async function writeNewNodes(tx, req, pid, proposal, file, body, ctx, doc, type,
   const nReq = plan.filter((x) => x.d === 'requirement').length;
   if (nReq && !asTests) await assertPerm(req, 'add_requirement', componentKeyOf('requirement', reqType));
   if (nReq && asTests) await assertPerm(req, 'add_test', componentKeyOf('testcase', testType));
-  const ids = nReq ? await nextTextIdBatch(tx, pid, asTests ? testType : reqType, asTests, nReq) : [];
+  const ids =
+    (await nextTdk28Ids(tx, pid, doc, { count: nReq, test: asTests })) ??
+    (await nextTextIdBatch(tx, pid, asTests ? testType : reqType, asTests, nReq));
   if (nReq && !asTests) await ensureClauseAttribute(tx, pid);
   const capturedDefs = await ensureCapturedAttributes(
     tx,
@@ -1370,12 +1389,10 @@ async function commitRevision(tx, req, pid, proposal, file, body, ctx) {
   // tasir ve degistirir: hicbir yazmadan once 409 DOCUMENT_APPROVED (once POST .../reopen).
   await assertNarrativeEditable(tx, pid, doc);
   const docType = await tx.documentType.findUnique({ where: { projectId_key: { projectId: pid, key: doc.typeKey } } });
-  if (isTestDocType(docType))
-    throw bad(
-      'Test belgesinin yeni sürümü içe alma ile işlenmez; maddeleri belgede güncelleyin.',
-      400,
-      'REVISION_UNSUPPORTED_TYPE',
-    );
+  if (proposal.summary?.testRevision && isTestRevisionType(docType) && docType.isActive)
+    return applyTestRevision(tx, req, pid, doc, file, proposal, body, ctx);
+  if (proposal.summary?.testRevision || isTestRevisionType(docType))
+    throw bad('Test belgesinin güncel sürümüyle yeniden karşılaştırın.', 400, 'REVISION_UNSUPPORTED_TYPE');
   const reqType = docType?.reqTypes?.[0] || currentModel().requirementTypes({ active: true })[0];
   if (ctx.rich) await assertRichRevisionAccess(tx, pid, doc.id, ctx.rich);
   const prev = await previousItems(tx, doc.id);
@@ -1426,7 +1443,8 @@ async function commitRevision(tx, req, pid, proposal, file, body, ctx) {
   );
   const nNew = plan.filter((x) => x.d === 'requirement' && (!x.c.diff || x.c.diff.status === 'new')).length;
   if (nNew) await assertPerm(req, 'add_requirement', componentKeyOf('requirement', reqType));
-  const ids = nNew ? await nextTextIdBatch(tx, pid, reqType, false, nNew) : [];
+  const ids =
+    (await nextTdk28Ids(tx, pid, doc, { count: nNew })) ?? (await nextTextIdBatch(tx, pid, reqType, false, nNew));
   if (nNew) await ensureClauseAttribute(tx, pid);
   await ensureCapturedAttributes(
     tx,
@@ -2020,9 +2038,7 @@ export function ingestionRouter() {
         delete hints.pdf;
         if (Array.isArray(ocr.pages)) hints.pageStarts = pageStartsOf(text, ocr.pages);
       }
-      const capture = await resolveCaptureRules(prisma, pid, b, previous);
-      const split = await runSplit(text, hints, capture.rules);
-      const candidates = markRichCandidates(split.candidates, hints.rich);
+      const { capture, split, candidates, testRevision } = await extractCandidates(pid, previous, file, text, hints, b);
       const persist = async (tx, scoped) => {
         const currentSource = await tx.projectDocument.findFirst({
           where: { id: file.id, projectId: pid },
@@ -2037,14 +2053,23 @@ export function ingestionRouter() {
         let diffSummary = null;
         let proof;
         let digest;
+        let testLevel = 1;
         if (previous) {
           proof = await captureRevisionScope(tx, scoped, pid, file.id, previous.id);
-          const prior = await previousItems(tx, previous.id);
-          digest = targetDigest(prior);
-          const d = computeDiff(candidates, prior, { threshold: b.similarityThreshold });
-          diffSummary = { ...d.counts, removedItems: d.removed };
+          if (testRevision) {
+            const review = await reviewTests(tx, scoped, pid, proof, candidates, { file });
+            digest = review.hash;
+            diffSummary = review.counts;
+            testLevel = review.clearanceLevel;
+          } else {
+            const prior = await previousItems(tx, previous.id);
+            digest = targetDigest(prior);
+            const d = computeDiff(candidates, prior, { threshold: b.similarityThreshold });
+            diffSummary = { ...d.counts, removedItems: d.removed };
+          }
         }
         const summary = summarize(candidates, {
+          ...(testRevision ? { testRevision } : {}),
           hints: { docxStyles: Boolean(hints.lineMeta), pages: hints.pageStarts ? hints.pageStarts.length : null },
           ...transferSummary(candidates, sourceInventory(hints, candidates)),
           ...(hints.rich ? { rich: summarizeCandidateRich(candidates, hints.rich.warnings) } : {}),
@@ -2061,7 +2086,7 @@ export function ingestionRouter() {
             previousDocumentId: previous?.id ?? null,
             status: 'draft',
             textSource,
-            clearanceLevel: Math.max(file.clearanceLevel || 1, previous?.clearanceLevel || 1),
+            clearanceLevel: Math.max(file.clearanceLevel || 1, previous?.clearanceLevel || 1, testLevel),
             captureRuleSetId: capture.set?.id ?? null,
             captureRuleSetVersion: capture.set?.version ?? null,
             candidates,
@@ -2136,14 +2161,24 @@ export function ingestionRouter() {
       const { text, hints } = await textAndHints(file);
       if (needsOcr({ ext: file.ext, text, numPages: hints.numPages || 1 }))
         throw bad('Dosya metin katmanı içermediği için önce OCR çalıştırılmalıdır.', 422, 'OCR_REQUIRED');
-      const capture = await resolveCaptureRules(prisma, pid, b, previous);
-      const split = await runSplit(text, hints, capture.rules || normalizeRules({}));
-      const candidates = markRichCandidates(split.candidates, hints.rich);
+      const { capture, split, candidates, testRevision } = await extractCandidates(
+        pid,
+        previous,
+        file,
+        text,
+        hints,
+        b,
+        true,
+      );
       let diff = null;
       if (previous) {
         const d = await projectTx(pid, (tx) =>
           withIngestionReader(tx, req, pid, async (scoped) => {
-            await captureRevisionScope(tx, scoped, pid, file.id, previous.id);
+            const proof = await captureRevisionScope(tx, scoped, pid, file.id, previous.id);
+            if (testRevision) {
+              const review = await reviewTests(tx, scoped, pid, proof, candidates, { file });
+              return { counts: review.counts, removed: [] };
+            }
             return computeDiff(candidates, await previousItems(tx, previous.id), { threshold: b.similarityThreshold });
           }),
         );
@@ -2155,6 +2190,7 @@ export function ingestionRouter() {
         ruleSetId: capture.set?.id ?? null,
         ruleSetVersion: capture.set?.version ?? null,
         summary: summarize(candidates, {
+          ...(testRevision ? { testRevision } : {}),
           hints: { docxStyles: Boolean(hints.lineMeta), pages: hints.pageStarts ? hints.pageStarts.length : null },
           ...transferSummary(candidates, sourceInventory(hints, candidates)),
           ...(diff ? { diff } : {}),
@@ -2279,6 +2315,27 @@ export function ingestionRouter() {
             throw Object.assign(bad('Öneri başka biri tarafından değiştirildi.', 409, 'VERSION_CONFLICT'), {
               currentVersion: p.version,
             });
+          const testRevision = p.summary?.testRevision;
+          if (testRevision) {
+            // The source rows form one ordered definition. Only selection can
+            // change here. Splitting, merging or retargeting would lose steps.
+            for (const op of b.ops) {
+              const keys =
+                op?.op === 'set'
+                  ? ['op', 'id', 'decision']
+                  : op?.op === 'bulk'
+                    ? ['op', 'ids', 'decision']
+                    : op?.op === 'acceptSuggestions'
+                      ? ['op', 'minConfidence']
+                      : [];
+              if (
+                !keys.length ||
+                Object.keys(op).some((k) => !keys.includes(k)) ||
+                ![undefined, null, 'requirement', 'reject'].includes(op.decision)
+              )
+                throw bad('Test revizyonunda yalnızca test seçimi değiştirilebilir.', 400, 'INVALID_OP');
+            }
+          }
           const needsSource = b.ops.some((o) => o?.op === 'split');
           const file =
             needsSource && p.sourceDocumentId
@@ -2301,13 +2358,20 @@ export function ingestionRouter() {
               proof,
               !proof,
             );
-            const prior = await previousItems(tx, p.previousDocumentId);
-            requireSameTarget(p, prior);
-            digest = targetDigest(prior);
-            const d = computeDiff(candidates, prior, { threshold: p.summary?.diff?.similarityThreshold });
-            diff = { ...d.counts, removedItems: d.removed };
+            if (testRevision) {
+              const review = await reviewTests(tx, scoped, pid, proof, candidates, { proposal: p });
+              digest = review.hash;
+              diff = review.counts;
+            } else {
+              const prior = await previousItems(tx, p.previousDocumentId);
+              requireSameTarget(p, prior);
+              digest = targetDigest(prior);
+              const d = computeDiff(candidates, prior, { threshold: p.summary?.diff?.similarityThreshold });
+              diff = { ...d.counts, removedItems: d.removed };
+            }
           }
           const summary = summarize(candidates, {
+            ...(testRevision ? { testRevision } : {}),
             hints: p.summary?.hints,
             ...(p.summary?.ocr ? { ocr: p.summary.ocr } : {}),
             ...transferSummary(
@@ -2336,8 +2400,7 @@ export function ingestionRouter() {
       await assertPerm(req, 'manage_documents');
       const pid = req.params.pid;
       const b = req.body || {};
-      await assertIngestPerm(req, pid, b.typeKey, req.params.id, 'Madde oluşturma yetkiniz yok.');
-      const undecided = b.undecided ?? 'clause';
+      let undecided = b.undecided ?? 'clause';
       if (!UNDECIDED_MODES.includes(undecided))
         throw bad(`undecided ${UNDECIDED_MODES.join(' | ')} olmalı.`, 400, 'INVALID_FIELD');
       const author = await authorNameOf(req);
@@ -2347,6 +2410,11 @@ export function ingestionRouter() {
       // tanimlarini transaction disindan okudugu icin tanim ONCEDEN (ayri islemde, bir kez) olusturulur.
       const pre = await loadProposal(req, pid, req.params.id);
       assertDraft(pre);
+      if (pre.summary?.testRevision) {
+        if (!pre.previousDocumentId || b.append !== undefined || b.expectedVersion === undefined)
+          throw bad('Mevcut test revizyonunu ve önizleme sürümünü kontrol edin.', 400, 'INVALID_FIELD');
+        undecided = 'skip';
+      } else await assertIngestPerm(req, pid, b.typeKey, req.params.id, 'Madde oluşturma yetkiniz yok.');
       if (
         b.append !== undefined &&
         (!pre.previousDocumentId ||
@@ -2372,18 +2440,24 @@ export function ingestionRouter() {
       let commitRequest = req;
       const commit = async (tx, scoped) => {
         commitRequest = scoped;
-        const grant = await assertIngestPerm(
-          scoped,
-          pid,
-          pre.previousDocumentId ? null : b.typeKey,
-          req.params.id,
-          undefined,
-          tx,
-        );
+        // Existing test revisions use the native test write and owner gates.
+        // Creation and append still require the separate add permission.
+        const grant = pre.summary?.testRevision
+          ? null
+          : await assertIngestPerm(
+              scoped,
+              pid,
+              pre.previousDocumentId ? null : b.typeKey,
+              req.params.id,
+              undefined,
+              tx,
+            );
         await assertPerm(scoped, 'manage_documents');
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`ingestion:${req.params.id}`}))`;
         const p = await guardedIngestion(tx, scoped, pid, req.params.id);
         assertDraft(p);
+        if (!grant && (!p.summary?.testRevision || !p.previousDocumentId || b.append !== undefined))
+          throw bad('Revizyon hedefi değişti.', 409, 'REVISION_TARGET_CHANGED');
         if (p.version !== pre.version || (b.expectedVersion !== undefined && b.expectedVersion !== p.version))
           throw Object.assign(bad('Öneri başka biri tarafından değiştirildi.', 409, 'VERSION_CONFLICT'), {
             currentVersion: p.version,
@@ -2454,7 +2528,9 @@ export function ingestionRouter() {
           throw bad('Aktarılan içerik adetleri beklenenle eşleşmedi.', 409, 'DOCX_RICH_UNVERIFIED');
         // Belge haritasi: belgeye yeni madde tipleri girdiyse belgenin belge baglari icin madde
         // kurallari yeniden saglanir (bag kurmayla ayni yetki; yetkisizde eksikler missingRules).
-        const { missingRules } = await ensureRulesAfterPlacementTx(tx, scoped, pid, result.documentId);
+        const { missingRules } = p.summary?.testRevision
+          ? { missingRules: [] }
+          : await ensureRulesAfterPlacementTx(tx, scoped, pid, result.documentId);
         const committedScope = proof
           ? await captureRevisionScope(tx, scoped, pid, source.id, p.previousDocumentId, proof)
           : null;
@@ -2513,7 +2589,7 @@ export function ingestionRouter() {
         }
         let impact;
         let changeRequest;
-        if (out.revision) {
+        if (out.revision && !pre.summary?.testRevision) {
           const touched = [...new Set([...(out.changedRequirementIds || []), ...(out.removedRequirementIds || [])])];
           try {
             impact = await revisionImpact(commitRequest, pid, touched);

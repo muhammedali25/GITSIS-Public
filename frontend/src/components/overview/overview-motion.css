@@ -1,6 +1,7 @@
 .ov-dashboard {
   --ov-pad: 1rem;
   --ov-duration: 180ms;
+  --ov-ease: cubic-bezier(0.2, 0.75, 0.25, 1);
   min-width: 0;
 }
 .ov-dashboard[data-density='compact'] {
@@ -51,8 +52,13 @@
 .ov-dashboard .ov-widget-actions button[aria-pressed='true'] {
   box-shadow: inset 0 0 0 1px currentColor;
 }
-.ov-dashboard .ov-widget-actions button:active {
-  transform: scale(0.95);
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-motion='reduced'])
+    .ov-dashboard:not([data-motion='reduced'])
+    .ov-widget-actions
+    button:enabled:active {
+    transform: scale(0.97);
+  }
 }
 .ov-dashboard .ov-grip {
   cursor: grab;
@@ -103,16 +109,13 @@
   height: 2.25rem;
   color: rgb(var(--ui-accent));
 }
-.ov-dashboard .ov-ring {
-  transition: stroke-dashoffset 260ms ease-out;
-}
 .ov-dashboard .ov-enter {
-  animation: ov-enter var(--ov-duration) ease-out backwards;
-  animation-delay: calc(min(var(--ov-index, 0), 8) * 24ms);
+  animation: ov-enter var(--ov-duration) var(--ov-ease) backwards;
+  animation-delay: calc(min(var(--ov-index, 0), 4) * 16ms);
 }
 .ov-dashboard .ov-line {
   stroke-dasharray: 1;
-  animation: ov-line 340ms ease-out;
+  animation: ov-line 300ms var(--ov-ease);
 }
 .ov-dashboard .ov-skeleton {
   display: grid;
@@ -121,17 +124,21 @@
   min-height: 8rem;
   padding: var(--ov-pad);
 }
-.ov-dashboard .ov-skeleton i {
+.ov-dashboard .ov-skeleton i,
+.ov-dashboard .ov-section-skeleton i {
+  display: block;
   height: 0.8rem;
   width: 75%;
   border-radius: 0.25rem;
   background: rgb(var(--ui-text) / 0.13);
-  animation: ov-pulse 1.2s ease-in-out infinite alternate;
+  animation: ov-pulse 1.2s ease-in-out 4 alternate;
 }
-.ov-dashboard .ov-skeleton i:first-of-type {
+.ov-dashboard .ov-skeleton i:first-of-type,
+.ov-dashboard .ov-section-skeleton i:first-of-type {
   width: 42%;
 }
-.ov-dashboard .ov-skeleton i:last-of-type {
+.ov-dashboard .ov-skeleton i:last-of-type,
+.ov-dashboard .ov-section-skeleton i:last-of-type {
   width: 60%;
 }
 .ov-dashboard .ov-section-skeleton {
@@ -174,20 +181,6 @@
 .ov-dashboard .ov-skeleton-section[data-ov-skeleton-section='metrics'] .ov-skeleton-content {
   grid-template-columns: repeat(var(--ov-skeleton-columns, 5), minmax(0, 1fr));
 }
-.ov-dashboard .ov-section-skeleton i {
-  display: block;
-  width: 75%;
-  height: 0.8rem;
-  border-radius: 0.25rem;
-  background: rgb(var(--ui-text) / 0.13);
-  animation: ov-pulse 1.2s ease-in-out infinite alternate;
-}
-.ov-dashboard .ov-section-skeleton i:first-of-type {
-  width: 42%;
-}
-.ov-dashboard .ov-section-skeleton i:last-of-type {
-  width: 60%;
-}
 .ov-dashboard .ov-section-skeleton .ov-widget-head > i {
   width: 8rem;
 }
@@ -220,21 +213,22 @@
   min-height: 7rem;
   border-radius: 0.75rem;
   background: rgb(var(--ui-text) / 0.09);
-  animation: ov-pulse 1.2s ease-in-out infinite alternate;
+  animation: ov-pulse 1.2s ease-in-out 4 alternate;
 }
 .ov-dashboard .card .h-2 > [style*='width'] {
-  transition: width 240ms ease-out;
+  transition: width 240ms var(--ov-ease);
 }
+.ov-dashboard .ov-ring,
 .ov-dashboard svg circle[stroke-dashoffset] {
-  transition: stroke-dashoffset 260ms ease-out;
+  transition: stroke-dashoffset 240ms var(--ov-ease);
 }
 .ov-dashboard .relative.inline-flex .text-\[11px\] {
   font-size: 12px;
 }
 @keyframes ov-enter {
   from {
-    opacity: 0;
-    transform: translateY(4px);
+    opacity: 0.75;
+    transform: translateY(3px);
   }
   to {
     opacity: 1;
@@ -251,10 +245,10 @@
 }
 @keyframes ov-pulse {
   from {
-    opacity: 0.7;
+    opacity: 1;
   }
   to {
-    opacity: 1;
+    opacity: 0.72;
   }
 }
 @keyframes ov-spin {
@@ -312,7 +306,7 @@
     grid-template-columns: 1fr;
   }
 }
-.ov-dashboard[data-motion='reduced']
+:is(html[data-motion='reduced'] .ov-dashboard, .ov-dashboard[data-motion='reduced'])
   :is(
     .ov-enter,
     .ov-line,
@@ -326,12 +320,12 @@
     circle[stroke-dashoffset],
     .card .h-2 > [style*='width']
   ),
-.ov-dashboard[data-motion='reduced'] .ov-refresh::before {
+:is(html[data-motion='reduced'] .ov-dashboard, .ov-dashboard[data-motion='reduced'])
+  .ov-refresh::before {
   animation: none;
   transition: none;
-  transform: none;
 }
-@media (prefers-reduced-motion: reduce) {
+@media (prefers-reduced-motion: reduce), print {
   .ov-dashboard
     :is(
       .ov-enter,
@@ -349,6 +343,5 @@
   .ov-dashboard .ov-refresh::before {
     animation: none;
     transition: none;
-    transform: none;
   }
 }

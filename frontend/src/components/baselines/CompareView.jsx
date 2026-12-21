@@ -15,6 +15,7 @@ import BlExportMenu from './BlExportMenu.jsx'
 import BaselineImpactReport from './BaselineImpactReport.jsx'
 import BulkRevertDialog from './BulkRevertDialog.jsx'
 import { ApprovalChange, AttributeChanges, FieldChangeView } from './FieldChanges.jsx'
+import { changedVersion, useDeltaMotion } from '../spec/history/versionMotion.jsx'
 import {
   CHANGE_GROUPS,
   baselineErrorText,
@@ -51,7 +52,7 @@ const GROUP_GLYPH = {
   document: '▤',
 }
 
-export function ChangeRow({ c, selectable, selected, onToggle }) {
+export function ChangeRow({ c, selectable, selected, onToggle, projectId }) {
   const { t } = useLang()
   const g = groupOfChange(c)
   const target = revertTargetOf(c)
@@ -94,8 +95,8 @@ export function ChangeRow({ c, selectable, selected, onToggle }) {
           </span>
         )}
         {c.fromVersion != null && c.toVersion != null && c.fromVersion !== c.toVersion && (
-          <span className="text-[11px] tabular-nums text-ui-text-3">
-            v{c.fromVersion} → v{c.toVersion}
+          <span className="gs-diff-piece text-[11px] tabular-nums text-ui-text-3">
+            v{c.fromVersion} → v{changedVersion(c.fromVersion, c.toVersion)}
           </span>
         )}
         {c.kind === 'link' && (
@@ -108,9 +109,15 @@ export function ChangeRow({ c, selectable, selected, onToggle }) {
       {(c.fields?.length > 0 || c.attributes?.length > 0 || c.approval) && (
         <div className="mt-2 space-y-1.5">
           {(c.fields || []).map((f) => (
-            <FieldChangeView key={f.field} fc={f} entityType={c.entityType} />
+            <FieldChangeView
+              version
+              key={f.field}
+              fc={f}
+              entityType={c.entityType}
+              projectId={projectId}
+            />
           ))}
-          <AttributeChanges attributes={c.attributes} />
+          <AttributeChanges version attributes={c.attributes} />
           <ApprovalChange approval={c.approval} />
         </div>
       )}
@@ -199,6 +206,8 @@ export default function CompareView({
   }, [run])
 
   const { res, changes } = state
+  // Appending a page should not replay the first visible words.
+  const diffRoot = useDeltaMotion(changes === res?.changes ? res : null)
   const grouped = useMemo(() => groupChanges(changes), [changes])
   const q = query.trim().toLowerCase()
   const matches = useCallback(
@@ -257,6 +266,7 @@ export default function CompareView({
       {rows.map((c) => (
         <ChangeRow
           key={changeKey(c) + (c.field || '')}
+          projectId={projectId}
           c={c}
           selectable={isLead}
           selected={(() => {
@@ -270,7 +280,12 @@ export default function CompareView({
   )
 
   return (
-    <section aria-label={t('bl.cmp.title')} data-testid="compare-view" className="space-y-3">
+    <section
+      ref={diffRoot}
+      aria-label={t('bl.cmp.title')}
+      data-testid="compare-view"
+      className="space-y-3"
+    >
       {reportOpen && (
         <BaselineImpactReport
           open

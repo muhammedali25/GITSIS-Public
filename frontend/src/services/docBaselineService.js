@@ -57,14 +57,15 @@ export function exportDocDiff(pid, docId, { from, to, format = 'docx', lang }) {
 
 /** Baseline'dan belge çıktısı (06 §11 + 11 §3.6). */
 export function exportBaselineDocument(pid, { baselineId, documentId, format = 'docx', lang }) {
+  const extension = format === 'html' || format === 'xlsx' ? format : 'docx'
   const q = new URLSearchParams()
   q.set('baselineId', baselineId)
   if (documentId) q.set('documentId', documentId)
-  q.set('format', format === 'html' ? 'html' : 'docx')
+  q.set('format', extension)
   if (lang === 'tr' || lang === 'en') q.set('lang', lang)
   q.set('download', '1')
   return api.downloadFile(`${base(pid)}/export/document?${q.toString()}`, {
-    fallbackName: `Baseline.${format === 'html' ? 'html' : 'docx'}`,
+    fallbackName: `Baseline.${extension}`,
   })
 }
 

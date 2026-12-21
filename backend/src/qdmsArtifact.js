@@ -1,4 +1,4 @@
-import {availableVersion} from './documentVersion.js';
+import { availableVersion } from './documentVersion.js';
 // QDMS dosyası ve resmi belge baseline'ı aynı tam yakalamadan türetilir.
 // Proje kilidi ve işlem sınırı çağıranda. Bu modül dosya veya süreç kaydı yazmaz.
 import { createHash } from 'node:crypto';
@@ -7,9 +7,11 @@ import { actorOf, bad, prisma } from './chainCommon.js';
 import { isValidClearanceLevel } from './constants.js';
 import { allowedTypes, permits, userPermissions } from './permissions.js';
 import { captureDocumentItems, sha256, stable } from './docBaselineCapture.js';
+import { assertOfficeExport, readOfficeArtifact } from './euroOfficeArtifact.js';
 import { computeItemsHash } from './baselines.js';
 import { cmsConfig, validNumber } from './cmsAdapter.js';
 import { collectRichRefs } from './richRefs.js';
+import { bindWordSource, freezeWordPublication, publicationCover } from './wordPublication.js';
 import {
   assertBaselineManager,
   DEFAULT_VERSION_LABEL,
@@ -47,7 +49,9 @@ export async function availableLabel(db, pid, doc, numeric = false) {
     const label = row.documentVersionLabel || row.label;
     if (label) used.add(label);
   }
-  const candidate = numeric ? availableVersion(doc.versionLabel, used) : suggestVersionLabel(doc.versionLabel?.trim() || DEFAULT_VERSION_LABEL, used);
+  const candidate = numeric
+    ? availableVersion(doc.versionLabel, used)
+    : suggestVersionLabel(doc.versionLabel?.trim() || DEFAULT_VERSION_LABEL, used);
   if (used.has(candidate) || candidate.length > 40)
     throw bad('Uygun doküman versiyonu belirlenemedi.', 409, 'VERSION_LABEL_USED');
   return candidate;
@@ -124,6 +128,10 @@ async function cmsProof(db, doc, initial = false) {
 // Dosya henüz yokken şablon, profil, logo ve kitaplık görselleri değişebilir.
 // Yalnız özetleri al. Dosya sabitlendikten sonra bu girdilerle yeniden üretme.
 async function wordInputs(db, doc, cap, templateId) {
+  if (doc.euroOfficeHash) {
+    assertOfficeExport({ templateId, officeFormat: doc.euroOfficeFormat });
+    return { templateId: null, fileIds: [], hash: doc.euroOfficeHash, euroOfficeHash: doc.euroOfficeHash };
+  }
   const { DOC_LIMITS } = await import('./docExport.js');
   const { projectId: pid, typeKey } = doc;
   const project = await db.project.findUnique({
@@ -195,7 +203,7 @@ function capturedParticipants(cap, req, versionLabel, people) {
   return { ...people, preparedBy: root.ownerName?.trim() || null, revision: root.versionLabel };
 }
 
-async function captureInScope(db, req, doc, evidence, { submission, preparing, fixedLabel } = {}) {
+async function captureInScope(db, req, doc, evidence, { submission, preparing, fixedLabel, localWord } = {}) {
   const pid = projectOf(req, doc);
   const perms = await userPermissions(db, req);
   if (!permits(perms, 'read')) throw bad('Belge okuma izni gerekiyor.', 403, 'PERMISSION_DENIED');
@@ -209,11 +217,16 @@ async function captureInScope(db, req, doc, evidence, { submission, preparing, f
   if (pending) throw bad('Önce bekleyen belge değişikliklerini sonuçlandırın.', 409, 'PENDING_CHANGES');
 
   const { DOC_LIMITS } = await import('./docExport.js');
-  const nodes = await db.documentNode.findMany({
-    where: { projectId: pid, documentId: fresh.id },
-    select: { requirementId: true, testCaseId: true },
-    take: DOC_LIMITS.maxRequirements + 1,
-  });
+  // Match captureDocumentItems: conversion retains the original text outline
+  // for history. Only the verified native file represents this revision.
+  if (fresh.euroOfficeHash) await readOfficeArtifact(db, pid, fresh);
+  const nodes = fresh.euroOfficeHash
+    ? []
+    : await db.documentNode.findMany({
+        where: { projectId: pid, documentId: fresh.id },
+        select: { requirementId: true, testCaseId: true },
+        take: DOC_LIMITS.maxRequirements + 1,
+      });
   if (nodes.length > DOC_LIMITS.maxRequirements) throw incomplete();
   const ids = nodes.map((node) => node.requirementId || node.testCaseId).filter(Boolean);
   let expectedLinks = 0;
@@ -269,8 +282,20 @@ async function captureInScope(db, req, doc, evidence, { submission, preparing, f
     } else if (inputs.hash !== selection.inputs.hash || stable(wordParticipants) !== stable(selection.wordParticipants))
       throw changed();
   }
+  const referenceScope = localWord?.cover
+    ? await bindWordSource(db, cap, verificationEvidence, localWord, perms)
+    : undefined;
   const sourceHash = computeItemsHash(cap.items);
-  return { fresh, perms, cap, sourceHash, versionLabel, clearanceLevel: cap.clearance, verificationEvidence };
+  return {
+    fresh,
+    perms,
+    cap,
+    sourceHash,
+    versionLabel,
+    clearanceLevel: cap.clearance,
+    verificationEvidence,
+    referenceScope,
+  };
 }
 
 export async function captureQdmsSource(tx, req, doc, evidence, options) {
@@ -367,11 +392,13 @@ function checkReceipt(flow, fileName) {
 
 export async function checkedQdmsFile(db, flow) {
   const { documentId, fileHash, verificationEvidence: evidence } = flow;
+  const officeHash = evidence?.submission?.inputs?.euroOfficeHash;
   const row = await db.qdmsArtifact.findUnique({ where: { documentId } });
   if (
     !row?.bytes?.length ||
     row.bytes.length > 20 * 1024 * 1024 ||
     !fileHash ||
+    (officeHash && officeHash !== fileHash) ||
     sha256(row.bytes) !== fileHash ||
     ((evidence?.submission || evidence?.fileProof) && fileProof(flow, row.fileName, fileHash) !== evidence.fileProof) ||
     (flow.storagePath && !flow.storagePath.endsWith('/' + row.fileName))
@@ -470,6 +497,13 @@ async function verifyFrozenItems(db, flow, snapshot) {
        ORDER BY i."entityType" COLLATE "C", i."entityId" COLLATE "C", i.id LIMIT 500`;
     for (const { id, entityType, entityId, data } of rows) {
       if (lastType === entityType && lastId === entityId) throw mismatch();
+      if (
+        entityType === 'document' &&
+        entityId === flow.documentId &&
+        data.euroOfficeHash &&
+        data.euroOfficeHash !== flow.fileHash
+      )
+        throw mismatch();
       lastRow = id;
       lastType = entityType;
       lastId = entityId;
@@ -526,8 +560,15 @@ export async function verifyQdmsBaseline(db, flow) {
 
 // An internal library entry has no remote task, upload path or receipt.
 export async function publishLocalBaseline(tx, req, doc, flow) {
+  return (await publishLocalVersion(tx, req, doc, flow)).baselineId;
+}
+
+export async function publishLocalVersion(tx, req, doc, flow) {
   const pid = projectOf(req, doc);
   const actor = actorOf(req);
+  // Retain the approved review fingerprint in the immutable capture metadata.
+  // A current capture cannot supply missing historical proof.
+  const submittedHash = flow.localReview?.submittedHash;
   if (
     !flow.localReview ||
     flow.stage !== 'approved' ||
@@ -540,8 +581,13 @@ export async function publishLocalBaseline(tx, req, doc, flow) {
     actor === flow.approvedBy
   )
     throw mismatch();
+  if (typeof submittedHash !== 'string' || !/^[a-f0-9]{64}$/.test(submittedHash)) throw changed();
   await assertBaselineManager(req, tx);
-  const source = await readSource(tx, req, doc, flow.verificationEvidence, {fixedLabel: flow.versionLabel});
+  const cover = await publicationCover(tx, doc);
+  const source = await readSource(tx, req, doc, flow.verificationEvidence, {
+    fixedLabel: flow.versionLabel,
+    localWord: { cover, flow },
+  });
   if (source.sourceHash !== flow.sourceHash || source.versionLabel !== flow.versionLabel) throw changed();
   const policy = await tx.project.findUniqueOrThrow({ where: { id: pid }, select: { baselineRequiresApproved: true } });
   // The existing label trigger checks both the authenticated actor and publisher.
@@ -558,11 +604,13 @@ export async function publishLocalBaseline(tx, req, doc, flow) {
       approvedBy: flow.approvedBy,
       approvedAt: flow.approvedAt.toISOString(),
       sourceHash: flow.sourceHash,
+      submittedHash,
       revision: flow.revision,
       publisherId: actor,
     },
   });
-  return snap.id;
+  if (cover) await freezeWordPublication(tx, source, { ...flow, publisherId: actor }, snap, cover);
+  return { baselineId: snap.id, publishedAt: snap.createdAt, hasWord: Boolean(cover) };
 }
 
 export async function createQdmsBaseline(tx, req, doc, flow) {
@@ -594,6 +642,7 @@ export async function createQdmsBaseline(tx, req, doc, flow) {
 
   const source = await readSource(tx, req, doc, stored.verificationEvidence);
   if (stored.sourceHash !== source.sourceHash || stored.versionLabel !== source.versionLabel) throw changed();
+  if (source.fresh.euroOfficeHash && source.fresh.euroOfficeHash !== stored.fileHash) throw mismatch();
   const policy = await tx.project.findUnique({
     where: { id: pid },
     select: { baselineRequiresApproved: true },

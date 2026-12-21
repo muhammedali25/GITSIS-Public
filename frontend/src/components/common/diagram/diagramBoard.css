@@ -1,0 +1,88 @@
+.diagram-board {
+  position: relative;
+}
+.diagram-board > .diagram-stage {
+  position: relative;
+}
+.diagram-stage > canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+.diagram-stage > .diagram-scene,
+.diagram-stage > .diagram-selection {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  user-select: none;
+}
+/* Keep the same 800 × 480 coordinate system at every viewport size and zoom.
+   Konva sets its logical canvas dimensions inline. */
+.diagram-scene > .konvajs-content,
+.diagram-scene canvas {
+  width: 100% !important;
+  height: 100% !important;
+}
+.diagram-scene[data-renderer='konva'] + .diagram-selection {
+  display: none;
+}
+.diagram-selection {
+  stroke: #2f5cf0;
+}
+.dark .diagram-selection:not([data-white='true']) {
+  stroke: #86a8ff;
+}
+@media print {
+  .diagram-stage > .diagram-selection,
+  .diagram-scene canvas[data-diagram-layer='controls'] {
+    display: none !important;
+  }
+}
+.diagram-stage .diagram-inline-label {
+  position: absolute;
+  display: block;
+  box-sizing: border-box;
+  z-index: 1;
+  min-width: 0;
+  margin: 0;
+  resize: none;
+  padding: 0.45rem;
+  line-height: 1.3;
+  color: rgb(var(--ui-text));
+  background: rgb(var(--ui-surface));
+  border: 1px solid rgb(var(--ui-focus));
+  border-radius: 0.4rem;
+  box-shadow: var(--ui-e1);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.diagram-board .diagram-link-hint {
+  position: absolute;
+  top: 0.5rem;
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100% - 1rem);
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  background: rgb(var(--ui-surface));
+  color: rgb(var(--ui-text));
+  border: 1px solid rgb(var(--ui-line));
+  border-radius: 0.6rem;
+  box-shadow: var(--ui-e1);
+  pointer-events: none;
+  font-size: max(12px, 0.875rem);
+  padding: 0.15rem 0.35rem 0.15rem 0.8rem;
+}
+.diagram-link-hint button {
+  pointer-events: auto;
+  padding: 0.45rem;
+  color: rgb(var(--ui-accent-soft-fg));
+  font-weight: 600;
+}

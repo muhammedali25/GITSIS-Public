@@ -1127,8 +1127,8 @@ export function queryRouter() {
               ]
             : [
                 {
-                  tr: 'tip = "Sistem Gereksinimi" VE durum != Approved',
-                  en: 'type = "System Requirement" AND status != Approved',
+                  tr: 'güncelleme >= -7d',
+                  en: 'updated >= -7d',
                 },
                 {
                   tr: 'atanan = ben VE değişiklik >= -7d VE no:tests',

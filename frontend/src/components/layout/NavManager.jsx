@@ -321,7 +321,7 @@ export default function NavManager({ open, onClose }) {
                         onClick={() => startRename(g)}
                         disabled={busy || !g.id}
                         title={t('navmgr.rename')}
-                        aria-label={`${groupLabel(g)} ${t('navmgr.rename')}`}
+                        aria-label={`${groupLabel(g)} (${t('navmgr.groupLabel')}) ${t('navmgr.rename')}`}
                         className="btn-ghost !px-2 disabled:opacity-40"
                       >
                         <IconEdit size={15} />
@@ -355,9 +355,7 @@ export default function NavManager({ open, onClose }) {
                       {t('navmgr.pageType')}
                       <select
                         value={newPage.pageKey}
-                        onChange={(e) =>
-                          setNewPage((v) => ({ ...v, pageKey: e.target.value }))
-                        }
+                        onChange={(e) => setNewPage((v) => ({ ...v, pageKey: e.target.value }))}
                         disabled={busy}
                         data-testid="nav-add-page-type"
                         className="input mt-1 w-full !py-1 text-sm"

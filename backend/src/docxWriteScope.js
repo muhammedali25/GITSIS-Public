@@ -13,7 +13,11 @@ export async function withDocxWriteScope(tx, req, pid, run) {
     async () => {
       const model = await getModel(tx, pid);
       setCurrentModel(model);
-      return run(requestWithProjectRole(req, pid, role, level, model));
+      const scoped = requestWithProjectRole(req, pid, role, level, model);
+      // A former member may retain oversight access without a project membership.
+      // Keep the HTTP request, but carry only the membership read under the lock.
+      scoped.projectAccess = fresh.projectAccess;
+      return run(scoped);
     },
     fresh.auth.userId,
   );

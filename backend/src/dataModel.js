@@ -157,7 +157,11 @@ export function buildModel({ itemTypes, linkTypes, rules, version = 0, projectId
   const its = itemTypes
     .filter((t) =>
       BUILTIN_ITEM_TYPES.some(
-        (b) => b.key === t.key && b.kind === t.kind && b.permissionComponent === t.permissionComponent && t.level === 'other',
+        (b) =>
+          b.key === t.key &&
+          b.kind === t.kind &&
+          b.permissionComponent === t.permissionComponent &&
+          t.level === 'other',
       ),
     )
     .sort(byRank);
@@ -263,8 +267,7 @@ export function buildModel({ itemTypes, linkTypes, rules, version = 0, projectId
         ruleRef(type, fromKey, toKey, { rule: `${type}: ${fromKey} → ${toKey}`, ...extra }),
       );
     if (forCreate) {
-      if (!canonicalRule(type, fromKey, toKey))
-        return forbid('Bu madde çifti için izlenebilirlik bağı kurulamaz.');
+      if (!canonicalRule(type, fromKey, toKey)) return forbid('Bu madde çifti için izlenebilirlik bağı kurulamaz.');
       if (!itemType(fromKey) || !itemType(toKey)) return forbid('Geçersiz madde tipi.');
       if ((fromKind && itemType(fromKey).kind !== fromKind) || itemType(toKey).kind !== toKind)
         return forbid('Bağ uçları madde türleriyle eşleşmiyor.');

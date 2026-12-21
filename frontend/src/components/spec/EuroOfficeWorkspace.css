@@ -1,0 +1,257 @@
+.eow {
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  margin: 0 0.75rem 0.4rem;
+  overflow: hidden;
+  background: rgb(var(--ui-surface));
+  border: 1px solid rgb(var(--ui-line));
+  border-radius: 0.75rem;
+}
+.eow-layout {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  font-size: 0.875rem;
+}
+.eow-controls {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.25rem;
+}
+.eow-controls .eow-button {
+  height: 1.875rem;
+  padding: 0 0.625rem;
+  font-size: 0.8125rem;
+}
+.eow-controls .eow-details {
+  width: 1.875rem;
+  padding: 0;
+}
+.eow-actions,
+.eow-footer,
+.eow-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.625rem;
+}
+.eow-footer {
+  background: rgb(var(--ui-surface-2));
+  padding: 0.15rem 0.65rem;
+  font-size: 0.75rem;
+  color: rgb(var(--ui-text-2));
+  justify-content: space-between;
+  border-top: 1px solid rgb(var(--ui-line));
+}
+.eow-stage {
+  position: relative;
+  min-height: 0;
+  flex: 1;
+  background: rgb(var(--ui-bg));
+  isolation: isolate;
+}
+.eow-frame,
+.eow-frame > div,
+.eow-frame iframe {
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+.eow-frame iframe {
+  display: block;
+  background: rgb(var(--ui-bg));
+}
+/* Keep the iframe fully sized during initialization without flashing white
+   or suppressing the SDK's own dialogs if a load problem is reported. */
+.eow-frame[aria-busy='true'] {
+  opacity: 0;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .eow-frame[aria-busy='false'] {
+    transition: opacity 140ms ease-out;
+  }
+}
+.eow-status {
+  position: absolute;
+  z-index: 1;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: 1rem;
+  width: max-content;
+  max-width: 95%;
+  padding: 0.65rem 1rem;
+  border-radius: 0.65rem;
+  background: rgb(var(--ui-surface));
+  box-shadow: var(--ui-e1);
+}
+.eow-shade {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  display: flex;
+  overflow: auto;
+  padding: 1rem;
+  background: rgb(var(--ui-bg) / 0.9);
+}
+.eow-panel {
+  margin: auto;
+  width: min(100%, 36rem);
+  padding: clamp(1rem, 3vw, 1.75rem);
+  background: rgb(var(--ui-surface));
+  border: 1px solid rgb(var(--ui-line));
+  border-radius: 1rem;
+  box-shadow: var(--ui-e1);
+}
+.eow-panel h3 {
+  font-weight: 650;
+  font-size: 1.125rem;
+}
+.eow-panel p {
+  margin-top: 0.65rem;
+  line-height: 1.55;
+  color: rgb(var(--ui-text-2));
+}
+.eow-actions {
+  margin-top: 1.25rem;
+  justify-content: flex-end;
+}
+.eow-actions:empty {
+  display: none;
+}
+.eow-button {
+  padding: 0.55rem 0.85rem;
+  border-radius: 0.5rem;
+  font: inherit;
+  font-weight: 600;
+  border: 1px solid rgb(var(--ui-line));
+  background: rgb(var(--ui-surface));
+  color: rgb(var(--ui-text));
+}
+.eow-button:enabled:hover {
+  border-color: rgb(var(--ui-accent));
+}
+.eow-button:focus-visible,
+.eow-panel:focus-visible {
+  outline: 2px solid rgb(var(--ui-focus));
+  outline-offset: 2px;
+}
+.eow-button:disabled {
+  cursor: wait;
+  opacity: 0.6;
+}
+.eow-primary {
+  background: linear-gradient(115deg, rgb(var(--ui-accent)), rgb(var(--ui-accent-2)));
+  color: rgb(var(--ui-accent-fg));
+  border-color: transparent;
+}
+.eow-danger,
+.eow-panel .eow-error,
+.eow-status [role='alert'] {
+  color: rgb(var(--ui-err));
+}
+.eow-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+}
+.eow-frame[aria-hidden='true'] {
+  visibility: hidden;
+}
+.eow-loading {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  flex-direction: column;
+  gap: 1rem;
+  color: rgb(var(--ui-text-2));
+  background:
+    radial-gradient(ellipse at center, rgb(var(--ui-accent) / 0.07), transparent 60%),
+    rgb(var(--ui-bg));
+}
+.eow-paper,
+.eow-grid {
+  width: 7rem;
+  aspect-ratio: 4 / 5;
+  max-height: 55%;
+  overflow: hidden;
+  display: grid;
+  align-content: center;
+  gap: 0.55rem;
+  padding: 1.15rem;
+  border: 1px solid rgb(var(--ui-line));
+  border-radius: 0.7rem;
+  box-shadow: var(--ui-e1);
+  background: rgb(var(--ui-surface));
+  color: rgb(var(--ui-accent));
+}
+.eow-grid {
+  width: 9rem;
+  aspect-ratio: 4 / 3;
+  grid-template-rows: repeat(3, 1fr);
+  padding: 0.8rem;
+  gap: 1px;
+}
+.eow-grid span {
+  background: linear-gradient(
+    90deg,
+    rgb(var(--ui-accent-soft)) 28%,
+    transparent 28% 29%,
+    rgb(var(--ui-surface-2)) 29% 64%,
+    transparent 64% 65%,
+    rgb(var(--ui-surface-2)) 65%
+  );
+  border-bottom: 1px solid rgb(var(--ui-line));
+}
+.eow-grid span:first-child {
+  background-color: rgb(var(--ui-accent));
+  background-blend-mode: multiply;
+}
+.eow-paper span {
+  height: 0.28rem;
+  border-radius: 1rem;
+  background: rgb(var(--ui-line));
+  transform-origin: left;
+}
+.eow-paper span:last-child {
+  width: 68%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .eow-paper span {
+    animation: eow-line 1.6s ease-in-out infinite;
+  }
+  .eow-paper span:nth-of-type(2) {
+    animation-delay: 0.14s;
+  }
+  .eow-paper span:nth-of-type(3) {
+    animation-delay: 0.28s;
+  }
+}
+@keyframes eow-line {
+  0%,
+  100% {
+    transform: scaleX(0.5);
+  }
+  50% {
+    transform: scaleX(1);
+    background: rgb(var(--ui-accent) / 0.6);
+  }
+}
+.eow-load-error {
+  max-width: 26rem;
+}
+.eow-load-error > svg {
+  margin-bottom: 0.75rem;
+  color: rgb(var(--ui-warn));
+}
+.eow-load-error .eow-actions {
+  flex-wrap: wrap;
+}

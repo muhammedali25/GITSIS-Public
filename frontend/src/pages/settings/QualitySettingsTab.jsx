@@ -461,7 +461,7 @@ export default function QualitySettingsTab() {
                           className="!w-auto"
                           data-testid={`qs-rule-sev-${r.id}`}
                         >
-                          {SEVERITIES.map((s) => (
+                          {SEVERITIES.filter((s) => !r.advisory || s !== 'blocking').map((s) => (
                             <option key={s} value={s}>
                               {t(`qa.sev.${s}`)}
                             </option>

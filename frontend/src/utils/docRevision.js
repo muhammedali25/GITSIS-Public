@@ -22,12 +22,18 @@ export function revisionKind(doc) {
 export function revisionText(doc, t) {
   const kind = revisionKind(doc)
   if (kind === 'none') return ''
-  return t(`docrev.${kind}`, { v: versionNumber(doc.versionLabel), b: versionNumber(doc.lastBaselineLabel) })
+  return t(`docrev.${kind}`, {
+    v: versionNumber(doc.versionLabel),
+    b: versionNumber(doc.lastBaselineLabel),
+  })
 }
 
 /** Açıklama (title / ipucu) metni; yalın etikette boş. */
 export function revisionHint(doc, t) {
   const kind = revisionKind(doc)
   if (kind === 'none' || kind === 'plain') return ''
-  return t(`docrev.hint.${kind}`, { v: versionNumber(doc.versionLabel), b: versionNumber(doc.lastBaselineLabel) })
+  return t(`docrev.hint.${kind}`, {
+    v: versionNumber(doc.versionLabel),
+    b: versionNumber(doc.lastBaselineLabel),
+  })
 }

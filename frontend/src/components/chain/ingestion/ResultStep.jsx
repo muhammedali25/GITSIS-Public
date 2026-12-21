@@ -154,7 +154,7 @@ function ImpactSummary({ projectId, impact, t }) {
 }
 
 export default function ResultStep({ projectId, result, onGo, onRestart }) {
-  const { t } = useLang()
+  const { t, lang } = useLang()
   const [undoneId, setUndoneId] = useState(null)
   const [undoBusy, setUndoBusy] = useState(false)
   const rev = result.revision
@@ -241,6 +241,13 @@ export default function ResultStep({ projectId, result, onGo, onRestart }) {
       )}
       {rev && (
         <div className="space-y-2" data-testid="result-revision">
+          {rev.partial && (
+            <p className="text-[13px] text-ui-text-2" data-testid="partial-test-result">
+              {lang === 'en'
+                ? 'Partial revision. The existing source file and version label were kept. Only the selected test changes were applied.'
+                : 'Kısmi aktarım yapıldı. Mevcut kaynak dosya ve sürüm etiketi korundu. Yalnızca seçilen test değişiklikleri uygulandı.'}
+            </p>
+          )}
           <ul className="flex flex-wrap gap-2">
             {REV_BADGES.filter(
               ([k]) => ['new', 'changed', 'unchanged', 'removed'].includes(k) || rev[k] > 0,

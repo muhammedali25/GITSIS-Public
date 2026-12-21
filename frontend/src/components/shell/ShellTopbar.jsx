@@ -4,7 +4,9 @@
 //  paleti (Ctrl K) · Yeni · bildirimler · tema · dil · kullanıcı menüsü.
 //  Telefonda (640 px altı) tek satır kalsın diye tema ve dil kullanıcı menüsündedir.
 // ============================================================================
-import { useMemo } from 'react'
+import { useLayoutEffect, useMemo, useRef, useSyncExternalStore } from 'react'
+import { motionLimited, subscribeMotion, toggleMotionLimit } from '../../utils/motion.js'
+import { arriveAtHeading, revealTheme } from '../../utils/navigationMotion.js'
 import { useApp } from '../../context/AppContext.jsx'
 import { useAuth } from '../../context/AuthContext.jsx'
 import { useLang } from '../../context/LanguageContext.jsx'
@@ -27,16 +29,27 @@ import {
   IconUser,
 } from '../common/Icons.jsx'
 import { IconButton, Menu, Tooltip, useMediaQuery } from '../ui/index.js'
-import NotificationBell from './NotificationBell.jsx'
 import { buildCreateActions } from './createActions.js'
 
 const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || '')
 export const PALETTE_KEY_LABEL = isMac ? '⌘K' : 'Ctrl K'
 
-function Breadcrumbs({ crumbs }) {
+function Breadcrumbs({ crumbs, routeKey, pageLabel, scope }) {
   const { t } = useLang()
+  const root = useRef(null)
+  const previous = useRef(null)
+  useLayoutEffect(() => {
+    const last = previous.current
+    previous.current = { scope, routeKey, pageLabel }
+    if (!last || last.scope !== scope || last.routeKey === routeKey) return
+    return arriveAtHeading(
+      root.current?.querySelector('[aria-current="page"]'),
+      last.pageLabel !== pageLabel ? last.pageLabel : null,
+    )
+  }, [scope, routeKey, pageLabel])
   return (
     <nav
+      ref={root}
       aria-label={t('shell.breadcrumb')}
       // İç boşluk (dış boşlukla dengeli): kırpma, kırıntıların odak halkasını kesmesin.
       className="-m-1 min-w-0 flex-1 overflow-hidden p-1"
@@ -81,6 +94,8 @@ function Breadcrumbs({ crumbs }) {
 
 export default function ShellTopbar({
   crumbs,
+  routeKey,
+  pageLabel,
   onNavigate,
   onMenu,
   menuOpen,
@@ -89,6 +104,8 @@ export default function ShellTopbar({
   features,
 }) {
   const { theme, toggleTheme } = useApp()
+  const reduced = useSyncExternalStore(subscribeMotion, motionLimited, () => true)
+  const switchTheme = (event) => revealTheme(event, toggleTheme)
   const { currentUser, logout, can, isProjectLead, projectAccess } = useAuth()
   const { projects, activeProject, openProject, closeProject } = useProject()
   const { t, lang, toggleLang } = useLang()
@@ -157,6 +174,33 @@ export default function ShellTopbar({
       icon: <IconInfo size={14} />,
       onSelect: onHelp,
     },
+    {
+      key: 'motion',
+      label:
+        lang === 'en'
+          ? reduced
+            ? 'Use System Motion'
+            : 'Reduce Motion'
+          : reduced
+            ? 'Sistem Hareket Ayarını Kullan'
+            : 'Hareketi Azalt',
+      icon: (
+        <svg
+          width="14"
+          height="14"
+          viewBox="0 0 20 20"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.6"
+          strokeLinecap="round"
+          aria-hidden="true"
+        >
+          <path d="M2 6h5M4 10h2M2 14h5" />
+          <circle cx="13" cy="10" r="5" />
+        </svg>
+      ),
+      onSelect: toggleMotionLimit,
+    },
     ...(phone
       ? [
           {
@@ -164,7 +208,7 @@ export default function ShellTopbar({
             label: t('topbar.theme'),
             icon: theme === 'dark' ? <IconSun size={14} /> : <IconMoon size={14} />,
             separatorBefore: true,
-            onSelect: toggleTheme,
+            onSelect: switchTheme,
           },
           {
             key: 'lang',
@@ -236,7 +280,12 @@ export default function ShellTopbar({
       />
 
       <div className="hidden min-w-0 flex-1 md:flex">
-        <Breadcrumbs crumbs={crumbs} />
+        <Breadcrumbs
+          crumbs={crumbs}
+          routeKey={routeKey}
+          pageLabel={pageLabel}
+          scope={[activeProject?.id, currentUser?.id, lang].join('/')}
+        />
       </div>
       <div className="flex-1 md:hidden" />
 
@@ -271,11 +320,9 @@ export default function ShellTopbar({
         />
       )}
 
-      <NotificationBell onNavigate={onNavigate} />
-
       {!phone && (
         <>
-          <IconButton label={t('topbar.theme')} onClick={toggleTheme} data-testid="shell-theme">
+          <IconButton label={t('topbar.theme')} onClick={switchTheme} data-testid="shell-theme">
             {theme === 'dark' ? <IconSun size={17} /> : <IconMoon size={17} />}
           </IconButton>
           <Tooltip label={t('lang.label')}>

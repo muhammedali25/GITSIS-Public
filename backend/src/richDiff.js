@@ -11,7 +11,7 @@
 //  degisen hucre kelime duzeyi farkla isaretlenir. Sinir: tablo basina 2000 satir.
 // ============================================================================
 import { parseRichText, plainTextOf } from './richText.js';
-import { isContentChange, wordDiff } from './wordDiff.js';
+import { diagramComparison, isContentChange, wordDiff } from './wordDiff.js';
 
 const MAX_ROWS = 2000;
 const HAS_TABLE = /<table(?=[\s>/])/i;
@@ -136,7 +136,8 @@ function structureChanged(a, b) {
 
 /** Iki zengin metnin tablolarinin hucre duzeyi farki (tablo yoksa []). */
 export function tableDiff(fromHtml, toHtml) {
-  return diffTableModels(tableModelOf(fromHtml).tables, tableModelOf(toHtml).tables);
+  const project = diagramComparison();
+  return diffTableModels(tableModelOf(project(fromHtml)).tables, tableModelOf(project(toHtml)).tables);
 }
 
 function diffTableModels(A, B) {
@@ -228,8 +229,9 @@ const hasTable = (a, b) => HAS_TABLE.test(String(a ?? '')) || HAS_TABLE.test(Str
 /** Word changes outside tables plus the existing cell-level diff, when there are tables. */
 export function richWordDiff(from, to) {
   if (!hasTable(from, to)) return wordDiff(from, to);
-  const before = tableModelOf(from);
-  const after = tableModelOf(to);
+  const project = diagramComparison();
+  const before = tableModelOf(project(from));
+  const after = tableModelOf(project(to));
   // A document-size cutoff can leave a table only partly parsed, or leave it entirely outside the model.
   if (before.truncated || after.truncated)
     return { ...wordDiff(from, to), tables: [], tableComparisonIncomplete: true };

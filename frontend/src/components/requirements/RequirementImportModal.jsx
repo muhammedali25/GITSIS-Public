@@ -14,6 +14,7 @@ import { requirementTableLabels, tableError, tableRowError } from './requirement
 import FileField from '../common/FileField.jsx'
 import Modal from '../common/Modal.jsx'
 import { ImportUndoAction } from '../importHub/ImportUndoPanel.jsx'
+import { flowAllowed } from '../importHub/importFlows.js'
 import { useApp } from '../../context/AppContext.jsx'
 import { useAuth } from '../../context/AuthContext.jsx'
 import { useLang } from '../../context/LanguageContext.jsx'
@@ -120,7 +121,10 @@ export default function RequirementImportModal({
     ]).then(
       ([available, docs]) => {
         if (!active) return
-        const generic = getModel().authoringType('requirement', can)
+        // Güncelleme yetkisi de geçerli bir aktarım hedefi sağlar. Sunucu her satırın iznini ayrıca denetler.
+        const generic = flowAllowed('requirementSheet', can)
+          ? getModel().authoringType('requirement')
+          : null
         const values = (available || [])
           .filter((page) => generic && page.types?.includes(generic))
           .map((page) => ({ ...page, types: [generic] }))

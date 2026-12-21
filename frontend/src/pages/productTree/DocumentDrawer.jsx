@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { Button, EmptyState, IconButton, Input } from '../../components/ui/index.js'
 import { IconCheck, IconClose } from '../../components/common/Icons.jsx'
+import { prefersReducedMotion } from '../../utils/motion.js'
 import { DOCUMENT_MIME, quiet } from './listMoves.js'
 import '../../styles/motion-product-tree-panel.css'
 
@@ -16,7 +17,7 @@ function canAnimate() {
   return (
     typeof window !== 'undefined' &&
     typeof window.matchMedia === 'function' &&
-    !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    !prefersReducedMotion()
   )
 }
 

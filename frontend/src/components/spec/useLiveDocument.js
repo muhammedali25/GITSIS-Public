@@ -104,7 +104,8 @@ export default function useLiveDocument({
         !fresh?.nodes ||
         latest.current.docId !== at.docId ||
         latest.current.projectId !== at.projectId
-      ) return
+      )
+        return
       refreshSoon()
       if (!latest.current.enabled) return
       const ids = changedNodeIds(before, fresh.nodes)

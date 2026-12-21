@@ -185,7 +185,7 @@ export default function LinkMatrixPage({ onNavigate }) {
   if (!canRead) return <NoReadAccess />
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col" data-testid="link-matrix-page">
+    <div className="flex min-h-0 min-w-0 max-w-full flex-1 flex-col" data-testid="link-matrix-page">
       <div className="gx-page-bar mb-2 shrink-0">
         <HeadingHelp title={t('matrix.title')} help={t('lmp.sub')}>
           <h1 className="text-base font-bold leading-tight text-ui-text">{t('matrix.title')}</h1>

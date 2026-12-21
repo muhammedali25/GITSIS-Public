@@ -1,4 +1,4 @@
-import {versionNumber} from '../../utils/docRevision.js'
+import { versionNumber } from '../../utils/docRevision.js'
 // ============================================================================
 //  NodeDialogs.jsx — Küçük belge iletişim kutuları:
 //    DocumentPickerDialog      hedef belge seç (başka belgeye aktar / belgeye yerleştir)
@@ -257,7 +257,9 @@ export function DocumentPropertiesDialog({
         </Field>
         <div className="grid grid-cols-2 gap-3">
           <Field label={t('spec.field.version')}>
-            <span className="text-sm tabular-nums">{doc ? versionNumber(doc.versionLabel) : ''}</span>
+            <span className="text-sm tabular-nums">
+              {doc ? versionNumber(doc.versionLabel) : ''}
+            </span>
           </Field>
           {managed ? (
             <Field label={t('spec.field.status')}>

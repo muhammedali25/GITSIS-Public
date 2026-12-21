@@ -36,8 +36,8 @@ export const resubmitApproval = (pid, docId, body = {}) =>
   api.post(`${D(pid, docId)}/approval/resubmit`, body)
 
 /** POST turu geri çek: { reason, password? }. */
-export const withdrawRound = (pid, docId, body) =>
-  api.post(`${D(pid, docId)}/approval/withdraw`, body)
+export const withdrawRound = (pid, docId, body, config) =>
+  api.post(`${D(pid, docId)}/approval/withdraw`, body, config)
 
 /** POST hatırlat (yalnız belge yöneticisi). */
 export const remindApproval = (pid, docId, body = {}) =>

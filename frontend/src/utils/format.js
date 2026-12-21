@@ -90,9 +90,12 @@ export function decodeHtmlEntities(text) {
  */
 export function stripHtml(html) {
   if (!html) return ''
-  return decodeHtmlEntities(String(html).replace(/<[^>]+>/g, ' '))
-    .replace(/\s+/g, ' ')
-    .trim()
+  // Snapshot and other text-only readers retain a diagram's accessible label.
+  const text = String(html).replace(/<[^>]+>/g, (tag) => {
+    if (!/^<img\s/i.test(tag) || !tag.includes(' data-gitsis-diagram="')) return ' '
+    return ` [${/\salt="([^"]*)"/.exec(tag)?.[1] || '▧'}] `
+  })
+  return decodeHtmlEntities(text).replace(/\s+/g, ' ').trim()
 }
 
 /**

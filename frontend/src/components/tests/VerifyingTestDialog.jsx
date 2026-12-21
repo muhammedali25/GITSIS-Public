@@ -30,19 +30,30 @@ export default function VerifyingTestDialog({
 }) {
   const { t, lang } = useLang()
   const { projectId, refresh } = useApp()
-  const { documents, loading: documentsLoading, error: documentsError } = useSpecDocuments(projectId, open)
+  const {
+    documents,
+    loading: documentsLoading,
+    error: documentsError,
+  } = useSpecDocuments(projectId, open)
   const { can, currentUser, isProjectLead } = useSafeAuth()
   const { model } = useDataModel()
   const testType = model.authoringType('test', can)
   const locked = requirement?.locked && !isProjectLead
   const canPlace = Boolean(
-    testType && can('manage_documents') && can('read', 'req-system') &&
-    can('link_verifies', 'test-system') && requirement && !locked &&
+    testType &&
+    can('manage_documents') &&
+    can('read', 'req-system') &&
+    can('link_verifies', 'test-system') &&
+    requirement &&
+    !locked &&
     model.verifyingTestTypes(requirement.type).includes(testType),
   )
   const map = useDirectDocumentLinks({
-    open: open && canPlace, projectId, sourceId: sourceDocument?.id,
-    requirementId: requirement?.id, actorId: currentUser?.id,
+    open: open && canPlace,
+    projectId,
+    sourceId: sourceDocument?.id,
+    requirementId: requirement?.id,
+    actorId: currentUser?.id,
   })
   const [title, setTitle] = useState('')
   const [method, setMethod] = useState('Test')
@@ -50,13 +61,30 @@ export default function VerifyingTestDialog({
   const targets = useMemo(() => {
     if (documentsLoading || documentsError || !map.sourceId) return []
     const ids = directChildIds(map.links, map.sourceId, 'test')
-    return (documents || []).filter((d) => ids.has(d.id) &&
-      d.type?.role !== 'report' && canReceiveItem(d, map.blockedDocs) &&
-      insertTypesFor(d.type, 'test', { model, can }).length)
-  }, [documents, documentsLoading, documentsError, map.links, map.sourceId, map.blockedDocs, model, can])
+    return (documents || []).filter(
+      (d) =>
+        ids.has(d.id) &&
+        d.type?.role !== 'report' &&
+        canReceiveItem(d, map.blockedDocs) &&
+        insertTypesFor(d.type, 'test', { model, can }).length,
+    )
+  }, [
+    documents,
+    documentsLoading,
+    documentsError,
+    map.links,
+    map.sourceId,
+    map.blockedDocs,
+    model,
+    can,
+  ])
   const loading = documentsLoading || map.loading
-  const docId = !canPlace || loading ? '' :
-    targets.some((d) => d.id === docChoice) ? docChoice : pickTestDocument(targets)
+  const docId =
+    !canPlace || loading
+      ? ''
+      : targets.some((d) => d.id === docChoice)
+        ? docChoice
+        : pickTestDocument(targets)
   const [sections, setSections] = useState([])
   const [sectionId, setSectionId] = useState('')
   const [busy, setBusy] = useState(false)
@@ -207,7 +235,13 @@ export default function VerifyingTestDialog({
                 </Select>
                 {!docId && (
                   <p className="mt-1 text-xs text-ui-text-3" role="status">
-                    {t(loading ? 'app.loading' : map.error || documentsError ? 'linkadd.checkFailed' : 'linkadd.noTarget')}
+                    {t(
+                      loading
+                        ? 'app.loading'
+                        : map.error || documentsError
+                          ? 'linkadd.checkFailed'
+                          : 'linkadd.noTarget',
+                    )}
                   </p>
                 )}
               </div>
@@ -221,9 +255,7 @@ export default function VerifyingTestDialog({
                 {t('tf.more')}
               </summary>
               <div className="mt-2 space-y-3">
-                <p className="text-xs text-ui-text-3">
-                  {t('linkadd.direct')}
-                </p>
+                <p className="text-xs text-ui-text-3">{t('linkadd.direct')}</p>
                 <div>
                   <label
                     htmlFor="vt-method"

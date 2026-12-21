@@ -335,9 +335,7 @@ export default function DashboardsPage({ onNavigate }) {
         <h1 className="text-base font-bold text-ui-text">{t('s10.dash.title')}</h1>
         {!draft && list.rows.length > 0 && (
           <label className="flex min-w-0 flex-wrap items-center gap-2">
-            <span className="text-xs font-semibold text-ui-text-2">
-              {t('s10.dash.pick')}
-            </span>
+            <span className="text-xs font-semibold text-ui-text-2">{t('s10.dash.pick')}</span>
             <select
               className={`${FIELD} !w-56 max-w-full`}
               value={selId}

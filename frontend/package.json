@@ -1,7 +1,7 @@
 {
   "name": "gitsis-frontend",
   "private": true,
-  "version": "3.0.0",
+  "version": "3.4.0",
   "description": "GİTSİS — Gereksinim ve doküman yönetimi",
   "packageManager": "pnpm@9.15.9",
   "scripts": {
@@ -12,11 +12,15 @@
   "dependencies": {
     "@fontsource/inter": "^5.0.0",
     "@fontsource/jetbrains-mono": "^5.0.0",
+    "@number-flow/react": "0.6.2",
+    "animejs": "4.5.0",
     "axios": "^1.21.1",
+    "konva": "10.14.0",
+    "motion": "12.43.0",
     "pdfjs-dist": "4.5.136",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
-    "react-router-dom": "^7.18.2"
+    "react-router-dom": "7.18.5"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

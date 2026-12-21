@@ -15,7 +15,7 @@
 //  (richDom.cleanEditorHtml) — sunucu temizleyicisi bunu degistirmez, tek guvenlik siniri yine sunucudur.
 //  readOnly=true iken RichContent cizer (atiflar cozulur, gorseller yetkili rotadan gelir).
 // ============================================================================
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useRichProject, useImageDocument } from '../../context/RichTextContext.js'
 import { createPortal } from 'react-dom'
 import { useDocumentWindow } from '../../context/DocumentWindow.jsx'
@@ -31,9 +31,23 @@ import {
   uploadRichImage,
 } from '../rich/richImageUpload.js'
 import { IconCheckCircle, IconImage, IconMatrix } from './Icons.jsx'
+import DiagramDialog from './diagram/DiagramDialog.jsx'
+import { useDiagramPreviews } from './diagram/useDiagramPreviews.js'
+import DiagramInlineTools from './diagram/DiagramInlineTools.jsx'
+import DiagramImageDialog from './diagram/DiagramImageDialog.jsx'
+import Modal from './Modal.jsx'
+import ContextActions, { actionTarget } from '../ui/ContextActions.jsx'
+import { useLangOptional } from '../../context/LanguageContext.jsx'
+import { currentLang } from '../../i18n/translate.js'
+import MapContextMenu from '../docmap/MapContextMenu.jsx'
+import { DIAGRAM_ATTR, decodeDiagram, emptyDiagram } from './diagram/diagramModel.js'
+import { markDiagrams, saveDiagramImage } from './diagram/diagramImage.js'
+import { useDiagramText } from './diagram/useDiagramText.js'
 import { SYMBOLS, formulaHtml, formulaInnerHtml } from '../rich/formula.js'
 import FindingList from '../quality/FindingList.jsx'
+import QualityResolution from '../quality/QualityResolution.jsx'
 import { useLiveQuality } from '../quality/useLiveQuality.js'
+import { useQualityInk } from '../quality/useQualityInk.js'
 import { sortFindings, countBySeverity, isUnderlinable } from '../quality/qualityUtils.js'
 import {
   clearQualityRanges,
@@ -41,6 +55,7 @@ import {
   supportsHighlights,
 } from '../../utils/qualityHighlights.js'
 import { useT } from '../rich/useT.js'
+import { useFormatFlash } from '../rich/textMotion.js'
 import { richResolver } from '../../utils/richResolver.js'
 import {
   cleanEditorHtml,
@@ -52,6 +67,8 @@ import {
   rangeFor,
 } from '../../utils/richDom.js'
 import {
+  buildGrid,
+  MAX_SPAN,
   cellAlign,
   cellAtPos,
   cellOf,
@@ -128,6 +145,52 @@ function clipboardFiles(dt) {
 }
 const dragsFiles = (e) => Array.from(e.dataTransfer?.types || []).includes('Files')
 
+function textSelected(root) {
+  const selection = window.getSelection()
+  return (
+    selection?.rangeCount &&
+    !selection.isCollapsed &&
+    selection.toString().length > 0 &&
+    selection.getRangeAt(0).intersectsNode(root)
+  )
+}
+
+function tableEdge(event, root) {
+  const cell = event.target
+  if (!cell.matches('td, th') || !root.contains(cell)) return null
+  const rect = cell.getBoundingClientRect()
+  const x = event.clientX,
+    y = event.clientY
+  if (
+    Math.min(x - rect.left, rect.right - x, y - rect.top, rect.bottom - y) > 6 &&
+    cell.textContent.trim()
+  )
+    return null
+  return cellOf(cell, root)
+}
+
+function tableLimits({ table, cell }) {
+  const { grid, rows, cols } = buildGrid(table)
+  let pos
+  for (const row of grid) {
+    pos = row.find((entry) => entry?.cell === cell)
+    if (pos) break
+  }
+  if (!pos) return null
+  const { r, c, colspan, rowspan } = pos
+  const right = grid[r]?.[c + colspan]
+  const below = grid[r + rowspan]?.[c]
+  return {
+    rowDelete: rows <= 1,
+    colDelete: cols <= colspan,
+    split: (colspan === 1 && rowspan === 1) || r + rowspan > rows,
+    mergeRight:
+      !right || right.r !== r || right.rowspan !== rowspan || colspan + right.colspan > MAX_SPAN,
+    mergeDown:
+      !below || below.c !== c || below.colspan !== colspan || rowspan + below.rowspan > MAX_SPAN,
+  }
+}
+
 /** Düzenleyicideki özel öğeleri (kütüphane görseli Blob'u, atıf bağlantıları) hazırlar. */
 function decorate(root, pid) {
   for (const a of root.querySelectorAll('a[data-item-id],a[data-doc-id]'))
@@ -145,6 +208,7 @@ export default function RichTextEditor({
   value = '',
   onChange,
   readOnly = false,
+  onDiagramComments,
   minHeight = 200,
   ariaLabel,
   // Salt okunur ve boşken yazılacak ileti (alan gereksinim/test metni değilse).
@@ -159,6 +223,9 @@ export default function RichTextEditor({
   itemClearance: fallbackLevel = null,
 }) {
   const t = useT()
+  const en = (useLangOptional()?.lang ?? currentLang()) === 'en'
+  const diagramText = useDiagramText()
+  const editDiagramLabel = diagramText('edit')
   const pid = useRichProject()
   const { paused } = useDocumentWindow()
   const pausedRef = useRef(paused)
@@ -167,8 +234,14 @@ export default function RichTextEditor({
   const itemClearance = imageDoc?.clearanceLevel ?? fallbackLevel
   const editorId = useId()
   const ref = useRef(null)
+  const format = useFormatFlash(ref, readOnly || paused)
   const lastClean = useRef(null)
   const savedRange = useRef(null)
+  const bookmark = useRef(null)
+  const [cellMenu, setCellMenu] = useState(null)
+  const [tableDelete, setTableDelete] = useState(null)
+  const widthInput = useRef(null)
+  const captionInput = useRef(null)
   const [tbl, setTbl] = useState(null) // { table, cell }
   const [tick, setTick] = useState(0)
   const [dlg, setDlg] = useState(null) // 'item' | 'doc' | 'link' | 'image' | 'table'
@@ -179,10 +252,15 @@ export default function RichTextEditor({
   const popup = useRef(null)
   const trigger = dlg === 'formula' ? formulaButton : dlg === 'symbol' ? symbolButton : tableButton
   useViewportPopup(!paused && dlg === 'table', tableButton, popup, { align: 'start', gap: 5 })
-  usePopupDismiss(!paused && ['formula', 'symbol', 'table'].includes(dlg), trigger, popup, (restore) => {
-    setDlg(null)
-    if (restore) trigger.current?.focus({ preventScroll: true })
-  })
+  usePopupDismiss(
+    !paused && ['formula', 'symbol', 'table'].includes(dlg),
+    trigger,
+    popup,
+    (restore) => {
+      setDlg(null)
+      if (restore) trigger.current?.focus({ preventScroll: true })
+    },
+  )
   const [liveHtml, setLiveHtml] = useState(() => cleanEditorHtml(value))
   const [hints, setHints] = useState(true)
   const [hintsOpen, setHintsOpen] = useState(false)
@@ -193,20 +271,61 @@ export default function RichTextEditor({
   const [uploading, setUploading] = useState(0)
   const [uploadNote, setUploadNote] = useState('')
   const [dragging, setDragging] = useState(false)
+  const [diagram, setDiagram] = useState(null)
+  const [diagramMenu, setDiagramMenu] = useState(null)
+  const [imageDetails, setImageDetails] = useState(null)
+  const [sizingImage, setSizingImage] = useState(null)
+  const [removedDiagram, setRemovedDiagram] = useState(null)
+  const activeDiagram = useRef(null)
+  const documentId = imageDoc?.id
+  const diagramKind = quality?.entityType ?? entity?.type
+  const diagramItemId = quality?.entityId ?? entity?.id
+  useLayoutEffect(() => {
+    bookmark.current = null
+    savedRange.current = null
+    setDlg(null)
+    setTbl(null)
+    setCellMenu(null)
+    setTableDelete(null)
+    setImageDetails(null)
+    setDiagram(null)
+    setDiagramMenu(null)
+    setSizingImage(null)
+    setRemovedDiagram(null)
+    return () => {
+      activeDiagram.current = null
+    }
+  }, [pid, documentId, itemClearance, fallbackLevel, readOnly, paused, diagramKind, diagramItemId])
 
   // Disaridan gelen degeri yalnizca (indirgenmis hali) farkliysa yaz: imleci ve secimi bozmamak icin.
   useEffect(() => {
     const el = ref.current
-    if (!el || readOnly) return
+    if (!el || readOnly) {
+      lastClean.current = null
+      return
+    }
     const c = cleanEditorHtml(value || '')
     if (lastClean.current === null || c !== lastClean.current) {
-      el.innerHTML = value || ''
+      savedRange.current = null
+      setTbl(null)
+      setCellMenu(null)
+      setTableDelete(null)
+      setDiagramMenu(null)
+      setSizingImage(null)
+      setImageDetails(null)
+      el.innerHTML = /data-gitsis-diagram/i.test(value) ? c : value || ''
       lastClean.current = c
       setLiveHtml(c)
       decorate(el, pid)
     }
   }, [value, readOnly, pid])
 
+  useEffect(() => {
+    if (pid && !readOnly && ref.current && liveHtml.includes(DIAGRAM_ATTR))
+      markDiagrams(ref.current, editDiagramLabel)
+  }, [pid, readOnly, liveHtml, editDiagramLabel, value])
+
+  useDiagramPreviews(ref, Boolean(pid && !readOnly && !paused && liveHtml.includes(DIAGRAM_ATTR)))
   const emit = useCallback(() => {
     const el = ref.current
     if (!el) return
@@ -222,8 +341,9 @@ export default function RichTextEditor({
 
   const exec = (cmd, arg = null) => {
     if (readOnly) return
-    ref.current?.focus()
-    document.execCommand?.(cmd, false, arg)
+    ref.current?.focus({ preventScroll: true })
+    const applied = document.execCommand?.(cmd, false, arg)
+    if (applied && !cmd.startsWith('insert')) format.flash()
     emit()
   }
 
@@ -298,17 +418,61 @@ export default function RichTextEditor({
   }
 
   // --- Secim yonetimi -----------------------------------------------------------------------------
+  const writable = () =>
+    !pausedRef.current &&
+    !readOnly &&
+    !activeDiagram.current &&
+    ref.current?.isConnected &&
+    !ref.current.closest('[inert], fieldset:disabled')
+  const ownsRange = (range) =>
+    range && ref.current?.contains(range.startContainer) && ref.current.contains(range.endContainer)
   const saveSelection = () => {
     const sel = window.getSelection?.()
-    if (sel && sel.rangeCount && ref.current?.contains(sel.anchorNode))
+    if (sel?.rangeCount && ownsRange(sel.getRangeAt(0)))
       savedRange.current = sel.getRangeAt(0).cloneRange()
   }
   const restoreSelection = () => {
     const sel = window.getSelection?.()
-    if (sel && savedRange.current) {
+    if (sel && ownsRange(savedRange.current)) {
       sel.removeAllRanges()
       sel.addRange(savedRange.current)
     }
+  }
+
+  // Menus and pickers move focus outside contentEditable. A live Range alone can
+  // silently relocate when an external update replaces the original paragraph.
+  function remember() {
+    if (!writable()) {
+      bookmark.current = null
+      return
+    }
+    saveSelection()
+    const root = ref.current
+    const range = caretOrEnd().r.cloneRange()
+    bookmark.current = {
+      root,
+      range,
+      start: range.startContainer,
+      end: range.endContainer,
+      snapshot: cleanEditorHtml(root.innerHTML),
+    }
+  }
+  function resume() {
+    const mark = bookmark.current
+    if (
+      !writable() ||
+      !mark ||
+      mark.root !== ref.current ||
+      !ownsRange(mark.range) ||
+      mark.start !== mark.range.startContainer ||
+      mark.end !== mark.range.endContainer ||
+      cleanEditorHtml(mark.root.innerHTML) !== mark.snapshot
+    )
+      return false
+    savedRange.current = mark.range.cloneRange()
+    mark.root.focus({ preventScroll: true })
+    restoreSelection()
+    return true
   }
 
   // Tablo baglami: imlec bir hucrenin icindeyse tablo araclari acilir.
@@ -317,18 +481,42 @@ export default function RichTextEditor({
     const onSel = () => {
       const el = ref.current
       const sel = window.getSelection?.()
-      if (!el || !sel || !sel.anchorNode || !el.contains(sel.anchorNode)) return
+      if (
+        cellMenu ||
+        tableDelete ||
+        document.activeElement === widthInput.current ||
+        document.activeElement === captionInput.current ||
+        !el ||
+        !sel?.anchorNode ||
+        !el.contains(sel.anchorNode)
+      )
+        return
       const hit = cellOf(sel.anchorNode, el)
       setTbl((cur) => (cur?.cell === hit?.cell && cur?.table === hit?.table ? cur : hit))
     }
     document.addEventListener('selectionchange', onSel)
     return () => document.removeEventListener('selectionchange', onSel)
-  }, [paused, readOnly])
+  }, [paused, readOnly, cellMenu, tableDelete])
+
+  useLayoutEffect(() => {
+    const cell = tbl?.cell
+    if (!cell || !ref.current?.contains(cell)) return
+    // Width and caption are uncontrolled. Refresh even for the same column in a different table.
+    setTick((n) => n + 1)
+    cell.setAttribute('data-rte-cell-active', '')
+    return () => cell.removeAttribute('data-rte-cell-active')
+  }, [tbl])
 
   const tableOp = (fn, ...args) => {
-    if (!tbl) return
+    if (
+      !writable() ||
+      !tbl ||
+      !ref.current.contains(tbl.table) ||
+      tbl.cell.closest('table') !== tbl.table
+    )
+      return
     const pos = cellPos(tbl.table, tbl.cell)
-    fn(tbl.table, tbl.cell, ...args)
+    if (!pos || fn(tbl.table, tbl.cell, ...args) === false) return
     if (!tbl.table.isConnected) setTbl(null)
     else if (!tbl.cell.isConnected) {
       // Hücre değişti (başlık satırı, silme): aynı ızgara konumundaki hücreye geç ve imleci oraya koy.
@@ -340,6 +528,7 @@ export default function RichTextEditor({
         const sel = window.getSelection()
         sel.removeAllRanges()
         sel.addRange(r)
+        savedRange.current = r.cloneRange()
         setTbl({ table: tbl.table, cell: next })
       } else setTbl(null)
     }
@@ -348,7 +537,49 @@ export default function RichTextEditor({
     emit()
   }
 
+  function showEditorMenu(e, keyboard = false) {
+    const root = ref.current
+    if (e.defaultPrevented || (!keyboard && e.shiftKey) || !writable() || textSelected(root)) return
+    if (e.target.matches('img[data-gitsis-diagram]')) return showDiagramMenu(e, keyboard)
+    if (e.target.closest('a, img, button, input, [contenteditable="false"]')) return
+    const selection = window.getSelection()
+    if (keyboard && selection?.anchorNode?.parentElement?.closest('a,[contenteditable="false"]'))
+      return
+    const hit = keyboard ? cellOf(selection?.anchorNode, root) : tableEdge(e, root)
+    if (!hit) return
+    e.preventDefault()
+    e.stopPropagation()
+    remember()
+    setTbl(hit)
+    setDlg(null)
+    setSizingImage(null)
+    setDiagramMenu(null)
+    const rect = hit.cell.getBoundingClientRect()
+    setCellMenu({
+      cell: hit.cell,
+      x: keyboard ? rect.left + 8 : e.clientX,
+      y: keyboard ? rect.top + 8 : e.clientY,
+    })
+  }
+
   const onKeyDown = (e) => {
+    if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+      showEditorMenu(e, true)
+      return
+    }
+    if (e.target.matches('img[data-gitsis-diagram]')) {
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        if (!writableDrawing(e.target) || textSelected(ref.current)) return
+        e.preventDefault()
+        e.stopPropagation()
+        if (!e.repeat) removeDiagram(e.target)
+        return
+      }
+    }
+    if (e.target.matches('img[data-gitsis-diagram]') && (e.key === 'Enter' || e.key === ' ')) {
+      activateDiagram(e)
+      return
+    }
     if (e.key === 'Tab' && tbl) {
       e.preventDefault()
       const target = nextCell(tbl.table, tbl.cell, e.shiftKey)
@@ -372,7 +603,7 @@ export default function RichTextEditor({
         node?.nodeType === 3 ? (node.nodeValue || '').slice(0, sel.anchorOffset).slice(-1) : ''
       if (!before || /\s/.test(before)) {
         e.preventDefault()
-        saveSelection()
+        remember()
         hashTrig.current = true
         setRefQuery('')
         setDlg('item')
@@ -481,11 +712,16 @@ export default function RichTextEditor({
 
   const onPaste = (e) => {
     const dt = e.clipboardData
+    const files = clipboardFiles(dt)
+    if (files.some((file) => /\.vsd[xm]?$/i.test(file.name))) {
+      e.preventDefault()
+      importVisio(files, caretRange())
+      return
+    }
     const html = dt?.getData('text/html')
     const cleaned = html ? cleanEditorHtml(html) : ''
     // Yalnız görsel (ekran görüntüsü): anlamlı HTML yoksa dosya yüklenir. Word / Excel'den gelen
     // tablo ya da metin HTML taşır (yanında görüntüsü de olsa); o yol aynen sürer.
-    const files = clipboardFiles(dt)
     if (files.length && isBlankHtml(cleaned)) {
       if (files.some(isRichImageFile) || !dt.getData('text/plain')) {
         e.preventDefault()
@@ -516,29 +752,39 @@ export default function RichTextEditor({
     const files = Array.from(e.dataTransfer?.files || [])
     if (!files.length) return // metin sürükleme: tarayıcının kendi davranışı
     e.preventDefault()
+    if (files.some((file) => /\.vsd[xm]?$/i.test(file.name))) {
+      importVisio(files, dropRange(e))
+      return
+    }
     addImageFiles(files, dropRange(e), false)
   }
 
   // --- Eklemeler --------------------------------------------------------------------------------------
   const openDialog = (name) => {
-    saveSelection()
+    remember()
     setDlg(name)
+  }
+  function openItemPicker() {
+    hashTrig.current = false
+    setRefQuery('')
+    openDialog('item')
   }
   const closeDialog = () => {
     setDlg(null)
-    ref.current?.focus()
+    resume()
   }
   const togglePanel = (name) => {
     if (dlg === name) {
       setDlg(null)
       return
     }
-    saveSelection()
+    remember()
     if (name === 'formula') setFormula('')
     setDlg(name)
   }
   const insertSymbol = (ch) => {
     setDlg(null)
+    if (!resume()) return
     insertTextAtCaret(ch)
   }
   const insertFormula = () => {
@@ -546,6 +792,7 @@ export default function RichTextEditor({
     if (!html) return
     setDlg(null)
     setFormula('')
+    if (!resume()) return
     insertFragment(`${html}&nbsp;`)
   }
   /**
@@ -570,6 +817,7 @@ export default function RichTextEditor({
   const insertRef = (r) => {
     hashTrig.current = false
     setDlg(null)
+    if (!resume()) return
     if (r.kind === 'item')
       insertHtml(
         `<a data-item-id="${escAttr(r.id)}" contenteditable="false">${esc(r.code)}</a>&nbsp;`,
@@ -585,16 +833,213 @@ export default function RichTextEditor({
   }
   const insertLink = ({ url, text }) => {
     setDlg(null)
+    if (!resume()) return
     insertHtml(`<a href="${escAttr(url)}">${esc(text)}</a>&nbsp;`)
   }
   const insertImage = ({ fileId, alt, width }) => {
     setDlg(null)
+    if (!resume()) return
     insertHtml(
       `<img data-file-id="${escAttr(fileId)}" alt="${escAttr(alt)}"${width ? ` width="${width}"` : ''}>`,
     )
   }
+  function importVisio(files, range) {
+    if (files.length !== 1 || !/\.vsdx$/i.test(files[0].name)) {
+      setUploadNote(diagramText('visioFile'))
+      return
+    }
+    if (!pid) {
+      setUploadNote(t('rte.img.uploadError'))
+      return
+    }
+    openDiagram(null, files[0], range)
+  }
+  const openDiagram = (original = null, initialFile = null, insertionPoint = null) => {
+    setSizingImage(null)
+    const root = ref.current
+    if (
+      !pid ||
+      !root ||
+      paused ||
+      readOnly ||
+      activeDiagram.current ||
+      root.closest('[inert], fieldset:disabled')
+    )
+      return
+    const initial = original ? decodeDiagram(original.getAttribute(DIAGRAM_ATTR)) : emptyDiagram()
+    if (!initial) {
+      setUploadNote(diagramText('invalid'))
+      return
+    }
+    saveSelection()
+    const range = (insertionPoint || caretOrEnd().r).cloneRange()
+    // Keep selected text intact. Do not insert inside a protected reference.
+    range.collapse(true)
+    const start = range.startContainer
+    const parent = start.nodeType === 1 ? start : start.parentElement
+    const locked = parent?.closest('a, [contenteditable="false"]')
+    if (locked && root.contains(locked)) {
+      range.setStartAfter(locked)
+      range.collapse(true)
+    }
+    // Narrative blocks have no item quality context. Their tree item carries
+    // the node id. The server verifies the placement and chooses the label.
+    const nodeId = documentId && root.closest('[data-node-id]')?.dataset.nodeId
+    const target =
+      diagramItemId && ['requirement', 'testcase', 'documentNode'].includes(diagramKind)
+        ? { kind: diagramKind, id: diagramItemId }
+        : nodeId
+          ? { kind: 'documentNode', id: nodeId }
+          : null
+    const session = {
+      root,
+      range,
+      original,
+      initial,
+      initialFile,
+      projectId: pid,
+      documentId,
+      target,
+      itemClearance,
+      snapshot: cleanEditorHtml(root.innerHTML),
+    }
+    activeDiagram.current = session
+    setUploadNote('')
+    setDlg(null)
+    setDiagram(session)
+  }
+  const activateDiagram = (e) => {
+    if (!pid || !e.target.matches('img[data-gitsis-diagram]')) return
+    if (!writable() || !ref.current.contains(e.target)) return
+    e.preventDefault()
+    e.stopPropagation()
+    if (e.type !== 'click') return openDiagram(e.target)
+    if (!decodeDiagram(e.target.getAttribute(DIAGRAM_ATTR))) {
+      setSizingImage(null)
+      setUploadNote(diagramText('invalid'))
+      return
+    }
+    setUploadNote('')
+    setSizingImage(e.target)
+  }
+  function resizeDiagram(image, width) {
+    if (!writableDrawing(image)) return false
+    image.setAttribute('width', String(width))
+    image.removeAttribute('height')
+    emit()
+    return true
+  }
+  const writableDrawing = (image) => {
+    return (
+      pid &&
+      writable() &&
+      ref.current.contains(image) &&
+      image.matches('img[data-gitsis-diagram]') &&
+      Boolean(decodeDiagram(image.getAttribute(DIAGRAM_ATTR)))
+    )
+  }
+  function showImageDetails(image, editing) {
+    if (!writableDrawing(image)) return
+    setSizingImage(null)
+    image.focus({ preventScroll: true })
+    setImageDetails({ image, editing, source: image.getAttribute(DIAGRAM_ATTR), alt: image.alt })
+  }
+  function saveAlt(alt) {
+    const { image, source, alt: original } = imageDetails
+    setImageDetails(null)
+    if (
+      !writableDrawing(image) ||
+      image.getAttribute(DIAGRAM_ATTR) !== source ||
+      original !== image.alt
+    )
+      return
+    image.alt = alt
+    markDiagrams(ref.current, editDiagramLabel)
+    emit()
+  }
+  function showDiagramMenu(e, keyboard = false) {
+    if ((!keyboard && e.shiftKey) || !writableDrawing(e.target)) return
+    e.preventDefault()
+    e.stopPropagation()
+    const image = e.target
+    const rect = image.getBoundingClientRect()
+    setSizingImage(null)
+    setCellMenu(null)
+    image.focus({ preventScroll: true })
+    setDlg(null)
+    setDiagramMenu({
+      image,
+      source: image.getAttribute(DIAGRAM_ATTR),
+      x: keyboard ? rect.left + 8 : e.clientX,
+      y: keyboard ? rect.top + 8 : e.clientY,
+    })
+  }
+  function removeDiagram(image) {
+    if (!writableDrawing(image)) return
+    setSizingImage(null)
+    const root = ref.current
+    const range = document.createRange()
+    range.selectNode(image)
+    range.deleteContents()
+    savedRange.current = range.cloneRange()
+    setRemovedDiagram({
+      image,
+      range,
+      root,
+      parent: range.startContainer,
+      offset: range.startOffset,
+      snapshot: cleanEditorHtml(root.innerHTML),
+    })
+    emit()
+    root.focus({ preventScroll: true })
+    restoreSelection()
+  }
+  function restoreDiagram() {
+    const { image, range, root, parent, offset, snapshot } = removedDiagram
+    setRemovedDiagram(null)
+    if (
+      paused ||
+      readOnly ||
+      activeDiagram.current ||
+      root !== ref.current ||
+      root.closest('[inert], fieldset:disabled') ||
+      !root.contains(range.startContainer) ||
+      range.startContainer !== parent ||
+      range.startOffset !== offset ||
+      root.contains(image) ||
+      cleanEditorHtml(root.innerHTML) !== snapshot
+    )
+      return
+    range.insertNode(image)
+    range.setStartAfter(image)
+    range.collapse(true)
+    savedRange.current = range
+    emit()
+    image.focus({ preventScroll: true })
+  }
+  const closeDiagram = () => {
+    activeDiagram.current = null
+    setDiagram(null)
+  }
+  const saveDiagram = async (model, source, alt) => {
+    const active = () =>
+      activeDiagram.current === diagram && ref.current === diagram.root && !pausedRef.current
+    const failure = await saveDiagramImage(diagram, model, source, alt, active)
+    if (failure) return failure
+    if (!active()) return 'stale'
+    savedRange.current = diagram.range.cloneRange()
+    decorate(diagram.root, pid)
+    emitRef.current()
+    closeDiagram()
+    if (diagram.root.isConnected && !pausedRef.current) {
+      diagram.root.focus({ preventScroll: true })
+      restoreSelection()
+    }
+    return null
+  }
   const insertTable = () => {
     setDlg(null)
+    if (!resume()) return
     insertHtml(`${newTableHtml(tableSize.rows, tableSize.cols, tableSize.header)}<p><br></p>`)
   }
 
@@ -613,11 +1058,11 @@ export default function RichTextEditor({
   )
 
   const mapFinding = useCallback(
-    (f) => {
+    (f, flat, plainText) => {
       const el = ref.current
       if (!el) return null
-      const flat = flatTextOf(el)
-      const plainText = plainOfHtml(liveHtml)
+      flat ??= flatTextOf(el)
+      plainText ??= plainOfHtml(liveHtml)
       const m = mapPlainRange(flat, plainText, f.start, f.end, f.excerpt)
       return m ? rangeFor(flat, m.fs, m.fe) : null
     },
@@ -626,16 +1071,30 @@ export default function RichTextEditor({
 
   // Her düzenleyici yalnız kendi aralıklarını yazar ve siler (adlar sayfa geneldir).
   const underline = !paused && Boolean(quality) && hints && !readOnly
+  const { layer: inkLayer, draw } = useQualityInk(underline)
   useEffect(() => {
-    if (!underline || !supportsHighlights()) return undefined
-    const by = { blocking: [], major: [], minor: [], info: [] }
-    for (const f of findings.filter(isUnderlinable)) {
-      const r = mapFinding(f)
-      if (r && by[f.severity]) by[f.severity].push(r)
+    const field = ref.current
+    if (!underline || !field || !live.analyzed || !supportsHighlights()) return undefined
+    const flat = findings.length ? flatTextOf(field) : null
+    const plain = findings.length ? plainOfHtml(liveHtml) : null
+    const targets = []
+    for (const finding of findings) {
+      if (!isUnderlinable(finding)) continue
+      const source = mapFinding(finding, flat, plain)
+      if (source) targets.push({ source, finding })
     }
-    setQualityRanges(editorId, by)
-    return () => clearQualityRanges(editorId)
-  }, [editorId, findings, underline, mapFinding])
+    const clear = draw(field, live, targets, (delayed) => {
+      const by = { blocking: [], major: [], minor: [], info: [] }
+      for (const { source, finding } of targets) {
+        if (!delayed?.has(source)) by[finding.severity]?.push(source)
+      }
+      setQualityRanges(editorId, by)
+    })
+    return () => {
+      clear?.()
+      clearQualityRanges(editorId)
+    }
+  }, [editorId, findings, underline, mapFinding, draw, liveHtml, live])
 
   const locate = (f) => {
     const r = mapFinding(f)
@@ -651,6 +1110,7 @@ export default function RichTextEditor({
     return (
       <RichContent
         html={value}
+        onDiagramComments={onDiagramComments}
         plain={plain}
         minHeight={minHeight}
         entity={entity}
@@ -663,8 +1123,127 @@ export default function RichTextEditor({
   const activeFilter = counts[hintFilter] ? hintFilter : 'all'
   const filteredHints =
     activeFilter === 'all' ? findings : findings.filter((f) => f.severity === activeFilter)
-  const tableTools = tbl && (
+  function drawingAction(key, run, options) {
+    return {
+      key,
+      label: diagramText(key),
+      ...options,
+      onSelect: () => {
+        const { image, source } = diagramMenu
+        if (writableDrawing(image) && image.getAttribute(DIAGRAM_ATTR) === source) run(image)
+      },
+    }
+  }
+
+  function captureAction(event) {
+    if (!event.currentTarget.contains(event.target)) return
+    if (event.type === 'click' && event.detail > 0) return
+    if (event.target.closest('[data-context-button]') || event.type === 'contextmenu') remember()
+  }
+  const menuTarget = {
+    ...actionTarget,
+    onPointerDownCapture: captureAction,
+    onContextMenuCapture: captureAction,
+    onKeyDownCapture: captureAction,
+    onClickCapture: captureAction,
+  }
+  const textAction = (key, label, run, options) => ({
+    key,
+    label,
+    ...options,
+    onSelect: () => {
+      if (resume()) run()
+    },
+  })
+  const textActions = [
+    pid && textAction('item', en ? 'Reference an Item' : 'Maddeye Atıf Ekle', openItemPicker),
+    pid &&
+      textAction('doc', en ? 'Reference a Document' : 'Dokümana Atıf Ekle', () =>
+        openDialog('doc'),
+      ),
+    textAction('table', t('rte.table.insert'), () => togglePanel('table')),
+    pid && textAction('diagram', diagramText('insert'), () => openDiagram()),
+    pid && textAction('image', t('rte.image'), () => openDialog('image')),
+    textAction('symbol', t('rte.symbol'), () => togglePanel('symbol')),
+    textAction('formula', t('rte.formula'), () => togglePanel('formula')),
+    textAction('clear', t('rte.clear.label'), clearFormat, { separatorBefore: true }),
+  ]
+  const limits = tbl && ref.current?.contains(tbl.cell) ? tableLimits(tbl) : null
+  function requestDelete(key) {
+    if (!writable() || !limits || limits[key] || !ref.current.contains(tbl.cell)) return
+    setTableDelete({
+      key,
+      cell: tbl.cell,
+      table: tbl.table,
+      snapshot: cleanEditorHtml(tbl.table.outerHTML),
+    })
+  }
+  function confirmDelete() {
+    setTableDelete(null)
+    const { key, cell, table, snapshot } = tableDelete
+    if (
+      !writable() ||
+      tbl?.cell !== cell ||
+      tbl.table !== table ||
+      !ref.current.contains(table) ||
+      cleanEditorHtml(table.outerHTML) !== snapshot
+    )
+      return
+    const blocked = tableLimits(tbl)
+    if (!blocked || blocked[key]) return
+    tableOp({ rowDelete: deleteRow, colDelete: deleteColumn, delete: deleteTable }[key])
+  }
+  function field(input) {
+    const cell = tbl.cell
+    // Focus after the menu has returned focus to its opener.
+    queueMicrotask(() => {
+      if (!writable() || !ref.current.contains(cell)) return
+      input.current?.focus()
+      input.current?.select()
+    })
+  }
+  function cellAction(key, run, options) {
+    const disabled = Boolean(limits[key])
+    return {
+      key,
+      label: t('rte.table.' + key),
+      ...options,
+      disabled,
+      reason: disabled
+        ? key.endsWith('Delete')
+          ? en
+            ? 'Use Delete Table to remove the entire table.'
+            : 'Tablonun tamamını kaldırmak için Tabloyu Sil işlemini kullanın.'
+          : en
+            ? 'The cell spans do not allow this action.'
+            : 'Hücre yapısı bu işleme uygun değil.'
+        : undefined,
+      onSelect: () => {
+        if (!disabled && writable() && ref.current.contains(tbl.cell) && resume()) run()
+      },
+    }
+  }
+  const cellActions = limits && [
+    cellAction('rowAbove', () => tableOp(insertRow, 'above')),
+    cellAction('rowBelow', () => tableOp(insertRow, 'below')),
+    cellAction('colLeft', () => tableOp(insertColumn, 'left')),
+    cellAction('colRight', () => tableOp(insertColumn, 'right')),
+    cellAction('mergeRight', () => tableOp(mergeRight), { separatorBefore: true }),
+    cellAction('mergeDown', () => tableOp(mergeDown)),
+    cellAction('split', () => tableOp(splitCell)),
+    cellAction('header', () => tableOp(toggleHeaderRow)),
+    cellAction('width', () => field(widthInput)),
+    cellAction('caption', () => field(captionInput)),
+    cellAction('rowDelete', () => requestDelete('rowDelete'), {
+      danger: true,
+      separatorBefore: true,
+    }),
+    cellAction('colDelete', () => requestDelete('colDelete'), { danger: true }),
+    cellAction('delete', () => requestDelete('delete'), { danger: true, separatorBefore: true }),
+  ]
+  const tableTools = limits && (
     <div
+      {...menuTarget}
       role="toolbar"
       aria-label={t('rte.table.toolbar')}
       data-testid="table-toolbar"
@@ -674,6 +1253,13 @@ export default function RichTextEditor({
       <span className="mr-1 text-xs font-bold uppercase tracking-wide text-slate-500">
         {t('rte.table.label')}
       </span>
+      {!paused && (
+        <ContextActions
+          label={en ? 'Table Actions' : 'Tablo İşlemleri'}
+          items={cellActions}
+          testId="rte-table-actions"
+        />
+      )}
       <Btn
         onClick={() => tableOp(insertRow, 'above')}
         title={t('rte.table.rowAbove')}
@@ -689,7 +1275,8 @@ export default function RichTextEditor({
         ↓▭
       </Btn>
       <Btn
-        onClick={() => tableOp(deleteRow)}
+        disabled={limits.rowDelete}
+        onClick={() => requestDelete('rowDelete')}
         title={t('rte.table.rowDelete')}
         testId="tbl-row-delete"
       >
@@ -711,7 +1298,8 @@ export default function RichTextEditor({
         →▯
       </Btn>
       <Btn
-        onClick={() => tableOp(deleteColumn)}
+        disabled={limits.colDelete}
+        onClick={() => requestDelete('colDelete')}
         title={t('rte.table.colDelete')}
         testId="tbl-col-delete"
       >
@@ -719,6 +1307,7 @@ export default function RichTextEditor({
       </Btn>
       <Sep />
       <Btn
+        disabled={limits.mergeRight}
         onClick={() => tableOp(mergeRight)}
         title={t('rte.table.mergeRight')}
         testId="tbl-merge-right"
@@ -726,13 +1315,19 @@ export default function RichTextEditor({
         ⊞→
       </Btn>
       <Btn
+        disabled={limits.mergeDown}
         onClick={() => tableOp(mergeDown)}
         title={t('rte.table.mergeDown')}
         testId="tbl-merge-down"
       >
         ⊞↓
       </Btn>
-      <Btn onClick={() => tableOp(splitCell)} title={t('rte.table.split')} testId="tbl-split">
+      <Btn
+        disabled={limits.split}
+        onClick={() => tableOp(splitCell)}
+        title={t('rte.table.split')}
+        testId="tbl-split"
+      >
         ⊟
       </Btn>
       <Sep />
@@ -759,6 +1354,7 @@ export default function RichTextEditor({
       <label className="flex items-center gap-1 text-xs text-slate-600 dark:text-slate-300">
         {t('rte.table.width')}
         <input
+          ref={widthInput}
           key={`w-${tick}-${tbl.cell.cellIndex}`}
           defaultValue={columnWidth(tbl.table, tbl.cell)}
           placeholder="120px"
@@ -775,6 +1371,7 @@ export default function RichTextEditor({
       <label className="flex items-center gap-1 text-xs text-slate-600 dark:text-slate-300">
         {t('rte.table.caption')}
         <input
+          ref={captionInput}
           key={`c-${tick}`}
           defaultValue={getCaption(tbl.table)}
           aria-label={t('rte.table.caption')}
@@ -788,7 +1385,7 @@ export default function RichTextEditor({
         />
       </label>
       <Btn
-        onClick={() => tableOp((tb) => deleteTable(tb))}
+        onClick={() => requestDelete('delete')}
         title={t('rte.table.delete')}
         testId="tbl-delete"
       >
@@ -798,9 +1395,10 @@ export default function RichTextEditor({
   )
 
   return (
-    <div className="overflow-hidden rounded-lg border border-slate-300 dark:border-slate-600">
+    <div className="relative overflow-hidden rounded-lg border border-slate-300 dark:border-slate-600">
       {/* Arac cubugu */}
       <div
+        {...menuTarget}
         role="toolbar"
         aria-label={t('rte.toolbar')}
         aria-controls={editorId}
@@ -846,7 +1444,8 @@ export default function RichTextEditor({
           >
             <IconMatrix size={16} />
           </Btn>
-          {!paused && dlg === 'table' &&
+          {!paused &&
+            dlg === 'table' &&
             createPortal(
               <div
                 ref={popup}
@@ -932,16 +1531,29 @@ export default function RichTextEditor({
         <Btn onClick={() => openDialog('image')} title={t('rte.image')} testId="rte-image">
           <IconImage size={16} />
         </Btn>
-        <Sep />
         <Btn
-          onClick={() => {
-            hashTrig.current = false
-            setRefQuery('')
-            openDialog('item')
-          }}
-          title={t('rte.ref.item')}
-          testId="rte-ref-item"
+          onClick={() => openDiagram()}
+          title={diagramText('insert')}
+          disabled={!pid || paused}
+          testId="rte-diagram"
         >
+          <svg
+            aria-hidden="true"
+            width="16"
+            height="16"
+            viewBox="0 0 20 20"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.6"
+            strokeLinejoin="round"
+          >
+            <rect x="1" y="2" width="8" height="6" rx="1" />
+            <path d="M5 8v7h5m-3-3 3 3-3 3" />
+            <ellipse cx="15" cy="15" rx="4" ry="3" />
+          </svg>
+        </Btn>
+        <Sep />
+        <Btn onClick={openItemPicker} title={t('rte.ref.item')} testId="rte-ref-item">
           #
         </Btn>
         <Btn onClick={() => openDialog('doc')} title={t('rte.ref.doc')} testId="rte-ref-doc">
@@ -986,6 +1598,13 @@ export default function RichTextEditor({
           </span>
         </Btn>
 
+        {!paused && (
+          <ContextActions
+            label={en ? 'Text Actions' : 'Metin İşlemleri'}
+            items={textActions}
+            testId="rte-text-actions"
+          />
+        )}
         {quality && <span className="flex-1" />}
         {quality && (
           <Btn
@@ -1080,6 +1699,48 @@ export default function RichTextEditor({
         </div>
       )}
       {tableTools}
+      {cellMenu && cellActions && tbl.cell === cellMenu.cell && !paused && (
+        <MapContextMenu
+          label={en ? 'Table Actions' : 'Tablo İşlemleri'}
+          anchor={cellMenu}
+          portalTarget={
+            ref.current?.closest('[role="dialog"]') || document.fullscreenElement || document.body
+          }
+          items={cellActions}
+          testId="rte-cell-menu"
+          onClose={() => setCellMenu(null)}
+        />
+      )}
+      {tableDelete &&
+        !paused &&
+        createPortal(
+          <Modal
+            open
+            persistent
+            maxWidth="max-w-md"
+            title={t('rte.table.' + tableDelete.key)}
+            onClose={() => setTableDelete(null)}
+            footer={
+              <>
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={() => setTableDelete(null)}
+                >
+                  {t('rte.cancel')}
+                </button>
+                <button type="button" className="btn-danger" onClick={confirmDelete}>
+                  {t('rte.table.' + tableDelete.key)}
+                </button>
+              </>
+            }
+          >
+            {en
+              ? 'The contents will also be deleted. Continue?'
+              : 'İçerik de silinecek. Devam etmek istiyor musunuz?'}
+          </Modal>,
+          document.fullscreenElement || document.body,
+        )}
 
       {(uploading > 0 || uploadNote) && (
         <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 px-3 py-1 text-xs dark:border-slate-700">
@@ -1109,11 +1770,33 @@ export default function RichTextEditor({
         aria-label={ariaLabel || t('rte.editor')}
         contentEditable
         suppressContentEditableWarning
-        onInput={() => {
+        onClick={activateDiagram}
+        onMouseDown={(e) => {
+          if (e.button !== 2 || e.shiftKey || !writable()) return
+          if (tableEdge(e, ref.current) || writableDrawing(e.target)) {
+            // Preserve the range before the browser moves the caret to the border.
+            if (!textSelected(ref.current)) {
+              saveSelection()
+              e.preventDefault()
+            }
+          }
+        }}
+        onContextMenu={showEditorMenu}
+        onInput={(e) => {
+          const type = e.nativeEvent.inputType
+          if (
+            /^format(Bold|Italic|Underline|StrikeThrough|Subscript|Superscript|Remove)$/i.test(type)
+          )
+            format.flash()
+          if (removedDiagram) setRemovedDiagram(null)
           if (uploadNote) setUploadNote('')
           emit()
         }}
-        onBlur={emit}
+        onBlur={(e) => {
+          if (e.relatedTarget?.closest?.('.diagram-inline-tools')) e.stopPropagation()
+          saveSelection()
+          emit()
+        }}
         onKeyDown={onKeyDown}
         onPaste={onPaste}
         onDragEnter={onDragOver}
@@ -1127,6 +1810,68 @@ export default function RichTextEditor({
         }`}
         style={{ minHeight }}
       />
+      <span ref={format.layer} className="rte-paint-layer" aria-hidden="true" />
+      {underline && <span ref={inkLayer} className="rte-paint-layer" aria-hidden="true" />}
+      {imageDetails &&
+        !paused &&
+        ref.current?.contains(imageDetails.image) &&
+        createPortal(
+          <DiagramImageDialog
+            {...imageDetails}
+            close={() => setImageDetails(null)}
+            save={saveAlt}
+          />,
+          document.fullscreenElement || document.body,
+        )}
+      {sizingImage && !paused && ref.current?.contains(sizingImage) && (
+        <DiagramInlineTools
+          key={sizingImage.getAttribute('data-file-id')}
+          image={sizingImage}
+          onResize={resizeDiagram}
+          onEdit={(image) => writableDrawing(image) && openDiagram(image)}
+          onDetails={showImageDetails}
+          onDelete={removeDiagram}
+          close={() => setSizingImage(null)}
+        />
+      )}
+      {diagramMenu && !paused && ref.current?.contains(diagramMenu.image) && (
+        <MapContextMenu
+          anchor={diagramMenu}
+          label={editDiagramLabel}
+          portalTarget={
+            ref.current?.closest('[role="dialog"]') || document.fullscreenElement || document.body
+          }
+          onClose={() => setDiagramMenu(null)}
+          items={[
+            drawingAction('documentSize', setSizingImage),
+            drawingAction('edit', openDiagram),
+            drawingAction('largeView', (image) => showImageDetails(image, false)),
+            drawingAction('editAlt', (image) => showImageDetails(image, true)),
+            drawingAction('deleteDrawing', removeDiagram, { danger: true, separatorBefore: true }),
+          ]}
+        />
+      )}
+      {removedDiagram &&
+        !paused &&
+        liveHtml === removedDiagram.snapshot &&
+        removedDiagram.root === ref.current &&
+        removedDiagram.root.contains(removedDiagram.parent) &&
+        removedDiagram.range.startContainer === removedDiagram.parent &&
+        removedDiagram.range.startOffset === removedDiagram.offset && (
+          <div
+            role="status"
+            className="flex items-center justify-between gap-3 border-t border-ui-line px-3 py-1.5 text-xs text-ui-text-2"
+          >
+            {diagramText('drawingRemoved')}
+            <button
+              type="button"
+              className="ui-focus font-semibold text-ui-accent"
+              onClick={restoreDiagram}
+            >
+              {diagramText('undo')}
+            </button>
+          </div>
+        )}
 
       {/* Yazım ipuçları: söylenecek bir şey yoksa hiçbir şey çizilmez; varsa tek satır özet, tıklayınca liste. */}
       {quality && hints && !live.busy && live.error && (
@@ -1137,6 +1882,7 @@ export default function RichTextEditor({
           {t('rte.hints.unavailable')}
         </p>
       )}
+      {quality && hints && live.resolution && <QualityResolution change={live.resolution} />}
       {quality && hints && findings.length > 0 && (
         <section
           aria-label={t('rte.hints.title')}
@@ -1210,13 +1956,12 @@ export default function RichTextEditor({
         onClose={() => {
           setDlg(null)
           // "#" yazılıp vazgeçildiyse karakter olduğu gibi bırakılır.
-          if (dlg === 'item' && hashTrig.current) {
-            hashTrig.current = false
-            restoreSelection()
+          const hash = dlg === 'item' && hashTrig.current
+          hashTrig.current = false
+          if (resume() && hash && savedRange.current.collapsed) {
             document.execCommand?.('insertText', false, '#')
             emit()
           }
-          ref.current?.focus()
         }}
       />
       <LinkDialog
@@ -1225,6 +1970,20 @@ export default function RichTextEditor({
         onSubmit={insertLink}
         onClose={closeDialog}
       />
+      {diagram &&
+        !paused &&
+        createPortal(
+          <DiagramDialog
+            initial={diagram.initial}
+            originalImage={diagram.original}
+            initialFile={diagram.initialFile}
+            editing={Boolean(diagram.original)}
+            initialAlt={diagram.original?.alt || ''}
+            onSave={saveDiagram}
+            onClose={closeDiagram}
+          />,
+          document.fullscreenElement || document.body,
+        )}
       <ImageDialog
         documentId={imageDoc?.id}
         open={dlg === 'image'}

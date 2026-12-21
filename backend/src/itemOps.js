@@ -45,6 +45,7 @@ import { componentKeyOf, currentModel, TREE_LINK_TYPE, VERIFICATION_LINK_TYPE } 
 import { validateLink } from './logic.js';
 import { COPIED_FROM_KEY, ensureCopiedFromDef, prepareNewTestCase, createTestCaseTx } from './itemCreate.js';
 import { assertNodeKindAllowed, loadDocumentForWrite, placeItemNodeTx } from './specDocuments.js';
+import { nextTdk28Ids } from './tdk28.js';
 import { recomputeStatusesBulk } from './cascade.js';
 import { bulkBatchStore, batchTag } from './batchContext.js';
 import { skipReasonOf } from './bulkEdit.js';
@@ -85,7 +86,8 @@ async function linkTx(tx, req, pid, from, to, type, actor) {
   const component = (r) => componentKeyOf(r.kind === 'test' ? 'testcase' : 'requirement', r.node.type);
   for (const end of [from, to]) {
     if (!(await hasPerm(req, 'read', component(end)))) return { ok: false, code: 'NOT_FOUND', error: 'Uç okunamıyor.' };
-    if (end.node.locked && !isProjectLead(req)) return { ok: false, code: 'LOCKED_ENDPOINT', error: 'Bağ ucu kilitli.' };
+    if (end.node.locked && !isProjectLead(req))
+      return { ok: false, code: 'LOCKED_ENDPOINT', error: 'Bağ ucu kilitli.' };
   }
   const check = validateLink(from.node, to.node, type, to.kind, currentModel(), {
     fromKind: from.kind,
@@ -116,13 +118,20 @@ async function linkTx(tx, req, pid, from, to, type, actor) {
 }
 
 /** Kaynak ogenin belgedeki dugumu varsa ve izin varsa kopyayi hemen arkasina yerlestirir. */
-async function placeAfterOriginal(tx, req, pid, kind, src, copy, actor) {
+async function copyTarget(tx, req, pid, kind, src) {
   const node = await tx.documentNode.findFirst({
     where: { projectId: pid, kind, ...(kind === 'testItem' ? { testCaseId: src.id } : { requirementId: src.id }) },
   });
   if (!node) return { placed: false };
   if (!(await hasPerm(req, 'manage_documents'))) return { placed: false, denied: true };
   const doc = await loadDocumentForWrite(pid, node.documentId, req, tx);
+  const textId = (await nextTdk28Ids(tx, pid, doc, { test: kind === 'testItem' }))?.[0];
+  return { doc, node, kind, textId };
+}
+
+async function placeAfterOriginal(tx, pid, target, copy, actor) {
+  if (!target.doc) return target;
+  const { doc, node, kind } = target;
   const n = await placeItemNodeTx(tx, pid, doc, {
     kind,
     item: copy,
@@ -189,28 +198,36 @@ async function duplicateOne(req, pid, entityType, id, options, { dryRun }) {
     attrs[COPIED_FROM_KEY] = src.text_id;
     let copy;
     let placement = { placed: false };
+    const target = placeInDocument ? await copyTarget(tx, req, pid, isReq ? 'requirement' : 'testItem', src) : null;
     const place = async (row) => {
-      if (placeInDocument)
-        placement = await placeAfterOriginal(tx, req, pid, isReq ? 'requirement' : 'testItem', src, row, actor);
+      if (target) placement = await placeAfterOriginal(tx, pid, target, row, actor);
     };
     if (isReq) {
-      copy = await createRequirementTx(tx, pid, project, {
-        type: src.type,
-        title,
-        description: src.description,
-        field: src.field,
-        attributes: attrs,
-        parent,
-        clearanceLevel: src.clearanceLevel,
-        componentId: src.componentId,
-        plannedVerificationMethod: src.plannedVerificationMethod,
-        author,
-        actor,
-        message: `Yeni gereksinim (${src.text_id} kopyası): "${labelOf({ ...src, title })}" (${src.type}).`,
-      }, place);
+      copy = await createRequirementTx(
+        tx,
+        pid,
+        project,
+        {
+          type: src.type,
+          textId: target?.textId,
+          title,
+          description: src.description,
+          field: src.field,
+          attributes: attrs,
+          parent,
+          clearanceLevel: src.clearanceLevel,
+          componentId: src.componentId,
+          plannedVerificationMethod: src.plannedVerificationMethod,
+          author,
+          actor,
+          message: `Yeni gereksinim (${src.text_id} kopyası): "${labelOf({ ...src, title })}" (${src.type}).`,
+        },
+        place,
+      );
     } else {
       copy = await createTestCaseTx(tx, pid, {
         type: src.type,
+        textId: target?.textId,
         title,
         description: src.description,
         field: src.field,
@@ -422,24 +439,32 @@ async function duplicateSubtree(req, pid, id, options, { dryRun, batchId }) {
       const parent = src.id === root.id ? rootParent : map.get(src.parentId);
       await assertCopyAccess(tx, req, pid, 'requirement', src, parent);
       const title = src.id === root.id ? duplicateTitle(src.title, options) : src.title;
-      const copy = await createRequirementTx(tx, pid, project, {
-        type: src.type,
-        title,
-        description: src.description,
-        field: src.field,
-        attributes: attrs,
-        parent,
-        clearanceLevel: src.clearanceLevel,
-        componentId: src.componentId,
-        plannedVerificationMethod: src.plannedVerificationMethod,
-        author,
-        actor,
-        message: `Yeni gereksinim (${src.text_id} kopyası, alt ağaç ${root.text_id}): "${labelOf({ ...src, title })}" (${src.type}).`,
-      }, async (row) => {
-        if (!placeInDocument) return;
-        const pl = await placeAfterOriginal(tx, req, pid, 'requirement', src, row, actor);
-        if (pl.placed) placements.push({ sourceId: src.id, ...pl });
-      });
+      const target = placeInDocument ? await copyTarget(tx, req, pid, 'requirement', src) : null;
+      const copy = await createRequirementTx(
+        tx,
+        pid,
+        project,
+        {
+          type: src.type,
+          textId: target?.textId,
+          title,
+          description: src.description,
+          field: src.field,
+          attributes: attrs,
+          parent,
+          clearanceLevel: src.clearanceLevel,
+          componentId: src.componentId,
+          plannedVerificationMethod: src.plannedVerificationMethod,
+          author,
+          actor,
+          message: `Yeni gereksinim (${src.text_id} kopyası, alt ağaç ${root.text_id}): "${labelOf({ ...src, title })}" (${src.type}).`,
+        },
+        async (row) => {
+          if (!target) return;
+          const pl = await placeAfterOriginal(tx, pid, target, row, actor);
+          if (pl.placed) placements.push({ sourceId: src.id, ...pl });
+        },
+      );
       map.set(src.id, copy);
       await audit(tx, pid, {
         action: 'DUPLICATE',
@@ -702,6 +727,7 @@ export function itemOpsRouter() {
         await loadDocumentForWrite(pid, doc.id, req, tx);
         const test = await createTestCaseTx(tx, pid, {
           ...spec,
+          textId: (await nextTdk28Ids(tx, pid, doc, { test: true }))?.[0],
           clearanceLevel: Math.max(spec.clearanceLevel ?? 1, current.clearanceLevel),
           author,
           actor,

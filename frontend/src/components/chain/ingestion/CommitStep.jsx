@@ -15,17 +15,38 @@ import TransferCheck, { sourceNumbers } from './TransferCheck.jsx'
 import CmsDocumentNumber, { useCmsNumber } from '../../spec/CmsDocumentNumber.jsx'
 import AppendTarget from './AppendTarget.jsx'
 import PictureChoices from './PictureChoices.jsx'
-import { acceptsIngestion, isDedicatedType } from '../../../utils/docTypeFeatures.js'
+import { isTestTarget, newImportTargets } from './SourceStep.jsx'
 
 const MODES = ['clause', 'suggested', 'skip']
 const STATUS_DELAYS = [0, 5000, 15000, 30000, 50000]
 
+function countTestChanges(candidates, blockedTotal) {
+  let selected = 0
+  let blocked = 0
+  let partial = false
+  for (const { diff, decision } of candidates) {
+    if (diff?.status === 'blocked') blocked++
+    if (diff?.status === 'changed' && decision === 'requirement') selected++
+    if (decision !== 'requirement') partial = true
+  }
+  blocked = Math.max(blocked, blockedTotal ?? 0)
+  return { selected, blocked, partial: partial || blocked > 0 }
+}
+
 export default function CommitStep({ projectId, proposal, onBack, onDone }) {
-  const { t } = useLang()
-  const revision = Boolean(proposal.previousDocumentId)
+  const { t, lang } = useLang()
+  const en = lang === 'en'
   const [fresh, setFresh] = useState(null)
-  const [types, setTypes] = useState([])
-  const [allTypes, setAllTypes] = useState([])
+  const flaggedTest =
+    proposal.summary?.testRevision === true || fresh?.summary?.testRevision === true
+  const revision = Boolean(proposal.previousDocumentId) || flaggedTest
+  const [{ types, onDemand }, setTargets] = useState(() => newImportTargets(null))
+  const [testTarget, setTestTarget] = useState(null)
+  const testRevision =
+    flaggedTest ||
+    (revision &&
+      (proposal.previousDocumentIsTest ??
+        (testTarget?.projectId === projectId && testTarget?.id === proposal.previousDocumentId)))
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
   const [attempt, setAttempt] = useState(null)
@@ -40,7 +61,8 @@ export default function CommitStep({ projectId, proposal, onBack, onDone }) {
   const [typeRetry, setTypeRetry] = useState(0)
   const [review, setReview] = useState(null)
   const [edits, setEdits] = useState([])
-  const [append, setAppend] = useState(false)
+  const [appendRequested, setAppend] = useState(false)
+  const append = !testRevision && appendRequested
   const [target, setTarget] = useState(null)
   const [retry, setRetry] = useState(0)
   // Belge, kaynak dosyasından düşük etiketli olamaz (sunucu da yükseltir): alt sınırın altı sunulmaz.
@@ -133,12 +155,32 @@ export default function CommitStep({ projectId, proposal, onBack, onDone }) {
     }
   }, [projectId, proposal.id, t])
 
+  // Older resumed drafts can lack both the server flag and the SourceStep hint.
+  // Identify the existing target without changing it.
+  useEffect(() => {
+    const id = proposal.previousDocumentId
+    if (!id || flaggedTest || proposal.previousDocumentIsTest != null) return
+    let live = true
+    Promise.resolve()
+      .then(() => chain.listSpecDocuments(projectId))
+      .then(({ data }) => {
+        if (!live) return
+        const doc = data.find((item) => item.id === id)
+        setTestTarget(isTestTarget(doc?.type) ? { projectId, id } : null)
+      })
+      .catch(() => {
+        if (live) setTestTarget(null)
+      })
+    return () => {
+      live = false
+    }
+  }, [projectId, proposal.previousDocumentId, proposal.previousDocumentIsTest, flaggedTest])
+
   useEffect(() => {
     if (revision) return
     let live = true
     setTypeState('loading')
-    setTypes([])
-    setAllTypes([])
+    setTargets(newImportTargets(null))
     chain
       .listDocumentTypes(projectId)
       .then((r) => {
@@ -147,23 +189,16 @@ export default function CommitStep({ projectId, proposal, onBack, onDone }) {
           setTypeState('failed')
           return
         }
-        // V6: hedef tipler = müşteri kaynağını içe alan etkin tipler (features.acceptsIngestion;
-        // rol varsayılanı yalnız müşteri belgesi), sunucunun varsayılan tip seçimiyle aynı kural.
-        // Belgeye özel tipler (her belgenin kendi tipi) hedef tip olarak sunulmaz.
-        const customer = r.types.filter(
-          (x) => x.isActive && acceptsIngestion(x) && !isDedicatedType(x),
-        )
-        setTypes(customer)
-        setAllTypes(r.types)
+        const targets = newImportTargets(r.types)
+        const eligible = targets.types
+        setTargets(targets)
         setTypeState('ready')
         setForm((f) => ({
           ...f,
           typeKey:
-            customer.find((x) => x.key === f.typeKey)?.key ||
-            (
-              customer.find((x) => !['system', 'subsystem', 'test-description'].includes(x.role)) ||
-              customer[0]
-            )?.key ||
+            eligible.find((x) => x.key === f.typeKey)?.key ||
+            eligible.find((x) => !['system', 'subsystem'].includes(x.role))?.key ||
+            eligible[0]?.key ||
             '',
         }))
       })
@@ -176,7 +211,13 @@ export default function CommitStep({ projectId, proposal, onBack, onDone }) {
   }, [projectId, proposal.id, revision, typeRetry])
 
   const cands = useMemo(() => fresh?.candidates || [], [fresh])
-  const undecidedCount = cands.filter((c) => !c.decision).length
+  const blockedTotal = (fresh?.summary?.diff ?? proposal.summary?.diff)?.blocked
+  const changes = useMemo(
+    () => (testRevision ? countTestChanges(cands, blockedTotal) : null),
+    [testRevision, cands, blockedTotal],
+  )
+  const undecided = testRevision ? 'skip' : form.undecided
+  const undecidedCount = testRevision ? 0 : cands.filter((c) => !c.decision).length
   const type = types.find((x) => x.key === form.typeKey)
   const classAllowed = choices.includes(Number(form.clearanceLevel))
   const numbering = useCmsNumber({
@@ -186,11 +227,11 @@ export default function CommitStep({ projectId, proposal, onBack, onDone }) {
     shortCode: type?.shortCode,
   })
   const suggestions = useMemo(
-    () => sourceNumbers(proposal.sourceFileName, cands),
-    [proposal.sourceFileName, cands],
+    () => (revision ? [] : sourceNumbers(proposal.sourceFileName, cands)),
+    [proposal.sourceFileName, cands, revision],
   )
   const transfer = fresh?.summary?.transfer
-  const basePlan = transfer?.modes?.[form.undecided]
+  const basePlan = transfer?.modes?.[undecided]
   const pictureEdits = !revision || append ? edits : []
   const excluded = pictureEdits.filter((e) => e.exclude).length
   const leaving = new Map()
@@ -201,21 +242,23 @@ export default function CommitStep({ projectId, proposal, onBack, onDone }) {
   }
   let removedTables = 0
   let blockedByEmpty = false
-  const visibleCandidates = cands.filter((c) => {
+  const keepCandidate = (c) => {
     if (!c.imageOnly || !leaving.has(c.id) || leaving.get(c.id) !== c.rich?.images) return true
     removedTables += c.rich.tables || 0
     if (receiving.has(c.id)) return true
-    if ((c.decision || (form.undecided === 'suggested' && c.classification)) === 'requirement')
+    if ((c.decision || (undecided === 'suggested' && c.classification)) === 'requirement')
       blockedByEmpty = true
     return false
-  })
-  const plan = commitPlan(visibleCandidates, form.undecided)
-  plan.skipped += cands.length - visibleCandidates.length
+  }
+  const visibleCandidates = leaving.size ? cands.filter(keepCandidate) : cands
+  const plan = testRevision ? null : commitPlan(visibleCandidates, undecided)
+  if (plan) plan.skipped += cands.length - visibleCandidates.length
   if (!revision && type?.nodeKinds?.includes('text') && !type.nodeKinds.includes('clause')) {
     plan.texts += plan.clauses
     plan.clauses = 0
   }
-  if (leaving.size && !plan.requirements && !plan.texts && !plan.clauses) blockedByEmpty = true
+  if (plan && leaving.size && !plan.requirements && !plan.texts && !plan.clauses)
+    blockedByEmpty = true
   const selected = basePlan && {
     ...basePlan,
     images: basePlan.images - excluded,
@@ -236,10 +279,19 @@ export default function CommitStep({ projectId, proposal, onBack, onDone }) {
     pictureEdits,
   ])
   const accepted = review === reviewKey
-  const ambiguous = revision && !append && fresh?.summary?.diff?.ambiguous > 0
-  const noIngestType = !revision && typeState === 'ready' && types.length === 0 && fresh !== null
-  const onDemand = noIngestType && allTypes.every(isDedicatedType)
-  const noType = noIngestType && !onDemand
+  const ambiguous = revision && !testRevision && !append && fresh?.summary?.diff?.ambiguous > 0
+  const version = fresh?.version ?? proposal.version
+  const invalidTestTarget =
+    testRevision &&
+    (!proposal.previousDocumentId ||
+      version == null ||
+      (fresh?.previousDocumentId && fresh.previousDocumentId !== proposal.previousDocumentId))
+  const noTestChanges = testRevision && changes.selected === 0
+  // Unmatched target tests or source references outside the selected rows
+  // also keep the existing file, even when every visible change is selected.
+  const partialTest =
+    testRevision && (changes.partial || (fresh?.summary?.diff ?? proposal.summary?.diff)?.partial)
+  const noType = !revision && typeState === 'ready' && !types.length && !onDemand
   const emptySelection =
     fresh &&
     (!revision || append) &&
@@ -247,6 +299,8 @@ export default function CommitStep({ projectId, proposal, onBack, onDone }) {
   const blocked =
     (!revision && !classAllowed) ||
     attempt !== null ||
+    invalidTestTarget ||
+    noTestChanges ||
     emptySelection ||
     blockedByEmpty ||
     ambiguous ||
@@ -255,6 +309,32 @@ export default function CommitStep({ projectId, proposal, onBack, onDone }) {
     (!revision &&
       (typeState !== 'ready' || !numbering.canSave || !form.title.trim() || (!type && !onDemand)))
   const codePreview = form.code.trim() || (type?.shortCode ? `${type.shortCode}` : '—')
+  const heading = testRevision
+    ? en
+      ? 'Test revision'
+      : 'Test Revizyonu'
+    : revision
+      ? t('transfer.mode')
+      : en
+        ? 'Create a requirements document'
+        : 'Yeni Gereksinim Dokümanı Oluştur'
+  const summaryRows = testRevision
+    ? [
+        [
+          'test-selected',
+          'accent',
+          en ? 'Selected changes' : 'Seçilen Değişiklikler',
+          changes.selected,
+        ],
+        ['test-blocked', 'warn', en ? 'Blocked tests' : 'Engellenen Testler', changes.blocked],
+      ]
+    : [
+        ['headings', 'violet'],
+        ['requirements', 'accent'],
+        ['texts', 'info'],
+        ['clauses', 'warn'],
+        ['skipped', 'neutral'],
+      ].map(([key, tone]) => [key, tone, t(`chain.ing.commit.n.${key}`), plan[key]])
 
   const submit = async () => {
     if (blocked || busy || !fresh) return
@@ -262,10 +342,14 @@ export default function CommitStep({ projectId, proposal, onBack, onDone }) {
     setSaving(true)
     setError('')
     try {
-      const body = buildCommitPayload(append ? { undecided: form.undecided } : form, {
-        revision,
-        version: fresh?.version ?? proposal.version,
-      })
+      // A test revision updates only explicitly selected rows. A partial review
+      // leaves the document's source and version label unchanged on the server.
+      const fields = testRevision
+        ? { undecided, versionLabel: partialTest ? undefined : form.versionLabel }
+        : append
+          ? { undecided }
+          : { ...form, typeKey: type?.key }
+      const body = buildCommitPayload(fields, { revision, version })
       if (!revision) Object.assign(body, numbering.body)
       if (selected?.requiresReview) body.confirmTextFallback = accepted
       if (append) body.append = target
@@ -306,19 +390,46 @@ export default function CommitStep({ projectId, proposal, onBack, onDone }) {
           <Button onClick={() => setTypeRetry((n) => n + 1)}>{t('transfer.retry')}</Button>
         </div>
       )}
-      <RichIngestionNotice summary={(fresh ?? proposal).summary} revision={revision && !append} />
-      {noType && <ErrorBanner>{t('dtf.err.noIngestType')}</ErrorBanner>}
+      {!testRevision && (
+        <RichIngestionNotice summary={(fresh ?? proposal).summary} revision={revision && !append} />
+      )}
+      {noType && (
+        <ErrorBanner>
+          {en
+            ? 'No requirements document type is available. In Settings › Document types, enable source imports for a requirements type.'
+            : 'Uygun gereksinim dokümanı tipi yok. Ayarlar › Doküman Tipleri bölümünde bir gereksinim tipi için “Kaynak dosyadan içe aktarım”ı açın.'}
+        </ErrorBanner>
+      )}
       <fieldset
         disabled={busy || attempt !== null}
         className="grid min-w-0 gap-4 md:grid-cols-[1fr_320px]"
       >
         <section className="space-y-3 rounded-lg border border-ui-line bg-ui-surface p-4">
-          <h2 className="text-[13px] font-bold text-ui-text">
-            {revision
-              ? t('transfer.mode')
-              : t(type?.role === 'customer' ? 'chain.ing.commit.titleNew' : 'fileIntent.newDoc')}
-          </h2>
-          {revision ? (
+          <h2 className="text-[13px] font-bold text-ui-text">{heading}</h2>
+          {testRevision ? (
+            <div className="space-y-2 text-[13px] text-ui-text-2">
+              <p>
+                {en
+                  ? 'Only the selected changes will be applied to existing tests. Blocked tests will stay unchanged.'
+                  : 'Yalnızca seçilen değişiklikler mevcut testlere uygulanır. Engellenen testler değişmeden kalır.'}
+              </p>
+              {fresh && invalidTestTarget ? (
+                <p role="alert">{t('chain.err.REVISION_TARGET_CHANGED')}</p>
+              ) : fresh && noTestChanges ? (
+                <p role="alert" className="text-ui-warn">
+                  {en
+                    ? 'Go back and select at least one changed test to continue.'
+                    : 'Devam etmek için önceki adımda değişen testlerden en az birini seçin.'}
+                </p>
+              ) : fresh && partialTest ? (
+                <p>
+                  {en
+                    ? 'Some rows are excluded. The source file and version label will stay unchanged.'
+                    : 'Bazı satırlar dışarıda kaldığı için kaynak dosya ve sürüm etiketi değişmez.'}
+                </p>
+              ) : null}
+            </div>
+          ) : revision ? (
             <div className="space-y-3">
               <div className="flex flex-wrap gap-3 text-[13px] text-ui-text">
                 <label className="flex items-center gap-2">
@@ -400,7 +511,7 @@ export default function CommitStep({ projectId, proposal, onBack, onDone }) {
             </div>
           ) : (
             <>
-              {typeState === 'ready' && !onDemand && (
+              {typeState === 'ready' && types.length > 0 && (
                 <div>
                   <label
                     htmlFor="c-type"
@@ -520,7 +631,7 @@ export default function CommitStep({ projectId, proposal, onBack, onDone }) {
                 ))}
             </>
           )}
-          {!append && (
+          {!append && (!testRevision || (fresh && !partialTest && !noTestChanges)) && (
             <div>
               <label htmlFor="c-ver" className="mb-1 block text-xs font-semibold text-ui-text-2">
                 {t('chain.ing.commit.version')}
@@ -535,31 +646,33 @@ export default function CommitStep({ projectId, proposal, onBack, onDone }) {
               />
             </div>
           )}
-          <fieldset>
-            <legend className="mb-1 text-xs font-semibold text-ui-text-2">
-              {t('chain.ing.commit.undecided', { n: undecidedCount })}
-            </legend>
-            <div className="space-y-1">
-              {MODES.map((m) => (
-                <label key={m} className="flex items-start gap-2 text-[13px] text-ui-text">
-                  <input
-                    type="radio"
-                    name="undecided"
-                    value={m}
-                    checked={form.undecided === m}
-                    onChange={() => set('undecided', m)}
-                    className="mt-0.5"
-                  />
-                  <span>
-                    <span className="font-semibold">{t(`chain.ing.commit.mode.${m}`)}</span>
-                    <span className="block text-[12px] text-ui-text-3">
-                      {t(`chain.ing.commit.mode.${m}.hint`)}
+          {!testRevision && (
+            <fieldset>
+              <legend className="mb-1 text-xs font-semibold text-ui-text-2">
+                {t('chain.ing.commit.undecided', { n: undecidedCount })}
+              </legend>
+              <div className="space-y-1">
+                {MODES.map((m) => (
+                  <label key={m} className="flex items-start gap-2 text-[13px] text-ui-text">
+                    <input
+                      type="radio"
+                      name="undecided"
+                      value={m}
+                      checked={form.undecided === m}
+                      onChange={() => set('undecided', m)}
+                      className="mt-0.5"
+                    />
+                    <span>
+                      <span className="font-semibold">{t(`chain.ing.commit.mode.${m}`)}</span>
+                      <span className="block text-[12px] text-ui-text-3">
+                        {t(`chain.ing.commit.mode.${m}.hint`)}
+                      </span>
                     </span>
-                  </span>
-                </label>
-              ))}
-            </div>
-          </fieldset>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          )}
           {!!basePlan?.images && (!revision || append) && (
             <PictureChoices
               key={form.undecided}
@@ -581,29 +694,19 @@ export default function CommitStep({ projectId, proposal, onBack, onDone }) {
           data-testid="commit-summary"
         >
           <h2 className="text-[13px] font-bold text-ui-text">
-            {t(revision && !append ? 'transfer.choices' : 'chain.ing.commit.willCreate')}
+            {testRevision
+              ? en
+                ? 'Revision summary'
+                : 'Revizyon Özeti'
+              : t(revision && !append ? 'transfer.choices' : 'chain.ing.commit.willCreate')}
           </h2>
           <dl className="space-y-1 text-[13px]">
-            {[
-              ['headings', 'violet'],
-              ['requirements', 'accent'],
-              ['texts', 'info'],
-              ['clauses', 'warn'],
-              ['skipped', 'neutral'],
-            ].map(([k, tone]) => (
+            {summaryRows.map(([k, tone, label, count]) => (
               <div key={k} className="flex items-center justify-between">
-                <dt className="text-ui-text-2">
-                  {k === 'requirements' &&
-                  !revision &&
-                  (type?.role === 'test-description' ||
-                    (type?.nodeKinds?.includes('testItem') &&
-                      !type.nodeKinds.includes('requirement')))
-                    ? t('transfer.tests')
-                    : t(`chain.ing.commit.n.${k}`)}
-                </dt>
+                <dt className="text-ui-text-2">{label}</dt>
                 <dd>
                   <Badge tone={tone} data-testid={`plan-${k}`}>
-                    {fresh ? plan[k] : '…'}
+                    {fresh ? count : '…'}
                   </Badge>
                 </dd>
               </div>
@@ -650,9 +753,15 @@ export default function CommitStep({ projectId, proposal, onBack, onDone }) {
         >
           {append
             ? t('transfer.append')
-            : revision
-              ? t('chain.ing.commit.doRevision')
-              : t('chain.ing.commit.do')}
+            : testRevision
+              ? en
+                ? 'Apply test revision'
+                : 'Test Revizyonunu Uygula'
+              : revision
+                ? t('chain.ing.commit.doRevision')
+                : en
+                  ? t('chain.ing.commit.do')
+                  : 'Dokümanı Oluştur'}
         </Button>
       </div>
     </div>

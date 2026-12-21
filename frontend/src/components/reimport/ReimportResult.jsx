@@ -8,6 +8,7 @@ import { useState } from 'react'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { reimportText } from './reimportText.js'
 import { Badge, Button } from '../ui/index.js'
+import CopyButton from '../ui/CopyButton.jsx'
 import { saveBlob } from '../../utils/download.js'
 import { emitNotice } from '../../utils/notify.js'
 import { codeText, crRequiredIds, resultsCsv, resultsTsv } from '../../utils/templateUtils.js'
@@ -45,8 +46,10 @@ export default function ReimportResult({ result, onRecheck, busy = false }) {
     try {
       await navigator.clipboard.writeText(resultsTsv(safeRows(), header))
       emitNotice('tpl.reimp.copied', 'success')
+      return true
     } catch {
       emitNotice('toast.raw', 'error', { text: t('tpl.reimp.copyFailed') })
+      return false
     }
   }
   const csv = () =>
@@ -94,9 +97,9 @@ export default function ReimportResult({ result, onRecheck, busy = false }) {
       </div>
 
       <div className="flex flex-wrap gap-2">
-        <Button size="sm" onClick={copy} data-testid="result-copy">
+        <CopyButton size="sm" onCopy={copy} data-testid="result-copy">
           {t('tpl.reimp.res.copy')}
-        </Button>
+        </CopyButton>
         <Button size="sm" onClick={csv} data-testid="result-csv">
           {t('tpl.reimp.res.csv')}
         </Button>

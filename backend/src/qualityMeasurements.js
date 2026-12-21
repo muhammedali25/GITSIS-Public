@@ -134,12 +134,16 @@ export function measurementHints(plain, folded) {
     // Only compare adjacent limits for the same unit. "20 ms latency and
     // 10 ms jitter" or different unit prefixes are not a single interval.
     if (b && a.unit && b.unit && a.unit.raw === b.unit.raw && Number.isFinite(a.n) && Number.isFinite(b.n)) {
-      const lowerFirst = /(?:^|\s)(?:en az|asgari|minimum|at least)\s*$/.test(a.prefix) && /^\s*(?:ve|and|,)\s*(?:en fazla|en cok|azami|maksimum|maximum|at most)\s*$/.test(connector);
-      const upperFirst = /(?:^|\s)(?:en fazla|en cok|azami|maksimum|maximum|at most)\s*$/.test(a.prefix) && /^\s*(?:ve|and|,)\s*(?:en az|asgari|minimum|at least)\s*$/.test(connector);
+      const lowerFirst =
+        /(?:^|\s)(?:en az|asgari|minimum|at least)\s*$/.test(a.prefix) &&
+        /^\s*(?:ve|and|,)\s*(?:en fazla|en cok|azami|maksimum|maximum|at most)\s*$/.test(connector);
+      const upperFirst =
+        /(?:^|\s)(?:en fazla|en cok|azami|maksimum|maximum|at most)\s*$/.test(a.prefix) &&
+        /^\s*(?:ve|and|,)\s*(?:en az|asgari|minimum|at least)\s*$/.test(connector);
       if ((lowerFirst && a.n > b.n) || (upperFirst && a.n < b.n)) {
-         out.push({id:'QA-BOUNDS',start:a.i,end:b.unit.end});
-         j++;
-         continue;
+        out.push({ id: 'QA-BOUNDS', start: a.i, end: b.unit.end });
+        j++;
+        continue;
       }
     }
     const paired =

@@ -1,11 +1,14 @@
 import { useLayoutEffect, useRef, useState } from 'react'
+import { motionLimited, subscribeMotion } from '../utils/motion.js'
 
 export function useReducedMotion(ref) {
   const [reduced, setReduced] = useState(true)
   useLayoutEffect(() => {
     const root = ref.current?.closest('.ov-dashboard')
     const media = window.matchMedia?.('(prefers-reduced-motion: reduce)')
-    const update = () => setReduced(Boolean(media?.matches || root?.dataset.motion === 'reduced'))
+    const update = () =>
+      setReduced(Boolean(motionLimited() || media?.matches || root?.dataset.motion === 'reduced'))
+    const unsubscribe = subscribeMotion(update)
     update()
     const observer = root ? new MutationObserver(update) : null
     if (root) observer.observe(root, { attributes: true, attributeFilter: ['data-motion'] })
@@ -13,6 +16,7 @@ export function useReducedMotion(ref) {
     else media?.addListener?.(update)
     return () => {
       observer?.disconnect()
+      unsubscribe()
       if (media?.removeEventListener) media.removeEventListener('change', update)
       else media?.removeListener?.(update)
     }

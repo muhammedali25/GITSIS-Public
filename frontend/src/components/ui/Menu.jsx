@@ -11,9 +11,44 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import usePopupDismiss from '../../hooks/usePopupDismiss.js'
+import { actionOrigin, isMenuKey } from './actionContext.js'
+import './contextActions.css'
 import Tooltip from './Tooltip.jsx'
 import '../../styles/motion-shell.css'
 import useViewportPopup from '../../hooks/useViewportPopup.js'
+
+function menuHost(button) {
+  const dialog = button?.closest('[role="dialog"],dialog[open]')
+  const fullscreen = document.fullscreenElement
+  return dialog && (!fullscreen || fullscreen.contains(dialog))
+    ? dialog
+    : fullscreen || document.body
+}
+
+// A command can remove its own row (e.g. a draft step). Only move focus
+// if the browser has dropped it and no dialog or other control took over.
+function preserveRowFocus(button) {
+  const row = button?.closest('[data-context-target]')
+  if (!row || typeof requestAnimationFrame !== 'function') return
+  const siblings = [row.nextElementSibling, row.previousElementSibling]
+  const route = window.location.href
+  requestAnimationFrame(() => {
+    if (
+      button.isConnected ||
+      document.activeElement !== document.body ||
+      route !== window.location.href
+    )
+      return
+    const next = siblings.find(
+      (el) =>
+        el?.isConnected && el.matches('[data-context-target]') && !el.closest('[inert],[hidden]'),
+    )
+    const target = next?.matches('[tabindex]')
+      ? next
+      : next?.querySelector('button[data-action-menu]:not(:disabled)')
+    target?.focus({ preventScroll: true })
+  })
+}
 
 export default function Menu({
   label,
@@ -25,49 +60,118 @@ export default function Menu({
   buttonProps = {},
   tooltip = true,
   header = null,
+  context = false,
+  onOpen,
 }) {
   const id = useId()
   const btnRef = useRef(null)
+  const origin = useRef(null)
+  const pending = useRef(new Set())
   const listRef = useRef(null)
   const [open, setOpen] = useState(false)
   const [anchor, setAnchor] = useState(null)
-  const enabled = items.filter((i) => !i.hidden)
+  const [more, setMore] = useState(false)
+  const enabled = items.filter((i) => i && !i.hidden)
+  const en = typeof document !== 'undefined' && document.documentElement.lang.startsWith('en')
+  const grouped = context && enabled.length > 5
+  const visible = !grouped
+    ? enabled
+    : more
+      ? [{ key: '__back', label: en ? '‹ Back' : '‹ Geri', branch: false }, ...enabled.slice(3)]
+      : [
+          ...enabled.slice(0, 3),
+          {
+            key: '__more',
+            label: en ? 'More Actions ›' : 'Diğer İşlemler ›',
+            branch: true,
+            separatorBefore: true,
+          },
+        ]
+  const shown = open && enabled.length > 0
+  const show = () => {
+    if (!open) onOpen?.()
+    setOpen(true)
+  }
 
   const close = useCallback((refocus = true) => {
     setAnchor(null)
     setOpen(false)
-    if (refocus) btnRef.current?.focus({ preventScroll: true })
+    setMore(false)
+    const target = origin.current?.focus
+    origin.current = null
+    if (refocus)
+      (target?.isConnected && !target.disabled ? target : btnRef.current)?.focus({
+        preventScroll: true,
+      })
   }, [])
 
-  useViewportPopup(open, btnRef, listRef, {
+  useViewportPopup(shown, btnRef, listRef, {
     align: anchor ? 'start' : align,
     anchor,
     minWidth: 224,
   })
-  usePopupDismiss(open, btnRef, listRef, close)
+  usePopupDismiss(shown, btnRef, listRef, (restore) => {
+    if (restore && more) setMore(false)
+    else close(restore)
+  })
 
   useEffect(() => {
-    if (!open) return undefined
-    listRef.current?.querySelector('[role="menuitem"]:not([aria-disabled="true"])')?.focus()
+    if (!open) return
+    if (!shown || (more && !grouped)) {
+      close(false)
+      return
+    }
+    const menu = listRef.current
+    if (menu) menu.scrollTop = 0
+    const first =
+      menu?.querySelector('[role="menuitem"]:not([aria-disabled="true"])') ||
+      menu?.querySelector('[role="menuitem"]')
+    first?.focus({ preventScroll: true })
+    const onRoute = () => close(false)
+    window.addEventListener('popstate', onRoute)
+    window.addEventListener('hashchange', onRoute)
+    document.addEventListener('fullscreenchange', onRoute)
+    const trigger = origin.current?.root || btnRef.current
+    const activeRow = trigger?.closest('[data-context-target]')
+    if (activeRow) activeRow.setAttribute('data-context-active', id)
+    const visibility =
+      typeof IntersectionObserver === 'function'
+        ? new IntersectionObserver(([entry]) => {
+            if (entry && !entry.isIntersecting) close(false)
+          })
+        : null
+    if (trigger) visibility?.observe(trigger.getClientRects().length ? trigger : btnRef.current)
     const onScroll = (e) => {
-      if (!listRef.current?.contains(e.target)) close(false)
+      if (!e.composedPath().includes(menu)) close(false)
     }
     window.addEventListener('scroll', onScroll, true)
     const onResize = () => close(false)
     window.addEventListener('resize', onResize)
     return () => {
+      visibility?.disconnect()
+      if (activeRow?.getAttribute('data-context-active') === id)
+        activeRow.removeAttribute('data-context-active')
+      window.removeEventListener('popstate', onRoute)
+      window.removeEventListener('hashchange', onRoute)
+      document.removeEventListener('fullscreenchange', onRoute)
       window.removeEventListener('scroll', onScroll, true)
       window.removeEventListener('resize', onResize)
     }
-  }, [open, close])
+  }, [open, shown, close, more, grouped, id])
 
   const focusables = () => [
-    ...(listRef.current?.querySelectorAll('[role="menuitem"]:not([aria-disabled="true"])') || []),
+    ...(listRef.current?.querySelectorAll(
+      context ? '[role="menuitem"]' : '[role="menuitem"]:not([aria-disabled="true"])',
+    ) || []),
   ]
   const onKeyDown = (e) => {
+    if (e.key !== 'Tab') e.stopPropagation()
     const list = focusables()
     const i = list.indexOf(document.activeElement)
-    if (e.key === 'ArrowDown') {
+    if ((e.key === 'Enter' || e.key === ' ') && i >= 0) {
+      e.preventDefault()
+      if (!e.repeat) list[i].click()
+    } else if (e.key === 'ArrowDown') {
       e.preventDefault()
       list[(i + 1) % list.length]?.focus()
     } else if (e.key === 'ArrowUp') {
@@ -79,18 +183,46 @@ export default function Menu({
     } else if (e.key === 'End') {
       e.preventDefault()
       list[list.length - 1]?.focus()
+    } else if (e.key === 'ArrowRight' && grouped && !more) {
+      e.preventDefault()
+      setMore(true)
+    } else if ((e.key === 'ArrowLeft' || e.key === 'Escape') && more) {
+      e.preventDefault()
+      setMore(false)
     } else if (e.key === 'Escape') {
       e.preventDefault()
       e.stopPropagation()
       close()
     } else if (e.key === 'Tab') {
-      close(false)
+      close()
+    } else if (e.key.length === 1 && e.key !== ' ' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      const locale = en ? 'en' : 'tr'
+      const char = e.key.toLocaleLowerCase(locale)
+      const next = [...list.slice(i + 1), ...list.slice(0, i + 1)].find((el) =>
+        el.textContent.trim().toLocaleLowerCase(locale).startsWith(char),
+      )
+      if (next) {
+        e.preventDefault()
+        next.focus()
+      }
     }
   }
   const select = (item) => {
-    if (item.disabled) return
+    if (item.disabled || pending.current.has(item.key)) return
+    if (item.branch != null) {
+      setMore(item.branch)
+      return
+    }
+    if (context) preserveRowFocus(btnRef.current)
     close()
-    item.onSelect?.()
+    const result = item.onSelect?.()
+    if (result && typeof result.then === 'function') {
+      const key = item.key
+      const running = pending.current
+      running.add(key)
+      const release = () => running.delete(key)
+      result.then(release, release)
+    }
   }
 
   const btn = (
@@ -99,25 +231,42 @@ export default function Menu({
       type="button"
       aria-label={label}
       aria-haspopup="menu"
+      aria-keyshortcuts="Shift+F10 ContextMenu"
       data-action-menu=""
       onContextMenu={(event) => {
-        if (!enabled.length) return
+        if (event.shiftKey || event.defaultPrevented || !enabled.length) return
+        origin.current = event.nativeEvent[actionOrigin] || null
+        const rect = origin.current?.focus?.getBoundingClientRect()
+        setMore(false)
         event.preventDefault()
         event.stopPropagation()
         setAnchor(
           event.clientX || event.clientY
             ? { left: event.clientX, top: event.clientY, bottom: event.clientY }
-            : null,
+            : rect
+              ? { left: rect.left, top: rect.top, bottom: rect.bottom }
+              : null,
         )
-        setOpen(true)
+        show()
       }}
-      aria-expanded={open}
-      aria-controls={open ? id : undefined}
-      onClick={() => setOpen((o) => !o)}
+      aria-expanded={shown}
+      aria-controls={shown ? id : undefined}
+      title={context ? label : undefined}
+      onPointerDown={context ? (e) => e.stopPropagation() : undefined}
+      onClick={(e) => {
+        if (context) e.stopPropagation()
+        if (open) close()
+        else if (enabled.length) {
+          setAnchor(null)
+          show()
+        }
+      }}
       onKeyDown={(e) => {
-        if (e.key === 'ArrowDown' && !open) {
+        if (context && (e.key === 'Enter' || e.key === ' ')) e.stopPropagation()
+        if ((isMenuKey(e) || e.key === 'ArrowDown') && !open && enabled.length) {
+          e.stopPropagation()
           e.preventDefault()
-          setOpen(true)
+          show()
         }
       }}
       {...buttonProps}
@@ -138,7 +287,7 @@ export default function Menu({
       ) : (
         btn
       )}
-      {open &&
+      {shown &&
         createPortal(
           <div
             ref={listRef}
@@ -146,19 +295,26 @@ export default function Menu({
             role="menu"
             aria-label={label}
             onKeyDown={onKeyDown}
+            onClick={(e) => e.stopPropagation()}
+            onPointerDown={(e) => e.stopPropagation()}
+            onContextMenu={(e) => {
+              e.stopPropagation()
+              if (!e.shiftKey) e.preventDefault()
+            }}
+            data-context-panel={context || anchor ? '' : undefined}
             style={{ top: 0, left: 0, visibility: 'hidden' }}
             className="fixed z-[60] w-max overflow-y-auto rounded-lg border border-ui-line bg-ui-surface py-1 text-[13px] shadow-e2 ring-1 ring-black/5"
           >
-            {header && (
+            {(header || anchor) && (
               <p
                 aria-hidden="true"
                 data-testid="menu-header"
-                className="max-w-[320px] border-b border-ui-line px-3 pb-1.5 pt-1 text-[11px] text-ui-text-3"
+                className="max-w-[320px] border-b border-ui-line px-3 pb-1.5 pt-1 text-xs font-semibold text-ui-text-2 whitespace-normal break-words"
               >
-                {header}
+                {header || label}
               </p>
             )}
-            {enabled.map((item) => (
+            {visible.map((item) => (
               <div key={item.key}>
                 {item.separatorBefore && (
                   <div role="separator" className="my-1 border-t border-ui-line" />
@@ -168,9 +324,13 @@ export default function Menu({
                   role="menuitem"
                   tabIndex={-1}
                   aria-disabled={item.disabled || undefined}
-                  title={item.description || undefined}
-                  aria-description={item.description || undefined}
-                  onClick={() => select(item)}
+                  title={(item.disabled && item.reason) || item.description || undefined}
+                  aria-description={(item.disabled && item.reason) || item.description || undefined}
+                  aria-haspopup={item.branch === true ? 'menu' : undefined}
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    select(item)
+                  }}
                   data-testid={item.testId}
                   className={`flex w-full items-center gap-2 px-3 py-1.5 text-left outline-none focus:bg-ui-surface-3 ${
                     item.disabled
@@ -185,13 +345,20 @@ export default function Menu({
                       {item.icon}
                     </span>
                   )}
-                  <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{item.label}</span>
+                  <span className="min-w-0 flex-1 whitespace-normal [overflow-wrap:anywhere]">
+                    {item.label}
+                    {item.disabled && (item.reason || item.description) && (
+                      <span className="block text-xs font-normal">
+                        {item.reason || item.description}
+                      </span>
+                    )}
+                  </span>
                   {item.shortcut && <kbd className="ui-kbd shrink-0">{item.shortcut}</kbd>}
                 </button>
               </div>
             ))}
           </div>,
-          document.fullscreenElement || document.body,
+          menuHost(btnRef.current),
         )}
     </>
   )

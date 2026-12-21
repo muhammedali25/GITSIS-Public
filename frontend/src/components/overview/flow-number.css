@@ -1,0 +1,27 @@
+.gx-flow-number {
+  display: inline-block;
+  position: relative;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.gx-flow-number number-flow-react {
+  position: absolute;
+  inset-inline-end: 0;
+  top: 0;
+  line-height: inherit;
+  user-select: none;
+  pointer-events: none;
+  --number-flow-mask-height: 0.15em;
+  --number-flow-mask-width: 0.05em;
+}
+.gx-flow-number[data-flow] > span {
+  opacity: 0;
+}
+@media print, (forced-colors: active), (prefers-reduced-motion: reduce) {
+  .gx-flow-number[data-flow] > span {
+    opacity: 1;
+  }
+  .gx-flow-number number-flow-react {
+    display: none;
+  }
+}

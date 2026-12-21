@@ -16,9 +16,12 @@ import { useApp } from '../context/AppContext.jsx'
 import { useAuth } from '../context/AuthContext.jsx'
 import { useLang } from '../context/LanguageContext.jsx'
 import { Button, EmptyState, SkeletonRows } from '../components/ui/index.js'
+import ContextActions, { actionTarget } from '../components/ui/ContextActions.jsx'
+import { copyToClipboard } from '../utils/unsavedText.js'
 import { IconDownload, IconSettings } from '../components/common/Icons.jsx'
 import { useSpecDocuments } from '../components/spec/useSpecResources.js'
 import { runDocumentExport } from '../components/templates/exportRun.js'
+import { nativeDocumentFormat } from '../utils/documentView.js'
 import { specErrorText } from '../services/specDocumentsService.js'
 import { useExpertModule } from '../hooks/useExpertModules.js'
 import NoReadAccess from '../components/common/NoReadAccess.jsx'
@@ -48,9 +51,10 @@ function Section({ id, title, desc, children }) {
 }
 
 /** Tek satır: ad + ne olduğunu söyleyen tek cümle + eylem(ler). */
-function Row({ testId, title, code, desc, children }) {
+function Row({ testId, title, code, desc, actions, children }) {
   return (
     <li
+      {...(actions && actionTarget)}
       data-testid={testId}
       className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-ui-line px-4 py-3 first:border-t-0"
     >
@@ -67,19 +71,24 @@ function Row({ testId, title, code, desc, children }) {
         </p>
         {desc && <p className="text-xs text-ui-text-3">{desc}</p>}
       </div>
-      <div className="flex shrink-0 flex-wrap items-center gap-2">{children}</div>
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        {children}
+        {actions && (
+          <ContextActions label={[code, title].filter(Boolean).join(' · ')} items={actions} />
+        )}
+      </div>
     </li>
   )
 }
 
 export default function Outputs({ onNavigate }) {
   const { projectId } = useApp()
-  const { can } = useAuth()
+  const { can, currentUser } = useAuth()
   const { t, lang } = useLang()
   const canRead = Boolean(can('read'))
   const { documents, loading, error, reload } = useSpecDocuments(projectId, canRead)
   const auditOn = useExpertModule('auditPackage', projectId)
-  // Aynı anda tek indirme: `<belge>:<biçim>` (düğme yükleniyor görünür, diğerleri beklemez).
+  const [downloads, setDownloads] = useState(() => new Set())
   const [busy, setBusy] = useState(null)
 
   const downloadReqif = async (format) => {
@@ -98,20 +107,75 @@ export default function Outputs({ onNavigate }) {
     }
   }
 
+  const canDownload = (doc, format) => {
+    const native = nativeDocumentFormat(doc)
+    if (!native && doc.type?.authoringPurpose !== 'text') return canRead
+    return Boolean(
+      canRead && currentUser?.id && doc.ownerId === currentUser.id && format === (native || 'docx'),
+    )
+  }
+  const excelLabel = (doc) =>
+    t(nativeDocumentFormat(doc) === 'xlsx' ? 'exportUx.spreadsheet' : 'spec.export.xlsxTable')
   const download = async (doc, format) => {
     const key = `${doc.id}:${format}`
-    setBusy(key)
+    if (!canDownload(doc, format) || !doc.id || downloads.has(key)) return
+    setDownloads((prev) => new Set(prev).add(key))
     try {
       await runDocumentExport(
         format === 'xlsx'
-          ? { projectId, documentId: doc.id, format: 'xlsx', overrides: { lang } }
+          ? {
+              projectId,
+              documentId: doc.id,
+              format,
+              overrides: { lang },
+              ...(nativeDocumentFormat(doc) === 'xlsx' && { nativeSpreadsheet: true }),
+            }
           : { projectId, documentId: doc.id, format: 'docx' },
         t,
       )
     } finally {
-      setBusy((b) => (b === key ? null : b))
+      setDownloads((prev) => {
+        const next = new Set(prev)
+        next.delete(key)
+        return next
+      })
     }
   }
+
+  const openRecords = (d) => onNavigate('spec-baselines', `doc=${encodeURIComponent(d.id)}`)
+  const actionsFor = (d) => [
+    canDownload(d, 'docx') && {
+      key: 'word',
+      label: lang === 'en' ? 'Download as Word' : 'Word Olarak İndir',
+      disabled: downloads.has(`${d.id}:docx`),
+      onSelect: () => download(d, 'docx'),
+    },
+    canDownload(d, 'xlsx') && {
+      key: 'excel',
+      label:
+        nativeDocumentFormat(d) === 'xlsx'
+          ? excelLabel(d)
+          : lang === 'en'
+            ? 'Download Excel Table'
+            : 'Excel Tablosunu İndir',
+      disabled: downloads.has(`${d.id}:xlsx`),
+      onSelect: () => download(d, 'xlsx'),
+    },
+    {
+      key: 'records',
+      label: lang === 'en' ? 'Open Configuration Records' : 'Konfigürasyon Kayıtlarını Aç',
+      separatorBefore: true,
+      onSelect: () => openRecords(d),
+    },
+    d.code && {
+      key: 'copy',
+      label: lang === 'en' ? 'Copy Document Code' : 'Doküman Kodunu Kopyala',
+      onSelect: async () => {
+        const ok = await copyToClipboard(d.code)
+        emitNotice(ok ? 'tpl.reimp.copied' : 'tpl.reimp.copyFailed', ok ? 'success' : 'error')
+      },
+    },
+  ]
 
   // Okuma izni yokken liste boş gelir; "belge yok" demek yanıltıcı olur.
   if (!canRead) return <NoReadAccess />
@@ -155,6 +219,7 @@ export default function Outputs({ onNavigate }) {
               <Row
                 key={d.id}
                 testId={`output-doc-${d.code}`}
+                actions={d.id && actionsFor(d)}
                 code={d.code}
                 title={d.title}
                 desc={[
@@ -164,28 +229,38 @@ export default function Outputs({ onNavigate }) {
                   .filter(Boolean)
                   .join(' · ')}
               >
-                <Button
-                  size="sm"
-                  loading={busy === `${d.id}:docx`}
-                  onClick={() => download(d, 'docx')}
-                  aria-label={t('sn.out.docs.wordOf', { code: d.code })}
-                  data-testid={`output-word-${d.code}`}
-                >
-                  <IconDownload size={14} /> {t('sn.out.docs.word')}
-                </Button>
-                <Button
-                  size="sm"
-                  loading={busy === `${d.id}:xlsx`}
-                  onClick={() => download(d, 'xlsx')}
-                  aria-label={t('sn.out.docs.excelOf', { code: d.code })}
-                  data-testid={`output-excel-${d.code}`}
-                >
-                  <IconDownload size={14} /> {t('spec.export.xlsxTable')}
-                </Button>
+                {canDownload(d, 'docx') && (
+                  <Button
+                    size="sm"
+                    loading={downloads.has(`${d.id}:docx`)}
+                    data-context-delegate=""
+                    onClick={() => download(d, 'docx')}
+                    aria-label={t('sn.out.docs.wordOf', { code: d.code })}
+                    data-testid={`output-word-${d.code}`}
+                  >
+                    <IconDownload size={14} /> {t('sn.out.docs.word')}
+                  </Button>
+                )}
+                {canDownload(d, 'xlsx') && (
+                  <Button
+                    size="sm"
+                    loading={downloads.has(`${d.id}:xlsx`)}
+                    data-context-delegate=""
+                    onClick={() => download(d, 'xlsx')}
+                    aria-label={
+                      nativeDocumentFormat(d) === 'xlsx'
+                        ? d.code + ' · ' + excelLabel(d)
+                        : t('sn.out.docs.excelOf', { code: d.code })
+                    }
+                    data-testid={`output-excel-${d.code}`}
+                  >
+                    <IconDownload size={14} /> {excelLabel(d)}
+                  </Button>
+                )}
                 <Button
                   size="sm"
                   variant="ghost"
-                  onClick={() => onNavigate('spec-baselines', `doc=${encodeURIComponent(d.id)}`)}
+                  onClick={() => openRecords(d)}
                   aria-label={t('sn.out.docs.baselinesOf', { code: d.code })}
                   data-testid={`output-baselines-${d.code}`}
                 >

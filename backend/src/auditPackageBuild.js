@@ -1802,6 +1802,7 @@ export async function generateFiles(plan, ctx, io) {
         message: `Göremediğiniz ${hiddenFindings} açık engelleyici / büyük bulgu var; ilgili denetim karşılanmadı sayıldı.`,
       });
     const checks = computeChecks({
+      placement: g.placement,
       model: plan.model,
       items: merged.items,
       links: [...merged.links.values()],

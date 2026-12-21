@@ -7,7 +7,8 @@
  */
 import { fold } from './textFold.js';
 
-const stems = new Set(fold(`
+const stems = new Set(
+  fold(`
 aban abart abra abrakadabrala acı acık acılan acın acındır ada adakla adaklan added addet
 addol addolun adlan adresle adımla afalla affed affet affeyle affol affolun afişle aforozla afsunla
 afyonla agula aharla ahded ahdet ahla ahzed ahzet ahırla ak akaçla akbas akded akdet
@@ -246,13 +247,20 @@ zıkkımlan zımbala zımbırda zımparala zıngılda zıngırda zıpkınla zıp
 şaşakal şaşala şaşır şekerle şekillen şenel şenlen şerbetle şereflen şeritle şiddetlen şifle şifrele şimşeklen
 şinikle şiş şişele şişin şişir şişle şişmanla şorla şutla şükred şükret şükreyle şümullendir şüphelen
 şıklat şıkırda şımar şıngırda şıpırda şırla şırılda şırıngala
-`).trim().split(/\s+/));
+`)
+    .trim()
+    .split(/\s+/),
+);
 
-const homographs = new Set(fold(`
+const homographs = new Set(
+  fold(`
 ailecek alabacak alacak açacak bacak bastıbacak damalı delecek ekecek gelecek giyecek hanımeli içecek karabacak
 koyacak kıracak memeli nacak oturacak salacak silecek sürmeli sıkacak tutacak verecek yakacak yiyecek çalacak
 çekecek çizecek çıkacak
-`).trim().split(/\s+/));
+`)
+    .trim()
+    .split(/\s+/),
+);
 
 export const hasVerbRoot = (folded) => stems.has(folded);
 export const hasNominalReading = (folded) => homographs.has(folded.replace(/l[ae]r$/, ''));

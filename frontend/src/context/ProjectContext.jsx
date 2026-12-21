@@ -84,7 +84,8 @@ export function ProjectProvider({ children }) {
     try {
       // Bir servis yeniden başlatmasında yalnız liste okumasını bir kez tekrarla.
       const rows = await listProjects().catch(async (err) => {
-        const temporary = [500, 502, 503, 504].includes(err?.status) ||
+        const temporary =
+          [500, 502, 503, 504].includes(err?.status) ||
           ['ERR_NETWORK', 'ETIMEDOUT', 'ECONNABORTED'].includes(err?.code)
         if (!temporary || err?.retryAfter || epoch !== fetchEpoch.current) throw err
         await new Promise((resolve) => setTimeout(resolve, 1500))
@@ -159,7 +160,9 @@ export function ProjectProvider({ children }) {
       if (userId) expiredRef.current = false
     }
     refreshProjects()
-    return () => { fetchEpoch.current += 1 }
+    return () => {
+      fetchEpoch.current += 1
+    }
   }, [userId, refreshProjects])
 
   useEffect(() => {

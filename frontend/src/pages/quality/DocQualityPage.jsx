@@ -24,6 +24,7 @@ import { useShell } from '../../components/shell/ShellContext.jsx'
 import Modal from '../../components/common/Modal.jsx'
 import RichContent from '../../components/rich/RichContent.jsx'
 import SeverityBadge from '../../components/quality/SeverityBadge.jsx'
+import AcceptanceBars from '../../components/quality/AcceptanceBars.jsx'
 import TrendChart from '../../components/quality/TrendChart.jsx'
 import { useQualityJob } from '../../components/quality/useQualityJob.js'
 import {
@@ -50,6 +51,8 @@ import { saveBlob } from '../../utils/download.js'
 import { errorText } from '../../utils/errors.js'
 import { formatPercent } from '../../utils/percent.js'
 import EnTerm from '../../components/common/EnTerm.jsx'
+import ContextActions, { actionTarget } from '../../components/ui/ContextActions.jsx'
+import { visibleCodeAction } from '../../components/verification/visibleCodeAction.js'
 
 const PAGE = 50
 
@@ -170,6 +173,10 @@ function ProjectQuality() {
   const [findings, setFindings] = useState({ total: 0, findings: [], stale: 0 })
   const [filters, setFilters] = useState({ ruleId: '', severity: '', status: 'open' })
   const [offset, setOffset] = useState(0)
+  const filterFinding = (change) => {
+    setFilters((current) => ({ ...current, ...change }))
+    setOffset(0)
+  }
   const [tbd, setTbd] = useState(null)
   const [dups, setDups] = useState(null)
   const [tab, setTab] = useState('findings')
@@ -529,6 +536,7 @@ function ProjectQuality() {
                 {RULE_IDS.map((id) => (
                   <option key={id} value={id}>
                     {id}
+                    {id === 'QA-TEST-CRITERIA' && ` · ${t(ruleKey(id))}`}
                   </option>
                 ))}
               </Select>
@@ -574,7 +582,7 @@ function ProjectQuality() {
             {findings.findings.length === 0 ? (
               <EmptyState title={t('qa.list.empty')} />
             ) : (
-              <div className="overflow-hidden rounded-lg border border-ui-line bg-ui-surface">
+              <div className="overflow-x-auto rounded-lg border border-ui-line bg-ui-surface">
                 <table className="w-full text-[13px]" data-testid="quality-findings-table">
                   <thead className="bg-ui-surface-2 text-xs text-ui-text-2">
                     <tr>
@@ -596,9 +604,10 @@ function ProjectQuality() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-ui-line">
-                    {findings.findings.map((f) => (
+                    {findings.findings.map((f, i) => (
                       <tr
                         key={f.id}
+                        {...actionTarget}
                         data-testid="quality-row"
                         data-waived={f.waived ? 'true' : 'false'}
                       >
@@ -621,7 +630,12 @@ function ProjectQuality() {
                         <td className="px-3 py-1.5 font-mono text-[11px] text-ui-text-2">
                           {f.ruleId}
                         </td>
-                        <td className="px-3 py-1.5 text-ui-text">{f.message}</td>
+                        <td className="px-3 py-1.5 text-ui-text">
+                          {f.messages?.[lang] ?? f.message}
+                          {f.ruleId === 'QA-TEST-CRITERIA' && (
+                            <AcceptanceBars finding={f} lang={lang} animate={i < 3} />
+                          )}
+                        </td>
                         <td className="px-3 py-1.5">
                           <code className="rounded bg-ui-surface-3 px-1 text-xs">
                             {clip(f.excerpt, 40)}
@@ -631,6 +645,34 @@ function ProjectQuality() {
                               {t('qa.finding.waived')}
                             </span>
                           )}
+                          <ContextActions
+                            label={[f.code, f.ruleId].filter(Boolean).join(' · ')}
+                            items={[
+                              navigate &&
+                                hrefOf(f.entityType, f.entityId) && {
+                                  key: 'open',
+                                  label: lang === 'en' ? 'Open Item' : 'Kaydı Aç',
+                                  onSelect: () => openItem(f),
+                                },
+                              f.ruleId && {
+                                key: 'rule',
+                                label: lang === 'en' ? 'Filter by Rule' : 'Kurala Göre Süz',
+                                onSelect: () => filterFinding({ ruleId: f.ruleId }),
+                              },
+                              f.severity && {
+                                key: 'severity',
+                                label:
+                                  lang === 'en' ? 'Filter by Severity' : 'Önem Derecesine Göre Süz',
+                                onSelect: () => filterFinding({ severity: f.severity }),
+                              },
+                              !doc?.commentOnly &&
+                                visibleCodeAction(
+                                  f.ruleId,
+                                  lang,
+                                  lang === 'en' ? 'Copy Rule Code' : 'Kural Kodunu Kopyala',
+                                ),
+                            ]}
+                          />
                         </td>
                       </tr>
                     ))}
@@ -706,6 +748,7 @@ function ProjectQuality() {
                 {dups.pairs.map((p) => (
                   <li
                     key={`${p.a.id}-${p.b.id}`}
+                    {...actionTarget}
                     className="flex flex-wrap items-center gap-3 px-3 py-1.5 text-[13px]"
                     data-testid="dup-row"
                   >
@@ -724,6 +767,12 @@ function ProjectQuality() {
                     <Button size="sm" onClick={() => setPair(p)} data-testid="dup-compare-open">
                       {t('qa.dup.compare')}
                     </Button>
+                    <ContextActions
+                      label={p.a.code + ' ↔ ' + p.b.code}
+                      items={[
+                        { key: 'compare', label: t('qa.dup.compare'), onSelect: () => setPair(p) },
+                      ]}
+                    />
                   </li>
                 ))}
               </ul>

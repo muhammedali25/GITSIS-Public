@@ -29,6 +29,15 @@ export default function useViewportPopup(
       popup.style.maxWidth = `${availableWidth}px`
       popup.style.maxHeight = `${availableHeight}px`
 
+      if (popup.hasAttribute('data-context-panel') && width <= 540) {
+        popup.style.left = startX + 'px'
+        popup.style.top = 'auto'
+        popup.style.bottom = Math.max(inset, window.innerHeight - endY) + 'px'
+        popup.style.maxHeight = Math.min(availableHeight, Math.floor(height * 0.68)) + 'px'
+        popup.style.visibility = 'visible'
+        return
+      }
+      popup.style.bottom = ''
       const anchor = point || trigger.getBoundingClientRect()
       const panel = popup.getBoundingClientRect()
       const left =

@@ -7,16 +7,15 @@
 //  Hareket kapalıysa (prefers-reduced-motion / requestAnimationFrame yok) her şey anında biter.
 // ============================================================================
 import { prefersReducedMotion } from '../../utils/motion.js'
-import { edgePath } from './treeLayout.js'
+import { CARD_H, edgePath } from './treeLayout.js'
 
-/** Hareket süreleri (ms) — motion-docmap.css ile aynı aralık (120–320). */
-export const GLIDE_MS = 260
-export const ENTER_MS = 240
-export const EXIT_MS = 180
-export const COLLAPSE_MS = 150
-export const STAGGER_MS = 30
+/** Görünüm, tek kart ve ilk giriş süreleri (ms). */
+export const GLIDE_MS = 220
+export const ENTER_MS = 200
+export const EXIT_MS = 160
+export const FILTER_MS = 620
 /** İlk açılışın seviye seviye çizilişi en çok bu kadar sürer. */
-export const INTRO_TOTAL_MS = 600
+export const INTRO_TOTAL_MS = 320
 
 /** CSS cubic-bezier(x1, y1, x2, y2) eşdeğeri (Newton + ikiye bölme). */
 export function cubicBezier(x1, y1, x2, y2) {
@@ -55,16 +54,111 @@ export function cubicBezier(x1, y1, x2, y2) {
 }
 /** motion-docmap.css düğüm girişiyle aynı eğri. */
 export const EASE_OUT = cubicBezier(0.2, 0.8, 0.2, 1)
-export const EASE_IN = cubicBezier(0.4, 0, 1, 1)
+export const EASE_IN = cubicBezier(0.4, 0, 0.3, 1)
+const unfold = cubicBezier(0.28, 0.05, 0.22, 1)
+const fold = cubicBezier(0.35, 0, 0.45, 1)
+const spread = cubicBezier(0.32, 0, 0.22, 1)
+
+// Fade small parts in their own slots first. Surviving branches share one
+// easing curve so their edges and siblings keep their spacing as gaps close.
+export function filterTrack(from, to, narrowing, returning) {
+  if (!to) {
+    return {
+      from,
+      to: { ...from, y: from.y - 10, s: 0.78, o: 0 },
+      dur: 240,
+      ease: EASE_IN,
+      exit: true,
+    }
+  }
+  if (!from) {
+    return {
+      from: returning || { ...to, y: to.y - 10, s: 0.78, o: 0 },
+      to,
+      delay: returning ? 0 : 270,
+      dur: 350,
+      ease: EASE_OUT,
+    }
+  }
+  const delay = narrowing ? 140 : 0
+  return { from, to, delay, dur: FILTER_MS - delay, ease: spread }
+}
+
+const bottom = (p) => p.y + CARD_H * (p.s ?? 1)
+const foldedAt = (p, offset = 0) => ({
+  x: p.x + offset * (p.s ?? 1),
+  y: bottom(p),
+  s: 0.12,
+  o: 0,
+})
+
+// Yerleşim üstten alta sıralı. Her çocuk yalnız kendi üstüne göre açılıp kapanır.
+// Önce dıştaki kardeşler yer açar. Kapanışta sıra tersine döner, yapraklar önce toplanır.
+export function branchTrack({
+  parent,
+  start,
+  end,
+  from,
+  to,
+  level,
+  siblings,
+  closing,
+  groupOffset,
+}) {
+  const [i, count] = siblings || [1, 1]
+  const side = count > 1 ? (2 * i - count - 1) / (count - 1) : 0
+  const wave = count > 1 ? 54 * (1 - Math.abs(side)) + 14 * (side + 1) : 0
+  return {
+    from: from || foldedAt(start, groupOffset),
+    to: to || foldedAt(end, groupOffset),
+    follow: { parent, start, end },
+    level,
+    delay: 96 * Math.log2(level + 1) + wave / (level + 1),
+    dur: closing ? 350 : 400,
+    ease: closing ? fold : unfold,
+    exit: closing,
+  }
+}
+
+export function sequenceBranches(tracks) {
+  let opening = false
+  let closing = false
+  let interrupted = false
+  let last = 0
+  for (const tr of tracks.values()) {
+    if (!tr.follow) continue
+    if (tr.exit) {
+      closing = true
+      if ((tr.from.o ?? 1) < 1) interrupted = true
+      last = Math.max(last, tr.delay)
+    } else opening = true
+  }
+  if (!opening && !closing) return
+  for (const tr of tracks.values()) {
+    if (tr.follow) {
+      // Yön değiştirilen kart ilk kareden itibaren bulunduğu yerden geri döner.
+      const alpha = tr.from.o ?? 1
+      if (alpha < 1 && (tr.exit || alpha > 0)) tr.delay = 0
+      else tr.delay = tr.exit ? last - tr.delay : 58 + tr.delay
+    } else if (!tr.exit) {
+      // Aynı sıradaki komşular aynı hız eğrisinde kalarak aralarındaki boşluğu korur.
+      // Açılış yarıda iptal edilmişse henüz açılmamış yaprakları bekleme.
+      tr.delay = closing && !opening && !interrupted ? last + 92 : 0
+      tr.dur = 430
+      tr.ease = spread
+    }
+  }
+}
 
 /** React'in yazdığı (ve canlandırma sonunda yazılan) dönüşüm. */
 export const restTransform = (p) => `translate(${p.x}px, ${p.y}px)`
 const frameTransform = (s) =>
   s.s === 1 || s.s == null
     ? `translate(${s.x}px, ${s.y}px)`
-    : `translate(${s.x}px, ${s.y}px) scale(${Math.round(s.s * 1000) / 1000})`
+    : `translate(${s.x}px, ${s.y}px) scale(${s.s})`
 
 const lerp = (a, b, e) => a + (b - a) * e
+const opacity = (o = 1) => (o >= 0.999 ? '' : String(Math.max(0, Math.round(o * 1000) / 1000)))
 const mix = (from, to, e) => ({
   x: lerp(from.x, to.x, e),
   y: lerp(from.y, to.y, e),
@@ -72,15 +166,29 @@ const mix = (from, to, e) => ({
   o: lerp(from.o ?? 1, to.o ?? 1, e),
 })
 
+function framePose(tr, e, position) {
+  const s = mix(tr.from, tr.to, e)
+  if (!tr.follow) return s
+  const { parent, start, end } = tr.follow
+  const p = position(parent)
+  // Üst kartın kendi zamanlamasını ve ölçeğini çocuğa da taşı. Böylece farklı
+  // gecikmelerde dahi katlanmış bir dal, hareket eden kartın alt ortasında kalır.
+  s.x += p.x - lerp(start.x, end.x, e)
+  s.y += bottom(p) - lerp(bottom(start), bottom(end), e)
+  return s
+}
+
 export const motionAllowed = () =>
   !prefersReducedMotion() && typeof requestAnimationFrame === 'function'
 
 /**
  * Canlandırıcı. `nodeEl(key)`, `edgeEl(childKey)`: DOM öğesi (çizilmiyorsa null — atlanır).
- * run({ tracks, edges, rest, onDone }):
+ * run({ tracks, edges, rest, parentOf, onDone, continueLayout }):
  *   tracks: Map(key -> { from, to, delay?, dur?, ease? })  ({x,y,s?,o?} dünya birimi)
  *   edges : [{ parent, child }]  (anahtarlar) — en az bir ucu hareket eden bağlar
  *   rest  : (key) => {x,y} | null  hareket etmeyen ucun yeri
+ *   parentOf: (key) => key | null  önceki hareket kesildiğinde çocuğun güncel üstü
+ *   continueLayout: sürükleme iptalinde aynı yerleşimin hareketine dönüşü ekle
  */
 export function createAnimator({ nodeEl, edgeEl }) {
   let raf = 0
@@ -90,32 +198,43 @@ export function createAnimator({ nodeEl, edgeEl }) {
   const write = (key, s, final) => {
     const el = nodeEl(key)
     if (!el) return
+    // Açılış sırasını bekleyen görünmez kart üstteki aç/kapa düğmesini örtmesin.
+    el.style.pointerEvents = !final && s.o === 0 ? 'none' : ''
     if (final) {
       el.style.transform = restTransform(s)
       el.style.opacity = ''
     } else {
       el.style.transform = frameTransform(s)
-      el.style.opacity = s.o >= 0.999 ? '' : String(Math.max(0, Math.round(s.o * 1000) / 1000))
+      el.style.opacity = opacity(s.o)
     }
   }
-  const writeEdge = (e, pos, final) => {
+  const writeEdge = (e, pos) => {
     const el = edgeEl(e.child)
     if (!el) return
     const p = pos(e.parent)
     const c = pos(e.child)
     if (!p || !c) return
     el.setAttribute('d', edgePath(p, c))
-    const o = final ? 1 : (c.o ?? 1)
-    el.style.opacity = o >= 0.999 ? '' : String(Math.max(0, Math.round(o * 1000) / 1000))
+    // Arama solukluğu CSS opacity ile kalır. Çizginin kendisi iki uçla aynı karede solar.
+    el.style.strokeOpacity = opacity(Math.min(p.o ?? 1, c.o ?? 1))
+  }
+
+  const position = (key) => current.get(key) || run.rest(key)
+  // Budama sınırından geçen veya kapanışta geçici olarak kurulan DOM öğeleri de
+  // boyamadan önce, aynı ara kareyi alır.
+  const sync = () => {
+    if (!run) return
+    for (const [key, s] of current) write(key, s, false)
+    for (const e of run.edges) writeEdge(e, position)
   }
 
   const finish = (r) => {
     for (const [key, tr] of r.tracks) {
       current.delete(key)
-      if (!tr.exit) write(key, tr.to, true)
+      write(key, tr.to, !tr.exit)
     }
     const pos = (key) => r.tracks.get(key)?.to || r.rest(key)
-    for (const e of r.edges) writeEdge(e, pos, true)
+    for (const e of r.edges) writeEdge(e, pos)
     r.onDone?.()
   }
 
@@ -125,14 +244,30 @@ export function createAnimator({ nodeEl, edgeEl }) {
     const r = run
     run = null
     if (r && snap) finish(r)
+    else current.clear()
   }
 
   return {
     /** Kalemin şu anki (canlandırma içindeyse ara) konumu. */
     positionOf: (key) => current.get(key) || null,
     busy: () => Boolean(run),
+    sync,
     stop,
-    run({ tracks, edges = [], rest = () => null, onDone }) {
+    run({ tracks, edges = [], rest = () => null, parentOf, onDone, continueLayout = false }) {
+      // Üstünde beklenen dal hâlâ açılıyorsa Esc yalnız sürüklenen kartı geri
+      // döndürür. Diğer kartların saatini, bağlantılarını ve bitişini koru.
+      if (continueLayout && run && motionAllowed()) {
+        const merged = new Map(run.tracks)
+        for (const [key, tr] of tracks) {
+          merged.set(key, { ...tr, delay: run.elapsed })
+          current.set(key, tr.from)
+        }
+        run.tracks = merged
+        const drawn = new Set(run.edges.map((e) => e.child))
+        run.edges = run.edges.concat(edges.filter((e) => !drawn.has(e.child)))
+        sync()
+        return
+      }
       // Önceki koşu: yeni koşuda olmayan kalemler son yerine oturur (yarıda donmaz).
       if (run) {
         const prev = run
@@ -142,44 +277,46 @@ export function createAnimator({ nodeEl, edgeEl }) {
         for (const [key, tr] of prev.tracks)
           if (!tracks.has(key)) {
             current.delete(key)
-            if (!tr.exit) write(key, tr.to, true)
+            if (!tr.exit) write(key, rest(key) || tr.to, true)
           }
+        // Taşınan ya da geçiş dışında kalan bağları güncel üstlerine yerleştir.
+        for (const e of prev.edges) {
+          const el = edgeEl(e.child)
+          if (!el) continue
+          el.style.strokeOpacity = ''
+          const p = rest(parentOf ? parentOf(e.child) : e.parent)
+          const c = rest(e.child)
+          if (p && c) el.setAttribute('d', edgePath(p, c))
+        }
         prev.onDone?.()
       }
-      const r = { tracks, edges, rest, onDone, start: null }
+      const r = { tracks, edges, rest, onDone, start: null, elapsed: 0 }
       if (!motionAllowed() || !tracks.size) {
         finish(r)
         return
       }
       run = r
       // İlk kare hemen (boyamadan önce): başlangıç konumları.
-      for (const [key, tr] of tracks) {
-        current.set(key, { ...tr.from })
-        write(key, tr.from, false)
-      }
-      const pos0 = (key) => current.get(key) || rest(key)
-      for (const e of edges) writeEdge(e, pos0, false)
+      for (const [key, tr] of tracks) current.set(key, tr.from)
+      sync()
       const step = (now) => {
         if (run !== r) return
         if (r.start == null) r.start = now
-        const el = now - r.start
+        r.elapsed = now - r.start
         let done = true
-        for (const [key, tr] of tracks) {
+        for (const [key, tr] of r.tracks) {
           const dur = tr.dur ?? GLIDE_MS
-          const p = Math.min(1, Math.max(0, (el - (tr.delay || 0)) / dur))
+          const p = Math.min(1, Math.max(0, (r.elapsed - (tr.delay || 0)) / dur))
           if (p < 1) done = false
-          const s = mix(tr.from, tr.to, (tr.ease || EASE_OUT)(p))
-          current.set(key, s)
-          write(key, s, false)
+          current.set(key, framePose(tr, (tr.ease || EASE_OUT)(p), position))
         }
-        const pos = (key) => current.get(key) || rest(key)
-        for (const e of edges) writeEdge(e, pos, false)
-        if (done) {
+        if (done || !motionAllowed()) {
           run = null
           raf = 0
           finish(r)
           return
         }
+        sync()
         raf = requestAnimationFrame(step)
       }
       raf = requestAnimationFrame(step)

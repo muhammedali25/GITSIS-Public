@@ -1,0 +1,134 @@
+.lw-flow {
+  --lw-lead: 85ms;
+  --lw-arrival: calc(var(--lw-lead) + var(--lw-draw));
+  --lw-travel: var(--lw-draw) cubic-bezier(0.32, 0.08, 0.35, 1) var(--lw-lead);
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 2;
+  overflow: hidden;
+}
+.lw-flow[data-fading] {
+  animation: lw-flow-fade 160ms ease-in-out forwards;
+}
+.lw-flow rect {
+  fill: currentColor;
+  fill-opacity: 0.055;
+  stroke-opacity: 0.64;
+  stroke-width: 1.5;
+  animation: lw-arrive 160ms ease-out backwards;
+}
+.lw-flow .lw-end {
+  animation-delay: var(--lw-arrival);
+}
+.lw-curve {
+  stroke-dasharray: 1 1.1;
+  animation: lw-connect var(--lw-travel) backwards;
+}
+/* One short round dash follows the stroke along the same normalized path. */
+.lw-tip {
+  stroke-dasharray: 0.001 1.1;
+  animation:
+    lw-follow var(--lw-travel) both,
+    lw-arrive var(--lw-lead) ease-out both,
+    lw-flow-fade 110ms ease-out var(--lw-arrival) forwards;
+}
+.lw-head {
+  animation: lw-arrive 160ms ease-out var(--lw-arrival) backwards;
+}
+.lw-receipt > span {
+  animation: lw-keyword 660ms ease-in-out;
+}
+.lw-receipt > span:last-child {
+  animation-delay: 260ms;
+}
+.lw-receipt > span:nth-child(2) {
+  animation: lw-direction 260ms 100ms ease-out backwards;
+}
+@keyframes lw-direction {
+  from {
+    transform: translateX(-3px);
+    opacity: 0.5;
+  }
+}
+.lw-suggestion .at-score > span {
+  animation-delay: var(--lw-delay);
+}
+.lw-term {
+  background-color: transparent;
+  color: inherit;
+  border-radius: 0.2em;
+  animation: lw-keyword 920ms ease-in-out var(--lw-delay);
+}
+.lw-term:nth-of-type(2) {
+  animation-delay: calc(var(--lw-delay) + 95ms);
+}
+.lw-term:nth-of-type(3) {
+  animation-delay: calc(var(--lw-delay) + 190ms);
+}
+.lw-flow-host .tm-target-glow {
+  animation-iteration-count: 1;
+}
+@keyframes lw-flow-fade {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+@keyframes lw-arrive {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes lw-connect {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes lw-follow {
+  from {
+    stroke-dashoffset: 0;
+  }
+  to {
+    stroke-dashoffset: -0.999;
+  }
+}
+@keyframes lw-keyword {
+  24%,
+  58% {
+    background-color: rgb(var(--ui-accent) / 0.2);
+    box-shadow: inset 0 -2px rgb(var(--ui-accent) / 0.76);
+  }
+}
+html[data-motion='reduced'] .lw-flow {
+  display: none;
+}
+html[data-motion='reduced']
+  :is(
+    .lw-term,
+    .lw-receipt > span,
+    .lw-suggestion .at-score > span,
+    .lw-flow-host .tm-target-glow
+  ) {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce), print {
+  .lw-flow {
+    display: none;
+  }
+  .lw-term,
+  .lw-suggestion .at-score > span,
+  .lw-receipt > span:nth-child(n) {
+    animation: none;
+  }
+}

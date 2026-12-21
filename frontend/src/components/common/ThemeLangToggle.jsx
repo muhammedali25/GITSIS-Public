@@ -4,6 +4,7 @@
 //  <html> + localStorage uzerinden degistirir (Topbar ile ayni anahtar).
 // ============================================================================
 import { useState } from 'react'
+import { revealTheme } from '../../utils/navigationMotion.js'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { useAppOptional } from '../../context/AppContext.jsx'
 import { IconSun, IconMoon } from './Icons.jsx'
@@ -47,7 +48,7 @@ export default function ThemeLangToggle() {
       </button>
       <button
         type="button"
-        onClick={toggleTheme}
+        onClick={(event) => revealTheme(event, toggleTheme)}
         className="btn-secondary !px-2.5"
         title={t('topbar.theme')}
         aria-label={t('topbar.theme')}

@@ -1,0 +1,383 @@
+.ov-explore {
+  --ov-ease: cubic-bezier(0.2, 0.75, 0.25, 1);
+  container-type: inline-size;
+  color: rgb(var(--ui-text));
+}
+.ov-explore-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 2rem;
+  padding-inline: 0.625rem;
+  border: 1px solid rgb(var(--ui-line));
+  border-radius: 0.5rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: rgb(var(--ui-text-2));
+  transition:
+    background-color 150ms ease-out,
+    border-color 150ms ease-out,
+    color 150ms ease-out;
+}
+.ov-explore-toggle:focus-visible,
+.ov-explore-toggle[aria-expanded='true'] {
+  background: rgb(var(--ui-accent-soft));
+  border-color: rgb(var(--ui-accent) / 0.5);
+  color: rgb(var(--ui-accent-soft-fg));
+}
+.ov-step {
+  display: inline-grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 0.5rem;
+  transition:
+    background-color 140ms ease-out,
+    color 140ms ease-out;
+}
+.ov-step:disabled {
+  opacity: 0.4;
+}
+.ov-step:enabled:active,
+.ov-step:focus-visible {
+  background: rgb(var(--ui-accent-soft));
+  color: rgb(var(--ui-accent-soft-fg));
+}
+@media (hover: hover) {
+  .ov-explore-toggle:hover,
+  .ov-step:enabled:hover {
+    background: rgb(var(--ui-accent-soft));
+    color: rgb(var(--ui-accent-soft-fg));
+  }
+}
+.ov-explore [data-view='stars'] {
+  min-height: 16rem;
+}
+.ov-explore [data-view='history'] {
+  min-height: 14rem;
+}
+.ov-explore [data-view] > section {
+  animation: ov-explore-in 180ms var(--ov-ease);
+}
+@keyframes ov-explore-in {
+  from {
+    opacity: 0.72;
+    transform: translateY(3px);
+  }
+}
+.ov-day-controls {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto 9rem;
+  align-items: center;
+  gap: 0.5rem;
+}
+.ov-day-controls input {
+  width: 100%;
+  height: 2rem;
+  border-radius: 0.375rem;
+}
+.ov-day-controls input:enabled {
+  cursor: pointer;
+}
+.ov-day-controls time {
+  padding: 0.375rem 0.5rem;
+  border-radius: 0.5rem;
+  background: rgb(var(--ui-accent-soft));
+  color: rgb(var(--ui-accent-soft-fg));
+  text-align: center;
+  white-space: nowrap;
+}
+.ov-day-values dl {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.ov-day-values dl > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  background: rgb(var(--ui-surface-2));
+  border-radius: 0.625rem;
+  padding: 0.625rem;
+}
+.ov-day-values dt {
+  min-height: 2rem;
+  color: rgb(var(--ui-text-2));
+  font-weight: 600;
+}
+.ov-day-values dd {
+  font-variant-numeric: tabular-nums;
+}
+.ov-day-values dd:first-of-type {
+  min-height: 1.875rem;
+  line-height: 1.5rem;
+  font-weight: 650;
+  font-size: clamp(0.875rem, 2cqi, 1.125rem);
+}
+.ov-day-values dd svg {
+  flex-shrink: 0;
+}
+.ov-day-values dd:last-of-type {
+  min-height: 1rem;
+  color: rgb(var(--ui-text-2));
+}
+/* Values are keyed by the displayed reading, including the sample when two
+   days have equal totals. Keep scrubbing synchronous and never interpolate gaps. */
+.ov-day-controls:where(:has(+ .ov-day-values[data-motion-enabled='true'])) time {
+  animation: ov-reading-in 420ms var(--ov-ease);
+}
+/* Releasing the range must not animate every unchanged metric. Starting
+   styles apply only to readings actually replaced by the selected day. */
+.ov-day-values[data-motion-enabled='true'] :is(dd, p):not(:empty, [data-missing='true']) {
+  transition:
+    opacity 320ms ease-out,
+    background-color 420ms ease-out;
+}
+@starting-style {
+  .ov-day-values[data-motion-enabled='true'] :is(dd, p):not(:empty, [data-missing='true']) {
+    opacity: 0.68;
+    background-color: rgb(var(--ui-accent) / 0.16);
+  }
+}
+.ov-day-controls:has(input:active) + .ov-day-values :is(dd, p) {
+  transition: none;
+}
+.ov-day-controls:has(input:active) time {
+  animation-duration: 0s;
+}
+@keyframes ov-reading-in {
+  from {
+    opacity: 0.68;
+    transform: translateY(0.2rem);
+    background-color: rgb(var(--ui-accent) / 0.16);
+  }
+}
+@container (min-width: 32rem) {
+  .ov-day-values dl {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@container (min-width: 64rem) {
+  .ov-day-values dl {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}
+@container (max-width: 27rem) {
+  .ov-day-controls {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+  .ov-day-controls time {
+    grid-area: 1 / 1 / 2 / -1;
+    justify-self: center;
+  }
+  .ov-day-values dd:last-of-type {
+    min-height: 2rem;
+  }
+}
+@container (max-width: 15rem) {
+  .ov-day-values dl {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.ov-constellation {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 1rem;
+}
+.ov-orbit {
+  position: relative;
+  height: 16rem;
+  border-radius: 0.75rem;
+  background:
+    radial-gradient(ellipse, rgb(var(--ui-accent) / 0.1), transparent 70%),
+    radial-gradient(circle, rgb(var(--ui-accent) / 0.13) 0.7px, transparent 1px) 0 0 / 16px 16px,
+    rgb(var(--ui-surface-2));
+}
+.ov-orbit svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.ov-orbit line {
+  stroke: rgb(var(--ui-accent));
+  stroke-opacity: 0.42;
+  stroke-width: 1.4;
+  transition:
+    opacity 160ms ease-out,
+    stroke-opacity 160ms ease-out,
+    stroke-width 180ms var(--ov-ease);
+}
+.ov-orbit line[data-selected='true'] {
+  stroke-opacity: 1;
+  stroke-width: 2.5;
+}
+.ov-orbit[data-light='true'] line[data-selected='true'] {
+  transition-duration: 200ms;
+}
+.ov-orbit:has(.ov-star:not(.ov-star-center)[aria-pressed='true']) line[data-selected='false'] {
+  stroke-opacity: 0.18;
+}
+.ov-orbit .ov-orbit-trace {
+  transform-origin: 50% 50%;
+  stroke-width: 4;
+  stroke: rgb(var(--ui-accent-soft-fg));
+  stroke-opacity: 1;
+  opacity: 0;
+  animation: ov-orbit-connect 650ms var(--ov-ease);
+}
+@keyframes ov-orbit-connect {
+  from {
+    opacity: 1;
+    transform: scale(0);
+  }
+  72% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1);
+  }
+}
+.ov-star {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  width: 24%;
+  height: 3rem;
+  border-radius: 0.5rem;
+  font-size: var(--ui-fs-min);
+  font-weight: 600;
+}
+.ov-star::before {
+  content: '';
+  width: 0.875rem;
+  height: 0.875rem;
+  border-radius: 50%;
+  background: rgb(var(--ui-accent));
+  transform: scale(0.75);
+  box-shadow:
+    0 0 0 5px rgb(var(--ui-surface)),
+    0 0 0 5px rgb(var(--ui-accent) / 0);
+  transition:
+    transform 180ms var(--ov-ease),
+    box-shadow 180ms ease-out;
+}
+.ov-star span {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  position: absolute;
+  top: calc(50% + 0.5rem);
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  padding-inline: 0.25rem;
+  background: rgb(var(--ui-surface-2));
+  border-radius: 0.25rem;
+}
+@media (hover: hover) {
+  .ov-star:hover::before {
+    transform: scale(0.92);
+  }
+  .ov-star:hover span {
+    background: rgb(var(--ui-accent-soft));
+    color: rgb(var(--ui-accent-soft-fg));
+  }
+}
+.ov-star-center::before,
+.ov-star[aria-pressed='true']::before,
+.ov-star:focus-visible::before {
+  transform: scale(1);
+  box-shadow:
+    0 0 0 4px rgb(var(--ui-surface)),
+    0 0 0 6px rgb(var(--ui-accent) / 0.45);
+}
+.ov-star[aria-pressed='true'] span {
+  background: rgb(var(--ui-accent));
+  color: rgb(var(--ui-accent-fg));
+}
+.ov-star,
+.ov-orbit-info strong {
+  transition: opacity 160ms ease-out;
+}
+@starting-style {
+  .ov-star:not(.ov-star-center),
+  .ov-orbit line[data-selected],
+  .ov-orbit-info strong {
+    opacity: 0.72;
+  }
+}
+.ov-orbit-detail {
+  min-width: 0;
+  min-height: 15.75rem;
+}
+.ov-orbit-pager {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 0.25rem;
+  font-variant-numeric: tabular-nums;
+}
+.ov-orbit-pager span {
+  text-align: center;
+}
+.ov-orbit-info {
+  height: 7.5rem;
+  overflow: auto;
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  border-radius: 0.5rem;
+  padding: 0.5rem;
+  background: rgb(var(--ui-surface-2));
+  line-height: 1.5;
+}
+.ov-orbit-info strong {
+  display: block;
+  margin-bottom: 0.25rem;
+  color: rgb(var(--ui-accent-soft-fg));
+}
+.ov-orbit-detail button:not(.ov-step) {
+  min-height: 2rem;
+  padding-inline: 0.375rem;
+}
+.ov-orbit-detail button:not(.ov-step):is(:hover, :focus-visible) {
+  text-decoration: underline;
+  text-underline-offset: 0.1875rem;
+}
+@container (max-width: 40rem) {
+  .ov-constellation {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ov-explore [data-view='stars'] {
+    min-height: 32.75rem;
+  }
+}
+@container (max-width: 17rem) {
+  .ov-orbit-search {
+    flex-wrap: wrap;
+    justify-content: end;
+  }
+  .ov-orbit-search input {
+    flex-basis: 100%;
+  }
+}
+:is(html, .ov-dashboard)[data-motion='reduced'] .ov-explore *,
+:is(html, .ov-dashboard)[data-motion='reduced'] .ov-explore .ov-star::before {
+  animation: none !important;
+  transition: none !important;
+}
+@media (prefers-reduced-motion: reduce), print {
+  .ov-explore *,
+  .ov-explore .ov-star::before {
+    animation: none !important;
+    transition: none !important;
+  }
+}

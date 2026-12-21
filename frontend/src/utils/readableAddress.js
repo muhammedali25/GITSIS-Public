@@ -2,10 +2,12 @@
 const pages = {
   dashboard: 'genel-bakis',
   'spec-documents': 'belge-haritasi',
+  'document-compatibility': 'dokuman-uyumluluk-merkezi',
   'spec-document': 'belge',
   'link-matrix': 'izlenebilirlik-matrisi',
   'link-workbench': 'baglanti-merkezi',
   'pbs-tree': 'urun-agaci',
+  'interface-management': 'arayuz-yonetimi',
   'my-work': 'islerim',
   traceability: 'izlenebilirlik',
   'requirement-map': 'gereksinim-haritasi',

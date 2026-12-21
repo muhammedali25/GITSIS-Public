@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useId, useRef, useState } from 'react'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { getDisplayLabel } from '../../utils/format.js'
 import { IconButton, SidePanel } from '../ui/index.js'
@@ -10,6 +10,7 @@ import {
   IconComment,
   IconLink,
   IconHistory,
+  IconFlask,
 } from '../common/Icons.jsx'
 import QualityPanel from '../quality/QualityPanel.jsx'
 import DiscussionTab from '../review/DiscussionTab.jsx'
@@ -19,6 +20,7 @@ import LinksTab from '../shell/LinksTab.jsx'
 import ItemVersionsTab from '../baselines/ItemVersionsTab.jsx'
 import TimelineTab from '../timeline/TimelineTab.jsx'
 
+const TestRunsTab = lazy(() => import('../tests/TestRunsTab.jsx'))
 const tabs = [
   ['quality', 'qa.tab', IconShield],
   ['comments', 'ap.tab.comments', IconComment],
@@ -33,8 +35,12 @@ export default function ItemReviewPanel({
   kind,
   canComment,
   canResolve,
+  sectionQuality,
   reviewNotes,
   reviewCount = 0,
+  commentRequest,
+  showRuns = false,
+  canRecordRun = false,
   onPrev,
   onNext,
   onClose,
@@ -44,7 +50,17 @@ export default function ItemReviewPanel({
   const uid = useId()
   const discussion = useDiscussionCtx()
   const request = discussion?.tabRequest
+  const runs = showRuns && kind === 'testcase'
+  const visibleTabs = runs ? [...tabs, ['runs', 'tv.tab.runs', IconFlask]] : tabs
   const [tab, setTab] = useState('comments')
+  useEffect(() => {
+    if (!commentRequest) return
+    const key = commentRequest.tab
+    setTab(key === 'links' || key === 'history' || (runs && key === 'runs') ? key : 'comments')
+  }, [commentRequest, runs])
+  useEffect(() => {
+    if (!runs && tab === 'runs') setTab('comments')
+  }, [runs, tab])
   const panel = useRef(null)
   const api = useThreads(projectId, kind, row.id)
   const count = reviewNotes
@@ -99,14 +115,14 @@ export default function ItemReviewPanel({
           ariaLabel={t('view.tabsLabel')}
           onChange={setTab}
           testIdPrefix="view-tab-"
-          className="mx-2 my-2 grid shrink-0 grid-cols-4 gap-0.5 rounded-xl bg-ui-surface-2 p-1"
+          className={`mx-2 my-2 grid shrink-0 ${runs ? 'grid-cols-5' : 'grid-cols-4'} gap-0.5 rounded-xl bg-ui-surface-2 p-1`}
           tabClassName={(active) =>
             'ui-focus min-w-0 rounded-lg py-1.5 text-xs font-semibold transition-colors motion-reduce:transition-none ' +
             (active
               ? 'bg-ui-surface text-ui-accent-soft-fg shadow-e1'
               : 'text-ui-text-2 hover:bg-ui-surface-3 hover:text-ui-text')
           }
-          tabs={tabs.map(([key, label, Icon]) => ({
+          tabs={visibleTabs.map(([key, label, Icon]) => ({
             key,
             label: (
               <span className="flex flex-col items-center gap-1">
@@ -147,6 +163,7 @@ export default function ItemReviewPanel({
           </div>
           {tab === 'quality' && (
             <div {...tabPanelProps(uid, tab)}>
+              {sectionQuality}
               <QualityPanel
                 projectId={projectId}
                 entityType={kind}
@@ -167,6 +184,13 @@ export default function ItemReviewPanel({
                 canManageLinks={false}
                 onOpen={onOpenLinked}
               />
+            </div>
+          )}
+          {tab === 'runs' && runs && (
+            <div {...tabPanelProps(uid, tab)}>
+              <Suspense fallback={<p role="status">{t('tv.runs.loading')}</p>}>
+                <TestRunsTab row={row} canRecord={canRecordRun} />
+              </Suspense>
             </div>
           )}
           {tab === 'history' && (

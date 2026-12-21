@@ -300,8 +300,11 @@ export const looksLikeSectionNo = (v) => SECTION_NO_RE.test(String(v).trim()) &&
 // Eski dosyalardaki adları okuyabiliriz, ancak yeni bir alt tür üretmeyiz.
 export function parseRequirementType(value) {
   const key = normalizeKey(value);
-  return /^(requirement|gereksinim|user|kullanici|musteri|customer|stakeholder|operator|usr|uc|ur|system|sistem|sys|sr|software|yazilim|sw|subsystem|altsistem|csci|swr|hardware|donanim|hw|elektronik|mekanik|hwr|interface|arayuz)/.test(key)
-    ? REQ_TYPE.GENERIC : null;
+  return /^(requirement|gereksinim|user|kullanici|musteri|customer|stakeholder|operator|usr|uc|ur|system|sistem|sys|sr|software|yazilim|sw|subsystem|altsistem|csci|swr|hardware|donanim|hw|elektronik|mekanik|hwr|interface|arayuz)/.test(
+    key,
+  )
+    ? REQ_TYPE.GENERIC
+    : null;
 }
 
 const BOOL_TRUE = new Set(['true', 'evet', 'yes', 'dogru', 'var', 'e', 'y']);

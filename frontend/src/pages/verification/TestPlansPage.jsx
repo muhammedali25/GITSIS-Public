@@ -304,10 +304,7 @@ export default function TestPlansPage({ onNavigate }) {
         )}
         {!cycleId && !planId && tab === 'plans' && (
           <div className="ml-auto flex flex-wrap items-center gap-2">
-            <label
-              className="text-xs font-semibold text-ui-text-2"
-              htmlFor="plan-status-filter"
-            >
+            <label className="text-xs font-semibold text-ui-text-2" htmlFor="plan-status-filter">
               {t('s10.plan.col.status')}
             </label>
             <select

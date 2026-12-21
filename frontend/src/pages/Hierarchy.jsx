@@ -280,7 +280,8 @@ export default function Hierarchy({
   // Tek tek bağ ekle/kopar: üç bağ izninden biri yeter (form her hedefi ayrıca süzer); toplu bağ karşılama iznindedir.
   const canManageAnyLinkRow = (r) => canManageRequirementLinks({ model: getModel(), can, row: r })
   const canAddChildRow = (r) =>
-    (!r.locked || isProjectLead) && can('manage_documents') &&
+    (!r.locked || isProjectLead) &&
+    can('manage_documents') &&
     can('link_satisfies', 'req-system') &&
     model.primaryChildTypes(r.type).includes(model.authoringType('requirement', can))
   const canMoveRow = (r) => Boolean(parentTypeOf(r.type)) && canEditRow(r)
@@ -289,7 +290,9 @@ export default function Hierarchy({
   const canVerifyingTestRow = (r) => {
     const tt = verifyingTestTypeOf(r?.type)
     return (
-      Boolean(tt) && can('manage_documents') && can('read', 'req-system') &&
+      Boolean(tt) &&
+      can('manage_documents') &&
+      can('read', 'req-system') &&
       can('read', 'test-system') &&
       can('add_test', componentKeyOf('testcase', tt)) &&
       can('link_verifies', componentKeyOf('testcase', tt))
@@ -831,10 +834,7 @@ export default function Hierarchy({
         editing={editing}
         pageConfig={effectiveCfg}
       />
-      <DeriveChildDialog
-        parent={childParent}
-        onClose={() => setChildParent(null)}
-      />
+      <DeriveChildDialog parent={childParent} onClose={() => setChildParent(null)} />
       <MoveParentModal
         open={Boolean(moveRow)}
         onClose={() => setMoveRow(null)}

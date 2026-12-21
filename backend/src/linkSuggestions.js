@@ -111,8 +111,25 @@ export function rankBySimilarity(sourceText, candidates, { deadline = Infinity, 
 const textOf = (r) => `${r.title || ''} ${r.description || ''}`;
 
 // Only show literal overlaps as evidence. Inflectional matches still affect ranking.
-const filler = new Set(['için', 'veya', 'olarak', 'olan', 'sistem', 'olmalıdır', 'edilmelidir',
-  'gereklidir', 'shall', 'must', 'should', 'with', 'from', 'that', 'this', 'will', 'system']);
+const filler = new Set([
+  'için',
+  'veya',
+  'olarak',
+  'olan',
+  'sistem',
+  'olmalıdır',
+  'edilmelidir',
+  'gereklidir',
+  'shall',
+  'must',
+  'should',
+  'with',
+  'from',
+  'that',
+  'this',
+  'will',
+  'system',
+]);
 function commonTerms(first, second) {
   const target = new Set(normalizeTr(second).split(' '));
   return [...new Set(normalizeTr(first).split(' '))]

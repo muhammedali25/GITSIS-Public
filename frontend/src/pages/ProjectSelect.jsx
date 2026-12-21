@@ -1,4 +1,4 @@
-import { openActionContext } from '../components/ui/actionContext.js'
+import ContextActions, { actionTarget } from '../components/ui/ContextActions.jsx'
 // ============================================================================
 //  ProjectSelect.jsx  —  Proje Secim / Yonetim ekrani.
 //  Girisin ardindan dogrudan Dashboard yerine bu ekran gelir. Iki bolum:
@@ -38,7 +38,7 @@ import {
   IconUnlock,
   IconMore,
 } from '../components/common/Icons.jsx'
-import { Button, Input, Menu } from '../components/ui/index.js'
+import { Button, Input } from '../components/ui/index.js'
 import CreationField from '../components/creation/CreationField.jsx'
 import MembersModal from '../components/projects/MembersModal.jsx'
 import CloneProjectModal from '../admin/CloneProjectModal.jsx'
@@ -366,30 +366,39 @@ export default function ProjectSelect() {
   // Kartın TEK "Diğer işlemler" menüsü: yalnız kullanıcının yapabildiği işler; Sil en sonda.
   const cardActions = (p) =>
     [
+      {
+        key: 'open',
+        label: lang === 'en' ? 'Open Project' : 'Projeyi Aç',
+        onSelect: () => openProject(p.id),
+      },
       isLeadOf(p) && {
         key: 'members',
-        label: t('proj.card.members'),
+        label: lang === 'en' ? 'Manage Members' : 'Üyeleri Yönet',
         icon: <IconUsers size={14} />,
         onSelect: () => handleMembers(p),
         testId: `project-members-${p.id}`,
       },
       canManageProjects && {
         key: 'clone',
-        label: t('proj.card.copy'),
+        label: lang === 'en' ? 'Copy Project' : 'Projeyi Kopyala',
         icon: <IconCopy size={14} />,
         onSelect: () => handleClone(p),
         testId: `project-clone-${p.id}`,
       },
       canArchiveOf(p) && {
         key: 'archive',
-        label: p.archivedAt ? t('adp.archive.unarchive') : t('adp.archive.archive'),
+        label: p.archivedAt
+          ? lang === 'en'
+            ? 'Restore From Archive'
+            : 'Arşivden Çıkar'
+          : t('adp.archive.archive'),
         icon: p.archivedAt ? <IconUnlock size={14} /> : <IconLock size={14} />,
         onSelect: () => handleArchive(p),
         testId: `project-archive-${p.id}`,
       },
       isLeadOf(p) && {
         key: 'delete',
-        label: t('tbl.delete'),
+        label: lang === 'en' ? 'Delete Project' : 'Projeyi Sil',
         icon: <IconTrash size={14} />,
         onSelect: () => handleDelete(p),
         danger: true,
@@ -445,8 +454,13 @@ export default function ProjectSelect() {
         </div>
 
         {error && (
-          <div role="alert" className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-rose-300 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300">
-            <span>{t('proj.loadError')}: {error}</span>
+          <div
+            role="alert"
+            className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-rose-300 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300"
+          >
+            <span>
+              {t('proj.loadError')}: {error}
+            </span>
             <Button type="button" size="sm" onClick={() => refreshProjects()} disabled={loading}>
               {t('mx.retry')}
             </Button>
@@ -509,10 +523,12 @@ export default function ProjectSelect() {
                 <div
                   key={p.id}
                   onClick={() => openProject(p.id)}
-                  onContextMenu={openActionContext}
+                  {...actionTarget}
                   role="button"
                   tabIndex={0}
                   onKeyDown={(e) => {
+                    actionTarget.onKeyDown(e)
+                    if (e.defaultPrevented) return
                     if (e.key === 'Enter' || e.key === ' ') openProject(p.id)
                   }}
                   className="card group flex cursor-pointer flex-col gap-3 p-5 text-left transition-all hover:-translate-y-0.5 hover:shadow-lg"
@@ -528,11 +544,11 @@ export default function ProjectSelect() {
                         onClick={(e) => e.stopPropagation()}
                         onKeyDown={(e) => e.stopPropagation()}
                       >
-                        <Menu
+                        <ContextActions
                           label={t('proj.card.moreFor', { name: p.name })}
                           trigger={<IconMore size={16} />}
                           items={actions}
-                          buttonProps={{ 'data-testid': `project-more-${p.id}` }}
+                          testId={`project-more-${p.id}`}
                         />
                       </span>
                     )}

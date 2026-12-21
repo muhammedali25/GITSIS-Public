@@ -59,8 +59,7 @@ export default function DuplicateDialog({
   const placed = canPlace && place
   const canSatisfy = isReq && can('read', 'req-system') && can('link_satisfies', 'req-system')
   const canVerify =
-    can('read', 'req-system') && can('read', 'test-system') &&
-    can('link_verifies', 'test-system')
+    can('read', 'req-system') && can('read', 'test-system') && can('link_verifies', 'test-system')
   const linkOptions = ['none']
   if (canSatisfy) linkOptions.push('satisfies')
   if (canVerify) linkOptions.push('verifies')
@@ -228,7 +227,13 @@ export default function DuplicateDialog({
                 </label>
               )}
               <p className="mt-1 text-xs text-ui-text-3">
-                {t(!placed ? 'tbl2.dup.unfiled' : isReq ? 'tbl2.dup.parentHint' : 'tbl2.dup.testHint')}
+                {t(
+                  !placed
+                    ? 'tbl2.dup.unfiled'
+                    : isReq
+                      ? 'tbl2.dup.parentHint'
+                      : 'tbl2.dup.testHint',
+                )}
               </p>
             </fieldset>
             {isReq && (

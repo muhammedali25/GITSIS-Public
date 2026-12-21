@@ -8,11 +8,12 @@
 import { useState } from 'react'
 import { useLang } from '../../context/LanguageContext.jsx'
 import TableDiff from '../rich/TableDiff.jsx'
+import { changedValue, insertedValue } from '../spec/history/versionMotion.jsx'
 
 const INS = 'rounded-sm bg-ui-ok-bg px-0.5 text-ui-ok underline decoration-2 underline-offset-2'
 const DEL = 'rounded-sm bg-ui-err-bg px-0.5 text-ui-err line-through decoration-2'
 
-function InlineOps({ ops, t }) {
+function InlineOps({ ops, t, version }) {
   return (
     <p
       className="whitespace-pre-wrap break-words text-[13px] leading-relaxed text-ui-text"
@@ -20,13 +21,13 @@ function InlineOps({ ops, t }) {
     >
       {ops.map((o, i) =>
         o.op === 'ins' ? (
-          <ins key={i} className={INS} data-testid="redline-ins">
+          <ins key={i} className={version ? INS + ' gs-diff-piece' : INS} data-testid="redline-ins">
             <span className="sr-only">{t('review.redline.insStart')}</span>
-            {o.text}
+            {version ? insertedValue(ops, i) : o.text}
             <span className="sr-only">{t('review.redline.insEnd')}</span>
           </ins>
         ) : o.op === 'del' ? (
-          <del key={i} className={DEL} data-testid="redline-del">
+          <del key={i} className={version ? DEL + ' gs-diff-piece' : DEL} data-testid="redline-del">
             <span className="sr-only">{t('review.redline.delStart')}</span>
             {o.text}
             <span className="sr-only">{t('review.redline.delEnd')}</span>
@@ -92,6 +93,7 @@ export default function Redline({
   after,
   defaultMode = 'inline',
   compact = false,
+  version = false,
   // Sürüm/baseline farklarında tablo alanın yanında, önerilerde kelime farkının içindedir.
   tables = null,
   tableComparisonIncomplete = false,
@@ -123,11 +125,15 @@ export default function Redline({
         {formatBadge && <div>{formatBadge}</div>}
         <p className="rounded-md bg-ui-err-bg px-2 py-1 text-ui-err">
           <span className="font-semibold">{t('review.redline.before')}: </span>
-          <del>{before || t('review.redline.empty')}</del>
+          <del className={version ? 'gs-diff-piece' : undefined}>
+            {before || t('review.redline.empty')}
+          </del>
         </p>
         <p className="rounded-md bg-ui-ok-bg px-2 py-1 text-ui-ok">
           <span className="font-semibold">{t('review.redline.after')}: </span>
-          <ins>{after || t('review.redline.empty')}</ins>
+          <ins className={version ? 'gs-diff-piece' : undefined}>
+            {version && after ? changedValue(before, after) : after || t('review.redline.empty')}
+          </ins>
         </p>
         {tableLimit}
         <TableDiff tables={tableChanges} />
@@ -169,7 +175,11 @@ export default function Redline({
           </span>
         )}
       </div>
-      {mode === 'side' && !compact ? <SideBySide ops={ops} t={t} /> : <InlineOps ops={ops} t={t} />}
+      {mode === 'side' && !compact ? (
+        <SideBySide ops={ops} t={t} />
+      ) : (
+        <InlineOps ops={ops} t={t} version={version} />
+      )}
       {tableLimit}
       <TableDiff tables={tableChanges} />
     </div>

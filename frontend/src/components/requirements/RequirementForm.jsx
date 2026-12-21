@@ -49,15 +49,8 @@ export default function RequirementForm({
   source = null,
   initialValues = null,
 }) {
-  const {
-    addRequirement,
-    editRequirement,
-    fields,
-    addField,
-    attributeDefs,
-    personnel,
-    projectId,
-  } = useApp()
+  const { addRequirement, editRequirement, fields, addField, attributeDefs, personnel, projectId } =
+    useApp()
   const { can } = useSafeAuth()
   const { t } = useLang()
   const uid = useId()

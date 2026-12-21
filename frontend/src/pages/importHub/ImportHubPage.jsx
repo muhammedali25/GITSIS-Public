@@ -11,13 +11,17 @@ import HeadingHelp from '../../components/common/HeadingHelp.jsx'
 //  "Başka yol" bölümündedir; öneri yoksa ya da kullanılamıyorsa bölüm kendiliğinden açılır. Her yol mevcut
 //  verilere ne olacağını açıkça söyler. Derin bağ: ?flow=requirement-sheet|view-update[&target=<sayfa>].
 // ============================================================================
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import ImportKind from '../../components/importHub/ImportKind.jsx'
+import { useDocumentClasses } from '../../context/documentClassification.js'
 import { useSearchParams } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext.jsx'
 import { useAppOptional } from '../../context/AppContext.jsx'
 import ImportUndoPanel from '../../components/importHub/ImportUndoPanel.jsx'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { Badge, Button } from '../../components/ui/index.js'
+import ContextActions, { actionTarget } from '../../components/ui/ContextActions.jsx'
+import useDataModel from '../../hooks/useDataModel.js'
 import { FLOW_ICONS } from '../../components/common/actionIcons.js'
 import { IconArrowRight, IconUpload } from '../../components/common/Icons.jsx'
 import RequirementImportModal from '../../components/requirements/RequirementImportModal.jsx'
@@ -29,6 +33,8 @@ import useExpertModules from '../../hooks/useExpertModules.js'
 
 // Uzman modüle bağlı akışlar (varsayılan kapalı): kart ve öneri yalnız modül açıkken görünür.
 const FLOW_MODULE = { captureRules: 'captureRules', ai: 'ai' }
+const FreeDocumentDialog = lazy(() => import('../../components/spec/NewDocumentDialog.jsx'))
+const WorkbookPreview = lazy(() => import('../../components/importHub/WorkbookPreview.jsx'))
 
 const URL_FLOW = { 'requirement-sheet': 'requirementSheet', 'view-update': 'viewUpdate' }
 
@@ -79,10 +85,26 @@ export default function ImportHubPage({ onNavigate }) {
   const { t, lang } = useLang()
   const { can, isProjectLead } = useAuth()
   const { isOn } = useExpertModules()
+  const { model } = useDataModel()
+  const otherRef = useRef(null)
   const flowShown = (flow) => !FLOW_MODULE[flow] || isOn(FLOW_MODULE[flow])
   const [params] = useSearchParams()
   const inputRef = useRef(null)
   const [file, setFile] = useState(null)
+  const [kind, setKind] = useState('requirement')
+  const [officeOpen, setOfficeOpen] = useState(false)
+  const classificationPolicy = useDocumentClasses(projectId)
+  const canImportOffice =
+    can('manage_documents') && can('ingest_document') && can('read') && can('write')
+  const free = kind === 'text' && canImportOffice
+  const spreadsheet = /\.xlsx$/i.test(file?.name ?? '')
+  const officeFile =
+    (spreadsheet || /\.docx$/i.test(file?.name ?? '')) &&
+    file?.size > 0 &&
+    file.size <= 20 * 1024 * 1024
+  const [fileRevision, setFileRevision] = useState(0)
+  const [sample, setSample] = useState(null)
+  const workbook = useRef(null)
   const [linked, setLinked] = useState(false)
   const [intent, setIntent] = useState(null)
   const flowText = (key, field) =>
@@ -98,6 +120,13 @@ export default function ImportHubPage({ onNavigate }) {
   const [otherOpen, setOtherOpen] = useState(false)
   // Art arda bırakılan dosyalarda yalnız sonuncusunun sezme sonucu uygulanır.
   const seq = useRef(0)
+  useEffect(
+    () => () => {
+      seq.current++
+      workbook.current?.controller.abort()
+    },
+    [],
+  )
 
   // Derin bağ başka bir akışa değişirse modal da ona uyar.
   const flowParam = params.get('flow')
@@ -111,22 +140,28 @@ export default function ImportHubPage({ onNavigate }) {
       ? t('eksikD.imp.noPerm', { perm: t(FLOW_PERMISSION[flow]) })
       : t('nav2.imp.noPerm')
 
-  const take = async (files) => {
-    const next = files?.[0]
-    if (!next) return
-    const mine = ++seq.current
-    setMultiple(files.length > 1)
-    setLinked(false)
-    setIntent(null)
-    setFile(next)
-    setSniff(null)
+  const canCompare = canImportOffice && allowedFor('requirementSheet')
+  const showSample = spreadsheet && officeFile && canCompare && sample?.rows.length > 0
+  const detect = async (next, mine) => {
     setBusy(true)
     let result
     try {
-      // Çok büyük Office arşivlerini yalnızca yol önermek için belleğe alma.
       if (/\.(docx|xlsx)$/i.test(next.name) && next.size > 20 * 1024 * 1024) {
         result = { flow: null, alternatives: [], reason: 'large' }
-      } else result = await sniffImportFile(next)
+      } else if (workbook.current && !(await workbook.current.ready)) {
+        // Never send an unbounded workbook.xml back through the legacy inflater.
+        result = {
+          flow: null,
+          alternatives: [
+            'requirementSheet',
+            'reimport',
+            'viewUpdate',
+            'traceability',
+            'customerDoc',
+          ],
+          reason: 'workbook',
+        }
+      } else if (mine === seq.current) result = await sniffImportFile(next)
     } catch {
       result = { flow: null, alternatives: IMPORT_FLOWS.slice(), reason: 'unknown' }
     }
@@ -135,6 +170,46 @@ export default function ImportHubPage({ onNavigate }) {
     setBusy(false)
     const usable = result.flow && flowShown(result.flow) && allowedFor(result.flow)
     setOtherOpen(!usable && !['image', 'template', 'workbook'].includes(result.reason))
+  }
+
+  const replaceFile = (next) => {
+    const mine = ++seq.current
+    setFileRevision(mine)
+    setFile(next)
+    setSniff(null)
+    setBusy(false)
+    workbook.current?.controller.abort()
+    workbook.current = null
+    setSample(null)
+    return mine
+  }
+  const take = (files) => {
+    const next = files?.[0]
+    if (!next) return
+    const mine = replaceFile(next)
+    setMultiple(files.length > 1)
+    setLinked(false)
+    setIntent(null)
+    setModal(null)
+    setModalFile(null)
+    setOfficeOpen(false)
+    if (/\.xlsx$/i.test(next.name) && next.size >= 22 && next.size <= 20 * 1024 * 1024) {
+      const controller = new AbortController()
+      const opened = import('../../components/importHub/workbookPreview.js')
+        .then(({ openWorkbook }) => openWorkbook(next, controller.signal))
+        .catch(() => null)
+      workbook.current = { controller, ready: opened.then(Boolean) }
+      if (canCompare) {
+        opened
+          .then((read) => read?.())
+          .catch(() => null)
+          .then((data) => {
+            if (mine === seq.current) setSample(data ?? null)
+          })
+      }
+    }
+    // The native path never waits for a preview or opens the mapping dialog.
+    if (!free) detect(next, mine)
   }
 
   const start = (flow, withFile = file) => {
@@ -185,6 +260,86 @@ export default function ImportHubPage({ onNavigate }) {
       </Button>
     ))
   const SuggestedIcon = suggested ? FLOW_ICONS[suggested] : null
+  const openTemplate = () => {
+    if (!file || busy || sniff?.reason !== 'template' || !can('manage_documents')) return
+    handOffFile('template', file)
+    onNavigate?.('spec-documents', 'start=template')
+  }
+  const showOther = () => {
+    setOtherOpen(true)
+    otherRef.current?.focus()
+    otherRef.current?.scrollIntoView?.({ block: 'nearest' })
+  }
+  const canOpen = (key) =>
+    flowShown(key) && allowedFor(key) && (FLOW_DEFS[key]?.kind === 'modal' || Boolean(onNavigate))
+  const en = lang === 'en'
+  const chooseKind = (next) => {
+    setKind(next)
+    setOfficeOpen(false)
+    setIntent(null)
+    closeModal()
+    if (next === 'requirement' && file && !sniff && !busy) detect(file, seq.current)
+  }
+  const openWorkbook = () => {
+    chooseKind('text')
+    setOfficeOpen(true)
+  }
+  const detectedActions = sniff &&
+    !busy && [
+      spreadsheet &&
+        officeFile &&
+        canImportOffice && {
+          key: 'workbook',
+          label: en ? 'Import As Excel Workbook' : 'Excel Olarak İçe Aktar',
+          onSelect: openWorkbook,
+        },
+      !fileChoice &&
+        suggested &&
+        canOpen(suggested) &&
+        (sniff.reason !== 'reqif' || model.authoringType('requirement', can)) && {
+          key: 'suggested',
+          label:
+            sniff.reason === 'reqif'
+              ? en
+                ? 'Open ReqIF Preview'
+                : 'ReqIF Önizlemesini Aç'
+              : en
+                ? 'Review Suggested Action'
+                : 'Önerilen İşlemi İncele',
+          onSelect: () => start(suggested),
+        },
+      sniff.reason === 'template' &&
+        onNavigate &&
+        can('manage_documents') && {
+          key: 'template',
+          label: en ? 'Open as Template' : 'Şablon Olarak Aç',
+          onSelect: openTemplate,
+        },
+      sniff.reason === 'image' &&
+        can('write') &&
+        canOpen('customerDoc') && {
+          key: 'ocr',
+          label: en ? 'Extract Text from Scan' : 'Taramadan Metin Çıkar',
+          onSelect: () => start('customerDoc'),
+        },
+      sniff.reason === 'workbook' &&
+        canOpen('requirementSheet') && {
+          key: 'extract',
+          label: en ? 'Extract Requirements' : 'Gereksinimleri Ayıkla',
+          onSelect: () => start('requirementSheet'),
+        },
+      !['image', 'template'].includes(sniff.reason) &&
+        others.some(canOpen) && {
+          key: 'other',
+          label: en ? 'Choose Another Method' : 'Başka Yöntem Seç',
+          onSelect: showOther,
+        },
+      {
+        key: 'file',
+        label: en ? 'Change File' : 'Dosyayı Değiştir',
+        onSelect: () => inputRef.current?.click(),
+      },
+    ]
 
   return (
     <div className="mx-auto max-w-3xl" data-testid="import-hub">
@@ -194,6 +349,11 @@ export default function ImportHubPage({ onNavigate }) {
         </HeadingHelp>
       </div>
 
+      <ImportKind
+        value={free ? 'text' : 'requirement'}
+        canImportOffice={canImportOffice}
+        onChange={chooseKind}
+      />
       <div
         data-testid="import-drop"
         onDragEnter={(e) => {
@@ -210,15 +370,27 @@ export default function ImportHubPage({ onNavigate }) {
           if (!dragDepth.current) setOver(false)
         }}
         onDrop={onDrop}
-        className={`mb-4 flex flex-col items-center gap-2 rounded-xl border-2 border-dashed px-4 py-6 text-center motion-safe:transition-colors ${
-          over ? 'border-ui-accent bg-ui-accent-soft' : 'border-ui-field bg-ui-surface-2'
-        }`}
+        className={`mb-4 flex items-center gap-2 rounded-xl border-2 border-dashed px-4 text-center motion-safe:transition-colors ${
+          showSample ? 'flex-row-reverse justify-between py-2' : 'flex-col py-6'
+        } ${over ? 'border-ui-accent bg-ui-accent-soft' : 'border-ui-field bg-ui-surface-2'}`}
       >
-        <p className="text-sm font-semibold text-ui-text">{t('nav2.imp.drop')}</p>
-        <p className="text-xs text-ui-text-3">{t('fileIntent.dropHint')}</p>
-        <p className="max-w-full break-words text-xs text-ui-text-2" data-testid="import-formats">
+        <p hidden={showSample} className="text-sm font-semibold text-ui-text">
+          {t('nav2.imp.drop')}
+        </p>
+        <p hidden={showSample} className="text-xs text-ui-text-3">
+          {free
+            ? en
+              ? 'Edit a Word document or an Excel workbook with its sheets and formulas.'
+              : 'Word dokümanını veya Excel çalışma kitabını sayfaları ve formülleriyle birlikte düzenleyin.'
+            : t('fileIntent.dropHint')}
+        </p>
+        <p
+          hidden={showSample}
+          className="max-w-full break-words text-xs text-ui-text-2"
+          data-testid="import-formats"
+        >
           <span className="font-semibold">{t('eksikD.imp.accepted')}:</span>{' '}
-          {ACCEPTED_FORMATS.join(' · ')}
+          {free ? '.docx · .xlsx' : ACCEPTED_FORMATS.join(' · ')}
         </p>
         <input
           ref={inputRef}
@@ -226,7 +398,7 @@ export default function ImportHubPage({ onNavigate }) {
           className="hidden"
           data-testid="import-file-input"
           aria-label={t('nav2.imp.pick')}
-          accept={ACCEPTED_FORMATS.join(',')}
+          accept={free ? '.docx,.xlsx' : ACCEPTED_FORMATS.join(',')}
           onChange={(e) => {
             take(e.target.files)
             // Aynı dosya yeniden seçilebilsin.
@@ -234,12 +406,14 @@ export default function ImportHubPage({ onNavigate }) {
           }}
         />
         <Button onClick={() => inputRef.current?.click()} data-testid="import-pick">
-          <IconUpload size={14} /> {t('nav2.imp.pick')}
+          <IconUpload size={14} />{' '}
+          {showSample ? (en ? 'Change File' : 'Dosyayı Değiştir') : t('nav2.imp.pick')}
         </Button>
         {file && (
           <p
             data-testid="import-file-name"
-            className="max-w-full break-all text-xs font-semibold text-ui-text-2"
+            className={`min-w-0 max-w-full text-xs font-semibold text-ui-text-2 ${showSample ? 'truncate' : 'break-all'}`}
+            title={file.name}
           >
             {file.name}
             <span className="ml-2 font-normal tabular-nums">
@@ -249,6 +423,18 @@ export default function ImportHubPage({ onNavigate }) {
         )}
       </div>
 
+      {showSample && (
+        <Suspense fallback={null}>
+          <WorkbookPreview
+            key={fileRevision}
+            sample={sample}
+            free={free}
+            onChange={chooseKind}
+            lang={lang}
+          />
+        </Suspense>
+      )}
+
       <div role="status" aria-live="polite" className="mb-4 min-h-[1.25rem]">
         {multiple && file && (
           <p className="mb-2 break-words text-sm text-ui-warn">
@@ -256,9 +442,58 @@ export default function ImportHubPage({ onNavigate }) {
           </p>
         )}
         {linked && <p>{t('fileIntent.changed')}</p>}
-        {busy && <p className="text-[13px] text-ui-text-3">{t('nav2.imp.sniffing')}</p>}
-        {sniff && !busy && (
-          <div data-testid="import-detected">
+        {!free && busy && <p className="text-[13px] text-ui-text-3">{t('nav2.imp.sniffing')}</p>}
+        {free &&
+          file &&
+          (officeFile ? (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-sm text-ui-text-2">
+                {spreadsheet
+                  ? en
+                    ? 'Excel workbook · Keep all sheets'
+                    : 'Excel çalışma kitabı · Tüm sayfalar korunur'
+                  : en
+                    ? 'Word document'
+                    : 'Word dokümanı'}
+              </span>
+              <Button
+                variant="primary"
+                data-testid={spreadsheet ? 'import-excel-continue' : 'import-word-continue'}
+                onClick={() => setOfficeOpen(true)}
+              >
+                {en ? 'Review Document Details' : 'Doküman Bilgilerini Düzenle'}{' '}
+                <IconArrowRight size={14} />
+              </Button>
+            </div>
+          ) : (
+            <p role="alert" className="text-sm text-ui-warn">
+              {en
+                ? 'Choose a non-empty Word (.docx) or Excel (.xlsx) file up to 20 MB.'
+                : 'Serbest doküman için bir Word (.docx) veya Excel (.xlsx) dosyası seçin. Dosya boş olmamalı ve 20 MB’ı geçmemeli.'}
+            </p>
+          ))}
+        {!free && spreadsheet && officeFile && canImportOffice && !busy && (
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-sm text-ui-text-2">
+            <span>
+              {en
+                ? 'Want to keep this workbook as a single document?'
+                : 'Çalışma kitabını tek doküman olarak korumak ister misiniz?'}
+            </span>
+            <Button data-testid="import-workbook-as-document" onClick={openWorkbook}>
+              {en ? 'Import As Excel Workbook' : 'Excel Olarak İçe Aktar'}
+            </Button>
+          </div>
+        )}
+        {!free && sniff && !busy && (
+          <div {...actionTarget} data-testid="import-detected">
+            <div className="mb-1 flex items-center justify-end gap-2">
+              <span className="text-xs text-ui-text-2">
+                {en
+                  ? 'Opening a method does not import records.'
+                  : 'Yöntemi açmak kayıt oluşturmaz.'}
+              </span>
+              <ContextActions key={fileRevision} label={file.name} items={detectedActions} />
+            </div>
             {fileChoice ? (
               <div className="space-y-3 rounded-lg border border-ui-line bg-ui-surface p-4">
                 <p className="font-semibold" data-testid="import-detected-flow">
@@ -269,10 +504,8 @@ export default function ImportHubPage({ onNavigate }) {
                     variant="primary"
                     disabled={!can('manage_documents')}
                     data-testid="import-template"
-                    onClick={() => {
-                      handOffFile('template', file)
-                      onNavigate?.('spec-documents', 'start=template')
-                    }}
+                    data-context-delegate=""
+                    onClick={openTemplate}
                   >
                     {t('fileIntent.template')}
                   </Button>
@@ -283,6 +516,7 @@ export default function ImportHubPage({ onNavigate }) {
                       <Button
                         disabled={!can('write') || !allowedFor('customerDoc')}
                         data-testid="import-ocr"
+                        data-context-delegate=""
                         onClick={() => start('customerDoc')}
                       >
                         {t('fileIntent.ocr')}
@@ -291,6 +525,7 @@ export default function ImportHubPage({ onNavigate }) {
                       <Button
                         disabled={!allowedFor('requirementSheet')}
                         data-testid="import-extract"
+                        data-context-delegate=""
                         onClick={() => start('requirementSheet')}
                       >
                         {t('fileIntent.extract')}
@@ -335,6 +570,7 @@ export default function ImportHubPage({ onNavigate }) {
                   disabled={!allowedFor(suggested)}
                   onClick={() => start(suggested)}
                   data-testid="import-continue"
+                  data-context-delegate=""
                 >
                   {t('nav2.imp.continue')} <IconArrowRight size={14} />
                 </Button>
@@ -354,34 +590,83 @@ export default function ImportHubPage({ onNavigate }) {
         )}
       </div>
 
-      <details
-        data-testid="import-guide"
-        className="mb-4 rounded-lg border border-ui-line bg-ui-surface"
-      >
-        <summary className="ui-focus cursor-pointer rounded-lg px-4 py-3 text-[13px] font-semibold text-ui-text">
-          {t('eksikD.imp.guide')}
-        </summary>
-        <ul className="space-y-1 border-t border-ui-line px-4 py-3 text-[13px] text-ui-text-2">
-          {GUIDE.filter(flowShown).map((flow) => (
-            <li key={flow}>
-              <span className="font-semibold text-ui-text">
-                {flow === 'customerDoc' ? t('fileIntent.guide') : t(`eksikD.imp.guide.${flow}`)}
-              </span>
-              {' → '}
-              {flowText(flow, 'title')}
-            </li>
-          ))}
-        </ul>
-      </details>
+      {!free && allowedFor('customerDoc') && onNavigate && (
+        <section className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-ui-line bg-ui-surface px-4 py-3">
+          <div className="min-w-48 flex-1">
+            <h2 className="text-[13px] font-semibold text-ui-text">
+              {en ? 'Update An Existing Document' : 'Mevcut Dokümanı Güncelle'}
+            </h2>
+            <p className="mt-1 text-xs text-ui-text-2">
+              {en
+                ? 'Select the existing requirements document or test description (TAD) and review the changes before applying them.'
+                : 'Mevcut gereksinim dokümanını veya Test Açıklama Dokümanı’nı (TAD) seçip farkları kaydetmeden önce inceleyin.'}
+            </p>
+          </div>
+          <Button
+            data-testid="import-revision"
+            disabled={busy}
+            onClick={() => {
+              if (file) handOffFile('ingestion', file)
+              onNavigate('ingestion', 'revision=1')
+            }}
+          >
+            {en ? 'Import Revision' : 'Revizyon Aktar'}
+          </Button>
+        </section>
+      )}
+      {free && officeOpen && file && officeFile && (
+        <Suspense fallback={<p role="status">{en ? 'Opening…' : 'Açılıyor…'}</p>}>
+          <FreeDocumentDialog
+            key={projectId}
+            open
+            projectId={projectId}
+            classificationPolicy={classificationPolicy}
+            types={[]}
+            documents={[]}
+            freeWordFile={spreadsheet ? undefined : file}
+            freeExcelFile={spreadsheet ? file : undefined}
+            onClose={() => setOfficeOpen(false)}
+            onCreated={(doc) => {
+              setOfficeOpen(false)
+              replaceFile(null)
+              onNavigate?.('spec-document', `doc=${encodeURIComponent(doc.id)}`)
+            }}
+          />
+        </Suspense>
+      )}
+      {!free && (
+        <details
+          data-testid="import-guide"
+          className="mb-4 rounded-lg border border-ui-line bg-ui-surface"
+        >
+          <summary className="ui-focus cursor-pointer rounded-lg px-4 py-3 text-[13px] font-semibold text-ui-text">
+            {t('eksikD.imp.guide')}
+          </summary>
+          <ul className="space-y-1 border-t border-ui-line px-4 py-3 text-[13px] text-ui-text-2">
+            {GUIDE.filter(flowShown).map((flow) => (
+              <li key={flow}>
+                <span className="font-semibold text-ui-text">
+                  {flow === 'customerDoc' ? t('fileIntent.guide') : t(`eksikD.imp.guide.${flow}`)}
+                </span>
+                {' → '}
+                {flowText(flow, 'title')}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
 
-      {!['image', 'template'].includes(sniff?.reason) && (
+      {!free && !['image', 'template'].includes(sniff?.reason) && (
         <details
           data-testid="import-other"
           open={otherOpen}
           onToggle={(e) => setOtherOpen(e.currentTarget.open)}
           className="rounded-lg border border-ui-line bg-ui-surface"
         >
-          <summary className="ui-focus cursor-pointer rounded-lg px-4 py-3 text-[13px] font-semibold text-ui-text">
+          <summary
+            ref={otherRef}
+            className="ui-focus cursor-pointer rounded-lg px-4 py-3 text-[13px] font-semibold text-ui-text"
+          >
             {t('nav2.imp.other')}
           </summary>
           <ul
@@ -454,20 +739,19 @@ export default function ImportHubPage({ onNavigate }) {
           onNavigate={onNavigate}
           onChanged={() => {
             setLinked(true)
-            setFile(null)
-            setSniff(null)
+            replaceFile(null)
           }}
         />
       )}
       <RequirementImportModal
-        key={`rs-${modalFile?.name || 'none'}`}
+        key={`rs-${fileRevision}-${modalFile?.name || 'none'}`}
         open={modal === 'requirementSheet' && allowedFor('requirementSheet')}
         onClose={closeModal}
         initialTargetId={targetParam}
         initialFile={modalFile}
       />
       <ViewUpdateModal
-        key={`vu-${modalFile?.name || 'none'}`}
+        key={`vu-${fileRevision}-${modalFile?.name || 'none'}`}
         open={modal === 'viewUpdate' && allowedFor('viewUpdate')}
         onClose={closeModal}
         importTargetId={targetParam || null}

@@ -7,7 +7,8 @@
 //   * Gorunen matrisi CSV olarak disa aktarir.
 //   * Olcek: DOM'a yalniz pencere cizilir ("daha fazla" ile genisler).
 // ============================================================================
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
+import { useMatrixMotion } from '../matrix/useMatrixMotion.js'
 import { IconCheck, IconDownload, IconAlert } from '../common/Icons.jsx'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { getDisplayLabel } from '../../utils/format.js'
@@ -53,6 +54,33 @@ export default function TraceabilityMatrix({
   const shownCols = cols.length > colLimit ? cols.slice(0, colLimit) : cols
   const a = ACCENT[accent] || ACCENT.brand
   const interactive = typeof onCellClick === 'function'
+  const grid = useRef(null)
+  useMatrixMotion(grid, rows, onlyGaps ? 'unlinked' : '')
+
+  // In read-only mode keep a single tab stop. Arrow keys move inside the viewport.
+  const moveInMatrix = (e) => {
+    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return
+    const delta = { ArrowLeft: [0, -1], ArrowRight: [0, 1], ArrowUp: [-1, 0], ArrowDown: [1, 0] }[
+      e.key
+    ]
+    const cell = e.target.closest('td')
+    if (!delta || !cell) return
+    e.preventDefault()
+    const table = grid.current
+    const i = cell.parentElement.sectionRowIndex + delta[0]
+    const j = cell.cellIndex + delta[1]
+    const next = table.tBodies[0].rows[i]?.cells[j]
+    if (!next || j < 2) return
+    next.focus({ preventScroll: true })
+    const view = table.parentElement
+    const box = next.getBoundingClientRect()
+    const edge = view.getBoundingClientRect()
+    const corner = table.tHead.rows[0].cells[0].getBoundingClientRect()
+    if (box.left < corner.right) view.scrollLeft += box.left - corner.right
+    else if (box.right > edge.right) view.scrollLeft += box.right - edge.right
+    if (box.top < corner.bottom) view.scrollTop += box.top - corner.bottom
+    else if (box.bottom > edge.bottom) view.scrollTop += box.bottom - edge.bottom
+  }
 
   const exportCsv = () => {
     const csv = matrixToCsv(model, { rows, cols, label: rowLabel })
@@ -130,7 +158,11 @@ export default function TraceabilityMatrix({
         <div className="px-5 py-10 text-center text-sm text-ui-text-3">{t('mtx.noMatch')}</div>
       ) : (
         <div className="max-h-[70vh] overflow-auto">
-          <table className="border-collapse text-sm">
+          <table
+            ref={grid}
+            className="border-collapse text-sm"
+            onKeyDown={interactive ? undefined : moveInMatrix}
+          >
             <thead>
               <tr>
                 <th
@@ -214,6 +246,7 @@ export default function TraceabilityMatrix({
                           : 'text-slate-600 dark:text-slate-300')
                       }
                       data-testid="row-count"
+                      data-mx-missing={onlyGaps && rowCount.get(r.id) === 0 ? '' : undefined}
                     >
                       {n === 0 ? t('mtx.empty') : n}
                     </td>
@@ -239,7 +272,15 @@ export default function TraceabilityMatrix({
                       return (
                         <td
                           key={c.id}
-                          className="border-b border-slate-100 px-1 py-1 text-center dark:border-slate-800/60"
+                          tabIndex={
+                            interactive
+                              ? undefined
+                              : r === shownRows[0] && c === shownCols[0]
+                                ? 0
+                                : -1
+                          }
+                          aria-label={interactive ? undefined : label}
+                          className="border-b border-slate-100 px-1 py-1 text-center focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ui-accent dark:border-slate-800/60"
                         >
                           {editable ? (
                             <button

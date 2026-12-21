@@ -38,7 +38,8 @@ export const BASELINE_STRINGS = {
     'bl.panel.full': 'Tam görünüm',
     'bl.panel.showSafety': 'Otomatik yedekleri göster',
     'bl.list.empty': 'Henüz kayıtlı versiyon yok',
-    'bl.list.emptyHint': 'Doküman onaylandıktan sonra konfigürasyon sorumlusu ilk versiyonu kütüphaneye aktarır.',
+    'bl.list.emptyHint':
+      'Doküman onaylandıktan sonra konfigürasyon sorumlusu ilk versiyonu kütüphaneye aktarır.',
     'bl.list.emptyHintMember': 'Onaylanan versiyonu konfigürasyon sorumlusu kütüphaneye aktarır.',
     'bl.list.reason': 'Gerekçe',
     'bl.list.awaitingYou': 'İmzanız bekleniyor',

@@ -1,5 +1,7 @@
 import '../../styles/approval-trace.css'
-import { useEffect, useState } from 'react'
+import { Fragment, useEffect, useState } from 'react'
+import { prefersReducedMotion } from '../../utils/motion.js'
+import './linkFlow.css'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { Button } from '../../components/ui/index.js'
 import { getLinkSuggestions } from '../../services/approvalTraceService.js'
@@ -11,6 +13,22 @@ import { atErrorKey } from '../../i18n/approvalTraceKeys.js'
 export function suggestionScope(rightSource) {
   const { kind, key } = parseSource(rightSource)
   return kind === 'doc' && key ? { documentId: key } : null
+}
+
+// Highlight only words the server identified on this visible suggestion.
+// Keep the explanation below for matches that occur solely in the body.
+function suggestionTitle(title, terms) {
+  if (!title || !terms?.length) return title
+  const shared = new Set(terms.slice(0, 3).map((term) => term.toLocaleLowerCase('tr')))
+  return title.split(/([\p{L}\p{M}\p{N}]+)/u).map((part, index) =>
+    shared.delete(part.toLocaleLowerCase('tr')) ? (
+      <mark className="lw-term" key={index}>
+        {part}
+      </mark>
+    ) : (
+      part
+    ),
+  )
 }
 
 export default function LinkSuggestions({
@@ -86,6 +104,7 @@ export default function LinkSuggestions({
       </p>
     )
 
+  const animateTerms = !prefersReducedMotion()
   return (
     <section
       className="mx-3 mb-2 max-h-[min(35vh,21rem)] shrink-0 overflow-y-auto rounded-xl border border-ui-line bg-ui-surface px-3 text-xs"
@@ -116,7 +135,7 @@ export default function LinkSuggestions({
       </div>
       {!hidden && (
         <ul data-testid="lw-sug-list">
-          {list.map((s) => {
+          {list.map((s, index) => {
             const score = Number.isFinite(s.score)
               ? Math.min(100, Math.max(0, Math.round(s.score * 100)))
               : null
@@ -127,7 +146,8 @@ export default function LinkSuggestions({
             return (
               <li
                 key={s.id}
-                className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-ui-line py-1.5"
+                className="lw-suggestion flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-ui-line py-1.5"
+                style={{ '--lw-delay': `${index * 55}ms` }}
                 data-testid={'lw-sug-' + s.id}
               >
                 <div className="min-w-0 flex-[1_1_16rem] space-y-1 [overflow-wrap:anywhere]">
@@ -136,12 +156,30 @@ export default function LinkSuggestions({
                       {rightLabel && rightLabel + ' · '}
                       {s.text_id}
                     </span>
-                    <span className="text-[13px]">{s.title}</span>
+                    <span className="text-[13px]">
+                      {animateTerms ? suggestionTitle(s.title, s.sharedTerms) : s.title}
+                    </span>
                   </div>
                   <p className="text-ui-text-2">
-                    {s.sharedTerms?.length
-                      ? t('at.sug.shared') + ' · ' + s.sharedTerms.join(', ')
-                      : t('at.sug.similar')}
+                    {s.sharedTerms?.length ? (
+                      <>
+                        {t('at.sug.shared')} ·{' '}
+                        {s.sharedTerms.map((word, i) => (
+                          <Fragment key={i}>
+                            {i > 0 && ', '}
+                            <mark
+                              className={
+                                animateTerms && i < 3 ? 'lw-term' : 'bg-transparent text-inherit'
+                              }
+                            >
+                              {word}
+                            </mark>
+                          </Fragment>
+                        ))}
+                      </>
+                    ) : (
+                      t('at.sug.similar')
+                    )}
                   </p>
                 </div>
                 <p className="min-w-0 flex-[1_1_16rem] leading-5 text-ui-text [overflow-wrap:anywhere]">

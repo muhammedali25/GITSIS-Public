@@ -1,7 +1,7 @@
 // ============================================================================
 //  ProductTreeNode.jsx — Ürün ağacı tuvalindeki tek kart (yalnız görünüm; olaylar tuvalde).
-//  Yapı: .pt-node (konum: transform, tuval/treeMotion yazar) > .pt-shell (kaldırma, aralanma,
-//  nabız) > .pt-card (role=treeitem) + seçim halkası + hedef halkası + denetimler.
+//  Yapı: .pt-node (konum: transform, tuval/treeMotion yazar) > .pt-shell (kaldırma, aralanma)
+//  > .pt-card (role=treeitem) + seçim halkası + hedef halkası + denetimler.
 //  Denetimler ("⋯", "+", aç/kapa) HEP çizilidir; yalnız saydamlıkları değişir (yer ayrılmıştır,
 //  üstüne gelince hiçbir şey kaymaz). Klavye odağı kartta (gezici tabIndex); denetimler
 //  tabIndex=-1 (klavyede aynı işler kısayollarla ve "⋯" menüsü Shift+F10 ile).
@@ -15,7 +15,7 @@ import {
   IconPlus,
 } from '../../components/common/Icons.jsx'
 import { CARD_H, NODE_W } from './treeLayout.js'
-import { restTransform } from './treeMotion.js'
+import { motionAllowed, restTransform } from './treeMotion.js'
 
 export const MAX_CHIPS = 3
 const STATUS_DOT = {
@@ -44,6 +44,7 @@ function ProductTreeNode({
   docCount,
   reqCount,
   kidCount,
+  groupedCount = 0,
   hiddenCount,
   open,
   selected,
@@ -64,21 +65,34 @@ function ProductTreeNode({
   registerNode,
   onRenameDone,
 }) {
-  const shellRef = useRef(null)
-  const elRef = useRef(null)
+  const flashRef = useRef(null)
+  const groupRef = useRef(null)
+  const prevGrouped = useRef(groupedCount)
+  const prevHit = useRef(hitNonce)
   const [land, setLand] = useState(() => new Set())
   const [flash, setFlash] = useState(false)
   const prevDocs = useRef(null)
   const docSig = docs.map((d) => d.id).join('|')
 
-  // Yeni bağlanan belge: rozet iner, kart bir kez parlar (ilk çizimde değil).
+  // Görüş alanına geri giren kartta toplama işaretini yeniden oynatma.
+  useLayoutEffect(() => {
+    const collected = !prevGrouped.current && groupedCount > 0
+    prevGrouped.current = groupedCount
+    if (collected && motionAllowed()) groupRef.current?.setAttribute('data-collect', '')
+  }, [groupedCount])
+
+  // Yeni bağlanan belge: rozet belirir, kart bir kez parlar (ilk çizimde değil).
   useLayoutEffect(() => {
     const ids = docs.map((d) => d.id)
     const before = prevDocs.current
     prevDocs.current = new Set(ids)
     if (!before) return undefined
     const fresh = ids.filter((x) => !before.has(x))
-    if (!fresh.length) return undefined
+    if (!fresh.length || !motionAllowed()) {
+      setLand((old) => (old.size ? new Set() : old))
+      setFlash(false)
+      return undefined
+    }
     setLand(new Set(fresh))
     setFlash(true)
     const timer = setTimeout(() => {
@@ -90,25 +104,21 @@ function ProductTreeNode({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [docSig])
 
-  // Arama eşleşmesi: bir kez nabız.
+  // Yeni görünen kartın kendi girişi var. Yalnız ekrandaki kartta yeni aramayı vurgula.
   useEffect(() => {
-    const el = shellRef.current
-    if (!hitNonce || !el) return undefined
+    const el = flashRef.current
+    const changed = prevHit.current !== hitNonce
+    prevHit.current = hitNonce
+    if (!changed || !hitNonce || !el || !motionAllowed()) return undefined
     el.setAttribute('data-hit', 'false')
-    // Yeniden tetiklemek için bir kare bekle.
-    const raf =
-      typeof requestAnimationFrame === 'function'
-        ? requestAnimationFrame(() => el.setAttribute('data-hit', 'true'))
-        : 0
-    const timer = setTimeout(() => el.removeAttribute('data-hit'), 400)
+    const raf = requestAnimationFrame(() => el.setAttribute('data-hit', 'true'))
     return () => {
-      if (raf && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(raf)
-      clearTimeout(timer)
+      if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(raf)
+      el.removeAttribute('data-hit')
     }
   }, [hitNonce])
 
   const setRef = (el) => {
-    elRef.current = el
     registerNode?.(nodeKey, el)
   }
 
@@ -116,6 +126,11 @@ function ProductTreeNode({
   const extra = Math.max(0, docCount - MAX_CHIPS)
   const shown = docs.slice(0, MAX_CHIPS)
   const name = item?.name || ''
+  const groupedLabel = groupedCount
+    ? t('lang.code') === 'en'
+      ? `Show ${groupedCount} grouped parts · ${name}`
+      : `Toplanan ${groupedCount} parçayı göster · ${name}`
+    : ''
   const partNo = item?.partNo || ''
   const tone = levelTone(depth)
   const ctl = 'pt-ctl ui-focus absolute inline-flex items-center justify-center'
@@ -123,7 +138,12 @@ function ProductTreeNode({
   const ctlId = (kind) => `pt-${nodeKey}-${kind}`
   const owns = ghost
     ? undefined
-    : [ctlId('menu'), hasKids ? ctlId('toggle') : null, canEdit ? ctlId('add') : null]
+    : [
+        ctlId('menu'),
+        hasKids ? ctlId('toggle') : null,
+        groupedCount ? ctlId('group') : null,
+        canEdit ? ctlId('add') : null,
+      ]
         .filter(Boolean)
         .join(' ')
 
@@ -145,20 +165,25 @@ function ProductTreeNode({
       style={{ width: NODE_W, height: CARD_H, transform: restTransform(pos) }}
       aria-hidden={ghost ? 'true' : undefined}
     >
-      <div ref={shellRef} className="pt-shell">
+      <div className="pt-shell">
         <div
           role={ghost ? undefined : 'treeitem'}
           aria-level={ghost ? undefined : depth}
-          aria-expanded={ghost || !hasKids ? undefined : Boolean(open)}
+          aria-expanded={
+            ghost || (!hasKids && !groupedCount) ? undefined : hasKids && Boolean(open)
+          }
           aria-selected={ghost ? undefined : Boolean(selected)}
           aria-posinset={ghost ? undefined : posInSet}
           aria-setsize={ghost ? undefined : setSize}
-          aria-label={ghost ? undefined : [partNo, name, levelLabel].filter(Boolean).join(' · ')}
+          aria-label={
+            ghost ? undefined : [partNo, name, levelLabel, groupedLabel].filter(Boolean).join(' · ')
+          }
           aria-owns={owns}
           tabIndex={ghost ? undefined : focused ? 0 : -1}
           className="pt-card"
           data-pending={pending ? 'true' : undefined}
           data-pt-card="true"
+          aria-keyshortcuts={ghost ? undefined : 'Shift+F10'}
         >
           <div className="flex h-[22px] items-center gap-1.5 pl-2.5 pr-9 pt-2.5">
             <span
@@ -253,7 +278,12 @@ function ProductTreeNode({
               </button>
             )}
           </div>
-          <div className="pt-flash" aria-hidden="true" />
+          <div
+            ref={flashRef}
+            className="pt-flash"
+            aria-hidden="true"
+            onAnimationEnd={(event) => event.currentTarget.removeAttribute('data-hit')}
+          />
         </div>
         <div className="pt-ring" aria-hidden="true" />
         <div className="pt-target" aria-hidden="true" />
@@ -276,8 +306,9 @@ function ProductTreeNode({
           <button
             type="button"
             tabIndex={-1}
+            disabled={ghost}
             id={ctlId('toggle')}
-            data-pt-action="toggle"
+            data-pt-action={ghost ? undefined : 'toggle'}
             aria-expanded={Boolean(open)}
             aria-label={open ? t('pt.card.collapse', { name }) : t('pt.card.expand', { name })}
             title={open ? t('pt.card.collapseShort') : t('pt.card.expandShort')}
@@ -290,6 +321,24 @@ function ProductTreeNode({
             {open ? kidCount : hiddenCount || kidCount}
           </button>
         )}
+        {groupedCount > 0 && !ghost && (
+          <button
+            type="button"
+            tabIndex={-1}
+            id={ctlId('group')}
+            ref={groupRef}
+            data-pt-action="ungroup"
+            onAnimationEnd={(event) => event.currentTarget.removeAttribute('data-collect')}
+            aria-expanded="false"
+            title={groupedLabel}
+            aria-label={groupedLabel}
+            className={`pt-group ui-focus absolute -bottom-3 inline-flex h-6 items-center rounded-full border border-ui-accent bg-ui-accent-soft px-2 text-xs font-semibold tabular-nums text-ui-accent-soft-fg shadow-e1 ${
+              hasKids ? 'left-2' : 'left-1/2 -translate-x-1/2'
+            }`}
+          >
+            +{groupedCount}
+          </button>
+        )}
         {canEdit && !ghost && (
           <button
             type="button"
@@ -299,7 +348,7 @@ function ProductTreeNode({
             aria-label={t('pt.card.addChild', { name })}
             title={t('pt.card.addChildShort')}
             className={`${ctl} -bottom-3 h-6 w-6 rounded-full border border-ui-line bg-ui-surface text-ui-accent shadow-e1 hover:bg-ui-accent hover:text-ui-accent-fg ${
-              hasKids ? 'left-[calc(50%+34px)]' : 'left-[calc(50%-12px)]'
+              hasKids || groupedCount ? 'left-[calc(50%+34px)]' : 'left-[calc(50%-12px)]'
             }`}
             data-testid={`pt-add-${id}`}
           >

@@ -121,9 +121,11 @@ export default function MapToolbar({
       aria-label={t('dmap.toolbar.label')}
       data-dm-overlay=""
       onPointerDown={(e) => e.stopPropagation()}
-      className={embedded
-        ? 'flex max-w-full flex-wrap items-center justify-end gap-0.5'
-        : 'absolute right-3 top-3 z-20 flex items-center gap-0.5 rounded-xl border border-ui-line bg-ui-surface p-1 shadow-e2'}
+      className={
+        embedded
+          ? 'flex max-w-full flex-wrap items-center justify-end gap-0.5'
+          : 'absolute right-3 top-3 z-20 flex items-center gap-0.5 rounded-xl border border-ui-line bg-ui-surface p-1 shadow-e2'
+      }
     >
       {onNew && (
         <Button

@@ -4,12 +4,16 @@
 //  Taşıma hesabı listMoves.js'te (saf, testli). >300 satırda pencereli çizilir.
 // ============================================================================
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { animate } from 'motion/mini'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { Badge, EmptyState } from '../../components/ui/index.js'
+import ContextActions, { actionTarget } from '../../components/ui/ContextActions.jsx'
+import { partActions } from './partActions.js'
 import { IconChevron } from '../../components/common/Icons.jsx'
+import { useReducedMotion } from '../../hooks/useMotionValue.js'
 import { useWindowedRows } from '../../hooks/useWindowedRows.js'
 import { WINDOW_THRESHOLD } from '../../utils/windowing.js'
-import { prefersReducedMotion } from '../../utils/motion.js'
+import { ENTER_MS, FILTER_MS, motionAllowed } from './treeMotion.js'
 import { errorText } from '../../utils/errors.js'
 import {
   DOCUMENT_MIME,
@@ -20,11 +24,55 @@ import {
   zoneOf,
 } from './listMoves.js'
 import '../../styles/motion-product-tree-panel.css'
+import './branchMotion.css'
 
 const ITEM_MIME = 'application/x-gitsis-product-item'
-const COLUMNS = '8rem minmax(12rem,1fr) 6.5rem minmax(0,14rem) 5rem'
+const COLUMNS = '8rem minmax(12rem,1fr) 6.5rem minmax(0,14rem) 5rem 2.75rem'
 const INDENT_PX = 16
 const MAX_VISIBLE_CHIPS = 2
+
+// Brief, inert labels keep the departing slots legible while the live rows
+// immediately expose the filtered navigation order to keyboard and AT users.
+function LeavingParts({ slots, levelName, onDone }) {
+  const layer = useRef(null)
+  useLayoutEffect(() => {
+    const fade = animate(
+      Array.from(layer.current.children),
+      { opacity: [1, 0], transform: ['translateY(0) scale(1)', 'translateY(-6px) scale(.88)'] },
+      { duration: 0.24, ease: [0.4, 0, 0.3, 1] },
+    )
+    let active = true
+    fade.finished.then(() => {
+      if (active) onDone(null)
+    })
+    return () => {
+      active = false
+      fade.cancel()
+    }
+  }, [slots, onDone])
+  return (
+    <div ref={layer} aria-hidden="true" className="pointer-events-none select-none">
+      {slots.map(({ row, top }) => (
+        <div
+          key={row.key}
+          className="absolute inset-x-0 grid min-h-[36px] origin-left items-center gap-x-2 border-b border-ui-line px-2 text-[13px] text-ui-text-2"
+          style={{ top, gridTemplateColumns: COLUMNS }}
+        >
+          <span className="truncate font-mono text-xs">{row.item.partNo || '—'}</span>
+          <span
+            className="truncate font-medium"
+            style={{ paddingLeft: (row.depth - 1) * INDENT_PX + 28 }}
+          >
+            {row.item.name}
+          </span>
+          <span>
+            <Badge>{levelName(row.depth)}</Badge>
+          </span>
+        </div>
+      ))}
+    </div>
+  )
+}
 
 function flatten(tree, expandedIds) {
   const out = []
@@ -35,6 +83,7 @@ function flatten(tree, expandedIds) {
       const sub = tree.childrenOf(item.id) || []
       out.push({
         id: item.id,
+        key: tree.keyOf?.(item.id) ?? item.id,
         item,
         depth,
         parentId,
@@ -52,9 +101,11 @@ function flatten(tree, expandedIds) {
 
 export default function ProductTreeList({
   tree,
+  partTree = tree,
   selectedId,
   onSelect,
   expandedIds,
+  partCommands,
   onToggle,
   searchMatches = null,
   docHref = null,
@@ -64,15 +115,15 @@ export default function ProductTreeList({
   const { t } = useLang()
   const canEdit = Boolean(tree.canEdit)
   const rows = useMemo(
-    () => flatten(tree, expandedIds),
+    () => flatten(partTree, expandedIds),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [tree, tree.items, expandedIds],
+    [partTree, partTree.items, expandedIds],
   )
   const [focusId, setFocusId] = useState(null)
   const [hint, setHint] = useState(null) // { id, zone, valid }
   const [docHover, setDocHover] = useState(null)
   const [draggingId, setDraggingId] = useState(null)
-  const [popId, setPopId] = useState(null)
+  const [newLink, setNewLink] = useState(null)
   const [renaming, setRenaming] = useState(null) // { id, draft, error, busy }
   const [announce, setAnnounce] = useState('')
   const dragId = useRef(null)
@@ -82,9 +133,13 @@ export default function ProductTreeList({
   const lastSel = useRef(selectedId)
   const skipBlur = useRef(false)
   const rowEls = useRef(new Map())
-  const prevTops = useRef(new Map())
+  const prevTops = useRef(null)
+  const narrowed = partTree !== tree
+  const [leaving, setLeaving] = useState(null)
+  const rowMoves = useRef(new Map())
   const wrapperRef = useRef(null)
   const bodyRef = useRef(null)
+  const reduced = useReducedMotion(wrapperRef)
 
   const win = useWindowedRows({
     enabled: rows.length > WINDOW_THRESHOLD,
@@ -110,10 +165,10 @@ export default function ProductTreeList({
       : null
 
   useEffect(() => {
-    if (!popId) return undefined
-    const timer = setTimeout(() => setPopId(null), 700)
+    if (!newLink) return undefined
+    const timer = setTimeout(() => setNewLink(null), 320)
     return () => clearTimeout(timer)
-  }, [popId])
+  }, [newLink])
 
   // Odak isteği (klavye gezintisi, taşıma sonrası): satır çizilince odaklanır.
   useEffect(() => {
@@ -126,33 +181,99 @@ export default function ProductTreeList({
     }
   })
 
-  // Satırlar yeni yerine süzülür (FLIP; yalnız transform); yeni satırlar solarak gelir.
+  // Veri yenilendiğinde hareketi kesme. Pencereleme açıldığında ölçüleri etkilemesin.
   useLayoutEffect(() => {
-    const next = new Map()
-    rowEls.current.forEach((el, id) => next.set(id, el.offsetTop))
-    if (!win.windowed && !prefersReducedMotion() && prevTops.current.size > 0) {
-      rowEls.current.forEach((el, id) => {
-        const before = prevTops.current.get(id)
-        if (before == null) {
-          el.classList.add('ptp-row-enter')
-          el.addEventListener('animationend', () => el.classList.remove('ptp-row-enter'), {
-            once: true,
-          })
-          return
-        }
-        const delta = before - next.get(id)
-        if (!delta || Math.abs(delta) > 4000) return
-        el.style.transition = 'none'
-        el.style.transform = `translateY(${delta}px)`
-        void el.offsetHeight // yeniden akış: ters çevrilmiş konum işlensin
-        el.classList.add('ptp-flip')
-        el.style.transition = ''
-        el.style.transform = ''
-        el.addEventListener('transitionend', () => el.classList.remove('ptp-flip'), { once: true })
-      })
+    const moves = rowMoves.current
+    return () => {
+      for (const { animation } of moves.values()) animation.cancel()
+      moves.clear()
     }
-    prevTops.current = next
-  })
+  }, [reduced, win.windowed])
+
+  useLayoutEffect(() => {
+    const previous = prevTops.current
+    const before = previous?.tops
+    const next = new Map()
+    for (const { key, id } of rows)
+      next.set(key, win.windowed ? undefined : rowEls.current.get(id)?.offsetTop)
+    prevTops.current = { tops: next, rows, narrowed, windowed: win.windowed }
+    if (reduced || !motionAllowed()) {
+      setLeaving(null)
+      if (bodyRef.current) delete bodyRef.current.dataset.ptFilter
+      for (const el of rowEls.current.values()) delete el.dataset.ptBranch
+      return
+    }
+    if (!before) return
+    const filtering = narrowed !== previous.narrowed
+    // The virtualizer measures neighbouring row tops on every render. Keep
+    // those positions stable even when filtering crosses its size threshold.
+    if (filtering && (win.windowed || previous.windowed)) {
+      setLeaving(null)
+      if (bodyRef.current) bodyRef.current.dataset.ptFilter = narrowed ? 'main' : 'all'
+      return
+    }
+    const wrapper = wrapperRef.current
+    const top = wrapper?.scrollTop || 0
+    const height = wrapper?.clientHeight || 0
+    const inView = (y) => y + 40 > top && y < top + height
+    if (filtering) {
+      const slots = []
+      if (narrowed && typeof wrapper?.animate === 'function') {
+        for (const row of previous.rows) {
+          const y = before.get(row.key)
+          if (!next.has(row.key) && inView(y)) slots.push({ row, top: y })
+          if (slots.length >= 32) break
+        }
+      }
+      setLeaving(slots.length ? slots : null)
+    }
+    const moves = rowMoves.current
+    let entered = 0
+    for (const { key, id } of rows) {
+      const el = rowEls.current.get(id)
+      if (!el) continue
+      if (!before.has(key)) {
+        if (filtering && entered < 32 && inView(next.get(key))) {
+          el.dataset.ptBranch = 'restore'
+          entered++
+        } else if (!filtering && entered < 16) {
+          el.dataset.ptBranch = String(Math.min(entered++, 4))
+        }
+        continue
+      }
+      if (win.windowed || before.get(key) == null || !el.animate) continue
+      let delta = before.get(key) - next.get(key)
+      if (!delta) continue
+      // Hızlı aç/kapa sırasında kalan uzaklığı da hesaba kat.
+      const prior = moves.get(el)
+      if (prior) {
+        const progress = prior.animation.effect?.getComputedTiming()?.progress ?? 0
+        delta += prior.delta * (1 - progress)
+        prior.animation.cancel()
+        moves.delete(el)
+      }
+      if (filtering && !inView(before.get(key)) && !inView(next.get(key))) continue
+      if (Math.abs(delta) < 1 || Math.abs(delta) > (filtering ? height : 180) || moves.size >= 32)
+        continue
+      const delay = filtering && narrowed ? 140 : 0
+      const animation = el.animate(
+        [{ transform: `translateY(${delta}px)` }, { transform: 'none' }],
+        {
+          duration: filtering ? FILTER_MS - delay : ENTER_MS,
+          delay,
+          fill: 'backwards',
+          easing: filtering ? 'cubic-bezier(.32,0,.22,1)' : 'cubic-bezier(0.2, 0.8, 0.2, 1)',
+        },
+      )
+      if (!animation) continue
+      moves.set(el, { animation, delta })
+      const release = () => {
+        if (moves.get(el)?.animation === animation) moves.delete(el)
+      }
+      animation.onfinish = release
+      animation.oncancel = release
+    }
+  }, [rows, win.windowed, reduced, narrowed])
 
   // Dışarıdan seçilen (arama, panel, yol) satır görünür kılınır: üstleri sayfada açılmıştır, satır
   // çizilince kaydırılır (pencereli listede sanal yer ayarlanır).
@@ -240,7 +361,7 @@ export default function ProductTreeList({
         key
       ]
       e.preventDefault()
-      const r = keyboardMove(tree, row.id, dir)
+      const r = keyboardMove(tree, row.id, dir, partTree)
       if (r?.valid) {
         if (dir === 'indent' && !expandedIds?.has(r.parentId)) onToggle?.(r.parentId)
         pendingFocus.current = row.id
@@ -333,7 +454,7 @@ export default function ProductTreeList({
       const docId = e.dataTransfer.getData(DOCUMENT_MIME)
       clearDrag()
       if (docId && !(tree.docIdsOf(row.id) || []).includes(docId)) {
-        setPopId(row.id)
+        if (motionAllowed()) setNewLink({ rowId: row.id, docId })
         quiet(tree.linkDocuments(row.id, [docId]))
       }
       return
@@ -365,11 +486,14 @@ export default function ProductTreeList({
       .map((id) => (tree.documents || []).find((d) => d.id === id))
       .filter(Boolean)
     const rest = docs.slice(MAX_VISIBLE_CHIPS)
+    const linkedId = newLink?.rowId === row.id ? newLink.docId : null
     const h = hint?.id === row.id ? hint : null
     const rn = renaming?.id === row.id ? renaming : null
     return (
       <div
-        key={row.id}
+        key={row.key}
+        {...actionTarget}
+        aria-keyshortcuts="Shift+F10"
         ref={(el) => {
           if (held) return
           if (el) rowEls.current.set(row.id, el)
@@ -383,17 +507,25 @@ export default function ProductTreeList({
         aria-expanded={row.hasKids ? Boolean(expanded) : undefined}
         aria-label={[item.partNo, item.name].filter(Boolean).join(' ')}
         data-row-id={row.id}
+        onAnimationEnd={(event) => {
+          if (event.target === event.currentTarget) delete event.currentTarget.dataset.ptBranch
+        }}
         data-drop={h ? h.zone : undefined}
         data-valid={h ? String(h.valid) : undefined}
         data-doc-drop={docHover === row.id ? 'true' : undefined}
         data-dragging={draggingId === row.id ? 'true' : undefined}
         tabIndex={row.id === activeId ? 0 : -1}
         draggable={canEdit && !rn}
-        onClick={() => {
+        onClick={(e) => {
+          if (!e.currentTarget.contains(e.target) || e.target.closest('button,[role="menu"]'))
+            return
           setFocusId(row.id)
           onSelect?.(row.id)
         }}
-        onKeyDown={(e) => onRowKeyDown(e, row, rows.indexOf(row))}
+        onKeyDown={(e) => {
+          actionTarget.onKeyDown(e)
+          if (!e.defaultPrevented) onRowKeyDown(e, row, rows.indexOf(row))
+        }}
         onDragStart={(e) => onDragStart(e, row)}
         onDragEnd={clearDrag}
         onDragOver={(e) => onDragOver(e, row)}
@@ -423,10 +555,7 @@ export default function ProductTreeList({
               }}
               className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-ui-text-3 hover:bg-ui-surface-3"
             >
-              <IconChevron
-                size={14}
-                className={`transition-transform ${expanded ? 'rotate-90' : ''}`}
-              />
+              <IconChevron size={14} className={`ptp-chevron ${expanded ? 'rotate-90' : ''}`} />
             </button>
           ) : (
             <span className="inline-block h-6 w-6 shrink-0" aria-hidden="true" />
@@ -497,7 +626,7 @@ export default function ProductTreeList({
                 onOpenDoc?.(d.id)
               }}
               className={`ui-focus inline-flex h-6 max-w-[6.5rem] shrink-0 items-center truncate rounded bg-ui-surface-3 px-1.5 font-mono text-xs text-ui-text-2 hover:bg-ui-surface-2 ${
-                popId === row.id ? 'ptp-chip-pop' : ''
+                linkedId === d.id ? 'ptp-chip-pop' : ''
               }`}
             >
               {d.code}
@@ -507,7 +636,7 @@ export default function ProductTreeList({
             <span
               title={t('ptp.l.moreDocs', { list: rest.map((d) => d.code).join(', ') })}
               className={`inline-flex h-6 shrink-0 items-center rounded bg-ui-surface-3 px-1.5 text-xs font-semibold text-ui-text-2 ${
-                popId === row.id ? 'ptp-chip-pop' : ''
+                linkedId && rest.some((d) => d.id === linkedId) ? 'ptp-chip-pop' : ''
               }`}
             >
               +{rest.length}
@@ -517,6 +646,18 @@ export default function ProductTreeList({
         <span className="text-right text-xs tabular-nums text-ui-text-2">
           {item.requirementCount > 0 ? item.requirementCount : '—'}
         </span>
+        {!rn && !held && (
+          <ContextActions
+            label={[item.partNo, item.name].filter(Boolean).join(' · ')}
+            items={partActions(
+              row.id,
+              { tree: partTree, expanded: expandedIds, onToggle, ...partCommands },
+              t,
+            )}
+            className="sticky right-0 bg-ui-surface"
+            testId={`pt-list-menu-${row.id}`}
+          />
+        )}
       </div>
     )
   }
@@ -534,7 +675,15 @@ export default function ProductTreeList({
         <span>{t('ptp.l.col.docs')}</span>
         <span className="text-right">{t('ptp.l.col.reqs')}</span>
       </div>
-      <div ref={bodyRef} role="tree" aria-label={t('ptp.l.aria')} aria-multiselectable="false">
+      <div
+        ref={bodyRef}
+        role="tree"
+        aria-label={t('ptp.l.aria')}
+        aria-multiselectable="false"
+        onAnimationEnd={(event) => {
+          if (event.target === event.currentTarget) delete event.currentTarget.dataset.ptFilter
+        }}
+      >
         {win.windowed && (
           <div role="presentation" data-win-spacer="top" style={{ height: win.topPad }} />
         )}
@@ -548,6 +697,9 @@ export default function ProductTreeList({
           <div role="presentation" data-win-spacer="bottom" style={{ height: win.bottomPad }} />
         )}
       </div>
+      {leaving && narrowed && !reduced && !win.windowed && (
+        <LeavingParts slots={leaving} levelName={tree.levelName} onDone={setLeaving} />
+      )}
       <div role="status" aria-live="polite" className="sr-only">
         {announce}
       </div>

@@ -23,6 +23,8 @@
 //  IDEMPOTENT: cleanRichText(cleanRichText(x)) === cleanRichText(x).
 // ============================================================================
 import sanitizeHtml from 'sanitize-html';
+import { isUtf8 } from 'node:buffer';
+import { matchesPngShape } from './richText.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -66,6 +68,19 @@ const VALIGN = /^(top|middle|bottom)$/;
 const WIDTH = /^(\d{1,4}px|(100|\d{1,2})(\.\d{1,2})?%)$/;
 const SPAN = (v) => /^\d{1,3}$/.test(String(v).trim()) && Number(v) >= 1 && Number(v) <= 100;
 const DATA_IMG = /^data:image\/(png|jpe?g|gif|webp);base64,[a-z0-9+/=\s]+$/i;
+
+// Opaque JSON, never markup. Buffer.from alone tolerates padding, garbage and noncanonical bits.
+function validDiagram(value) {
+  if (!value || value.length > 65536 || !/^[A-Za-z0-9_-]+$/.test(value)) return false;
+  const bytes = Buffer.from(value, 'base64url');
+  if (bytes.toString('base64url') !== value || !isUtf8(bytes)) return false;
+  try {
+    JSON.parse(bytes.toString('utf8'));
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 const keepIfValid = (attribs, key, ok) => {
   if (attribs[key] === undefined) return;
@@ -120,7 +135,7 @@ function buildOptions(env) {
     allowedAttributes: {
       '*': ['style'],
       font: ['color', 'face', 'size'],
-      img: ['src', 'alt', 'width', 'height', 'data-file-id'],
+      img: ['src', 'alt', 'width', 'height', 'data-file-id', 'data-gitsis-diagram'],
       a: ['href', 'rel', 'data-item-id', 'data-doc-id', 'data-node-id'],
       td: ['colspan', 'rowspan'],
       th: ['colspan', 'rowspan', 'scope'],
@@ -160,6 +175,10 @@ function buildOptions(env) {
           } else delete out['data-file-id'];
         }
         if (out.alt !== undefined) out.alt = String(out.alt).slice(0, 300);
+        const diagram = out['data-gitsis-diagram'];
+        delete out['data-gitsis-diagram'];
+        if (validDiagram(diagram) && (out['data-file-id'] || /^data:image\/png;base64,/i.test(out.src)))
+          out['data-gitsis-diagram'] = diagram;
         return { tagName, attribs: out };
       },
       a: (tagName, attribs) => {
@@ -233,7 +252,9 @@ function buildOptions(env) {
       const src = frame.attribs.src || '';
       if (!DATA_IMG.test(src)) return true;
       const b64 = src.slice(src.indexOf(',') + 1).replace(/\s+/g, '');
-      return Math.floor((b64.length * 3) / 4) > limits.maxInlineImageBytes;
+      if (Math.floor((b64.length * 3) / 4) > limits.maxInlineImageBytes) return true;
+      if (!frame.attribs['data-gitsis-diagram']) return false;
+      return !matchesPngShape(Buffer.from(b64, 'base64'));
     },
   };
 }

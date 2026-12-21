@@ -5,7 +5,8 @@ export const TEST_FLOW_STRINGS = {
   tr: {
     'tf.write': 'Test yaz',
     'tf.write.chip': 'Testi yok — Test yaz',
-    'tf.noDocRight': 'Test oluşturmak, doğrulama bağı kurmak ve belgeye eklemek için yetki gerekir.',
+    'tf.noDocRight':
+      'Test oluşturmak, doğrulama bağı kurmak ve dokümana eklemek için yetki gerekir.',
     'tf.more': 'Diğer seçenekler',
     'tf.open': 'Testi aç',
     'tf.run': 'Koştur',

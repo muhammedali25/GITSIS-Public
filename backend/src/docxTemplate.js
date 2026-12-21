@@ -1,3 +1,4 @@
+import { extensionMarkers, extensionBlocks } from './tdkExtensions.js';
 // ============================================================================
 //  docxTemplate.js — 7a (IP-7.2): KURUM WORD SABLONU motoru (saf; DB yok).
 //
@@ -50,7 +51,40 @@ const bad = (message, status = 400, code) => Object.assign(new Error(message), {
 // ---------------------------------------------------------------------------
 //  Yer tutucu katalogu
 // ---------------------------------------------------------------------------
+export const TDK_MARKERS = Object.freeze({
+  ...extensionMarkers,
+  tdk04: 'tdk04.muayene',
+  tdk15: 'tdk15.yontem',
+  tdk21: 'tdk21.izler',
+  tdk22: 'tdk22.sonuclar',
+});
 export const PLACEHOLDERS = {
+  ...extensionBlocks,
+  'tdk.sozlesme': { kind: 'inline', alias: 'quality.contract', tr: 'Sözleşme adı' },
+  'tdk.sozlesmeno': { kind: 'inline', alias: 'quality.contractNumber', tr: 'Sözleşme numarası' },
+  'tdk.sdil': { kind: 'inline', alias: 'quality.cdrl', tr: 'SDİL numarası' },
+  'tdk.yazarlar': { kind: 'block', alias: 'quality.authors', tr: 'Teknik şartnameyi hazırlayanlar' },
+  'tdk.kisaltmalar': { kind: 'block', alias: 'quality.abbr', tr: 'Test raporu kısaltmaları' },
+  'tdk.sapmalar': { kind: 'block', alias: 'quality.deviations', tr: 'TDK · Sapmalar ve düzeltmeler' },
+  'tdk.numara': { kind: 'inline', alias: 'quality.tdk.numara', tr: 'TDK · Doküman numarası' },
+  'tdk.yayin': { kind: 'inline', alias: 'quality.tdk.yayin', tr: 'TDK · Sürüm ve yayın durumu' },
+  'tdk.antet': { kind: 'inline', alias: 'quality.tdk.antet', tr: 'TDK · Antet bilgisi' },
+  'tdk.kaynak': { kind: 'inline', alias: 'quality.tdk.kaynak', tr: 'TDK · Doküman kodu ve rapor kaynağı' },
+  'tdk.hazirlayan': { kind: 'inline', alias: 'quality.tdk.hazirlayan', tr: 'TDK · Kayıtlı hazırlayan' },
+  'tdk.kontrol': { kind: 'inline', alias: 'quality.tdk.kontrol', tr: 'TDK · Kayıtlı kontrol eden' },
+  'tdk.onay': { kind: 'inline', alias: 'quality.tdk.onay', tr: 'TDK · Kayıtlı onaylayan' },
+  'tdk.sahip': { kind: 'inline', alias: 'quality.tdk.sahip', tr: 'TDK · Doküman sahibi' },
+  'tdk.aciklama': { kind: 'inline', alias: 'quality.tdk.aciklama', tr: 'TDK · Sistem tanımı' },
+  'tdk.referanslar': { kind: 'block', alias: 'quality.tdk.referanslar', tr: 'TDK · İlgili dokümanlar' },
+  'tdk04.muayene': { kind: 'block', alias: 'quality.tdk04.muayene', tr: 'TDK · Muayene tablosu' },
+  'tdk15.yontem': { kind: 'block', alias: 'quality.tdk15.yontem', tr: 'TDK · Vasıflandırma yöntemleri' },
+  'tdk.emniyet': { kind: 'block', alias: 'quality.tdk.emniyet', tr: 'TDK · Emniyet başlığı altındaki maddeler' },
+  'tdk.oncelik': { kind: 'block', alias: 'quality.tdk.oncelik', tr: 'TDK · Madde öncelikleri' },
+  'tdk21.izler': { kind: 'block', alias: 'quality.tdk21.izler', tr: 'TDK · Test ve gereksinim eşleşmeleri' },
+  'tdk22.sonuclar': { kind: 'block', alias: 'quality.tdk22.sonuclar', tr: 'TDK · Tekil test sonuçları' },
+  'tdk.sorunlar': { kind: 'block', alias: 'quality.tdk.sorunlar', tr: 'TDK · Engelli ve başarısız testler' },
+  'tdk.iyilestirme': { kind: 'block', alias: 'quality.tdk.iyilestirme', tr: 'TDK · Önerilen test işlemleri' },
+  'tdk.gunluk': { kind: 'block', alias: 'quality.tdk.gunluk', tr: 'TDK · Koşum günlüğü' },
   // satir ici metin
   'belge.kod': { kind: 'inline', alias: 'doc.code', tr: 'Belge kodu (ör. SGD-01)' },
   'belge.numara': { kind: 'inline', alias: 'doc.number', tr: 'Belge numarası (atanmamışsa boş)' },
@@ -624,7 +658,13 @@ export function analyzeTemplate(buffer, { fileName = '' } = {}) {
           report.hasContentPlaceholder = true;
           if (++contentCount > 1)
             issue('DUPLICATE_CONTENT_PLACEHOLDER', 'Belgede yalnızca bir {{icerik}} alanı bırakın.', part);
-        } else if (!contentCount && ['izlenebilirlik', 'dogrulama_matrisi'].includes(ph.name))
+        } else if (
+          !contentCount &&
+          (['izlenebilirlik', 'dogrulama_matrisi'].includes(ph.name) ||
+            (ph.name.startsWith('tdk') &&
+              !/^tdk(?:17|18|20|24|29|31)\.(?:kimlik|sistem|ozet|kararlar)$/.test(ph.name) &&
+              !['tdk.referanslar', 'tdk16.kimlik', 'tdk16.sistem', 'tdk16.ozet', 'tdk16.kararlar'].includes(ph.name)))
+        )
           issue('MATRIX_BEFORE_CONTENT', 'Matris alanını {{icerik}} alanından sonraya taşıyın.', part);
       }
     }
@@ -635,6 +675,13 @@ export function analyzeTemplate(buffer, { fileName = '' } = {}) {
   for (const extra of ['word/footnotes.xml', 'word/endnotes.xml'])
     if (pkg.has(extra)) scan(extra, pkg.text(extra), 'note');
   report.placeholders = [...counts.values()];
+  // Edited copies must still identify one output format. Each results table depends on the body.
+  const tdkFields = report.placeholders.filter((p) => p.known && p.name.startsWith('tdk'));
+  if (tdkFields.length) {
+    const markers = tdkFields.filter((p) => Object.values(TDK_MARKERS).includes(p.name));
+    if (markers.length !== 1 || markers[0].count !== 1)
+      issue('TDK_FORMAT', 'Tek bir TDK şablonunun ana tablo alanını bir kez kullanın.', 'word/document.xml');
+  }
   report.unknownPlaceholders = [...new Set(report.placeholders.filter((p) => !p.known).map((p) => p.name))];
   for (const u of report.unknownPlaceholders)
     warnings.push({
@@ -954,6 +1001,20 @@ function addBanner(xml, kind, text, styleId) {
   return xml.replace(/<\/w:ftr>\s*$/, () => `${para}</w:ftr>`);
 }
 
+// Edit only the outgoing header string, never the cached template or the
+// archived publication. Both old .doc conversions and Word use VML WordArt.
+function withoutPrintedCopyNotice(xml) {
+  return xml.replace(/<w:pict\b[^>]*>[\s\S]*?<\/w:pict>/g, (pict) => {
+    if (/<(?:v:imagedata|w:drawing|w:txbxContent)\b/.test(pict)) return pict;
+    const text = /<v:textpath\b[^>]*\bstring="([^"]*)"/
+      .exec(pict)?.[1]
+      ?.replace(/&#(?:10|13|x0?[ad]);/gi, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    return text === 'BASILI HALİ KONTROLSÜZ KOPYADIR' || text === 'UNCONTROLLED WHEN PRINTED' ? '' : pict;
+  });
+}
+
 function addWatermark(xml, text) {
   let out = ensureRootNs(xml, 'w:hdr', [VML_NS, O_NS]);
   const run = watermarkRun(text);
@@ -1031,6 +1092,7 @@ function customPropsXml(existing, props) {
  *   blocks: {ad: async (write, ph) => void}, // blok uretecileri
  *   banner?: { text, position: 'header'|'footer'|'both'|'none' },
  *   watermark?: string|null,
+ *   omitPrintedCopyNotice?: boolean,
  *   media: { list: [{rid, name, img}] },     // govdeye eklenen gorseller (uretim sirasinda dolar)
  *   customProps?: {ad: deger}, title?: string
  * }
@@ -1070,7 +1132,7 @@ export async function renderTemplate(pkg, zip, ctx) {
     newRels.push({ id: freshId('rIdGSty'), type: `${R}/styles`, target: 'styles.xml' });
 
   // Belge: yer tutucular + bloklar
-  let main = pkg.text('word/document.xml');
+  let main = ctx.documentXml ?? pkg.text('word/document.xml');
   const blocks = [];
   const fields = [];
   main = fillPart(main, ctx, 'body', blocks, fields, stats);
@@ -1196,6 +1258,7 @@ export async function renderTemplate(pkg, zip, ctx) {
     if (!pkg.has(h) || written.has(h)) continue;
     const f = [];
     let xml = fillPart(pkg.text(h), ctx, 'header', [], f, stats);
+    if (ctx.omitPrintedCopyNotice) xml = withoutPrintedCopyNotice(xml);
     if (wantHeaderBanner && !bannerInPart(h)) xml = addBanner(xml, 'header', ctx.banner.text, fmt.st.header);
     if (ctx.watermark) xml = addWatermark(xml, ctx.watermark);
     await put(h, expandFieldMarkers(xml, f));

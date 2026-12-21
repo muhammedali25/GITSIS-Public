@@ -1,4 +1,4 @@
-import {versionNumber} from '../../utils/docRevision.js'
+import { versionNumber } from '../../utils/docRevision.js'
 export const stages = [
   'draft',
   'review',
@@ -25,7 +25,7 @@ export function stageText(stage, t) {
   return t(stages.includes(stage) ? 'docStage.' + stage : 'spec.status.' + stage)
 }
 export function documentVersion(doc) {
- return versionNumber(doc.versionLabel || doc.baseline?.label)
+  return versionNumber(doc.versionLabel || doc.baseline?.label)
 }
 export const comparisonSearch = (id) =>
   'doc=' + encodeURIComponent(id) + '&view=history&compare=versions'

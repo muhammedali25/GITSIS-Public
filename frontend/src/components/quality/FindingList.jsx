@@ -3,8 +3,10 @@
 //  Her satır: ciddiyet, kural adı, ileti, işaretli parça, öneri; `actions(f)` ile satır eylemleri.
 // ============================================================================
 import SeverityBadge from './SeverityBadge.jsx'
+import AcceptanceBars from './AcceptanceBars.jsx'
 import { clip, ruleKey } from './qualityUtils.js'
 import { useT } from '../rich/useT.js'
+import { getUiLang } from '../../utils/uiLang.js'
 import '../../styles/motion-trace.css'
 
 export default function FindingList({
@@ -16,6 +18,7 @@ export default function FindingList({
   closedIds,
 }) {
   const t = useT()
+  const lang = getUiLang()
   if (!findings?.length) return null
   return (
     <ul className="divide-y divide-ui-line" data-testid={testId}>
@@ -56,10 +59,12 @@ export default function FindingList({
                 </span>
               )}
             </div>
-            <p className="text-ui-text">{f.message}</p>
+            <p className="text-ui-text">{f.messages?.[lang] ?? f.message}</p>
+            {f.ruleId === 'QA-TEST-CRITERIA' && <AcceptanceBars finding={f} lang={lang} animate />}
             {f.suggestion && (
               <p className="text-xs text-ui-text-2">
-                <span className="font-semibold">{t('qa.finding.suggestion')}:</span> {f.suggestion}
+                <span className="font-semibold">{t('qa.finding.suggestion')}:</span>{' '}
+                {f.suggestions?.[lang] ?? f.suggestion}
               </p>
             )}
           </div>

@@ -9,7 +9,7 @@
 //  dosyalik, yazdirmaya hazir HTML olarak akitir.
 //
 //  Query:
-//    format      docx (varsayilan) | html | xlsx (yalniz documentId ile: belge tablosu, docTableExport.js)
+//    format      docx (varsayilan) | html | xlsx (özgün çalışma kitabı veya canlı belge tablosu)
 //    types       virgulle gereksinim tipleri (varsayilan: hepsi)
 //    rootId      alt agac koku (gereksinim id; kok dahil)
 //    include     tests,links,attributes,history (varsayilan: tests,links)
@@ -19,7 +19,7 @@
 //    documentId  Faz 1 (IP-1.4): agac yerine bir BELGE KABININ (Document)
 //                dugum sirasi — gercek basliklar (bolum numarali), bilgi metni
 //                paragraflari, gereksinim ve test maddeleri. types/rootId ile
-//                birlikte kullanilmaz; baseline ile birlikte henuz desteklenmez.
+//                birlikte kullanilmaz. Belge baseline'ında varsayılan hedef kök belgedir.
 //
 //  GUVENLIK
 //    - Proje izolasyonu: :pid altinda mount edilir (projectAccessGuard) ve
@@ -43,7 +43,9 @@ import { logger } from './logger.js';
 import express from 'express';
 import { randomUUID } from 'node:crypto';
 import { createPrismaClient } from './db.js';
-import { currentClearance, withAccessScope } from './access.js';
+import { assertClearance, currentClearance, withAccessScope } from './access.js';
+import { assertOfficeExport, isNativeOffice, readOfficeArtifact } from './euroOfficeArtifact.js';
+import { validateOfficeBytes } from './euroOfficeStorage.js';
 import { isValidClearanceLevel } from './constants.js';
 import { currentModel, TREE_LINK_TYPE, VERIFICATION_LINK_TYPE } from './dataModel.js';
 
@@ -61,6 +63,7 @@ import { enumLabel, itemTypeLabel } from './reportLabels.js';
 import { effectiveStateMap } from './workflowRoutes.js';
 import { TEST_DESCRIPTION_ATTRIBUTES, TEST_DESCRIPTION_ATTRIBUTE_EN } from './docProfiles.js';
 import { contentHashSql, legacyContentHashSql } from './testRuns.js';
+import { checkTdk, isTdk } from './tdkWord.js';
 import { loadDocumentNodes, buildOutline } from './specDocuments.js';
 import {
   effectiveOptions,
@@ -279,7 +282,7 @@ export const markLabel = (t, level) => `${level} – ${t.marks[level - 1] || lev
 // ---------------------------------------------------------------------------
 export function parseDocQuery(q = {}) {
   const format = q.format === undefined ? 'docx' : String(q.format).toLowerCase();
-  // xlsx: belge kabının tablo çıktısı (docTableExport.js); yalnız documentId ile.
+  // XLSX dispatch depends on the selected live or frozen document.
   if (format !== 'docx' && format !== 'html' && format !== 'xlsx')
     throw bad("format değeri 'docx', 'html' veya 'xlsx' olmalıdır.");
 
@@ -333,8 +336,9 @@ export function parseDocQuery(q = {}) {
   // 7a: sablon secimi (belge kabi + docx): auto (tipin yuklenen sablonu, yoksa yerlesik varsayilan
   // sablon) | default (yerlesik varsayilan sablon) | none (eski yazici).
   const template = q.template === undefined || q.template === '' ? 'auto' : String(q.template).toLowerCase();
-  if (!['auto', 'default', 'none'].includes(template))
-    throw bad("template değeri 'auto', 'default' veya 'none' olmalıdır.");
+  if (!['auto', 'default', 'none'].includes(template) && !isTdk(template)) throw bad('Bilinmeyen Word şablonu.');
+  if (isTdk(template) && (!documentId || baselineId || format !== 'docx'))
+    throw bad('TDK biçimi için güncel bir doküman ve Word çıktısı seçin.');
 
   return {
     format,
@@ -569,7 +573,8 @@ export function frozenEndpoint(link, access) {
   return row;
 }
 
-export async function snapshotSource(pid, snapshot, { reqTypes, testTypes }) {
+export async function snapshotSource(pid, snapshot, liveTypes, frozenTypes = liveTypes) {
+  const { reqTypes, testTypes } = frozenTypes;
   const sid = snapshot.id;
   const clr = currentClearance() ?? 1;
   let linkCache = null;
@@ -664,7 +669,7 @@ export async function snapshotSource(pid, snapshot, { reqTypes, testTypes }) {
                            SELECT 1 FROM "Requirement" r WHERE r.id = i.data->>'outsideId'
                              AND r."projectId" = ${pid} AND r."clearanceLevel" <= ${level}
                              AND (${!access.qdms} OR r."deletedAt" IS NULL)
-                             AND r.type = ANY(${reqTypes}::text[]))))
+                             AND r.type = ANY(${liveTypes.reqTypes}::text[]))))
                      OR (i.data->>'outsideEntityType' = 'testcase'
                          AND i.data->>'outsideType' = ANY(${testTypes}::text[])
                          AND ((${!access.qdms} AND NOT EXISTS (
@@ -673,7 +678,7 @@ export async function snapshotSource(pid, snapshot, { reqTypes, testTypes }) {
                            SELECT 1 FROM "TestCase" t WHERE t.id = i.data->>'outsideId'
                              AND t."projectId" = ${pid} AND t."clearanceLevel" <= ${level}
                              AND (${!access.qdms} OR t."deletedAt" IS NULL)
-                             AND t.type = ANY(${testTypes}::text[])))))
+                             AND t.type = ANY(${liveTypes.testTypes}::text[])))))
                    THEN i.data END AS endpoint,
                  COALESCE((i.data->>'isSuspect')::boolean, false) AS "isSuspect"
           FROM "SnapshotItem" i
@@ -1602,7 +1607,7 @@ export function bufferedWriter(write) {
   };
 }
 
-async function writeDocx(res, ctx) {
+async function writeDocx(res, ctx, editorSource = false) {
   const { t, ordered, marking, meta } = ctx;
   const media = wordMedia(ctx);
   const zip = new ZipStreamWriter(res);
@@ -1614,57 +1619,59 @@ async function writeDocx(res, ctx) {
     const out = bufferedWriter(write);
     await out.w(`${XML_DECL}<w:document ${W_NS}><w:body>`);
 
-    // --- Kapak sayfasi ---------------------------------------------------
-    await out.w(wpara(wrun(meta.projectName), pStyle('Title')));
-    await out.w(wpara(wrun(meta.docTitle || t.docTitle), pStyle('Subtitle')));
-    const infoRows = [
-      [t.date, meta.date],
-      [t.author, meta.author],
-      [t.baseline, meta.baselineLabel || t.live],
-      [t.scope, meta.scopeText],
-      [t.marking, markLabel(t, marking)],
-      [t.content, `${meta.requirementCount ?? ordered.length} ${t.reqCount}`],
-    ].map(([k, v]) => [{ v: k, shade: LABEL_SHADE, bold: true }, v]);
-    await out.w(docxTable([2600, 7038], infoRows));
-    if (meta.signatures?.length) {
-      await out.w(wpara(wrun(t.signatures), pStyle('Heading1')));
-      const head = [t.sigMeaning, t.sigName, t.sigDecision, t.sigDate, t.sigHash].map((v) => ({
-        v,
-        shade: LABEL_SHADE,
-        bold: true,
-      }));
-      await out.w(docxTable([1700, 2200, 2300, 1700, 1738], [head, ...signatureTableRows(t, meta.signatures)]));
-    }
-    await out.w('<w:p><w:r><w:br w:type="page"/></w:r></w:p>');
-
-    // --- Icindekiler (statik sonuc + guncellenebilir TOC alani) -----------
-    await out.w(wpara(wrun(t.toc), pStyle('TOCHeading')));
-    const tocEntries = ordered
-      .map((e, i) => ({ e, id: i + 1 }))
-      .filter(({ e }) => e.depth < TOC_DEPTH && (!ctx.documentMode || e.kind === 'heading'));
-    const tocLine = (e, id) =>
-      `<w:hyperlink w:anchor="_Toc${id}" w:history="1">${wrun(
-        e.kind === 'heading'
-          ? `${e.number}  ${e.node.title}`
-          : `${e.number}  ${e.node.text_id}${e.node.title ? ` — ${e.node.title}` : ''}`,
-      )}</w:hyperlink>`;
-    const fieldBegin =
-      '<w:r><w:fldChar w:fldCharType="begin" w:dirty="true"/></w:r>' +
-      `<w:r><w:instrText xml:space="preserve"> TOC \\o "1-${TOC_DEPTH}" \\h \\z \\u </w:instrText></w:r>` +
-      '<w:r><w:fldChar w:fldCharType="separate"/></w:r>';
-    if (tocEntries.length === 0) {
-      await out.w(wpara(`${fieldBegin}<w:r><w:fldChar w:fldCharType="end"/></w:r>`));
-    } else {
-      for (let i = 0; i < tocEntries.length; i++) {
-        const { e, id } = tocEntries[i];
-        await out.w(
-          wpara(`${i === 0 ? fieldBegin : ''}${tocLine(e, id)}`, pStyle(`TOC${Math.min(e.depth + 1, TOC_DEPTH)}`)),
-        );
+    // A working copy must not turn report metadata into editable paragraphs.
+    if (!editorSource) {
+      // --- Kapak sayfasi ---------------------------------------------------
+      await out.w(wpara(wrun(meta.projectName), pStyle('Title')));
+      await out.w(wpara(wrun(meta.docTitle || t.docTitle), pStyle('Subtitle')));
+      const infoRows = [
+        [t.date, meta.date],
+        [t.author, meta.author],
+        [t.baseline, meta.baselineLabel || t.live],
+        [t.scope, meta.scopeText],
+        [t.marking, markLabel(t, marking)],
+        [t.content, `${meta.requirementCount ?? ordered.length} ${t.reqCount}`],
+      ].map(([k, v]) => [{ v: k, shade: LABEL_SHADE, bold: true }, v]);
+      await out.w(docxTable([2600, 7038], infoRows));
+      if (meta.signatures?.length) {
+        await out.w(wpara(wrun(t.signatures), pStyle('Heading1')));
+        const head = [t.sigMeaning, t.sigName, t.sigDecision, t.sigDate, t.sigHash].map((v) => ({
+          v,
+          shade: LABEL_SHADE,
+          bold: true,
+        }));
+        await out.w(docxTable([1700, 2200, 2300, 1700, 1738], [head, ...signatureTableRows(t, meta.signatures)]));
       }
-      await out.w(wpara('<w:r><w:fldChar w:fldCharType="end"/></w:r>'));
-    }
-    await out.w('<w:p><w:r><w:br w:type="page"/></w:r></w:p>');
+      await out.w('<w:p><w:r><w:br w:type="page"/></w:r></w:p>');
 
+      // --- Icindekiler (statik sonuc + guncellenebilir TOC alani) -----------
+      await out.w(wpara(wrun(t.toc), pStyle('TOCHeading')));
+      const tocEntries = ordered
+        .map((e, i) => ({ e, id: i + 1 }))
+        .filter(({ e }) => e.depth < TOC_DEPTH && (!ctx.documentMode || e.kind === 'heading'));
+      const tocLine = (e, id) =>
+        `<w:hyperlink w:anchor="_Toc${id}" w:history="1">${wrun(
+          e.kind === 'heading'
+            ? `${e.number}  ${e.node.title}`
+            : `${e.number}  ${e.node.text_id}${e.node.title ? ` — ${e.node.title}` : ''}`,
+        )}</w:hyperlink>`;
+      const fieldBegin =
+        '<w:r><w:fldChar w:fldCharType="begin" w:dirty="true"/></w:r>' +
+        `<w:r><w:instrText xml:space="preserve"> TOC \\o "1-${TOC_DEPTH}" \\h \\z \\u </w:instrText></w:r>` +
+        '<w:r><w:fldChar w:fldCharType="separate"/></w:r>';
+      if (tocEntries.length === 0) {
+        await out.w(wpara(`${fieldBegin}<w:r><w:fldChar w:fldCharType="end"/></w:r>`));
+      } else {
+        for (let i = 0; i < tocEntries.length; i++) {
+          const { e, id } = tocEntries[i];
+          await out.w(
+            wpara(`${i === 0 ? fieldBegin : ''}${tocLine(e, id)}`, pStyle(`TOC${Math.min(e.depth + 1, TOC_DEPTH)}`)),
+          );
+        }
+        await out.w(wpara('<w:r><w:fldChar w:fldCharType="end"/></w:r>'));
+      }
+      await out.w('<w:p><w:r><w:br w:type="page"/></w:r></w:p>');
+    }
     // --- Govde -------------------------------------------------------------
     let seq = 0;
     await forEachBlock({
@@ -1679,34 +1686,35 @@ async function writeDocx(res, ctx) {
       },
     });
 
-    await out.w(lossParagraph(ctx));
-    // --- Izlenebilirlik ozeti ----------------------------------------------
-    await out.w(wpara(wrun(t.summary), pStyle('Heading1')));
-    const cols = summaryColumns(ctx);
-    const widths = cols.map((c) => c.w);
-    await out.w(
-      `<w:tbl><w:tblPr><w:tblStyle w:val="TableGrid"/><w:tblW w:w="${CONTENT_W}" w:type="dxa"/><w:tblLayout w:type="fixed"/></w:tblPr>` +
-        `<w:tblGrid>${widths.map((w) => `<w:gridCol w:w="${w}"/>`).join('')}</w:tblGrid>`,
-    );
-    const rowXml = (cells, isHead) =>
-      `<w:tr><w:trPr><w:cantSplit/>${isHead ? '<w:tblHeader/>' : ''}</w:trPr>${cells
-        .map((c, i) => docxCell(widths[i], c, { shade: isHead ? 'D9E2F3' : undefined, bold: isHead }))
-        .join('')}</w:tr>`;
-    await out.w(
-      rowXml(
-        cols.map((c) => c.head),
-        true,
-      ),
-    );
-    for (const s of ctx.summary)
+    if (!editorSource) {
+      await out.w(lossParagraph(ctx));
+      // --- Izlenebilirlik ozeti ----------------------------------------------
+      await out.w(wpara(wrun(t.summary), pStyle('Heading1')));
+      const cols = summaryColumns(ctx);
+      const widths = cols.map((c) => c.w);
+      await out.w(
+        `<w:tbl><w:tblPr><w:tblStyle w:val="TableGrid"/><w:tblW w:w="${CONTENT_W}" w:type="dxa"/><w:tblLayout w:type="fixed"/></w:tblPr>` +
+          `<w:tblGrid>${widths.map((w) => `<w:gridCol w:w="${w}"/>`).join('')}</w:tblGrid>`,
+      );
+      const rowXml = (cells, isHead) =>
+        `<w:tr><w:trPr><w:cantSplit/>${isHead ? '<w:tblHeader/>' : ''}</w:trPr>${cells
+          .map((c, i) => docxCell(widths[i], c, { shade: isHead ? 'D9E2F3' : undefined, bold: isHead }))
+          .join('')}</w:tr>`;
       await out.w(
         rowXml(
-          cols.map((c) => c.get(s)),
-          false,
+          cols.map((c) => c.head),
+          true,
         ),
       );
-    await out.w(`</w:tbl>${wpara('', pStyle('Spacer'))}`);
-
+      for (const s of ctx.summary)
+        await out.w(
+          rowXml(
+            cols.map((c) => c.get(s)),
+            false,
+          ),
+        );
+      await out.w(`</w:tbl>${wpara('', pStyle('Spacer'))}`);
+    }
     // --- Bolum ozellikleri: A4, ust/alt bilgi ------------------------------
     await out.w(
       '<w:sectPr><w:headerReference w:type="default" r:id="rIdHeader1"/><w:footerReference w:type="default" r:id="rIdFooter1"/>' +
@@ -2005,25 +2013,25 @@ export async function writeAudit(pid, req, entry) {
 
 // 5a: belge baseline'inin donmus belge ust verisi + ana hatti (bolum numaralari o anki).
 export async function frozenDocument(snapshotId, documentId) {
+  const docItem = await prisma.snapshotItem.findFirst({
+    where: { snapshotId, entityType: 'document', entityId: documentId },
+    select: { data: true },
+  });
+  if (!docItem) throw bad("Belge bu baseline'da yok.", 404);
+  const document = { ...docItem.data, id: documentId };
+  if (isNativeOffice(document)) return { document, nodes: [] };
   const rows = await prisma.snapshotItem.findMany({
     where: {
       snapshotId,
-      OR: [
-        { entityType: 'document', entityId: documentId },
-        { entityType: 'documentNode', data: { path: ['documentId'], equals: documentId } },
-      ],
+      entityType: 'documentNode',
+      data: { path: ['documentId'], equals: documentId },
     },
-    take: DOC_LIMITS.maxRequirements + 2,
-    select: { entityType: true, entityId: true, data: true },
+    take: DOC_LIMITS.maxRequirements + 1,
+    select: { data: true },
   });
-  const docItem = rows.find((r) => r.entityType === 'document' && r.entityId === documentId);
-  if (!docItem) throw bad("Belge bu baseline'da yok.", 404);
-  if (rows.length > DOC_LIMITS.maxRequirements + 1) throw tooBig('Dondurulmuş belge düğüm sınırını aşıyor.');
-  const nodes = rows
-    .filter((r) => r.entityType === 'documentNode' && r.data?.documentId === documentId)
-    .map((r) => r.data)
-    .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
-  return { document: { ...docItem.data, id: documentId }, nodes };
+  if (rows.length > DOC_LIMITS.maxRequirements) throw tooBig('Dondurulmuş belge düğüm sınırını aşıyor.');
+  const nodes = rows.map((r) => r.data).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+  return { document, nodes };
 }
 
 // 5a: baseline imza tablosu satirlari (imzacilar + atilmis imzalar; gizlilik baseline'dan).
@@ -2075,7 +2083,7 @@ export function signatureTableRows(t, signatures) {
   ]);
 }
 
-function documentEntries(nodes, skeleton) {
+export function documentEntries(nodes, skeleton) {
   const byId = new Map(skeleton.map((r) => [r.id, r]));
   const ordered = [];
   nodes.forEach((n, i) => {
@@ -2115,7 +2123,7 @@ function documentEntries(nodes, skeleton) {
   return ordered;
 }
 
-function exportContext({
+export function exportContext({
   pid,
   project,
   docRow,
@@ -2188,14 +2196,14 @@ function exportContext({
 
 // Parmak izlerini testRuns.js ile aynı PostgreSQL kurallarıyla, sadece yakalanan
 // içerikten hesapla. Hazırlama sırasında eklenen yeni koşum bu dosyaya giremez.
-function capturedRuns(tests, runs) {
+function capturedRuns(tests, runs, db = prisma) {
   const byId = new Map(tests.map((r) => [r.id, r]));
   const byTest = new Map();
   for (const run of runs) {
     if (!byTest.has(run.testCaseId)) byTest.set(run.testCaseId, []);
     byTest.get(run.testCaseId).push(run);
   }
-  return async (ids) => {
+  return async (ids, allAttempts = false) => {
     const input = ids
       .filter((id) => byTest.has(id))
       .map((id) => {
@@ -2203,11 +2211,22 @@ function capturedRuns(tests, runs) {
         return { id, title, description, preconditions, verificationMethod, steps };
       });
     const results = new Map();
-    if (!input.length) return results;
-    const hashes = await prisma.$queryRaw`
+    if (!input.length) return allAttempts ? [] : results;
+    const hashes = await db.$queryRaw`
       SELECT t.id, ${contentHashSql('t')} AS h, ${legacyContentHashSql('t')} AS lh
       FROM jsonb_to_recordset(${JSON.stringify(input)}::jsonb)
         AS t(id text, title text, description text, preconditions text, "verificationMethod" text, steps jsonb)`;
+    if (allAttempts) {
+      return hashes
+        .flatMap(({ id, h, lh }) =>
+          byTest.get(id).map((run) => ({
+            ...run,
+            executedAt: new Date(run.executedAt),
+            current: run.contentHash === h || run.contentHash === lh,
+          })),
+        )
+        .sort((a, b) => a.seq - b.seq);
+    }
     for (const { id, h, lh } of hashes) {
       let latest = null;
       for (const run of byTest.get(id)) {
@@ -2220,7 +2239,7 @@ function capturedRuns(tests, runs) {
   };
 }
 
-function capturedSource(cap, perms, level) {
+function capturedSource(cap, perms, level, db = prisma) {
   const rows = (kind) => cap.items.filter((it) => it.entityType === kind).map((it) => it.data);
   const skeleton = rows('requirement');
   const tests = rows('testcase');
@@ -2255,7 +2274,7 @@ function capturedSource(cap, perms, level) {
     tests: lookup(tests, 'testcase'),
     states: (items) => frozenStates(workflows, items),
     testAttributeDefs: () => attributes('testcase'),
-    lastRuns: capturedRuns(tests, rows('testRun')),
+    lastRuns: capturedRuns(tests, rows('testRun'), db),
     links(ids) {
       const wanted = new Set(ids);
       return links.filter((l) => wanted.has(l.fromId) || wanted.has(l.toId));
@@ -2295,15 +2314,45 @@ async function capturedPlan(pid, doc, q, templateId) {
   return { pkg, fmt: planFormat(pkg), opts, source: 'uploaded', template, docType };
 }
 
-export async function renderCapturedDocx(pid, { cap, perms, clearanceLevel, wordParticipants }, templateId) {
+export async function renderCapturedDocx(
+  pid,
+  { cap, perms, clearanceLevel, wordParticipants, wordPublication },
+  templateId,
+) {
   const docRow = cap.items.find((it) => it.entityType === 'document' && it.data.root).data;
-  const project = await prisma.project.findUnique({
+  const db = wordPublication?.tx || prisma;
+  if (
+    wordPublication &&
+    (!isTdk(wordPublication.cover?.format) ||
+      templateId ||
+      isNativeOffice(docRow) ||
+      wordPublication.flow.documentId !== docRow.id ||
+      wordPublication.flow.projectId !== pid)
+  )
+    throw bad('Konfigürasyon çıktısı için geçersiz kaynak.', 409);
+  if (isNativeOffice(docRow)) {
+    // This renderer promises DOCX bytes to its caller, even for a captured revision.
+    assertOfficeExport({ officeFormat: docRow.euroOfficeFormat, templateId });
+    if (
+      !isValidClearanceLevel(clearanceLevel) ||
+      Math.max(cap.clearance || 1, docRow.clearanceLevel || 1) > clearanceLevel
+    )
+      throw Object.assign(bad('Doküman onay dosyasının gizlilik derecesini aşıyor.', 409), { code: 'QDMS_INCOMPLETE' });
+    const bytes = await readOfficeArtifact(prisma, pid, docRow);
+    if (bytes.length > 20 * 1024 * 1024)
+      throw Object.assign(tooBig('Doküman 20 MiB sınırını aşıyor.'), { code: 'QDMS_TOO_LARGE' });
+    return bytes;
+  }
+  const project = await db.project.findUnique({
     where: { id: pid },
     select: { id: true, name: true, codePrefix: true, baselineSignatureRoles: true },
   });
   if (!project) throw bad('Proje bulunamadı.', 404);
   const q = parseDocQuery({ documentId: docRow.id, include: 'tests,links,attributes' });
-  const plan = await capturedPlan(pid, docRow, q, templateId);
+  if (wordPublication) q.template = wordPublication.cover.format;
+  const plan = wordPublication
+    ? await planTemplatedExport(pid, docRow, q, {}, wordPublication)
+    : await capturedPlan(pid, docRow, q, templateId);
   const requiredLevel = Math.max(
     cap.clearance || 1,
     docRow.clearanceLevel || 1,
@@ -2316,7 +2365,8 @@ export async function renderCapturedDocx(pid, { cap, perms, clearanceLevel, word
     });
   // Onaylanan baytlar aynen yayımlanır. Profilde açıkça istenen filigran korunur.
   if (plan.opts.watermark === 'auto') plan.opts.watermark = 'never';
-  const data = capturedSource(cap, perms, clearanceLevel);
+  const data = capturedSource(cap, perms, clearanceLevel, db);
+  if (wordPublication) checkTdk(plan.tdk, data.ordered, q, allowedTypes(perms, 'read', 'testcase'));
   const ctx = exportContext({
     ...data,
     pid,
@@ -2330,6 +2380,7 @@ export async function renderCapturedDocx(pid, { cap, perms, clearanceLevel, word
   });
   ctx.qdms = true;
   ctx.wordParticipants = wordParticipants;
+  ctx.wordPublication = wordPublication;
   // Nextcloud taşıyıcısının kabul edeceği boyutu üretim sırasında sınırla.
   const chunks = [];
   let size = 0;
@@ -2386,11 +2437,88 @@ async function liveExportMarking(pid, ordered, q, initial, reqTypes, testTypes) 
   return level;
 }
 
-export async function exportDocumentHandler(req, res) {
+async function sendOfficeDocument(req, res, q, doc, snapshot) {
+  const pid = req.params.pid;
+  const marking = Math.max(doc.clearanceLevel || 1, snapshot?.clearanceLevel || 1);
+  assertClearance(marking);
+  const format = assertOfficeExport({
+    format: q.format,
+    officeFormat: doc.euroOfficeFormat,
+    lang: q.lang,
+    template: q.template,
+    templateId: req.query.templateId,
+    roundTrip: req.gitsisRoundTrip || ['1', 'true'].includes(String(req.query.roundTrip)),
+  });
+  const bytes = await readOfficeArtifact(prisma, pid, doc, q.lang);
+  if (format === 'xlsx') await validateOfficeBytes(bytes, format, q.lang);
+  const stamp = new Date().toISOString().slice(0, 10);
+  const fileBase = `${safeFileName(doc.documentNumber || doc.code)}_${safeFileName(doc.title)}_${stamp}`;
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Classification-Level', String(marking));
+  res.setHeader(
+    'Content-Type',
+    format === 'xlsx'
+      ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+      : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  );
+  res.setHeader('Content-Disposition', `attachment; filename="${fileBase}.${format}"`);
+  await writeAudit(pid, req, {
+    clearanceLevel: marking,
+    entityId: q.baselineId || null,
+    field: format,
+    newValue: JSON.stringify({
+      format,
+      documentId: doc.id,
+      baselineId: q.baselineId,
+      euroOfficeHash: doc.euroOfficeHash,
+      marking,
+      completed: true,
+    }),
+    message: `Özgün ${format.toUpperCase()} dosyası dışa aktarıldı.`,
+  });
+  res.end(bytes);
+}
+
+// Always use the current owner, including when the requested file was frozen
+// before an ownership transfer. Editor rendering is an internal call only.
+async function assertTextExportOwner(req, row, frozen) {
+  const projectId = req.params.pid;
+  const live = frozen
+    ? await prisma.document.findFirst({
+        where: { id: row.id, projectId },
+        select: { ownerId: true, typeKey: true, euroOfficeHash: true, euroOfficeFormat: true },
+      })
+    : row;
+  if (live?.ownerId && live.ownerId === req.auth?.userId) return;
+  const keys = [...new Set([row.typeKey, live?.typeKey].filter(Boolean))];
+  if (
+    isNativeOffice(row) ||
+    isNativeOffice(live) ||
+    (keys.length &&
+      (await prisma.documentType.findFirst({
+        where: { projectId, key: { in: keys }, authoringPurpose: 'text' },
+        select: { key: true },
+      })))
+  ) {
+    const message =
+      req.query?.lang === 'en'
+        ? 'Only the owner can download this document.'
+        : 'Serbest dokümanı yalnızca sahibi indirebilir.';
+    throw Object.assign(bad(message, 403), { code: 'DOCUMENT_OWNER_ONLY' });
+  }
+}
+
+export async function exportDocumentHandler(req, res, options = {}) {
   {
     const pid = req.params.pid;
     const q = parseDocQuery(req.query);
-    if (q.format === 'xlsx') return exportDocumentTableXlsx(req, res, q);
+    if (q.format === 'xlsx' && !q.documentId && !q.baselineId)
+      throw bad(
+        q.lang === 'en'
+          ? 'Select a document or a document version for XLSX export.'
+          : 'XLSX çıktısı için bir doküman veya doküman sürümü seçin.',
+      );
     let t = L[q.lang];
 
     // Izin: `read` bilesen bazinda; yoksa 403.
@@ -2431,16 +2559,19 @@ export async function exportDocumentHandler(req, res) {
       });
       if (!snapshot) throw bad('Baseline bulunamadı.', 404);
       // 5a: belge baseline'i -> belge kabi modu (donmus ana hat) + imza tablosu.
+      let frozenTypes;
       if (snapshot.scope === 'document') {
         if (!q.documentId) q.documentId = snapshot.documentId;
         testTypes = allowedTypes(perms, 'read', 'testcase');
         const ids = Array.isArray(snapshot.documentIds) ? snapshot.documentIds : [snapshot.documentId];
-        if (!ids.includes(q.documentId)) throw bad('Belge bu baseline kapsamında değil.', 400);
-      } else if (q.documentId) throw bad('Belge kabının çıktısı yalnızca belge baseline üzerinden alınabilir.', 400);
-      source = await snapshotSource(pid, snapshot, { reqTypes, testTypes });
+        if (!q.documentId || !ids.includes(q.documentId)) throw bad('Belge bu baseline kapsamında değil.', 400);
+        const { assertDocumentSnapshotRead } = await import('./docBaselines.js');
+        frozenTypes = await assertDocumentSnapshotRead(req, pid, snapshot.id);
+      } else if (q.documentId || q.format === 'xlsx')
+        throw bad('Belge kabının çıktısı yalnızca belge baseline üzerinden alınabilir.', 400);
+      source = await snapshotSource(pid, snapshot, { reqTypes, testTypes }, frozenTypes);
       if (snapshot.scope === 'document') {
         if (snapshot.documentVersionLabel) source.label = `${snapshot.documentVersionLabel} — ${snapshot.name}`;
-        signatures = await baselineSignatureRows(pid, snapshot.id);
       }
     } else {
       source = liveSource(pid, { reqTypes, testTypes });
@@ -2457,6 +2588,15 @@ export async function exportDocumentHandler(req, res) {
         // Donmus belge: ust veri ve ana hat baseline'dan (belge sonradan degismis/silinmis olabilir).
         const frozen = await frozenDocument(source.snapshot.id, q.documentId);
         docRow = frozen.document;
+        await assertTextExportOwner(req, docRow, true);
+        if (isNativeOffice(docRow)) return sendOfficeDocument(req, res, q, docRow, source.snapshot);
+        if (q.format === 'xlsx')
+          throw bad(
+            q.lang === 'en'
+              ? 'Table export is available only for the live document.'
+              : 'Tablo çıktısı yalnızca canlı dokümandan alınır.',
+          );
+        signatures = await baselineSignatureRows(pid, source.snapshot.id);
         nodes = frozen.nodes;
         reqIds = nodes.filter((n) => n.requirementId).map((n) => n.requirementId);
         const wanted = new Set(reqIds);
@@ -2464,6 +2604,10 @@ export async function exportDocumentHandler(req, res) {
       } else {
         docRow = await prisma.document.findFirst({ where: { id: q.documentId, projectId: pid } });
         if (!docRow) throw bad('Belge bulunamadı.', 404);
+        if (!(req.internalExport === true && options.officePreview === true && !isNativeOffice(docRow)))
+          await assertTextExportOwner(req, docRow, false);
+        if (isNativeOffice(docRow)) return sendOfficeDocument(req, res, q, docRow, null);
+        if (q.format === 'xlsx') return exportDocumentTableXlsx(req, res, q);
         // V4: canli cikti belgenin GOSTERILEN surumunu basar (Baseline'dan beri degistiyse 1.1).
         docRow = await (await import('./docBaselines.js')).withEffectiveVersion(pid, docRow);
         nodes = buildOutline(await loadDocumentNodes(req, docRow.id, { withItems: false }));
@@ -2488,8 +2632,27 @@ export async function exportDocumentHandler(req, res) {
 
     // 7a: belge kabi Word ciktisi sablon motorundan (tipin sablonu ya da yerlesik varsayilan).
     let plan = null;
+    // Resolve all live Word downloads, including legacy default/none links,
+    // before deciding whether to use the template writer. Round trips have
+    // their own annotation format and frozen snapshots must stay independent.
+    if (q.format === 'docx' && docRow && !source.snapshot && !req.gitsisRoundTrip) {
+      const { readWordCover } = await import('./wordCover.js');
+      const { purposeKey } = await readWordCover(prisma, docRow.id);
+      if (purposeKey) {
+        if (!isTdk(purposeKey) || (isTdk(q.template) && q.template !== purposeKey))
+          throw bad('İstenen şablon doküman amacıyla uyuşmuyor.', 422, 'TDK_SOURCE');
+        q.template = purposeKey;
+      }
+    }
     if (q.format === 'docx' && docRow && q.template !== 'none') {
       plan = await planTemplatedExport(pid, docRow, q, req.query);
+      if (plan.tdk && !source.snapshot) {
+        const { wordCoverState } = await import('./wordCover.js');
+        const { view } = await wordCoverState(prisma, req, docRow, { req: reqTypes, test: testTypes });
+        if (!view.formats.includes(plan.tdk)) throw bad('Şablon bu doküman için uygun değil.', 422, 'TDK_SOURCE');
+      }
+      checkTdk(plan.tdk, ordered, q, testTypes, !source.snapshot && plan.wordCover?.purposeKey);
+      if (plan.tdk && req.gitsisRoundTrip) throw bad('TDK şablonu ile gidiş-dönüş yapılamaz.');
       t = L[q.lang];
     }
     // 7a (IP-7.8): Word gidis-donus disa aktarimi (roundTrip.js) — kimlik isaretli icerik denetimleri.
@@ -2513,7 +2676,7 @@ export async function exportDocumentHandler(req, res) {
     // kendi ozetinden gelir (proje geneli tablo Baseline'a girmez).
     let planRows = null;
     // V6 (S7): rol dali yerine tip verisi (featuresOf().wordTable === 'methods'; varsayilan TDAP).
-    if (plan && wordTableOf(plan.docType) === 'methods' && !source.snapshot) {
+    if (plan && !plan.tdk && wordTableOf(plan.docType) === 'methods' && !source.snapshot) {
       const pv = await planVerificationRows(pid, perms);
       planRows = pv.rows;
       marking = Math.max(marking, pv.marking);
@@ -2540,9 +2703,11 @@ export async function exportDocumentHandler(req, res) {
       perms,
     });
     const stamp = ctx.meta.iso.slice(0, 10);
-    const fileBase = docRow
-      ? `${safeFileName(docRow.documentNumber || docRow.code)}_${safeFileName(docRow.title)}_${stamp}`
-      : `Spec_${safeFileName(project.name)}_${stamp}`;
+    const fileBase = plan?.tdk
+      ? `${plan.tdk.toUpperCase()}_${safeFileName(docRow.code)}_${stamp}`
+      : docRow
+        ? `${safeFileName(docRow.documentNumber || docRow.code)}_${safeFileName(docRow.title)}_${stamp}`
+        : `Spec_${safeFileName(project.name)}_${stamp}`;
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Classification-Level', String(marking));
@@ -2569,7 +2734,9 @@ export async function exportDocumentHandler(req, res) {
         else {
           const { sendReviewedWord } = await import('./wordExportQuality.js');
           await sendReviewedWord(res, ctx, fileBase, (out) =>
-            plan ? writeTemplatedDocx(out, ctx, plan) : writeDocx(out, ctx),
+            plan
+              ? writeTemplatedDocx(out, ctx, plan)
+              : writeDocx(out, ctx, req.internalExport === true && req.query.officeSource === '1'),
           );
         }
         if (roundTrip)
@@ -2609,7 +2776,12 @@ export async function exportDocumentHandler(req, res) {
           rootId: q.rootId,
           include: [...q.include],
           template: plan
-            ? { source: plan.source, templateId: plan.template?.id ?? null, version: plan.template?.version ?? null }
+            ? {
+                source: plan.source,
+                templateId: plan.template?.id ?? null,
+                version: plan.template?.version ?? null,
+                format: plan.tdk,
+              }
             : null,
           watermark: ctx.watermarkApplied || null,
           completed,

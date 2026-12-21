@@ -18,7 +18,9 @@
 // ============================================================================
 import { typeLabel, statusLabel, linkTypeLabel } from '../utils/valueLabels.js'
 import HeadingHelp from '../components/common/HeadingHelp.jsx'
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useRef, useContext } from 'react'
+import ContextActions, { actionTarget } from '../components/ui/ContextActions.jsx'
+import { ClassificationProject } from '../context/documentClassification.js'
 import { useApp } from '../context/AppContext.jsx'
 import { useLang } from '../context/LanguageContext.jsx'
 import { fieldLabel } from '../components/baselines/baselineUtils.js'
@@ -716,6 +718,58 @@ function ScopeBadges({ snap, t }) {
 /** Belge baseline'ı mı (Aşama 5a)? Proje geri yükleme ve farkı bunlar için DOCUMENT_BASELINE ile reddedilir. */
 const isDocBaseline = (snap) => snap?.scope === 'document'
 
+function SnapshotActions({ snap, children, onScope, onView, onRestore, onEdit, busy }) {
+  const { t, lang } = useLang()
+  const en = lang === 'en'
+  const controls = useRef(null)
+  const doc = isDocBaseline(snap)
+  const managed =
+    doc &&
+    (snap.document?.rights?.qdmsManaged ||
+      snap.document?.qdmsManaged ||
+      snap.qdmsManaged ||
+      snap.readOnly)
+  return (
+    <div className="flex items-center justify-end gap-2" ref={controls}>
+      {children}
+      <ContextActions
+        label={baselineName(snap.name, t)}
+        items={[
+          { key: 'scope', label: en ? 'Show Scope' : 'Kapsamı Göster', onSelect: onScope },
+          doc
+            ? snap.documentId && {
+                key: 'document',
+                label: en ? 'Open Document Baseline' : 'Doküman Anahattını Aç',
+                onSelect: () => controls.current?.querySelector('a[data-baseline-link]')?.click(),
+              }
+            : {
+                key: 'view',
+                label: en ? 'Open Snapshot' : 'Anlık Görüntüyü Aç',
+                onSelect: onView,
+                disabled: busy,
+              },
+          onEdit &&
+            !managed && {
+              key: 'edit',
+              label: en ? 'Edit Label Details' : 'Etiket Bilgilerini Düzenle',
+              disabled: busy,
+              onSelect: onEdit,
+            },
+          onRestore &&
+            !doc && {
+              key: 'restore',
+              label: en ? 'Open Restore Preview' : 'Geri Yükleme Penceresini Aç',
+              disabled: busy,
+              separatorBefore: true,
+              danger: true,
+              onSelect: onRestore,
+            },
+        ]}
+      />
+    </div>
+  )
+}
+
 export default function SnapshotsPage() {
   const {
     snapshots,
@@ -727,8 +781,12 @@ export default function SnapshotsPage() {
     projectId,
     assignees,
   } = useApp()
-  const { t } = useLang()
+  const { t, lang } = useLang()
   const { isProjectLead } = useAuth()
+  const project = useContext(ClassificationProject)
+  const [scopeId, setScopeId] = useState(null)
+  const scope = scopeId && snapshots.find((row) => row.id === scopeId)
+  const [viewing, setViewing] = useState(false)
   // UI-21: olusturan kisi ham UUID yerine ad olarak gosterilir.
   const creatorName = (id) => {
     if (!id) return t('common.unknown')
@@ -750,6 +808,7 @@ export default function SnapshotsPage() {
   const [diffOpen, setDiffOpen] = useState(false)
   // BSL-29: tur suzgeci (hepsi | baseline | elle | guvenlik kopyasi).
   const [kindFilter, setKindFilter] = useState('all')
+  const [documentSearch, setDocumentSearch] = useState('')
   // DOM-15: baseline sonrasi onkosul ozeti (engellemez uyari).
   const [readiness, setReadiness] = useState(null)
   const [loadingMore, setLoadingMore] = useState(false)
@@ -808,6 +867,8 @@ export default function SnapshotsPage() {
   // Geri yukleme: ONCE onizleme (hicbir sey yazmaz), sonra gerekce, sonra
   // uygulama. Kullanici kac kaydin degisecegini gormeden onay veremez.
   const openRestore = async (snap) => {
+    if (!canRestore || isDocBaseline(snap) || busy || viewing || restorePlan || restoreReasonFor)
+      return
     setBusy(true)
     try {
       // Onizleme SALT OKUNURDUR; kismi secim de bu listeden (entries) yapilir.
@@ -832,12 +893,16 @@ export default function SnapshotsPage() {
   }
 
   const handleView = async (snap) => {
+    if (viewing || busy || isDocBaseline(snap)) return
+    setViewing(true)
     try {
       // Sayfali detay: ilk sayfa (sunucu varsayilani 2000) + tip bazli sayilar; gerisi "daha fazla yukle" ile.
       const detail = await getSnapshot(projectId, snap.id)
       setSelectedSnapshot(detail)
     } catch (e) {
       emitNotice('toast.raw', 'error', { text: e?.message || t('snapshot.detailFailed') })
+    } finally {
+      setViewing(false)
     }
   }
 
@@ -872,15 +937,78 @@ export default function SnapshotsPage() {
   const kindOf = (snap) =>
     snap.isBaseline ? 'baseline' : snap.kind === 'safety' ? 'safety' : 'manual'
   const kindCounts = useMemo(() => {
-    const c = { all: snapshots.length, baseline: 0, manual: 0, safety: 0 }
-    for (const sn of snapshots) c[kindOf(sn)] += 1
+    const c = { all: snapshots.length, baseline: 0, document: 0, manual: 0, safety: 0 }
+    for (const sn of snapshots) {
+      c[kindOf(sn)] += 1
+      if (isDocBaseline(sn) && sn.isBaseline) c.document += 1
+    }
     return c
   }, [snapshots])
-  const visibleSnapshots =
-    kindFilter === 'all' ? snapshots : snapshots.filter((sn) => kindOf(sn) === kindFilter)
+  const documentTab = kindFilter === 'document'
+  const visibleSnapshots = useMemo(() => {
+    if (kindFilter === 'all') return snapshots
+    if (!documentTab) return snapshots.filter((sn) => kindOf(sn) === kindFilter)
+    const normalize = (value) => value.toLowerCase().replace(/ı|i\u0307/g, 'i')
+    const query = normalize(documentSearch.trim())
+    return snapshots.filter(
+      (sn) =>
+        isDocBaseline(sn) &&
+        sn.isBaseline &&
+        (!query ||
+          normalize(
+            [
+              sn.document?.code,
+              sn.document?.title,
+              sn.documentVersionLabel,
+              sn.versionLabel,
+              sn.label,
+              sn.name,
+            ].join(' '),
+          ).includes(query)),
+    )
+  }, [kindFilter, documentTab, documentSearch, snapshots])
+  const searchHint =
+    lang === 'en' ? 'Search by document name, code or version' : 'Doküman adı, kodu veya sürümü ara'
 
   return (
     <div className="space-y-6">
+      {scope && (
+        <Modal
+          open
+          onClose={() => setScopeId(null)}
+          title={baselineName(scope.name, t)}
+          subtitle={lang === 'en' ? 'Record Scope' : 'Kayıt Kapsamı'}
+        >
+          <div className="space-y-2 break-words text-sm text-ui-text">
+            <p>
+              {isDocBaseline(scope)
+                ? [
+                    t('bl.snap.scopeDocument'),
+                    scope.document?.code,
+                    scope.document?.title,
+                    scope.documentVersionLabel || scope.versionLabel,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')
+                : [
+                    t('snapshot.scopeProject'),
+                    project?.id === projectId && project?.name,
+                    scope.version != null && t('snapshot.versionBadge', { n: scope.version }),
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+            </p>
+            <p>
+              {[t(`snapshot.kind.${kindOf(scope)}`), scope.label, formatDateTime(scope.createdAt)]
+                .filter(Boolean)
+                .join(' · ')}
+            </p>
+            {Array.isArray(scope.modules) && (
+              <p>{scope.modules.map((m) => t(`module.${m}`)).join(', ')}</p>
+            )}
+          </div>
+        </Modal>
+      )}
       {/* Başlık + Yeni snapshot butonu */}
       <div className="gx-page-bar">
         <HeadingHelp title={t('page.snapshots.title')} help={t('page.snapshots.sub')}>
@@ -955,11 +1083,16 @@ export default function SnapshotsPage() {
               ? 'border-brand-500 bg-brand-50 text-brand-700 dark:border-brand-400 dark:bg-brand-900/30 dark:text-brand-300'
               : 'border-slate-200 text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800')
           }
-          tabs={['all', 'baseline', 'manual', 'safety'].map((k) => ({
+          tabs={['all', 'baseline', 'document', 'manual', 'safety'].map((k) => ({
             key: k,
             content: (
               <>
-                {t(`snapshot.kind.${k}`)} <Pill>{kindCounts[k]}</Pill>
+                {k === 'document'
+                  ? lang === 'en'
+                    ? 'Documents'
+                    : 'Dokümanlar'
+                  : t(`snapshot.kind.${k}`)}
+                <Pill>{kindCounts[k]}</Pill>
               </>
             ),
           }))}
@@ -968,6 +1101,22 @@ export default function SnapshotsPage() {
 
       {/* Snapshot listesi */}
       <div className="card overflow-hidden">
+        {documentTab && (
+          <div className="flex flex-wrap items-center gap-3 border-b border-ui-line px-4 py-3">
+            <input
+              type="search"
+              className="min-w-0 w-full max-w-sm rounded-lg border border-ui-line bg-ui-bg px-3 py-2 text-sm"
+              aria-label={searchHint}
+              placeholder={searchHint}
+              value={documentSearch}
+              onChange={(event) => setDocumentSearch(event.target.value)}
+            />
+            <span className="text-xs text-ui-text-2" role="status">
+              {visibleSnapshots.length}{' '}
+              {lang === 'en' ? 'saved document versions' : 'kayıtlı doküman sürümü'}
+            </span>
+          </div>
+        )}
         {snapshots.length === 0 ? (
           <div className="flex flex-col items-center justify-center gap-3 py-16 text-slate-400">
             <IconHistory size={40} />
@@ -1019,7 +1168,11 @@ export default function SnapshotsPage() {
                   </tr>
                 )}
                 {visibleSnapshots.map((snap) => (
-                  <tr key={snap.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
+                  <tr
+                    {...actionTarget}
+                    key={snap.id}
+                    className="hover:bg-slate-50 dark:hover:bg-slate-800/50"
+                  >
                     <td className="px-6 py-4">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="font-medium text-slate-900 dark:text-white">
@@ -1043,6 +1196,19 @@ export default function SnapshotsPage() {
                         {/* Kapsam / modül sürümü / baseline seti (#128) */}
                         <ScopeBadges snap={snap} t={t} />
                       </div>
+                      {isDocBaseline(snap) && snap.documentId && snap.isBaseline && (
+                        <BlLink
+                          to={baselinesHref(projectId, snap.documentId, {
+                            baselineId: snap.id,
+                            tab: 'detail',
+                          })}
+                          newTab={false}
+                          className="mt-1 inline-block text-sm font-semibold text-ui-accent-soft-fg hover:underline"
+                        >
+                          {snap.document?.title ||
+                            (lang === 'en' ? 'Open Saved Version' : 'Kayıtlı Sürümü Aç')}
+                        </BlLink>
+                      )}
                       {snap.description && (
                         <div className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
                           {snap.description}
@@ -1080,11 +1246,21 @@ export default function SnapshotsPage() {
                       )}
                     </td>
                     <td className="px-6 py-4 text-right pr-6">
-                      <div className="flex items-center justify-end gap-2">
+                      <SnapshotActions
+                        snap={snap}
+                        busy={busy || viewing}
+                        onScope={() => setScopeId(snap.id)}
+                        onView={() => handleView(snap)}
+                        onEdit={canManageSnapshots ? () => setEditTarget(snap) : null}
+                        onRestore={
+                          canRestore && !isDocBaseline(snap) ? () => openRestore(snap) : null
+                        }
+                      >
                         {isDocBaseline(snap) ? (
                           // Aşama 5a: belge baseline'ı proje geri yükleme / fark uçlarını kullanmaz
                           // (DOCUMENT_BASELINE); belge karşılaştırma ve geri dönüş görünümüne yönlendirilir.
                           <BlLink
+                            data-baseline-link=""
                             to={baselinesHref(projectId, snap.documentId, {
                               baselineId: snap.id,
                               tab: 'compare',
@@ -1100,6 +1276,8 @@ export default function SnapshotsPage() {
                           </BlLink>
                         ) : (
                           <button
+                            data-context-delegate=""
+                            disabled={busy || viewing}
                             onClick={() => handleView(snap)}
                             className="btn-ghost btn-sm"
                             title={t('snapshot.view')}
@@ -1113,7 +1291,7 @@ export default function SnapshotsPage() {
                             className="btn-ghost btn-sm"
                             title={t('snapshot.restore')}
                             data-testid={`snapshot-restore-${snap.id}`}
-                            disabled={busy}
+                            disabled={busy || viewing}
                           >
                             <IconReset size={17} />
                           </button>
@@ -1140,7 +1318,7 @@ export default function SnapshotsPage() {
                             <IconTrash size={17} />
                           </button>
                         )}
-                      </div>
+                      </SnapshotActions>
                     </td>
                   </tr>
                 ))}

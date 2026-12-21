@@ -59,7 +59,11 @@ async function canSend(pid, documentId, actor, nodeId, review) {
   if (!flow) return !review && !!nodeId;
   if (!review || !flow.localReview || (flow.deadlineAt && flow.deadlineAt.getTime() <= Date.now())) return false;
   const active = flow.stage === 'review' ? flow.reviewerIds : flow.stage === 'control' ? flow.controllerIds : [];
-  return active.includes(actor) && !Object.hasOwn(flow.localReview.done || {}, actor);
+  if (!active.includes(actor)) return false;
+  // Preview is ephemeral and owner-only. Only reopen it for an explicit new
+  // sharing round. The persisted comment rechecks the live hash under lock.
+  const { done, sharedHash } = flow.localReview;
+  return !Object.hasOwn(done || {}, actor) || Boolean(sharedHash && sharedHash !== done[actor].contentHash);
 }
 export function addLivePreview(router, path, visibleNodes, inside) {
   const endpoint = path + '/live-comment';

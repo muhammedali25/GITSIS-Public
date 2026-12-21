@@ -1,0 +1,32 @@
+/* Size the label once, including translated outcomes, without exposing extra
+   strings to the accessible name or a text selection. */
+.gx-copy-label {
+  display: inline-grid;
+  place-items: center;
+}
+.gx-copy-label > span {
+  grid-area: 1 / 1;
+}
+/* Keep the outgoing words visible during the fade, including the reset. */
+.gx-copy-label > [data-label][aria-hidden='true']::before {
+  content: attr(data-label);
+}
+.gx-copy-label > [aria-hidden='true'] {
+  opacity: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-motion='reduced']) .gx-copy-label > span {
+    transition:
+      opacity 180ms ease-out,
+      transform 285ms cubic-bezier(0.21, 0.77, 0.33, 1);
+  }
+  html:not([data-motion='reduced']) .gx-copy-label > [aria-hidden='true'] {
+    transform: translateY(-4px);
+  }
+  html:not([data-motion='reduced']) .gx-copy-label > [data-label][aria-hidden='true'] {
+    transform: translateY(4px);
+  }
+  html:not([data-motion='reduced']) .gx-copy-label > [aria-hidden='false'] {
+    transition-delay: 65ms;
+  }
+}

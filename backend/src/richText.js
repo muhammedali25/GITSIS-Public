@@ -194,6 +194,36 @@ export const UNAVAILABLE_LABEL = 'erişilemeyen öğe';
 const HEADING_TAGS = { h1: 3, h2: 3, h3: 3, h4: 4, h5: 5, h6: 6 };
 const CELL_LIMIT_DEPTH = 6; // ic ice tablo siniri (daha derini duz metin olur)
 
+// The library lookup reads just the header. Full PNGs also pass the chunk checks below.
+export const MAX_RASTER_PIXELS = 24_000_000;
+export function validPngHeader(data, info = sniffImage(data)) {
+  return (
+    info?.ext === 'png' &&
+    info.w > 0 &&
+    info.h > 0 &&
+    info.w * info.h <= MAX_RASTER_PIXELS &&
+    data.length >= 33 &&
+    data.readUInt32BE(8) === 13 &&
+    data.toString('latin1', 12, 16) === 'IHDR'
+  );
+}
+
+export function matchesPngShape(data, info = sniffImage(data)) {
+  if (!validPngHeader(data, info)) return false;
+  let offset = 8;
+  let imageData = false;
+  for (let chunkCount = 0; offset + 12 <= data.length && chunkCount < 4096; chunkCount += 1) {
+    const length = data.readUInt32BE(offset);
+    const type = data.toString('latin1', offset + 4, offset + 8);
+    const next = offset + length + 12;
+    if (next > data.length || !/^[A-Za-z]{4}$/.test(type)) return false;
+    if (type === 'IDAT') imageData ||= length > 0;
+    if (type === 'IEND') return length === 0 && next === data.length && imageData;
+    offset = next;
+  }
+  return false;
+}
+
 function alignOf(attrs) {
   const a = parseStyle(attrs.style)['text-align'];
   return a && /^(left|right|center|justify)$/.test(a) ? a : null;
@@ -229,8 +259,24 @@ function refLabel(ctx, kind, id, nodeId) {
 export function parseRichText(input, ctx = {}) {
   let html = String(input ?? '');
   let truncated = false;
-  if (html.length > RICH_LIMITS.maxChars) {
-    html = html.slice(0, RICH_LIMITS.maxChars);
+  let limit = RICH_LIMITS.maxChars;
+  // The PNG and editor state are not prose. Keep their own budgets, within the
+  // normal rich field ceiling, without cutting a data URI into visible text.
+  if (html.length > limit && html.includes('data-gitsis-diagram=')) {
+    for (const match of html.matchAll(/<img\b[^<>]*>/gi)) {
+      if (match.index >= limit) break;
+      const tag = match[0];
+      if (!tag.includes(' data-gitsis-diagram="')) continue;
+      const source = / data-gitsis-diagram="([A-Za-z0-9_-]+)"/.exec(tag)?.[1];
+      if (!source || source.length > 65536) continue;
+      const png = / src="data:image\/png;base64,([A-Za-z0-9+/=\s]+)"/i.exec(tag)?.[1];
+      limit = Math.min(4_000_000, limit + source.length + (png?.length ?? 0));
+    }
+  }
+  if (html.length > limit) {
+    html = html.slice(0, limit);
+    const start = html.lastIndexOf('<');
+    if (start > html.lastIndexOf('>') && /^<img\b/i.test(html.slice(start))) html = html.slice(0, start);
     truncated = true;
   }
   const plain = !/<[a-zA-Z!/]/.test(html);
@@ -503,6 +549,7 @@ export function parseRichText(input, ctx = {}) {
     if (budget && (budget.count >= budget.maxCount || budget.bytes >= budget.maxBytes)) return placeholder();
     const info = sniffImage(data);
     if (!info || !info.w || !info.h) return placeholder();
+    if (attrs['data-gitsis-diagram'] && !matchesPngShape(data, info)) return placeholder();
     if (budget) {
       if (budget.bytes + data.length > budget.maxBytes) return placeholder();
       budget.count += 1;
@@ -510,12 +557,16 @@ export function parseRichText(input, ctx = {}) {
     }
     let w = Number(attrs.width) > 0 ? Number(attrs.width) : info.w;
     let h = Number(attrs.height) > 0 ? Number(attrs.height) : Math.round((w * info.h) / info.w);
-    if (w > RICH_LIMITS.maxImageDim) {
-      h = Math.round((h * RICH_LIMITS.maxImageDim) / w);
-      w = RICH_LIMITS.maxImageDim;
+    // An explicit diagram width is a layout choice. The Word renderer fits it
+    // to the remaining page or cell width while preserving the aspect ratio.
+    const limit = attrs['data-gitsis-diagram'] && Number(attrs.width) > 0 ? 1600 : RICH_LIMITS.maxImageDim;
+    if (w > limit) {
+      h = Math.round((h * limit) / w);
+      w = limit;
     }
     const image = { ext: info.ext, mime: info.mime, data, cx: Math.max(1, w), cy: Math.max(1, h) };
     if (fileId) image.fileId = fileId;
+    if (attrs['data-gitsis-diagram'] && attrs.alt) image.alt = attrs.alt.slice(0, 300);
     pushRun({ image });
   }
 }

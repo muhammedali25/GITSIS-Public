@@ -1,0 +1,64 @@
+.gs-quote-link {
+  position: fixed;
+  inset: 0;
+  z-index: 1250;
+  pointer-events: none;
+  color: rgb(var(--ui-accent));
+}
+.gs-quote-link rect {
+  fill: rgb(var(--ui-accent) / 0.16);
+}
+.gs-quote-link path {
+  stroke-opacity: 0.68;
+}
+.gs-quote-link[data-animate='true'] rect {
+  animation: gs-show-quote 140ms 70ms ease-out both;
+}
+.gs-quote-link[data-animate='true'] path {
+  stroke-dasharray: 1;
+  animation: gs-draw-quote 250ms 70ms ease-out both;
+}
+@keyframes gs-show-quote {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes gs-draw-quote {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+.gs-resolution {
+  animation: gs-resolution 280ms 240ms ease-out;
+}
+.gs-final-resolution {
+  animation: gs-final-resolution 420ms 240ms ease-out;
+}
+/* Keep the button's focus ring and label in place throughout the arrival. */
+@keyframes gs-resolution {
+  30% {
+    border-color: rgb(var(--ui-ok) / 0.55);
+    background-color: rgb(var(--ui-ok-bg));
+    color: rgb(var(--ui-ok));
+  }
+}
+@keyframes gs-final-resolution {
+  20%,
+  45% {
+    border-color: rgb(var(--ui-ok));
+    background-color: rgb(var(--ui-ok-bg));
+    color: rgb(var(--ui-ok));
+  }
+}
+
+html[data-motion='reduced']
+  :is(.gs-resolution, .gs-final-resolution, .gs-quote-link[data-animate] > :is(path, rect)) {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .gs-resolution,
+  .gs-final-resolution,
+  .gs-quote-link[data-animate] > :is(path, rect) {
+    animation: none;
+  }
+}

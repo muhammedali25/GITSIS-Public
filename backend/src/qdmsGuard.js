@@ -82,9 +82,13 @@ async function itemGuard(db, pid, entityType, itemId) {
 
 export async function assertQdmsItemEdit(db, pid, entityType, itemId, req) {
   const row = await itemGuard(db, pid, entityType, itemId);
-  if (!row) return;
-  if (row.stage) return requireOwner(row, row.ownerId, req.auth?.userId);
-  if (!row.ownerId || row.ownerId !== req.auth?.userId) throw ownerError();
+  if (row) assertPlacementEdit(row, req.auth?.userId);
+}
+
+// Shared by single writes and all document placements in a bulk deletion.
+export function assertPlacementEdit(row, userId) {
+  if (row.stage) return requireOwner(row, row.ownerId, userId);
+  if (!row.ownerId || row.ownerId !== userId) throw ownerError();
   if (row.status === 'approved' || row.approvalCompletedAt)
     throw bad('Doküman onaylı. Önce dokümanı yeniden açın.', 409, 'DOCUMENT_APPROVED');
 }

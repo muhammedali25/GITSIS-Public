@@ -1,12 +1,15 @@
-import {versionNumber} from '../../utils/docRevision.js'
+import { versionNumber } from '../../utils/docRevision.js'
 // ============================================================================
 //  BaselineList.jsx — Belgenin baseline'ları: ad, sürüm etiketi, tarih, oluşturan, imza durumu,
 //  bütünlük, "imzanız bekleniyor" rozeti ve eylemler (Karşılaştır, İmzala / imza durumu, Dışa aktar,
 //  Belgeyi bu baseline'a döndür, Zincir uyumu). Güvenlik kopyaları ayrı etiketlidir.
 // ============================================================================
+import { useEffect, useState } from 'react'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { baselineName } from '../../utils/baselineLabels.js'
+import { nativeDocumentFormat } from '../../utils/documentView.js'
 import { Badge, Button, Menu } from '../ui/index.js'
+import { useExportAccess } from '../templates/ExportChoices.jsx'
 import { IconMore } from '../common/Icons.jsx'
 import { formatDateTime } from '../../utils/format.js'
 import BlExportMenu from './BlExportMenu.jsx'
@@ -17,6 +20,7 @@ import {
   baselineSignaturesReadOnly,
 } from './baselineUtils.js'
 import { exportBaselineDocument } from '../../services/docBaselineService.js'
+import { getSpecDocument } from '../../services/specDocumentsService.js'
 
 export function SignatureStatusBadge({ summary, className = '' }) {
   const { t } = useLang()
@@ -60,6 +64,8 @@ export function IntegrityBadge({ integrity }) {
 export default function BaselineList({
   projectId,
   docId,
+  doc,
+  lookupDocument = false,
   baselines,
   currentUserId,
   isLead,
@@ -77,10 +83,45 @@ export default function BaselineList({
   qdmsBaselineId,
 }) {
   const { t, lang } = useLang()
+  const { denied } = useExportAccess()
+  // A deep link can point beyond the project list limit. Resolve the document
+  // once for the whole list, without loading each snapshot's outline.
+  const [found, setFound] = useState(null)
+  useEffect(() => {
+    if (!lookupDocument || !projectId || !docId) return
+    let live = true
+    getSpecDocument(projectId, docId)
+      .then(({ document }) => {
+        if (live && document?.id === docId) setFound({ projectId, currentUserId, document })
+      })
+      .catch((error) => {
+        if (live) onError?.(error)
+      })
+    return () => {
+      live = false
+    }
+  }, [lookupDocument, projectId, docId, currentUserId, onError])
+  const candidate =
+    lookupDocument &&
+    found &&
+    found.projectId === projectId &&
+    found.currentUserId === currentUserId
+      ? found.document
+      : doc
+  const currentDoc = candidate?.id === docId ? candidate : null
+  const missingDoc = !projectId || !docId || ((lookupDocument || doc !== undefined) && !currentDoc)
+  const liveFormat = nativeDocumentFormat(currentDoc)
+  // Even for a snapshot the download belongs to the current document owner.
+  const ownerDenied = currentUserId && currentDoc?.ownerId !== currentUserId
   return (
     <ul className="divide-y divide-ui-line" data-testid="baseline-list">
       {baselines.map((b) => {
         const safety = b.kind === 'safety'
+        // A baseline may include descendants. Only use the selected document's file.
+        const frozen = b.documents?.find((row) => row.id === docId)
+        const nativeFormat = frozen
+          ? nativeDocumentFormat(frozen)
+          : ((!b.documentId || b.documentId === docId) && nativeDocumentFormat(b)) || liveFormat
         const signaturesReadOnly = baselineSignaturesReadOnly(readOnly, qdmsBaselineId, b.id)
         const mine = signaturesReadOnly ? [] : pendingSignaturesOf(b, currentUserId)
         const checked = selected.includes(b.id)
@@ -98,7 +139,12 @@ export default function BaselineList({
                     type="checkbox"
                     checked={checked}
                     onChange={() => onToggleSelect(b.id)}
-                    aria-label={t('bl.list.select', { name: b.versionLabel && /^(GİTSİS|QDMS) • /.test(b.name) ? t('dmap.version',{label:versionNumber(b.versionLabel)}) : baselineName(b.name, t) })}
+                    aria-label={t('bl.list.select', {
+                      name:
+                        b.versionLabel && /^(GİTSİS|QDMS) • /.test(b.name)
+                          ? t('dmap.version', { label: versionNumber(b.versionLabel) })
+                          : baselineName(b.name, t),
+                    })}
                     data-testid={`baseline-select-${b.id}`}
                   />
                 </label>
@@ -111,7 +157,9 @@ export default function BaselineList({
                     className="ui-focus max-w-full truncate rounded text-left text-[13px] font-semibold text-ui-text hover:underline"
                     data-testid={`baseline-open-${b.id}`}
                   >
-                    {b.versionLabel && /^(GİTSİS|QDMS) • /.test(b.name) ? t('dmap.version',{label:versionNumber(b.versionLabel)}) : baselineName(b.name, t)}
+                    {b.versionLabel && /^(GİTSİS|QDMS) • /.test(b.name)
+                      ? t('dmap.version', { label: versionNumber(b.versionLabel) })
+                      : baselineName(b.name, t)}
                   </button>
                   {b.versionLabel && !/^(GİTSİS|QDMS) • /.test(b.name) && (
                     <span
@@ -168,6 +216,8 @@ export default function BaselineList({
               )}
               <BlExportMenu
                 testId={`baseline-export-${b.id}`}
+                nativeFormat={nativeFormat}
+                disabled={missingDoc || (nativeFormat === 'xlsx' && (denied || ownerDenied))}
                 onExport={(format) =>
                   exportBaselineDocument(projectId, {
                     baselineId: b.id,

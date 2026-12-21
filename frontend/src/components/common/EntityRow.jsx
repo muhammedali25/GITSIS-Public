@@ -1,4 +1,4 @@
-import { openActionContext } from '../ui/actionContext.js'
+import { actionTarget } from '../ui/actionContext.js'
 // ============================================================================
 //  EntityRow.jsx  —  EntityTable satiri (React.memo).
 //
@@ -614,10 +614,25 @@ function EntityRowImpl({
       case 'actions':
         if (actionsMenu) {
           const items = []
+          if (onView) items.push({ key: 'view', label: t('tbl.view'), onSelect: () => onView(r) })
+          if (ctx.canEdit && onEdit)
+            items.push({
+              key: 'edit',
+              label: t('tbl.edit'),
+              disabled: ctx.locked,
+              reason: ctx.locked ? t('tbl.lockedAction') : undefined,
+              onSelect: () => onEdit(r),
+            })
           if (onCopyLink)
             items.push({ key: 'copy', label: t('tbl.copyLink'), onSelect: () => onCopyLink(r) })
           if (onImpact)
             items.push({ key: 'impact', label: t('tbl.impact'), onSelect: () => onImpact(r) })
+          if (ctx.canLinks && onManageLinks)
+            items.push({
+              key: 'links',
+              label: t('tbl.manageLinks'),
+              onSelect: () => onManageLinks(r),
+            })
           // 2b-2: "İlgili madde oluştur" varsa alt gereksinim eylemi oraya taşınır (tek giriş).
           if (!has.relatedActions && onAddChild && ctx.canAddChild)
             items.push({ key: 'child', label: t('tree.addChild'), onSelect: () => onAddChild(r) })
@@ -626,6 +641,7 @@ function EntityRowImpl({
               key: 'move',
               label: t('tree.move'),
               disabled: ctx.locked,
+              reason: ctx.locked ? t('tbl.lockedAction') : undefined,
               onSelect: () => onMove(r),
             })
           if (onDuplicate && ctx.canDuplicate)
@@ -692,8 +708,9 @@ function EntityRowImpl({
               {items.length > 0 && (
                 <Menu
                   label={`${t('shell.moreActions')}: ${r.text_id || ''}`}
+                  context
                   items={items}
-                  buttonProps={{ 'data-testid': `row-more-${r.id}` }}
+                  buttonProps={{ 'data-context-button': '', 'data-testid': `row-more-${r.id}` }}
                   buttonClassName="!h-[26px] !w-[26px]"
                   trigger={<IconMore size={15} />}
                 />
@@ -827,7 +844,7 @@ function EntityRowImpl({
         }
         {...(gridOn ? { role: 'row' } : {})}
         data-row-id={r.id}
-        onContextMenu={openActionContext}
+        {...actionTarget}
         aria-rowindex={rowIndex || undefined}
         data-active={rowActive ? 'true' : undefined}
         data-selected={selected ? 'true' : undefined}

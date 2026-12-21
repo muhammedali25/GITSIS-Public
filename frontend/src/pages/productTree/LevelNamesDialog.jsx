@@ -5,6 +5,7 @@
 // ============================================================================
 import { useEffect, useId, useRef, useState } from 'react'
 import { useLang } from '../../context/LanguageContext.jsx'
+import { documentMenus } from '../../i18n/documentMenus.js'
 import Modal from '../../components/common/Modal.jsx'
 import { Button, IconButton, Input } from '../../components/ui/index.js'
 import { IconPlus, IconTrash } from '../../components/common/Icons.jsx'
@@ -129,6 +130,7 @@ export default function LevelNamesDialog({ tree, open, onClose }) {
           save()
         }}
       >
+        <p className="text-xs text-ui-text-2">{documentMenus(t('lang.code')).levelHint}</p>
         <div role="status" className="sr-only">
           {announcement}
         </div>

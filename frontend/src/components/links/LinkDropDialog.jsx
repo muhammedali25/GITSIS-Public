@@ -30,6 +30,8 @@ import {
   unlinkablePairs,
 } from '../../utils/linkWorkbench.js'
 import LinkRelationPreview from './LinkRelationPreview.jsx'
+import { flowEnds } from './linkFlow.js'
+import { prefersReducedMotion } from '../../utils/motion.js'
 
 /** Neden kodu → çevrilmiş metin; bilinmeyen kodda sunucu metni (varsa), yoksa kodun kendisi. */
 export function reasonText(t, code, fallback = '') {
@@ -67,6 +69,7 @@ function DropSession({
   onClose,
   onChanged, // oluşan / geri alınan bağlardan sonra çağrılır (liste yenilenir)
   directions,
+  showFlow = false,
   requireExplicitChoice = false,
   // Önceden seçilecek bağ tipi (belge haritasından açılan "Bağ kur"); izinli seçenek yoksa ilk seçenek.
   preferredType = '',
@@ -155,11 +158,13 @@ function DropSession({
   const option = options.find((o) => o.key === chosen) || null
   const unlinkableAll = useMemo(() => {
     if (option || options.length) return unlinkablePairs(pairs, option)
-    return pairs.filter((p) => !p.existing?.length).map((p) => ({
-      sourceId: p.sourceId,
-      targetId: p.targetId,
-      code: p.blocked?.[0]?.code || 'NO_RULE',
-    }))
+    return pairs
+      .filter((p) => !p.existing?.length)
+      .map((p) => ({
+        sourceId: p.sourceId,
+        targetId: p.targetId,
+        code: p.blocked?.[0]?.code || 'NO_RULE',
+      }))
   }, [pairs, option, options.length])
   // Sunucuda "zaten bağlı" çiftler ATLANIR (skipped); yalnız engellenenler (blocked) "hepsi ya da hiçbiri"yi tetikler.
   const unlinkable = useMemo(
@@ -180,7 +185,6 @@ function DropSession({
   const target = rowsById.get(targetId)
   const showChoices = options.length > 1
   const singlePair = sourceIds.length === 1
-
 
   const tooMany = exceedsBulkLimit(pairs)
   const cannotCreate = !option || tooMany || (abortOnError && unlinkable.length > 0)
@@ -253,10 +257,15 @@ function DropSession({
     if (phase !== 'creating' && !undo?.running) onClose?.()
   }
   const rowsMap = rowsById
+  const [start, end] =
+    showFlow && result?.created?.length === 1 && !undo?.done
+      ? flowEnds(result.created[0]).map((id) => rowsMap.get(id)?.code)
+      : []
 
-  const title = target && !singlePair
-    ? t('lw.dlg.title', { n: sourceIds?.length || 0, target: target.code })
-    : t('lw.dlg.titleNoTarget')
+  const title =
+    target && !singlePair
+      ? t('lw.dlg.title', { n: sourceIds?.length || 0, target: target.code })
+      : t('lw.dlg.titleNoTarget')
 
   const footer =
     phase === 'result' ? (
@@ -282,7 +291,9 @@ function DropSession({
             disabled={cannotCreate}
             data-testid="lw-dlg-create"
           >
-            {option && !singlePair ? t('lw.dlg.create', { n: option.pairs.length }) : t('lw.dlg.createNone')}
+            {option && !singlePair
+              ? t('lw.dlg.create', { n: option.pairs.length })
+              : t('lw.dlg.createNone')}
           </Button>
         )}
         <Button onClick={close} data-testid="lw-dlg-cancel">
@@ -354,11 +365,15 @@ function DropSession({
                   return (
                     <Container
                       key={o.key}
-                      className={showChoices
-                        ? `flex cursor-pointer items-start gap-2 rounded-md border px-3 py-1.5 ${
-                            chosen === o.key ? 'border-ui-accent bg-ui-accent-soft' : 'border-ui-line bg-ui-surface'
-                          }`
-                        : 'flex items-start'}
+                      className={
+                        showChoices
+                          ? `flex cursor-pointer items-start gap-2 rounded-md border px-3 py-1.5 ${
+                              chosen === o.key
+                                ? 'border-ui-accent bg-ui-accent-soft'
+                                : 'border-ui-line bg-ui-surface'
+                            }`
+                          : 'flex items-start'
+                      }
                       data-testid={`lw-opt-${o.type}-${o.direction}`}
                     >
                       {showChoices && (
@@ -379,7 +394,7 @@ function DropSession({
                             {t('lw.dlg.pairsOk', { n: o.pairs.length, total: pairs.length })}
                           </span>
                         )}
-                        {o.pairs.map(pair => (
+                        {o.pairs.map((pair) => (
                           <LinkRelationPreview
                             key={pair.fromId + '|' + pair.toId}
                             type={o.type}
@@ -442,7 +457,11 @@ function DropSession({
                 <ul className="space-y-0.5 rounded-md border border-ui-line bg-ui-surface-2 px-3 py-2">
                   {existing.slice(0, 20).map((e) => (
                     <li key={e.linkId} className="py-2">
-                      <LinkRelationPreview type={e.type} from={rowsMap.get(e.fromId)} to={rowsMap.get(e.toId)} />
+                      <LinkRelationPreview
+                        type={e.type}
+                        from={rowsMap.get(e.fromId)}
+                        to={rowsMap.get(e.toId)}
+                      />
                     </li>
                   ))}
                 </ul>
@@ -493,6 +512,16 @@ function DropSession({
               >
                 <span aria-hidden="true">✓ </span>
                 {t('lw.result.created', { n: result.created.length })}
+                {start && end && (
+                  <span
+                    className={`ml-2 inline-flex max-w-full gap-2 font-mono [overflow-wrap:anywhere] ${prefersReducedMotion() ? '' : 'lw-receipt'}`}
+                    data-preserve-case=""
+                  >
+                    <span>{start}</span>
+                    <span>→</span>
+                    <span>{end}</span>
+                  </span>
+                )}
               </p>
             )}
             {treeParentCount(result) > 0 && (

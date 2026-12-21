@@ -1,0 +1,41 @@
+.rte-paint-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  overflow-anchor: none;
+  pointer-events: none;
+  user-select: none;
+}
+.rte-paint-layer > span {
+  position: absolute;
+  border-radius: 2px;
+}
+.rte-format-flash {
+  background: rgb(var(--ui-accent) / 0.16);
+  box-shadow: inset 0 -2px rgb(var(--ui-accent) / 0.85);
+  animation: rte-format-light 760ms ease-out;
+  opacity: 0;
+}
+@keyframes rte-format-light {
+  from {
+    opacity: 0.8;
+    clip-path: inset(0 85% 0 0);
+  }
+  28%,
+  52% {
+    opacity: 1;
+    clip-path: inset(0);
+  }
+  to {
+    opacity: 0;
+    clip-path: inset(0);
+  }
+}
+@media (prefers-reduced-motion: reduce), (forced-colors: active), print {
+  .rte-paint-layer {
+    display: none;
+  }
+}
+html[data-motion='reduced'] .rte-paint-layer {
+  display: none;
+}

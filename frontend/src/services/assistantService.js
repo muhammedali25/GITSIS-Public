@@ -255,7 +255,8 @@ export function detectIntent(text) {
   //    dogrudan filtre uygulanir. Boylece "DAL B", "test case olanlar",
   //    "onceligi yuksek", "kapsam disi" gibi serbest ifadeler de calisir.
   const filters = parseFilters(n)
-  const hasFilter = Object.keys(filters).length > 0
+  // "Gereksinimler" ve "Requirements" tek başına sayfa adıdır.
+  const hasFilter = Object.keys(filters).length > 0 && !/^(gereksinimler|requirements)$/i.test(n)
   if (hasFilter) {
     return {
       type: 'filter',

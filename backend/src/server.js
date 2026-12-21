@@ -247,6 +247,7 @@ import { clearSuspectTx, closeCausesForLinksTx, CLEAR_RESOLUTIONS } from './susp
 import { changeRequestRouter, changeRequestGateTx, markTargetImplementedTx } from './changeRequests.js';
 import { getTreeChildren, getTreeAncestorPath } from './tree.js';
 import { nextTextId as nextTextIdShared, validateClientTextId, isTextIdUsed, registerTextId } from './idGen.js';
+import { nextTdk28Ids } from './tdk28.js';
 import { splitRequirement, mergeRequirements } from './treeOps.js';
 import {
   CHILD_POLICIES,
@@ -319,9 +320,11 @@ import {
   normalizeDocumentTypeNames,
   applyDocumentTypeNamesTx,
   ensureRulesAfterPlacementTx,
+  loadDocumentForWrite,
 } from './specDocuments.js';
 // Belge haritasi: belgeler arasi baglar + tuval konumlari.
 import { documentMapRouter } from './documentMap.js';
+import { interfacesRouter } from './interfaces.js';
 import { trashPlusRouter } from './trashPlus.js';
 import { fileIntentRouter } from './fileIntentRoutes.js';
 import { importUndoRouter } from './importUndo.js';
@@ -333,6 +336,7 @@ import { documentTemplateRouter } from './documentTemplates.js';
 import { captureRuleRouter } from './captureRuleRoutes.js';
 import { reimportRouter } from './reimport.js';
 import { roundTripRouter } from './roundTrip.js';
+import { euroOfficeRouter, euroOfficeServerRouter } from './euroOffice.js';
 import { richTextRouter, prepareRichText } from './richRefs.js';
 import { qualityRouter, assertQualityGate, startQualityJobWorker } from './qualityRoutes.js';
 import { qualityCandidateRouter, startQualityCandidateJobWorker } from './qualityCandidateRoutes.js';
@@ -555,6 +559,9 @@ export const loginThrottle = createDbLoginThrottle(prisma);
 //  req.ip `trust proxy` ayarina gore X-Forwarded-For'dan turetilir; JSON satiri
 //  requestId, userId, projectId, status ve sureyi tasir (govde/belirtec yok).
 
+// Only the two signed server-to-server endpoints use the dedicated outbox key.
+// The browser routes below remain under normal authentication and project scope.
+app.use('/api/euro-office', euroOfficeServerRouter());
 app.use(requireAuth);
 // K4: audit aktoru istek baglamindan okunur (bkz. audit()).
 app.use((req, _res, next) => auditCtx.run({ userId: req.auth?.userId ?? null }, next));
@@ -661,6 +668,7 @@ app.use('/api/projects/:pid', itemVersionRouter());
 app.use('/api/projects/:pid', documentTemplateRouter());
 app.use('/api/projects/:pid', specDocumentRouter());
 app.use('/api/projects/:pid', documentMapRouter());
+app.use('/api/projects/:pid', interfacesRouter());
 app.use('/api/projects/:pid', trashPlusRouter());
 app.use('/api/projects/:pid', fileIntentRouter());
 app.use('/api/projects/:pid', importUndoRouter());
@@ -676,6 +684,7 @@ app.use('/api/projects/:pid', viewExportRouter());
 app.use('/api/projects/:pid', reimportRouter());
 // 7a (IP-7.8): Word gidis-donus (dis inceleme).
 app.use('/api/projects/:pid', roundTripRouter());
+app.use('/api/projects/:pid', euroOfficeRouter());
 // Asama 6: zengin metin (ic atif cozumu, kutuphane gorseli, geri atiflar, kirik atiflar).
 app.use('/api/projects/:pid', richTextRouter());
 // Asama 6: yazim kalitesi + sozluk kullanimi.
@@ -859,6 +868,9 @@ const PHASE8_ERROR_CODES = [
   'RATIONALE_TOO_LONG',
   // Tur 3 (belge onayi): cop kutusu / belge hakki kapilari (ayrinti govdede: documentId, code, nodeId).
   'DOCUMENT_APPROVED',
+  'DOCUMENT_OWNER_ONLY',
+  'QDMS_OWNER_ONLY',
+  'QDMS_CONTENT_LOCKED',
   'REMOVAL_VIA_DOCUMENT',
   'DOCUMENT_GRANT_CONTENT_ONLY',
   'DUPLICATE_COMPONENT_LEVELS',
@@ -1859,7 +1871,8 @@ async function resolveTextId(projectId, given, type, isTest, db = prisma) {
   if (!clientId) return nextTextIdShared(db, projectId, type, isTest);
   if (await isTextIdUsed(db, projectId, clientId))
     throw bad('Bu kod zaten kullanılmış (silinmiş kayıtlar dahil).', 409);
-  await registerTextId(db, projectId, clientId);
+  if (!(await registerTextId(db, projectId, clientId)))
+    throw bad('Bu kod zaten kullanılmış (silinmiş kayıtlar dahil).', 409);
   return clientId;
 }
 
@@ -5613,7 +5626,7 @@ app.post(
       throw bad('Geçersiz gereksinim tipi.', 400, 'INVALID_FIELD');
     await canEntity(req, 'add_requirement', 'requirement', b);
     assertStrings(b, ['title', 'description', 'field']);
-    const text_id = await resolveTextId(pid, b.text_id, b.type, false);
+    const unplacedId = b.documentId ? null : await resolveTextId(pid, b.text_id, b.type, false);
     const defs = await listDefs(prisma, pid, 'requirement');
     const attributes = validateAndMergeAttributes(defs, extractAttributeInput(b), {}, { isCreate: true });
     const { sourceLevel = 1, ...source } = await resolveSource(pid, b);
@@ -5683,6 +5696,13 @@ app.post(
     });
     // A4: kayit + atama + CREATE/PARTNO/ASSIGN audit'leri TEK transaction.
     const row = await projectTx(pid, async (tx) => {
+      let text_id = unplacedId;
+      if (placement) {
+        const doc = await loadDocumentForWrite(pid, placement.doc.id, req, tx);
+        const ids = await nextTdk28Ids(tx, pid, doc, { group: b.tdk28Group });
+        if (ids && validateClientTextId(b.text_id)) throw bad('TDK 28 numarasını sistem verir.', 400, 'TDK28_INVALID');
+        text_id = ids?.[0] ?? (await resolveTextId(pid, b.text_id, b.type, false, tx));
+      }
       const created = await tx.requirement.create({
         data: {
           projectId: pid,
@@ -9084,6 +9104,8 @@ if (process.env.NODE_ENV !== 'test') {
             lastRefreshPrune = Date.now();
             const count = await pruneRefreshTokens(prisma);
             if (count) logger.info('refresh_tokens.pruned', { count });
+            // Remove temporary editor data even after the optional service is disabled.
+            await prisma.euroOfficeSession.deleteMany({ where: { expiresAt: { lte: new Date() } } });
           },
           async () => markBackgroundTick(),
         ],

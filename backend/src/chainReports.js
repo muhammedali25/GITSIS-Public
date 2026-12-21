@@ -109,7 +109,8 @@ export function traceabilityRows(g, { customerDocumentId = null } = {}) {
   const hasParent = new Set();
   for (const [id, ids] of satChildren) {
     if (!g.reqById.has(id)) continue;
-    const list = [...new Set(ids)].map((child) => g.reqById.get(child))
+    const list = [...new Set(ids)]
+      .map((child) => g.reqById.get(child))
       .filter((child) => child && child.id !== id)
       .sort(g.itemOrder);
     children.set(id, list);
@@ -169,11 +170,13 @@ export function traceabilityRows(g, { customerDocumentId = null } = {}) {
           system: first,
           systemPath: first ? [first] : [],
           subsystemPath: rest,
-          subsystem: group ? {
-            name: group.name ?? null,
-            componentId: group.componentId ?? null,
-            documentId: group.documentId ?? null,
-          } : null,
+          subsystem: group
+            ? {
+                name: group.name ?? null,
+                componentId: group.componentId ?? null,
+                documentId: group.documentId ?? null,
+              }
+            : null,
           subsystemRequirement: rest.at(-1) ?? null,
           requirementStatus: item.status,
         };
@@ -564,7 +567,8 @@ export function chainReportsRouter() {
       if (customerDocumentId && !g.docById.has(customerDocumentId))
         throw bad('Doküman bulunamadı.', 404, 'DOCUMENT_NOT_FOUND');
       const { rows, summary } = traceabilityRows(g, { customerDocumentId });
-      if (format === 'json') return res.set('Cache-Control', 'no-store').json({ summary, total: rows.length, ...page(req, rows) });
+      if (format === 'json')
+        return res.set('Cache-Control', 'no-store').json({ summary, total: rows.length, ...page(req, rows) });
       const project = await prisma.project.findUnique({ where: { id: pid }, select: { name: true } });
       const H =
         lang === 'en'

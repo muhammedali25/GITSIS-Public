@@ -12,15 +12,15 @@ const ROWS = [
     'Save, release the lock, go to the next block',
   ],
   ['wr.sc.prev', 'Kaydet, önceki bloğa geç', 'Save, go to the previous block'],
-  ['wr.sc.new', 'Kaydet, hemen altına yeni öğe ekle', 'Save and add a new item right below'],
+  ['wr.sc.new', 'Kaydet ve yeni öğeyle devam et', 'Save and add a new item right below'],
   ['wr.sc.stay', 'Kaydet ve kapat', 'Save and close'],
   ['wr.sc.cancel', 'Değişikliği bırak (kirliyse onay sorar)', 'Discard the change (asks if dirty)'],
   // --- Düzenleyici ------------------------------------------------------------------------------------
   ['wr.details', 'Ayrıntılar', 'Details'],
-  ['wr.newBelow', 'Altına yeni öğe', 'New item below'],
+  ['wr.newBelow', 'Yeni Öğe Ekle', 'Add Item'],
   [
     'wr.newBelow.hint',
-    'Kaydet ve hemen altına aynı türde yeni öğe ekle (Alt Enter)',
+    'Kaydet ve aynı türde yeni öğe ekle (Alt+Enter)',
     'Save and add a new item of the same kind right below (Alt Enter)',
   ],
   ['wr.saving', 'Kaydediliyor…', 'Saving…'],
@@ -125,7 +125,7 @@ const ROWS = [
   ],
   [
     'wr.new.fillFirst',
-    'Önce bu öğeyi doldurun; boş öğenin altına yenisi eklenmez.',
+    'Yeni öğe eklemek için önce bu öğeyi doldurun.',
     'Fill this item first; no new item is added below an empty one.',
   ],
   ['wr.new.created', 'Yeni öğe eklendi.', 'A new item was added.'],

@@ -3,7 +3,14 @@ import { checkLinksBulk } from '../../services/linkOpsService.js'
 import { LINK_TYPE } from '../../utils/constants.js'
 import { useAuthOptional } from '../../context/AuthContext.jsx'
 
-export default function useCheckedLinkPairs({ open, projectId, subjectId, rows, links = [], model }) {
+export default function useCheckedLinkPairs({
+  open,
+  projectId,
+  subjectId,
+  rows,
+  links = [],
+  model,
+}) {
   const auth = useAuthOptional()
   const [checked, setChecked] = useState(null)
   const [attempt, setAttempt] = useState(0)
@@ -45,7 +52,9 @@ export default function useCheckedLinkPairs({ open, projectId, subjectId, rows, 
     load().catch(() => {
       if (!cancelled) setChecked({ request, pairs: [], error: true })
     })
-    return () => { cancelled = true }
+    return () => {
+      cancelled = true
+    }
   }, [open, projectId, subjectId, targetKey, model, request])
 
   return { current, access, retry: () => setAttempt((n) => n + 1) }

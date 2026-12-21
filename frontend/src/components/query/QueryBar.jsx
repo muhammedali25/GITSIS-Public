@@ -312,11 +312,7 @@ function QueryBarInner({
   ]
   const placeholder = useMemo(() => {
     const ex = schema?.examples?.[0]
-    const sample = ex
-      ? ex[lang] || ex.tr
-      : lang === 'tr'
-        ? 'tip = SYS VE yok:test VE güncelleme >= -7g'
-        : 'type = SYS AND no:tests AND updated >= -7d'
+    const sample = ex ? ex[lang] || ex.tr : lang === 'tr' ? 'güncelleme >= -7d' : 'updated >= -7d'
     return t('qry.placeholder', { example: sample })
   }, [schema, lang, t])
 

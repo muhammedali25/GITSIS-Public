@@ -12,6 +12,23 @@ import { richContentForm } from './richText.js';
 
 const ENTITIES = { '&nbsp;': ' ', '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'" };
 
+// Local ordinal per distinct diagram across BOTH sides. Neither the image bytes,
+// the library id nor the editable source belongs in a text diff.
+export function diagramComparison() {
+  const numbers = new Map();
+  return (html) => {
+    const s = String(html ?? '');
+    if (!s.includes('data-gitsis-diagram=')) return s;
+    return s.replace(/<img\b[^<>]*>/gi, (tag) => {
+      if (!/\sdata-gitsis-diagram="[A-Za-z0-9_-]+"/.test(tag)) return tag;
+      const key = richContentForm(tag);
+      if (!numbers.has(key)) numbers.set(key, numbers.size + 1);
+      const alt = /\salt="([^"]*)"/.exec(tag)?.[1];
+      return `[▧${numbers.get(key)}${alt ? ` ${alt}` : ''}]`;
+    });
+  };
+}
+
 /** Zengin metin -> duz metin (fark ve alinti icin). Duz metin girdisi aynen doner. */
 export function htmlToText(html) {
   const s = String(html ?? '');
@@ -117,8 +134,9 @@ function backtrack(trace, a, b, offset) {
  * @returns {{ ops: Array<{op:'eq'|'del'|'ins', text:string}>, stats: {inserted:number, deleted:number, unchanged:number}, truncated: boolean }}
  */
 export function wordDiff(before, after, { html = true } = {}) {
-  const a = tokenize(html ? htmlToText(before) : before);
-  const b = tokenize(html ? htmlToText(after) : after);
+  const project = diagramComparison();
+  const a = tokenize(html ? htmlToText(project(before)) : before);
+  const b = tokenize(html ? htmlToText(project(after)) : after);
   const out = [];
   // Ortak bas ve son kisim (hizli yol + Myers'in yukunu azaltir).
   let start = 0;

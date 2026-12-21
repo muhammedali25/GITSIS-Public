@@ -87,7 +87,12 @@ async function roster(req, documentId) {
 export function addPresenceRoutes(router) {
   const path = '/document-presence';
   addLivePreview(router, path, visibleNodes, (pid, id, user, tab) => {
-    const active = (e) => e?.pid === pid && e.documentId === id && e.actor === user && e.until > Date.now() && !['history', 'table'].includes(e.mode);
+    const active = (e) =>
+      e?.pid === pid &&
+      e.documentId === id &&
+      e.actor === user &&
+      e.until > Date.now() &&
+      !['history', 'table'].includes(e.mode);
     if (tab !== undefined) return active(entries.get([pid, user, tab].join(':')));
     return [...entries.values()].some(active);
   });
@@ -113,10 +118,17 @@ export function addPresenceRoutes(router) {
       const documentId = assertUuid(body?.documentId);
       const nodeId = body.nodeId ? assertUuid(body.nodeId) : null;
       const mode = ['comment', 'history', 'table', 'edit'].includes(body.mode) ? body.mode : 'read';
-      const doc = await prisma.document.findFirst({ where: { projectId: pid, id: documentId }, select: { id: true, ownerId: true } });
+      const doc = await prisma.document.findFirst({
+        where: { projectId: pid, id: documentId },
+        select: { id: true, ownerId: true },
+      });
       if (!doc) throw bad('Doküman bulunamadı.', 404, 'DOCUMENT_NOT_FOUND');
       const allowed = !nodeId || (await visibleNodes(req, new Set([nodeId]))).get(nodeId) === documentId;
-      record(pid, actor, body, { documentId, nodeId: allowed ? nodeId : null, mode: allowed && (mode !== 'edit' || doc.ownerId === actor) ? mode : 'read' });
+      record(pid, actor, body, {
+        documentId,
+        nodeId: allowed ? nodeId : null,
+        mode: allowed && (mode !== 'edit' || doc.ownerId === actor) ? mode : 'read',
+      });
       res.json({ people: await roster(req, documentId) });
     }),
   );

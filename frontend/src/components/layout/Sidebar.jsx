@@ -21,9 +21,11 @@ import {
   IconPlus,
   IconTarget,
   IconMindMap,
+  IconLink,
   IconComponent,
 } from '../common/Icons.jsx'
 import Logo from '../common/Logo.jsx'
+import { PAGE_ICONS } from '../common/actionIcons.js'
 import NavManager from './NavManager.jsx'
 import { useProject } from '../../context/ProjectContext.jsx'
 import { useApp } from '../../context/AppContext.jsx'
@@ -50,6 +52,7 @@ const TOP = [
   // BILESEN uzerinden bakar (secilen bilesenin tum gereksinimleri tek liste).
   // Eski Bileşenler sayfası yerine ürün ağacı (Belgeler alanındaki sayfa).
   { key: 'product-tree', labelKey: 'pt.nav', icon: IconComponent },
+  { key: 'interface-management', labelKey: 'ifm.nav', icon: IconLink, permission: 'read' },
 ]
 const BOTTOM = [
   { key: 'coverage', labelKey: 'nav.coverage', icon: IconShield },
@@ -341,7 +344,7 @@ export default function Sidebar({ active, onNavigate, open = false, onClose }) {
 
         {/* Nav */}
         <nav className="flex-1 space-y-1 overflow-y-auto p-3">
-          {TOP.map((item) => (
+          {TOP.filter((item) => !item.permission || can(item.permission)).map((item) => (
             <NavButton
               key={item.key}
               active={active === item.key}
@@ -371,6 +374,12 @@ export default function Sidebar({ active, onNavigate, open = false, onClose }) {
                 Icon={IconDoc}
                 onClick={() => onNavigate('spec-documents')}
                 label={t('dmap.view.map')}
+              />
+              <NavButton
+                active={active === 'document-compatibility'}
+                Icon={PAGE_ICONS['document-compatibility']}
+                onClick={() => onNavigate('document-compatibility')}
+                label={t('page.documentCompatibility.title')}
               />
               <NavButton
                 active={active === 'outputs'}
@@ -455,9 +464,7 @@ export default function Sidebar({ active, onNavigate, open = false, onClose }) {
                     )}
                     <select
                       value={quickAddPage.pageKey}
-                      onChange={(e) =>
-                        setQuickAddPage((v) => ({ ...v, pageKey: e.target.value }))
-                      }
+                      onChange={(e) => setQuickAddPage((v) => ({ ...v, pageKey: e.target.value }))}
                       disabled={quickAddBusy}
                       data-testid="nav-quickadd-type"
                       className="input w-full !py-1 text-xs"

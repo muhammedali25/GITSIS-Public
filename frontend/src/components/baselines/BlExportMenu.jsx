@@ -14,7 +14,8 @@ import { withNoScriptCsp } from './baselineUtils.js'
 import { emitNotice } from '../../utils/notify.js'
 
 export default function BlExportMenu({
-  formats = ['docx', 'html'],
+  nativeFormat,
+  formats = nativeFormat ? [nativeFormat] : ['docx', 'html'],
   onExport,
   onError,
   label,
@@ -24,7 +25,10 @@ export default function BlExportMenu({
 }) {
   const { t } = useLang()
   const [busy, setBusy] = useState(false)
+  const spreadsheet = nativeFormat === 'xlsx'
+  const exportLabel = label || t(spreadsheet ? 'exportUx.action' : 'bl.export')
   const run = async (format) => {
+    if (disabled || busy) return
     setBusy(true)
     const win = format === 'html' ? window.open('', '_blank') : null
     try {
@@ -62,17 +66,17 @@ export default function BlExportMenu({
   }
   return (
     <Menu
-      label={label || t('bl.export')}
+      label={exportLabel}
       items={formats.map((f) => ({
         key: f,
-        label: t(`bl.export.${f}`),
+        label: t(spreadsheet ? 'exportUx.spreadsheet' : `bl.export.${f}`),
         onSelect: () => run(f),
-        disabled: busy,
+        disabled: disabled || busy,
       }))}
       trigger={
         <span className="inline-flex items-center gap-1.5">
           <IconDownload size={14} />
-          <span>{label || t('bl.export')}</span>
+          <span>{exportLabel}</span>
         </span>
       }
       triggerClassName={`ui-focus inline-flex items-center rounded-md border border-ui-field bg-ui-surface font-semibold text-ui-text hover:bg-ui-surface-2 disabled:opacity-50 ${

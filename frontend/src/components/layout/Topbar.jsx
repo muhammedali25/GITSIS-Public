@@ -1,4 +1,5 @@
 import HeadingHelp from '../common/HeadingHelp.jsx'
+import { revealTheme } from '../../utils/navigationMotion.js'
 // ============================================================================
 //  Topbar.jsx  —  Üst bar: başlık, dil, tema, kullanıcı + çıkış.
 // ============================================================================
@@ -126,7 +127,11 @@ export default function Topbar({
           <span className="opacity-60">{lang === 'tr' ? 'EN' : 'TR'}</span>
         </button>
 
-        <button onClick={toggleTheme} className="btn-secondary !px-2.5" title={t('topbar.theme')}>
+        <button
+          onClick={(event) => revealTheme(event, toggleTheme)}
+          className="btn-secondary !px-2.5"
+          title={t('topbar.theme')}
+        >
           {theme === 'dark' ? <IconSun size={18} /> : <IconMoon size={18} />}
         </button>
 

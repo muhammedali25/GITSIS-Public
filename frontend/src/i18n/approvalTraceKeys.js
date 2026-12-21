@@ -67,7 +67,8 @@ export const APPROVAL_TRACE_STRINGS = {
     'at.sug.title': 'Öneriler',
     'at.sug.pickRight': 'Önerileri görmek için sağdan bir doküman seçin.',
     'at.sug.loading': 'Benzer maddeler aranıyor…',
-    'at.sug.filtered': 'Mevcut öneriler sağdaki listede görünmüyor. Arama ve filtreleri kontrol edin.',
+    'at.sug.filtered':
+      'Mevcut öneriler sağdaki listede görünmüyor. Arama ve filtreleri kontrol edin.',
     'at.sug.none': 'Sağdaki listede bu maddeye benzer, bağlanmamış bir madde bulunamadı.',
     'at.sug.bind': 'Bağı İncele',
     'at.sug.partial': 'Süre dolduğu için yalnızca incelenen maddeler gösteriliyor.',

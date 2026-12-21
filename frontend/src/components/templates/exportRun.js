@@ -12,16 +12,17 @@ import { reviewWord } from './wordReview.jsx'
 
 /** Hata -> kısa kullanıcı metni (kodluysa şablon/profil metni, değilse çıktı hata anahtarı). */
 export function exportErrorText(err, t) {
+  if (err?.code === 'TDK_SOURCE') return t('tpl.err.TDK_SOURCE')
   if (err?.code && TPL_ERROR_CODES.includes(err.code)) return t(`tpl.err.${err.code}`)
   if (err?.status === 400 && err?.message) return err.message
   return t(exportErrorKey(err))
 }
 
 /**
- * @param opts { projectId, documentId?, baselineId?, format, overrides?, template?, profile? }
+ * @param opts { projectId, documentId?, baselineId?, format, overrides?, template?, profile?, nativeSpreadsheet? }
  * @returns {Promise<{ filename, templateSource } | null>} Hata veya incelemede seçenekleri açık tutar.
  */
-export async function runDocumentExport({ projectId, ...rest }, t) {
+export async function runDocumentExport({ projectId, nativeSpreadsheet, ...rest }, t) {
   const html = rest.format === 'html'
   const win = html ? window.open('', '_blank') : null
   try {
@@ -39,7 +40,12 @@ export async function runDocumentExport({ projectId, ...rest }, t) {
       }
     } else if (rest.format === 'xlsx') {
       saveBlob(r.blob, r.filename)
-      emitNotice('spec.export.xlsxDone', 'success', { file: r.filename })
+      const key = nativeSpreadsheet
+        ? 'exportUx.spreadsheetDone'
+        : rest.template === 'tdk14b'
+          ? 'tpl.export.tdk14bMatrixDone'
+          : 'spec.export.xlsxDone'
+      emitNotice(key, 'success', { file: r.filename })
     } else {
       if (!(await reviewWord(r, t))) return null
       saveBlob(r.blob, r.filename)

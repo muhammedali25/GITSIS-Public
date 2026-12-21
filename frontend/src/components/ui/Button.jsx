@@ -4,6 +4,7 @@
 //  `label` (aria-label + ipucu) ZORUNLU tutar.
 // ============================================================================
 import { forwardRef } from 'react'
+import ActionMark from './ActionMark.jsx'
 import Tooltip from './Tooltip.jsx'
 
 const VARIANT = {
@@ -23,25 +24,33 @@ const base =
   'ui-focus inline-flex shrink-0 select-none items-center justify-center rounded-md font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50'
 
 export const Button = forwardRef(function Button(
-  { variant = 'secondary', size = 'md', loading = false, className = '', children, ...rest },
+  {
+    variant = 'secondary',
+    size = 'md',
+    loading = false,
+    actionIcon,
+    actionState = 'idle',
+    className = '',
+    children,
+    ...rest
+  },
   ref,
 ) {
+  const busy = loading || actionState === 'pending'
+  const state = busy ? 'pending' : actionState
   return (
     <button
       ref={ref}
       type="button"
-      aria-busy={loading || undefined}
+      aria-busy={busy || undefined}
       {...rest}
-      disabled={rest.disabled || loading}
-      className={`gx-press ${base} ${VARIANT[variant]} ${SIZE[size]} ${className}`}
+      data-action-state={state === 'idle' ? undefined : state}
+      disabled={rest.disabled || busy}
+      className={`gx-press ${busy && !actionIcon ? 'relative' : ''} ${base} ${VARIANT[variant]} ${SIZE[size]} ${className}`}
     >
-      {loading && (
-        <span
-          aria-hidden="true"
-          className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-current border-t-transparent"
-        />
-      )}
+      {actionIcon && <ActionMark state={state}>{actionIcon}</ActionMark>}
       {children}
+      {busy && !actionIcon && <span aria-hidden="true" className="gx-button-progress" />}
     </button>
   )
 })
@@ -57,7 +66,7 @@ export const IconButton = forwardRef(function IconButton(
         type="button"
         aria-label={label}
         {...rest}
-        className={`${base} ${VARIANT[variant]} ${ICON_SIZE[size]} ${className}`}
+        className={`gx-press ${base} ${VARIANT[variant]} ${ICON_SIZE[size]} ${className}`}
       >
         {children}
       </button>

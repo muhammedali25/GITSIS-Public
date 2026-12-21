@@ -49,6 +49,13 @@ export const listSpecDocuments = (pid, params) =>
     api.get(`${base(pid)}/spec-documents`, params),
   )
 export const createSpecDocument = (pid, body) => api.post(`${base(pid)}/spec-documents`, body)
+export function createFreeOfficeDocument(pid, body, file) {
+  const form = new FormData()
+  form.append('metadata', JSON.stringify(body))
+  form.append('file', file)
+  return api.upload(`${base(pid)}/spec-documents`, form, { timeout: 90000 })
+}
+export const createFreeWordDocument = createFreeOfficeDocument
 export const getSpecDocument = (pid, docId) =>
   api.get(`${base(pid)}/spec-documents/${encodeURIComponent(docId)}`)
 export const getDocumentRevision = (pid, docId) =>
@@ -128,11 +135,12 @@ export const getTaxonomy = () => cachedRead('/taxonomy', null, () => api.get('/t
 
 // --- Belge çıktısı -------------------------------------------------------------
 export const EXPORT_INCLUDES = ['tests', 'links', 'attributes', 'history']
+const exportFormat = (format) => (format === 'html' || format === 'xlsx' ? format : 'docx')
 /** GET /export/document?documentId=&format=&include=&lang=&download=1 (§11). */
 export function buildSpecExportPath(pid, { documentId, format = 'docx', include = [], lang } = {}) {
   const q = new URLSearchParams()
   q.set('documentId', documentId)
-  q.set('format', format === 'html' ? 'html' : 'docx')
+  q.set('format', exportFormat(format))
   const inc = (include || []).filter((x) => EXPORT_INCLUDES.includes(x))
   if (inc.length) q.set('include', inc.join(','))
   if (lang === 'tr' || lang === 'en') q.set('lang', lang)
@@ -141,7 +149,7 @@ export function buildSpecExportPath(pid, { documentId, format = 'docx', include 
 }
 export const exportSpecDocument = (pid, opts) =>
   api.downloadFile(buildSpecExportPath(pid, opts), {
-    fallbackName: `Doküman.${opts?.format === 'html' ? 'html' : 'docx'}`,
+    fallbackName: `Doküman.${exportFormat(opts?.format)}`,
   })
 
 // --- Hata metni -----------------------------------------------------------------
@@ -216,6 +224,8 @@ function allowedText(code, allowed, t) {
 /** `t`: i18n çevirisi. Kod bilinmiyorsa `err.message` (sunucu metni). */
 export function specErrorText(err, t, fallbackKey = 'spec.err.generic') {
   const code = err?.code
+  if (['TDK28_INVALID', 'TDK28_EXHAUSTED', 'TDK28_CONFLICT'].includes(code))
+    return t(`tpl.err.${code}`)
   if (code === 'DOCUMENT_CLASS_NOT_ALLOWED') return t('docClass.notAllowed')
   if (code && SPEC_ERROR_CODES.includes(code)) {
     const holder = err?.data?.holder

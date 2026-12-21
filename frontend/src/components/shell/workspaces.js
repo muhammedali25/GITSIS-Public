@@ -58,9 +58,8 @@ export const WORKSPACE_OF_PAGE = {
   'spec-documents': 'docs',
   'v-model-guide': 'docs',
   'spec-document': 'docs',
-  'document-library': 'docs',
-  documents: 'docs', // yapay zekâ ile belge analizi (İçe aktar merkezinden; "ai" modülü)
-  'traceability-import': 'docs', // ReqIF / Excel izlenebilirlik içe aktarımı (İçe aktar merkezinden)
+  documents: 'outputs', // yapay zekâ ile belge analizi (İçe aktar merkezinden; "ai" modülü)
+  'traceability-import': 'outputs', // ReqIF / Excel izlenebilirlik içe aktarımı (İçe aktar merkezinden)
   // İşlerim
   review: 'work',
   'my-work': 'work', // "Bana atananlar" İşlerim sayfasının bölümüdür; adres aynı sayfayı açar
@@ -68,6 +67,7 @@ export const WORKSPACE_OF_PAGE = {
   // Çıktılar
   outputs: 'outputs',
   snapshots: 'outputs',
+  'document-library': 'outputs',
   // Genel Bakış (araçlar bölümünden)
   dashboard: 'overview',
   // Uzman ekranlar (modül kapalıyken menüde yok; adres çalışır)
@@ -125,7 +125,7 @@ const allNavItems = (nav) => [
 
 /**
  * Çalışma alanı -> alt gezinme girdileri.
- *  - Belgeler: Belge zinciri · Dosya kütüphanesi · İçe aktar.
+ *  - Dokümanlar: Doküman haritası ve düzenleme araçları.
  *  - İşlerim: İşlerim · Gözden geçirmeler · Bildirimler · Değişiklik talepleri.
  *  - Çıktılar: Çıktılar · Baseline'lar · Şablonlar.
  *  - Panolar / Ölçümler / Raporlar modülü açıksa Çıktılar altında yer alır.
@@ -197,9 +197,9 @@ export function buildWorkspaceNav({ nav, components, requirements, can, t, featu
       : []
 
   return {
-    docs: merge(fixed(['spec-documents', 'document-library']), chain('docs')),
+    docs: merge(fixed(['spec-documents']), chain('docs')),
     work: [...fixed(['review']), ...chain('work')],
-    outputs: [...fixed(['outputs', 'snapshots']), ...chain('outputs')],
+    outputs: merge(fixed(['outputs', 'snapshots', 'document-library']), chain('outputs')),
     overview: fixed(['dashboard']),
     expert,
     componentEntries,

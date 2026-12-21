@@ -9,6 +9,227 @@
 .gx-doc-window[hidden] {
   display: none;
 }
+.gx-window-map {
+  display: contents;
+}
+@media screen {
+  /* Keep the map's layout box in both states. Switching from display:contents
+     to a block on every open otherwise rebuilds its descendants' layout tree. */
+  .gx-window-map:has(> .gx-map-page) {
+    display: block;
+    min-width: 0;
+    min-height: 0;
+    flex: 1 1 0;
+  }
+  /* Notices and the live map share one viewport. Keep the list, network and
+     fixed backdrop on their own scrolling and transition paths. */
+  #main-content:has(> .gx-window-map:not([data-window-backdrop]) > .gx-map-page) {
+    display: flex;
+    flex-direction: column;
+    overflow: clip;
+  }
+  #main-content:has(> .gx-window-map > .gx-map-page) > .ap-archive-banner {
+    flex: none;
+    min-width: 0;
+    max-height: 25%;
+    overflow: auto;
+    overflow-wrap: anywhere;
+  }
+  .gx-map-page > .gx-page-bar {
+    flex-shrink: 0;
+  }
+  /* Keep the real map at its previous viewport position while the shell
+     switches between padded map layout and the full-height editor. */
+  .gx-window-map[data-window-backdrop] {
+    display: block;
+    position: fixed;
+    z-index: 1;
+    overflow: clip;
+    pointer-events: none;
+    isolation: isolate;
+    contain: layout paint;
+  }
+  /* The editor normally shows the page through its translucent panels.
+     Over the map, paint that same canvas at the original viewport offset. */
+  .gx-doc-window:is([data-window-flight], [data-window-peek]) {
+    transform-origin: top left;
+    overflow: clip;
+    pointer-events: none;
+    background-color: var(--ui-canvas-base, rgb(var(--ui-bg)));
+    background-image: var(--ui-canvas);
+    background-size: 100vw 100vh;
+    background-position: var(--doc-canvas-x, 0px) var(--doc-canvas-y, 0px);
+    background-repeat: no-repeat;
+  }
+  .gx-doc-window[data-window-flight] {
+    position: relative;
+    z-index: 2;
+    isolation: isolate;
+    /* Only the travelling editor needs a transform layer. */
+    will-change: transform;
+    box-shadow: var(--ui-e3);
+  }
+  .gx-doc-window[data-window-flight='in'] {
+    /* The map stays visible underneath until the editor is ready. */
+    opacity: 0;
+  }
+  .gx-doc-window[hidden][data-window-flight='out'] {
+    display: flex;
+    position: fixed;
+    max-width: none;
+    max-height: none;
+    z-index: 32;
+  }
+  .gx-doc-window[data-window-flight] :is(.gx-editor-bar, .gx-inspection-bar) {
+    position: relative;
+    z-index: 2;
+    overflow: visible;
+  }
+  .gx-doc-window[data-window-flight] :is([data-motion-title], .gx-inspection-bar h1) {
+    position: relative;
+    z-index: 3;
+    transform-origin: top left;
+  }
+  .gx-doc-window[hidden][data-window-peek] {
+    display: flex;
+    position: fixed;
+    z-index: 92;
+    top: 0;
+    left: 0;
+    width: var(--peek-width);
+    height: var(--peek-height);
+    max-width: none;
+    max-height: none;
+    transform: translate(var(--peek-x), var(--peek-y)) scale(var(--peek-scale));
+    /* Match the measured viewport edge at every preview scale. */
+    border-radius: calc(6px / var(--peek-scale));
+  }
+  .gx-doc-window:is([data-window-peek], [data-window-flight])
+    :is(
+      [data-testid='live-comment-preview'],
+      [data-unsaved-draft='true']:is(textarea, input, [contenteditable]),
+      [data-unsaved-draft='true'] :is(textarea, input, [contenteditable]),
+      input[type='password'],
+      [data-sensitive],
+      [data-private]
+    ) {
+    /* A restored text field can receive focus and its selection while masked. */
+    opacity: 0 !important;
+  }
+  .gx-doc-peek[data-viewport] {
+    padding: 8px;
+    transform: none;
+    transform-origin: bottom left;
+    animation: none;
+    pointer-events: none;
+    box-shadow: 0 12px 42px rgb(0 0 0 / 0.26);
+  }
+  .gx-doc-peek[data-viewport]::before {
+    display: none;
+  }
+  .gx-peek-viewport {
+    background: var(--ui-canvas-base, rgb(var(--ui-bg)));
+    border-radius: 6px;
+    margin-bottom: 8px;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    html:not([data-motion='reduced'])
+      :is(.gx-doc-window[hidden][data-window-peek], .gx-doc-peek[data-viewport]) {
+      animation: gx-viewport-in 280ms ease-out;
+    }
+  }
+  @keyframes gx-viewport-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+}
+/* The window tools have their own track and never join a wrapping toolbar. */
+@media screen {
+  .gx-doc-window .gx-page-bar.gx-editor-bar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+    column-gap: 0;
+    container: editor / inline-size;
+  }
+  .gx-editor-bar > [data-window-action] {
+    margin: 7px 8px 0 0;
+    line-height: 0;
+  }
+  .gx-editor-line {
+    min-height: 48px;
+  }
+  .gx-editor-line [data-testid='doc-owner'] {
+    flex-wrap: nowrap;
+    white-space: nowrap;
+  }
+  .gx-editor-line [data-testid='doc-owner'] > span:last-child {
+    text-overflow: ellipsis;
+    overflow: hidden;
+  }
+  .gx-editor-line [data-testid='doc-owner'] svg {
+    flex-shrink: 0;
+  }
+  .gx-doc-window .gx-page-bar.gx-inspection-bar:has(> [data-window-action]) {
+    position: relative;
+    padding-inline-end: 5.75rem;
+  }
+  .gx-inspection-bar > [data-window-action] {
+    position: absolute;
+    top: 4px;
+    right: 8px;
+  }
+  .gx-inspection-bar h1 {
+    flex: 1;
+    min-width: min(9rem, 100%);
+  }
+  @container editor (width < 108rem) {
+    .gx-counter-label {
+      @apply sr-only;
+    }
+    .gx-editor-tools {
+      column-gap: 5px;
+    }
+    .gx-editor-line [data-testid='doc-owner'] > span:not(:last-child) {
+      @apply sr-only;
+    }
+  }
+  @container editor (width >= 108rem) {
+    .gx-counter-icon {
+      display: none;
+    }
+  }
+  @container editor (width < 86rem) {
+    .gx-editor-line:has(.gx-review-actions) .gx-editor-tools {
+      flex-basis: 100%;
+      justify-content: flex-start;
+      padding-block: 3px;
+    }
+    .gx-editor-line:has(.gx-review-actions) [data-testid='doc-primary-tools'] {
+      margin-left: auto;
+    }
+  }
+  @container editor (width < 48rem) {
+    .gx-editor-line [data-testid='doc-code'] {
+      max-width: 30%;
+    }
+    .gx-editor-line [data-testid='doc-code'] + div {
+      min-width: min(100%, 8rem);
+    }
+    .gx-editor-line .gx-editor-tools {
+      justify-content: flex-start;
+      flex-basis: 100%;
+    }
+    .gx-editor-line [data-testid='doc-primary-tools'] {
+      flex-wrap: wrap;
+      max-width: 100%;
+    }
+  }
+}
 .gx-doc-shelf {
   position: absolute;
   z-index: 24;
@@ -23,20 +244,4 @@
 }
 .dm-canvas[data-shelf] > :is(.dm-impact, .dm-sheet) {
   bottom: calc(0.75rem + 60px);
-}
-@media (prefers-reduced-motion: no-preference) {
-  .gx-doc-window[data-restored] {
-    animation: gx-document-restore 235ms cubic-bezier(0.16, 0.85, 0.26, 1);
-    transform-origin: bottom left;
-  }
-  @keyframes gx-document-restore {
-    from {
-      transform: translateY(18px) scale(0.96);
-      opacity: 0.2;
-    }
-    to {
-      transform: translateY(0) scale(1);
-      opacity: 1;
-    }
-  }
 }

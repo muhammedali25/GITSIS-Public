@@ -5,6 +5,7 @@
 // ============================================================================
 import { useEffect, useRef, useState } from 'react'
 import Modal from '../common/Modal.jsx'
+import { documentMenus } from '../../i18n/documentMenus.js'
 import { Button } from '../ui/index.js'
 import { errorText } from '../../utils/errors.js'
 
@@ -95,6 +96,7 @@ export default function DuplicateDialog({ t, open, doc, onClose, onConfirm }) {
           />
           {t('dmap.dup.links')}
         </label>
+        <p className="text-xs text-ui-text-2">{documentMenus(t('lang.code')).copyHint}</p>
         {error && (
           <p role="alert" className="rounded-md bg-ui-err-bg px-3 py-2 text-sm text-ui-err">
             {error}

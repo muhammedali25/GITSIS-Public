@@ -9,7 +9,7 @@ const keyOf = (a, b) => JSON.stringify(a < b ? [a, b] : [b, a])
 const rel = (key) => 'ov50.relations.' + key
 
 // For large scopes only enumerate pairs incident to the selected document.
-function connections(docs, products, links, focus) {
+export function connections(docs, products, links, focus) {
   const visible = new Set(docs.map((doc) => doc.id))
   const pairs = new Map()
   function pair(a, b) {

@@ -4,7 +4,8 @@
 //  gereksinimi -> test maddesi -> yöntem -> doğrulama durumu (06 §10.2). Yinelenen hücreler
 //  birleşik hücre (rowSpan) gibi okunur, boşluklar vurgulanır.
 // ============================================================================
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
+import { useMatrixMotion } from '../../components/matrix/useMatrixMotion.js'
 import { useSearchParams } from 'react-router-dom'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { useProject } from '../../context/ProjectContext.jsx'
@@ -147,6 +148,8 @@ export default function TraceMatrixReportPage() {
     }
   }, [rows])
 
+  const grid = useRef(null)
+  useMatrixMotion(grid, rows, gap, !rep.loading && !error)
   const s = rep.summary
   const pickDoc = (id) => {
     setDocId(id)
@@ -250,6 +253,7 @@ export default function TraceMatrixReportPage() {
           <div className="overflow-x-auto rounded-md border border-ui-line bg-ui-surface">
             <table
               data-testid="trace-table"
+              ref={grid}
               aria-label={t('chain.trm.title')}
               className="w-full min-w-[1240px] border-separate border-spacing-0 text-left"
             >
@@ -266,6 +270,7 @@ export default function TraceMatrixReportPage() {
                   ].map(([k, w]) => (
                     <th
                       key={k}
+                      data-col={k}
                       scope="col"
                       className={`border-b border-r border-ui-line px-2 py-1.5 ${w}`}
                     >
@@ -290,6 +295,7 @@ export default function TraceMatrixReportPage() {
                         <td
                           rowSpan={spans.clause[i]}
                           data-testid="clause-cell"
+                          data-col="clause"
                           className={`${CELL} ${r.clause.sourceRemoved ? 'bg-ui-warn-bg/40' : 'bg-ui-surface'}`}
                         >
                           <div className="flex items-center gap-1.5">
@@ -322,6 +328,8 @@ export default function TraceMatrixReportPage() {
                         <td
                           rowSpan={spans.system[i]}
                           data-testid="system-cell"
+                          data-col="system"
+                          data-mx-missing={gap === 'noSystem' && g.noSystem ? '' : undefined}
                           data-gap={g.noSystem ? (g.emptyClause ? 'err' : 'warn') : undefined}
                           className={`${CELL} ${g.noSystem ? (g.emptyClause ? GAP_ERR : GAP_WARN) : ''}`}
                         >
@@ -350,6 +358,8 @@ export default function TraceMatrixReportPage() {
                         <td
                           colSpan={2}
                           data-testid="subsystem-gap"
+                          data-col="subsystem"
+                          data-mx-missing={gap === 'noSubsystem' ? '' : undefined}
                           data-gap="err"
                           className={`${CELL} ${GAP_ERR} text-[12px] font-semibold text-ui-err`}
                         >
@@ -360,6 +370,7 @@ export default function TraceMatrixReportPage() {
                           {spans.sub[i] > 0 && (
                             <td
                               rowSpan={spans.sub[i]}
+                              data-col="subsystem"
                               className={`${CELL} text-[12px] font-semibold text-ui-text-2`}
                             >
                               {r.subsystem?.name ||
@@ -367,7 +378,7 @@ export default function TraceMatrixReportPage() {
                             </td>
                           )}
                           {spans.subReq[i] > 0 && (
-                            <td rowSpan={spans.subReq[i]} className={CELL}>
+                            <td rowSpan={spans.subReq[i]} className={CELL} data-col="subsystemReq">
                               <PathCrumb
                                 projectId={projectId}
                                 refs={(r.subsystemPath || []).slice(0, -1)}
@@ -381,6 +392,8 @@ export default function TraceMatrixReportPage() {
                       )}
                       <td
                         data-testid="test-cell"
+                        data-col="test"
+                        data-mx-missing={gap === 'noTest' && g.noTest ? '' : undefined}
                         data-gap={g.noTest ? 'err' : undefined}
                         className={`${CELL} ${g.noTest ? GAP_ERR : ''}`}
                       >
@@ -392,10 +405,10 @@ export default function TraceMatrixReportPage() {
                           </span>
                         ) : null}
                       </td>
-                      <td className={CELL}>
+                      <td className={CELL} data-col="method">
                         <MethodBadge method={r.method} />
                       </td>
-                      <td className={CELL}>
+                      <td className={CELL} data-col="status">
                         <TestStatusBadge status={r.verificationStatus} />
                       </td>
                     </tr>

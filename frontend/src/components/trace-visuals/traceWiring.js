@@ -70,14 +70,24 @@ export function chainStepsFor(row, requirements = [], links = [], testCases = []
   }
   const ancestors = walk(up)
   const descendants = walk(down)
-  const items = (ids) => [...ids].map((id) => reqById.get(id)).filter(Boolean).map(itemOf)
+  const items = (ids) =>
+    [...ids]
+      .map((id) => reqById.get(id))
+      .filter(Boolean)
+      .map(itemOf)
   const testIds = new Set()
   for (const id of [row.id, ...descendants]) for (const tid of tests.get(id) || []) testIds.add(tid)
   return [
     { key: 'parents', items: items(ancestors) },
     { key: 'requirement', items: [itemOf(row)] },
     { key: 'children', items: items(descendants) },
-    { key: 'test', items: [...testIds].map((id) => testById.get(id)).filter(Boolean).map(itemOf) },
+    {
+      key: 'test',
+      items: [...testIds]
+        .map((id) => testById.get(id))
+        .filter(Boolean)
+        .map(itemOf),
+    },
   ].filter((step) => step.items.length)
 }
 
@@ -91,7 +101,8 @@ export function graphDataFrom(requirements = [], links = [], testCases = [], { l
   const testById = new Map(testCases.map((t) => [t.id, t]))
   const valid = links.filter(
     (l) =>
-      reqById.has(l.fromId) && l.fromId !== l.toId &&
+      reqById.has(l.fromId) &&
+      l.fromId !== l.toId &&
       ((l.type === LINK_TYPE.SATISFIES && reqById.has(l.toId)) ||
         (l.type === LINK_TYPE.VERIFIES && testById.has(l.toId))),
   )

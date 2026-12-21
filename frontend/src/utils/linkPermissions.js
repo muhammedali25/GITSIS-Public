@@ -64,11 +64,9 @@ export function canManageRequirementLinks({ model, can, row }) {
   return (
     can('link_satisfies', comp) ||
     can('link_assigned') ||
-    model
-      .verifyingTestTypes(row.type)
-      .some((tt) => {
-        const key = componentKeyOf('testcase', tt)
-        return can('read', key) && can('link_verifies', key)
-      })
+    model.verifyingTestTypes(row.type).some((tt) => {
+      const key = componentKeyOf('testcase', tt)
+      return can('read', key) && can('link_verifies', key)
+    })
   )
 }

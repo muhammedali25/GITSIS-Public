@@ -93,6 +93,9 @@ export const CHAIN_STRINGS = {
     'chain.err.PROJECT_LEAD_REQUIRED': 'Bu işlemi yalnız Proje Yürütücüsü yapabilir.',
     'chain.err.INVALID_PROFILE': 'Geçersiz profil.',
     'chain.err.INVALID_FIELD': 'Alan biçimi ya da uzunluğu geçersiz.',
+    'chain.err.TEST_REVISION_COLUMNS':
+      'Test tablosu okunamadı. Test ID, Test Adımı ve Beklenen Sonuç sütunlarını kontrol edin.',
+    'chain.err.NO_TEST_CHANGES': 'Güncellenecek en az bir eşleşen testi seçin.',
     'chain.err.REVISION_TARGET_CHANGED':
       'Hedef doküman değişti. Kaynaktan yeni bir karşılaştırma oluşturun.',
     'chain.err.INGESTION_HEADING_LENGTH':
@@ -475,10 +478,11 @@ export const CHAIN_STRINGS = {
 
     // --- İzlenebilirlik matrisi ------------------------------------------------------------
     'chain.trm.title': 'Gereksinim İzlenebilirlik Matrisi',
-    'chain.trm.sub': 'Başlangıç gereksiniminden bağlı alt gereksinimlere ve doğrulayan testlere giden yollar',
+    'chain.trm.sub':
+      'Başlangıç gereksiniminden bağlı alt gereksinimlere ve doğrulayan testlere giden yollar',
     'chain.trm.col.clause': 'Başlangıç gereksinimi',
     'chain.trm.col.system': 'Alt gereksinim',
-    'chain.trm.col.subsystem': 'Bileşen veya belge',
+    'chain.trm.col.subsystem': 'Bileşen veya doküman',
     'chain.trm.col.subsystemReq': 'Devam eden gereksinim yolu',
     'chain.trm.col.test': 'Test maddesi',
     'chain.trm.col.method': 'Yöntem',
@@ -499,7 +503,7 @@ export const CHAIN_STRINGS = {
     'chain.trm.clearGap': 'Süzgeci kaldır: {name}',
     'chain.trm.shown': '{n} / {total} satır yüklendi',
     'chain.trm.empty': 'Gösterilecek satır yok',
-    'chain.trm.emptyHint': 'Gereksinim içeren bir belge seçin veya belge süzgecini kaldırın.',
+    'chain.trm.emptyHint': 'Gereksinim içeren bir doküman seçin veya doküman süzgecini kaldırın.',
 
     // --- Doğrulama matrisi ---------------------------------------------------------------------
     'chain.vm.title': 'Doğrulama Matrisi',
@@ -676,6 +680,9 @@ export const CHAIN_STRINGS = {
     'chain.err.PROJECT_LEAD_REQUIRED': 'Only the project manager can do this.',
     'chain.err.INVALID_PROFILE': 'Invalid profile.',
     'chain.err.INVALID_FIELD': 'Invalid field format or length.',
+    'chain.err.TEST_REVISION_COLUMNS':
+      'Check the Test ID, Test Step and Expected Result columns in the test table.',
+    'chain.err.NO_TEST_CHANGES': 'Select at least one matching test with changes.',
     'chain.err.REVISION_TARGET_CHANGED':
       'The target document changed. Start a new comparison from the source.',
     'chain.err.INGESTION_HEADING_LENGTH': 'Use between 1 and 500 characters per heading in triage.',
@@ -1053,7 +1060,8 @@ export const CHAIN_STRINGS = {
     'chain.cmp.warn.SOURCE_REMOVED.hint': 'The clause was removed in the new customer revision',
 
     'chain.trm.title': 'Requirements Traceability Matrix',
-    'chain.trm.sub': 'Paths from starting requirements through child requirements to verifying tests',
+    'chain.trm.sub':
+      'Paths from starting requirements through child requirements to verifying tests',
     'chain.trm.col.clause': 'Starting requirement',
     'chain.trm.col.system': 'Child requirement',
     'chain.trm.col.subsystem': 'Component or document',
@@ -1077,7 +1085,8 @@ export const CHAIN_STRINGS = {
     'chain.trm.clearGap': 'Clear filter: {name}',
     'chain.trm.shown': '{n} / {total} rows loaded',
     'chain.trm.empty': 'No rows to show',
-    'chain.trm.emptyHint': 'Choose a document containing requirements or clear the document filter.',
+    'chain.trm.emptyHint':
+      'Choose a document containing requirements or clear the document filter.',
 
     'chain.vm.title': 'Verification Matrix',
     'chain.vm.sub': 'Planned method, verifying items and rolled-up result per requirement',

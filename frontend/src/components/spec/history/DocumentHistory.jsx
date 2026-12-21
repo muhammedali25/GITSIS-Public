@@ -8,11 +8,14 @@ import {
 } from '../../../services/documentHistoryService.js'
 import { versionNumber } from '../../../utils/docRevision.js'
 import { Badge, Button, Select } from '../../ui/index.js'
+import ContextActions, { actionTarget } from '../../ui/ContextActions.jsx'
 import HistoryComparison from './HistoryComparison.jsx'
 import HistorySnapshot from './HistorySnapshot.jsx'
 import ParallelReader from './ParallelReader.jsx'
 import { HistoryStatus } from './HistoryStatus.jsx'
 import useHistoryRequest from './useHistoryRequest.js'
+import useHistoryPlayback from './useHistoryPlayback.js'
+import PlaybackButton from './PlaybackButton.jsx'
 import { formatDateTime } from '../../../utils/format.js'
 
 const SCRUB_DELAY = 120
@@ -23,7 +26,9 @@ function pointLabel(point, t) {
   if (!point || point.kind === 'live') return t('docHistory.current')
   const date = formatDateTime(point.at)
   if (point.kind === 'day') return t('docHistory.day', { date })
-  const name = versionNumber(point.versionLabel || (point.number ? '1.' + (point.number - 1) : null))
+  const name = versionNumber(
+    point.versionLabel || (point.number ? '1.' + (point.number - 1) : null),
+  )
   return t('docHistory.baseline', { name, date })
 }
 
@@ -34,8 +39,10 @@ export default function DocumentHistory({
   compareInitially = false,
   currentVersion,
   onCompare,
+  onShowBaselines,
 }) {
-  const { t } = useLang()
+  const { t, lang } = useLang()
+  const en = lang === 'en'
   const headingId = useId()
   const timelineId = useId()
   const marksId = useId()
@@ -43,6 +50,7 @@ export default function DocumentHistory({
   const comparisonHelpId = useId()
   const heading = useRef(null)
   const [selectedRef, setSelectedRef] = useState('live')
+  const [direction, setDirection] = useState(null)
   const [fromRef, setFromRef] = useState(compareInitially ? null : '')
   const loadPoints = useCallback(
     (_offset, signal) => getHistoryTimepoints(projectId, docId, signal),
@@ -54,13 +62,17 @@ export default function DocumentHistory({
     if (!compareInitially) return rawPoints
     // A daily checkpoint isn't a new document version. Show the current version only once.
     const versions = new Map()
-    for(const p of rawPoints) {
+    for (const p of rawPoints) {
       if (p.kind === 'day') continue
-      const label = versionNumber(p.kind === 'live' ? currentVersion : p.versionLabel || (p.number ? '1.' + (p.number - 1) : null))
-      versions.set(label,{...p,versionLabel:label})
+      const label = versionNumber(
+        p.kind === 'live'
+          ? currentVersion
+          : p.versionLabel || (p.number ? '1.' + (p.number - 1) : null),
+      )
+      versions.set(label, { ...p, versionLabel: label })
     }
     return [...versions.values()]
-  },[rawPoints,compareInitially,currentVersion])
+  }, [rawPoints, compareInitially, currentVersion])
   const firstVersion = compareInitially && points.length === 1 && points[0].versionLabel === '1.0'
   const noPrevious = compareInitially && points.length === 1
   const point = points.find((p) => p.ref === selectedRef) || points.at(-1)
@@ -98,25 +110,60 @@ export default function DocumentHistory({
   )
   const snapshot = useHistoryRequest(snapshotRequest, { rows: 'nodes', delay: SCRUB_DELAY })
   const comparison = useHistoryRequest(comparisonRequest, { rows: 'changes', delay: SCRUB_DELAY })
+  const select = useCallback(
+    (nextPoint) => {
+      const nextIndex = points.indexOf(nextPoint)
+      if (nextIndex !== index)
+        setDirection({ ref: nextPoint.ref, travel: nextIndex < index ? 'past' : 'future' })
+      setSelectedRef(nextPoint.ref)
+    },
+    [points, index],
+  )
+  const recorded = useMemo(
+    () =>
+      points
+        .filter((p) => p.kind === 'day' || p.kind === 'baseline')
+        .sort((a, b) => Date.parse(a.at) - Date.parse(b.at)),
+    [points],
+  )
+  const playback = useHistoryPlayback({
+    recorded: from ? NO_POINTS : recorded,
+    current: point,
+    ready: !!snapshot.data && !snapshot.loading,
+    error: snapshot.error,
+    select,
+  })
 
   useEffect(() => {
-    heading.current?.focus()
+    heading.current?.focus({ preventScroll: true })
   }, [])
+  useEffect(() => {
+    if (from) setDirection(null)
+  }, [from])
 
-  const label = (p) => compareInitially && p?.kind === 'live' ? t('docHistory.liveVersion',{name:p.versionLabel}) : pointLabel(p, t)
+  const label = (p) =>
+    compareInitially && p?.kind === 'live'
+      ? t('docHistory.liveVersion', { name: p.versionLabel })
+      : pointLabel(p, t)
   // Sunucunun teknik sınırlama metni yerine sade açıklama gösterilir (U12).
   const limitation =
     comparisonKind === 'baseline' || point?.kind === 'baseline'
       ? t('docHistory.frozen')
       : t('docHistory.reconstructed')
+  const compatible = (candidate) => historyComparisonKind(candidate, point) != null
+  const previous = points.slice(0, index).findLast(compatible)
+  const next = points.slice(index + 1).find(compatible)
+  const swap = () => {
+    setFromRef(point.ref)
+    setSelectedRef(from.ref)
+  }
   const toggleCompare = () => {
+    playback.stop()
     if (from) {
       setFromRef('')
       return
     }
-    const compatible = (candidate) => historyComparisonKind(candidate, point) != null
-    const nearest =
-      points.slice(0, index).findLast(compatible) || points.slice(index + 1).find(compatible)
+    const nearest = previous || next
     setFromRef(nearest?.ref ?? '')
     if (nearest) onCompare?.()
   }
@@ -124,16 +171,60 @@ export default function DocumentHistory({
   return (
     <section
       aria-labelledby={headingId}
+      data-gs-history-scroll=""
       className="min-h-0 min-w-0 flex-1 overflow-y-auto bg-ui-bg text-ui-text"
       data-testid="document-history"
     >
       <div className={`mx-auto ${from ? '' : 'max-w-screen-xl'} space-y-3 p-3 sm:p-4`}>
-        <div className="min-w-0 space-y-3 rounded-lg border border-ui-line bg-ui-surface p-3 sm:p-4">
+        <div
+          {...actionTarget}
+          className="min-w-0 space-y-3 rounded-lg border border-ui-line bg-ui-surface p-3 sm:p-4"
+        >
           <div className="flex flex-wrap items-center gap-2">
             <h2 ref={heading} id={headingId} tabIndex={-1} className="ui-focus text-base font-bold">
               {t(compareInitially ? 'docHistory.sideBySide' : 'docHistory.open')}
             </h2>
             <Badge tone="neutral">{t('docHistory.readOnly')}</Badge>
+            {point && (
+              <ContextActions
+                key={point.ref}
+                label={label(point)}
+                items={[
+                  from &&
+                    !noPrevious && {
+                      key: 'single',
+                      label: en ? 'View Single Version' : 'Tek Sürümü Görüntüle',
+                      onSelect: () => setFromRef(''),
+                    },
+                  {
+                    key: 'previous',
+                    label: en ? 'Compare With Previous Version' : 'Önceki Sürümle Karşılaştır',
+                    disabled: !previous,
+                    reason: previous ? undefined : t('docHistory.noPrevious'),
+                    onSelect: () => {
+                      setFromRef(previous.ref)
+                      onCompare?.()
+                    },
+                  },
+                  next && {
+                    key: 'start',
+                    label: en ? 'Use as Comparison Start' : 'Karşılaştırma Başlangıcı Olarak Seç',
+                    onSelect: () => {
+                      setFromRef(point.ref)
+                      setSelectedRef(next.ref)
+                      onCompare?.()
+                    },
+                  },
+                  comparisonKind && { key: 'swap', label: t('docHistory.swap'), onSelect: swap },
+                  {
+                    key: 'baselines',
+                    label: t('docPage.history.showBaselines'),
+                    onSelect: onShowBaselines,
+                  },
+                  { key: 'live', label: t('docHistory.returnLive'), onSelect: onReturnLive },
+                ]}
+              />
+            )}
             <Button
               size="sm"
               onClick={onReturnLive}
@@ -147,7 +238,14 @@ export default function DocumentHistory({
             loadingKey="docHistory.loadingPoints"
             errorKey="docHistory.pointsError"
           />
-          {noPrevious && <div role="status" className="flex flex-col items-center gap-1 py-8 text-center"><strong className="text-base">{firstVersion ? t("docHistory.firstVersion") : label(point)}</strong><span className="text-sm text-ui-text-2">{t("docHistory.noPrevious")}</span></div>}
+          {noPrevious && (
+            <div role="status" className="flex flex-col items-center gap-1 py-8 text-center">
+              <strong className="text-base">
+                {firstVersion ? t('docHistory.firstVersion') : label(point)}
+              </strong>
+              <span className="text-sm text-ui-text-2">{t('docHistory.noPrevious')}</span>
+            </div>
+          )}
           {point && !noPrevious && (
             <>
               <div className={from ? 'sr-only focus-within:not-sr-only' : 'min-w-0 space-y-1.5'}>
@@ -157,7 +255,9 @@ export default function DocumentHistory({
                       {t('docHistory.point')}
                     </label>
                   )}
-                  <span className="text-sm text-ui-accent-soft-fg">{label(point)}</span>
+                  <span aria-live="polite" className="text-sm tabular-nums text-ui-accent-soft-fg">
+                    {label(point)}
+                  </span>
                   {point.kind === 'day' && (
                     <span className="text-xs text-ui-text-3">
                       {t('docHistory.dayChanges', { changes: point.changes, items: point.items })}
@@ -182,7 +282,10 @@ export default function DocumentHistory({
                       list={points.length <= 32 ? marksId : undefined}
                       aria-valuetext={label(point)}
                       aria-describedby={helpId}
-                      onChange={(e) => setSelectedRef(points[e.target.valueAsNumber].ref)}
+                      onChange={(e) => {
+                        playback.stop()
+                        select(points[e.target.valueAsNumber])
+                      }}
                     />
                     {points.length <= 32 && (
                       <datalist id={marksId}>
@@ -191,11 +294,12 @@ export default function DocumentHistory({
                         ))}
                       </datalist>
                     )}
-                    <div className="flex justify-between gap-2 text-xs text-ui-text-3">
+                    <div className="flex items-center justify-between gap-2 text-xs text-ui-text-3">
                       <span className="min-w-0 [overflow-wrap:anywhere]">
                         {formatDateTime(points[0].at)}
                       </span>
-                      <span className="shrink-0">{t('docHistory.current')}</span>
+                      <PlaybackButton playback={playback} />
+                      <span className="min-w-0 text-right">{t('docHistory.current')}</span>
                     </div>
                   </>
                 ) : (
@@ -239,10 +343,7 @@ export default function DocumentHistory({
                         size="sm"
                         title={t('docHistory.swap')}
                         aria-label={t('docHistory.swap')}
-                        onClick={() => {
-                          setFromRef(point.ref)
-                          setSelectedRef(from.ref)
-                        }}
+                        onClick={swap}
                       >
                         ⇄
                       </Button>
@@ -274,6 +375,7 @@ export default function DocumentHistory({
             projectId={projectId}
             docId={docId}
             point={point}
+            direction={direction?.ref === point.ref && !from ? direction.travel : null}
             state={snapshot}
           />
         )}
@@ -298,6 +400,7 @@ export default function DocumentHistory({
                   {t('docHistory.detail')} ({comparison.data.total})
                 </summary>
                 <HistoryComparison
+                  projectId={projectId}
                   state={comparison}
                   kind={comparisonKind}
                   fromLabel={label(from)}
@@ -307,6 +410,7 @@ export default function DocumentHistory({
             </>
           ) : (
             <HistoryComparison
+              projectId={projectId}
               state={comparison}
               kind={comparisonKind}
               fromLabel={label(from)}

@@ -94,7 +94,8 @@ export const TABLE_STRINGS = {
     'tbl2.dup.links.all': 'Hepsini kopyala',
     'tbl2.dup.links.testVerifies': 'Doğruladığı gereksinimlere bağla (doğrulama)',
     'tbl2.dup.keepParent': 'Aynı üst gereksinime bağla',
-    'tbl2.dup.testHint': 'Test dokümanı, gereksinim dokümanına haritada doğrudan doğrulama bağıyla bağlı olmalıdır.',
+    'tbl2.dup.testHint':
+      'Test dokümanı, gereksinim dokümanına haritada doğrudan doğrulama bağıyla bağlı olmalıdır.',
     'tbl2.dup.parentHint':
       'Bağlar için dokümanlar haritada doğrudan bağlı olmalıdır. Üst bağ kurulamazsa ilgili kopya atlanır.',
     'tbl2.dup.unfiled': 'Dokümansız kopyalara bağ veya alt ağaç eklenmez.',
@@ -258,7 +259,8 @@ export const TABLE_STRINGS = {
     'tbl2.dup.links.all': 'Copy all',
     'tbl2.dup.links.testVerifies': 'Link to the requirements it verifies (verification)',
     'tbl2.dup.keepParent': 'Keep the same parent requirement',
-    'tbl2.dup.testHint': 'Copying a verification link requires a direct verification link from the test document to the requirement document on the map.',
+    'tbl2.dup.testHint':
+      'Copying a verification link requires a direct verification link from the test document to the requirement document on the map.',
     'tbl2.dup.parentHint':
       'Links require directly connected documents on the map. If a required parent link cannot be created, the copy is skipped.',
     'tbl2.dup.unfiled': 'Unfiled copies have no links or subtree.',

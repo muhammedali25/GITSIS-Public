@@ -87,6 +87,10 @@ export const SHELL_PLUS_STRINGS = {
     'font.large': 'Büyük',
     'font.xlarge': 'Çok büyük',
     'account.appearance.title': 'Görünüm',
+    'account.coffeeDemo.title': 'Canlı Demo',
+    'account.coffeeDemo.detail':
+      'Örnek Ürün projelerinde örnek kullanıcı hareketlerini gösterir. Yalnızca bu tarayıcıda görünür ve proje kayıtlarını değiştirmez.',
+    'account.coffeeDemo.failed': 'Tercih kaydedilemedi. Tarayıcının depolama iznini kontrol edin.',
     'account.appearance.intro': 'Tablo yoğunluğu ve yazı boyutu bu tarayıcıda sizin için saklanır.',
     // 45 Canlı parola kuralları
     'pw.live.met': 'karşılandı',
@@ -168,6 +172,11 @@ export const SHELL_PLUS_STRINGS = {
     'font.large': 'Large',
     'font.xlarge': 'Extra large',
     'account.appearance.title': 'Appearance',
+    'account.coffeeDemo.title': 'Live Demo',
+    'account.coffeeDemo.detail':
+      'Show simulated activity in the coffee machine projects. Only visible in this browser. Project records stay unchanged.',
+    'account.coffeeDemo.failed':
+      'Could not save this preference. Check browser storage permissions.',
     'account.appearance.intro': 'Table density and font size are saved for you in this browser.',
     'pw.live.met': 'met',
     'pw.live.unmet': 'not met',

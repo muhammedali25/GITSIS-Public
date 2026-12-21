@@ -170,11 +170,12 @@ async function editablePlacementsTx(tx, pid, entityType, ids, userId) {
     `SELECT n.id, n."documentId", n.kind, n.heading, n.body, n."parentNodeId", n."sortKey", n."requirementId", n."testCaseId",
             GREATEST(n."clearanceLevel", COALESCE(r."clearanceLevel", t."clearanceLevel", 1))::int AS "clearanceLevel",
             COALESCE(r.text_id, t.text_id) AS code, COALESCE(r.title, t.title) AS title,
-            d.code AS "docCode", d.status AS "docStatus", d."approvalCompletedAt", d."approverIds", d."clearanceLevel" AS "docLevel",
+            d.code AS "docCode", d."ownerId", q.stage, d.status AS "docStatus", d."approvalCompletedAt", d."approverIds", d."clearanceLevel" AS "docLevel",
             EXISTS (SELECT 1 FROM "DocumentApprovalRound" x WHERE x."documentId" = d.id AND x.status = 'open') AS "openRound",
             gitsis_document_manager($1, d.id, $2) AS manager
        FROM "DocumentNode" n
        JOIN "Document" d ON d.id = n."documentId"
+       LEFT JOIN "QdmsProcess" q ON q."documentId" = d.id
        LEFT JOIN "Requirement" r ON r.id = n."requirementId"
        LEFT JOIN "TestCase" t ON t.id = n."testCaseId"
       WHERE d."projectId" = $1 AND n."projectId" = $1 AND n."${col}" = ANY($3::text[])
@@ -215,6 +216,8 @@ export async function guardPlacedItemChangesTx(tx, pid, entityType, ids, userId,
 export async function documentTrashGateTx(tx, pid, entityType, ids, { userId, actor, reason }) {
   const rows = await editablePlacementsTx(tx, pid, entityType, ids, userId);
   if (!rows.length) return;
+  const { assertPlacementEdit } = await import('./qdmsGuard.js');
+  for (const row of rows) assertPlacementEdit({ ...row, status: row.docStatus }, userId);
   const guarded = rows.find((r) => (r.openRound || (r.approverIds || []).length) && !r.manager);
   if (guarded)
     throw gateError(

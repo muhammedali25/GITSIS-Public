@@ -211,13 +211,16 @@ export function navTarget(index, id, key, isOpen = () => true) {
  * ↓ içeri (önceki kardeşin son çocuğu). Yapılamazsa null.
  * @returns {{ parentId: string|null, index: number } | null}
  */
-export function keyMove(index, id, key) {
-  if (!index.byId.has(id)) return null
+export function keyMove(index, id, key, visible = index) {
+  if (!visible.byId.has(id)) return null
   const parent = parentIdOf(index, id)
-  const sibs = childrenOf(index, parent)
+  const sibs = childrenOf(visible, parent)
   const i = sibs.findIndex((x) => x.id === id)
-  if (key === 'ArrowLeft') return i > 0 ? { parentId: parent, index: i - 1 } : null
-  if (key === 'ArrowRight') return i < sibs.length - 1 ? { parentId: parent, index: i + 1 } : null
+  if (key === 'ArrowLeft' || key === 'ArrowRight') {
+    // Find the visible neighbour, but send its position in the full sibling list.
+    const neighbour = sibs[i + (key === 'ArrowLeft' ? -1 : 1)]
+    return neighbour ? { parentId: parent, index: siblingIndex(index, neighbour.id) } : null
+  }
   if (key === 'ArrowUp') {
     if (parent == null) return null
     const gp = parentIdOf(index, parent)

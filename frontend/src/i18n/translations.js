@@ -4469,6 +4469,10 @@ import { PRODUCT_TREE_STRINGS } from './productTreeKeys.js'
 Object.assign(STRINGS.tr, PRODUCT_TREE_STRINGS.tr)
 Object.assign(STRINGS.en, PRODUCT_TREE_STRINGS.en)
 
+import { INTERFACE_STRINGS } from './interfaceKeys.js'
+Object.assign(STRINGS.tr, INTERFACE_STRINGS.tr)
+Object.assign(STRINGS.en, INTERFACE_STRINGS.en)
+
 // Ürün ağacı sayfası: yan panel, liste, belge çekmecesi, pencereler (ptp.*).
 import { PRODUCT_TREE_PANEL_STRINGS } from './productTreePanelKeys.js'
 Object.assign(STRINGS.tr, PRODUCT_TREE_PANEL_STRINGS.tr)

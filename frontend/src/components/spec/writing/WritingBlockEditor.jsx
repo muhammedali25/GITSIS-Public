@@ -8,7 +8,7 @@
 //  Klavye (blok içinde, odak nerede olursa olsun):
 //    Ctrl+Enter          kaydet, kilidi bırak, SIRADAKİ düzenlenebilir bloğu aç
 //    Ctrl+Shift+Enter    kaydet, ÖNCEKİ bloğa git
-//    Alt+Enter           kaydet, hemen altına aynı türde YENİ madde aç
+//    Alt+Enter           kaydet, aynı seviyede yeni gereksinim aç
 //    Ctrl+S              kaydet, kapat (ilerleme yok)
 //    Esc                 bırak (kirliyse onay sorar)
 //  Otomatik kayıt (`autosave` açıksa): son tuştan ~2 sn sonra ve odak bloktan çıkınca `onAutosave`
@@ -19,6 +19,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useInRouterContext } from 'react-router-dom'
 import { useLang } from '../../../context/LanguageContext.jsx'
+import ContextActions, { actionTarget } from '../../ui/ContextActions.jsx'
 import { useDocumentWindow } from '../../../context/DocumentWindow.jsx'
 import { Button, Input, Select } from '../../ui/index.js'
 import RichTextEditor from '../../common/RichTextEditor.jsx'
@@ -41,6 +42,7 @@ import { diffOfValues, entityOfNode, initialValues, scrollWithin } from './writi
 import PlannedMethodsField from '../PlannedMethodsField.jsx'
 import { plannedMethodsLabel } from '../../../utils/plannedMethods.js'
 import { AUTOSAVE_DELAY_MS } from './autosave.js'
+import { insertionLabels } from './insertionLabels.js'
 
 const FIELD_LABEL_KEYS = {
   title: 'spec.edit.title',
@@ -51,6 +53,14 @@ const FIELD_LABEL_KEYS = {
   verificationMethod: 'tbl2.f.verificationMethod',
   steps: 'tbl2.test.steps',
   clauseNo: 'spec.edit.clauseNo',
+}
+
+// Yalnız istenen alanı, yalnız dokümanın kendi kaydırma alanında göster.
+function revealField(el, focus = false) {
+  if (!el) return
+  if (focus) el.focus({ preventScroll: true })
+  const sc = el.closest('[data-testid="spec-scroll"]')
+  if (sc) scrollWithin(sc, el, 'nearest')
 }
 
 /** İçeriğin düz metin karşılığı (HTML alanları için); fark gösterimi içindir. */
@@ -105,6 +115,7 @@ function ConflictDiff({ mine, latest, t }) {
 
 export default function WritingBlockEditor({
   node,
+  startDiagram = false,
   methods = [],
   projectId = null,
   status = 'editing', // editing | saving | lostLock
@@ -116,6 +127,7 @@ export default function WritingBlockEditor({
   needsCr = false,
   crValue = null,
   onCrChange,
+  canContinue = true,
   onAdvance, // (values, dirty, dir) dir: next | prev | new | stay
   onCancel,
   onReload,
@@ -127,7 +139,8 @@ export default function WritingBlockEditor({
   autosave = false,
   onAutosave,
 }) {
-  const { t } = useLang()
+  const { t, lang } = useLang()
+  const copy = insertionLabels(lang)
   const { can } = useSafeAuth()
   const { paused, hostRef } = useDocumentWindow()
   const inRouter = useInRouterContext()
@@ -209,7 +222,7 @@ export default function WritingBlockEditor({
       // Zorunlu not yazılmadan kaydedilmez: alan açılır, odak not alanına.
       if (noteMissingRef.current) {
         setAskNote(true)
-        noteRef.current?.focus()
+        revealField(noteRef.current, true)
         return
       }
       onAdvance?.(currentValues(), dirtyRef.current, dir)
@@ -317,27 +330,29 @@ export default function WritingBlockEditor({
     else focusBody()
   }, [paused])
 
-  // Hata (ya da talep / not satırı) görünür olsun: uzun düzenleyicide alt kısımda kalmasın.
+  // Open once after the locked editor has mounted, using its normal upload and undo path.
+  const diagramOpened = useRef(false)
   useEffect(() => {
-    if (paused || !(error || needsCr || noteRequired)) return undefined
-    const show = () => {
-      const el = wrapRef.current
-      const sc = el?.closest('[data-testid="spec-scroll"]')
-      if (el && sc) scrollWithin(sc, el, 'end')
-    }
-    show()
-    // Talep seçici seçenekleri sonradan yüklenip uzar: birkaç kez daha.
-    const timers = [250, 700, 1400].map((ms) => setTimeout(show, ms))
-    return () => timers.forEach(clearTimeout)
-  }, [paused, error, needsCr, noteRequired])
+    if (!startDiagram || paused || k !== 'text' || status !== 'editing' || diagramOpened.current)
+      return
+    const frame = requestAnimationFrame(() => {
+      diagramOpened.current = true
+      wrapRef.current?.querySelector('[data-testid="rte-diagram"]')?.click()
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [paused, startDiagram, k, status])
 
-  // Not zorunlu hale gelince (400 CHANGE_NOTE_REQUIRED) odak not satırına.
+  // Seçenekler sonradan yüklenince okurun yerini tekrar değiştirme.
   useEffect(() => {
-    if (!paused && (noteRequired || askNote)) noteRef.current?.focus()
-  }, [paused, noteRequired, askNote])
+    if (paused) return
+    if (error) revealField(wrapRef.current?.querySelector('[data-testid="wr-error"]'))
+    else if (showNote && (noteMissingRef.current || (noteRequired && !needsCr)))
+      revealField(noteRef.current, true)
+    else if (needsCr) revealField(wrapRef.current?.querySelector('[data-testid="wr-cr-row"]'))
+  }, [paused, error, needsCr, showNote, noteRequired])
 
   const onKeyDown = (e) => {
-    if (paused) return
+    if (paused || status === 'saving') return
     if (!e.currentTarget.contains(e.target)) return // portal (iletişim kutusu) olayları
     if (e.nativeEvent?.isComposing) return
     const mod = e.ctrlKey || e.metaKey
@@ -348,7 +363,7 @@ export default function WritingBlockEditor({
     } else if (e.key === 'Enter' && e.altKey && !mod) {
       e.preventDefault()
       e.stopPropagation()
-      submit('new')
+      if (!e.repeat) submit('new')
     } else if (mod && (e.key === 's' || e.key === 'S')) {
       e.preventDefault()
       e.stopPropagation()
@@ -376,16 +391,40 @@ export default function WritingBlockEditor({
   const hasDetails = k === 'requirement' || k === 'testItem' || k === 'clause'
   const busy = status === 'saving'
   const blocked = Boolean(stepsOut.error) || (dirty && k === 'heading' && !v.heading.trim())
+  const insertBlocked = status !== 'editing' || Boolean(conflict) || blocked
   // Yarım adım kaydı engellerken ilgili alan katlı kalmaz.
   const showDetails = detailsOpen || Boolean(stepsOut.error)
+  const definitionFrame = useRef(null)
+  useEffect(
+    () => () => {
+      if (definitionFrame.current !== null) cancelAnimationFrame(definitionFrame.current)
+      definitionFrame.current = null
+    },
+    [paused],
+  )
+  function focusDefinition(part) {
+    if (paused || busy) return
+    setDetailsOpen(true)
+    if (definitionFrame.current !== null) cancelAnimationFrame(definitionFrame.current)
+    definitionFrame.current = requestAnimationFrame(() => {
+      definitionFrame.current = null
+      const field = wrapRef.current?.querySelector('[data-definition="' + part + '"]')
+      if (!field || field.closest('[inert],[hidden]')) return
+      const input = field.querySelector(
+        'input:not(:disabled),select:not(:disabled),textarea:not(:disabled)',
+      )
+      revealField(input || field.querySelector('button:not(:disabled)'), true)
+    })
+  }
 
   return (
     <div
       ref={wrapRef}
       onKeyDown={onKeyDown}
       onBlur={onBlurCapture}
-      className="space-y-2"
+      className="writing-block-editor space-y-2"
       data-testid="writing-editor"
+      inert={busy ? '' : undefined}
       data-unsaved-draft={unsaved ? 'true' : undefined}
       data-kind={k}
       data-status={status}
@@ -444,17 +483,47 @@ export default function WritingBlockEditor({
 
       {hasDetails && (
         <div>
-          <button
-            type="button"
-            className="ui-focus inline-flex items-center gap-1 rounded text-xs font-semibold text-ui-accent-soft-fg hover:underline"
-            aria-expanded={showDetails}
-            aria-controls={detailsId}
-            onClick={() => setDetailsOpen((o) => !o)}
-            data-testid="wr-details-toggle"
-          >
-            <span aria-hidden="true">{showDetails ? '▾' : '▸'}</span>
-            {t('wr.details')}
-          </button>
+          <div {...actionTarget} className="flex items-center gap-1">
+            <button
+              type="button"
+              data-context-delegate=""
+              className="ui-focus inline-flex items-center gap-1 rounded text-xs font-semibold text-ui-accent-soft-fg hover:underline"
+              aria-expanded={showDetails}
+              aria-controls={detailsId}
+              onClick={() => setDetailsOpen((o) => !o)}
+              data-testid="wr-details-toggle"
+            >
+              <span aria-hidden="true">{showDetails ? '▾' : '▸'}</span>
+              {t('wr.details')}
+            </button>
+            {!busy && !paused && k !== 'clause' && (
+              <ContextActions
+                label={[node.requirement?.text_id || tc?.text_id, t('wr.details')]
+                  .filter(Boolean)
+                  .join(' · ')}
+                className="h-6 w-6"
+                items={[
+                  (k === 'testItem' || methods?.length > 0) && {
+                    key: 'method',
+                    label:
+                      lang === 'en' ? 'Edit Verification Method' : 'Doğrulama Yöntemini Düzenle',
+                    onSelect: () => focusDefinition('method'),
+                  },
+                  k === 'testItem' && {
+                    key: 'steps',
+                    label: lang === 'en' ? 'Go to Steps' : 'Adımlara Git',
+                    onSelect: () => focusDefinition('steps'),
+                  },
+                  {
+                    key: 'title',
+                    label: lang === 'en' ? 'Go to Title' : 'Başlığa Git',
+                    onSelect: () =>
+                      revealField(wrapRef.current?.querySelector('[data-wr-first]'), true),
+                  },
+                ]}
+              />
+            )}
+          </div>
           <div
             id={detailsId}
             hidden={!showDetails}
@@ -462,7 +531,10 @@ export default function WritingBlockEditor({
             data-testid="wr-details"
           >
             {k === 'requirement' && (
-              <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-ui-text-2">
+              <div
+                data-definition="method"
+                className="flex flex-wrap items-center gap-2 text-xs font-semibold text-ui-text-2"
+              >
                 <span>{t('spec.method.label')}</span>
                 <PlannedMethodsField
                   value={v.method}
@@ -474,7 +546,10 @@ export default function WritingBlockEditor({
             )}
             {k === 'testItem' && (
               <>
-                <label className="flex items-center gap-2 text-xs font-semibold text-ui-text-2">
+                <label
+                  data-definition="method"
+                  className="flex items-center gap-2 text-xs font-semibold text-ui-text-2"
+                >
                   {t('tbl2.f.verificationMethod')}
                   <Select
                     value={v.testMethod}
@@ -489,11 +564,16 @@ export default function WritingBlockEditor({
                     ))}
                   </Select>
                 </label>
-                <div>
+                <div data-definition="steps">
                   <span className="mb-1 block text-xs font-semibold text-ui-text-2">
                     {t('tbl2.test.steps')}
                   </span>
-                  <StepsEditor projectId={projectId} entityId={tc?.id} rows={stepRows} onChange={setStepRows} />
+                  <StepsEditor
+                    projectId={projectId}
+                    entityId={tc?.id}
+                    rows={stepRows}
+                    onChange={setStepRows}
+                  />
                   {stepsOut.error && (
                     <p role="alert" className="mt-1 text-xs text-ui-err">
                       {t(stepsOut.error.key, { n: stepsOut.error.n })}
@@ -665,20 +745,23 @@ export default function WritingBlockEditor({
         ) : unsaved ? (
           <span data-testid="wr-dirty">{t('spec.edit.unsaved')}</span>
         ) : null}
-        <span className="ml-auto inline-flex gap-1.5">
-          <Button
-            size="sm"
-            onClick={() => submit('new')}
-            disabled={busy || blocked}
-            title={t('wr.newBelow.hint')}
-            aria-keyshortcuts="Alt+Enter"
-            data-testid="wr-new"
-          >
-            {t('wr.newBelow')}
-          </Button>
+        <span className="ml-auto inline-flex min-w-0 flex-wrap justify-end gap-1.5">
+          {canContinue && (
+            <Button
+              size="sm"
+              onClick={() => submit('new')}
+              disabled={insertBlocked}
+              title={k === 'requirement' ? copy.saveSibling : t('wr.newBelow.hint')}
+              aria-keyshortcuts="Alt+Enter"
+              data-testid="wr-new"
+            >
+              {k === 'requirement' ? copy.add : t('wr.newBelow')}
+            </Button>
+          )}
           <Button
             size="sm"
             onClick={() => requestClose()}
+            disabled={busy}
             title={t('wr.cancel.tip')}
             aria-keyshortcuts="Escape"
             data-testid="wr-cancel"

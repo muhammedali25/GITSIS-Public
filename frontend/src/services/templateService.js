@@ -5,6 +5,7 @@
 //  üzerindedir (ham HTTP yok); hata gövdesi `err.data` içindedir (report, blocked, ...).
 // ============================================================================
 import * as api from './apiClient.js'
+import { TDK_FORMATS } from './wordCoverService.js'
 
 const enc = encodeURIComponent
 const P = (pid) => `/projects/${pid}`
@@ -83,12 +84,15 @@ export const TEMPLATE_MODES = ['auto', 'default', 'none']
  */
 export function buildProfileExportPath(pid, opts = {}) {
   const { documentId, baselineId, format = 'docx', overrides = {}, template, profile } = opts
+  if (format === 'xlsx' && template === 'tdk14b' && documentId && !baselineId)
+    return `${P(enc(pid))}/spec-documents/${enc(documentId)}/tdk14b-matrix.xlsx`
   const q = new URLSearchParams()
   if (documentId) q.set('documentId', documentId)
   if (baselineId) q.set('baselineId', baselineId)
-  // xlsx: belgenin tablo çıktısı (yalnız canlı belge; şablon / profil kullanılmaz, dil geçer).
+  // XLSX can be the saved file of a live document or snapshot, or a live table export.
   q.set('format', format === 'html' || format === 'xlsx' ? format : 'docx')
-  if (template && template !== 'auto' && TEMPLATE_MODES.includes(template))
+  const quality = TDK_FORMATS.includes(template) && documentId && !baselineId && format === 'docx'
+  if (template && template !== 'auto' && (TEMPLATE_MODES.includes(template) || quality))
     q.set('template', template)
   if (profile === false) q.set('profile', '0')
   const o = overrides || {}
@@ -146,8 +150,13 @@ export function wordLosses(headers) {
 }
 
 export async function exportDocumentWithProfile(pid, opts) {
-  const r = await api.downloadFile(buildProfileExportPath(pid, opts), {
-    fallbackName: `Doküman.${opts?.format === 'html' || opts?.format === 'xlsx' ? opts.format : 'docx'}`,
+  const path = buildProfileExportPath(pid, opts)
+  const extension = opts?.format === 'html' || opts?.format === 'xlsx' ? opts.format : 'docx'
+  const filename = opts?.baselineId && extension === 'xlsx' ? 'Baseline' : 'Doküman'
+  const r = await api.downloadFile(path, {
+    fallbackName: path.endsWith('/tdk14b-matrix.xlsx')
+      ? 'TDK14B-matrix.xlsx'
+      : `${filename}.${extension}`,
   })
   return {
     ...r,

@@ -1,5 +1,6 @@
 // Solda çoklu, sağda tekli seçim. Sürükleme iki panelden de başlayabilir.
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, useImperativeHandle } from 'react'
+import ContextActions, { actionTarget } from '../ui/ContextActions.jsx'
 import { useLang } from '../../context/LanguageContext.jsx'
 import useDataModel from '../../hooks/useDataModel.js'
 import { useWindowedRows } from '../../hooks/useWindowedRows.js'
@@ -41,6 +42,8 @@ const Row = memo(function Row({
   selected,
   tabbable,
   counterpart,
+  actions,
+  linkActions,
   dragOn,
   drop,
   over,
@@ -57,6 +60,7 @@ const Row = memo(function Row({
   typeName,
 }) {
   const { t } = useLang()
+  const [expanded, setExpanded] = useState(false)
   const faded = dragOn && drop?.state === 'none'
   const tone = selected
     ? 'bg-ui-accent-soft'
@@ -65,14 +69,13 @@ const Row = memo(function Row({
       : over && dragOn && !faded
         ? 'bg-ui-ok-bg'
         : 'bg-ui-surface hover:bg-ui-surface-2'
-  const ring =
-    dragOn
-      ? drop?.state === 'ok'
-        ? 'tm-target-glow shadow-[inset_3px_0_0_rgb(var(--ui-ok))]'
-        : drop?.state === 'partial'
-          ? 'shadow-[inset_3px_0_0_rgb(var(--ui-warn))]'
-          : ''
-      : ''
+  const ring = dragOn
+    ? drop?.state === 'ok'
+      ? 'tm-target-glow shadow-[inset_3px_0_0_rgb(var(--ui-ok))]'
+      : drop?.state === 'partial'
+        ? 'shadow-[inset_3px_0_0_rgb(var(--ui-warn))]'
+        : ''
+    : ''
   return (
     <tr
       data-row-id={row.id}
@@ -82,16 +85,22 @@ const Row = memo(function Row({
       aria-selected={selected}
       tabIndex={tabbable ? 0 : -1}
       draggable={draggable}
-      onClick={onClick}
-      onKeyDown={onKeyDown}
+      {...actionTarget}
+      aria-keyshortcuts="Shift+F10"
+      onClick={(e) => {
+        if (e.currentTarget.contains(e.target) && !e.target.closest('button,[role="menu"]'))
+          onClick(e)
+      }}
+      onKeyDown={(e) => {
+        actionTarget.onKeyDown(e)
+        if (!e.defaultPrevented && e.target === e.currentTarget) onKeyDown(e)
+      }}
       onDragStart={draggable ? onDragStart : undefined}
       onDragEnd={draggable ? onDragEnd : undefined}
       onDragEnter={dragOn ? onDragEnter : undefined}
       onDragOver={dragOn ? onDragOver : undefined}
       onDrop={dragOn ? onDrop : undefined}
-      style={
-        dragOn && over && drop?.state === 'ok' ? DROP_GLOW_STYLE : undefined
-      }
+      style={dragOn && over && drop?.state === 'ok' ? DROP_GLOW_STYLE : undefined}
       aria-describedby={faded ? `lw-why-${row.id}` : undefined}
       title={faded ? drop?.text : undefined}
       className={`${ROW_BASE} ${tone} ${ring} ${faded ? 'opacity-50' : ''} ${dragOn ? 'tm-target-fade' : ''} ${draggable ? 'cursor-grab' : 'cursor-pointer'}`}
@@ -115,7 +124,9 @@ const Row = memo(function Row({
           <span className="whitespace-nowrap font-mono text-xs font-bold text-ui-accent-soft-fg">
             {row.code}
           </span>
-          <span className="text-xs text-ui-text-3">{t(row.kind === 'test' ? 'lw.row.kindTest' : 'lw.row.kindReq')}</span>
+          <span className="text-xs text-ui-text-3">
+            {t(row.kind === 'test' ? 'lw.row.kindTest' : 'lw.row.kindReq')}
+          </span>
           {row.locked && (
             <span
               className="text-xs font-semibold text-ui-ok"
@@ -152,24 +163,53 @@ const Row = memo(function Row({
         )}
         {counterpart && (
           <div className="mt-1 flex flex-wrap gap-1" data-testid={`lw-links-${row.id}`}>
-            {counterpart.slice(0, 3).map((c) => (
+            {counterpart.slice(0, expanded ? undefined : 3).map((c) => {
+              const commands = linkActions?.(c)
+              if (linkActions && !commands) return null
+              return (
+                <span
+                  key={c.linkId}
+                  {...actionTarget}
+                  className="inline-flex max-w-full items-center gap-1 rounded border border-ui-warn/50 px-1"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <button
+                    type="button"
+                    data-lw-link={c.linkId}
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      onOpenLink(c)
+                    }}
+                    title={t('lw.link.open')}
+                    data-testid={`lw-link-chip-${c.linkId}`}
+                    className="ui-focus inline-flex items-center gap-1 rounded bg-ui-surface px-1.5 py-0.5 text-[11px] font-semibold text-ui-text hover:bg-ui-warn-bg"
+                  >
+                    <span aria-hidden="true">{c.outgoing ? '→' : '←'}</span>
+                    {typeName(c.type, c.outgoing)}
+                  </button>
+                  {commands && (
+                    <ContextActions
+                      {...commands}
+                      label={commands.label + ' · ' + typeName(c.type, c.outgoing)}
+                      testId={`lw-link-actions-${c.linkId}`}
+                    />
+                  )}
+                </span>
+              )
+            })}
+            {counterpart.length > 3 && (
               <button
-                key={c.linkId}
                 type="button"
+                className="ui-focus rounded px-2 text-xs text-ui-text-3"
+                aria-expanded={expanded}
                 onClick={(e) => {
                   e.stopPropagation()
-                  onOpenLink(c)
+                  setExpanded(!expanded)
                 }}
-                title={t('lw.link.open')}
-                data-testid={`lw-link-chip-${c.linkId}`}
-                className="ui-focus inline-flex items-center gap-1 rounded border border-ui-warn/50 bg-ui-surface px-1.5 py-0.5 text-[11px] font-semibold text-ui-text hover:bg-ui-warn-bg"
               >
-                <span aria-hidden="true">{c.outgoing ? '→' : '←'}</span>
-                {typeName(c.type, c.outgoing)}
+                {expanded ? '−' : '+'}
+                {counterpart.length - 3}
               </button>
-            ))}
-            {counterpart.length > 3 && (
-              <span className="text-xs text-ui-text-3">+{counterpart.length - 3}</span>
             )}
           </div>
         )}
@@ -181,6 +221,13 @@ const Row = memo(function Row({
         <span aria-hidden="true">⛓ </span>
         <span data-testid={`lw-count-${row.id}`}>{row.linkCount}</span>
         <span className="sr-only"> {t('lw.row.links.sr')}</span>
+        {actions && (
+          <ContextActions
+            label={row.code || row.title}
+            items={actions}
+            testId={`lw-actions-${row.id}`}
+          />
+        )}
         {dragOn && (drop?.state === 'ok' || drop?.state === 'partial') && (
           <div
             className={`mt-0.5 whitespace-nowrap text-xs font-semibold ${
@@ -220,6 +267,9 @@ export default function LinkPane({
   onSelectAll,
   onClear,
   counterparts, // Map(otherId → [{ linkId, type, outgoing }])
+  focusApi,
+  rowActions,
+  linkActions,
   onOpenLink,
   dragOn = false,
   dropInfo, // (row) => { state, text } | null
@@ -267,6 +317,12 @@ export default function LinkPane({
         ?.focus(),
     )
   }
+  useImperativeHandle(focusApi, () => ({
+    focusRow(id) {
+      const index = indexOf.get(id)
+      if (index != null) focusRow(index)
+    },
+  }))
   const onRowKey = (e, row) => {
     const i = indexOf.get(row.id)
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -360,6 +416,7 @@ export default function LinkPane({
       </header>
       <div
         ref={wrapRef}
+        data-lw-scroll=""
         className="min-h-0 flex-1 overflow-y-auto"
         data-testid={`${id}-scroll`}
         onDragLeave={(e) => {
@@ -402,6 +459,8 @@ export default function LinkPane({
                     selected={selected.has(row.id)}
                     tabbable={row.id === cursorId}
                     counterpart={counterparts?.get(row.id) || null}
+                    actions={rowActions?.(side, row, counterparts?.get(row.id))}
+                    linkActions={linkActions ? (c) => linkActions(side, c) : null}
                     dragOn={dragOn}
                     drop={drop}
                     over={overId === row.id}

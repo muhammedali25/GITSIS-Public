@@ -22,6 +22,7 @@ export function useMapArrival({
   status,
   byId,
   positions,
+  revealMembers,
   nodeEls,
   fitted,
   fitNodes,
@@ -74,6 +75,7 @@ export function useMapArrival({
     if (status !== 'ready') return
     const card = nodeEls.current.get(id)
     const pos = positions.get(id)
+    if (!card && pos && !document.hidden && revealMembers?.(new Set([id]))) return
     if (!card || !pos || document.hidden || card.closest('[hidden],[inert]')) {
       discardArrival(entry)
       phase.current = 'done'
@@ -110,6 +112,7 @@ export function useMapArrival({
     status,
     byId,
     positions,
+    revealMembers,
     nodeEls,
     fitted,
     fitNodes,

@@ -34,6 +34,7 @@ export function preparePrintContent(nodes) {
       const src = image.getAttribute('src') || ''
       image.removeAttribute('loading')
       image.removeAttribute('srcset')
+      image.removeAttribute('data-gitsis-diagram')
       if (id) {
         image.removeAttribute('src')
         image.removeAttribute('data-file-id')

@@ -15,7 +15,6 @@
 //  (txHooks.finalizeProjectTx -> flushRoundInvalidationsTx).
 // ============================================================================
 import express from 'express';
-import { randomUUID } from 'node:crypto';
 import { prisma, bad, wrap, projectTx, actorOf, audit, authorNameOf, optString, reasonOf } from './chainCommon.js';
 import { getApprovalPolicy, authorizeSignedAction } from './approvals.js';
 import { notify } from './notifications.js';
@@ -29,7 +28,6 @@ import { itemUpdater } from './itemUpdaters.js';
 import { revertBodyFor } from './itemVersions.js';
 import { dueView, deadlineOf } from './approvalDeadlines.js';
 import { createLdapSettingsService } from './ldapSettings.js';
-import { bulkBatchStore } from './batchContext.js';
 import { APPROVAL_NOTE_MAX, isReviewState } from './approvalFlow.js';
 import { loadWorkflowModel, effectiveState, transitionsFrom, stateOf } from './workflow.js';
 import {
@@ -775,6 +773,9 @@ async function withdrawRound(req) {
   const reason = reasonOf(req, 'Geri çekme gerekçesi');
   const round0 = await openRoundOf(prisma, doc0.id);
   if (!round0) throw bad('Dokümanın açık bir onay turu yok.', 409, 'APPROVAL_NOT_OPEN');
+  const expected = req.body?.compatibilityRoundId;
+  if (expected !== undefined && expected !== round0.id)
+    throw bad('Onay turu değişti. Listeyi yenileyin.', 409, 'APPROVAL_ROUND_CHANGED');
   // Gozden gecirmedeki maddeler taslak durumuna doner (gecis yoksa durum kalir).
   const items = await elevated(() => documentItemRows(prisma, doc0));
   const wfm = await loadWorkflowModel(prisma, pid);
@@ -799,6 +800,12 @@ async function withdrawRound(req) {
     const round = await openRoundOf(tx, doc0.id);
     if (!round || round.id !== round0.id)
       throw bad('Onay turu az önce değişti. Yenileyin.', 409, 'APPROVAL_ROUND_CHANGED');
+    if (expected !== undefined) {
+      const current = await loadLegacyDoc(tx, pid, doc0.id);
+      if (current.ownerId !== actor || !req.projectAccess?.memberId) throw forbidden();
+      if (current.status !== 'draft' || current.approvalCompletedAt || expected !== round.id)
+        throw bad('Taslak veya onay turu değişti. Listeyi yenileyin.', 409, 'APPROVAL_ROUND_CHANGED');
+    }
     await tx.documentApprovalRound.update({
       where: { id: round.id },
       data: { status: 'withdrawn', closedAt: new Date(), closedById: actor, closeReason: reason },

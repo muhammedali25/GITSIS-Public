@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import Modal from '../../components/common/Modal.jsx'
+import { IconCopy } from '../../components/common/Icons.jsx'
 import { Badge, Button, Tabs, tabPanelProps } from '../../components/ui/index.js'
 import {
   downloadAuditPackage,
@@ -91,6 +92,8 @@ function Digest({ value, source, kind }) {
           source,
         })}
         loading={status === 'pending'}
+        actionIcon={<IconCopy size={15} />}
+        actionState={{ copied: 'success', failed: 'error' }[status]}
         onClick={copy}
       >
         {t('ux262.d.copy')}

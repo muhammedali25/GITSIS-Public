@@ -2,14 +2,13 @@ import { createHash } from 'node:crypto';
 import { posix } from 'node:path';
 import { XMLParser, XMLValidator } from 'fast-xml-parser';
 import { readZipEntries } from './zipUtil.js';
-import { sniffImage } from './richText.js';
+import { matchesPngShape, MAX_RASTER_PIXELS as MAX_PIXELS, sniffImage } from './richText.js';
 
 const MAX_XML = 12 * 1024 * 1024;
 const MAX_MEDIA = 4 * 1024 * 1024;
 // Many small diagrams share the same 24 MiB total byte budget. Limit the
 // number of unique lookups independently of repeated uses of the same part.
 const MAX_MEDIA_PARTS = 500;
-const MAX_PIXELS = 24000000;
 const MAX_PARTS = 2500;
 const MAX_NODES = 250000;
 const MAX_DEPTH = 64;
@@ -149,26 +148,10 @@ function assetPath(target) {
   return normalized.startsWith('word/media/') && !normalized.endsWith('/') ? normalized : null;
 }
 
-function matchesPngShape(data) {
-  let offset = 8;
-  let imageData = false;
-  for (let chunkCount = 0; offset + 12 <= data.length && chunkCount < 4096; chunkCount += 1) {
-    const length = data.readUInt32BE(offset);
-    const type = data.toString('ascii', offset + 4, offset + 8);
-    const next = offset + length + 12;
-    if (next > data.length || !/^[A-Za-z]{4}$/.test(type)) return false;
-    if (offset === 8 && (type !== 'IHDR' || length !== 13)) return false;
-    if (type === 'IDAT') imageData ||= length > 0;
-    if (type === 'IEND') return length === 0 && next === data.length && imageData;
-    offset = next;
-  }
-  return false;
-}
-
 export function docxRaster(data) {
   const info = sniffImage(data);
   if (!info || !['png', 'jpeg'].includes(info.ext) || !info.w || !info.h || info.w * info.h > MAX_PIXELS) return null;
-  if (info.ext === 'png' && !matchesPngShape(data)) return null;
+  if (info.ext === 'png' && !matchesPngShape(data, info)) return null;
   if (info.ext === 'jpeg' && data.readUInt16BE(data.length - 2) !== 0xffd9) return null;
   return info;
 }

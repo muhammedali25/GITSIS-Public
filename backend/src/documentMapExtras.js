@@ -11,6 +11,9 @@
 //  kontrol karakterleri ayiklanir); arayuz kullaniciyi uyarir.
 // ============================================================================
 import { documentClassFor } from './documentClassification.js';
+import { copyPurpose } from './documentPurpose.js';
+import { readWordCover } from './wordCover.js';
+import { isNativeOffice, readOfficeArtifact } from './euroOfficeArtifact.js';
 import express from 'express';
 import {
   prisma,
@@ -249,6 +252,17 @@ export function documentMapExtrasRouter() {
           where: { projectId_key: { projectId: pid, key: src.typeKey } },
         });
         if (!srcType) throw bad('Belge tipi bulunamadı.', 404, 'DOCUMENT_TYPE_NOT_FOUND');
+        if (
+          (isNativeOffice(src) || srcType.authoringPurpose === 'text') &&
+          (!src.ownerId || src.ownerId !== actorOf(fresh))
+        )
+          throw bad(
+            req.query.lang === 'en'
+              ? 'Only the owner can duplicate this document.'
+              : 'Serbest dokümanı yalnızca sahibi çoğaltabilir.',
+            403,
+            'DOCUMENT_OWNER_ONLY',
+          );
         if (!srcType.dedicated) {
           if (srcType.generated) throw bad('Üretilen rapor tipleri için belge oluşturulamaz.', 400, 'GENERATED_TYPE');
           if (!srcType.isActive) throw bad('Belge tipi pasif.', 400, 'DOCUMENT_TYPE_INACTIVE');
@@ -257,7 +271,9 @@ export function documentMapExtrasRouter() {
         const title = (b.title ?? '').trim() || `${src.title} (kopya)`.slice(0, 300);
 
         // Yalniz cagiranin OKUYABILDIGI dugumler (gizlilik + okuma izni): gizli madde / baslik kopyalanmaz.
-        const nodes = await loadDocumentNodes(fresh, src.id, { db: tx, forCopy: true });
+        if (src.euroOfficeFormat === 'xlsx') await assertPerm(fresh, 'read');
+        const officeFile = isNativeOffice(src) ? await readOfficeArtifact(tx, pid, src, req.query.lang) : null;
+        const nodes = officeFile ? [] : await loadDocumentNodes(fresh, src.id, { db: tx, forCopy: true });
         const depthOf = new Map();
         const byId = new Map(nodes.map((n) => [n.id, n]));
         const walk = (n) => {
@@ -318,7 +334,7 @@ export function documentMapExtrasRouter() {
             {
               name: srcType.name,
               shortCode: srcType.shortCode,
-              content: ['design', 'analysis'].includes(srcType.authoringPurpose)
+              content: ['design', 'analysis', 'structured'].includes(srcType.authoringPurpose)
                 ? srcType.authoringPurpose
                 : contentOf(srcType.nodeKinds),
               role: srcType.role,
@@ -335,12 +351,24 @@ export function documentMapExtrasRouter() {
             versionLabel: DEFAULT_DOCUMENT_VERSION_LABEL,
             status: 'draft',
             description: src.description || '',
+            ...(officeFile
+              ? {
+                  euroOfficeHash: src.euroOfficeHash,
+                  euroOfficeSize: officeFile.length,
+                  euroOfficeFormat: src.euroOfficeFormat,
+                }
+              : {}),
             clearanceLevel: src.clearanceLevel,
             ownerId: actor,
             componentId: component?.id ?? null,
             createdBy: actor,
           },
         });
+        if (officeFile)
+          await tx.euroOfficeFile.create({
+            data: { projectId: pid, documentId: d.id, hash: src.euroOfficeHash, content: officeFile },
+            select: { hash: true },
+          });
         await registerCode(tx, pid, code);
         // Urun agaci: kaynagin (okuyanin gorebildigi) kalem baglari kopyaya da kurulur; birincil
         // kalem gorunmuyorsa kopyanin birincili ilk kopyalanan baga gecer.
@@ -429,6 +457,7 @@ export function documentMapExtrasRouter() {
           });
           nodeMap.set(n.id, created.id);
         }
+        if (src.euroOfficeFormat !== 'xlsx') await copyPurpose(tx, await readWordCover(tx, src.id), d.id, nodeMap);
         for (const { link, to } of linkTargets)
           await createDocumentLinkTx(tx, pid, {
             from: { id: d.id, code: d.code },

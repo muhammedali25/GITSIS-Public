@@ -224,7 +224,10 @@ export function makeModel(raw) {
     .filter((it) =>
       BUILTIN_ITEMS.some(
         ([key, kind, , level, , , component]) =>
-          it.key === key && it.kind === kind && it.level === level && it.permissionComponent === component,
+          it.key === key &&
+          it.kind === kind &&
+          it.level === level &&
+          it.permissionComponent === component,
       ),
     )
     .sort(byRank)
@@ -272,8 +275,7 @@ export function makeModel(raw) {
       const component = model.componentOf(key)
       if (!component) return null
       const permission = kind === 'test' ? 'add_test' : 'add_requirement'
-      if (can && (!can('read', component) || !can(permission, component)))
-        return null
+      if (can && (!can('read', component) || !can(permission, component))) return null
       return key
     },
     reqTypes: (opts) => model.typeKeys('requirement', opts),

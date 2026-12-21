@@ -1,0 +1,93 @@
+.qd-return {
+  --qdms-return-position: 0;
+  --qdms-return-reveal: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.qd-return[data-side='owner'] {
+  --qdms-return-position: 1;
+}
+
+.qd-return-person {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  align-content: start;
+  min-width: 0;
+  gap: 0.125rem;
+  padding-inline: 0.25rem;
+  text-align: center;
+}
+
+.qd-return-person strong {
+  max-width: 100%;
+}
+
+.qd-return-person > [aria-hidden] {
+  display: grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  margin-bottom: 0.25rem;
+  border: 1px solid rgb(var(--ui-field));
+  border-radius: 50%;
+  background: rgb(var(--ui-surface));
+  font-weight: 700;
+}
+
+.qd-return-person[data-active='true'] > [aria-hidden] {
+  border-color: rgb(var(--ui-accent));
+  background: rgb(var(--ui-accent-soft));
+  color: rgb(var(--ui-accent-soft-fg));
+}
+
+.qd-return-person:first-child > [aria-hidden] {
+  transform: scale(calc(1 + 0.08 * var(--qdms-return-position)));
+}
+
+.qd-return-person:last-child > [aria-hidden] {
+  transform: scale(calc(1.08 - 0.08 * var(--qdms-return-position)));
+}
+
+.qd-return-lane {
+  position: relative;
+  margin-top: 0.625rem;
+}
+
+.qd-return-lane::before {
+  content: '';
+  position: absolute;
+  inset: 50% 25% auto;
+  border-top: 2px dashed rgb(var(--ui-field) / 0.55);
+}
+
+/* Percentage travel keeps the slip centered below either person at any width. */
+.qd-return-slip {
+  display: grid;
+  position: relative;
+  width: 46%;
+  left: 2%;
+  padding: 0.5rem 0.25rem;
+  gap: 0.125rem;
+  text-align: center;
+  border: 1px solid rgb(var(--ui-accent));
+  border-radius: 0.625rem;
+  background: rgb(var(--ui-surface));
+  box-shadow: var(--ui-e1);
+  transform: translateX(calc(108.69565% * (1 - var(--qdms-return-position))));
+}
+
+.qd-return[data-side='owner'] .qd-return-slip {
+  border-color: rgb(var(--ui-warn));
+}
+
+.qd-return-note {
+  margin-top: 0.75rem;
+  padding: 0.5rem 0.625rem;
+  border-radius: 0.5rem;
+  color: rgb(var(--ui-warn));
+  background: rgb(var(--ui-warn-bg));
+  opacity: var(--qdms-return-reveal);
+  transform: translateY(calc(7px * (1 - var(--qdms-return-reveal))));
+}

@@ -4,8 +4,8 @@
 //  E-posta kanalı sunucuda yapılandırılmamışsa (emailChannelAvailable:false) e-posta
 //  sütunu pasif gösterilir. E-postalar yalnız kod ve bağlantı içerir (öğe metni yok).
 // ============================================================================
-import { useEffect, useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useApp } from '../../context/AppContext.jsx'
 import { useAuthOptional } from '../../context/AuthContext.jsx'
 import { useLang } from '../../context/LanguageContext.jsx'
@@ -201,8 +201,30 @@ export default function NotificationsPage({ onNavigate }) {
   const { activeProject } = useProject()
   const routerNavigate = useNavigate()
   const nt = useNotifications({ enabled: true })
-  const [tab, setTab] = useState('list')
-  const [only, setOnly] = useState(false)
+  const [params, setParams] = useSearchParams()
+  const tab = params.get('tab') === 'prefs' ? 'prefs' : 'list'
+  const only = params.get('unread') === '1'
+  const changeView = (key, value) => {
+    const next = new URLSearchParams(params)
+    if (value) next.set(key, value)
+    else next.delete(key)
+    setParams(next, { replace: true })
+  }
+  const setTab = (key) => changeView('tab', key === 'prefs' ? key : null)
+  const setOnly = (value) => changeView('unread', value ? '1' : null)
+  const listRef = useRef(null)
+  const unreadRef = useRef(null)
+  const items = only ? nt.items.filter((n) => !n.read) : nt.items
+  const toggleRead = (n) => {
+    if (only && !n.read) {
+      const rows = Array.from(listRef.current?.querySelectorAll('[data-notification-id]') || [])
+      const index = rows.findIndex((el) => el.dataset.notificationId === String(n.id))
+      const neighbor = rows[index + 1] || rows[index - 1]
+      const target = neighbor?.querySelector('[data-context-delegate]') || unreadRef.current
+      target?.focus()
+    }
+    nt.read(n.id, !n.read)
+  }
   useEffect(() => {
     nt.load({ unreadOnly: only })
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -221,7 +243,9 @@ export default function NotificationsPage({ onNavigate }) {
   return (
     <div className="space-y-3" data-testid="notifications-page">
       <div className="gx-page-bar">
-        <h1 className="text-base font-bold tracking-tight text-ui-text">{t('review.notif.title')}</h1>
+        <h1 className="text-base font-bold tracking-tight text-ui-text">
+          {t('review.notif.title')}
+        </h1>
         <Tabs
           variant="segment"
           className="min-w-0 max-w-full overflow-x-auto [&>button]:shrink-0"
@@ -246,6 +270,7 @@ export default function NotificationsPage({ onNavigate }) {
                 {[false, true].map((u) => (
                   <button
                     key={String(u)}
+                    ref={u ? unreadRef : undefined}
                     type="button"
                     aria-pressed={only === u}
                     onClick={() => setOnly(u)}
@@ -269,7 +294,10 @@ export default function NotificationsPage({ onNavigate }) {
                 {t('review.notif.readAll')}
               </Button>
             </div>
-            <div className="overflow-hidden rounded-lg border border-ui-line bg-ui-surface">
+            <div
+              ref={listRef}
+              className="overflow-hidden rounded-lg border border-ui-line bg-ui-surface"
+            >
               {nt.error ? (
                 <LoadError
                   error={nt.error}
@@ -277,11 +305,11 @@ export default function NotificationsPage({ onNavigate }) {
                   onRetry={() => nt.load({ unreadOnly: only })}
                   testId="notif-error"
                 />
-              ) : nt.items.length === 0 && nt.loading ? (
+              ) : items.length === 0 && nt.loading ? (
                 <p role="status" className="p-4 text-center text-[13px] text-ui-text-3">
                   {t('eksikD.loading.notifications')}
                 </p>
-              ) : nt.items.length === 0 && only ? (
+              ) : items.length === 0 && only ? (
                 // U39: "Okunmamış" süzgeci boşsa ilk eylem tümünü göstermektir.
                 <EmptyState
                   title={t('eksikD.notif.noUnread')}
@@ -291,16 +319,19 @@ export default function NotificationsPage({ onNavigate }) {
                     </Button>
                   }
                 />
-              ) : nt.items.length === 0 ? (
+              ) : items.length === 0 ? (
                 <EmptyState
                   title={t('shell.notifications.empty')}
                   hint={t('shell.notifications.hint')}
                 />
               ) : (
                 <NotificationList
-                  items={nt.items}
+                  items={items}
                   onOpen={go}
-                  onToggleRead={(n) => nt.read(n.id, !n.read)}
+                  onToggleRead={toggleRead}
+                  toggleDisabled={nt.readAllStatus === 'pending'}
+                  onUnread={!only && (() => setOnly(true))}
+                  onPreferences={() => setTab('prefs')}
                 />
               )}
             </div>

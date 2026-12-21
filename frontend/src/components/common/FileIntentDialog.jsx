@@ -259,7 +259,9 @@ function IntentForm({
                 <option key={item.id} value={item.id}>
                   {item.code || item.text_id} — {item.title}
                   {docAction &&
-                    ['text', 'design', 'analysis'].includes(item.type?.authoringPurpose) &&
+                    ['text', 'design', 'analysis', 'structured'].includes(
+                      item.type?.authoringPurpose,
+                    ) &&
                     ' · ' + t('fileIntent.textDoc')}
                 </option>
               ))}

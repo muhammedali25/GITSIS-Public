@@ -23,6 +23,7 @@ import { useAuth } from '../context/AuthContext.jsx'
 import EntityTable from '../components/common/EntityTable.jsx'
 import TestForm from '../components/tests/TestForm.jsx'
 import BatchRun from '../components/tests/BatchRun.jsx'
+import { RunSuccessHost } from '../components/tests/RunSuccess.jsx'
 import { decisionIndex } from '../utils/itemStatus.js'
 import { VERIFICATION_METHODS } from '../utils/testVerification.js'
 import AttributeManager from '../components/requirements/AttributeManager.jsx'
@@ -687,7 +688,7 @@ export default function TestCases({
     </>
   )
 
-  return (
+  const page = (
     <div className={panelMode ? 'flex h-full min-h-0 flex-col' : 'space-y-4'}>
       {panelMode ? (
         <>
@@ -883,4 +884,5 @@ export default function TestCases({
       {modals}
     </div>
   )
+  return <RunSuccessHost key={projectId}>{page}</RunSuccessHost>
 }

@@ -9,7 +9,13 @@ import { useLang } from '../../context/LanguageContext.jsx'
 /** Sunucudaki LINK_RATIONALE_MAX ile aynı. */
 export const LINK_RATIONALE_MAX = 2000
 
-export default function LinkRationaleField({ value, onChange, disabled = false, testId }) {
+export default function LinkRationaleField({
+  value,
+  onChange,
+  disabled = false,
+  testId,
+  initialFocus = false,
+}) {
   const { t } = useLang()
   const id = useId()
   return (
@@ -19,6 +25,7 @@ export default function LinkRationaleField({ value, onChange, disabled = false, 
       </label>
       <textarea
         id={id}
+        data-modal-initial-focus={initialFocus ? '' : undefined}
         rows={2}
         value={value}
         maxLength={LINK_RATIONALE_MAX}

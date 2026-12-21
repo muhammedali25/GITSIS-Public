@@ -1,6 +1,5 @@
 /* motion-product-tree.css — Ürün ağacı tuvali (pages/productTree/ProductTreeCanvas.jsx).
-   Hareketlerde YALNIZ transform / opacity oynar; süreler 120–320 ms, eğri motion-docmap.css ile
-   aynı (cubic-bezier(0.2, 0.8, 0.2, 1)). Yerleşim kayması (kart + bağ) JS ile (treeMotion.js) aynı
+   Yerleşim kayması (kart + bağ) JS ile (treeMotion.js) aynı
    karede sürülür; burada kart içi durumlar (kaldırma, hedef halkası, yanıp sönme, iniş) vardır.
    prefers-reduced-motion: reduce iken hepsi kapanır (dosya sonu). */
 
@@ -119,7 +118,7 @@
 .pt-edge {
   fill: none;
   stroke: rgb(var(--ui-text-3) / 0.55);
-  stroke-width: 1.5px;
+  stroke-width: max(1.5px, var(--pt-line-min, 0px));
   stroke-linejoin: round;
   stroke-linecap: round;
   transition: opacity 160ms ease-out;
@@ -129,7 +128,7 @@
 }
 .pt-edge[data-hl='true'] {
   stroke: rgb(var(--ui-accent) / 0.85);
-  stroke-width: 2px;
+  stroke-width: max(2px, calc(1.5 * var(--pt-line-min, 0px)));
 }
 
 /* --- Düğüm: .pt-node (konum: JS) > .pt-shell (kaldırma / aralanma) > .pt-card --------------------- */

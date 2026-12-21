@@ -12,6 +12,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useLang } from '../../context/LanguageContext.jsx'
 import useDataModel from '../../hooks/useDataModel.js'
 import { Badge, Button } from '../ui/index.js'
+import ContextActions, { actionTarget } from '../ui/ContextActions.jsx'
+import { visibleCodeAction } from '../verification/visibleCodeAction.js'
 import { formatDateTime } from '../../utils/format.js'
 import {
   FOLLOW_ACTIVITY_LIMIT,
@@ -201,9 +203,14 @@ function ActivityDetail({ row, requirementCode, name }) {
   )
 }
 
-function FollowRow({ row, follow, requirementCode, panelId }) {
+function FollowRow({ row, follow, requirementCode, panelId, onFilter }) {
   const { t, lang } = useLang()
   const [open, setOpen] = useState(false)
+  const toggleRef = useRef(null)
+  const toggle = () => {
+    setOpen((value) => !value)
+    toggleRef.current?.focus()
+  }
   const expandable = row.kind === 'test' || row.kind === 'activity'
   const detailId = `${panelId}-${row.key}`
   const activityName =
@@ -232,33 +239,68 @@ function FollowRow({ row, follow, requirementCode, panelId }) {
         </span>
       )}
       {identity}
-      <StateBadge state={row.state} />
-      <span className="min-w-0 flex-1 basis-56 text-[12px] text-ui-text [overflow-wrap:anywhere]">
-        {sentenceOf(t, row, follow)}
-      </span>
     </>
   )
   const lineClass = 'flex w-full min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-2 py-1.5'
   return (
     <li
+      {...(expandable ? actionTarget : {})}
       data-testid={`vf-row-${row.key}`}
       data-state={row.state}
       className="min-w-0 rounded-md border border-ui-line bg-ui-surface"
     >
-      {expandable ? (
-        <button
-          type="button"
-          aria-expanded={open}
-          aria-controls={open ? detailId : undefined}
-          onClick={() => setOpen(!open)}
-          data-testid={`vf-row-toggle-${row.key}`}
-          className={`ui-focus rounded-md text-left ${lineClass}`}
-        >
-          {line}
-        </button>
-      ) : (
-        <div className={lineClass}>{line}</div>
-      )}
+      <div className={lineClass}>
+        {expandable && (
+          <button
+            ref={toggleRef}
+            type="button"
+            aria-expanded={open}
+            aria-controls={open ? detailId : undefined}
+            onClick={toggle}
+            data-testid={`vf-row-toggle-${row.key}`}
+            className="ui-focus inline-flex flex-wrap items-center gap-2 rounded-md text-left"
+          >
+            {line}
+          </button>
+        )}
+        <StateBadge state={row.state} />
+        <span className="min-w-0 flex-1 basis-56 text-[12px] text-ui-text [overflow-wrap:anywhere]">
+          {sentenceOf(t, row, follow)}
+        </span>
+        {expandable && (
+          <ContextActions
+            label={activityName || row.code}
+            items={[
+              {
+                key: 'details',
+                label: open
+                  ? lang === 'en'
+                    ? 'Hide Details'
+                    : 'Ayrıntıları Gizle'
+                  : row.kind === 'test'
+                    ? lang === 'en'
+                      ? 'Show Run Details'
+                      : 'Koşum Ayrıntılarını Göster'
+                    : lang === 'en'
+                      ? 'Show Activity Records'
+                      : 'Faaliyet Kayıtlarını Göster',
+                onSelect: toggle,
+              },
+              {
+                key: 'filter',
+                label: lang === 'en' ? 'Show Same Status' : 'Aynı Durumdakileri Göster',
+                onSelect: () => onFilter(row.state),
+              },
+              (row.kind === 'test' || activityName === row.code) &&
+                visibleCodeAction(
+                  row.code,
+                  lang,
+                  lang === 'en' ? 'Copy Visible Code' : 'Görünen Kodu Kopyala',
+                ),
+            ]}
+          />
+        )}
+      </div>
       {expandable && open && (
         <div id={detailId} className="border-t border-ui-line px-2 py-1.5">
           {row.kind === 'test' ? (
@@ -274,7 +316,8 @@ function FollowRow({ row, follow, requirementCode, panelId }) {
 
 /** Takip paneli: açıldığında okur; kapatma düğmesi odağı çağıran düğmeye verir. */
 export function FollowPanel({ projectId, node, id, onClose }) {
-  const { t } = useLang()
+  const { t, lang } = useLang()
+  const [filter, setFilter] = useState(null)
   const { model } = useDataModel()
   const [state, setState] = useState({ loading: true, error: false, follow: null })
   const seq = useRef(0)
@@ -282,6 +325,7 @@ export function FollowPanel({ projectId, node, id, onClose }) {
 
   const load = useCallback(async () => {
     const mine = ++seq.current
+    setFilter(null)
     setState({ loading: true, error: false, follow: null })
     try {
       const source = await loadVerificationFollow(projectId, node.id, {
@@ -365,17 +409,25 @@ export function FollowPanel({ projectId, node, id, onClose }) {
               {t('vf.hidden', { n: follow.hidden })}
             </p>
           )}
+          {filter && (
+            <Button size="sm" onClick={() => setFilter(null)}>
+              {t('vf.state.' + filter)} · {lang === 'en' ? 'Clear Filter' : 'Süzgeci Temizle'}
+            </Button>
+          )}
           {follow.rows.length > 0 && (
             <ul className="space-y-1.5" data-testid="vf-rows">
-              {follow.rows.map((row) => (
-                <FollowRow
-                  key={row.key}
-                  row={row}
-                  follow={follow}
-                  requirementCode={node.code}
-                  panelId={id}
-                />
-              ))}
+              {follow.rows
+                .filter((row) => !filter || row.state === filter)
+                .map((row) => (
+                  <FollowRow
+                    onFilter={setFilter}
+                    key={row.key}
+                    row={row}
+                    follow={follow}
+                    requirementCode={node.code}
+                    panelId={id}
+                  />
+                ))}
             </ul>
           )}
           {follow.moreTests && (

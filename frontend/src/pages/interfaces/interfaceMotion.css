@@ -1,0 +1,192 @@
+.ifm-registry {
+  container: registry / inline-size;
+}
+.ifm-grid {
+  grid-template-columns: minmax(0, 1.13fr) minmax(0, 1.95fr) minmax(0, 1fr) 18rem;
+}
+.ifm-colheads {
+  display: grid;
+}
+.ifm-entry {
+  --ifm-tone: var(--ui-accent-soft-fg);
+}
+.ifm-entry[data-kind='mechanical'] {
+  --ifm-tone: var(--ui-violet);
+}
+.ifm-entry[data-kind='electrical'] {
+  --ifm-tone: var(--ui-ok);
+}
+.ifm-entry[data-pending] {
+  box-shadow: inset 3px 0 rgb(var(--ui-warn));
+}
+.ifm-kind {
+  color: rgb(var(--ifm-tone));
+  background: rgb(var(--ifm-tone) / 0.095);
+}
+.ifm-kind::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.ifm-path .ifm-signal {
+  color: rgb(var(--ifm-tone));
+  margin: 0 6px;
+}
+.ifm-path > span:first-child {
+  text-align: right;
+}
+.ifm-path > span:not(.ifm-signal) {
+  line-height: 1.55;
+}
+.ifm-actions {
+  justify-content: end;
+}
+.ifm-actions button {
+  white-space: normal;
+}
+.ifm-entry .ifm-copy {
+  padding: 0;
+  width: 24px;
+  height: 24px;
+}
+@media (hover: hover) {
+  .ifm-entry:not(:hover, :focus-within) .ifm-copy:not([data-action-state]) {
+    opacity: 0.55;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-motion='reduced']) .ifm-entry .ifm-copy {
+    transition-property: scale, background-color, color, border-color, box-shadow, opacity;
+  }
+}
+@container registry (width < 70rem) {
+  .ifm-colheads {
+    display: none;
+  }
+  .ifm-entry {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+  }
+  .ifm-entry .ifm-path {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    background: rgb(var(--ui-surface-2));
+    border-radius: 8px;
+    padding: 8px;
+  }
+  .ifm-entry .ifm-actions {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .ifm-entry > :nth-child(3) {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+  }
+}
+@container registry (width < 38rem) {
+  .ifm-entry {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ifm-entry .ifm-actions {
+    grid-column: 1;
+    grid-row: 4;
+    justify-content: start;
+  }
+}
+.ifm-wave {
+  position: absolute;
+  width: 30px;
+  height: 18px;
+  left: -7px;
+  top: -1px;
+  opacity: 0;
+  pointer-events: none;
+}
+[data-ifm-play] .ifm-signal > svg:first-child {
+  animation: ifm-rest 840ms ease;
+}
+[data-ifm-play] .ifm-wave {
+  animation: ifm-pass 840ms ease;
+}
+[data-ifm-play] .ifm-packets {
+  animation: ifm-transfer 840ms linear;
+}
+[data-ifm-play] .ifm-voltage {
+  stroke-dasharray: 1;
+  animation: ifm-conduct 650ms ease-in-out;
+}
+[data-ifm-play] .ifm-pin {
+  animation: ifm-engage 840ms ease-in-out;
+}
+[data-ifm-play] .ifm-socket {
+  animation: ifm-engage 840ms ease-in-out;
+  --ifm-travel: 5px;
+}
+[data-ifm-play] [data-ifm-step] {
+  animation: ifm-impact 540ms var(--ifm-delay, 0ms) ease-out;
+}
+.ifm-entry[data-ifm-play='impact'] {
+  animation: ifm-row-impact 1050ms ease-out;
+}
+@keyframes ifm-row-impact {
+  18%,
+  55% {
+    background-color: rgb(var(--ifm-tone) / 0.1);
+  }
+}
+@keyframes ifm-rest {
+  15%,
+  80% {
+    opacity: 0;
+  }
+}
+@keyframes ifm-pass {
+  15%,
+  80% {
+    opacity: 1;
+  }
+}
+@keyframes ifm-transfer {
+  to {
+    stroke-dashoffset: -27;
+  }
+}
+@keyframes ifm-conduct {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes ifm-engage {
+  0%,
+  100% {
+    transform: translateX(var(--ifm-travel, -5px));
+  }
+  40%,
+  70% {
+    transform: translateX(0);
+  }
+}
+@keyframes ifm-impact {
+  30%,
+  55% {
+    background-color: rgb(var(--ui-accent) / 0.15);
+    box-shadow: inset 0 -2px rgb(var(--ui-accent) / 0.7);
+  }
+}
+html[data-motion='reduced'] .ifm-entry[data-ifm-play='impact'],
+html[data-motion='reduced']
+  [data-ifm-play]
+  :is(.ifm-signal svg, .ifm-wave path, [data-ifm-impact]) {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ifm-entry[data-ifm-play='impact'],
+  [data-ifm-play] :is(.ifm-signal svg:first-child, .ifm-wave, .ifm-wave path, [data-ifm-step]) {
+    animation: none;
+  }
+}

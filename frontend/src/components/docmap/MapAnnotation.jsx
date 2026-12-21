@@ -2,7 +2,7 @@
 //  MapAnnotation.jsx — Haritada çerçeve (madde 7) ya da yapışkan not (madde 8).
 //  Çerçeve: blokların ARKASINDA etiketli yuvarlak dikdörtgen; yalnız etiketinden sürüklenir (gövdesi
 //  tıklamayı tuvale bırakır: kaydırma bozulmaz), köşe tutamacıyla boyutlanır, etikete çift tıklayınca
-//  yeniden adlandırılır. Bloklar çerçevenin "içinde" sayılmaz (taşınınca bloklar yerinde kalır).
+//  yeniden adlandırılır. Katlama denetimi ayrı bir katmanda, kartların üzerindedir.
 //  Not: küçük kart; gövdesinden sürüklenir, çift tıklayınca yerinde düzenlenir (en çok 500 karakter).
 //  Düzenleyicide kısayollar, sınıra yaklaşınca kalan karakter sayısı ve görünürlük uyarısı.
 //  Sürükleme / boyutlama / klavye tuval (DocumentMap) tarafından yönetilir: `data-ann-id`,
@@ -85,6 +85,7 @@ function MapAnnotation({
   ann,
   selected = false,
   receiving = false,
+  foldable = false,
   editing = false,
   canEdit = false,
   labels,
@@ -94,7 +95,7 @@ function MapAnnotation({
   onCommit,
   onCancel,
 }) {
-  const style = { width: ann.w, height: ann.h, transform: `translate(${ann.x}px, ${ann.y}px)` }
+  const style = { width: ann.w, height: ann.h, '--dm-at': `translate(${ann.x}px, ${ann.y}px)` }
   const text = ann.text || ''
   const handle = canEdit && (
     <span data-ann-handle="" aria-hidden="true" title={labels.resize} className="dm-ann-handle" />
@@ -120,7 +121,10 @@ function MapAnnotation({
         data-testid={`dm-frame-${ann.id}`}
         style={style}
       >
-        <div className="pointer-events-auto absolute left-2 top-2 max-w-[calc(100%-16px)]">
+        <div
+          className="pointer-events-auto absolute left-2 top-2 max-w-[calc(100%-16px)]"
+          style={foldable && !editing ? { maxWidth: 'calc(100% - 112px)' } : undefined}
+        >
           {editor || (
             <div
               ref={(el) => registerRef?.(ann.id, el)}

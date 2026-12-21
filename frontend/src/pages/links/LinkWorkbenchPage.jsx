@@ -3,6 +3,10 @@ import HeadingHelp from '../../components/common/HeadingHelp.jsx'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useApp } from '../../context/AppContext.jsx'
+import { useAuthOptional } from '../../context/AuthContext.jsx'
+import { canUnlinkLink, linkEndpoints } from '../../utils/linkPermissions.js'
+import { getModel } from '../../utils/dataModelStore.js'
+import { documentMenus } from '../../i18n/documentMenus.js'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { getDocumentMap } from '../../services/documentMapService.js'
 import { getItemPlacement } from '../../services/reviewService.js'
@@ -15,6 +19,8 @@ import LinkDetailDialog from '../../components/links/LinkDetailDialog.jsx'
 import { getSpecDocument } from '../../services/specDocumentsService.js'
 import { checkLinksBulk } from '../../services/linkOpsService.js'
 import LinkSuggestions from './LinkSuggestions.jsx'
+import LinkFlow from './LinkFlow.jsx'
+import { flowEnds } from '../../components/links/linkFlow.js'
 import {
   buildRows,
   capTargets,
@@ -74,6 +80,10 @@ export default function LinkWorkbenchPage({ onNavigate }) {
 function Workbench({ app, onNavigate }) {
   const { t } = useLang()
   const panesRef = useRef(null)
+  const auth = useAuthOptional()
+  const labels = documentMenus(t('lang.code'))
+  const leftFocus = useRef(null)
+  const rightFocus = useRef(null)
   const split = usePaneSplit(panesRef)
   const { projectId, requirements = EMPTY, testCases = EMPTY, links = EMPTY } = app
   const [mapResult, setMap] = useState(null)
@@ -99,7 +109,19 @@ function Workbench({ app, onNavigate }) {
     [requirements, testCases, links],
   )
   const rowsById = useMemo(() => new Map(rows.map((r) => [r.id, r])), [rows])
-  const linksById = useMemo(() => new Map(links.map((l) => [l.id, l])), [links])
+  const linksById = useMemo(
+    () =>
+      new Map(
+        links.filter((l) => rowsById.has(l.fromId) && rowsById.has(l.toId)).map((l) => [l.id, l]),
+      ),
+    [links, rowsById],
+  )
+  const endpoints = useMemo(
+    () => linkEndpoints({ requirements, testCases }),
+    [requirements, testCases],
+  )
+  const mayChange = (link) =>
+    Boolean(link && canUnlinkLink({ model: getModel(), auth, link, endpoints }))
 
   // --- Paneller -----------------------------------------------------------------------------------
   const [leftSrc, setLeftSrc] = useState(null)
@@ -179,6 +201,8 @@ function Workbench({ app, onNavigate }) {
   const [drag, setDrag] = useState(null)
   const [dialog, setDialog] = useState(null)
   const [detail, setDetail] = useState(null)
+  const [detailField, setDetailField] = useState(null)
+  const visibleLink = detail && linksById.get(detail.id)
   const [linkEvent, setLinkEvent] = useState(null)
   const dragToken = useRef(0)
   const onDragEnd = useCallback(() => {
@@ -369,12 +393,30 @@ function Workbench({ app, onNavigate }) {
     [drag, onDragEnd, selectOnlySrc, openDialog],
   )
   const refresh = useCallback(() => app.refresh?.(), [app])
-  // 41 / 42: son oluşan ya da kaldırılan bağın kısa çizgi animasyonu.
   const eventKey = useRef(0)
-  const showEvent = useCallback((kind, fromIds, toId, byId) => {
-    eventKey.current += 1
-    setLinkEvent(linkEventOf(kind, fromIds, toId, byId, eventKey.current))
-  }, [])
+  const showEvent = useCallback(
+    (kind, changed, pair) => {
+      const ends = changed.map(flowEnds)
+      eventKey.current += 1
+      const event = linkEventOf(
+        kind,
+        ends.map(([from]) => from),
+        ends.map(([, to]) => to),
+        rowsById,
+        eventKey.current,
+      )
+      // Drag can start in either pane, independently of the chosen relation.
+      if (event && pair) {
+        event.pairs = ends.map(([from, to]) => ({
+          from,
+          to,
+          fromLeft: pair.reverse ? from === pair.targetId : to === pair.targetId,
+        }))
+      }
+      setLinkEvent(event)
+    },
+    [rowsById],
+  )
   const bind = () => openDialog(srcIds, targetId)
 
   useEffect(() => {
@@ -390,13 +432,81 @@ function Workbench({ app, onNavigate }) {
   }, [drag, dialog, rowsById, onDragEnd])
 
   const openLink = useCallback(
-    (c) => {
+    (c, field = null) => {
       const l = linksById.get(c.linkId)
-      if (l) setDetail(l)
+      if (l) {
+        setDetailField(field)
+        setDetail(l)
+      }
     },
     [linksById],
   )
 
+  const rowActions = (side, row, connections) => {
+    const source = side === 'source'
+    const ids = source && !selSrc.has(row.id) ? [row.id] : srcIds
+    const tid = source ? targetId : row.id
+    const choose = () => {
+      if (source) {
+        if (!selSrc.has(row.id)) selectOnlySrc(row.id)
+      } else setTarget(row.id)
+    }
+    const only = connections?.length === 1 && connections[0]
+    return [
+      { key: 'select', label: source ? labels.source : labels.target, onSelect: choose },
+      {
+        key: 'preview',
+        label: labels.previewLinks + (ids.length > 1 ? ` (${ids.length})` : ''),
+        disabled: !ids.length || !tid,
+        reason: !ids.length ? t('lw.bar.needSource') : !tid ? t('lw.bar.needTarget') : undefined,
+        onSelect: () => {
+          choose()
+          openDialog(ids, tid)
+        },
+      },
+      only &&
+        linksById.has(only.linkId) && {
+          key: 'detail',
+          label: labels.detail,
+          onSelect: () => openLink(only),
+        },
+    ]
+  }
+  const linkActions = (side, c) => {
+    const link = linksById.get(c.linkId)
+    if (!link) return null
+    const other = rowsById.get(c.focusId)
+    const otherPane = side === 'source' ? rightFocus : leftFocus
+    const change = mayChange(link)
+    return {
+      label: [rowsById.get(link.fromId).code, rowsById.get(link.toId).code].join(' → '),
+      items: [
+        { key: 'detail', label: labels.detail, onSelect: () => openLink(c) },
+        other && {
+          key: 'other',
+          label: labels.other + ' · ' + other.code,
+          onSelect: () => otherPane.current?.focusRow(other.id),
+        },
+        link.isSuspect && {
+          key: 'suspect',
+          label: labels.suspect,
+          onSelect: () => openLink(c, 'suspect'),
+        },
+        change && {
+          key: 'rationale',
+          label: labels.rationale,
+          onSelect: () => openLink(c, 'rationale'),
+        },
+        change && {
+          key: 'unlink',
+          label: labels.unlink,
+          separatorBefore: true,
+          danger: true,
+          onSelect: () => openLink(c, 'remove'),
+        },
+      ],
+    }
+  }
   const targetRow = targetId ? rowsById.get(targetId) : null
   const ready = srcIds.length > 0 && Boolean(targetId)
   return (
@@ -512,13 +622,24 @@ function Workbench({ app, onNavigate }) {
       )}
       <div
         ref={panesRef}
-        className="flex min-h-0 flex-1 flex-col gap-3 px-4 pb-4 lg:flex-row lg:gap-0"
+        className="lw-flow-host relative flex min-h-0 flex-1 flex-col gap-3 px-4 pb-4 lg:flex-row lg:gap-0"
         style={{ '--lw-left': split.pct }}
         data-testid="lw-panes"
       >
+        <LinkFlow
+          host={panesRef}
+          event={linkEvent}
+          links={linksById}
+          blocked={Boolean(
+            dialog || visibleLink || drag || app.loading || leftDocs.loading || rightDocs.loading,
+          )}
+        />
         <div className="lw-pane-wrap lw-pane-left">
           <LinkPane
             id="lw-left"
+            focusApi={leftFocus}
+            rowActions={rowActions}
+            linkActions={linkActions}
             side="source"
             title={t('lw.pane.source.title')}
             rows={leftRows}
@@ -567,6 +688,9 @@ function Workbench({ app, onNavigate }) {
         <div className="lw-pane-wrap">
           <LinkPane
             id="lw-right"
+            focusApi={rightFocus}
+            rowActions={rowActions}
+            linkActions={linkActions}
             side="target"
             title={t('lw.pane.target.title')}
             rows={rightRows}
@@ -609,6 +733,7 @@ function Workbench({ app, onNavigate }) {
       </div>
 
       <LinkDropDialog
+        showFlow
         open={Boolean(dialog)}
         projectId={projectId}
         sourceIds={dialog?.sourceIds}
@@ -627,32 +752,23 @@ function Workbench({ app, onNavigate }) {
         onChanged={(res) => {
           refresh()
           const created = res?.created
-          if (created?.length) {
-            const first = created[0]
-            const childFirst = first.type === 'Satisfies' || first.type === 'Verifies'
-            const starts = created.map((link) => (childFirst ? link.toId : link.fromId))
-            const ends = created.map((link) => (childFirst ? link.fromId : link.toId))
-            showEvent('created', starts, ends, rowsById)
-          }
+          if (created?.length) showEvent('created', created, dialog)
+          else if (!res) setLinkEvent(null) // successful undo
         }}
       />
       <LinkDetailDialog
-        open={Boolean(detail)}
+        open={Boolean(visibleLink)}
         projectId={projectId}
-        link={detail}
+        initialField={detailField}
+        canChange={mayChange(visibleLink)}
+        link={visibleLink ? detail : null}
         people={app.assignees || app.personnel || EMPTY}
         rowsById={rowsById}
         onClose={() => setDetail(null)}
         onRemoved={(l) => {
           refresh()
           if (!l) return
-          const childFirst = l.type === 'Satisfies' || l.type === 'Verifies'
-          showEvent(
-            'removed',
-            childFirst ? l.toId : l.fromId,
-            childFirst ? l.fromId : l.toId,
-            rowsById,
-          )
+          showEvent('removed', [l])
         }}
         onUpdated={(l) => {
           setDetail((d) => (d && l && d.id === l.id ? { ...d, ...l } : d))

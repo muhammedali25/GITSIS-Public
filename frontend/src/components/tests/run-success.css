@@ -1,0 +1,85 @@
+.run-success {
+  position: fixed;
+  z-index: 1200;
+  inset-inline-start: 50%;
+  inset-block-start: calc(4rem + env(safe-area-inset-top, 0px));
+  transform: translateX(-50%);
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: max-content;
+  max-width: calc(100vw - 2rem);
+  padding: 0.375rem 1.125rem 0.375rem 0.75rem;
+  border-radius: 1rem;
+  color: rgb(var(--ui-ok));
+  background: rgb(var(--ui-ok-bg));
+  border: 1px solid rgb(var(--ui-ok) / 0.25);
+  box-shadow: 0 6px 24px rgb(0 0 0 / 0.12);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.run-success svg {
+  flex-shrink: 0;
+}
+.run-success-steam path {
+  opacity: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  /* RunSuccessHost clears the receipt at 3100ms. Hold the fade until unmount. */
+  html:not([data-motion='reduced']) .run-success[data-animate='true'] {
+    animation: run-success-appear 3s ease both;
+  }
+  html:not([data-motion='reduced']) .run-success[data-animate='true'] .run-success-fill {
+    transform-origin: 24px 41px;
+    animation: run-success-pour 500ms 90ms ease-in-out both;
+  }
+  html:not([data-motion='reduced']) .run-success[data-animate='true'] .run-success-steam path {
+    animation: run-success-rise 1.8s var(--steam-delay, 570ms) ease-in-out;
+  }
+  .run-success-steam path:nth-child(2) {
+    --steam-delay: 740ms;
+  }
+  .run-success-steam path:nth-child(3) {
+    --steam-delay: 910ms;
+  }
+  html:not([data-motion='reduced']) .run-success[data-animate='true'] .run-success-tick {
+    stroke-dasharray: 1;
+    animation: run-success-check 320ms 90ms ease-out both;
+  }
+}
+@keyframes run-success-appear {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  5%,
+  93% {
+    opacity: 1;
+  }
+}
+@keyframes run-success-pour {
+  from {
+    transform: scaleY(0);
+  }
+}
+@keyframes run-success-rise {
+  0% {
+    transform: translateY(4px);
+  }
+  26%,
+  68% {
+    opacity: 0.7;
+  }
+  50% {
+    transform: translate(-1px, 0);
+  }
+  100% {
+    transform: translate(1px, -3px);
+  }
+}
+@keyframes run-success-check {
+  from {
+    stroke-dashoffset: 1;
+  }
+}

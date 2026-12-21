@@ -75,11 +75,11 @@ export function zoneOf(clientY, rect) {
 }
 
 /** Klavye taşıması: 'up' | 'down' | 'indent' | 'outdent' → resolveMove sonucu (yoksa null). */
-export function keyboardMove(tree, id, dir) {
+export function keyboardMove(tree, id, dir, visible = tree) {
   const item = tree.byId.get(id)
   if (!item) return null
   const parentId = item.parentId ?? null
-  const siblings = tree.childrenOf(parentId) || []
+  const siblings = visible.childrenOf(parentId) || []
   const idx = siblings.findIndex((s) => s.id === id)
   if (dir === 'up') return idx > 0 ? resolveMove(tree, id, siblings[idx - 1].id, 'before') : null
   if (dir === 'down')

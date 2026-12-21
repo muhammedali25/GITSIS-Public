@@ -20,11 +20,7 @@
 // ============================================================================
 import { currentModel } from './dataModel.js';
 
-export const NAV_PAGE_KEYS = [
-  'req-system',
-  'test-system',
-  'glossary',
-];
+export const NAV_PAGE_KEYS = ['req-system', 'test-system', 'glossary'];
 
 // Birden fazla gereksinim TIPINI birlikte gosteren pageKey'ler icin gecerli
 // Tip filtresi degerleri (Alan/fieldFilter'a benzer, ama disiplin degil

@@ -213,20 +213,27 @@ export const isDirty = (node, values) => Object.keys(diffOfValues(node, values).
 
 // --- "Sonrasına yeni madde" --------------------------------------------------------------------
 /**
- * Alt+Enter: bloğun hemen altına aynı türde yeni madde. `ok: false` ise `reason` i18n anahtarı.
+ * Alt+Enter aynı bölümde, önceki maddeyle aynı seviyede devam eder.
  * env: { doc, can(perm, comp), componentKeyOf, canManage, byId }
  * @returns {{ ok: true, body: object } | { ok: false, reason: string }}
  */
-export function newItemAfter(node, env) {
+export function newItemAfter(node, env, dir = 'new') {
   if (!node) return { ok: false, reason: 'wr.new.none' }
-  if (!env.canManage) return { ok: false, reason: 'wr.new.noPermission' }
+  if (!env.canManage || env.reviewActive || env.docLocked || env.busy || env.ready === false)
+    return { ok: false, reason: 'wr.new.noPermission' }
+  if (
+    dir !== 'new' ||
+    node.pendingChange ||
+    (node.kind === 'requirement' && !requirementDocument(env.doc))
+  )
+    return { ok: false, reason: 'wr.new.notAllowed' }
   const docType = env.doc?.type || {}
   // Boş ya da hiç bildirilmemiş `nodeKinds` = serbest (sunucu kuralı ve documentModel.allowsKind ile aynı).
   const kinds =
     Array.isArray(docType.nodeKinds) && docType.nodeKinds.length ? docType.nodeKinds : null
   const allowedKind = (k) => !kinds || kinds.includes(k)
   const where = node.kind === 'heading' ? 'firstChild' : 'after'
-  const placement = insertPlacement(node, where)
+  const placement = insertPlacement(node, where, env.byId, node.kind)
   const fits = (k) => placementAllowsKind(env.byId, node, where, k)
 
   if (node.kind === 'requirement' || node.kind === 'heading') {
@@ -248,6 +255,37 @@ export function newItemAfter(node, env) {
   if (allowedKind('text') && fits('text'))
     return { ok: true, body: { kind: 'text', ...placement, body: '' } }
   return { ok: false, reason: 'wr.new.notAllowed' }
+}
+
+// Eski tiplerde authoringPurpose yoktur. Tür ve bileşen izni yine insertTypesFor'dan gelir.
+const requirementDocument = (doc) =>
+  !doc?.type?.authoringPurpose || doc.type.authoringPurpose === 'requirement'
+
+export function canQuickInsert(env) {
+  return Boolean(
+    env.ready &&
+    env.canManage &&
+    env.onInsert &&
+    !env.reviewActive &&
+    !env.docLocked &&
+    !env.busy &&
+    requirementDocument(env.doc) &&
+    insertTypesFor(env.doc?.type, 'requirement', { can: env.can }).length,
+  )
+}
+
+const placementsByKind = {
+  heading: ['lastChild'],
+  requirement: ['after'],
+  text: ['after'],
+}
+
+/** Başlığın bölümüne, metnin ardına veya gereksinimle aynı seviyeye. */
+export function quickPlacements(node, byId) {
+  if (!node || node.pendingChange) return []
+  return (placementsByKind[node.kind] || []).filter((where) =>
+    placementAllowsKind(byId, node, where, 'requirement'),
+  )
 }
 
 /** Düğümün şu anki içeriği, `diffOfValues` alan adlarıyla (sürüm çakışmasında "farkı gör" için). */

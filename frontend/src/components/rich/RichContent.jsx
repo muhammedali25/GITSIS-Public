@@ -1,3 +1,5 @@
+import { useDiagramPreviews } from '../common/diagram/useDiagramPreviews.js'
+import ReadingDiagram from './ReadingDiagram.jsx'
 // ============================================================================
 //  RichContent.jsx — Zengin metnin OKUMA çizimi (14 §2.3–2.5, §8, §13.1 adım 5).
 //   - İç atıflar: kayıtlı metin değil, tek toplu çözümle gelen `KOD — Başlık` çipi; çip ilgili sayfaya
@@ -159,6 +161,8 @@ export function applyGlossary(root, occ, terms, plainBefore, t) {
 export default function RichContent({
   html,
   plain = false,
+  compact = false,
+  onDiagramComments,
   minHeight = 0,
   entity = null,
   glossary = true,
@@ -177,6 +181,10 @@ export default function RichContent({
   const [pendingUrl, setPendingUrl] = useState(null)
   const occ = useEntityOccurrences(entity, glossary && Boolean(entity))
   const empty = !html
+  useDiagramPreviews(
+    ref,
+    Boolean(pid && typeof html === 'string' && html.includes('data-gitsis-diagram')),
+  )
 
   // Atıf / görsel çözümü: kimlikler toplanır, TEK toplu çağrı (richResolver), sonra DOM yeniden yazılır.
   useEffect(() => {
@@ -243,9 +251,11 @@ export default function RichContent({
     [occ],
   )
 
-  const base = plain
-    ? 'rte-content prose-sm max-w-none text-[14px] leading-[22px] text-ui-text'
-    : 'rte-content prose-sm max-w-none rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700 dark:border-slate-700 dark:bg-slate-800/40 dark:text-slate-200'
+  const base = compact
+    ? 'rte-content text-[12px] [&.rte-content]:leading-snug text-ui-text'
+    : plain
+      ? 'rte-content prose-sm max-w-none text-[14px] leading-[22px] text-ui-text'
+      : 'rte-content prose-sm max-w-none rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700 dark:border-slate-700 dark:bg-slate-800/40 dark:text-slate-200'
   return (
     <>
       <div
@@ -265,6 +275,9 @@ export default function RichContent({
             : html,
         }}
       />
+      {pid && typeof html === 'string' && html.includes('data-gitsis-diagram') && (
+        <ReadingDiagram key={pid} root={ref} html={html} onComments={onDiagramComments} />
+      )}
       <ConfirmModal
         open={Boolean(pendingUrl)}
         title={t('rich.ext.open')}

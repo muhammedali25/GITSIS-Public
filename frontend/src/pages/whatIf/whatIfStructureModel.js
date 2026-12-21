@@ -55,8 +55,8 @@ export function capabilitiesOf(capabilities) {
     entities.map((kind) => [
       kind,
       Array.isArray(entry.types?.[kind])
-        ? entry.types[kind].filter((type) =>
-            type === (kind === 'requirement' ? REQ_TYPE.GENERIC : TEST_TYPE.GENERIC),
+        ? entry.types[kind].filter(
+            (type) => type === (kind === 'requirement' ? REQ_TYPE.GENERIC : TEST_TYPE.GENERIC),
           )
         : [],
     ]),

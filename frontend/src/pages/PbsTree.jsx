@@ -150,7 +150,8 @@ export default function PbsTree() {
   const canManageAnyLinkRow = (r) => canManageRequirementLinks({ model: getModel(), can, row: r })
   // Sunucu: bolme = write + add_requirement; birlestirme = delete + write (tum tipler icin).
   const canAddChildRow = (r) =>
-    (!r.locked || isProjectLead) && can('manage_documents') &&
+    (!r.locked || isProjectLead) &&
+    can('manage_documents') &&
     can('link_satisfies', 'req-system') &&
     model.primaryChildTypes(r.type).includes(model.authoringType('requirement', can))
   const canMoveRow = (r) => Boolean(parentTypeOf(r.type)) && canEditRow(r)
@@ -380,7 +381,11 @@ export default function PbsTree() {
           <h2 className="text-base font-bold text-ui-text">{t('page.pbsTree.title')}</h2>
         </HeadingHelp>
         <span className="text-[13px] text-ui-text-3">
-          <FilterSummary count={rows.length} label={t('req.records')} activeCount={fx.activeCount} />
+          <FilterSummary
+            count={rows.length}
+            label={t('req.records')}
+            activeCount={fx.activeCount}
+          />
         </span>
         <div className="ml-auto flex flex-wrap items-center gap-2">
           {canFields && !v2 && (
@@ -446,7 +451,13 @@ export default function PbsTree() {
           role="status"
           className="pointer-events-none fixed bottom-4 left-4 z-50 rounded bg-ui-surface px-3 py-2 text-sm text-ui-text shadow"
         >
-          {t(!dropCheck ? 'app.loading' : dropCheck.error ? 'linkadd.checkFailed' : 'linkadd.noTarget')}
+          {t(
+            !dropCheck
+              ? 'app.loading'
+              : dropCheck.error
+                ? 'linkadd.checkFailed'
+                : 'linkadd.noTarget',
+          )}
         </div>
       )}
       {tree.error && (

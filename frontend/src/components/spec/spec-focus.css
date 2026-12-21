@@ -19,3 +19,151 @@
     outline-offset: -3px;
   }
 }
+
+/* Yerel eklemede satırları ölçülen konumlarından useInsertionMotion taşır.
+   Bölüm açılışı ve diğer girişlerde yalnız kenar boyanır. */
+[role='treeitem'][data-node-id][data-enter='true']:not([data-moved]) {
+  animation: none;
+}
+/* Yalnız yerel ekleme sırasında SpecBlock'un satır içi "auto" ayarını geç. */
+[role='treeitem'][data-node-id]:is(.spec-insert-pending, .spec-insert-current) {
+  content-visibility: visible !important;
+}
+@keyframes spec-selection-wash {
+  0%,
+  100% {
+    background-image: linear-gradient(
+      90deg,
+      transparent 33.33%,
+      rgb(var(--ui-accent) / 0.22) 50%,
+      transparent 66.66%
+    );
+    background-size: 300% 100%;
+    background-repeat: no-repeat;
+  }
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0 0;
+  }
+}
+@keyframes spec-edit-in-place {
+  0%,
+  100% {
+    border-radius: 0.5rem;
+    background-image: linear-gradient(rgb(var(--ui-accent) / 0.09), rgb(var(--ui-accent) / 0.09));
+    background-repeat: no-repeat;
+  }
+  from {
+    background-position: left;
+    background-size: 0% 100%;
+  }
+  42% {
+    background-position: left;
+    background-size: 100% 100%;
+  }
+  43% {
+    background-position: right;
+    background-size: 100% 100%;
+  }
+  to {
+    background-position: right;
+    background-size: 0% 100%;
+  }
+  0%,
+  38% {
+    box-shadow:
+      0 0 0 2px rgb(var(--ui-accent) / 0.72),
+      0 0 0 5px rgb(var(--ui-accent) / 0.12);
+  }
+  to {
+    box-shadow:
+      0 0 0 2px transparent,
+      0 0 0 5px transparent;
+  }
+}
+@keyframes spec-insert-in-place {
+  from {
+    opacity: 0;
+  }
+  18%,
+  45% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+@keyframes spec-entry-edge {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+@media screen and (forced-colors: none) and (prefers-reduced-motion: no-preference) {
+  /* Let the editor take over the emphasis. On cancel the same selected
+     surface resumes the reading highlight without remounting the row. */
+  html:not([data-motion='reduced'])
+    [role='treeitem'][data-node-id][aria-selected='true']:not([data-spec-editing])
+    > .spec-selected-surface {
+    animation: spec-selection-wash 580ms ease-in-out;
+  }
+  html:not([data-motion='reduced']) .writing-block-editor {
+    animation: spec-edit-in-place 820ms ease-out;
+  }
+  html:not([data-motion='reduced']) [role='treeitem'][data-node-id].spec-insert-current {
+    transform-origin: 50% 0;
+  }
+  html:not([data-motion='reduced'])
+    [role='treeitem'][data-node-id]:is(
+      [data-enter='true'],
+      .spec-insert-current,
+      .spec-insert-before,
+      .spec-insert-after
+    )::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    inset-inline-end: var(--spec-insert-gutter, 0px);
+    z-index: 1;
+    pointer-events: none;
+    border-radius: 0.5rem;
+    opacity: 0;
+    box-shadow: inset 3px 0 rgb(var(--ui-accent) / 0.55);
+    animation: spec-entry-edge 360ms ease-out;
+  }
+  html:not([data-motion='reduced']) [role='treeitem'][data-node-id].spec-insert-current::before {
+    background-color: rgb(var(--ui-accent) / 0.1);
+    box-shadow:
+      inset 4px 0 rgb(var(--ui-accent)),
+      inset 0 0 0 2px rgb(var(--ui-accent) / 0.65);
+    /* Yerel sınıf kalkınca genel giriş çizgisini yeniden başlatma. */
+    animation:
+      spec-entry-edge 360ms ease-out,
+      spec-insert-in-place 1050ms ease-out;
+  }
+  html:not([data-motion='reduced'])
+    [role='treeitem'][data-node-id]:is(.spec-insert-before, .spec-insert-after)::before {
+    box-shadow: inset 0 var(--spec-edge) rgb(var(--ui-accent) / 0.55);
+    animation-duration: 250ms;
+  }
+  .spec-insert-before {
+    --spec-edge: -2px;
+  }
+  .spec-insert-after {
+    --spec-edge: 2px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  [role='treeitem'][data-node-id][data-enter='true'],
+  .writing-block-editor {
+    animation: none;
+  }
+}
+html[data-motion='reduced'] [role='treeitem'][data-node-id][data-enter='true'],
+html[data-motion='reduced'] .writing-block-editor {
+  animation: none;
+}

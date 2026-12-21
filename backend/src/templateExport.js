@@ -22,6 +22,12 @@
 //  Her alan disa aktarimda sorgu parametresiyle ezilebilir (profile=0: profili yok say).
 // ============================================================================
 import { plannedMethodsLabel } from './chainCommon.js';
+import { isTdk, readTdk, tdkOf, tdkBlocks, tdkFields, tdkRevisions } from './tdkWord.js';
+import { prepareForms, frontForms } from './tdkForms.js';
+import { purposeBody } from './tdkPurpose.js';
+import { tdkHistory } from './tdkHistory.js';
+import { collectTdkData, wantsData } from './tdkData.js';
+import { readWordCover } from './wordCover.js';
 import { createZip, ZipStreamWriter } from './zipUtil.js';
 import { createPrismaClient } from './db.js';
 import { xmlEscape } from './xlsxStream.js';
@@ -94,7 +100,7 @@ export const DEFAULT_PROFILE = Object.freeze({
   lang: 'tr',
   classificationBanners: {},
   bannerPosition: 'both',
-  watermark: 'auto',
+  watermark: 'never',
   watermarkText: '',
   headingNumbers: 'auto',
   tocDepth: 3,
@@ -868,6 +874,7 @@ function signaturesXml(ctx) {
 
 async function revisionHistoryXml(ctx) {
   const { t, lang } = ctx;
+  if (ctx.tdk === 'tdk22') return tdkRevisions(ctx, [], docxTable);
   if (ctx.preview)
     return docxTable(
       [2000, 7638],
@@ -930,6 +937,7 @@ async function revisionHistoryXml(ctx) {
     [s.name, s.description || s.reason || ''].filter(Boolean).join(' — '),
     names.get(s.createdBy) || '',
   ]);
+  if (ctx.tdk) return tdkRevisions(ctx, rows, docxTable);
   if (truncated) rows.unshift([t.none, '', t.truncated, '']);
   if (!rows.length) rows.push([t.none, '', lang === 'en' ? 'No visible baseline' : 'Görünür baseline yok', '']);
   return docxTable([1300, 1500, 4838, 2000], [head, ...rows], { headerRow: true });
@@ -1065,16 +1073,22 @@ export async function activeTemplateOf(pid, typeKey) {
  * Belge kabi icin sablonlu ciktiyi planlar: sablon (yuklenen ya da yerlesik),
  * profil secenekleri (q.include / q.lang profile gore guncellenir).
  */
-export async function planTemplatedExport(pid, docRow, q, rawQuery) {
+export async function planTemplatedExport(pid, docRow, q, rawQuery, wordPublication) {
+  const db = wordPublication?.tx || prisma;
   const docType = docRow.typeKey
-    ? await prisma.documentType.findUnique({ where: { projectId_key: { projectId: pid, key: docRow.typeKey } } })
+    ? await db.documentType.findUnique({ where: { projectId_key: { projectId: pid, key: docRow.typeKey } } })
     : null;
   const opts = effectiveOptions(docType?.exportProfile, rawQuery);
   let source = 'builtin';
   let tplRow = null;
   let pkg;
   let logo = null;
-  if (q.template !== 'default' && docRow.typeKey) {
+  let wordCover;
+  if (isTdk(q.template)) {
+    wordCover = wordPublication?.cover || (await readWordCover(db, docRow.id));
+    pkg = await validatedTemplate(await readTdk(q.template, wordCover.language));
+    source = q.template;
+  } else if (q.template !== 'default' && docRow.typeKey) {
     const found = await activeTemplateOf(pid, docRow.typeKey);
     if (found?.buffer) {
       pkg = await validatedTemplate(found.buffer);
@@ -1108,7 +1122,25 @@ export async function planTemplatedExport(pid, docRow, q, rawQuery) {
   if (rawQuery.include === undefined) q.include = new Set(opts.include);
   if (rawQuery.lang === undefined) q.lang = opts.lang;
   if (opts.layout !== 'detailed' && opts.columns.some((c) => c.startsWith('attr:'))) q.include.add('attributes');
-  return { pkg, fmt: planFormat(pkg), opts, source, template: tplRow, logoLevel: logo?.clearanceLevel, docType };
+  const tdk = tdkOf(pkg);
+  if (isTdk(q.template) && tdk !== q.template) throw bad('Kurumsal Word şablonu eksik veya uyuşmuyor.', 422);
+  if (tdk) {
+    if (!wordCover && !q.baselineId) wordCover = await readWordCover(db, docRow.id);
+    q.lang = opts.lang = wordCover?.language === 'en' ? 'en' : 'tr';
+    q.include = new Set(['links', 'tests', 'attributes']);
+    opts.layout = 'detailed';
+  }
+  return {
+    pkg,
+    fmt: planFormat(pkg),
+    opts,
+    source,
+    template: tplRow,
+    logoLevel: logo?.clearanceLevel,
+    docType,
+    tdk,
+    wordCover,
+  };
 }
 
 async function enrichFor(ctx, ids) {
@@ -1224,6 +1256,9 @@ async function glossaryTableXml(ctx, kind) {
 export async function writeTemplatedDocx(res, ctx, plan) {
   const { t, meta, marking, docRow } = ctx;
   const { opts, fmt, pkg } = plan;
+  ctx.tdk = plan.tdk || tdkOf(pkg);
+  if (ctx.tdk && ((ctx.qdms && !ctx.wordPublication) || ctx.source?.snapshot || ctx.roundTrip))
+    throw bad('TDK biçimi yalnızca güncel Word çıktılarında kullanılır.', 422, 'TDK_SOURCE');
   ctx.fmt = fmt;
   ctx.opts = opts;
   ctx.sdtSeq = 0;
@@ -1244,7 +1279,9 @@ export async function writeTemplatedDocx(res, ctx, plan) {
   // Örnek belgede kimlik bulunmaz. Yalnız eşleşen bir baseline sürümü önceliklidir.
   ctx.wordVersion = (snap && snap.documentId === docRow.id && snap.documentVersionLabel) || docRow.versionLabel || '';
   const customBanner = opts.classificationBanners[String(marking)];
-  const bannerText = [customBanner, markText(t, marking)].filter(Boolean).join(' · ');
+  const bannerText = ctx.tdk
+    ? (t.marks[marking - 1] || markText(t, marking)).toLocaleUpperCase(ctx.lang === 'en' ? 'en-GB' : 'tr-TR')
+    : [customBanner, markText(t, marking)].filter(Boolean).join(' · ');
   // Katılımcı adları yalnız görünürlüğü doğrulanmış çağırandan alınır.
   // Dışa aktaran kullanıcı belgeyi hazırlayan veya onaylayan kişi sayılmaz.
   const participants = ctx.wordParticipants || {};
@@ -1287,11 +1324,43 @@ export async function writeTemplatedDocx(res, ctx, plan) {
     'baseline.tarih': snap?.createdAt ? new Date(snap.createdAt).toISOString().slice(0, 10) : '',
     'icerik.sayi': String(meta.requirementCount ?? 0),
   };
+  const db = ctx.wordPublication?.tx || prisma;
+  let documentXml;
+  if (ctx.tdk) {
+    ctx.wordCover = plan.wordCover || {};
+    if (ctx.wordCover.format !== ctx.tdk) ctx.wordCover = { ...ctx.wordCover, details: {} };
+    if (wantsData(ctx.tdk, ctx.wordCover) && !ctx.preview) {
+      ctx.tdkData = ctx.wordPublication
+        ? ctx.wordPublication.tdkData
+        : (
+            await collectTdkData(db, {
+              projectId: ctx.projectId,
+              documentId: ctx.docRow.id,
+              mode: ctx.tdk,
+              cover: ctx.wordCover,
+              level: ctx.marking,
+              perms: ctx.perms,
+            })
+          ).data;
+      if (!ctx.tdkData) throw bad('Onaylanan doküman kapsamı eksik.', 409, 'QDMS_INCOMPLETE');
+    }
+    if (ctx.wordPublication) ctx.wordVersion = ctx.wordPublication.flow.versionLabel;
+    ctx.history = await tdkHistory(db, ctx);
+    if (pkg.text('word/document.xml').includes('w:val="gitsis.sign"')) {
+      const prepared = prepareForms(pkg, ctx.tdk);
+      ctx.forms = prepared.forms;
+      documentXml = prepared.documentXml;
+    }
+    Object.assign(values, tdkFields(ctx, values));
+  }
   const watermark =
     opts.watermark === 'always' || (opts.watermark === 'auto' && !snap && docRow.status !== 'approved')
       ? opts.watermarkText || (ctx.lang === 'en' ? 'DRAFT' : 'TASLAK')
       : null;
-  ctx.watermarkApplied = watermark;
+  // The controlled cover and running header carry the release status. A legacy
+  // export profile must not place an additional overlay on the TDK forms.
+  const overlay = ctx.tdk || isTdk(plan.source) ? null : watermark;
+  ctx.watermarkApplied = overlay;
   const R = (xml) => remap(xml, fmt);
   const blocks = {
     icerik: async (w) => {
@@ -1352,8 +1421,25 @@ export async function writeTemplatedDocx(res, ctx, plan) {
     kisaltmalar: async (w) => w(R(await withinMarking(() => glossaryTableXml(ctx, 'abbreviations')))),
     sozluk: async (w) => w(R(await withinMarking(() => glossaryTableXml(ctx, 'glossary')))),
   };
+  if (ctx.tdk) {
+    const purpose = purposeBody(ctx, documentXml);
+    Object.assign(
+      blocks,
+      tdkBlocks(ctx, {
+        purpose,
+        db,
+        remap: R,
+        docxTable,
+        docxDescription,
+        forEachBlock,
+      }),
+    );
+    if (purpose) documentXml = await purpose.mount(blocks);
+  }
+  if (ctx.forms) Object.assign(blocks, frontForms(ctx));
   const zip = new ZipStreamWriter(res);
   const out = await renderTemplate(pkg, zip, {
+    documentXml,
     fmt,
     values,
     blocks,
@@ -1368,9 +1454,13 @@ export async function writeTemplatedDocx(res, ctx, plan) {
       const footer = [label, scope].filter(Boolean).join(' · ');
       return lossParagraph(ctx) + (footer ? p(footer) : '');
     },
-    watermark,
+    watermark: overlay,
+    omitPrintedCopyNotice: !plan.templatePreview && !!ctx.tdk,
     media: ctx.media,
-    title: `${docRow.documentNumber || docRow.code} — ${docRow.title}`,
+    title:
+      ctx.tdk === 'tdk22'
+        ? `${ctx.lang === 'en' ? 'Test Report' : 'Test Raporu'} — ${docRow.code}`
+        : `${docRow.documentNumber || docRow.code} — ${docRow.title}`,
     customProps: ctx.roundTrip
       ? {
           GitsisRoundTripId: ctx.roundTrip.exportId,
@@ -1462,5 +1552,5 @@ export async function writeTemplatePreview(res, buffer, report, lang) {
       },
     ],
   };
-  await writeTemplatedDocx(res, ctx, { pkg, fmt: planFormat(pkg), opts });
+  await writeTemplatedDocx(res, ctx, { pkg, fmt: planFormat(pkg), opts, templatePreview: true });
 }

@@ -61,16 +61,19 @@ export async function ensureRulesForLinksTx(tx, pid, links) {
     if (model.ruleFor(linkTypeKey, fromItemType, toItemType)) return;
     const pair = { linkTypeKey, fromItemType, toItemType };
     result.missingRules.push(pair);
-    const row = model.rules.find((r) => r.linkTypeKey === linkTypeKey &&
-      r.fromItemType === fromItemType && r.toItemType === toItemType && !r.allowed);
-    if (row) result.disabled.push({
-      ...pair,
-      id: row.id ?? null,
-      allowed: false,
-      isPrimaryParentRule: !!row.isPrimaryParentRule,
-      rank: row.rank ?? 0,
-      isSystem: !!row.isSystem,
-    });
+    const row = model.rules.find(
+      (r) =>
+        r.linkTypeKey === linkTypeKey && r.fromItemType === fromItemType && r.toItemType === toItemType && !r.allowed,
+    );
+    if (row)
+      result.disabled.push({
+        ...pair,
+        id: row.id ?? null,
+        allowed: false,
+        isPrimaryParentRule: !!row.isPrimaryParentRule,
+        rank: row.rank ?? 0,
+        isSystem: !!row.isSystem,
+      });
   });
   return results;
 }

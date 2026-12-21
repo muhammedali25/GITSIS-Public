@@ -264,6 +264,14 @@ export async function archiveDocument(tx, req, ctx) {
   const [type] = await tx.$queryRaw`SELECT * FROM "DocumentType"
     WHERE "projectId" = ${pid} AND key = ${doc.typeKey} FOR UPDATE`;
   const payload = { document: doc, nodes, links, components, visits, position, type };
+  // The cover cascades with the document. Preserve the template and its
+  // heading IDs so that restoring the draft restores the same writing guide.
+  const [schema] = await tx.$queryRaw`SELECT to_regclass('"DocumentWordCover"') IS NOT NULL AS ready`;
+  if (schema.ready) {
+    const [cover] = await tx.$queryRaw`SELECT "wordCover", revision FROM "DocumentWordCover"
+      WHERE "documentId" = ${id} FOR UPDATE`;
+    if (cover) payload.cover = cover;
+  }
   const highest = await validateGraph(tx, req, ctx, payload, false);
   const [other] = await tx.$queryRaw`SELECT 1 FROM "Document" WHERE "projectId" = ${pid}
     AND "typeKey" = ${doc.typeKey} AND id <> ${id} LIMIT 1`;
@@ -357,6 +365,11 @@ export async function restoreDocument(tx, req, ctx, row) {
   if (highest > ctx.level) throw conflict();
   await restoreType(tx, ctx, row.payload);
   await tx.document.create({ data: doc });
+  const { cover } = row.payload;
+  if (cover) {
+    await tx.$executeRaw`INSERT INTO "DocumentWordCover" ("documentId","wordCover",revision)
+      VALUES (${doc.id}, ${JSON.stringify(cover.wordCover)}::jsonb, ${cover.revision + 1})`;
+  }
   // One statement preserves parent/child IDs even when the stored order is not topological.
   if (nodes.length) {
     const count = await tx.$executeRaw`INSERT INTO "DocumentNode"

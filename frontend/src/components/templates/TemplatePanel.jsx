@@ -5,7 +5,9 @@
 //  Yükleme, sürüm etkinleştirme ve yerleşiğe dönme proje lideri + manage_documents ister
 //  (sunucu yine denetler); doğrulama, indirme ve önizleme her üye içindir.
 // ============================================================================
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import ContextActions, { actionTarget } from '../ui/ContextActions.jsx'
+import Modal from '../common/Modal.jsx'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { Badge, Button, EmptyState, Select } from '../ui/index.js'
 import ReasonModal from '../common/ReasonModal.jsx'
@@ -23,7 +25,11 @@ import { reviewWord } from './wordReview.jsx'
 
 const EXT_RE = /\.(docx|dotx)$/i
 
-export default function TemplatePanel({ projectId, typeKey, typeName, canUpload = false }) {
+export default function TemplatePanel(props) {
+  return <TemplateDetails key={JSON.stringify([props.projectId, props.typeKey])} {...props} />
+}
+
+function TemplateDetails({ projectId, typeKey, typeName, canUpload = false }) {
   const { t, lang } = useLang()
   const [data, setData] = useState(null) // { source, active, versions }
   const [error, setError] = useState('')
@@ -41,7 +47,12 @@ export default function TemplatePanel({ projectId, typeKey, typeName, canUpload 
   const [docId, setDocId] = useState('')
   const [previewBusy, setPreviewBusy] = useState(false)
   const [previewInfo, setPreviewInfo] = useState(null)
+  const [previewLang, setPreviewLang] = useState('')
   const [starterLang, setStarterLang] = useState(lang === 'en' ? 'en' : 'tr')
+  const uploadArea = useRef(null)
+  const previewArea = useRef(null)
+  const [reportView, setReportView] = useState(null)
+  const en = lang === 'en'
 
   const load = useCallback(async () => {
     try {
@@ -96,6 +107,7 @@ export default function TemplatePanel({ projectId, typeKey, typeName, canUpload 
   }
 
   const upload = async () => {
+    if (!canSubmit || uploading) return
     setUploading(true)
     setError('')
     try {
@@ -128,6 +140,7 @@ export default function TemplatePanel({ projectId, typeKey, typeName, canUpload 
   }
 
   const confirmReason = async (text) => {
+    if (!canUpload) return
     if (reason.kind === 'activate')
       await svc.activateTemplate(projectId, typeKey, reason.version, text)
     else await svc.resetTemplate(projectId, typeKey, text)
@@ -137,6 +150,7 @@ export default function TemplatePanel({ projectId, typeKey, typeName, canUpload 
   }
 
   const preview = async () => {
+    if (!docId || previewBusy) return
     setPreviewBusy(true)
     setError('')
     setPreviewInfo(null)
@@ -144,10 +158,24 @@ export default function TemplatePanel({ projectId, typeKey, typeName, canUpload 
       const r = await svc.exportDocumentWithProfile(projectId, {
         documentId: docId,
         format: 'docx',
+        ...(previewLang && { overrides: { lang: previewLang } }),
       })
       if (await reviewWord(r, t)) {
         saveBlob(r.blob, r.filename)
-        setPreviewInfo({ filename: r.filename, source: r.templateSource })
+        const sample = docs.find((doc) => doc.id === docId)
+        setPreviewInfo({
+          filename: r.filename,
+          source: r.templateSource,
+          sample: [
+            typeName || typeKey,
+            previewLang.toUpperCase() || (en ? 'Profile Language' : 'Profil Dili'),
+            sample?.code,
+            sample?.title,
+            r.templateSource === 'uploaded' && active && 'v' + active.version,
+          ]
+            .filter(Boolean)
+            .join(' · '),
+        })
       }
     } catch (e) {
       setError(tplErrorText(e, t))
@@ -157,6 +185,45 @@ export default function TemplatePanel({ projectId, typeKey, typeName, canUpload 
   }
 
   const canSubmit = canUpload && file && report && reportSummary(report).ok && !validating
+  const sampleFile = async () => {
+    if (!file || !report?.ok || validating || sampling || uploading) return
+    setSampling(true)
+    try {
+      await download(svc.previewTemplate, typeKey, file, lang)
+    } finally {
+      setSampling(false)
+    }
+  }
+  const reportAction = (result, title) =>
+    result && {
+      key: 'report',
+      label: en ? 'Open Validation Report' : 'Doğrulama Raporunu Aç',
+      onSelect: () => setReportView({ report: result, title }),
+    }
+  const downloadVersion = (v) => ({
+    key: 'download',
+    label: en ? 'Download Template' : 'Şablonu İndir',
+    onSelect: () => download(svc.downloadTemplate, typeKey, v.version),
+  })
+  const pickVersion = canUpload && {
+    key: 'pick',
+    label: en ? 'Upload New Version' : 'Yeni Sürüm Yükle',
+    disabled: validating || uploading || sampling,
+    onSelect: () => uploadArea.current?.querySelector('input[type=file]')?.click(),
+  }
+  const previewAction = {
+    key: 'preview',
+    label: en ? 'Preview with Sample Document' : 'Örnek Dokümanla Önizle',
+    disabled: previewBusy || !docs.length,
+    reason: !docs.length ? t('tpl.preview.none') : undefined,
+    onSelect: () => {
+      const area = previewArea.current
+      area?.scrollIntoView?.({ block: 'nearest' })
+      if (docId && docs.some((doc) => doc.id === docId)) return preview()
+      area?.querySelector('select')?.focus()
+    },
+  }
+  const current = versions.find((v) => v.version === active?.version) || active
 
   return (
     <div className="space-y-4" data-testid="template-panel">
@@ -171,6 +238,7 @@ export default function TemplatePanel({ projectId, typeKey, typeName, canUpload 
       )}
 
       <section
+        {...actionTarget}
         aria-labelledby="tpl-cur-h"
         className="rounded-lg border border-ui-line bg-ui-surface p-3"
       >
@@ -198,8 +266,42 @@ export default function TemplatePanel({ projectId, typeKey, typeName, canUpload 
           </div>
         )}
         <div className="mt-3 flex flex-wrap items-end gap-2">
+          {data && (
+            <ContextActions
+              label={[
+                typeName || typeKey,
+                active ? 'v' + active.version : t('tpl.current.builtin'),
+              ].join(' · ')}
+              items={[
+                reportAction(current?.report, current?.fileName),
+                active
+                  ? downloadVersion(active)
+                  : {
+                      key: 'default',
+                      label: t('tpl.current.downloadDefault'),
+                      onSelect: () => download(svc.downloadDefaultTemplate, starterLang),
+                    },
+                previewAction,
+                {
+                  key: 'starter',
+                  label: t('tpl.starter.download') + ' · ' + starterLang.toUpperCase(),
+                  onSelect: () => download(svc.downloadStarterTemplate, starterLang),
+                },
+                pickVersion,
+                active &&
+                  canUpload && {
+                    key: 'reset',
+                    label: en ? 'Restore Default' : 'Varsayılana Dön',
+                    danger: true,
+                    separatorBefore: true,
+                    onSelect: () => setReason({ kind: 'reset' }),
+                  },
+              ]}
+            />
+          )}
           {active && (
             <Button
+              data-context-delegate=""
               size="sm"
               onClick={() => download(svc.downloadTemplate, typeKey, active.version)}
               data-testid="template-download"
@@ -210,6 +312,7 @@ export default function TemplatePanel({ projectId, typeKey, typeName, canUpload 
           <Button
             size="sm"
             onClick={() => download(svc.downloadDefaultTemplate, starterLang)}
+            data-context-delegate=""
             data-testid="template-download-default"
           >
             {t('tpl.current.downloadDefault')}
@@ -257,12 +360,41 @@ export default function TemplatePanel({ projectId, typeKey, typeName, canUpload 
       <PlaceholderHelp />
 
       <section
+        {...actionTarget}
+        ref={uploadArea}
         aria-labelledby="tpl-up-h"
         className="space-y-3 rounded-lg border border-ui-line bg-ui-surface p-3"
       >
-        <h3 id="tpl-up-h" className="text-[13px] font-bold text-ui-text">
-          {t('tpl.upload.title')}
-        </h3>
+        <div className="flex items-center justify-between gap-2">
+          <h3 id="tpl-up-h" className="text-[13px] font-bold text-ui-text">
+            {t('tpl.upload.title')}
+          </h3>
+          <ContextActions
+            label={file?.name || t('tpl.upload.title')}
+            items={[
+              reportAction(report, reportTitle),
+              file &&
+                report?.ok &&
+                !validating && {
+                  key: 'sample',
+                  label: t('transfer.sample') + ' · ' + lang.toUpperCase(),
+                  disabled: sampling || uploading,
+                  onSelect: sampleFile,
+                },
+              file &&
+                canUpload && {
+                  key: 'prepare',
+                  label: en ? 'Review Upload Settings' : 'Yükleme Ayarlarını İncele',
+                  disabled: !canSubmit || uploading,
+                  reason: !canSubmit
+                    ? t(validating ? 'tpl.upload.validating' : 'tpl.upload.blocked')
+                    : undefined,
+                  onSelect: () => uploadArea.current?.querySelector('#tpl-note')?.focus(),
+                },
+              pickVersion,
+            ]}
+          />
+        </div>
         <FileDrop
           accept=".docx,.dotx"
           label={t('tpl.upload.drop')}
@@ -282,14 +414,8 @@ export default function TemplatePanel({ projectId, typeKey, typeName, canUpload 
             size="sm"
             loading={sampling}
             disabled={sampling || uploading}
-            onClick={async () => {
-              setSampling(true)
-              try {
-                await download(svc.previewTemplate, typeKey, file, lang)
-              } finally {
-                setSampling(false)
-              }
-            }}
+            data-context-delegate=""
+            onClick={sampleFile}
             data-testid="template-sample"
           >
             {t('transfer.sample')}
@@ -329,6 +455,7 @@ export default function TemplatePanel({ projectId, typeKey, typeName, canUpload 
               loading={uploading}
               disabled={!canSubmit}
               onClick={upload}
+              data-context-delegate=""
               data-testid="template-upload"
             >
               {t('tpl.upload.submit')}
@@ -386,6 +513,7 @@ export default function TemplatePanel({ projectId, typeKey, typeName, canUpload 
                   const s = reportSummary(v.report)
                   return (
                     <tr
+                      {...actionTarget}
                       key={v.id || v.version}
                       data-testid="version-row"
                       data-version={v.version}
@@ -412,7 +540,27 @@ export default function TemplatePanel({ projectId, typeKey, typeName, canUpload 
                       </td>
                       <td className="px-2 py-1.5">
                         <span className="inline-flex flex-wrap justify-end gap-1">
+                          <ContextActions
+                            label={`v${v.version} · ${v.fileName}`}
+                            items={[
+                              reportAction(
+                                v.report,
+                                t('tpl.report.titleFor', { name: `v${v.version} — ${v.fileName}` }),
+                              ),
+                              downloadVersion(v),
+                              v.version === active?.version && previewAction,
+                              canUpload &&
+                                !v.isActive &&
+                                v.version !== active?.version && {
+                                  key: 'activate',
+                                  label: en ? 'Activate This Version' : 'Bu Sürümü Etkinleştir',
+                                  onSelect: () =>
+                                    setReason({ kind: 'activate', version: v.version }),
+                                },
+                            ]}
+                          />
                           <Button
+                            data-context-delegate=""
                             size="sm"
                             variant="ghost"
                             aria-expanded={openReport === v.version}
@@ -431,7 +579,7 @@ export default function TemplatePanel({ projectId, typeKey, typeName, canUpload 
                           >
                             {t('tpl.versions.download')}
                           </Button>
-                          {canUpload && !v.isActive && (
+                          {canUpload && !v.isActive && v.version !== active?.version && (
                             <Button
                               size="sm"
                               onClick={() => setReason({ kind: 'activate', version: v.version })}
@@ -462,6 +610,7 @@ export default function TemplatePanel({ projectId, typeKey, typeName, canUpload 
       </section>
 
       <section
+        ref={previewArea}
         aria-labelledby="tpl-prev-h"
         className="rounded-lg border border-ui-line bg-ui-surface p-3"
       >
@@ -487,8 +636,12 @@ export default function TemplatePanel({ projectId, typeKey, typeName, canUpload 
               <Select
                 id="tpl-prev-doc"
                 value={docId}
-                onChange={(e) => setDocId(e.target.value)}
-                className="!w-72"
+                onChange={(e) => {
+                  setDocId(e.target.value)
+                  setPreviewInfo(null)
+                }}
+                disabled={previewBusy}
+                className="max-w-full sm:max-w-72"
                 data-testid="preview-doc"
               >
                 <option value="">{t('tpl.preview.pick')}</option>
@@ -499,6 +652,22 @@ export default function TemplatePanel({ projectId, typeKey, typeName, canUpload 
                 ))}
               </Select>
             </div>
+            <label className="text-xs font-semibold text-ui-text-2">
+              {en ? 'Preview Language' : 'Önizleme Dili'}
+              <Select
+                className="mt-1 block"
+                disabled={previewBusy}
+                value={previewLang}
+                onChange={(e) => {
+                  setPreviewLang(e.target.value)
+                  setPreviewInfo(null)
+                }}
+              >
+                <option value="">{en ? 'Profile Language' : 'Profil Dili'}</option>
+                <option value="tr">Türkçe</option>
+                <option value="en">English</option>
+              </Select>
+            </label>
             <Button
               variant="primary"
               disabled={!docId}
@@ -517,13 +686,20 @@ export default function TemplatePanel({ projectId, typeKey, typeName, canUpload 
                 file: previewInfo.filename,
                 template: previewInfo.source ? t(`tpl.source.${previewInfo.source}`) : '—',
               })}
+              {' · '}
+              {previewInfo.sample}
             </p>
           )}
         </div>
       </section>
 
+      {reportView && (
+        <Modal open title={reportView.title} onClose={() => setReportView(null)}>
+          <ValidationReport report={reportView.report} title={reportView.title} />
+        </Modal>
+      )}
       <ReasonModal
-        open={Boolean(reason)}
+        open={Boolean(reason && canUpload)}
         onClose={() => setReason(null)}
         onConfirm={confirmReason}
         tone={reason?.kind === 'reset' ? 'danger' : 'primary'}

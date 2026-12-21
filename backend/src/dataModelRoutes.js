@@ -420,14 +420,14 @@ export function dataModelRouter() {
         });
         if (!before) throw notFound('Madde tipi');
         if (before.kind === 'glossary') throw bad('Sözlük terimi tipi değiştirilemez.', 400, 'IMMUTABLE_FIELD');
-        if (!BUILTIN_ITEM_TYPES.some((t) => t.key === before.key && t.kind === before.kind)) throw notFound('Madde tipi');
+        if (!BUILTIN_ITEM_TYPES.some((t) => t.key === before.key && t.kind === before.kind))
+          throw notFound('Madde tipi');
         for (const field of ['nameTr', 'nameEn', 'level', 'permissionComponent']) {
           if (b[field] !== undefined && b[field] !== before[field])
             throw bad(`${field} değiştirilemez.`, 400, 'IMMUTABLE_FIELD');
         }
         const data = itemTypePatch(b);
-        if (data.prefix !== undefined && data.prefix !== before.prefix)
-          await assertUniquePrefix(tx, pid, data.prefix);
+        if (data.prefix !== undefined && data.prefix !== before.prefix) await assertUniquePrefix(tx, pid, data.prefix);
         const row = await tx.itemType.update({ where: { id: before.id }, data });
         const changed = Object.keys(data).filter((k) => JSON.stringify(before[k]) !== JSON.stringify(row[k]));
         return {

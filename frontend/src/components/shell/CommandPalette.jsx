@@ -1,6 +1,8 @@
 // Ctrl/⌘ K — komut paleti ve genel arama.
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { canMove, easeOut, rememberCommand } from '../../utils/navigationMotion.js'
+import { subscribeMotion } from '../../utils/motion.js'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { IconClose, IconSearch } from '../common/Icons.jsx'
 import HighlightedText from '../search/HighlightedText.jsx'
@@ -46,6 +48,91 @@ function commandOption(intent, t) {
   return { id: `cmd:${kind}`, intent, label: labels[kind]() }
 }
 
+// Ölçümleri palete göre al. Pencerenin girişi ve listenin kayması sıralama değişikliği değildir.
+function useResultMotion(listRef, entries) {
+  const positions = useRef(null)
+  const animations = useRef(new Map())
+  useLayoutEffect(() => {
+    const list = listRef.current
+    const running = animations.current
+    const stop = () => {
+      for (const effect of running.values()) effect.cancel()
+      running.clear()
+    }
+    const media = window.matchMedia?.('(prefers-reduced-motion: reduce)')
+    const unsubscribe = subscribeMotion(stop)
+    media?.addEventListener?.('change', stop)
+    list.addEventListener('scroll', stop)
+    return () => {
+      unsubscribe()
+      media?.removeEventListener?.('change', stop)
+      list.removeEventListener('scroll', stop)
+      positions.current = null
+      stop()
+    }
+  }, [listRef])
+
+  useLayoutEffect(() => {
+    const list = listRef.current
+    const running = animations.current
+    if (!list || !entries.length || !canMove()) {
+      for (const effect of running.values()) effect.cancel()
+      running.clear()
+      positions.current = null
+      return
+    }
+    const before = positions.current
+    const top = list.scrollTop
+    const bounds = list.getBoundingClientRect()
+    const rows = list.getElementsByClassName('gx-palette-option')
+    const after = new Map()
+    const changes = []
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i]
+      const y = row.offsetTop - top
+      if (y >= bounds.height) break
+      if (y + row.offsetHeight <= 0) continue
+      const key = row.dataset.optionKey
+      after.set(key, y)
+      if (before && top !== before.top) continue
+      const old = before?.rows.get(key)
+      if (old == null) changes.push([row, 4, true])
+      else if (old !== y) {
+        // Hızlı yazarken son hedef yerine o anda görünen konumdan devam et.
+        const offset = running.has(row) ? row.getBoundingClientRect().top - bounds.top - y : 0
+        changes.push([row, old + offset - y, false])
+      }
+    }
+    positions.current = { top, rows: after }
+    // Dosya ve sunucu yanıtı ayrı gelir. Yerinde kalan satırın girişini kesme.
+    for (const [row, effect] of running) {
+      if (row.isConnected && after.has(row.dataset.optionKey)) continue
+      effect.cancel()
+      running.delete(row)
+    }
+    // Simge ve işlem hedefleri görünür sonuçla aynı konumda kalır.
+    changes.forEach(([row, dy, entering], i) => {
+      running.get(row)?.cancel()
+      const effect = row.animate(
+        [
+          { transform: `translateY(${dy}px)`, opacity: entering ? 0.7 : 1 },
+          { transform: 'none', opacity: 1 },
+        ],
+        {
+          duration: entering ? 270 : 295,
+          delay: entering && !before ? (i * 120) / changes.length : 0,
+          easing: easeOut,
+          fill: 'backwards',
+        },
+      )
+      running.set(row, effect)
+      effect.onfinish = () => {
+        if (running.get(row) === effect) running.delete(row)
+      }
+    })
+  }, [entries, listRef])
+}
+
 export default function CommandPalette({ open, ...props }) {
   // Her açılış kendi sorgusuyla başlar. Kapanan paletin yanıtları yeni palete taşınmaz.
   return open ? <PaletteDialog {...props} /> : null
@@ -73,6 +160,7 @@ function PaletteDialog({
   const uid = useId()
   const inputRef = useRef(null)
   const listRef = useRef(null)
+  const keyboardSelection = useRef(false)
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState('all')
   const [activeKey, setActiveKey] = useState(null)
@@ -88,7 +176,7 @@ function PaletteDialog({
 
   useLayoutEffect(() => {
     const opener = document.activeElement
-    inputRef.current?.focus()
+    inputRef.current?.focus({ preventScroll: true })
     return () => {
       if (opener?.isConnected) opener.focus?.({ preventScroll: true })
     }
@@ -218,14 +306,37 @@ function PaletteDialog({
   const filesBusy = showFiles && !fileResult && Boolean(text || mode === 'records')
   const filesFailed = showFiles && fileResult && !documents
 
-  useEffect(() => {
-    const el = listRef.current?.querySelector('[aria-selected="true"]')
-    el?.scrollIntoView?.({ block: 'nearest' })
-  }, [active, groups])
+  // Yalnız klavyeyle izlenen sonucu görünür tut. Geç gelen yanıtlar fareyle okunan
+  // listeyi başa döndürmesin ve paletin arkasındaki dokümanı kaydırmasın.
+  useLayoutEffect(() => {
+    if (!keyboardSelection.current) return
+    const list = listRef.current
+    const selected = list.querySelector('[aria-selected="true"]')
+    if (!selected) return
+    const bottom = selected.offsetTop + selected.offsetHeight
+    if (selected.offsetTop < list.scrollTop) list.scrollTop = selected.offsetTop
+    else if (bottom > list.scrollTop + list.clientHeight)
+      list.scrollTop = bottom - list.clientHeight
+  }, [active, flat])
+  useResultMotion(listRef, flat)
+
+  const resetSelection = () => {
+    keyboardSelection.current = false
+    listRef.current.scrollTop = 0
+    setActiveKey(null)
+  }
 
   const optId = (i) => `${uid}-opt-${i}`
   const run = (entry, { impact = false } = {}) => {
     if (!entry || entry.item.disabled) return
+    // Dialog-only commands must not leave an origin for a later page change.
+    const navigates = entry.group !== 'command' && !entry.item.run?.special
+    if (navigates && canMove() && (!impact || (impactEnabled && entry.item.impact))) {
+      const option = document.getElementById(optId(flat.indexOf(entry)))
+      const row = option?.getBoundingClientRect()
+      const bounds = listRef.current.getBoundingClientRect()
+      if (row && row.top >= bounds.top && row.bottom <= bounds.bottom) rememberCommand(option)
+    }
     if (impact) {
       if (!impactEnabled || !entry.item.impact) return
       onClose()
@@ -238,8 +349,8 @@ function PaletteDialog({
   const chooseFilter = (next) => {
     if (prefix) setQuery(text)
     setFilter(next)
-    setActiveKey(null)
-    inputRef.current?.focus()
+    resetSelection()
+    inputRef.current?.focus({ preventScroll: true })
   }
   const onKeyDown = (e) => {
     if (e.nativeEvent.isComposing) return
@@ -257,13 +368,14 @@ function PaletteDialog({
       controls[(index + (e.shiftKey ? -1 : 1) + controls.length) % controls.length].focus()
     } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault()
-      inputRef.current?.focus()
+      keyboardSelection.current = true
+      inputRef.current?.focus({ preventScroll: true })
       const step = e.key === 'ArrowDown' ? 1 : -1
       if (flat.length) setActiveKey(flat[(active + step + flat.length) % flat.length].key)
     } else if (e.target === inputRef.current) {
       if (e.key === 'Home' && e.ctrlKey) {
         e.preventDefault()
-        setActiveKey(null)
+        resetSelection()
       } else if (e.key === 'Enter') {
         e.preventDefault()
         if (!e.repeat) run(flat[active], { impact: e.altKey })
@@ -274,7 +386,7 @@ function PaletteDialog({
   let index = -1
   return createPortal(
     <div
-      className="fixed inset-0 z-[70] flex items-start justify-center bg-slate-950/50 px-3 pt-[8vh] sm:pt-[12vh]"
+      className="gx-palette-shade fixed inset-0 z-[70] flex items-start justify-center bg-slate-950/50 px-3 pt-[8dvh] sm:pt-[12dvh]"
       onMouseDown={(e) => {
         if (e.target !== e.currentTarget) return
         e.preventDefault()
@@ -305,7 +417,7 @@ function PaletteDialog({
             value={query}
             onChange={(e) => {
               setQuery(e.target.value)
-              setActiveKey(null)
+              resetSelection()
             }}
             data-testid="command-palette-input"
             className="h-10 min-w-0 flex-1 border-b-2 border-transparent bg-transparent text-sm text-ui-text outline-none placeholder:text-ui-text-3 focus-visible:border-ui-focus"
@@ -355,7 +467,13 @@ function PaletteDialog({
           role="listbox"
           aria-label={t('shell.palette.results')}
           aria-busy={serverBusy || filesBusy}
-          className="max-h-[50vh] min-h-0 overflow-y-auto overscroll-contain py-1"
+          onPointerDown={() => {
+            keyboardSelection.current = false
+          }}
+          onWheel={() => {
+            keyboardSelection.current = false
+          }}
+          className="relative max-h-[50dvh] min-h-0 overflow-y-auto overscroll-contain py-1"
         >
           {groups.map((g) => (
             <div key={g.id} role="group" aria-labelledby={`${uid}-g-${g.id}`}>
@@ -384,39 +502,52 @@ function PaletteDialog({
                     aria-selected={selected}
                     aria-disabled={item.disabled || undefined}
                     data-testid="palette-option"
+                    data-option-key={entry.key}
                     data-group={g.id}
-                    onMouseMove={() => setActiveKey(entry.key)}
+                    onMouseMove={(event) => {
+                      if (keyboardSelection.current && !event.movementX && !event.movementY) return
+                      keyboardSelection.current = false
+                      if (activeKey !== entry.key) setActiveKey(entry.key)
+                    }}
                     onClick={() => run(entry)}
-                    className={`mx-1 flex min-h-9 items-center gap-2 rounded-md px-2.5 py-1.5 text-[13px] ${
+                    className={`gx-palette-option mx-1 flex min-h-9 items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[13px] sm:gap-2 ${
                       item.disabled
                         ? 'cursor-default text-ui-text-3'
                         : `cursor-pointer ${selected ? 'bg-ui-accent-soft text-ui-accent-soft-fg' : 'text-ui-text'}`
                     }`}
                   >
-                    {item.code && (
-                      <span className="max-w-[40%] shrink-0 truncate font-mono text-xs font-bold">
-                        <HighlightedText text={item.code} ranges={matchRanges(item.code, text)} />
-                      </span>
-                    )}
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate">
-                        <HighlightedText
-                          text={label}
-                          ranges={
-                            item.titleRanges?.length ? item.titleRanges : matchRanges(label, text)
-                          }
-                        />
-                      </span>
-                      {item.snippet?.text && (
-                        <span
-                          data-testid="palette-snippet"
-                          className="block truncate text-xs font-normal text-ui-text-2"
-                        >
-                          {item.snippet.before ? '… ' : ''}
-                          <HighlightedText text={item.snippet.text} ranges={item.snippet.ranges} />
-                          {item.snippet.after ? ' …' : ''}
+                    <span
+                      data-result-title=""
+                      className="pointer-events-none flex min-w-0 flex-1 items-center gap-2"
+                    >
+                      {item.code && (
+                        <span className="max-w-[40%] shrink-0 truncate font-mono text-xs font-bold">
+                          <HighlightedText text={item.code} ranges={matchRanges(item.code, text)} />
                         </span>
                       )}
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate">
+                          <HighlightedText
+                            text={label}
+                            ranges={
+                              item.titleRanges?.length ? item.titleRanges : matchRanges(label, text)
+                            }
+                          />
+                        </span>
+                        {item.snippet?.text && (
+                          <span
+                            data-testid="palette-snippet"
+                            className="block truncate text-xs font-normal text-ui-text-2"
+                          >
+                            {item.snippet.before ? '… ' : ''}
+                            <HighlightedText
+                              text={item.snippet.text}
+                              ranges={item.snippet.ranges}
+                            />
+                            {item.snippet.after ? ' …' : ''}
+                          </span>
+                        )}
+                      </span>
                     </span>
                     {item.fav && onToggleFavorite && (
                       <button
@@ -427,7 +558,7 @@ function PaletteDialog({
                         aria-label={starred ? t('fav.remove') : t('fav.add')}
                         onClick={(e) => {
                           e.stopPropagation()
-                          inputRef.current?.focus()
+                          inputRef.current?.focus({ preventScroll: true })
                           onToggleFavorite(item.fav, item)
                         }}
                         className={`ui-focus shrink-0 rounded p-0.5 hover:bg-ui-surface-3 ${
@@ -474,7 +605,7 @@ function PaletteDialog({
               aria-describedby={`${uid}-file-error`}
               className="ui-focus shrink-0 rounded-md px-2 py-1.5 font-semibold text-ui-accent hover:bg-ui-surface-2"
               onClick={() => {
-                inputRef.current?.focus()
+                inputRef.current?.focus({ preventScroll: true })
                 setFileAttempt((n) => n + 1)
               }}
             >

@@ -30,9 +30,10 @@ export const V_MODEL_REVISION_STRINGS = {
     'docrev.baselined': '{v}',
     'docrev.plain': '{v}',
     'docrev.tag.draft': '(taslak)',
-    'docrev.hint.draft':'Bu versiyon henüz kütüphaneye alınmadı.',
-    'docrev.hint.draftAfter':'Yeni taslak. Önceki versiyon ({b}) korunuyor.',
-    'docrev.hint.baselined':'Bu versiyon kayıtlıdır. Yeni versiyonda yapılan düzenlemeler bu kaydı değiştirmez.',
+    'docrev.hint.draft': 'Bu versiyon henüz kütüphaneye alınmadı.',
+    'docrev.hint.draftAfter': 'Yeni taslak. Önceki versiyon ({b}) korunuyor.',
+    'docrev.hint.baselined':
+      'Bu versiyon kayıtlıdır. Yeni versiyonda yapılan düzenlemeler bu kaydı değiştirmez.',
 
     // --- Görevli listesi (karar 5) ---
     ...roleNames(1),
@@ -98,9 +99,9 @@ export const V_MODEL_REVISION_STRINGS = {
     'docrev.baselined': '{v}',
     'docrev.plain': '{v}',
     'docrev.tag.draft': '(draft)',
-    'docrev.hint.draft':'This version has not been published.',
-    'docrev.hint.draftAfter':'New draft. The previous version ({b}) is preserved.',
-    'docrev.hint.baselined':'This version is preserved when a new draft is opened.',
+    'docrev.hint.draft': 'This version has not been published.',
+    'docrev.hint.draftAfter': 'New draft. The previous version ({b}) is preserved.',
+    'docrev.hint.baselined': 'This version is preserved when a new draft is opened.',
 
     ...roleNames(2),
     'duty.pm': 'Project Manager',

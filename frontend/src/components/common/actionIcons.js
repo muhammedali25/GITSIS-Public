@@ -108,9 +108,11 @@ export const ADD_KIND_ICONS = {
 /** İkincil gezinme sekmeleri (sayfa anahtarı). */
 export const PAGE_ICONS = {
   'spec-documents': IconLayers,
+  'document-compatibility': IconReview,
   'document-library': IconDoc,
   import: IconUpload,
   'link-workbench': IconLink,
+  'interface-management': IconLink,
   review: IconCheckCircle,
   notifications: IconBell,
   'change-requests': IconEdit,

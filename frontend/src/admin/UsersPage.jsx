@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useAuth } from '../context/AuthContext.jsx'
 import { useLang } from '../context/LanguageContext.jsx'
+import ContextActions, { actionTarget } from '../components/ui/ContextActions.jsx'
 import { roleDisplayName } from '../utils/roles.js'
 import { useConfirm } from '../hooks/useDialogs.jsx'
 import useUnsavedGuard from '../hooks/useUnsavedGuard.jsx'
@@ -286,7 +287,7 @@ function UserForm({ mode, user, roles, onClose, onSaved }) {
 
 // ---- Kullanici tablosu ------------------------------------------------------
 export default function UsersPage({ initialStatus = '' }) {
-  const { t } = useLang()
+  const { t, lang } = useLang()
   const { ask: askConfirm, dialog: confirmDialog } = useConfirm()
   const { currentUser } = useAuth()
   const [users, setUsers] = useState([])
@@ -359,6 +360,41 @@ export default function UsersPage({ initialStatus = '' }) {
   }
 
   const visibleUsers = filterUsers(users, query, statusFilter)
+  const accountActions = (user) => {
+    const en = lang === 'en'
+    const canChange = user.roleKey !== 'admin' && user.id !== currentUser?.id
+    return [
+      {
+        key: 'edit',
+        label: en ? 'Edit Account' : 'Hesabı Düzenle',
+        onSelect: () => setModal({ mode: 'edit', user }),
+      },
+      statusOf(user) === 'locked' && {
+        key: 'unlock',
+        label: en ? 'Unlock Account' : 'Hesap Kilidini Aç',
+        onSelect: () => onUnlock(user.id),
+      },
+      canChange && {
+        key: 'toggle',
+        label: user.isActive
+          ? en
+            ? 'Deactivate Account'
+            : 'Hesabı Devre Dışı Bırak'
+          : en
+            ? 'Activate Account'
+            : 'Hesabı Etkinleştir',
+        danger: user.isActive,
+        onSelect: () => onToggleActive(user),
+      },
+      canChange && {
+        key: 'delete',
+        label: en ? 'Delete Account' : 'Hesabı Sil',
+        danger: true,
+        separatorBefore: true,
+        onSelect: () => onDelete(user),
+      },
+    ]
+  }
 
   return (
     <div className="space-y-4">
@@ -444,6 +480,7 @@ export default function UsersPage({ initialStatus = '' }) {
               )}
               {visibleUsers.map((u) => (
                 <tr
+                  {...actionTarget}
                   key={u.id}
                   className="border-b border-slate-100 last:border-0 dark:border-slate-800/60"
                 >
@@ -464,7 +501,9 @@ export default function UsersPage({ initialStatus = '' }) {
                   </td>
                   <td className="px-4 py-2.5">
                     <div className="flex flex-wrap gap-2">
+                      <ContextActions label={u.username} items={accountActions(u)} />
                       <button
+                        data-context-delegate=""
                         className="btn-secondary !px-2.5 !py-1 text-xs"
                         title={u.authProvider === 'ldap' ? t('admin.directoryManaged') : undefined}
                         onClick={() => setModal({ mode: 'edit', user: u })}

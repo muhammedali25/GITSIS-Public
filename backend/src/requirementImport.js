@@ -15,6 +15,7 @@ import { assertFullProjectClearance, currentClearance } from './access.js';
 import { listDefs, normalizeDefinitionInput, validateAndMergeAttributes } from './attributes.js';
 import { cleanRichText } from './sanitize.js';
 import { nextTextIdBatch, registerTextId } from './idGen.js';
+import { nextTdk28Ids } from './tdk28.js';
 import { allocatePartNo, PART_NO_AUDIT_FIELD } from './partNo.js';
 import { lockProject } from './baselines.js';
 import { contentFieldsChanged, nextHistoryVersion, markSuspectForContentChange } from './versioning.js';
@@ -681,8 +682,11 @@ export async function previewRequirementImport(prisma, projectId, userId, table,
         await check();
       } catch (e) {
         if (!e?.code || !e.status || e.status >= 500) throw e;
-        row.errors.push(e.message);
-        row.blockedCodes = [...(row.blockedCodes || []), e.code];
+        // Ownership and workflow checks may report the same lock.
+        if (!row.blockedCodes?.includes(e.code)) {
+          row.errors.push(e.message);
+          row.blockedCodes = [...(row.blockedCodes || []), e.code];
+        }
         row.status = 'error';
         // Belgeye erişim yoksa not politikası belge kodunu açığa çıkarmamalı.
         if (e.status === 403 || e.status === 404) break;
@@ -840,8 +844,18 @@ export async function commitRequirementImport(prisma, projectId, userId, table, 
           );
       }
       const idsByType = new Map();
+      const autoRows = chosen.filter((row) => row.action === 'new' && !row.code);
+      const documentIds = target
+        ? await nextTdk28Ids(tx, projectId, target.doc, {
+            count: autoRows.filter((r) => target.accepts(r.type)).length,
+          })
+        : null;
       for (const type of new Set(chosen.map((row) => row.type))) {
-        const count = chosen.filter((row) => row.type === type && row.action === 'new' && !row.code).length;
+        if (documentIds && target.accepts(type)) {
+          idsByType.set(type, documentIds);
+          continue;
+        }
+        const count = autoRows.filter((row) => row.type === type).length;
         idsByType.set(type, await nextTextIdBatch(tx, projectId, type, false, count));
       }
       for (const def of preview.additions) {

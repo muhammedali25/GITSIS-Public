@@ -61,7 +61,10 @@ export default function LinksPanel({
       data-testid="dm-link-list"
       data-dm-overlay=""
       onPointerDown={(e) => e.stopPropagation()}
-      className={'dm-sheet absolute bottom-3 right-3 z-20 flex w-[min(560px,calc(100%-24px))] flex-col overflow-hidden rounded-xl border border-ui-line bg-ui-surface shadow-e3 ' + (embedded ? 'top-3' : 'top-16')}
+      className={
+        'dm-sheet absolute bottom-3 right-3 z-20 flex w-[min(560px,calc(100%-24px))] flex-col overflow-hidden rounded-xl border border-ui-line bg-ui-surface shadow-e3 ' +
+        (embedded ? 'top-3' : 'top-16')
+      }
     >
       <div className="flex items-center gap-2 border-b border-ui-line px-3 py-2">
         <h3 id={headingId} className="min-w-0 flex-1 text-sm font-semibold text-ui-text">

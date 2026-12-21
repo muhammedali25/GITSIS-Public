@@ -1,0 +1,21 @@
+/* Anime owns travel and release, including the copy above the labels. */
+.dm-edge-trace.dm-impact-energy,
+.dm-edges use.dm-impact-energy[href^='#dm-beam-'],
+.dm-edge-trace.dm-signal path {
+  animation: none;
+}
+
+/* The enclosing group controls visibility in both the definition and <use>. */
+.dm-edge-pulse > :is(.dm-impact-tip, .dm-signal-tip) {
+  opacity: 1;
+}
+
+html[data-motion='reduced'] :is(.dm-edge-trace, .dm-edge-pulse) {
+  display: none;
+}
+@media (prefers-reduced-motion: reduce), print {
+  .dm-edge-trace,
+  .dm-edge-pulse {
+    display: none;
+  }
+}

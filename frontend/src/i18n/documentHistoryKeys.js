@@ -1,6 +1,7 @@
 export const documentHistoryKeys = {
   tr: {
-    'docLive.previewNotice': 'Yazarken yorumunuzu yalnızca doküman sahibi, doküman açıkken görebilir.',
+    'docLive.previewNotice':
+      'Yazarken yorumunuzu yalnızca doküman sahibi, doküman açıkken görebilir.',
     'docLive.pending': 'Yorum yazıyor · Henüz gönderilmedi',
     'docLive.title': 'Dokümandaki kişiler',
     'docLive.count': '{n} kişi dokümanda',
@@ -17,9 +18,9 @@ export const documentHistoryKeys = {
     'docLive.scope':
       'Bu dokümandaki kişiler projenin erişim izinlerine göre görünür. Yazılan yorumu gönderilmeden önce yalnızca doküman sahibi canlı görebilir.',
     'docLive.here': 'Bu maddede',
-    'docHistory.firstVersion':'1.0 · İlk versiyon',
-    'docHistory.noPrevious':'Karşılaştırılacak önceki versiyon yok.',
-    'docHistory.liveVersion':'Versiyon {name} · Güncel',
+    'docHistory.firstVersion': '1.0 · İlk versiyon',
+    'docHistory.noPrevious': 'Karşılaştırılacak önceki versiyon yok.',
+    'docHistory.liveVersion': 'Versiyon {name} · Güncel',
     'docHistory.sideBySide': 'Versiyonları karşılaştır',
     'docHistory.ending': 'Bitiş noktası',
     'docHistory.swap': 'Tarafları değiştir',
@@ -35,7 +36,8 @@ export const documentHistoryKeys = {
     'docHistory.removed': 'Çıkarıldı',
     'docHistory.moved': 'Taşındı',
     'docHistory.identicalText': 'Metin aynı. Diğer değişiklikler için alan ayrıntılarına bakın.',
-    'docHistory.noContentDiff': 'Doküman satırları aynı. Diğer alanları aşağıda inceleyebilirsiniz.',
+    'docHistory.noContentDiff':
+      'Doküman satırları aynı. Diğer alanları aşağıda inceleyebilirsiniz.',
     'docHistory.textView': 'Metin karşılaştırması · Tablolar satır olarak gösterilir.',
     'docHistory.noRow': 'Bu versiyonda yok',
     'docHistory.noPageDiff': 'Bu sayfada fark yok. Diğer farklara oklarla geçin.',
@@ -118,9 +120,9 @@ export const documentHistoryKeys = {
     'docLive.scope':
       'People are visible according to project access. Only the document owner can preview comments while they are being written.',
     'docLive.here': 'On this item',
-    'docHistory.firstVersion':'1.0 · First version',
-    'docHistory.noPrevious':'There is no previous version to compare.',
-    'docHistory.liveVersion':'Version {name} · Current',
+    'docHistory.firstVersion': '1.0 · First version',
+    'docHistory.noPrevious': 'There is no previous version to compare.',
+    'docHistory.liveVersion': 'Version {name} · Current',
     'docHistory.sideBySide': 'Compare versions',
     'docHistory.ending': 'Ending point',
     'docHistory.swap': 'Swap sides',

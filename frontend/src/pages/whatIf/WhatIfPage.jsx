@@ -182,7 +182,7 @@ function Workspace({ pid, t, canCreate, canEditEffort }) {
   }
   return (
     <main className="mx-auto w-full min-w-0 max-w-6xl space-y-4 p-4 text-ui-text">
-      {(id || (isNew && canCreate)) && <ScenarioBar title={t.title} />
+      {(id || (isNew && canCreate)) && <ScenarioBar title={t.title} />}
       {id ? (
         <WhatIfPlan key={id} pid={pid} id={id} t={t} back={back} />
       ) : isNew && canCreate ? (

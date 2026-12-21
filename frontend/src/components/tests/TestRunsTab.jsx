@@ -5,16 +5,19 @@
 //  eski kosumlar "eski (stale)" isaretlenir; dogrulama sonucunu belirleyen
 //  son GECERLI kosum ayrica isaretlenir. Tum metinler duz metindir.
 // ============================================================================
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useId, useState } from 'react'
 import { useApp } from '../../context/AppContext.jsx'
 import { useLang } from '../../context/LanguageContext.jsx'
 import * as data from '../../services/dataService.js'
 import { TestVerificationBadge, DefinitionApprovalBadge } from '../common/Badge.jsx'
 import { formatDateTime } from '../../utils/format.js'
 import TestRunModal from './TestRunModal.jsx'
+import { runSteps } from './runSteps.js'
+import TestDefinition from './TestDefinition.jsx'
 import AttachmentsPanel from '../verification/AttachmentsPanel.jsx'
 import DefectCreateDialog from '../verification/DefectCreateDialog.jsx'
 import { Badge } from '../ui/index.js'
+import ContextActions, { actionTarget } from '../ui/ContextActions.jsx'
 import { useSafeAuth } from '../../hooks/useSafeAuth.js'
 import { useSafeNavigate } from '../../hooks/useSafeNavigate.js'
 import { crSearchFromRun } from '../changes/crUtils.js'
@@ -31,8 +34,11 @@ export default function TestRunsTab({
   // Dışarıdan kaydedilen koşumdan sonra listeyi yeniden okutur (sonuç aynı kalırsa sürüm / durum değişmez).
   reloadKey = 0,
 }) {
-  const { t } = useLang()
+  const { t, lang } = useLang()
+  const en = lang === 'en'
   const { projectId, links } = useApp()
+  const uid = useId()
+  const [showDefinition, setShowDefinition] = useState(false)
   const { can, isProjectLead } = useSafeAuth()
   const navigate = useSafeNavigate()
   const canRaise = Boolean(can('write') || can('manage_change_requests') || isProjectLead)
@@ -62,10 +68,16 @@ export default function TestRunsTab({
   // Baslik rozetleri: sunucunun guncel yaniti varsa o, yoksa satirin kendisi.
   const verificationValue = payload?.verificationStatus || row.verificationStatus
   const approvalRow = payload ? { approvalStatus: payload.approvalStatus } : row
+  const recordAction = canRecord &&
+    showRecordButton && {
+      key: 'record',
+      label: en ? 'Record New Run' : 'Yeni Koşum Kaydet',
+      onSelect: () => setModalOpen(true),
+    }
 
   return (
     <div data-testid="test-runs-tab" className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div {...actionTarget} className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
             {t('tv.label.verification')}
@@ -75,6 +87,23 @@ export default function TestRunsTab({
             {t('tv.label.definition')}
           </span>
           <DefinitionApprovalBadge tc={approvalRow} t={t} />
+          <ContextActions
+            label={row.text_id || t('tv.tab.runs')}
+            items={[
+              {
+                key: 'definition',
+                label: showDefinition
+                  ? en
+                    ? 'Hide Test Definition'
+                    : 'Test Tanımını Gizle'
+                  : en
+                    ? 'Show Test Definition'
+                    : 'Test Tanımını Aç',
+                onSelect: () => setShowDefinition((open) => !open),
+              },
+              recordAction,
+            ]}
+          />
         </div>
         {canRecord && showRecordButton && (
           <button
@@ -88,6 +117,7 @@ export default function TestRunsTab({
         )}
       </div>
 
+      {showDefinition && <TestDefinition row={row} />}
       {state.loading ? (
         <p className="text-sm text-slate-500">{t('tv.runs.loading')}</p>
       ) : state.error ? (
@@ -102,10 +132,18 @@ export default function TestRunsTab({
         <ul className="space-y-2">
           {runs.map((run) => {
             const isLatest = run.id === latestId
+            const reportable = run.result === 'Failed' || run.result === 'Blocked'
+            const raiseChange = () => {
+              const q = crSearchFromRun({ run, test: row, links })
+              if (q) navigate(`${projectPath(projectId, 'change-requests')}?${q}`)
+            }
+            const toggleAttachments = () => setAttOpen((o) => ({ ...o, [run.id]: !o[run.id] }))
             const stepResults = Array.isArray(run.stepResults) ? run.stepResults : []
+            const trail = runSteps(stepResults)
             return (
               <li
                 key={run.id}
+                {...actionTarget}
                 data-testid="run-item"
                 data-stale={run.stale ? 'true' : 'false'}
                 data-latest={isLatest ? 'true' : 'false'}
@@ -118,6 +156,42 @@ export default function TestRunsTab({
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-mono text-xs font-bold text-slate-500">#{run.seq}</span>
                   <TestVerificationBadge value={run.result} t={t} />
+                  <ContextActions
+                    label={`${en ? 'Test Run' : 'Test Koşumu'} #${run.seq}`}
+                    items={[
+                      {
+                        key: 'attachments',
+                        label: attOpen[run.id]
+                          ? en
+                            ? 'Hide Attachments'
+                            : 'Ekleri Gizle'
+                          : en
+                            ? 'Show Attachments'
+                            : 'Ekleri Göster',
+                        onSelect: toggleAttachments,
+                      },
+                      (run.evidence || run.evidenceDocumentId) && {
+                        key: 'evidence',
+                        label: en ? 'View Evidence' : 'Kanıtları Gör',
+                        onSelect: () =>
+                          document.getElementById(`${uid}-evidence-${run.id}`)?.focus(),
+                      },
+                      recordAction,
+                      canRecord &&
+                        reportable && {
+                          key: 'defect',
+                          label: en ? 'Report Defect' : 'Hata Kaydı Aç',
+                          onSelect: () => setDefectRun(run),
+                        },
+                      canRaise &&
+                        navigate &&
+                        reportable && {
+                          key: 'cr',
+                          label: en ? 'Raise Change Request' : 'Değişiklik Talebi Aç',
+                          onSelect: raiseChange,
+                        },
+                    ]}
+                  />
                   {isLatest && (
                     <span
                       data-testid="run-latest-mark"
@@ -173,9 +247,13 @@ export default function TestRunsTab({
                   </p>
                 )}
                 {stepResults.length > 0 && (
-                  <ul data-testid="run-step-results" className="mt-1.5 space-y-0.5">
+                  <ul data-testid="run-step-results" className="run-step-trail mt-1.5">
                     {stepResults.map((sr, i) => (
-                      <li key={i} className="flex flex-wrap items-center gap-2 text-xs">
+                      <li
+                        key={i}
+                        {...trail(i)}
+                        className="flex flex-wrap items-center gap-2 text-xs"
+                      >
                         <span className="font-semibold text-slate-500">
                           {t('tv.step.n', { n: (sr.index ?? i) + 1 })}
                         </span>
@@ -191,15 +269,12 @@ export default function TestRunsTab({
                     ))}
                   </ul>
                 )}
-                {canRaise && navigate && (run.result === 'Failed' || run.result === 'Blocked') && (
+                {canRaise && navigate && reportable && (
                   <div className="mt-1.5">
                     <button
                       type="button"
                       data-testid="run-raise-cr"
-                      onClick={() => {
-                        const q = crSearchFromRun({ run, test: row, links })
-                        if (q) navigate(`${projectPath(projectId, 'change-requests')}?${q}`)
-                      }}
+                      onClick={raiseChange}
                       className="btn-secondary !px-2 !py-1 text-xs"
                     >
                       {t('cr.raiseFromRun')}
@@ -207,7 +282,7 @@ export default function TestRunsTab({
                   </div>
                 )}
                 <div className="mt-1.5 flex flex-wrap gap-2">
-                  {canRecord && (run.result === 'Failed' || run.result === 'Blocked') && (
+                  {canRecord && reportable && (
                     <button
                       type="button"
                       data-testid="run-open-defect"
@@ -221,7 +296,7 @@ export default function TestRunsTab({
                     type="button"
                     data-testid="run-attachments-toggle"
                     aria-expanded={Boolean(attOpen[run.id])}
-                    onClick={() => setAttOpen((o) => ({ ...o, [run.id]: !o[run.id] }))}
+                    onClick={toggleAttachments}
                     className="btn-secondary !px-2 !py-1 text-xs"
                   >
                     {t('s10.att.tab')}
@@ -233,7 +308,11 @@ export default function TestRunsTab({
                   </div>
                 )}
                 {(run.evidence || run.evidenceDocumentId) && (
-                  <p className="mt-1 whitespace-pre-wrap text-xs text-slate-500 dark:text-slate-400">
+                  <p
+                    id={`${uid}-evidence-${run.id}`}
+                    tabIndex={-1}
+                    className="ui-focus mt-1 whitespace-pre-wrap text-xs text-slate-500 dark:text-slate-400"
+                  >
                     {t('tv.run.evidence')}: {run.evidence || ''}
                     {run.evidenceDocumentId
                       ? ` (${t('tv.runs.document')} ${run.evidenceDocumentId})`

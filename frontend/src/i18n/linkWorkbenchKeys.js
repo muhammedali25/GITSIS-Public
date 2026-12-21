@@ -11,8 +11,16 @@ const ROWS = [
   ['lw.detail.lower', 'Alt gereksinim', 'Child requirement'],
   ['lw.detail.verified', 'Doğrulanan gereksinim', 'Verified requirement'],
   ['lw.detail.verifier', 'Doğrulayan test', 'Verifying test'],
-  ['lw.detail.satisfies', '{child} kodlu madde, {parent} kodlu maddeyi karşılar.', 'Item {child} satisfies item {parent}.'],
-  ['lw.detail.verifies', '{child} kodlu test, {parent} kodlu gereksinimi doğrular.', 'Test {child} verifies requirement {parent}.'],
+  [
+    'lw.detail.satisfies',
+    '{child} kodlu madde, {parent} kodlu maddeyi karşılar.',
+    'Item {child} satisfies item {parent}.',
+  ],
+  [
+    'lw.detail.verifies',
+    '{child} kodlu test, {parent} kodlu gereksinimi doğrular.',
+    'Test {child} verifies requirement {parent}.',
+  ],
   [
     'lw.sub',
     'Doküman haritasında doğrudan bağlı iki doküman seçin. Bağın yönünü haritadaki ilişki belirler.',
@@ -49,15 +57,31 @@ const ROWS = [
   ['lw.pane.clear', 'Seçimi temizle', 'Clear selection'],
   ['lw.pane.empty', 'Bu kaynakta öğe yok.', 'There are no items in this source.'],
   ['lw.pane.emptyFilter', 'Süzgece uyan öğe yok.', 'No item matches the filter.'],
-  ['lw.row.kindTest','Test','Test'],
-  ['lw.row.kindReq','Gereksinim','Requirement'],
+  ['lw.row.kindTest', 'Test', 'Test'],
+  ['lw.row.kindReq', 'Gereksinim', 'Requirement'],
   ['lw.src.pick', 'Doküman seçin', 'Choose a document'],
-  ['lw.src.start', 'Maddeleri görmek için bir doküman seçin.', 'Choose a document to see its items.'],
-  ['lw.src.none', 'Bu projede görüntüleyebileceğiniz doküman yok.', 'No documents are available to you in this project.'],
+  [
+    'lw.src.start',
+    'Maddeleri görmek için bir doküman seçin.',
+    'Choose a document to see its items.',
+  ],
+  [
+    'lw.src.none',
+    'Bu projede görüntüleyebileceğiniz doküman yok.',
+    'No documents are available to you in this project.',
+  ],
   ['lw.src.error', 'Dokümanler yüklenemedi.', 'Could not load documents.'],
   ['lw.src.leftFirst', 'Önce solda bir doküman seçin.', 'Choose a document on the left first.'],
-  ['lw.src.noNeighbor', 'Bu dokümana doğrudan bağlı uygun bir doküman yok. Doküman haritasında önce dokümanlar arasında bağ kurun.', 'No eligible document is directly linked. Link the documents on the document map first.'],
-  ['lw.src.noPlacement', 'Madde bir dokümanda bulunamadı veya dokümana erişilemiyor.', 'The item is unfiled or its document is unavailable.'],
+  [
+    'lw.src.noNeighbor',
+    'Bu dokümana doğrudan bağlı uygun bir doküman yok. Doküman haritasında önce dokümanlar arasında bağ kurun.',
+    'No eligible document is directly linked. Link the documents on the document map first.',
+  ],
+  [
+    'lw.src.noPlacement',
+    'Madde bir dokümanda bulunamadı veya dokümana erişilemiyor.',
+    'The item is unfiled or its document is unavailable.',
+  ],
   ['lw.row.select', '{code} öğesini seç', 'Select {code}'],
   ['lw.row.locked', 'onaylı', 'approved'],
   [
@@ -108,11 +132,6 @@ const ROWS = [
   ['lw.dlg.verifies', 'Doğrular', 'Verifies'],
   ['lw.dlg.pairsOk', '{n} / {total} çift', '{n} of {total} pair(s)'],
   [
-    'lw.dlg.treeNote',
-    'Bu bağ, alt maddenin üst gereksinimini belirleyecek.',
-    'This link will set the parent requirement.',
-  ],
-  [
     'lw.dlg.noTypes',
     'Bu çift için kurulabilecek bağ türü yok. Nedenleri aşağıda.',
     'There is no link type that can be created for this pair. The reasons are below.',
@@ -152,9 +171,21 @@ const ROWS = [
     'Öğe bulunamadı veya görüntüleme izniniz yok.',
     'The item was not found or you do not have permission to view it.',
   ],
-  ['lw.reason.DOCUMENT_LINK_REQUIRED', 'Bu maddelerin dokümanları arasında uygun bir doğrudan bağ gerekiyor.', 'A suitable direct link between the documents is required.'],
-  ['lw.reason.DOCUMENT_LINK_DIRECTION', 'Bağın yönü doküman haritasındaki ilişkiye uymuyor.', 'The link direction conflicts with the document map.'],
-  ['lw.reason.DOCUMENT_LINK_AMBIGUOUS', 'İki doküman birbirinin üstü olamaz. Doküman haritasındaki bağları kontrol edin.', 'Two documents cannot be parents of each other. Check the document map.'],
+  [
+    'lw.reason.DOCUMENT_LINK_REQUIRED',
+    'Bu maddelerin dokümanları arasında uygun bir doğrudan bağ gerekiyor.',
+    'A suitable direct link between the documents is required.',
+  ],
+  [
+    'lw.reason.DOCUMENT_LINK_DIRECTION',
+    'Bağın yönü doküman haritasındaki ilişkiye uymuyor.',
+    'The link direction conflicts with the document map.',
+  ],
+  [
+    'lw.reason.DOCUMENT_LINK_AMBIGUOUS',
+    'İki doküman birbirinin üstü olamaz. Doküman haritasındaki bağları kontrol edin.',
+    'Two documents cannot be parents of each other. Check the document map.',
+  ],
   ['lw.reason.SELF_LINK', 'Bir öğe kendine bağlanamaz.', 'An item cannot be linked to itself.'],
   [
     'lw.reason.NO_RULE',

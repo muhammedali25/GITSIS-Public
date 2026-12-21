@@ -32,6 +32,10 @@ import {
 import { qdmsConfig, qdmsTarget, sendQdmsEvent, storeQdmsFile } from './qdmsAdapter.js';
 import { effectiveStage, eventTypes, isRevisionCurrent, qdmsRights, recipientsFor } from './qdmsState.js';
 import { localView, reviewRights, runLocalReview } from './localReview.js';
+import { downloadWordPublication, wordReviewReaders } from './wordPublication.js';
+import { externalHandoff } from './documentReviewHandoff.js';
+import { localApprovalMemberIds } from './reviewEligibility.js';
+import { captureReviewContent } from './reviewContent.js';
 
 const ldap = createLdapSettingsService(prisma);
 const denied = () => bad('Bu belge sürecinde işlem yetkiniz yok.', 403, 'QDMS_FORBIDDEN');
@@ -110,6 +114,7 @@ async function readableMembers(db, pid, items) {
 
 // Panel düzenli yenilenir. Büyük koşum ve dosya kanıtını yalnız işlem sırasında oku.
 const panelFields = {
+  documentId: true,
   localReview: true,
   projectId: true,
   stage: true,
@@ -120,6 +125,9 @@ const panelFields = {
   publisherId: true,
   approverId: true,
   approvedBy: true,
+  approvedAt: true,
+  signatureAt: true,
+  sourceHash: true,
   deadlineAt: true,
   taskId: true,
   templateId: true,
@@ -150,14 +158,33 @@ async function loadContext(db, req, config, writing = false, includeProof = writ
   if (clearance < level) throw denied();
   if ((await modelVersionOf(db, pid)).version !== currentModel().version) throw conflict();
   const items = await documentItemRows(db, doc);
-  const members = await readableMembers(db, pid, items);
-  const user = members.get(actor);
+  const readers = await readableMembers(db, pid, items);
+  const user = readers.get(actor);
   if (!user || user.roleKey !== req.projectAccess?.roleKey) throw denied();
+  const local = flow?.localReview || (config.localOnly && !flow);
+  const members = local ? await wordReviewReaders(db, { pid, doc, level, members: readers }) : readers;
+  const approvalMemberIds = local ? await localApprovalMemberIds(db, { pid, doc, items, level, members }) : undefined;
   const owner = doc.ownerId;
   const policy = await getApprovalPolicy(db, pid);
   const now = Date.now();
-  const ready = config.ready && level <= config.maxClearance;
+  // The external adapter accepts only DOCX. Workbooks use the local review and original file.
+  const ready = config.ready && level <= config.maxClearance && doc.euroOfficeFormat !== 'xlsx';
+  // Disabled in GİTSİS. Only an explicitly configured, trusted local evidence
+  // reader may authorize handoff in a future connected installation.
+  let handoffVerified = false;
+  if (
+    !config.localOnly &&
+    ready &&
+    !flow?.localReview &&
+    ['review', 'control'].includes(flow?.stage) &&
+    typeof config.readRoundEvidence === 'function'
+  ) {
+    const { hash } = await captureReviewContent(db, { pid, doc, level, items });
+    const evidence = await config.readRoundEvidence(db, { pid, flow, hash });
+    handoffVerified = externalHandoff(flow, hash, evidence);
+  }
   const rights = qdmsRights({
+    handoffVerified,
     flow,
     actor,
     owner,
@@ -177,8 +204,10 @@ async function loadContext(db, req, config, writing = false, includeProof = writ
     doc,
     flow,
     level,
+    clearance,
     items,
     members,
+    approvalMemberIds,
     user,
     owner,
     policy,
@@ -207,7 +236,8 @@ async function view(db, req, config) {
   )
     return { enabled: false, managed: false, stage: 'inactive', rights: {} };
   const ctx = await loadContext(db, req, config);
-  if (ctx.flow?.localReview || (config.localOnly && !ctx.flow)) return localView(db, ctx);
+  if (ctx.flow?.localReview || (config.localOnly && !ctx.flow))
+    return localView(db, { ...ctx, blockers: () => reviewBlockers(db, ctx, req) });
   const { flow, rights, actor, owner, members, ready, stage, policy } = ctx;
   const manager = owner === actor;
   const participant =
@@ -355,6 +385,46 @@ async function addComment(tx, ctx, body) {
     author: { id: ctx.actor, name: ctx.user.name },
     item: { clearanceLevel: ctx.level, component: ctx.doc.component },
   });
+}
+
+async function editingNow(tx, { doc, pid }) {
+  const [result] = await tx.$queryRaw`
+    SELECT EXISTS (
+      SELECT 1 FROM "EditLock" l JOIN "DocumentNode" n
+        ON ((l."entityType"='documentNode' AND l."entityId"=n.id)
+          OR (l."entityType"='requirement' AND l."entityId"=n."requirementId")
+          OR (l."entityType"='testcase' AND l."entityId"=n."testCaseId"))
+      WHERE l."projectId"=${pid} AND n."documentId"=${doc.id} AND l."expiresAt">CURRENT_TIMESTAMP
+    ) OR EXISTS (
+      SELECT 1 FROM "EuroOfficeSession"
+      WHERE "projectId"=${pid} AND "documentId"=${doc.id} AND editable
+        AND state IN ('editing','ready','failed') AND "expiresAt">CURRENT_TIMESTAMP
+    ) AS busy`;
+  return result.busy;
+}
+
+async function reviewBlockers(tx, ctx, req) {
+  const blockers = [];
+  if (ctx.stage === 'published') return blockers;
+  if (ctx.policy.minApprovers !== 1) blockers.push('APPROVER_MINIMUM');
+  if (await editingNow(tx, ctx)) blockers.push('EDITOR_ACTIVE');
+  if (await pendingCount(tx, ctx.doc.id)) blockers.push('PENDING_CHANGES');
+  if (['control', 'approval'].includes(ctx.stage)) {
+    const project = await tx.project.findUnique({ where: { id: ctx.pid }, select: { approvalRequiresQuality: true } });
+    if (
+      project?.approvalRequiresQuality &&
+      (await documentQualityBlockers(tx, scopedRequest(req, ctx), ctx.pid, ctx.items, ctx.level))
+    )
+      blockers.push('QUALITY_REQUIRED');
+  }
+  return blockers;
+}
+
+async function guardTransition(tx, ctx) {
+  if (ctx.policy.minApprovers !== 1)
+    throw bad('Proje politikası tek onaylayan ile uyumlu değil.', 409, 'APPROVER_MINIMUM');
+  if (await editingNow(tx, ctx)) throw bad('Dokümandaki açık düzenlemeleri tamamlayın.', 409, 'EDITOR_ACTIVE');
+  if (await pendingCount(tx, ctx.doc.id)) throw bad('Bekleyen değişiklikleri sonuçlandırın.', 409, 'PENDING_CHANGES');
 }
 
 async function assertApprovable(tx, ctx, req) {
@@ -961,6 +1031,21 @@ export function qdmsWorkflowRouter({
     }),
   );
   router.get(
+    '/local/publications/:baselineId/file',
+    fileRoute(async (req, res) => {
+      const config = configuration();
+      if (!config.localOnly) throw denied();
+      const baselineId = assertUuid(req.params.baselineId);
+      const file = await projectTx(req.params.pid, async (tx) => {
+        const ctx = await loadContext(tx, req, config);
+        return downloadWordPublication(tx, ctx, baselineId);
+      });
+      res.set('X-Content-Type-Options', 'nosniff');
+      res.attachment(file.fileName).type('application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+      res.send(file.bytes);
+    }),
+  );
+  router.get(
     '/file',
     fileRoute(async (req, res) => {
       const file = await projectTx(req.params.pid, async (tx) => {
@@ -998,7 +1083,14 @@ export function qdmsWorkflowRouter({
         const ctx = await loadContext(tx, req, config, true);
         if (!ctx.flow) await assertReviewGuards(tx);
         const scoped = scopedRequest(req, ctx);
-        await runLocalReview(tx, scoped, ctx, action, signature, () => assertApprovable(tx, ctx, req));
+        await runLocalReview(
+          tx,
+          scoped,
+          { ...ctx, guardTransition: () => guardTransition(tx, ctx) },
+          action,
+          signature,
+          () => assertApprovable(tx, ctx, req),
+        );
       });
       res.json(await view(prisma, req, config));
     }),

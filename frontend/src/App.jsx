@@ -96,9 +96,11 @@ const FILL_PAGES = [...REQ_KEYS, ...TEST_KEYS, 'req-component', 'spec-document']
 // baseline'lar, pano ...) koleksiyonlar gelene dek sayfa alanında "yükleniyor" gösterir.
 export const OWN_DATA_PAGES = [
   'spec-documents',
+  'document-compatibility',
   'v-model-guide',
   'spec-document',
   'product-tree',
+  'interface-management',
   'link-matrix',
   'search',
   'my-work',
@@ -431,6 +433,8 @@ function AppShell() {
   const pages = (
     <DocumentWindows
       key={readScope.key}
+      MapPage={SpecDocuments}
+      mapActive={page === 'spec-documents' && !waitsForCollections}
       active={page === 'spec-document' && !waitsForCollections && readScope.enabled && can('read')}
       search={search}
       pending={loading}
@@ -510,7 +514,6 @@ function AppShell() {
           {page === 'documents' && <DocumentAnalysis />}
           {page === 'document-library' && <DocumentLibrary onNavigate={navigate} />}
           {page === 'document-view' && <DocumentView />}
-          {page === 'spec-documents' && <SpecDocuments onNavigate={navigate} />}
           {page === 'v-model-guide' && (
             <Suspense
               fallback={
@@ -543,7 +546,12 @@ function AppShell() {
                 {(() => {
                   const Page = chainEntry.Component || chainEntry.component
                   return (
-                    <Page key={chainEntry.key} onNavigate={navigate} pageKey={chainEntry.key} />
+                    <Page
+                      key={chainEntry.key}
+                      projectId={activeProjectId}
+                      onNavigate={navigate}
+                      pageKey={chainEntry.key}
+                    />
                   )
                 })()}
               </Suspense>

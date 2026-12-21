@@ -1,0 +1,85 @@
+.diagram-stage > .diagram-motion-layer,
+.diagram-stage > .diagram-flow {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  user-select: none;
+}
+.diagram-view [data-flow-toggle] {
+  color: var(--diagram-accent);
+  background: var(--diagram-tint);
+}
+.diagram-view [data-flow-toggle] svg {
+  fill: currentColor;
+}
+.diagram-caption {
+  position: relative;
+}
+.diagram-flow-status {
+  position: absolute;
+  inset-inline: 0.55rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.diagram-flow-status strong {
+  color: var(--diagram-accent);
+}
+.diagram-flow-status + span {
+  visibility: hidden;
+}
+.diagram-flow {
+  color: #007764;
+}
+.dark .diagram-flow:not([data-white='true']) {
+  color: #6defcb;
+}
+
+.diagram-transfer {
+  position: fixed;
+  inset: 0;
+  z-index: 1510;
+  pointer-events: none;
+  overflow: clip;
+  contain: strict;
+}
+.diagram-transfer canvas {
+  display: block;
+  max-width: none;
+  transform-origin: 0 0;
+  background: rgb(var(--ui-surface));
+  border-radius: 0.4rem;
+  box-shadow: var(--ui-e2);
+}
+
+html[data-motion='reduced'] .diagram-flow path,
+html[data-motion='reduced'] .diagram-dialog.sx-modal-in,
+html[data-motion='reduced'] .diagram-shell .diagram-action {
+  animation: none;
+  transition: none;
+}
+html[data-motion='reduced'] .diagram-transfer {
+  display: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .diagram-flow path,
+  .diagram-dialog.sx-modal-in,
+  .diagram-shell .diagram-action {
+    animation: none;
+    transition: none;
+  }
+  .diagram-transfer {
+    display: none;
+  }
+}
+@media print {
+  .diagram-transfer,
+  .diagram-stage > .diagram-flow,
+  .diagram-stage > .diagram-motion-layer {
+    display: none;
+  }
+}

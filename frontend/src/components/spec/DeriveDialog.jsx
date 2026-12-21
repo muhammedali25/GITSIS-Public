@@ -32,18 +32,37 @@ export default function DeriveDialog({
   const type = model.authoringType('requirement', can)
   const locked = !isProjectLead && sources.some((s) => s.locked)
   const allowed = Boolean(
-    type && can('manage_documents') && can('link_satisfies', 'req-system') && !locked &&
-    sources.length && sources.every((s) => model.primaryChildTypes(s.type).includes(type)),
+    type &&
+    can('manage_documents') &&
+    can('link_satisfies', 'req-system') &&
+    !locked &&
+    sources.length &&
+    sources.every((s) => model.primaryChildTypes(s.type).includes(type)),
   )
   const map = useDirectDocumentLinks({
-    open: open && allowed, projectId, sourceId: currentDoc?.id, actorId: currentUser?.id,
+    open: open && allowed,
+    projectId,
+    sourceId: currentDoc?.id,
+    actorId: currentUser?.id,
     requirementId: sources.length === 1 ? sources[0].requirementId : null,
   })
   const targets = useMemo(() => {
     if (documentsLoading || documentsError || !map.sourceId) return []
-    return derivationTargets(documents, { id: map.sourceId }, { links: map.links, model, can })
-      .filter((d) => canReceiveItem(d, map.blockedDocs))
-  }, [documents, documentsLoading, documentsError, map.sourceId, map.links, map.blockedDocs, model, can])
+    return derivationTargets(
+      documents,
+      { id: map.sourceId },
+      { links: map.links, model, can },
+    ).filter((d) => canReceiveItem(d, map.blockedDocs))
+  }, [
+    documents,
+    documentsLoading,
+    documentsError,
+    map.sourceId,
+    map.links,
+    map.blockedDocs,
+    model,
+    can,
+  ])
   const [choice, setTarget] = useState('')
   const target = targets.some((d) => d.id === choice) ? choice : targets[0]?.id || ''
   const [mode, setMode] = useState('each')
@@ -121,7 +140,13 @@ export default function DeriveDialog({
             <Button onClick={onClose} disabled={busy}>
               {t('common.cancel')}
             </Button>
-            <Button variant="primary" onClick={submit} disabled={!allowed || !target} loading={busy} data-testid="derive-submit">
+            <Button
+              variant="primary"
+              onClick={submit}
+              disabled={!allowed || !target}
+              loading={busy}
+              data-testid="derive-submit"
+            >
               {t('spec.derive.run')}
             </Button>
           </>
@@ -172,10 +197,17 @@ export default function DeriveDialog({
             </Select>
           </Field>
           <p className="text-xs text-ui-text-3" role="status">
-            {t(map.loading || documentsLoading ? 'app.loading' :
-              locked ? 'linkadd.subjectLocked' :
-              map.error || documentsError || !allowed ? 'linkadd.checkFailed' :
-              target ? 'linkadd.direct' : 'linkadd.noTarget')}
+            {t(
+              map.loading || documentsLoading
+                ? 'app.loading'
+                : locked
+                  ? 'linkadd.subjectLocked'
+                  : map.error || documentsError || !allowed
+                    ? 'linkadd.checkFailed'
+                    : target
+                      ? 'linkadd.direct'
+                      : 'linkadd.noTarget',
+            )}
           </p>
           <fieldset className="space-y-1.5">
             <legend className="mb-1 text-xs font-semibold text-ui-text-2">

@@ -648,7 +648,14 @@ function countResult(kind, offenders, extra = {}) {
  */
 export function computeChecks(input) {
   const { model, items, links } = input;
-  const levelOf = (t) => model?.levelOf(t) ?? null;
+  // Generic items carry no hierarchy level. Use the captured document placement,
+  // including for packages containing no live version of the requirement.
+  const levelOf = (r) => {
+    const role = input.placement?.get(r.id)?.role;
+    if (role === 'customer') return 'user';
+    if (role === 'system' || role === 'subsystem') return role;
+    return model?.levelOf(r.data?.type) ?? null;
+  };
   const reqs = [...items.values()].filter((x) => x.entityType === 'requirement');
   const all = [...items.values()];
   const tree = model?.treeLinkType;
@@ -667,22 +674,22 @@ export function computeChecks(input) {
   }
   const basis = { basis: 'baseline', at: input.baselineAt ?? null };
   const out = {};
-  // Yukari: kullanici seviyesi disi (ve 'other' disi) gereksinimler
-  const upCand = reqs.filter((r) => !['user', 'other'].includes(levelOf(r.data?.type)));
+  // Yukari: müşteri dokümanları dışındaki gereksinimler
+  const upCand = reqs.filter((r) => levelOf(r) !== 'user');
   out.upward_trace = ratioResult(
     'upward_trace',
     upCand.length,
     upCand.filter((r) => !hasParent.has(r.id)).map(ref),
     basis,
   );
-  const downCand = reqs.filter((r) => ['user', 'system'].includes(levelOf(r.data?.type)));
+  const downCand = reqs.filter((r) => ['user', 'system'].includes(levelOf(r)));
   out.downward_trace = ratioResult(
     'downward_trace',
     downCand.length,
     downCand.filter((r) => !hasChild.has(r.id)).map(ref),
     basis,
   );
-  const covCand = reqs.filter((r) => levelOf(r.data?.type) !== 'other');
+  const covCand = reqs;
   const passed = (id) => {
     const t = items.get(id);
     return t && t.entityType === 'testcase' && t.data?.verificationStatus === 'Passed';

@@ -5,8 +5,16 @@ import { saveBlob } from '../../utils/download.js'
 const editable = ['draft', 'review', 'review_closed', 'control', 'control_closed']
 const fixedStages = ['preparing', 'approval', 'approved', 'publishing', 'published']
 const actionErrors = {
+  REVIEW_CONTENT_CHANGED: 'localContentChanged',
+  REVIEW_RETURN_REQUIRED: 'localReturnRequired',
+  REVIEW_DEADLINE: 'localDeadlineError',
+  REVIEW_EXPIRED: 'localExpired',
+  EDITOR_ACTIVE: 'localEditorActive',
+  ALREADY_SIGNED: 'localAlreadySigned',
+  SIGNATURE_INVALID: 'localInvalidSignature',
   REVIEW_INCOMPLETE: 'outstanding',
   REVIEW_NOTE_REQUIRED: 'localNoteRequired',
+  REVIEW_TEXT_SELECTION: 'officeSelectHint',
   BASELINE_PRECONDITIONS: 'baselineBlocked',
   DOCUMENT_REVIEW_REQUIRED: 'reviewAction',
   QDMS_RETRY_REQUIRED: 'retryHint',
@@ -51,20 +59,27 @@ export function qdmsPolicy(data, userId, ownerId) {
     manage: Boolean(owner && rights.canManage),
     fixed: fixedStages.includes(stage),
     comment: Boolean(
-      managed && rights.canComment && members?.includes(userId) && expires > Date.now(),
+      managed &&
+      rights.canComment &&
+      members?.includes(userId) &&
+      ((data.local && !data.deadlineAt) || expires > Date.now()),
     ),
     advance:
       managed &&
       owner &&
       (stage === 'draft' && rights.canReview
         ? 'review'
-        : stage === 'review_closed' && rights.canControl
+        : (stage === 'review_closed' || (data.local && stage === 'review')) && rights.canControl
           ? 'control'
-          : stage === 'control_closed' && rights.canSubmit
+          : (stage === 'control_closed' || (data.local && stage === 'control')) && rights.canSubmit
             ? 'submit'
             : null),
     approve: managed && stage === 'approval' && data.approverId === userId && rights.canApprove,
-    publish: managed && stage === 'approved' && data.publisherId === userId && rights.canPublish,
+    publish:
+      managed &&
+      stage === 'approved' &&
+      (data.local || data.publisherId === userId) &&
+      rights.canPublish,
   }
 }
 
@@ -85,7 +100,7 @@ export default function useQdmsWorkflow(projectId, docId, userId, paused = false
       const session = current.current
       if (!path || session?.scope !== scope || session.writing) return
       const request = ++session.sequence
-      if (manual) setState((s) => ({ ...s, refreshing: true }))
+      if (manual) setState((s) => ({ ...s, refreshing: true, handoff: null }))
       try {
         const dto = await api.get(path)
         if (current.current !== session || request !== session.sequence) return
@@ -101,6 +116,7 @@ export default function useQdmsWorkflow(projectId, docId, userId, paused = false
           unavailable: false,
           error: manual ? null : s.error,
         }))
+        return dto
       } catch {
         if (current.current === session && request === session.sequence)
           setState((s) => ({ ...s, refreshing: false, unavailable: true }))
@@ -154,24 +170,54 @@ export default function useQdmsWorkflow(projectId, docId, userId, paused = false
     if (!data || session?.scope !== scope || session.writing || view.busy || view.unavailable)
       return false
     if (!data.local && (data.enabled !== true || data.ready !== true)) return false
+    const publication =
+      data.local &&
+      action === 'wordPublication' &&
+      data.wordPublications?.find((row) => row.baselineId === payload.baselineId)
+    if (action === 'wordPublication' && !publication) return false
     session.writing = true
     session.sequence++
-    setState((s) => ({ ...s, busy: action, refreshing: false, error: null }))
+    setState((s) => ({ ...s, busy: action, refreshing: false, error: null, handoff: null }))
     try {
-      if (action === 'file') {
-        const blob = await api.downloadBlob(path + '/file', { timeout: 120000 })
+      if (publication || action === 'file') {
+        const suffix = publication
+          ? '/local/publications/' + encodeURIComponent(publication.baselineId) + '/file'
+          : '/file'
+        const blob = await api.downloadBlob(path + suffix, { timeout: 120000 })
         if (current.current !== session) return false
-        saveBlob(blob, 'GITSIS-QDMS.docx')
+        saveBlob(blob, publication ? publication.fileName : 'GITSIS-QDMS.docx')
       } else {
         const dto = await api.post(
           path + (data.local ? '/local/' : '/') + action,
-          { ...payload, revision: data.revision },
+          {
+            ...payload,
+            revision: data.revision,
+            ...(data.local && data.contentHash ? { contentHash: data.contentHash } : {}),
+          },
           { timeout: 120000 },
         )
         if (current.current !== session) return false
         if (!dto?.managed) throw new Error()
         session.managed = true
-        setState((s) => ({ ...s, data: dto }))
+        // Only an acknowledged write can start a handoff. Polls and error recovery
+        // may update the same stage but must never manufacture a new receipt.
+        const command = action === 'retry' || action === 'recover' ? data.pendingAction : action
+        const target = {
+          review: 'review',
+          control: 'control',
+          submit: 'approval',
+          approve: 'approved',
+          publish: 'published',
+        }[command]
+        const handoff =
+          target &&
+          dto.stage === target &&
+          data.stage !== target &&
+          !dto.pendingAction &&
+          dto.revision > data.revision
+            ? { stage: target, revision: dto.revision }
+            : null
+        setState((s) => ({ ...s, data: dto, handoff }))
       }
       return true
     } catch (err) {
@@ -180,9 +226,21 @@ export default function useQdmsWorkflow(projectId, docId, userId, paused = false
         const error =
           data.local && err?.code === 'QDMS_PARTICIPANTS'
             ? 'localPeople'
-            : actionErrors[err?.code] || 'failed'
+            : data.local && err?.code === 'APPROVER_MINIMUM'
+              ? 'localMinimum'
+              : actionErrors[err?.code] || 'failed'
         setState((s) => ({ ...s, error }))
-        await refresh()
+        const latest = await refresh()
+        // Another tab may already have signed this same fixed copy.
+        if (
+          current.current === session &&
+          data.local &&
+          action === 'approve' &&
+          latest?.approvalSummary?.approvedAt &&
+          latest.approvalSummary.hash &&
+          latest.approvalSummary.hash === data.approvalSummary?.hash
+        )
+          setState((s) => ({ ...s, error: 'localAlreadySigned' }))
       }
       return false
     } finally {

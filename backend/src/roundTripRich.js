@@ -15,17 +15,21 @@ export const containsRetainedRich = (html) =>
 // Never take a file id or replacement text from a returned drawing.
 function imageAttributes(html) {
   return [...String(html ?? '').matchAll(/<img\b[^>]*>/gi)].map(([tag]) => {
-    const attrs = {};
+    const attrs = { tag, diagram: tag.includes(' data-gitsis-diagram="') };
     for (const [, key, value] of tag.matchAll(/\s(data-file-id|alt|width|height)="([^"]*)"/gi))
       attrs[key.toLowerCase()] = decodeEntities(value);
     return attrs;
   });
 }
 
-const restoredImage = (slot, escape) =>
-  `<img data-file-id="${escape(slot.fileId)}" width="${escape(slot.width)}" height="${escape(slot.height)}"` +
-  (slot.alt != null ? ` alt="${escape(slot.alt)}"` : '') +
-  '>';
+function restoredImage(slot, escape) {
+  if (slot.diagramTag) return slot.diagramTag;
+  return (
+    `<img data-file-id="${escape(slot.fileId)}" width="${escape(slot.width)}" height="${escape(slot.height)}"` +
+    (slot.alt != null ? ` alt="${escape(slot.alt)}"` : '') +
+    '>'
+  );
+}
 
 /** Only wraps material already admitted by the renderer's read and label scope. */
 export function exportRichWordField({ sourceHtml, description, media, render, wrap }) {
@@ -40,16 +44,22 @@ export function exportRichWordField({ sourceHtml, description, media, render, wr
     const token = randomUUID();
     if (value.image) {
       const { image } = value;
-      const attributes = sourceImages[imageIndex++];
+      const sourceIndex = imageIndex++;
+      const attributes = sourceImages[sourceIndex];
       if (attributes?.['data-file-id'] !== image.fileId) complete = false;
-      if (!image.fileId || !docxRaster(image.data)) {
+      if (
+        (!image.fileId && !attributes?.diagram) ||
+        !docxRaster(image.data) ||
+        (attributes?.diagram && image.ext !== 'png')
+      ) {
         complete = false;
         return xml;
       }
       slots.set(token, {
         token,
         kind: 'image',
-        fileId: image.fileId,
+        ...(image.fileId ? { fileId: image.fileId } : {}),
+        ...(attributes?.diagram ? { diagramIndex: sourceIndex } : {}),
         ext: image.ext,
         digest: bytesDigest(image.data),
         width: attributes?.width || Math.round(image.cx),
@@ -139,7 +149,7 @@ export function verifyRoundTripField(entry, manifest) {
   return null;
 }
 
-export async function restoreRoundTripField(db, pid, entry, manifest, { perms, clearanceLevel }) {
+export async function restoreRoundTripField(db, pid, entry, manifest, { perms, clearanceLevel, sourceHtml }) {
   const denied = () =>
     Object.assign(new Error('Bir zengin içerik dayanağı artık doğrulanamıyor.'), {
       code: 'ROUNDTRIP_RICH_UNAVAILABLE',
@@ -148,6 +158,24 @@ export async function restoreRoundTripField(db, pid, entry, manifest, { perms, c
   const reason = verifyRoundTripField(entry, manifest);
   if (reason) throw Object.assign(denied(), { code: reason });
   const slots = new Map(manifest.atoms.map((atom) => [atom.token, atom]));
+  // Recover only the original, permission-scoped occurrence. Never trust model data
+  // or a replacement PNG from Word, even when several drawings share one media part.
+  if (manifest.atoms.some((slot) => slot.diagramIndex != null)) {
+    if (typeof sourceHtml !== 'string' || bytesDigest(Buffer.from(sourceHtml)) !== manifest.sourceDigest)
+      throw denied();
+    const images = imageAttributes(sourceHtml);
+    for (const slot of manifest.atoms) {
+      if (slot.diagramIndex == null) continue;
+      const image = images[slot.diagramIndex];
+      if (!image?.diagram || image['data-file-id'] !== slot.fileId || cleanRichText(image.tag) !== image.tag)
+        throw denied();
+      if (!slot.fileId) {
+        const png = / src="data:image\/png;base64,([^"]+)"/i.exec(image.tag)?.[1];
+        if (!png || bytesDigest(Buffer.from(png, 'base64')) !== slot.digest) throw denied();
+      }
+      slots.set(slot.token, { ...slot, diagramTag: image.tag });
+    }
+  }
   const labels = new Map();
   const placeholders = renderWordBlocks(entry.blocks, (run, escape) => {
     const slot = slots.get(run.token);
@@ -158,6 +186,7 @@ export async function restoreRoundTripField(db, pid, entry, manifest, { perms, c
   const ctx = await loadRichContext(db, pid, collectRichRefs(placeholders), perms);
   for (const slot of slots.values()) {
     if (slot.kind === 'image') {
+      if (slot.diagramTag && !slot.fileId) continue;
       const data = ctx.files?.get(slot.fileId)?.data;
       if (!data || bytesDigest(data) !== slot.digest) throw denied();
     } else if (slot.kind === 'item') {

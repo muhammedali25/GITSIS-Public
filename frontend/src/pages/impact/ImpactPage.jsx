@@ -13,6 +13,7 @@ import ImpactView from '../../components/impact/ImpactView.jsx'
 import { itemLocation } from '../../components/impact/impactNav.js'
 import { paramsFromState, stateFromParams } from '../../components/impact/impactUtils.js'
 import { Button, Input } from '../../components/ui/index.js'
+import CopyButton from '../../components/ui/CopyButton.jsx'
 import { emitNotice } from '../../utils/notify.js'
 import { recordLabel, recordSearchText } from '../../utils/format.js'
 
@@ -76,12 +77,8 @@ export default function ImpactPage({ onNavigate }) {
     if (loc) onNavigate?.(loc.page, loc.search)
   }
   const copyLink = async () => {
-    try {
-      await navigator.clipboard.writeText(window.location.href)
-      emitNotice('toast.linkCopied', 'success')
-    } catch {
-      emitNotice('toast.linkCopyFailed', 'error')
-    }
+    await navigator.clipboard.writeText(window.location.href)
+    return true
   }
   return (
     <div className="mx-auto max-w-[1400px] space-y-4" data-testid="impact-page">
@@ -91,9 +88,20 @@ export default function ImpactPage({ onNavigate }) {
         </HeadingHelp>
         {state.entityId && (
           <div className="ml-auto flex flex-wrap gap-2">
-            <Button size="sm" onClick={copyLink} data-testid="impact-copy-link">
+            <CopyButton
+              key={params.toString()}
+              size="sm"
+              onCopy={copyLink}
+              onResult={(ok) =>
+                emitNotice(
+                  ok ? 'toast.linkCopied' : 'toast.linkCopyFailed',
+                  ok ? 'success' : 'error',
+                )
+              }
+              data-testid="impact-copy-link"
+            >
               {t('ie.copyLink')}
-            </Button>
+            </CopyButton>
             <Button
               size="sm"
               onClick={() => setParams(new URLSearchParams(), { replace: false })}

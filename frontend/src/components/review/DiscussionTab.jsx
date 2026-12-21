@@ -26,6 +26,8 @@ import { THREAD_STATUS_VOCAB } from './reviewVocab.js'
 import { captureAnchor, htmlToPlainText } from './anchor.js'
 import { isUnread, markSeen, readSeen, useThreads } from './useThreads.js'
 import { useDiscussionCtx } from './DiscussionContext.js'
+import QuoteLink from './QuoteLink.jsx'
+import ResolutionMotion from './ResolutionMotion.jsx'
 
 const initialsOf = (name) =>
   String(name || '?')
@@ -37,7 +39,7 @@ const initialsOf = (name) =>
     .toLocaleUpperCase('tr-TR')
 
 /** Çapa alıntısı: kısa alıntı + "eski sürüme bağlı" işareti. */
-export function AnchorQuote({ anchor, onClick, selected = false }) {
+export function AnchorQuote({ anchor, onClick, selected = false, onPreview }) {
   const { t } = useLang()
   if (!anchor) return null
   const body = (
@@ -58,6 +60,12 @@ export function AnchorQuote({ anchor, onClick, selected = false }) {
           type="button"
           onClick={onClick}
           aria-pressed={selected}
+          data-quote-button=""
+          onPointerEnter={(e) => {
+            if (e.pointerType !== 'touch') onPreview?.(true)
+          }}
+          onPointerLeave={() => onPreview?.(false)}
+          onPointerCancel={() => onPreview?.(false)}
           title={t('review.anchor.show')}
           className="ui-focus max-w-full truncate rounded border-l-2 border-ui-warn bg-ui-warn-bg/60 px-2 py-0.5 text-left text-xs text-ui-text hover:bg-ui-warn-bg"
         >
@@ -300,12 +308,20 @@ function ThreadCard({
   onDelete,
   onFocus,
   onSeen,
+  fieldFor,
 }) {
   const { t } = useLang()
   const [reply, setReply] = useState({ text: '', picked: [] })
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const ref = useRef(null)
+  const [hovered, setHovered] = useState(false)
+  const [quoteFocus, setQuoteFocus] = useState(false)
+  const dismissQuote = useCallback(() => {
+    setHovered(false)
+    setQuoteFocus(false)
+  }, [])
+  const preview = fieldFor && thread.anchor?.quote && !thread.anchor.outdated
   useEffect(() => {
     if (focused) ref.current?.scrollIntoView?.({ block: 'center' })
   }, [focused])
@@ -349,6 +365,9 @@ function ThreadCard({
           : undefined
       }
       data-thread-id={thread.id}
+      data-resolution-source={thread.id}
+      onFocus={(e) => setQuoteFocus(e.target.matches('[data-quote-button]:focus-visible'))}
+      onBlur={() => setQuoteFocus(false)}
       data-status={thread.status}
       onClick={() => onSeen(thread)}
       className={`rounded-lg border bg-ui-surface ${
@@ -373,7 +392,15 @@ function ThreadCard({
       </header>
       {thread.anchor && (
         <div className="px-3 pt-2">
-          <AnchorQuote anchor={thread.anchor} onClick={() => onFocus(thread)} selected={focused} />
+          <AnchorQuote
+            anchor={thread.anchor}
+            onClick={() => onFocus(thread)}
+            selected={focused}
+            onPreview={preview ? setHovered : undefined}
+          />
+          {preview && (hovered || quoteFocus) && (
+            <QuoteLink card={ref} fieldFor={fieldFor} thread={thread} onDismiss={dismissQuote} />
+          )}
         </div>
       )}
       <ul className="divide-y divide-ui-line px-3">
@@ -443,6 +470,7 @@ function ThreadCard({
                 size="sm"
                 onClick={toggle}
                 disabled={busy}
+                data-resolution-action=""
                 data-testid={`thread-toggle-${thread.id}`}
               >
                 {resolved ? t('review.thread.reopen') : t('review.thread.resolve')}
@@ -482,12 +510,17 @@ function NewThread({ compact, projectId, entityType, entityId, fields, anchor, s
   const bind = () => {
     const a = captureAnchor(pickRef.current)
     if (a) {
+      setErr('')
       setAnchor(a)
       setPicking(false)
     } else setErr(t('review.anchor.selectFirst'))
   }
   const submit = async () => {
     const body = form.text.trim()
+    if (picking) {
+      setErr(t('review.anchor.selectFirst'))
+      return
+    }
     if (!body) return
     setBusy(true)
     setErr('')
@@ -583,7 +616,13 @@ function NewThread({ compact, projectId, entityType, entityId, fields, anchor, s
             >
               {t('review.anchor.bind')}
             </Button>
-            <Button size="sm" onClick={() => setPicking(false)}>
+            <Button
+              size="sm"
+              onClick={() => {
+                setErr('')
+                setPicking(false)
+              }}
+            >
               {t('form.cancel')}
             </Button>
           </div>
@@ -596,7 +635,14 @@ function NewThread({ compact, projectId, entityType, entityId, fields, anchor, s
       )}
       <div className="mt-1.5 flex items-center justify-between gap-2">
         {texts.length > 0 && !anchor ? (
-          <Button size="sm" onClick={() => setPicking((p) => !p)} data-testid="anchor-pick">
+          <Button
+            size="sm"
+            onClick={() => {
+              setErr('')
+              setPicking((p) => !p)
+            }}
+            data-testid="anchor-pick"
+          >
             {t('review.anchor.add')}
           </Button>
         ) : (
@@ -606,7 +652,7 @@ function NewThread({ compact, projectId, entityType, entityId, fields, anchor, s
           size="sm"
           variant="primary"
           onClick={submit}
-          disabled={busy || !form.text.trim()}
+          disabled={busy || picking || !form.text.trim()}
           data-testid="new-thread-send"
         >
           {t(compact ? 'spec.review.add' : 'review.thread.start')}
@@ -617,6 +663,37 @@ function NewThread({ compact, projectId, entityType, entityId, fields, anchor, s
 }
 
 const FILTERS = ['open', 'resolved', 'mine', 'mentions', 'all']
+const isResolved = (thread) => thread.status === 'resolved'
+
+// Only the owner receives live previews. When a preview disappears, fetch
+// committed comments once. Blur precedes submit, so allow the write to finish.
+// Do not retain or promote the draft itself, including on cancel or disconnect.
+function useDraftHandoff(scope, writers, reload) {
+  const previous = useRef(null)
+  useEffect(() => {
+    const before = previous.current
+    previous.current = { scope, writers }
+    if (!reload || !before || before.scope !== scope || before.writers <= writers) return
+    let waiting = false
+    const refresh = () => {
+      if (document.hidden) {
+        waiting = true
+        return
+      }
+      waiting = false
+      void reload()
+    }
+    const resume = () => {
+      if (waiting && !document.hidden) refresh()
+    }
+    const timer = setTimeout(refresh, 850)
+    document.addEventListener('visibilitychange', resume)
+    return () => {
+      clearTimeout(timer)
+      document.removeEventListener('visibilitychange', resume)
+    }
+  }, [scope, writers, reload])
+}
 
 export default function DiscussionTab({
   compact = false,
@@ -637,7 +714,14 @@ export default function DiscussionTab({
   const own = useThreads(projectId, entityType, entityId, { enabled: !apiProp, actionScope })
   const api = apiProp || own
   const [filter, setFilter] = useState('open')
+  const discussion = useRef(null)
+  const completed = useRef(null)
   const previews = useInlineDrafts(entityId)
+  useDraftHandoff(
+    JSON.stringify([projectId, me, entityType, entityId]),
+    compact && canComment ? previews.filter((d) => !d.demo).length : 0,
+    api.reload,
+  )
   const [deleteTarget, setDeleteTarget] = useState(null)
   const [seen, setSeen] = useState(() => readSeen(me))
   const [localAnchor, setLocalAnchor] = useState(null)
@@ -712,7 +796,14 @@ export default function DiscussionTab({
     )
 
   return (
-    <div className="space-y-3" data-testid="discussion-tab">
+    <div ref={discussion} className="space-y-3" data-testid="discussion-tab">
+      <ResolutionMotion
+        root={discussion}
+        target={completed}
+        rows={threads}
+        scope={JSON.stringify([projectId, me, entityType, entityId, filter])}
+        isClosed={isResolved}
+      />
       {canComment && (
         <NewThread
           compact={compact}
@@ -731,6 +822,7 @@ export default function DiscussionTab({
           {FILTERS.map((f) => (
             <button
               key={f}
+              ref={f === 'resolved' ? completed : undefined}
               type="button"
               aria-pressed={filter === f}
               onClick={() => setFilter(f)}
@@ -768,6 +860,7 @@ export default function DiscussionTab({
               canComment={canComment}
               canResolve={canResolve}
               focused={focusId === th.id}
+              fieldFor={ctx?.fieldFor}
               unread={isUnread(th, me, seen)}
               onDelete={(thread, c) => setDeleteTarget({ thread, c })}
               onFocus={(thread) => {

@@ -1,0 +1,215 @@
+/* Optional feedback never owns focus, layout or hit testing. */
+.gx-motion-bridge,
+.gx-back-trace,
+.gx-doc-peek {
+  position: fixed;
+  pointer-events: none;
+  user-select: none;
+  z-index: 90;
+  color: rgb(var(--ui-text));
+  border: 1px solid rgb(var(--ui-line));
+  background: rgb(var(--ui-surface));
+  border-radius: 10px;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 12%);
+}
+.gx-motion-bridge {
+  left: 0;
+  top: 0;
+  transform-origin: top left;
+  border-color: rgb(var(--ui-accent) / 62%);
+  background: rgb(var(--ui-accent-soft) / 54%);
+  box-shadow: none;
+}
+.gx-flight-rail {
+  background: rgb(var(--ui-accent) / 22%);
+  border: 0;
+  border-left: 3px solid rgb(var(--ui-accent));
+  border-radius: 6px;
+}
+.gx-flight-bin {
+  z-index: 1100;
+  background: rgb(var(--ui-accent-soft));
+  border-radius: 3px;
+  clip-path: polygon(0 0, 70% 0, 100% 25%, 100% 100%, 0 100%);
+}
+.gx-flight-bin::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 75% 70%;
+  background: rgb(var(--ui-accent) / 0.75);
+  border-bottom-left-radius: 2px;
+}
+.gx-flight-bin::after {
+  content: '';
+  position: absolute;
+  inset: 34% 18% 16%;
+  background: repeating-linear-gradient(rgb(var(--ui-accent)) 0 2px, transparent 2px 7px);
+}
+.gx-back-trace {
+  max-width: min(202px, 90vw);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 4px 8px;
+  font-size: 11px;
+  color: rgb(var(--ui-text-2));
+}
+.gx-doc-peek {
+  width: min(256px, 94vw);
+  overflow: hidden;
+  padding: 13px 15px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  transform-origin: bottom center;
+  animation: gx-peek-in 320ms ease-out;
+}
+.gx-doc-peek::before {
+  position: absolute;
+  content: '';
+  inset: 0 auto 0 0;
+  width: 3px;
+  background: rgb(var(--ui-accent));
+}
+@keyframes gx-peek-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.98);
+  }
+}
+/* The wave is confined to the captured viewport. No wildcard style changes
+   across the document or its pseudo-elements on entry and exit. */
+html[data-theme-reveal]::view-transition-group(root) {
+  animation: none;
+}
+html[data-theme-reveal]::view-transition {
+  pointer-events: none;
+}
+html[data-theme-reveal]::view-transition-old(root),
+html[data-theme-reveal]::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+html[data-theme-reveal]::view-transition-new(root) {
+  will-change: clip-path;
+}
+html[data-theme-reveal='css']::view-transition-new(root) {
+  animation: gx-theme-wave 720ms cubic-bezier(0.36, 0.08, 0.22, 1) both;
+}
+@keyframes gx-theme-wave {
+  from {
+    clip-path: circle(0 at var(--gx-origin));
+  }
+  to {
+    clip-path: circle(var(--gx-radius) at var(--gx-origin));
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .gx-rail-button:is(:hover, :focus-visible):not([data-glyph='review'], [data-glyph='download'])
+    .gx-rail-icon
+    svg {
+    animation: gx-glyph-tilt 550ms ease-out;
+  }
+  .gx-rail-button:is(:hover, :focus-visible):is([data-glyph='settings'], [data-glyph='history'])
+    .gx-rail-icon
+    svg {
+    animation-name: gx-glyph-turn;
+  }
+  .gx-rail-button:is(:hover, :focus-visible):is(
+      [data-glyph='layers'],
+      [data-glyph='subnav-spec-documents']
+    )
+    .gx-rail-icon
+    svg
+    > :first-child,
+  .gx-rail-button:is(:hover, :focus-visible)[data-glyph='trash']
+    .gx-rail-icon
+    svg
+    > :is(:first-child, :last-child) {
+    animation: gx-glyph-lift 580ms ease-out;
+  }
+  .gx-rail-button:is(:hover, :focus-visible)[data-glyph='review'] .gx-rail-icon svg > :first-child,
+  .gx-rail-button:is(:hover, :focus-visible)[data-glyph='doc'] .gx-rail-icon svg > line {
+    animation: gx-glyph-ink 620ms ease-out;
+  }
+  .gx-rail-button:is(:hover, :focus-visible)[data-glyph='download']
+    .gx-rail-icon
+    svg
+    > :not(:first-child) {
+    animation: gx-glyph-drop 600ms ease-out;
+  }
+  .gx-rail-button:is(:hover, :focus-visible):is(
+      [data-glyph='dashboard'],
+      [data-glyph='matrix'],
+      [data-glyph='list']
+    )
+    .gx-rail-icon
+    svg
+    > * {
+    transform-box: fill-box;
+    transform-origin: bottom;
+    animation: gx-glyph-draw 560ms ease-out;
+  }
+  .gx-rail-button:is(:hover, :focus-visible):not([data-glyph='download'])
+    .gx-rail-icon
+    svg
+    > :nth-child(2) {
+    animation-delay: 32ms;
+  }
+  @keyframes gx-glyph-tilt {
+    50% {
+      transform: translateY(-1px) rotate(-8deg);
+    }
+  }
+  @keyframes gx-glyph-turn {
+    55% {
+      transform: rotate(24deg);
+    }
+  }
+  @keyframes gx-glyph-lift {
+    50% {
+      transform: translateY(-2px);
+    }
+  }
+  @keyframes gx-glyph-ink {
+    from {
+      stroke-dasharray: 24;
+      stroke-dashoffset: 24;
+    }
+    to {
+      stroke-dasharray: 24;
+      stroke-dashoffset: 0;
+    }
+  }
+  @keyframes gx-glyph-drop {
+    30% {
+      transform: translateY(-2px);
+    }
+    64% {
+      transform: translateY(2.5px);
+    }
+  }
+  @keyframes gx-glyph-draw {
+    35% {
+      transform: scaleY(0.68);
+    }
+  }
+}
+html[data-motion='reduced'] *,
+html[data-motion='reduced'] *::before,
+html[data-motion='reduced'] *::after {
+  animation-duration: 0.01ms !important;
+  animation-delay: 0s !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  transition-delay: 0s !important;
+  scroll-behavior: auto !important;
+}
+@media (prefers-reduced-motion: reduce), print {
+  .gx-motion-bridge,
+  .gx-back-trace {
+    display: none;
+  }
+  .gx-doc-peek {
+    animation: none;
+  }
+}

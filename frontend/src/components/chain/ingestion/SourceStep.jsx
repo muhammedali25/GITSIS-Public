@@ -18,7 +18,7 @@ import { listDocuments, uploadDocument } from '../../../services/dataService.js'
 import * as chain from '../../../services/chainService.js'
 import ImageRescan from './ImageRescan.jsx'
 import { importError } from './importError.js'
-import { acceptsIngestion, isDedicatedType } from '../../../utils/docTypeFeatures.js'
+import { acceptsIngestion, isDedicatedType, isListedType } from '../../../utils/docTypeFeatures.js'
 import { ErrorBanner } from '../ChainUi.jsx'
 import { formatDateTime } from '../../../utils/format.js'
 import CaptureRuleSelector from '../../capture/CaptureRuleSelector.jsx'
@@ -28,10 +28,38 @@ import TableColumnsPanel from './TableColumnsPanel.jsx'
 import { formatPercent } from '../../../utils/percent.js'
 import { getModel } from '../../../utils/dataModelStore.js'
 
-export function canAddToTarget(can, type) {
-  const isTest = type?.authoringPurpose === 'test' || type?.role === 'test-description' ||
+export function isTestTarget(type) {
+  return (
+    type?.authoringPurpose === 'test' ||
+    type?.role === 'test-description' ||
     (type?.nodeKinds?.includes('testItem') && !type.nodeKinds.includes('requirement'))
-  return Boolean(getModel().authoringType(isTest ? 'test' : 'requirement', can))
+  )
+}
+
+// An omitted typeKey creates a dedicated requirement type only when the entire
+// catalog is empty or dedicated. A filtered-out shared type still counts.
+export function newImportTargets(catalog) {
+  const onDemand = Array.isArray(catalog) && catalog.every(isDedicatedType)
+  const types = (catalog || []).filter(
+    (type) =>
+      type?.key &&
+      type.isActive &&
+      !type.generated &&
+      !isDedicatedType(type) &&
+      isListedType(type) &&
+      acceptsIngestion(type) &&
+      !isTestTarget(type) &&
+      !['test-plan', 'report'].includes(type.role) &&
+      (!type.authoringPurpose || type.authoringPurpose === 'requirement') &&
+      !type.testTypes?.length &&
+      (!type.nodeKinds?.length ||
+        (type.nodeKinds.includes('requirement') && !type.nodeKinds.includes('testItem'))),
+  )
+  return { types, onDemand }
+}
+
+export function canAddToTarget(can, type) {
+  return Boolean(getModel().authoringType(isTestTarget(type) ? 'test' : 'requirement', can))
 }
 
 export function revisionThreshold(value) {
@@ -283,13 +311,16 @@ export default function SourceStep({
   onRuleSetsReload,
   attributeDefs = NO_DEFS,
 }) {
-  const { t } = useLang()
+  const { t, lang } = useLang()
+  const en = lang === 'en'
   const fileRef = useRef(null)
   const [docs, setDocs] = useState([])
   const [useFile, setUseFile] = useState(false)
   const [linkedId, setLinkedId] = useState(null)
   const [targetDocs, setTargetDocs] = useState([])
-  const [targetTypes, setTargetTypes] = useState(null) // null: bilinmiyor
+  const [catalog, setCatalog] = useState(null) // null: bilinmiyor
+  const { types: targetTypes, onDemand } = useMemo(() => newImportTargets(catalog), [catalog])
+  const noNewType = catalog !== null && !onDemand && !targetTypes.length
   const [loading, setLoading] = useState(true)
   const [query, setQuery] = useState('')
   const [selectedId, setSelectedId] = useState(initialJob?.docId || initialDocId)
@@ -300,12 +331,20 @@ export default function SourceStep({
   const [targetsUnavailable, setTargetsUnavailable] = useState(false)
   const [targetLimit, setTargetLimit] = useState(null)
   const loadSeq = useRef(0)
-  const [revision, setRevision] = useState(Boolean(initialJob?.body.previousDocumentId))
+  // A hub link opens the picker once. A resumed OCR job keeps its original destination.
+  const [revision, setRevision] = useState(() =>
+    initialJob
+      ? Boolean(initialJob.body.previousDocumentId)
+      : new URLSearchParams(window.location.search).get('revision') === '1',
+  )
   const [previousId, setPreviousId] = useState(initialJob?.body.previousDocumentId || '')
   const [similarity, setSimilarity] = useState(String(initialJob?.body.similarityThreshold ?? ''))
   const previous = revision ? targetDocs.find((doc) => doc.id === previousId) : null
-  const threshold = previous ? revisionThreshold(similarity) : 0.6
-  const targetChosen = useRef(Boolean(initialJob))
+  const testRevision = isTestTarget(previous?.type)
+  const testLabel = en ? 'Test revision' : 'Test Revizyonu'
+  const revisionSuffix = (doc) => (isTestTarget(doc.type) ? ' · ' + testLabel : '')
+  const threshold = previous && !testRevision ? revisionThreshold(similarity) : 0.6
+  const targetChosen = useRef(Boolean(initialJob) || revision)
   const [error, setError] = useState('')
   const [uploading, setUploading] = useState(false)
   const [uploadLevel, setUploadLevel] = useState(1)
@@ -345,19 +384,14 @@ export default function SourceStep({
       setTargetLimit(s?.truncated ? s.data.length : null)
       setDocs(Array.isArray(d) ? d : d?.data || [])
       // Belge listesindeki tip eski olabilir. İçe alma ve yetki için güncel tipi kullan.
-      const typeByKey = new Map((ty?.types || []).map((x) => [x.key, x]))
+      const types = Array.isArray(ty?.types) ? ty.types : null
+      const typeByKey = new Map((types || []).map((x) => [x.key, x]))
       setTargetDocs(
         (s?.data || [])
           .map((doc) => ({ ...doc, type: typeByKey.get(doc.typeKey || doc.type?.key) || doc.type }))
           .filter((doc) => acceptsIngestion(doc.type)),
       )
-      setTargetTypes(
-        Array.isArray(ty?.types)
-          ? ty.types.filter(
-              (x) => x.isActive !== false && acceptsIngestion(x) && !isDedicatedType(x),
-            )
-          : null,
-      )
+      setCatalog(types)
     } catch (e) {
       if (seq === loadSeq.current) {
         setDocs([])
@@ -464,6 +498,15 @@ export default function SourceStep({
 
   const fileNameOf = (id) => docs.find((d) => d.id === id)?.fileName || ''
 
+  // Carry the selected document's purpose through triage, never in the request body.
+  const openDraft = useCallback(
+    (draft) => {
+      const doc = targetDocs.find((d) => d.id === draft.previousDocumentId)
+      onStarted(doc ? { ...draft, previousDocumentIsTest: Boolean(isTestTarget(doc.type)) } : draft)
+    },
+    [onStarted, targetDocs],
+  )
+
   const start = async (override) => {
     if (!canIngest || busy || starting || (!override && !canStart)) return
     setStarting(true)
@@ -509,7 +552,7 @@ export default function SourceStep({
             proposal: p,
             body,
           })
-        } else onStarted(p)
+        } else openDraft(p)
       }
     } catch (e) {
       if (e?.code && OCR_ERROR_CODES.includes(e.code)) {
@@ -569,9 +612,9 @@ export default function SourceStep({
   const startRef = useRef(start)
   startRef.current = start
   const continueAfterOcr = useCallback(() => {
-    if (ocrJob?.proposal) onStarted(ocrJob.proposal)
+    if (ocrJob?.proposal) openDraft(ocrJob.proposal)
     else startRef.current(ocrJob?.body)
-  }, [ocrJob, onStarted])
+  }, [ocrJob, openDraft])
 
   // Uyarı içeren OCR sonucu, aynı dosyanın saklı özeti olsa da açık karar gerektirir.
   const review = warningPages(ocrJob?.view).size > 0
@@ -618,17 +661,23 @@ export default function SourceStep({
   // adımında reddedeceği baştan söylenir (kural sunucudadır: DOCUMENT_TYPE_NOT_REPEATABLE).
   // Belgeye özel tip (şablonsuz belge) tek belgeliktir ama "projede tek müşteri belgesi" anlamına gelmez.
   const allTypesUsed = useMemo(() => {
-    if (!targetTypes?.length) return false
+    if (!targetTypes.length) return false
     const used = new Set(targetDocs.map((doc) => doc.typeKey || doc.type?.key))
     return targetTypes.every((type) => type.repeatable === false && used.has(type.key))
   }, [targetDocs, targetTypes])
+  const suggestRevision =
+    allTypesUsed ||
+    (noNewType &&
+      targetDocs.length === 1 &&
+      targetDocs[0].type.repeatable === false &&
+      !isDedicatedType(targetDocs[0].type))
   useEffect(() => {
-    if (!allTypesUsed || targetChosen.current) return
+    if (!suggestRevision || targetChosen.current) return
     setRevision(true)
     // Eksik veya çoklu listede hedefi kullanıcı seçer. Yenilemede başka belgeye geçme.
     if (targetLimit !== null || targetDocs.length !== 1) setPreviousId('')
     else setPreviousId((cur) => cur || targetDocs[0].id)
-  }, [allTypesUsed, targetDocs, targetLimit])
+  }, [suggestRevision, targetDocs, targetLimit])
 
   // Yeniden tarama yalnız belgenin kayıtlı Word kaynağıyla yapılabilir.
   const canRescan =
@@ -637,18 +686,17 @@ export default function SourceStep({
     !pendingFile &&
     selected &&
     previous &&
+    !testRevision &&
     previous.sourceDocumentId === selected.id &&
     !previous.counts?.testItems &&
     String(selected.ext || extOf(selected.fileName)).toLowerCase() === '.docx'
   const onlyCustomer =
     targetDocs.length > 0 &&
-    [...targetDocs.map((doc) => doc.type), ...(targetTypes || [])].every(
+    [...targetDocs.map((doc) => doc.type), ...targetTypes].every(
       (type) => type?.role === 'customer',
     )
-  const targets = targetTypes?.length ? targetTypes : [null]
-  const permitted = can && !revision ? targets.filter((type) => canAddToTarget(can, type)) : targets
-  const allowed =
-    !can || (revision ? !previous || canAddToTarget(can, previous.type) : permitted.length > 0)
+  const hasTestTarget = targetDocs.some((doc) => isTestTarget(doc.type))
+  const allowed = !can || (revision && !previous) || canAddToTarget(can, previous?.type)
   const canStart =
     canIngest &&
     !busy &&
@@ -658,7 +706,8 @@ export default function SourceStep({
     selected &&
     tablesOk &&
     allowed &&
-    (!can || targetTypes !== null) &&
+    (!can || catalog !== null) &&
+    (revision || !noNewType) &&
     threshold !== null &&
     (!revision || Boolean(previous))
 
@@ -895,7 +944,7 @@ export default function SourceStep({
                   docs: targetDocs
                     .map(
                       (d) =>
-                        `${d.code} — ${d.title}${d.versionLabel ? ` (${d.versionLabel})` : ''}`,
+                        `${d.code} — ${d.title}${d.versionLabel ? ` (${d.versionLabel})` : ''}${revisionSuffix(d)}`,
                     )
                     .join('; '),
                 })}
@@ -922,7 +971,22 @@ export default function SourceStep({
             />
             {t('importUx.existing')}
           </label>
-          <p className="ml-6 mt-0.5 text-[12px] text-ui-text-3">{t('importUx.destination')}</p>
+          {hasTestTarget && (
+            <p className="ml-6 mt-1 text-xs text-ui-text-2" data-testid="test-revision-hint">
+              {en
+                ? 'For a test revision, check this box and select the existing test document (TAD).'
+                : 'Test revizyonu için bu kutuyu işaretleyip mevcut Test Açıklama Dokümanını (TAD) seçin.'}
+            </p>
+          )}
+          {!revision && noNewType ? (
+            <p role="alert" className="ml-6 mt-1 text-xs text-ui-warn">
+              {en
+                ? 'No requirements type is available for a new document. Choose an existing document or enable imports for a requirements type.'
+                : 'Yeni doküman için uygun gereksinim tipi yok. Mevcut bir doküman seçin veya bir gereksinim tipi için içe aktarımı açın.'}
+            </p>
+          ) : (
+            <p className="ml-6 mt-0.5 text-[12px] text-ui-text-3">{t('importUx.destination')}</p>
+          )}
           {revision && (
             <div className="ml-6 mt-2 max-w-md">
               <label className="mb-1 block text-xs font-semibold text-ui-text-2" htmlFor="prev-doc">
@@ -941,11 +1005,18 @@ export default function SourceStep({
                 <option value="">{t('chain.ing.src.previousPick')}</option>
                 {targetDocs.map((d) => (
                   <option key={d.id} value={d.id}>
-                    {d.code} — {d.title} ({d.versionLabel || '—'})
+                    {d.code} — {d.title} ({d.versionLabel || '—'}){revisionSuffix(d)}
                   </option>
                 ))}
               </select>
-              {previous && (
+              {testRevision && (
+                <p className="mt-2 text-xs text-ui-text-2" data-testid="test-id-match-hint">
+                  {en
+                    ? 'Use a Word or Excel table with Test ID, Test Step and Expected Result columns. Only exact matches are updated. Unmatched tests are left out.'
+                    : 'Word veya Excel tablosunda Test ID, Test Adımı ve Beklenen Sonuç sütunlarını kullanın. Yalnızca kodu tam eşleşen testler güncellenir. Eşleşmeyenler atlanır.'}
+                </p>
+              )}
+              {previous && !testRevision && (
                 <div className="mt-2 space-y-1 text-xs text-ui-text-2">
                   <label className="block font-semibold" htmlFor="source-similarity">
                     {t('tpl.commit.similarity')}
@@ -1003,14 +1074,9 @@ export default function SourceStep({
           onReload={onRuleSetsReload}
         />
       </fieldset>
-      {!loading && !allowed && (
+      {!loading && !allowed && (revision || !noNewType) && (
         <p role="alert" className="text-sm text-ui-err">
           {t('importUx.targetPermission')}
-        </p>
-      )}
-      {!loading && allowed && permitted.length < targets.length && (
-        <p role="status" className="text-sm text-ui-warn">
-          {t('importUx.allowedTypes', { types: permitted.map((x) => x.name || x.key).join(', ') })}
         </p>
       )}
       <div className="flex justify-end">
@@ -1022,13 +1088,17 @@ export default function SourceStep({
           onClick={() => start()}
           data-testid="start-ingestion"
         >
-          {t(
-            scanImage(selected?.fileName)
-              ? 'fileIntent.ocrPreview'
-              : spreadsheet(selected?.fileName)
-                ? 'fileIntent.extractPreview'
-                : 'chain.ing.src.start',
-          )}
+          {testRevision
+            ? en
+              ? 'Preview test revision'
+              : 'Test Revizyonunu Önizle'
+            : t(
+                scanImage(selected?.fileName)
+                  ? 'fileIntent.ocrPreview'
+                  : spreadsheet(selected?.fileName)
+                    ? 'fileIntent.extractPreview'
+                    : 'chain.ing.src.start',
+              )}
         </Button>
       </div>
     </div>

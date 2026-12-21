@@ -69,6 +69,24 @@ const VALIGN = new Set(['top', 'middle', 'bottom'])
 const SAFE_VALUE = /^[\w\s#,.%()'"-]+$/
 const LINK_SCHEME = /^(https?:|mailto:|file:)/i
 const DATA_IMAGE = /^data:image\/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/=\s]+$/i
+const FILE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+// Only validate the envelope. The editor owns the schema and must treat labels as text.
+function diagramAttribute(node, fileId, src) {
+  const value = node.getAttribute('data-gitsis-diagram')
+  if (!value || value.length > 65536 || !/^[A-Za-z0-9_-]+$/.test(value)) return ''
+  if (fileId ? !FILE_ID.test(fileId) : !/^data:image\/png;base64,/i.test(src)) return ''
+  try {
+    const base64 = value.replace(/-/g, '+').replace(/_/g, '/')
+    const binary = atob(base64)
+    if (btoa(binary).replace(/=+$/, '') !== base64) return ''
+    const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0))
+    JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes))
+    return ` data-gitsis-diagram="${value}"`
+  } catch {
+    return ''
+  }
+}
 
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 const escAttr = (s) => esc(s).replace(/"/g, '&quot;')
@@ -241,6 +259,18 @@ function serialize(node, out, o = {}) {
     }
     case 'img': {
       const fileId = node.getAttribute('data-file-id')
+      const src = (node.getAttribute('src') || '').trim()
+      if (!fileId && !DATA_IMAGE.test(src)) return
+      const diagram = diagramAttribute(node, fileId, src)
+      if (
+        diagram &&
+        !fileId &&
+        !src
+          .slice(src.indexOf(',') + 1)
+          .replace(/\s/g, '')
+          .startsWith('iVBORw0KGgo')
+      )
+        return
       const alt = (node.getAttribute('alt') || '').slice(0, 300)
       const dim = (name) => {
         const v = node.getAttribute(name)
@@ -249,18 +279,9 @@ function serialize(node, out, o = {}) {
         if (/^\d{1,3}%$/.test(v) && Number(v.slice(0, -1)) <= 100) return ` ${name}="${v}"`
         return ''
       }
-      if (fileId) {
-        out.push(
-          `<img data-file-id="${escAttr(fileId)}"${alt ? ` alt="${escAttr(alt)}"` : ''}${dim('width')}${dim('height')}>`,
-        )
-        return
-      }
-      const src = (node.getAttribute('src') || '').trim()
-      if (DATA_IMAGE.test(src)) {
-        out.push(
-          `<img src="${escAttr(src)}"${alt ? ` alt="${escAttr(alt)}"` : ''}${dim('width')}${dim('height')}>`,
-        )
-      }
+      const source = fileId ? `data-file-id="${escAttr(fileId)}"` : `src="${escAttr(src)}"`
+      const label = alt ? ` alt="${escAttr(alt)}"` : ''
+      out.push(`<img ${source}${label}${dim('width')}${dim('height')}${diagram}>`)
       return
     }
     default:

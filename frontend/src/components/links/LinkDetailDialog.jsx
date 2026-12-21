@@ -13,6 +13,7 @@ import LinkRelationPreview from './LinkRelationPreview.jsx'
 import LinkRationaleField from './LinkRationaleField.jsx'
 import { linkTypeLabel } from '../../utils/valueLabels.js'
 import { formatDateTime } from '../../utils/format.js'
+import { documentMenus } from '../../i18n/documentMenus.js'
 
 const REASON_MIN = 3
 
@@ -22,6 +23,8 @@ export default function LinkDetailDialog({
   link,
   rowsById,
   people = [],
+  initialField,
+  canChange = true,
   onClose,
   onRemoved,
   onUpdated,
@@ -51,7 +54,7 @@ export default function LinkDetailDialog({
   }, [open, link?.id])
   const noteChanged = note.trim() !== savedNote
   const saveNote = async () => {
-    if (!noteChanged || saving) return
+    if (!canChange || !noteChanged || saving || busy) return
     setSaving(true)
     setError('')
     setSaved(false)
@@ -70,12 +73,22 @@ export default function LinkDetailDialog({
     }
   }
 
-  const author = link?.createdBy ? people.find(person => person.id === link.createdBy) : null
-  const creatorName = [link?.createdByName, author?.name, author?.displayName, author?.username].find(name => typeof name === 'string' && name.trim() && !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(name.trim()))
+  const author = link?.createdBy ? people.find((person) => person.id === link.createdBy) : null
+  const creatorName = [
+    link?.createdByName,
+    author?.name,
+    author?.displayName,
+    author?.username,
+  ].find(
+    (name) =>
+      typeof name === 'string' &&
+      name.trim() &&
+      !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(name.trim()),
+  )
   const from = link ? rowsById.get(link.fromId) : null
   const to = link ? rowsById.get(link.toId) : null
   const meaningful = (reason.match(/[\p{L}\p{N}]/gu) || []).length
-  const canRemove = meaningful >= REASON_MIN && !busy
+  const canRemove = canChange && meaningful >= REASON_MIN && !busy && !saving
 
   const remove = async () => {
     if (!canRemove) return
@@ -99,15 +112,17 @@ export default function LinkDetailDialog({
       persistent
       footer={
         <>
-          <Button
-            variant="danger"
-            onClick={remove}
-            disabled={!canRemove}
-            loading={busy}
-            data-testid="lw-detail-remove"
-          >
-            {t('lw.detail.remove')}
-          </Button>
+          {canChange && (
+            <Button
+              variant="danger"
+              onClick={remove}
+              disabled={!canRemove}
+              loading={busy}
+              data-testid="lw-detail-remove"
+            >
+              {t('lw.detail.remove')}
+            </Button>
+          )}
           <Button onClick={onClose} data-testid="lw-detail-close">
             {t('common.close')}
           </Button>
@@ -119,9 +134,19 @@ export default function LinkDetailDialog({
           {['Satisfies', 'Verifies'].includes(link.type) ? (
             <LinkRelationPreview type={link.type} from={from} to={to} detail />
           ) : (
-            <p data-testid="lw-detail-type">{from?.code || '—'} · {model.linkName(link.type, 'forward', lang) || linkTypeLabel(link.type, t)} · {to?.code || '—'}</p>
+            <p data-testid="lw-detail-type">
+              {from?.code || '—'} ·{' '}
+              {model.linkName(link.type, 'forward', lang) || linkTypeLabel(link.type, t)} ·{' '}
+              {to?.code || '—'}
+            </p>
           )}
-          <p className="text-xs text-ui-text-3">
+          <p
+            className={
+              initialField === 'suspect'
+                ? 'rounded bg-ui-warn-bg p-2 font-semibold text-ui-text'
+                : 'text-xs text-ui-text-3'
+            }
+          >
             {t('lw.detail.meta', {
               by: creatorName || t('lw.detail.unknownCreator'),
               at: link.createdAt ? formatDateTime(link.createdAt) : '—',
@@ -135,10 +160,11 @@ export default function LinkDetailDialog({
                 setNote(v)
                 setSaved(false)
               }}
-              disabled={saving}
+              disabled={!canChange || saving || busy}
+              initialFocus={initialField === 'rationale'}
               testId="lw-detail-rationale"
             />
-            {(noteChanged || saving) && (
+            {canChange && (noteChanged || saving) && (
               <Button
                 size="sm"
                 onClick={saveNote}
@@ -159,19 +185,26 @@ export default function LinkDetailDialog({
               </p>
             )}
           </div>
-          <label className="block">
-            <span className="mb-1 block text-xs font-semibold text-ui-text-2">
-              {t('lw.detail.reason')}
-            </span>
-            <Input
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-              maxLength={500}
-              placeholder={t('lw.detail.reasonPlaceholder')}
-              aria-required="true"
-              data-testid="lw-detail-reason"
-            />
-          </label>
+          {canChange && (
+            <label className="block">
+              <span className="mb-1 block text-xs text-ui-text-2">
+                {documentMenus(lang).keepItems}
+              </span>
+              <span className="mb-1 block text-xs font-semibold text-ui-text-2">
+                {t('lw.detail.reason')}
+              </span>
+              <Input
+                value={reason}
+                disabled={busy || saving}
+                data-modal-initial-focus={initialField === 'remove' ? '' : undefined}
+                onChange={(e) => setReason(e.target.value)}
+                maxLength={500}
+                placeholder={t('lw.detail.reasonPlaceholder')}
+                aria-required="true"
+                data-testid="lw-detail-reason"
+              />
+            </label>
+          )}
           {error && (
             <p
               role="alert"

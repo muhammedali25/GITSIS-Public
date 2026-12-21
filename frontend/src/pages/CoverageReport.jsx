@@ -20,7 +20,7 @@ import {
   TestResultStackedBar,
 } from '../components/quality/VerificationCharts.jsx'
 import CoverageVisuals from '../components/trace-visuals/CoverageVisuals.jsx'
-import CountUp from '../components/trace-visuals/CountUp.jsx'
+import { AnimatedNumber } from '../components/overview/OverviewMotion.jsx'
 import { ScoreRing } from '../components/common/StatCard.jsx'
 import { TypeBadge, DalBadge, VerificationBadge } from '../components/common/Badge.jsx'
 import { IconShield, IconAlert, IconCheck } from '../components/common/Icons.jsx'
@@ -70,7 +70,7 @@ export default function CoverageReport() {
           <div className="grid grid-cols-3 gap-4 text-center">
             <div>
               <div className="text-3xl font-extrabold text-slate-900 dark:text-white">
-                <CountUp value={cov.total} />
+                <AnimatedNumber value={cov.total} />
               </div>
               <div className="mt-1 text-xs font-medium uppercase text-slate-400">
                 {t('cov.coverable')}
@@ -78,7 +78,7 @@ export default function CoverageReport() {
             </div>
             <div>
               <div className="text-3xl font-extrabold text-emerald-600 dark:text-emerald-400">
-                <CountUp value={cov.coveredCount} />
+                <AnimatedNumber value={cov.coveredCount} />
               </div>
               <div className="mt-1 text-xs font-medium uppercase text-slate-400">
                 {t('cov.covered')}
@@ -86,7 +86,7 @@ export default function CoverageReport() {
             </div>
             <div>
               <div className="text-3xl font-extrabold text-rose-600 dark:text-rose-400">
-                <CountUp value={cov.uncoveredCount} />
+                <AnimatedNumber value={cov.uncoveredCount} />
               </div>
               <div className="mt-1 text-xs font-medium uppercase text-slate-400">
                 {t('cov.uncovered')}
@@ -122,7 +122,7 @@ export default function CoverageReport() {
               }
             >
               <div className="text-2xl font-extrabold tabular-nums">
-                <CountUp value={ver.counts[state]} />
+                <AnimatedNumber value={ver.counts[state]} />
               </div>
               <div className="mt-0.5 text-xs font-semibold">{t(VERIFICATION_LABEL_KEY[state])}</div>
             </div>

@@ -7,6 +7,7 @@ import { changeRequestBlockedIds } from './changeRequests.js';
 import { assertDocumentEdit } from './documentRounds.js';
 import { TEMPLATE_LIMITS } from './docxTemplate.js';
 import { isValidSortKey, keyAfter } from './sortKey.js';
+import { storePurpose } from './documentPurpose.js';
 import { buildOutlinePlan, digest, documentOutline, invalidPlan, limitError } from './outlinePlan.js';
 import {
   assertNarrativeEditable,
@@ -167,6 +168,18 @@ export async function applyOutlineTx(tx, req, doc, type, prepared, creating = fa
     if (!creating || !source.dotx) throw invalidPlan();
     await installFormat(tx, req, doc, type, source.format);
   }
+  return appendPlanTx(tx, req, doc, plan, prepared.word ? 'word' : 'document');
+}
+
+export async function applyPurposeTx(tx, req, doc, type, purpose) {
+  assertClearance(doc.clearanceLevel);
+  await targetForWrite(tx, req, doc.projectId, doc.id);
+  assertNodeKindAllowed(type, 'heading');
+  return appendPlanTx(tx, req, doc, purpose.plan, purpose.cover.purposeKey, purpose.cover);
+}
+
+async function appendPlanTx(tx, req, doc, plan, source, cover = null) {
+  const pid = doc.projectId;
   // Include invisible siblings in capacity and ordering, without returning their keys.
   const [state] = await tx.$queryRaw`
     SELECT COUNT(*)::int AS n, MAX("sortKey" COLLATE "C") FILTER (WHERE "parentNodeId" IS NULL) AS last
@@ -199,6 +212,7 @@ export async function applyOutlineTx(tx, req, doc, type, prepared, creating = fa
   }
   if (state.n + rows.length > DOC_NODE_MAX) throw limitError();
   await tx.documentNode.createMany({ data: rows });
+  if (cover) await storePurpose(tx, doc.id, cover, ids);
   await audit(tx, pid, {
     actor,
     action: 'DOCUMENT_OUTLINE_APPEND',
@@ -208,7 +222,7 @@ export async function applyOutlineTx(tx, req, doc, type, prepared, creating = fa
     clearanceLevel: doc.clearanceLevel,
     message: `Dokümana ${plan.length} başlık ve ${rows.length - plan.length} metin bloğu eklendi.`,
     newValue: JSON.stringify({
-      source: prepared.word ? 'word' : 'document',
+      source,
       headings: plan.length,
       nodes: rows.length,
     }),

@@ -41,7 +41,11 @@ export default function LinkManager({
 
   const subjectId = subject?.id
   const { current, access, retry } = useCheckedLinkPairs({
-    open, projectId, subjectId, model, links,
+    open,
+    projectId,
+    subjectId,
+    model,
+    links,
     rows: [...requirements, ...testCases, ...glossary],
   })
 
@@ -57,10 +61,19 @@ export default function LinkManager({
   const gloById = useMemo(() => Object.fromEntries(glossary.map((g) => [g.id, g])), [glossary])
 
   const initiationOptions = useMemo(
-    () => buildLinkOptions({
-      model, subject, subjectKind, requirements, testCases, glossary, links,
-      t, lang, pairs: current?.pairs,
-    }),
+    () =>
+      buildLinkOptions({
+        model,
+        subject,
+        subjectKind,
+        requirements,
+        testCases,
+        glossary,
+        links,
+        t,
+        lang,
+        pairs: current?.pairs,
+      }),
     [subject, subjectKind, requirements, testCases, glossary, links, t, lang, model, current],
   )
 

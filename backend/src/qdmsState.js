@@ -15,6 +15,7 @@ export function qdmsRights({
   canPublish,
   roleKey,
   publisherUnavailable = false,
+  handoffVerified = false,
   enabled,
   ready,
   now = Date.now(),
@@ -31,8 +32,8 @@ export function qdmsRights({
     canEdit: isOwner && (editable || !flow),
     canComment: free && active.includes(actor) && !isOwner,
     canReview: online && isOwner && stage === 'draft',
-    canControl: online && isOwner && stage === 'review_closed',
-    canSubmit: online && isOwner && stage === 'control_closed',
+    canControl: online && isOwner && stage === 'review_closed' && handoffVerified,
+    canSubmit: online && isOwner && stage === 'control_closed' && handoffVerified,
     canApprove: online && stage === 'approval' && flow.approverId === actor,
     canPublish: online && stage === 'approved' && flow.publisherId === actor && canPublish,
     // Only resume the existing command. This grants no participant or download rights.

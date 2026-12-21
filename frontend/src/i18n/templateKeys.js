@@ -765,7 +765,12 @@ const ROWS = [
   ],
 
   // --- Dışa aktarma menüsü ve penceresi --------------------------------------------------------------
-  ['tpl.export.default', 'Varsayılan profille (Word)', 'With the default profile (Word)'],
+  ['tpl.export.default', 'Word · Genel Çıktı', 'Word · General Export'],
+  [
+    'tpl.export.unbound',
+    'Kalite şablonu seçilmemiş. Uygun şablonları Kapak Bilgileri’nde görebilirsiniz.',
+    'No quality template selected. See Cover Details for compatible templates.',
+  ],
   ['tpl.export.html', 'Yazdırılabilir HTML', 'Printable HTML'],
   ['tpl.export.options', 'Seçeneklerle…', 'With options…'],
   ['tpl.export.title', 'Dokümanı seçeneklerle dışa aktar', 'Export the document with options'],
@@ -794,6 +799,164 @@ const ROWS = [
     'Ignore the uploaded template for this output',
   ],
   ['tpl.export.template.none', 'Şablonsuz (eski yazıcı)', 'No template (legacy writer)'],
+  ['tpl.source.tdk04', 'TDK 04 · Teknik Şartname', 'TDK 04 · Technical Specification'],
+  ['tpl.source.tdk14a', 'TDK 14A · Yazılım Test Planı', 'TDK 14A · Software Test Plan'],
+  [
+    'tpl.source.tdk14b',
+    'TDK 14B · Sistem ve Donanım Test Planı',
+    'TDK 14B · System and Hardware Test Plan',
+  ],
+  ['tpl.source.tdk15', 'TDK 15 · Sistem Gereksinimleri', 'TDK 15 · System Requirements'],
+  ['tpl.source.tdk16', 'TDK 16 · Sistem Mimari Tasarım', 'TDK 16 · System Architectural Design'],
+  [
+    'tpl.source.tdk17',
+    'TDK 17 · Arayüz Gereksinim Dokümanı',
+    'TDK 17 · Interface Requirements Specification',
+  ],
+  ['tpl.source.tdk18', 'TDK 18 · Arayüz Tasarım Dokümanı', 'TDK 18 · Interface Design Description'],
+  [
+    'tpl.source.tdk19',
+    'TDK 19 · Konfigürasyon Elemanı Gereksinimleri',
+    'TDK 19 · Configuration Item Requirements',
+  ],
+  [
+    'tpl.source.tdk20',
+    'TDK 20 · Konfigürasyon Elemanı Tasarım Dokümanı',
+    'TDK 20 · Software Design Description',
+  ],
+  ['tpl.source.tdk21', 'TDK 21 · Test Açıklama Dokümanı', 'TDK 21 · Test Description'],
+  ['tpl.source.tdk22', 'TDK 22 · Test Raporu', 'TDK 22 · Test Report'],
+  [
+    'tpl.source.tdk24',
+    'TDK 24 · Versiyon Açıklama Dokümanı',
+    'TDK 24 · Software Version Description',
+  ],
+  [
+    'tpl.source.tdk29',
+    'TDK 29 · Donanım Konfigürasyon Elemanı Tasarım Tanımları Dokümanı',
+    'TDK 29 · Hardware Design Description',
+  ],
+  ['tpl.source.tdk31', 'TDK 31 · Arayüz Kontrol Dokümanı', 'TDK 31 · Interface Control Document'],
+  [
+    'tpl.source.tdk38',
+    'TDK 38 · Konfigürasyon Durum Değerlendirme Raporu',
+    'TDK 38 · Configuration Status Assessment Report',
+  ],
+  [
+    'tpl.source.tdk14a.hint',
+    'Yazılım testlerinin kapsamı, ortamı ve takvimi · Word',
+    'Software test scope, environment and schedule · Word',
+  ],
+  [
+    'tpl.export.tdk14bMatrix',
+    'TDK 14B · Test Planı Ekleri (Excel)',
+    'TDK 14B · Test Plan Annexes (Excel)',
+  ],
+  [
+    'tpl.export.tdk14bMatrix.hint',
+    'Sistem ve donanım test planının eklerini taslak Excel dosyası olarak indir.',
+    'Download the system and hardware test plan annexes as a draft Excel workbook.',
+  ],
+  [
+    'tpl.export.tdk14bMatrixDone',
+    'TDK 14B test planı ekleri indirildi · {file}',
+    'TDK 14B test plan annexes downloaded · {file}',
+  ],
+  [
+    'tpl.source.tdk14b.hint',
+    'Sistem ve donanım testleri için yöntemler ve kaynaklar · Word',
+    'Methods and resources for system and hardware tests · Word',
+  ],
+  [
+    'tpl.source.tdk16.hint',
+    'Sistem bileşenleri ve arayüzleri · Word',
+    'System components and interfaces · Word',
+  ],
+  [
+    'tpl.source.tdk17.hint',
+    'Arayüz gereksinimleri, doğrulama yöntemleri ve izlenebilirlik · Word',
+    'Interface requirements, verification methods and traceability · Word',
+  ],
+  [
+    'tpl.source.tdk18.hint',
+    'Arayüz tarafları, veri biçimleri ve iletişim protokolleri · Word',
+    'Interfacing entities, data formats and communication protocols · Word',
+  ],
+  [
+    'tpl.source.tdk19.hint',
+    'Konfigürasyon elemanına ait gereksinimler ve izlenebilirlik · Word',
+    'Configuration item requirements and traceability · Word',
+  ],
+  [
+    'tpl.source.tdk20.hint',
+    'Yazılım mimarisi, tasarım kararları ve birimlerin ayrıntılı tasarımı · Word',
+    'Software architecture, design decisions and detailed unit design · Word',
+  ],
+  [
+    'tpl.source.tdk24.hint',
+    'Sürüm içeriği, değişiklikler, kurulum ve bilinen sorunlar · Word',
+    'Version contents, changes, installation and known issues · Word',
+  ],
+  [
+    'tpl.source.tdk29.hint',
+    'Donanım mimarisi, kaynak kullanımı ve ayrıntılı tasarım · Word',
+    'Hardware architecture, resource usage and detailed design · Word',
+  ],
+  [
+    'tpl.source.tdk31.hint',
+    'Mekanik/fiziksel arayüzler, elektriksel arayüzler ve veri arayüzleri · Word',
+    'Mechanical/physical, electrical and data interfaces · Word',
+  ],
+  [
+    'tpl.source.tdk38.hint',
+    'Kapak Bilgileri’nde kayıtlı dönem için konfigürasyon durumu · Word',
+    'Configuration status for the period saved in Cover details · Word',
+  ],
+  [
+    'tpl.err.TDK28_INVALID',
+    'Kapak Bilgileri’nde TDK 28 ayarlarını, proje kodunu ve varsa KE kodunu kontrol edin.',
+    'Check the TDK 28 settings, project code and any CI code in Cover details.',
+  ],
+  [
+    'tpl.err.TDK28_EXHAUSTED',
+    'Bu TDK 28 numara serisi doldu. Yeni madde için numara düzenini kontrol edin.',
+    'This TDK 28 sequence is full. Check the numbering settings for new items.',
+  ],
+  [
+    'tpl.err.TDK28_CONFLICT',
+    'Bu TDK 28 numarası kullanımda. Dokümanı yenileyip tekrar deneyin.',
+    'This TDK 28 number is in use. Refresh the document and try again.',
+  ],
+  [
+    'tpl.err.tdk38Period',
+    'Kapak Bilgileri’nde dönem başlangıç ve bitiş tarihlerini kaydedip tekrar indirin.',
+    'Save the start and end dates in Cover details, then download again.',
+  ],
+  [
+    'tpl.source.tdk04.hint',
+    'İsterler ve muayene tablosu · Word',
+    'Requirements and inspection table · Word',
+  ],
+  [
+    'tpl.source.tdk15.hint',
+    'Yöntemler ve izlenebilirlik · Word',
+    'Methods and traceability · Word',
+  ],
+  [
+    'tpl.source.tdk21.hint',
+    'Adımlar ve beklenen sonuçlar · Word',
+    'Steps and expected results · Word',
+  ],
+  [
+    'tpl.source.tdk22.hint',
+    'Güncel sonuçlar ve koşum günlüğü · Word',
+    'Results and execution log · Word',
+  ],
+  [
+    'tpl.err.TDK_SOURCE',
+    'Bu biçim için uygun maddeler içeren güncel bir doküman seçin.',
+    'Select a live document with compatible items.',
+  ],
   [
     'tpl.export.template.none.hint',
     'Şablon motorunu kullanmayan önceki çıktı biçimi',
@@ -1505,7 +1668,7 @@ const ROWS = [
   ['tpl.rt.live', 'Güncel veri', 'Live data'],
   ['tpl.rt.export.run', "Word'e aktar", 'Export to Word'],
   ['tpl.rt.exported', '{file} indirildi.', '{file} downloaded.'],
-  ['tpl.rt.import.title', 'Dönen dosyayı içe al', 'Import the returned file'],
+  ['tpl.rt.import.title', 'Dönen Dosyayı İçe Aktar', 'Import the returned file'],
   [
     'tpl.rt.import.drop',
     'Dönen Word dosyasını buraya bırakın ya da seçin',

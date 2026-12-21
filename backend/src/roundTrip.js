@@ -50,6 +50,7 @@ import { richPlainText } from './richText.js';
 import { compareRevision, reviewDelta, unorderedFields } from './roundTripReview.js';
 import { cleanRichText } from './sanitize.js';
 import { placeItemNodeTx, ensureRulesAfterPlacementTx, loadDocument } from './specDocuments.js';
+import { nextTdk28Ids } from './tdk28.js';
 import { revisionDocumentForWrite, revisionPlacementType } from './revisionDocument.js';
 import { currentModel, componentKeyOf } from './dataModel.js';
 import { allowedTypes, permits, userPermissions } from './permissions.js';
@@ -253,6 +254,7 @@ async function planImport(req, pid, doc, parsed) {
         richProof = { entry, manifest: exported.rich };
         try {
           html = await restoreRoundTripField(prisma, pid, entry, exported.rich, {
+            sourceHtml: live,
             perms,
             clearanceLevel: current.clearanceLevel,
           });
@@ -725,6 +727,7 @@ async function executeImport(req, pid, doc, plan, parsed, { mode, fileName, sele
               throw anchorChanged();
             body[edit.field] = edit.richProof
               ? await restoreRoundTripField(tx, pid, edit.richProof.entry, edit.richProof.manifest, {
+                  sourceHtml: item.row[edit.field],
                   perms: await userPermissions(tx, scoped),
                   clearanceLevel: item.clearanceLevel,
                 })
@@ -851,6 +854,7 @@ async function executeImport(req, pid, doc, plan, parsed, { mode, fileName, sele
               const author = await authorNameOf(scoped, tx);
               const created = await createRequirementTx(tx, pid, project, {
                 type,
+                textId: (await nextTdk28Ids(tx, pid, current))?.[0],
                 description: cleanRichText(op.html),
                 clearanceLevel: Math.max(current.clearanceLevel, plan.exp.clearanceLevel),
                 author,

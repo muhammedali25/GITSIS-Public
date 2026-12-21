@@ -5,6 +5,7 @@ import { useLang } from '../../context/LanguageContext.jsx'
 import { formatDate, formatDateTime, formatRelativeTime } from '../../utils/format.js'
 import { notificationText } from '../../utils/serverText.js'
 import { Tooltip } from '../ui/index.js'
+import ContextActions, { actionTarget } from '../ui/ContextActions.jsx'
 import {
   BASELINE_NOTIFICATION_TYPES,
   CATEGORY_ORDER,
@@ -21,8 +22,16 @@ export function formatDueDate(iso, lang) {
   return formatDate(d)
 }
 
-export function NotificationRow({ n, onOpen, onToggleRead, toggleDisabled = false }) {
+export function NotificationRow({
+  n,
+  onOpen,
+  onToggleRead,
+  toggleDisabled = false,
+  onUnread,
+  onPreferences,
+}) {
   const { t, lang } = useLang()
+  const en = lang === 'en'
   const { title, body } = notificationText(n, t, lang)
   const timestamp = n.updatedAt || n.createdAt
   const validTime = timestamp && Number.isFinite(new Date(timestamp).getTime())
@@ -32,6 +41,7 @@ export function NotificationRow({ n, onOpen, onToggleRead, toggleDisabled = fals
     !BASELINE_NOTIFICATION_TYPES[n.type] && !n.redacted ? notificationKindKey(n.type) : null
   return (
     <li
+      {...actionTarget}
       data-testid="notification-item"
       data-notification-id={n.id}
       data-read={n.read ? 'true' : 'false'}
@@ -45,6 +55,7 @@ export function NotificationRow({ n, onOpen, onToggleRead, toggleDisabled = fals
       <Tooltip label={exactTime}>
         <button
           type="button"
+          data-context-delegate=""
           onClick={() => onOpen(n)}
           aria-description={exactTime}
           className="ui-focus min-w-0 flex-1 rounded text-left"
@@ -110,6 +121,40 @@ export function NotificationRow({ n, onOpen, onToggleRead, toggleDisabled = fals
       >
         {n.read ? t('review.notif.markUnread') : t('review.notif.markRead')}
       </button>
+      <ContextActions
+        label={n.redacted ? t('review.notif.title') : title || t('review.notif.title')}
+        items={[
+          !n.redacted &&
+            n.target?.page &&
+            onOpen && {
+              key: 'open',
+              label: en ? 'Open Related Record' : 'İlgili Kaydı Aç',
+              onSelect: () => onOpen(n),
+            },
+          onToggleRead && {
+            key: 'toggle',
+            disabled: toggleDisabled,
+            label: n.read
+              ? en
+                ? 'Mark as Unread'
+                : 'Okunmadı Olarak İşaretle'
+              : en
+                ? 'Mark as Read'
+                : 'Okundu Olarak İşaretle',
+            onSelect: () => onToggleRead(n),
+          },
+          onUnread && {
+            key: 'unread',
+            label: en ? 'Show Unread Only' : 'Yalnız Okunmayanları Göster',
+            onSelect: onUnread,
+          },
+          onPreferences && {
+            key: 'prefs',
+            label: en ? 'Open Notification Preferences' : 'Bildirim Tercihlerini Aç',
+            onSelect: onPreferences,
+          },
+        ]}
+      />
     </li>
   )
 }
@@ -118,6 +163,8 @@ export default function NotificationList({
   items,
   onOpen,
   onToggleRead,
+  onUnread,
+  onPreferences,
   grouped = true,
   toggleDisabled = false,
 }) {
@@ -132,6 +179,8 @@ export default function NotificationList({
             onOpen={onOpen}
             onToggleRead={onToggleRead}
             toggleDisabled={toggleDisabled}
+            onUnread={onUnread}
+            onPreferences={onPreferences}
           />
         ))}
       </ul>
@@ -155,6 +204,8 @@ export default function NotificationList({
                 onOpen={onOpen}
                 onToggleRead={onToggleRead}
                 toggleDisabled={toggleDisabled}
+                onUnread={onUnread}
+                onPreferences={onPreferences}
               />
             ))}
           </ul>

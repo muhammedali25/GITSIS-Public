@@ -6,6 +6,7 @@ import { useApp } from '../context/AppContext.jsx'
 import useLoadMoreSentinel from '../hooks/useLoadMoreSentinel.js'
 import { useAuth } from '../context/AuthContext.jsx'
 import { useLang } from '../context/LanguageContext.jsx'
+import { moveToBin } from '../utils/navigationMotion.js'
 import { typeLabel } from '../utils/valueLabels.js'
 import * as data from '../services/dataService.js'
 import * as api from '../services/apiClient.js'
@@ -15,6 +16,7 @@ import ReasonModal from '../components/common/ReasonModal.jsx'
 import { TabList, tabPanelProps } from '../components/common/Tabs.jsx'
 import { IconTrash, IconReset } from '../components/common/Icons.jsx'
 import Modal from '../components/common/Modal.jsx'
+import ContextActions, { actionTarget } from '../components/ui/ContextActions.jsx'
 import { explicitSubmit } from '../components/ui/explicitSubmit.js'
 import { trashBulk, plusErrorText } from '../admin/adminPlusService.js'
 import '../styles/admin-plus.css'
@@ -147,7 +149,9 @@ function archiveError(error, t) {
 function TrashRows({ tab }) {
   const { projectId, refresh, assignees } = useApp()
   const { can, isProjectLead } = useAuth()
-  const { t } = useLang()
+  const { t, lang } = useLang()
+  const en = lang === 'en'
+  const [reasonId, setReasonId] = useState(null)
   const archived = tab === 'file' || tab === 'document'
   const [restoreTarget, setRestoreTarget] = useState(null)
   const [rows, setRows] = useState([])
@@ -250,6 +254,7 @@ function TrashRows({ tab }) {
     }
     if (tab === 'document') invalidateSpecDocuments(projectId)
     if (my !== epoch.current) return
+    moveToBin(restoreTarget.id, true, tab === 'file')
     setRestoreTarget(null)
     setNotice(t('trashPlus.restored'))
     await load()
@@ -325,10 +330,13 @@ function TrashRows({ tab }) {
         message: plusErrorText({ code: x.code, message: x.error }, t, x.error),
       })),
     )
-    const summary = t(action === 'purge' ? 'adp.trash.purgedSummary' : 'adp.trash.restoredSummary', {
-      done: res?.done ?? 0,
-      failed: res?.failed ?? 0,
-    })
+    const summary = t(
+      action === 'purge' ? 'adp.trash.purgedSummary' : 'adp.trash.restoredSummary',
+      {
+        done: res?.done ?? 0,
+        failed: res?.failed ?? 0,
+      },
+    )
     const partial = action === 'restore' && res?.results?.some(hasSkippedLinks)
     setNotice(partial ? `${summary} ${t('trashPlus.linksSkipped')}` : summary)
     await load()
@@ -354,9 +362,62 @@ function TrashRows({ tab }) {
     setEvidence(null)
     await load()
   }
+  const reasonRow = reasonId && rows.find((r) => r.id === reasonId)
+  const rowLabel = (r) => r.text_id || r.title || r.term || t('trash.th.actions')
+  const rowActions = (r) => {
+    const inSelection = canSelect && selected.has(r.id)
+    return [
+      canRestore && {
+        key: 'restore',
+        label: en ? 'Restore' : 'Geri Yükle',
+        disabled: bulkBusy,
+        onSelect: () => restore(r),
+      },
+      r.deleteReason && {
+        key: 'reason',
+        label: en ? 'Show Deletion Reason' : 'Silme Gerekçesini Göster',
+        onSelect: () => setReasonId(r.id),
+      },
+      inSelection &&
+        selected.size > 1 &&
+        can('delete') && {
+          key: 'bulk',
+          label: (en ? 'Restore Selected' : 'Seçilenleri Geri Yükle') + ' (' + selected.size + ')',
+          separatorBefore: true,
+          disabled: bulkBusy,
+          onSelect: bulkRestore,
+        },
+      inSelection && {
+        key: 'clear',
+        label: en ? 'Clear Selection' : 'Seçimi Temizle',
+        disabled: bulkBusy,
+        onSelect: () => setSelected(new Set()),
+      },
+      !archived &&
+        isProjectLead && {
+          key: 'purge',
+          label: en ? 'Review Permanent Deletion' : 'Kalıcı Silme İsteğini Aç',
+          danger: true,
+          separatorBefore: true,
+          disabled: bulkBusy,
+          onSelect: () => setPurgeTarget(r),
+        },
+    ]
+  }
 
   return (
     <div className="space-y-4">
+      {reasonRow && (
+        <Modal
+          open
+          title={t('trash.th.reason')}
+          onClose={() => setReasonId(null)}
+          maxWidth="max-w-md"
+        >
+          <p className="break-words font-semibold">{rowLabel(reasonRow)}</p>
+          <p className="mt-2 whitespace-pre-wrap break-words">{reasonRow.deleteReason}</p>
+        </Modal>
+      )}
       {tab === 'requirement' && can('delete') && (
         <label className="flex items-center gap-2 text-sm text-slate-700 dark:text-slate-200">
           <input
@@ -504,7 +565,7 @@ function TrashRows({ tab }) {
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                 {rows.map((r) => (
-                  <tr key={r.id}>
+                  <tr key={r.id} data-motion-doc={archived ? r.id : undefined} {...actionTarget}>
                     {canSelect && (
                       <td className="px-4 py-3">
                         <input
@@ -536,9 +597,11 @@ function TrashRows({ tab }) {
                     </td>
                     <td className="px-4 py-3 text-xs">{r.deleteReason || '—'}</td>
                     <td className="whitespace-nowrap px-4 py-3 text-right">
-                      <div className="flex justify-end gap-2">
+                      <div className="flex items-center justify-end gap-2">
+                        <ContextActions label={rowLabel(r)} items={rowActions(r)} />
                         {canRestore && (
                           <button
+                            data-context-delegate=""
                             className="btn-secondary !py-1 text-xs"
                             onClick={() => restore(r)}
                           >

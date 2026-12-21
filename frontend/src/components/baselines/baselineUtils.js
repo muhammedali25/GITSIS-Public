@@ -1,4 +1,4 @@
-import {versionNumber} from '../../utils/docRevision.js'
+import { versionNumber } from '../../utils/docRevision.js'
 // ============================================================================
 //  baselineUtils.js — Belge baseline'ı ekranlarının saf yardımcıları: hata metni, imza durumu,
 //  fark gruplama, alan etiketi ve değer biçimleme. Sözleşme: 11-belge-baseline-api-sozlesmesi.md.
@@ -273,6 +273,8 @@ export const fieldLabelKey = (f, entityType) => {
   return KNOWN_FIELDS.has(f) ? `bl.field.${f}` : null
 }
 export function fieldLabel(f, t, entityType) {
+  if (f === 'euroOfficeHash') return t('exportUx.fileContent')
+  if (f === 'euroOfficeFormat' || f === 'officeFormat') return t('exportUx.fileFormat')
   const attr = /^attributes.(.+)$/.exec(String(f))
   if (attr) return t('bl.field.attributeOf', { key: attr[1] })
   const k = fieldLabelKey(f, entityType)
@@ -287,4 +289,5 @@ export const redlineOf = (fc) =>
 export { withNoScriptCsp } from '../../utils/documentView.js'
 
 /** "Son baseline" çipinin kısa metni. */
-export const baselineShort = (b) => (b ? b.versionLabel ? versionNumber(b.versionLabel) : b.name : '')
+export const baselineShort = (b) =>
+  b ? (b.versionLabel ? versionNumber(b.versionLabel) : b.name) : ''

@@ -1,3 +1,4 @@
+import { formatDateTime } from '../../utils/format.js'
 import { useEffect, useId, useRef, useState } from 'react'
 import { useLang } from '../../context/LanguageContext.jsx'
 import useRefreshAfterImport from '../../hooks/useRefreshAfterImport.js'
@@ -11,12 +12,11 @@ const button = 'btn-secondary text-sm disabled:opacity-50'
 const countKeys = ['documents', 'nodes', 'requirements', 'tests', 'updates', 'links']
 
 function Summary({ batch }) {
-  const { t, lang } = useLang()
+  const { t } = useLang()
   return (
     <div className="space-y-1 text-sm">
       <p className="font-semibold">
-        {t(`importUndo.${batch.kind}`)} · {new Date(batch.createdAt).toLocaleString(lang)} ·{' '}
-        {batch.id.slice(0, 8)}
+        {t(`importUndo.${batch.kind}`)} · {formatDateTime(batch.createdAt)} · {batch.id.slice(0, 8)}
       </p>
       <p className="text-ui-text-2">
         {countKeys

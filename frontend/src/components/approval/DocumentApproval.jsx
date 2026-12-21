@@ -513,7 +513,8 @@ export default function DocumentApproval({
     }
   }
 
-  const param = inRouter && !paused ? <ApprovalParam onOpen={openPanel} onOpenChanges={onOpenChanges} /> : null
+  const param =
+    inRouter && !paused ? <ApprovalParam onOpen={openPanel} onOpenChanges={onOpenChanges} /> : null
 
   if (!view && loadError)
     return (

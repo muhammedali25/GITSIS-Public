@@ -16,6 +16,7 @@ import { useInRouterContext, useSearchParams } from 'react-router-dom'
 import { useApp } from '../../context/AppContext.jsx'
 import { useAuth } from '../../context/AuthContext.jsx'
 import { useLang } from '../../context/LanguageContext.jsx'
+import { moveToBin } from '../../utils/navigationMotion.js'
 import { recordLabel } from '../../utils/format.js'
 import { useCreateIntent } from '../../hooks/useCreateIntent.js'
 import {
@@ -29,6 +30,7 @@ import {
 import { IconAlert, IconInfo, IconPlus } from '../../components/common/Icons.jsx'
 import { typeAllowsKind } from '../../components/spec/documentModel.js'
 import { isDedicatedType } from '../../utils/docTypeFeatures.js'
+import { nativeDocumentFormat } from '../../utils/documentView.js'
 import ReasonModal from '../../components/common/ReasonModal.jsx'
 import ItemStatusBadge from '../../components/approval/ItemStatusBadge.jsx'
 import useQdmsWorkflow, { qdmsPolicy } from '../../components/qdms/useQdmsWorkflow.js'
@@ -38,6 +40,10 @@ import ReopenDocumentDialog, {
 } from '../../components/approval/ReopenDocumentDialog.jsx'
 import { decisionIndex } from '../../utils/itemStatus.js'
 import DocumentMap from '../../components/docmap/DocumentMap.jsx'
+import ContextActions, { actionTarget } from '../../components/ui/ContextActions.jsx'
+import { documentMenus } from '../../i18n/documentMenus.js'
+import DuplicateDialog from '../../components/docmap/DuplicateDialog.jsx'
+import Modal from '../../components/common/Modal.jsx'
 import DocumentRelations from '../../components/overview/DocumentRelations.jsx'
 import { useProjectName } from '../../components/docmap/useProjectName.js'
 import { useUiPref } from '../../utils/uiPrefs.js'
@@ -62,7 +68,12 @@ import {
   placeRequirements,
   specErrorText,
 } from '../../services/specDocumentsService.js'
-import { emitNotice } from '../../utils/notify.js'
+import { emitApiError, emitNotice } from '../../utils/notify.js'
+import {
+  duplicateSpecDocument,
+  saveDocumentMapPositions,
+} from '../../services/documentMapService.js'
+import { requestNewTextEditor } from '../../components/spec/newTextEditor.js'
 import { revisionHint } from '../../utils/docRevision.js'
 import QueryBar from '../../components/query/QueryBar.jsx'
 import QueryMore from '../../components/query/QueryMore.jsx'
@@ -115,7 +126,18 @@ function Counts({ d, t }) {
   )
 }
 
-
+// The same visible columns must have the same widths across all document groups.
+const columnWidths = {
+  code: 86,
+  title: 196,
+  version: 162,
+  status: 128,
+  docComponent: 132,
+  content: 218,
+  clearance: 124,
+  owner: 148,
+  actions: 204,
+}
 const VIEW_LABELS = {
   diagram: 'dmap.view.map',
   list: 'vdg.view.list',
@@ -183,17 +205,7 @@ export default function SpecDocuments({ onNavigate }) {
   const [qText, setQText, queryParams] = useQueryText('spec-documents')
   const catalog = useMemo(
     () =>
-      [
-        'code',
-        'title',
-        'version',
-        'status',
-        'docComponent',
-        'content',
-        'clearance',
-        'owner',
-        'actions',
-      ].map((key) => ({
+      Object.keys(columnWidths).map((key) => ({
         key,
         label: t(`spec.col.${key === 'docComponent' ? 'component' : key}`),
         locked: key === 'code' || key === 'actions',
@@ -215,6 +227,8 @@ export default function SpecDocuments({ onNavigate }) {
     filters,
     onApplyFilters: applyFilters,
   })
+  const menuWidth = 48
+  const listWidth = vw.columnKeys.reduce((sum, key) => sum + columnWidths[key], menuWidth)
   const tq = useTableQuery({
     entity: 'document',
     rowLayout: vw.rowLayout,
@@ -254,6 +268,23 @@ export default function SpecDocuments({ onNavigate }) {
     [qb.active, qb.status, shownDocs],
   )
   const fullDoc = (d) => documents.find((x) => x.id === d.id) || d
+  const contentLabel = (d) => {
+    if (nativeDocumentFormat(d) === 'xlsx')
+      return lang === 'en' ? 'Spreadsheet · XLSX' : 'Hesap Tablosu · XLSX'
+    const purpose = d.type?.authoringPurpose
+    return ['requirement', 'design', 'analysis', 'structured', 'test', 'text'].includes(purpose)
+      ? t(`spec.new.content.${purpose}`)
+      : null
+  }
+  const commentOnly = (d) =>
+    d.commentOnly ||
+    ((nativeDocumentFormat(d) ||
+      (d.type ?? types.find((ty) => ty.key === d.typeKey))?.authoringPurpose === 'text') &&
+      (!currentUser?.id || currentUser.id !== d.ownerId))
+  const manageFromMap = (open) => (entry) => {
+    const doc = fullDoc(entry)
+    if (!entry.commentOnly && !commentOnly(doc)) open(doc)
+  }
   const page = paginate(orderedDocs, qb.active ? 0 : vw.rowLayout.pageSize, vw.page)
   const groups = groupByType(page.rows, types)
   // Yeni belge diyaloğu: null = kapalı; { typeKey, parentId, linkTo?, position? } = önceden seçili
@@ -284,6 +315,12 @@ export default function SpecDocuments({ onNavigate }) {
   // K1-F3: onaylı belgenin durumu özelliklerden değiştirilemez; yeniden açma penceresi buradan açılır.
   const [reopenDoc, setReopenDoc] = useState(null)
   const [delDoc, setDelDoc] = useState(null)
+  const [duplicateId, setDuplicateId] = useState(null)
+  const [numberId, setNumberId] = useState(null)
+  const numberDoc = numberId && documents.find((d) => d.id === numberId)
+  const duplicateDoc =
+    canManage && duplicateId && documents.find((d) => d.id === duplicateId && !commentOnly(d))
+  const labels = documentMenus(lang)
   const targetDoc = propsDoc || reopenDoc
   const workflow = useQdmsWorkflow(projectId, targetDoc?.id, currentUser?.id)
   const knownProcess =
@@ -325,6 +362,36 @@ export default function SpecDocuments({ onNavigate }) {
     (d) => onNavigate('spec-document', `doc=${encodeURIComponent(d.id)}`),
     [onNavigate],
   )
+
+  const rowActions = (d) => {
+    const manage = canManage && !commentOnly(d)
+    return [
+      { key: 'open', label: labels.open, onSelect: () => openDoc(d) },
+      onNavigate && {
+        key: 'compare',
+        label: labels.compare,
+        onSelect: () => onNavigate('spec-document', comparisonSearch(d.id)),
+      },
+      {
+        key: 'map',
+        label: labels.map,
+        onSelect: () => {
+          setMapPlace({ documentId: d.id })
+          setView('diagram')
+        },
+      },
+      manage && { key: 'props', label: labels.props, onSelect: () => setPropsDoc(d) },
+      { key: 'number', label: labels.number, onSelect: () => setNumberId(d.id) },
+      manage && { key: 'dup', label: labels.duplicate, onSelect: () => setDuplicateId(d.id) },
+      manage && {
+        key: 'delete',
+        label: labels.deleteImpact,
+        danger: true,
+        separatorBefore: true,
+        onSelect: () => setDelDoc(d),
+      },
+    ]
+  }
 
   // --- Belgesiz maddeler (gereksinim | test) ---
   const [unf, setUnf] = useState(NO_UNFILED)
@@ -441,6 +508,7 @@ export default function SpecDocuments({ onNavigate }) {
 
   const confirmDelete = async (reason) => {
     const res = await deleteSpecDocument(projectId, delDoc.id, reason)
+    moveToBin(delDoc.id)
     setDelDoc(null)
     invalidateSpecDocuments(projectId)
     setMapReload((n) => n + 1)
@@ -463,12 +531,18 @@ export default function SpecDocuments({ onNavigate }) {
     <div
       ref={tq.tableRef}
       data-spec-view={view}
-      className={view === 'diagram' ? 'gx-map-page flex h-full min-h-[320px] flex-col gap-1.5' : 'space-y-2'}
+      className={
+        view === 'diagram'
+          ? 'gx-map-page flex h-full min-h-0 min-w-0 flex-col gap-1.5'
+          : 'space-y-2'
+      }
       data-testid="spec-documents"
     >
       <div className="gx-page-bar" data-testid="spec-documents-header">
         <HeadingHelp title={t('spec.nav.documents')} help={t('page.specDocuments.sub')}>
-          <h1 className="text-base font-bold tracking-tight text-ui-text">{t('spec.nav.documents')}</h1>
+          <h1 className="text-base font-bold tracking-tight text-ui-text">
+            {t('spec.nav.documents')}
+          </h1>
         </HeadingHelp>
         <Tabs
           variant="segment"
@@ -498,11 +572,22 @@ export default function SpecDocuments({ onNavigate }) {
           <span className="hidden xl:inline">{t('page.vModelGuide.title')}</span>
         </button>
         {view === 'diagram' ? (
-          <div ref={setMapToolbarHost} className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-x-1 gap-y-1 empty:hidden" />
-        ) : canManage && (
-          <Button variant="primary" size="sm" className="ml-auto" onClick={() => setNewOpen(true)} data-testid="new-document">
-            <IconPlus size={14} /> {t('spec.new.button')}
-          </Button>
+          <div
+            ref={setMapToolbarHost}
+            className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-x-1 gap-y-1 empty:hidden"
+          />
+        ) : (
+          canManage && (
+            <Button
+              variant="primary"
+              size="sm"
+              className="ml-auto"
+              onClick={() => setNewOpen(true)}
+              data-testid="new-document"
+            >
+              <IconPlus size={14} /> {t('spec.new.button')}
+            </Button>
+          )
         )}
       </div>
 
@@ -564,13 +649,14 @@ export default function SpecDocuments({ onNavigate }) {
       ) : view === 'diagram' ? (
         <DocumentMap
           toolbarHost={mapToolbarHost}
+          demoAccount={currentUser}
           projectId={projectId}
           projectName={projectName}
           canManage={canManage}
           onOpen={openDoc}
           onNavigate={onNavigate}
-          onProps={canManage ? (d) => setPropsDoc(fullDoc(d)) : undefined}
-          onDelete={canManage ? (d) => setDelDoc(fullDoc(d)) : undefined}
+          onProps={canManage ? manageFromMap(setPropsDoc) : undefined}
+          onDelete={canManage ? manageFromMap(setDelDoc) : undefined}
           onChanged={() => invalidateSpecDocuments(projectId)}
           queryFilter={mapQuery}
           onClearQuery={() => setQText('')}
@@ -607,169 +693,194 @@ export default function SpecDocuments({ onNavigate }) {
           {qb.active && qb.status === 'ready' && shownDocs.length === 0 && (
             <EmptyState title={t('qry.noResults')} hint={t('qry.noResultsHint')} />
           )}
-          {groups.map((g) => (
-            <section key={g.key} aria-labelledby={`grp-${g.key}`} data-testid={`group-${g.key}`}>
-              <h2
-                id={`grp-${g.key}`}
-                className="mb-1.5 flex items-baseline gap-2 text-sm font-bold text-ui-text"
-              >
-                {g.type
-                  ? g.type.name
-                  : t(g.key === '_dedicated' ? 'spec.group.documents' : 'spec.group.other')}
-                {g.type && (
-                  <span className="font-mono text-xs font-semibold text-ui-text-3">
-                    {g.type.shortCode}
-                  </span>
-                )}
-                <span className="text-xs font-medium text-ui-text-3">{g.docs.length}</span>
-              </h2>
-              <div className="overflow-x-auto rounded-lg border border-ui-line bg-ui-surface shadow-e1">
-                <table className="w-full min-w-[860px] text-left text-[13px]">
-                  <thead className="bg-ui-surface-2 text-[11px] font-bold uppercase tracking-wide text-ui-text-3">
-                    <tr>
+          <div className="max-w-full space-y-2 overflow-x-auto" data-testid="doc-list-scroll">
+            {groups.map((g) => (
+              <section key={g.key} aria-labelledby={`grp-${g.key}`} data-testid={`group-${g.key}`}>
+                <h2
+                  id={`grp-${g.key}`}
+                  className="mb-1.5 flex items-baseline gap-2 text-sm font-bold text-ui-text"
+                >
+                  {g.type
+                    ? g.type.name
+                    : t(g.key === '_dedicated' ? 'spec.group.documents' : 'spec.group.other')}
+                  {g.type && (
+                    <span className="font-mono text-xs font-semibold text-ui-text-3">
+                      {g.type.shortCode}
+                    </span>
+                  )}
+                  <span className="text-xs font-medium text-ui-text-3">{g.docs.length}</span>
+                </h2>
+                <div
+                  className="overflow-clip rounded-lg border border-ui-line bg-ui-surface shadow-e1"
+                  style={{ minWidth: listWidth }}
+                >
+                  <table className="w-full table-fixed text-left text-[13px] [overflow-wrap:anywhere]">
+                    <colgroup>
+                      <col style={{ width: `${(menuWidth / listWidth) * 100}%` }} />
                       {vw.columnKeys.map((key) => (
-                        <th
+                        <col
                           key={key}
-                          scope="col"
-                          className={`px-3 py-2 ${key === 'actions' ? 'sticky right-0 bg-ui-surface-2' : ''}`}
-                          // U5: sürüm ipuçlarındaki "Baseline" burada bir kez açıklanır.
-                          title={key === 'version' ? t('eksikA.spec.baselineTerm') : undefined}
-                        >
-                          {catalog.find((c) => c.key === key)?.label}
-                        </th>
+                          style={{ width: `${(columnWidths[key] / listWidth) * 100}%` }}
+                        />
                       ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {g.docs.map((d) => (
-                      <tr
-                        key={d.id}
-                        className="border-t border-ui-line hover:bg-ui-surface-2"
-                        data-testid={`doc-row-${d.code}`}
-                      >
-                        {vw.columnKeys.map((key) => {
-                          const cells = {
-                            code: (
-                              <td key="code" className="px-3 py-2">
-                                <button
-                                  type="button"
-                                  onClick={() => openDoc(d)}
-                                  className="ui-focus block max-w-[18rem] truncate whitespace-nowrap rounded font-mono font-bold text-ui-accent-soft-fg hover:underline"
-                                >
-                                  {d.documentNumber || d.code}
-                                </button>
-                              </td>
-                            ),
-                            title: (
-                              <td
-                                key="title"
-                                className="max-w-[260px] truncate px-3 py-2 font-semibold text-ui-text"
-                                title={d.title}
-                              >
-                                {d.title}
-                                {['requirement', 'design', 'analysis', 'test', 'text'].includes(
-                                  d.type?.authoringPurpose,
-                                ) && (
-                                  <span className="block text-xs font-normal text-ui-text-2">
-                                    {t(`spec.new.content.${d.type.authoringPurpose}`)}
-                                  </span>
-                                )}
-                                {d.stockNumber && (
-                                  <span className="block text-xs font-normal text-ui-text-2">
-                                    {t('spec.field.stockNumber')}: {d.stockNumber}
-                                  </span>
-                                )}
-                              </td>
-                            ),
-                            version: (
-                              <td
-                                key="version"
-                                className="px-3 py-2 tabular-nums text-ui-text-2"
-                                title={revisionHint(d, t) || undefined}
-                                data-state={d.versionState || undefined}
-                              >
-                                {documentVersion(d)}
-                                {d.baseline && (
+                    </colgroup>
+                    <thead className="bg-ui-surface-2 text-xs font-bold text-ui-text-3">
+                      <tr>
+                        <th scope="col" className="sticky left-0 bg-ui-surface-2">
+                          <span className="sr-only">{t('spec.col.actions')}</span>
+                        </th>
+                        {vw.columnKeys.map((key) => (
+                          <th
+                            key={key}
+                            scope="col"
+                            className={`px-3 py-2 ${key === 'actions' ? 'right-0 bg-ui-surface-2 text-right sm:sticky' : ''}`}
+                            // U5: sürüm ipuçlarındaki "Baseline" burada bir kez açıklanır.
+                            title={key === 'version' ? t('eksikA.spec.baselineTerm') : undefined}
+                          >
+                            {catalog.find((c) => c.key === key)?.label}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {g.docs.map((d) => (
+                        <tr
+                          key={d.id}
+                          data-motion-doc={d.id}
+                          className="ui-focus border-t border-ui-line hover:bg-ui-surface-2"
+                          data-testid={`doc-row-${d.code}`}
+                          {...actionTarget}
+                          tabIndex={0}
+                          aria-keyshortcuts="Shift+F10"
+                        >
+                          <td className="sticky left-0 z-10 bg-ui-surface text-center">
+                            <ContextActions
+                              label={[d.code, d.title].filter(Boolean).join(' · ')}
+                              items={rowActions(d)}
+                              testId={`doc-actions-${d.id}`}
+                            />
+                          </td>
+                          {vw.columnKeys.map((key) => {
+                            const cells = {
+                              code: (
+                                <td key="code" className="px-3 py-2">
                                   <button
                                     type="button"
-                                    title={t('docHistory.sideBySide')}
-                                    className="ui-focus mt-0.5 block rounded text-xs font-semibold text-ui-accent-soft-fg hover:underline"
-                                    onClick={() =>
-                                      onNavigate('spec-document', comparisonSearch(d.id))
-                                    }
+
+                                    onClick={() => openDoc(d)}
+                                    className="ui-focus block max-w-full rounded text-left font-mono font-bold text-ui-accent-soft-fg hover:underline"
                                   >
-                                    {t('docHistory.sideBySide')}
+                                    {d.documentNumber || d.code}
                                   </button>
-                                )}
-                              </td>
-                            ),
-                            status: (
-                              <td key="status" className="px-3 py-2">
-                                <StageBadge doc={d} />
-                              </td>
-                            ),
-                            docComponent: (
-                              <td key="docComponent" className="px-3 py-2 text-ui-text-2">
-                                {d.componentName || '—'}
-                              </td>
-                            ),
-                            content: (
-                              <td key="content" className="px-3 py-2">
-                                <Counts d={d} t={t} />
-                              </td>
-                            ),
-                            clearance: (
-                              <td key="clearance" className="px-3 py-2">
-                                <VocabBadge family="clearance" value={d.clearanceLevel} />
-                              </td>
-                            ),
-                            owner: (
-                              <td key="owner" className="px-3 py-2 text-ui-text-2">
-                                {ownerName(d.ownerId) || '—'}
-                              </td>
-                            ),
-                            actions: (
-                              <td
-                                key="actions"
-                                className="sticky right-0 whitespace-nowrap bg-ui-surface px-3 py-2 text-right shadow-[-6px_0_6px_-6px_rgba(0,0,0,0.4)]"
-                              >
-                                <Button size="sm" onClick={() => openDoc(d)}>
-                                  {t('spec.open')}
-                                </Button>
-                                {canManage && (
-                                  <>
-                                    <Button
-                                      size="sm"
-                                      variant="ghost"
-                                      className="ml-1"
-                                      onClick={() => setPropsDoc(d)}
-                                      data-testid={`props-${d.code}`}
+                                </td>
+                              ),
+                              title: (
+                                <td
+                                  key="title"
+                                  className="px-3 py-2 font-semibold text-ui-text"
+                                  title={d.title}
+                                >
+                                  {d.title}
+                                  <span className="block text-xs font-normal text-ui-text-2 empty:hidden">
+                                    {contentLabel(d)}
+                                  </span>
+                                  {d.stockNumber && (
+                                    <span className="block text-xs font-normal text-ui-text-2">
+                                      {t('spec.field.stockNumber')}: {d.stockNumber}
+                                    </span>
+                                  )}
+                                </td>
+                              ),
+                              version: (
+                                <td
+                                  key="version"
+                                  className="px-3 py-2 tabular-nums text-ui-text-2"
+                                  title={revisionHint(d, t) || undefined}
+                                  data-state={d.versionState || undefined}
+                                >
+                                  {documentVersion(d)}
+                                  {d.baseline && (
+                                    <button
+                                      type="button"
+                                      title={t('docHistory.sideBySide')}
+                                      className="ui-focus mt-0.5 block max-w-full rounded text-left text-xs font-semibold text-ui-accent-soft-fg hover:underline"
+                                      onClick={() =>
+                                        onNavigate('spec-document', comparisonSearch(d.id))
+                                      }
                                     >
-                                      {t('spec.props.short')}
-                                    </Button>
-                                    <Button
-                                      size="sm"
-                                      variant="ghost"
-                                      className="ml-1 !text-ui-err"
-                                      onClick={() => setDelDoc(d)}
-                                      data-testid={`delete-${d.code}`}
-                                    >
-                                      {t('spec.delete.short')}
-                                    </Button>
-                                  </>
-                                )}
-                              </td>
-                            ),
-                          }
-                          return cells[key] || null
-                        })}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </section>
-          ))}
+                                      {t('docHistory.sideBySide')}
+                                    </button>
+                                  )}
+                                </td>
+                              ),
+                              status: (
+                                <td key="status" className="px-3 py-2">
+                                  <StageBadge doc={d} />
+                                </td>
+                              ),
+                              docComponent: (
+                                <td key="docComponent" className="px-3 py-2 text-ui-text-2">
+                                  {d.componentName || '—'}
+                                </td>
+                              ),
+                              content: (
+                                <td key="content" className="px-3 py-2">
+                                  <Counts d={d} t={t} />
+                                </td>
+                              ),
+                              clearance: (
+                                <td key="clearance" className="px-3 py-2">
+                                  <VocabBadge family="clearance" value={d.clearanceLevel} />
+                                </td>
+                              ),
+                              owner: (
+                                <td key="owner" className="px-3 py-2 text-ui-text-2">
+                                  {ownerName(d.ownerId) || '—'}
+                                </td>
+                              ),
+                              actions: (
+                                <td
+                                  key="actions"
+                                  className="right-0 bg-ui-surface px-3 py-2 text-right sm:sticky sm:shadow-[-6px_0_6px_-6px_rgba(0,0,0,0.4)]"
+                                >
+                                  <Button size="sm" onClick={() => openDoc(d)}>
+                                    {t('spec.open')}
+                                  </Button>
+                                  {canManage && !commentOnly(d) && (
+                                    <>
+                                      <Button
+                                        size="sm"
+                                        variant="ghost"
+                                        className="ml-1"
+                                        onClick={() => setPropsDoc(d)}
+                                        data-testid={`props-${d.code}`}
+                                      >
+                                        {t('spec.props.short')}
+                                      </Button>
+                                      <Button
+                                        size="sm"
+                                        variant="ghost"
+                                        className="ml-1 !text-ui-err"
+                                        onClick={() => setDelDoc(d)}
+                                        data-testid={`delete-${d.code}`}
+                                      >
+                                        {t('spec.delete.short')}
+                                      </Button>
+                                    </>
+                                  )}
+                                </td>
+                              ),
+                            }
+                            return cells[key] || null
+                          })}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            ))}
+          </div>
           {qb.active ? <QueryMore qb={qb} /> : <TablePager {...page} onPage={vw.setPage} />}
         </>
       )}
@@ -927,7 +1038,7 @@ export default function SpecDocuments({ onNavigate }) {
         classificationPolicy={classificationPolicy}
         open={Boolean(newDoc && (!newDoc.startTemplate || newDoc.projectId === projectId))}
         startTemplate={Boolean(newDoc?.startTemplate)}
-        initialTemplateFile={newDoc?.projectId === projectId ? newDoc.file : null}
+        initialTemplateFile={newDoc && newDoc.projectId === projectId ? newDoc.file : null}
         onClose={() => setNewOpen(false)}
         defaultTypeKey={newDoc?.typeKey || ''}
         defaultParentId={newDoc?.parentId || ''}
@@ -942,6 +1053,19 @@ export default function SpecDocuments({ onNavigate }) {
           setNewOpen(false)
           invalidateSpecDocuments(projectId)
           emitNotice('spec.new.done', 'success')
+          if (
+            doc?.id &&
+            (nativeDocumentFormat(doc) === 'xlsx' || doc.type?.authoringPurpose === 'text')
+          ) {
+            if (place && view === 'diagram') {
+              saveDocumentMapPositions(projectId, [
+                { documentId: doc.id, x: place.x, y: place.y },
+              ]).catch(emitApiError)
+            }
+            requestNewTextEditor(projectId, doc.id)
+            onNavigate('spec-document', `doc=${encodeURIComponent(doc.id)}`)
+            return
+          }
           // Haritadan oluşturulduysa haritada kalınır: blok istenen yerde belirir ve seçilir. Boş
           // haritanın "İlk belgenizi oluşturun"u ise belgeyi açar (U2; listedeki gibi).
           if (place && !openAfter && view === 'diagram' && doc?.id) {
@@ -999,6 +1123,32 @@ export default function SpecDocuments({ onNavigate }) {
         onConfirm={placeInto}
         testId="place-picker"
       />
+      {numberDoc && (
+        <Modal open title={labels.number} onClose={() => setNumberId(null)}>
+          <div className="space-y-2 break-words text-sm text-ui-text">
+            <p>
+              {numberDoc.code} · {numberDoc.title}
+            </p>
+            <p className="font-mono font-semibold">{numberDoc.documentNumber || labels.noNumber}</p>
+            {numberDoc.cmsNumberAllocated && <p>{labels.allocated}</p>}
+          </div>
+        </Modal>
+      )}
+      {duplicateDoc && (
+        <DuplicateDialog
+          t={t}
+          open
+          doc={duplicateDoc}
+          onClose={() => setDuplicateId(null)}
+          onConfirm={async (options) => {
+            await duplicateSpecDocument(projectId, duplicateDoc.id, options)
+            setDuplicateId(null)
+            invalidateSpecDocuments(projectId)
+            setMapReload((n) => n + 1)
+            emitNotice('dmap.dup.done', 'success')
+          }}
+        />
+      )}
       <ReasonModal
         open={Boolean(delDoc)}
         onClose={() => setDelDoc(null)}
@@ -1014,7 +1164,16 @@ export default function SpecDocuments({ onNavigate }) {
         }}
         title={t('trashPlus.moveDocument')}
         itemLabel={delDoc ? `${delDoc.code} — ${delDoc.title}` : ''}
-        warning={t('trashPlus.documentWarning')}
+        warning={
+          <>
+            {t('trashPlus.documentWarning')}
+            {delDoc?.counts && (
+              <div className="mt-1">
+                <Counts d={delDoc} t={t} />
+              </div>
+            )}
+          </>
+        }
         hint={t('trashPlus.deleteHint')}
         confirmLabel={t('trashPlus.move')}
       />

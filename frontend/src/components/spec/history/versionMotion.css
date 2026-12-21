@@ -1,0 +1,182 @@
+.gs-diff-enter:is(del, ins):not(:has(.gs-number)) {
+  animation: gs-reveal-word 620ms ease-out;
+}
+@keyframes gs-reveal-word {
+  from {
+    opacity: 0.62;
+    background-color: color-mix(in srgb, currentColor 32%, transparent);
+  }
+  42% {
+    opacity: 1;
+    background-color: color-mix(in srgb, currentColor 23%, transparent);
+  }
+}
+.gs-number {
+  font-variant-numeric: tabular-nums;
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+.gs-number-value {
+  display: inline-block;
+  white-space: nowrap;
+}
+.gs-number [data-gs-amount] {
+  display: inline-block;
+  margin-inline: 0.32em 0.12em;
+  color: rgb(var(--ui-accent-soft-fg));
+  border-radius: 0.35em;
+  padding-inline: 0.32em;
+  background: rgb(var(--ui-accent-soft));
+  font-size: max(11px, 0.9em);
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+  text-decoration: none;
+  user-select: none;
+  direction: ltr;
+}
+.gs-number [data-gs-amount]::after {
+  content: attr(data-gs-amount);
+}
+ins .gs-number-value,
+ins .gs-digit-face {
+  text-decoration: underline;
+  text-underline-offset: 0.14em;
+}
+/* The incoming digit owns the width and baseline. The old glyph is paint
+   only, clipped to that cell and excluded from reading and copying. */
+.gs-diff-enter .gs-number[data-direction='up'] {
+  --gs-roll: 100%;
+}
+.gs-diff-enter .gs-number[data-direction='down'] {
+  --gs-roll: -100%;
+}
+.gs-diff-enter .gs-number[data-roll='false'][data-direction='up'] {
+  --gs-roll: 0.24em;
+}
+.gs-diff-enter .gs-number[data-roll='false'][data-direction='down'] {
+  --gs-roll: -0.24em;
+}
+.gs-digit {
+  display: inline-grid;
+  vertical-align: baseline;
+  overflow: clip;
+}
+.gs-diff-enter .gs-digit {
+  clip-path: inset(0);
+}
+.gs-diff-enter .gs-digit-face {
+  position: relative;
+  animation: gs-digit-roll 510ms cubic-bezier(0.22, 0.65, 0.25, 1);
+}
+.gs-diff-enter .gs-digit-face [data-gs-previous]::before {
+  content: attr(data-gs-previous);
+  position: absolute;
+  inset: 0;
+  text-align: center;
+  transform: translateY(calc(-1 * var(--gs-roll)));
+  opacity: 0.68;
+  user-select: none;
+  pointer-events: none;
+}
+@keyframes gs-digit-roll {
+  from {
+    transform: translateY(var(--gs-roll));
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+.gs-move-link.gs-diff-enter path[pathLength] {
+  animation: gs-pair-line 520ms ease-out;
+  stroke-dasharray: 1;
+}
+@keyframes gs-pair-line {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+.gs-playback-progress {
+  position: absolute;
+  inset-inline: 0.5rem;
+  bottom: 1px;
+  height: 2px;
+  border-radius: 1px;
+  background: currentColor;
+  opacity: 0.65;
+  pointer-events: none;
+  transform-origin: left;
+  animation: gs-playback-step linear;
+}
+@keyframes gs-playback-step {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+/* Mark the selected direction once the matching snapshot has arrived. */
+.gs-snapshot-title {
+  position: relative;
+}
+[data-gs-scrub] > .gs-snapshot-title::after {
+  content: '';
+  position: absolute;
+  bottom: -0.23rem;
+  left: 0;
+  height: 2px;
+  width: min(8rem, 50%);
+  background: rgb(var(--ui-accent));
+  border-radius: 2px;
+  opacity: 0;
+  transform-origin: left;
+  pointer-events: none;
+  animation: gs-snapshot-in 360ms ease-out;
+}
+[data-gs-scrub='past'] > .gs-snapshot-title::after {
+  transform-origin: right;
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-motion='reduced']) [data-gs-scrub] > div > ul {
+    animation: gs-snapshot-content 320ms cubic-bezier(0.2, 0.75, 0.25, 1);
+  }
+  [data-gs-scrub='past'] {
+    --gs-snapshot-offset: -0.4rem;
+  }
+  @keyframes gs-snapshot-content {
+    from {
+      opacity: 0.72;
+      transform: translateX(var(--gs-snapshot-offset, 0.4rem));
+    }
+  }
+}
+@keyframes gs-snapshot-in {
+  from {
+    opacity: 0.5;
+    transform: scaleX(0.08);
+  }
+  60% {
+    opacity: 0.85;
+  }
+  to {
+    opacity: 0;
+    transform: scaleX(1);
+  }
+}
+html[data-motion='reduced']
+  :is(.gs-diff-enter, .gs-diff-enter .gs-digit-face, .gs-move-link path, .gs-playback-progress) {
+  animation: none !important;
+}
+html[data-motion='reduced'] [data-gs-scrub] > .gs-snapshot-title::after {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .gs-diff-enter,
+  .gs-diff-enter .gs-digit-face,
+  .gs-move-link path,
+  .gs-playback-progress,
+  [data-gs-scrub] > .gs-snapshot-title::after {
+    animation: none !important;
+  }
+}

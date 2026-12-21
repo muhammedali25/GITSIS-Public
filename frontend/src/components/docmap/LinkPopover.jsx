@@ -4,7 +4,8 @@
 //  `pending`: bağ henüz sunucuda kurulmadı (geçici kimlik) — değiştirme / not / silme kapalı, kısa
 //  bir "kaydediliyor" satırı görünür. `link.missingRules` doluysa sakin tek satırlık kural uyarısı.
 // ============================================================================
-import { useId, useState } from 'react'
+import { useId, useRef, useState } from 'react'
+import { documentMenus } from '../../i18n/documentMenus.js'
 import { docName, relationLabel, relationSentence } from '../../utils/documentRelations.js'
 import RelationName from './RelationName.jsx'
 import MapPopover from './MapPopover.jsx'
@@ -37,11 +38,22 @@ export default function LinkPopover({
 }) {
   const [note, setNote] = useState(link.note || '')
   const noteId = useId()
+  const labels = documentMenus(lang)
+  // Parent tracks the pending save even if the panel is closed and reopened.
+  const writing = useRef(false)
   const editable = canEdit && !pending
   const noteChanged = editable && note !== (link.note || '')
-  // Dışarı tıklama / Esc ile kapanırken yazılmış not kaybolmaz.
+  const saveNote = async () => {
+    if (!noteChanged || writing.current) return
+    writing.current = true
+    try {
+      await onSaveNote(note)
+    } finally {
+      writing.current = false
+    }
+  }
   const close = () => {
-    if (noteChanged) onSaveNote(note)
+    void saveNote()
     onClose()
   }
   const fromName = docName(fromDoc)
@@ -65,7 +77,7 @@ export default function LinkPopover({
       containerRef={containerRef}
       width={400}
       estHeight={canEdit ? 320 : 200}
-      label={t('dmap.pop.title')}
+      label={labels.inspect}
       onClose={close}
       testId="dm-link-popover"
     >
@@ -90,12 +102,57 @@ export default function LinkPopover({
         </button>
       </div>
 
+      <p className="text-sm tabular-nums" data-testid="dm-pop-coverage">
+        {pct != null
+          ? t('dmap.edge.coverage', { n: pct, covered: cov.covered ?? 0, total: cov.total ?? 0 })
+          : t('dmap.edge.coverageNone')}
+      </p>
+      {suspect > 0 && (
+        <p className="mt-0.5 text-sm font-medium text-ui-warn">
+          {t('dmap.edge.suspect', { n: suspect })}
+        </p>
+      )}
+      {missingRules && (
+        <p className="mt-1 text-xs text-ui-warn" data-testid="dm-pop-rules">
+          {t('dmap.pop.missingRules')}
+        </p>
+      )}
+      {pending && (
+        <p className="mt-1 text-xs text-ui-text-3" role="status" data-testid="dm-pop-pending">
+          {t('dmap.pop.saving')}
+        </p>
+      )}
+      {(workbench || matrix) && (
+        <div className="mt-2 border-t border-ui-line pt-1.5">
+          {workbench && (
+            <button
+              type="button"
+              className={action}
+              onClick={() => onGo(workbench)}
+              data-testid="dm-pop-workbench"
+            >
+              {labels.workbench}
+            </button>
+          )}
+          {matrix && (
+            <button
+              type="button"
+              className={action}
+              onClick={() => onGo(matrix)}
+              data-testid="dm-pop-matrix"
+            >
+              {labels.matrix}
+            </button>
+          )}
+        </div>
+      )}
+      {canEdit && <p className="mb-2 mt-1 text-xs text-ui-text-2">{labels.linkImpact}</p>}
       {canEdit ? (
         <label className="mb-1 block text-xs font-semibold text-ui-text-3">
-          {t('dmap.pop.kind')}
+          {labels.relation}
           <select
             value={kind}
-            disabled={pending}
+            disabled={!editable}
             onChange={(e) => {
               const next = e.target.value
               setNameDraft(next === 'other' ? link.customName || '' : null)
@@ -130,6 +187,7 @@ export default function LinkPopover({
       {editable && kind === 'other' && (
         <RelationName
           t={t}
+          nameLabel={labels.customName}
           value={customName}
           onChange={setNameDraft}
           disabled={link.kind === 'other' ? customName.trim() === link.customName : !!blocked.other}
@@ -148,7 +206,7 @@ export default function LinkPopover({
             disabled={!!reverseBlocked || kind !== link.kind}
             onClick={onReverse}
           >
-            ⇄ {t('dmap.link.reverse')}
+            ⇄ {labels.reverse}
           </button>
           {kind !== link.kind && (
             <p className="text-xs text-ui-text-2">{t('dmap.link.saveFirst')}</p>
@@ -159,66 +217,20 @@ export default function LinkPopover({
         </div>
       )}
 
-      <p className="text-sm tabular-nums" data-testid="dm-pop-coverage">
-        {pct != null
-          ? t('dmap.edge.coverage', { n: pct, covered: cov.covered ?? 0, total: cov.total ?? 0 })
-          : t('dmap.edge.coverageNone')}
-      </p>
-      {suspect > 0 && (
-        <p className="mt-0.5 text-sm font-medium text-ui-warn">
-          {t('dmap.edge.suspect', { n: suspect })}
-        </p>
-      )}
-      {missingRules && (
-        <p className="mt-1 text-xs text-ui-warn" data-testid="dm-pop-rules">
-          {t('dmap.pop.missingRules')}
-        </p>
-      )}
-      {pending && (
-        <p className="mt-1 text-xs text-ui-text-3" role="status" data-testid="dm-pop-pending">
-          {t('dmap.pop.saving')}
-        </p>
-      )}
-
-      {(workbench || matrix) && (
-        <div className="mt-2 border-t border-ui-line pt-1.5">
-          {workbench && (
-            <button
-              type="button"
-              className={action}
-              onClick={() => onGo(workbench)}
-              data-testid="dm-pop-workbench"
-            >
-              {t('dmap.pop.workbench')}
-            </button>
-          )}
-          {matrix && (
-            <button
-              type="button"
-              className={action}
-              onClick={() => onGo(matrix)}
-              data-testid="dm-pop-matrix"
-            >
-              {t('dmap.pop.matrix')}
-            </button>
-          )}
-        </div>
-      )}
-
       {canEdit ? (
         <div className="mt-2 border-t border-ui-line pt-2 text-xs font-semibold text-ui-text-3">
-          <label htmlFor={noteId}>{t('dmap.pop.note')}</label>
+          <label htmlFor={noteId}>{labels.linkNote}</label>
           <textarea
             id={noteId}
             aria-describedby={`${noteId}-remaining`}
             value={note}
             rows={2}
             maxLength={LINK_NOTE_MAX}
-            disabled={pending}
+            disabled={!editable}
             lang={lang}
             placeholder={t('dmap.pop.notePlaceholder')}
             onChange={(e) => setNote(e.target.value)}
-            onBlur={() => noteChanged && onSaveNote(note)}
+            onBlur={saveNote}
             data-testid="dm-pop-note"
             className="ui-focus mt-1 block w-full resize-none rounded-md border border-ui-field bg-ui-surface px-2 py-1 text-sm font-normal text-ui-text"
           />
@@ -234,11 +246,11 @@ export default function LinkPopover({
         <button
           type="button"
           onClick={onDelete}
-          disabled={pending}
+          disabled={!editable}
           data-testid="dm-pop-delete"
           className="ui-focus mt-2 block w-full rounded-md px-2 py-1.5 text-left text-sm font-semibold text-ui-err hover:bg-ui-err-bg disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
         >
-          {t('dmap.pop.delete')}
+          {labels.unlink}
         </button>
       )}
     </MapPopover>

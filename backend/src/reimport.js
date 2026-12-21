@@ -44,6 +44,7 @@ import {
 } from './chainCommon.js';
 import { runXlsxTask } from './xlsxProcess.js';
 import { registerTextId, validateClientTextId } from './idGen.js';
+import { nextTdk28Ids } from './tdk28.js';
 import { proposeColumnRoles, canonicalName, normalizeCellForDef } from './importColumns.js';
 import { coerceValue, listDefs, validateAndMergeAttributes } from './attributes.js';
 import { cleanRichText } from './sanitize.js';
@@ -790,6 +791,7 @@ export async function applyReimport(req, pid, a, b, hooks = {}) {
     for (const code of codes.sort()) {
       if (!(await registerTextId(tx, pid, code))) throw changedPreview();
     }
+    const generated = target ? await nextTdk28Ids(tx, pid, target, { count: created.length - codes.length }) : null;
     const rows = [];
     for (const r of created) {
       const fr = r.fileRow;
@@ -814,7 +816,7 @@ export async function applyReimport(req, pid, a, b, hooks = {}) {
       if (!description && !fr.title) throw bad('Metin ve başlık boş.', 400, 'REIMPORT_EMPTY');
       const row = await createRequirementTx(tx, pid, project, {
         type,
-        textId: fr.textId,
+        textId: fr.textId || generated?.shift(),
         title: fr.title || '',
         description,
         field: fr.field || null,

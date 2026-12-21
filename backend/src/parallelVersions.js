@@ -1,4 +1,4 @@
-import { wordDiff, htmlToText } from './wordDiff.js';
+import { diagramComparison, wordDiff, htmlToText } from './wordDiff.js';
 
 // Both inputs come from the same permission-scoped reads as the detailed diff.
 // Project only the fields needed for reading. Never serialize the captured state.
@@ -26,7 +26,7 @@ export function versionLines(st, docId) {
     });
 }
 
-function printable(n) {
+function printable(n, project) {
   if (!n) return null;
   const steps = Array.isArray(n.steps)
     ? n.steps.map((s, i) => i + 1 + '. ' + [s?.action, s?.expected].filter(Boolean).join(' → '))
@@ -36,13 +36,21 @@ function printable(n) {
     code: n.code || '',
     section: n.section || '',
     title: n.title ?? n.heading ?? '',
-    body: [n.description ?? n.body, n.preconditions, ...steps].filter(Boolean).map(htmlToText).join('\n'),
+    body: [n.description ?? n.body, n.preconditions, ...steps]
+      .filter(Boolean)
+      .map((value) => htmlToText(project(value)))
+      .join('\n'),
   };
 }
 
-function decorate({ left, right, change, moved }, index) {
-  const a = printable(left);
-  const b = printable(right);
+function decorate({ left, right, change, moved, positions }, index) {
+  const project = diagramComparison();
+  const a = printable(left, project);
+  const b = printable(right, project);
+  if (a && b && positions) {
+    a.position = positions[0];
+    b.position = positions[1];
+  }
   const delta = {};
   if (a && b && change === 'changed') {
     for (const key of ['title', 'body']) {
@@ -75,7 +83,9 @@ export function parallelPage(left, right, changes, query) {
     }
   }
   const all = [];
-  for (const n of right) {
+  const positions = new Map();
+  if (moved.size) left.forEach((n, index) => positions.set(n.nodeId, index + 1));
+  for (const [rightIndex, n] of right.entries()) {
     for (const gap of gaps.get(n.nodeId) || []) all.push(gap);
     const prev = before.get(n.nodeId);
     const different = prev && (prev.id !== n.id || prev.code !== n.code || edited.has(n.nodeId) || items.has(n.id));
@@ -84,6 +94,9 @@ export function parallelPage(left, right, changes, query) {
       left: prev,
       right: n,
       moved: shifted,
+      // Ordinals in the readable editions, before paging and gap insertion.
+      // Never expose database order keys or infer hidden rows from them.
+      positions: shifted && prev ? [positions.get(n.nodeId), rightIndex + 1] : null,
       change: !prev ? 'added' : different ? 'changed' : shifted ? 'moved' : null,
     });
   }
@@ -101,12 +114,23 @@ export function parallelPage(left, right, changes, query) {
     Math.max(0, Math.floor((Number(query.parallelOffset) || 0) / limit)) * limit,
     Math.max(0, Math.floor((all.length - 1) / limit) * limit),
   );
+  const slice = all.slice(offset, offset + limit);
+  // Page by comparison pairs as before. Supply the original reading order of
+  // just this page's left cells, including deletions and moved subtrees. Only
+  // public pair indices cross the wire, never node IDs or database order keys.
+  const leftOrder = slice.some((r) => r.positions)
+    ? slice
+        .flatMap((r, i) => (r.left ? [i] : []))
+        .sort((a, b) => positions.get(slice[a].left.nodeId) - positions.get(slice[b].left.nodeId))
+        .map((i) => offset + i)
+    : null;
   return {
     total: all.length,
     offset,
     limit,
     counts,
     changedIndices,
-    rows: all.slice(offset, offset + limit).map((r, i) => decorate(r, i + offset)),
+    ...(leftOrder && { leftOrder }),
+    rows: slice.map((r, i) => decorate(r, i + offset)),
   };
 }

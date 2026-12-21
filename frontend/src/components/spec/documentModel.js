@@ -179,6 +179,8 @@ export function searchNodes(nodes, query) {
 /** `parentKind` altına `kind` konabilir mi? parentKind null = kök. */
 export function canContain(parentKind, kind) {
   if (parentKind === 'text') return false
+  if (kind === 'requirement' || kind === 'testItem')
+    return parentKind == null || parentKind === 'heading' || parentKind === 'clause'
   if (kind === 'heading') return parentKind == null || parentKind === 'heading'
   return (
     parentKind == null ||
@@ -330,11 +332,12 @@ export function swapTarget(nodes, nodeId, delta) {
 }
 
 /**
- * "Ekle" yerleşimi: seçili düğümün önüne/arkasına (aynı üstte) ya da başlığın İLK çocuğu.
+ * "Ekle" yerleşimi: aynı üstte önce/sonra veya ilk/son çocuk. Yalnız doküman yapısını belirler.
  * Dönen: sunucu gövdesine eklenecek { parentNodeId?, beforeNodeId? | afterNodeId? | position? }.
  */
-export function insertPlacement(node, where) {
+export function insertPlacement(node, where, byId, kind) {
   if (!node) return { position: 'last' }
+  node = insertionAnchor(node, where, byId, kind)
   const parentNodeId = node.parentNodeId ?? undefined
   if (where === 'firstChild') return { parentNodeId: node.id, position: 'first' }
   if (where === 'lastChild') return { parentNodeId: node.id, position: 'last' }
@@ -343,12 +346,30 @@ export function insertPlacement(node, where) {
   return { ...(parentNodeId ? { parentNodeId } : {}), afterNodeId: node.id }
 }
 
+// Önceki editörle iç içe kaydedilmiş maddeleri değiştirmeden, yeni maddeyi
+// bölümdeki en dış maddenin yanına ekle. Eksik üst veya döngüde izin verme.
+function insertionAnchor(node, where, byId, kind) {
+  if (!byId || !['requirement', 'testItem'].includes(kind) || !['before', 'after'].includes(where))
+    return node
+  let current = node
+  for (let i = 0; current.parentNodeId && i < MAX_DEPTH; i++) {
+    const parent = byId.get(current.parentNodeId)
+    if (parent?.kind !== 'requirement' && parent?.kind !== 'testItem') break
+    current = parent
+  }
+  return current
+}
+
 /** Yeni `kind` düğümü bu yerleşimde geçerli mi? (menüde seçenekleri kapatmak için) */
 export function placementAllowsKind(nodesOrIndex, node, where, kind) {
   if (!node) return true
   const byId = nodesOrIndex instanceof Map ? nodesOrIndex : indexById(nodesOrIndex)
+  node = insertionAnchor(node, where, byId, kind)
   const inside = where === 'firstChild' || where === 'lastChild'
   const parent = inside ? node : node.parentNodeId ? byId.get(node.parentNodeId) : null
+  if (!inside && node.parentNodeId && !parent) return false
+  const depth = node.depth ?? ancestorsOf(byId, node.id).length
+  if (depth + (inside ? 1 : 0) >= MAX_DEPTH) return false
   return canContain(parent?.kind ?? null, kind)
 }
 
@@ -468,7 +489,12 @@ export function directChildIds(links, sourceId, kind = 'requirement') {
 export function derivationTargets(documents, currentDoc, { links, model = getModel(), can } = {}) {
   const ids = directChildIds(links, currentDoc?.id)
   return (documents || [])
-    .filter((d) => ids.has(d.id) && featuresOf(d.type).listed &&
-      d.type?.role !== 'report' && insertTypesFor(d.type, 'requirement', { model, can }).length)
+    .filter(
+      (d) =>
+        ids.has(d.id) &&
+        featuresOf(d.type).listed &&
+        d.type?.role !== 'report' &&
+        insertTypesFor(d.type, 'requirement', { model, can }).length,
+    )
     .sort((a, b) => String(a.code || '').localeCompare(String(b.code || '')))
 }

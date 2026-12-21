@@ -6,16 +6,27 @@ import { getItemStates } from '../../services/workflowService.js'
 // Görüntülenen onay durumu yalnız metinleri kilitleyebilir. Madde eklerken
 // belgenin kayıtlı durumunu, içerik hakkını ve iş akışını dikkate al.
 export function canReceiveItem(doc, blockedDocs) {
-  return doc.status !== 'approved' && !doc.approvalCompletedAt &&
-    doc.rights?.canEditContent !== false && !blockedDocs?.has(doc.id)
+  return (
+    doc.status !== 'approved' &&
+    !doc.approvalCompletedAt &&
+    doc.rights?.canEditContent !== false &&
+    !blockedDocs?.has(doc.id)
+  )
 }
 
 // Pencere veya proje değiştiğinde önceki konum ve bağlar kullanılamaz.
-export default function useDirectDocumentLinks({ open, projectId, sourceId, requirementId, actorId }) {
+export default function useDirectDocumentLinks({
+  open,
+  projectId,
+  sourceId,
+  requirementId,
+  actorId,
+}) {
   const request = useMemo(
-    () => open && projectId && (sourceId || requirementId)
-      ? { projectId, sourceId, requirementId, actorId }
-      : null,
+    () =>
+      open && projectId && (sourceId || requirementId)
+        ? { projectId, sourceId, requirementId, actorId }
+        : null,
     [open, projectId, sourceId, requirementId, actorId],
   )
   const [state, setState] = useState(null)
@@ -24,7 +35,8 @@ export default function useDirectDocumentLinks({ open, projectId, sourceId, requ
     let live = true
     const load = async () => {
       const { projectId, sourceId, requirementId } = request
-      const id = sourceId || (await getItemPlacement(projectId, 'requirement', requirementId))?.documentId
+      const id =
+        sourceId || (await getItemPlacement(projectId, 'requirement', requirementId))?.documentId
       if (!live) return
       if (!id) {
         setState({ request, links: [] })
@@ -35,13 +47,17 @@ export default function useDirectDocumentLinks({ open, projectId, sourceId, requ
         // Durum servisi yoksa yazma denetimi yine sunucuda yapılır.
         getItemStates(projectId, 'document').catch(() => null),
       ])
-      const blockedDocs = new Set((states?.data || []).filter((s) => s.editBlocked).map((s) => s.id))
+      const blockedDocs = new Set(
+        (states?.data || []).filter((s) => s.editBlocked).map((s) => s.id),
+      )
       if (live) setState({ request, sourceId: id, links: map.links, blockedDocs })
     }
     load().catch(() => {
       if (live) setState({ request, error: true, links: [] })
     })
-    return () => { live = false }
+    return () => {
+      live = false
+    }
   }, [request])
   return request && state?.request === request ? state : { loading: Boolean(request), links: [] }
 }

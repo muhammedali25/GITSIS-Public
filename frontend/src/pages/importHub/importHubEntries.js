@@ -1,6 +1,6 @@
 // ============================================================================
 //  importHubEntries.js — "İçe aktar" merkezinin kabuk kayıt defteri girdisi (src/shell/chainPages.js).
-//  Şartname ve Belgeler çalışma alanındadır; dağınık eski girişler (müşteri isterleri sihirbazı, yapay
+//  Aktarım Ve Kayıtlar çalışma alanındadır; dağınık eski girişler (müşteri isterleri sihirbazı, yapay
 //  zekâ belge analizi, izlenebilirlik içe aktarımı) gezintiden kalkar ama adresleri çalışmaya devam eder.
 // ============================================================================
 import { lazy } from 'react'
@@ -8,7 +8,8 @@ import { lazy } from 'react'
 export const IMPORT_HUB_ENTRIES = [
   {
     key: 'import',
-    workspace: 'docs',
+    navAfter: 'outputs',
+    workspace: 'outputs',
     labelKey: 'nav2.imp.nav',
     Component: lazy(() => import('./ImportHubPage.jsx')),
     ownTitle: true,
@@ -17,7 +18,7 @@ export const IMPORT_HUB_ENTRIES = [
   // 7a: içe aktar merkezinden açılan akışlar (gezintide ayrı giriş yok).
   {
     key: 'reimport',
-    workspace: 'docs',
+    workspace: 'outputs',
     hidden: true,
     labelKey: 'tpl.reimp.nav',
     Component: lazy(() => import('./ReimportPage.jsx')),
@@ -28,7 +29,7 @@ export const IMPORT_HUB_ENTRIES = [
   // Adım 11: klasik DOORS dosya alışverişi (eşleme profili, içe / dışa aktarma, kılavuz).
   {
     key: 'doors-import',
-    workspace: 'docs',
+    workspace: 'outputs',
     hidden: true,
     labelKey: 'int.doors.nav',
     Component: lazy(() => import('./DoorsImportPage.jsx')),
@@ -38,7 +39,7 @@ export const IMPORT_HUB_ENTRIES = [
   },
   {
     key: 'roundtrip',
-    workspace: 'docs',
+    workspace: 'outputs',
     hidden: true,
     labelKey: 'tpl.rt.nav',
     Component: lazy(() => import('./RoundTripPage.jsx')),

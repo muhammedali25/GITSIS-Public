@@ -5,11 +5,10 @@
 export const LINK_ADD_STRINGS = {
   tr: {
     'linkadd.title': 'Bağ ekle',
-    'linkadd.direct': 'Yalnız haritada doğrudan bağlı belgelerdeki uygun maddeler gösterilir.',
-    'linkadd.checkFailed': 'Belge bağı ve izinler doğrulanamadı.',
+    'linkadd.direct': 'Yalnız haritada doğrudan bağlı dokümanlardaki uygun maddeler gösterilir.',
+    'linkadd.checkFailed': 'Dokümanlar arasındaki bağ ve izinler doğrulanamadı.',
     'linkadd.retry': 'Yeniden dene',
-    'linkadd.noTarget': 'Haritada bu belgeye doğrudan bağlı uygun bir hedef belge yok.',
-    'linkadd.chooseDocument': 'Hedef belge seçin',
+    'linkadd.noTarget': 'Haritada bu dokümana doğrudan bağlı uygun bir hedef doküman yok.',
     'linkadd.terms': 'Sözlük terimleri',
     'linkadd.type': 'Bağ türü',
     'linkadd.kind.up': 'Karşıladığı üst gereksinim',
@@ -33,7 +32,6 @@ export const LINK_ADD_STRINGS = {
     'linkadd.checkFailed': 'Could not verify the document link and permissions.',
     'linkadd.retry': 'Retry',
     'linkadd.noTarget': 'No eligible document is directly linked to this document on the map.',
-    'linkadd.chooseDocument': 'Choose a target document',
     'linkadd.terms': 'Glossary terms',
     'linkadd.type': 'Link type',
     'linkadd.kind.up': 'Parent requirement it satisfies',

@@ -3,9 +3,11 @@
 //  öneri), muaf tutma (gerekçeli) / muafiyeti kaldırma, bayatsa yenile. Çözümleme hiçbir yazmayı
 //  engellemez; muafiyet için öğenin bileşeninde yazma izni gerekir (sunucu uygular).
 // ============================================================================
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Badge, Button } from '../ui/index.js'
 import QualityGauge from './QualityGauge.jsx'
+import QualityResolution from './QualityResolution.jsx'
+import { savedResolution } from './qualityResolution.js'
 import ReasonModal from '../common/ReasonModal.jsx'
 import FindingList from './FindingList.jsx'
 import AiSuggestPanel from './AiSuggestPanel.jsx'
@@ -20,7 +22,12 @@ import { errorText } from '../../utils/errors.js'
 import { clip, countBySeverity, formatScore, scoreTone, sortFindings } from './qualityUtils.js'
 import { useExpertModule } from '../../hooks/useExpertModules.js'
 
-export default function QualityPanel({
+export default function QualityPanel(props) {
+  const { projectId, entityType, id } = props
+  return <ItemQuality key={JSON.stringify([projectId, entityType, id])} {...props} />
+}
+
+function ItemQuality({
   projectId,
   entityType,
   id,
@@ -35,6 +42,7 @@ export default function QualityPanel({
   // Yapay zekâ önerileri uzman modüldür (varsayılan kapalı).
   const aiOn = useExpertModule('ai', projectId)
   const [res, setRes] = useState(null)
+  const sequence = useRef({ value: 0 })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [waive, setWaive] = useState(null) // bulgu
@@ -43,15 +51,19 @@ export default function QualityPanel({
 
   const load = useCallback(
     async (force = false) => {
+      const counter = sequence.current
+      const mine = ++counter.value
       setBusy(true)
       setError('')
       try {
         const r = await (force ? analyzeItem : getItemQuality)(projectId, entityType, id)
-        setRes(r)
+        if (mine !== counter.value) return
+        setRes((last) => r && { ...r, resolution: savedResolution(last, r) })
       } catch (e) {
+        if (mine !== counter.value) return
         setError(errorText(e, t, t('qa.panel.error')))
       } finally {
-        setBusy(false)
+        if (mine === counter.value) setBusy(false)
       }
     },
     [projectId, entityType, id, t],
@@ -59,7 +71,11 @@ export default function QualityPanel({
 
   // Öğe ya da sürümü değişince yeniden okunur (sunucu bayat sonucu kendisi yeniler).
   useEffect(() => {
+    const counter = sequence.current
     load(false)
+    return () => {
+      counter.value++
+    }
   }, [load, version])
 
   const findings = sortFindings(res?.findings || [])
@@ -112,7 +128,10 @@ export default function QualityPanel({
         </p>
       )}
       {res && (
-        <p className="text-xs text-ui-text-3" data-testid="quality-counts">
+        <p
+          className="flex flex-wrap items-center gap-1 text-xs text-ui-text-3"
+          data-testid="quality-counts"
+        >
           {t('qa.panel.counts', {
             open: open.length,
             blocking: counts.blocking,
@@ -120,6 +139,7 @@ export default function QualityPanel({
             minor: counts.minor,
             info: counts.info,
           })}
+          {!busy && !error && res.resolution && <QualityResolution change={res.resolution} />}
         </p>
       )}
       {res && findings.length === 0 && !error && (
@@ -134,7 +154,7 @@ export default function QualityPanel({
             closedIds={closedIds}
             testId="quality-findings"
             actions={(f) =>
-              canWrite ? (
+              canWrite && !f.advisory ? (
                 f.waived ? (
                   <Button
                     size="sm"
@@ -187,7 +207,10 @@ export default function QualityPanel({
           version={version}
           row={row}
           currentHtml={currentHtml}
-          findingIds={open.map((f) => f.id).filter(Boolean)}
+          findingIds={open
+            .filter((f) => !f.advisory)
+            .map((f) => f.id)
+            .filter(Boolean)}
           onProposalCreated={onProposalCreated}
         />
       )}

@@ -32,6 +32,7 @@ import { dialogIsOpen, isTypingTarget } from '../../shell/shortcuts.js'
 import SourcePreview from './SourcePreview.jsx'
 import RichIngestionNotice from './RichIngestionNotice.jsx'
 import { inverseEdit, useTriage } from './useTriage.js'
+import TestRevisionPreview from './TestRevisionPreview.jsx'
 import { formatPercent } from '../../../utils/percent.js'
 import { ConfidenceBar, ContentBadge } from '../../approval/ApprovalVisuals.jsx'
 
@@ -294,7 +295,15 @@ const Row = memo(function Row({
   )
 })
 
-export default function TriageStep({ projectId, proposal, onBack, onNext, delay, actorId }) {
+export default function TriageStep(props) {
+  return props.proposal.summary?.testRevision && props.proposal.previousDocumentId ? (
+    <TestRevisionPreview {...props} />
+  ) : (
+    <DocumentTriage {...props} />
+  )
+}
+
+function DocumentTriage({ projectId, proposal, onBack, onNext, delay, actorId }) {
   const { t } = useLang()
   const triage = useTriage(projectId, proposal, { delay, actorId })
   const { candidates, summary, saveStatus, saveError, reloading } = triage

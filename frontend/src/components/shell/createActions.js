@@ -8,15 +8,11 @@
 export function buildCreateActions({ can, t, features = null }) {
   const out = []
   const tables = !features || features.tables === true
-  const reqs = [
-    ['req-system', 'shell.new.reqSystem'],
-  ]
+  const reqs = [['req-system', 'shell.new.reqSystem']]
   for (const [page, key] of reqs)
     if (tables && can('read', page) && can('add_requirement', page))
       out.push({ id: `new:${page}`, label: t(key), page, search: 'new=1', group: 'requirement' })
-  const tests = [
-    ['test-system', 'shell.new.testSystem'],
-  ]
+  const tests = [['test-system', 'shell.new.testSystem']]
   for (const [page, key] of tests)
     if (tables && can('read', page) && can('add_test', page))
       out.push({ id: `new:${page}`, label: t(key), page, search: 'new=1', group: 'test' })

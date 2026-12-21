@@ -1,22 +1,31 @@
 // ============================================================================
-//  useRowMotion — EntityTable gövdesi için satır hareketleri (yalnız DOM + CSS; React ağacına dokunmaz):
+//  useRowMotion — EntityTable gövdesi için satır hareketleri (React ağacına dokunmaz):
 //    yükleme   : ilk N satır yukarıdan aşağı kademeli belirir (toplam süre sınırlı)
 //    yeni satır: 1-3 yeni satır kısa süre sarı yanıp söner
 //    parça     : "daha fazla" / süzgeç genişlemesiyle gelen satırlar yumuşakça belirir
 //    silinen   : 1-3 satır kaybolunca "hayalet" kopya yüksekliğini sıfırlayarak çöker, alttakiler kayar
 //    süzgeç    : daha çok satır kaybolunca kopyalar solarak çıkar
-//    sıralama  : aynı küme, farklı sıra → satırlar yeni yerlerine kayar (FLIP)
+//    sıralama  : aynı küme, farklı sıra → satırlar Motion yayıyla yeni yerlerine kayar (FLIP)
 //  Pencereli listede (`enabled` false) HİÇBİRİ çalışmaz: satırlar DOM'a girip çıktığı için hareket yanıltıcı olur.
 //  Hareket azaltma tercihi ya da `matchMedia` yoksa (test ortamı) hiçbir şey yapılmaz. Hareketin kendisi
 //  `data-motion` özniteliğiyle yürür (stiller styles/motion-lists.css); React bu özniteliği bilmez, silmez.
 //  Eski konumlar, DOM henüz güncellenmeden çizim aşamasında okunur (salt okuma; gerçek bir yan etki yok).
 // ============================================================================
 import { useEffect, useLayoutEffect, useRef } from 'react'
+import { springEasing } from '../components/common/ButtonMotion.js'
 import '../styles/motion-lists.css'
+import { prefersReducedMotion, subscribeMotion } from '../utils/motion.js'
 
 const STAGGER_ROWS = 12
 const STAGGER_STEP_MS = 18
 const MAX_FLIP = 80
+const FLIP_MS = 380
+const FLIP_TIMING = {
+  duration: FLIP_MS,
+  easing: globalThis.CSS?.supports?.('animation-timing-function', 'linear(0, 1)')
+    ? springEasing(FLIP_MS, 0.07)
+    : 'ease-out',
+}
 const MAX_GHOSTS = 24
 const MAX_FADE_IN = 60
 const FLASH_MS = 1500
@@ -25,7 +34,7 @@ const GHOST_MS = 300
 const motionOk = () =>
   typeof window !== 'undefined' &&
   typeof window.matchMedia === 'function' &&
-  !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  !prefersReducedMotion()
 
 function snapshot(body) {
   if (!body) return null
@@ -44,6 +53,35 @@ function snapshot(body) {
     heights.set(id, rect.height)
   }
   return { order, nodes, tops, heights }
+}
+
+function reorder(body, snap, cur, moves) {
+  if (typeof body.animate !== 'function' || cur.size > 400) return
+  // Finish all layout reads before starting any transforms. WAAPI releases
+  // the transform at rest, so a sorted row never keeps a stacking context.
+  const base = body.getBoundingClientRect().top
+  const shifts = []
+  for (const [id, el] of cur) {
+    const from = snap.tops.get(id)
+    if (from == null) continue
+    const delta = from - (el.getBoundingClientRect().top - base)
+    if (Math.abs(delta) < 2) continue
+    shifts.push([el, delta])
+    if (shifts.length === MAX_FLIP) break
+  }
+  for (const [el, delta] of shifts) {
+    const move = el.animate(
+      [{ transform: `translateY(${delta}px)` }, { transform: 'translateY(0)' }],
+      FLIP_TIMING,
+    )
+    moves.add(move)
+    move.onfinish = move.oncancel = () => moves.delete(move)
+  }
+}
+
+function cancelMoves(moves) {
+  for (const move of moves) move.cancel()
+  moves.clear()
 }
 
 function makeGhost(old, mode, height) {
@@ -73,11 +111,31 @@ function makeGhost(old, mode, height) {
 }
 
 export default function useRowMotion({ bodyRef, rows, shown, enabled }) {
-  const st = useRef({ sig: null, snap: null, all: new Set(), timers: new Set(), ghosts: new Set() })
+  const st = useRef({
+    sig: null,
+    snap: null,
+    all: new Set(),
+    timers: new Set(),
+    ghosts: new Set(),
+    moves: new Set(),
+  })
   const s = st.current
   const sig = enabled ? shown.map((r) => r.id).join('|') : ''
   // Çizim aşaması: yeni liste çizilmeden önce eski konumlar / düğümler (DOM henüz eski).
-  if (enabled && sig !== s.sig && !s.snap) s.snap = snapshot(bodyRef.current)
+  if (enabled && sig !== s.sig && !s.snap && motionOk()) s.snap = snapshot(bodyRef.current)
+
+  useLayoutEffect(() => {
+    if (!enabled || typeof window.matchMedia !== 'function') return
+    const media = window.matchMedia('(prefers-reduced-motion: reduce)')
+    const cancel = () => cancelMoves(s.moves)
+    const unsubscribe = subscribeMotion(cancel)
+    media?.addEventListener?.('change', cancel)
+    return () => {
+      unsubscribe()
+      media?.removeEventListener?.('change', cancel)
+      cancel()
+    }
+  }, [enabled, s])
 
   useLayoutEffect(() => {
     const snap = s.snap
@@ -88,8 +146,12 @@ export default function useRowMotion({ bodyRef, rows, shown, enabled }) {
     const prevAll = s.all
     let allNow = prevAll
     if (!enabled) allNow = s.all = new Set()
-    else if (sig !== prevSig || rows !== s.rows) allNow = s.all = new Set(rows.map((r) => r.id))
+    else if (sig !== prevSig || rows !== s.rows)
+      allNow = s.all = new Set(rows.map((r) => String(r.id)))
     s.rows = rows
+    // The snapshot includes the previous spring's current visual offset.
+    // Cancel it before measuring the new destinations, even on a filter change.
+    if (sig !== prevSig) cancelMoves(s.moves)
     if (!enabled || !body || sig === prevSig || !motionOk()) return
     const later = (fn, ms) => {
       const id = setTimeout(() => {
@@ -112,7 +174,7 @@ export default function useRowMotion({ bodyRef, rows, shown, enabled }) {
       const id = tr.getAttribute && tr.getAttribute('data-row-id')
       if (id) cur.set(id, tr)
     }
-    const curIds = shown.map((r) => r.id)
+    const curIds = shown.map((r) => String(r.id))
     const prevOrder = snap ? snap.order : []
     const prevSet = new Set(prevOrder)
     const curSet = new Set(curIds)
@@ -130,23 +192,7 @@ export default function useRowMotion({ bodyRef, rows, shown, enabled }) {
     const removed = prevOrder.filter((id) => !curSet.has(id))
 
     if (!added.length && !removed.length) {
-      // Sıralama: FLIP.
-      if (typeof Element === 'undefined' || !Element.prototype.animate || curIds.length > 400)
-        return
-      const base = body.getBoundingClientRect().top
-      let n = 0
-      for (const id of curIds) {
-        const el = cur.get(id)
-        const from = snap.tops.get(id)
-        if (!el || from == null) continue
-        const delta = from - (el.getBoundingClientRect().top - base)
-        if (Math.abs(delta) < 2) continue
-        if (++n > MAX_FLIP) break
-        el.animate([{ transform: `translateY(${delta}px)` }, { transform: 'translateY(0)' }], {
-          duration: 240,
-          easing: 'ease-out',
-        })
-      }
+      reorder(body, snap, cur, s.moves)
       return
     }
 

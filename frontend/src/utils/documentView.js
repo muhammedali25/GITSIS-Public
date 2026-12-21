@@ -96,6 +96,15 @@ export function subtreeRootOptions(requirements) {
 export const EXPORT_FORMATS = ['docx', 'html']
 export const EXPORT_INCLUDES = ['tests', 'links', 'attributes', 'history']
 
+// Live views expose officeFormat. Frozen document rows store the original
+// format alongside the file hash. Older native files were always DOCX.
+export function nativeDocumentFormat(doc) {
+  if (doc?.nativeSpreadsheet || doc?.officeFormat === 'xlsx' || doc?.euroOfficeFormat === 'xlsx')
+    return 'xlsx'
+  if (doc?.nativeWord || doc?.officeFormat === 'docx' || doc?.euroOfficeHash) return 'docx'
+  return null
+}
+
 /**
  * GET /projects/:pid/export/document yolunu (sorgu dizesiyle) kurar.
  * Boş / varsayılan seçenekler sorguya yazılmaz.

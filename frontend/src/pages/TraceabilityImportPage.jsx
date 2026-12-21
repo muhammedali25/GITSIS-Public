@@ -323,7 +323,11 @@ function ImportForm({ activeProjectId }) {
         )}
         <button
           onClick={() => handleUpload()}
-          disabled={!file || loading || (needsAgree && (!importType || !agreed || (previewRequired && !preview)))}
+          disabled={
+            !file ||
+            loading ||
+            (needsAgree && (!importType || !agreed || (previewRequired && !preview)))
+          }
           className="btn-primary px-6 py-2 rounded-md font-bold disabled:opacity-50"
         >
           {loading ? t('timp.processing') : t('timp.run')}

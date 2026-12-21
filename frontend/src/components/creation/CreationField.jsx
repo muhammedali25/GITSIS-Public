@@ -3,7 +3,7 @@ import { useLang } from '../../context/LanguageContext.jsx'
 import { IconInfo } from '../common/Icons.jsx'
 
 // Bilgi düğmesini etiketin dışında tutar. Yardım açıldığında alanlar aynı hizada kalır.
-export default function CreationField({ label, help, children }) {
+export default function CreationField({ label, help, required = false, children }) {
   const { t } = useLang()
   const id = useId()
   const button = useRef(null)
@@ -20,7 +20,10 @@ export default function CreationField({ label, help, children }) {
       }}
     >
       <label className="contents">
-        <span className="text-xs font-semibold text-ui-text-2">{label}</span>
+        <span className="text-xs font-semibold text-ui-text-2">
+          {label}
+          {required && <span aria-hidden="true"> *</span>}
+        </span>
         <span className="col-span-full row-start-2 min-w-0">{children}</span>
       </label>
       <button

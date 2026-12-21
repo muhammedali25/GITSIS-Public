@@ -15,6 +15,7 @@ import { useDocumentWindow } from '../../context/DocumentWindow.jsx'
 import { getThread, listThreads } from '../../services/discussionService.js'
 import { assigneeIdsOf } from '../../utils/assignees.js'
 import { applyAnchorMarks } from './anchor.js'
+import { visibleBlock } from '../spec/liveEffects.js'
 import SelectionBar from './SelectionBar.jsx'
 
 export const entityKeyOf = (node) =>
@@ -99,7 +100,9 @@ export function useSpecReview({
   }, [paused, projectId, docId])
   useEffect(() => {
     loadThreads()
-    return () => { threadRequest.current += 1 }
+    return () => {
+      threadRequest.current += 1
+    }
   }, [loadThreads, docVersion])
   const threadCounts = useMemo(() => {
     const m = new Map()
@@ -167,22 +170,42 @@ export function useSpecReview({
         onThread.current(thread)
       })
       .catch(() => {})
-    return () => { cancelled = true }
+    return () => {
+      cancelled = true
+    }
   }, [paused, threadParam, hasNodes, projectId, docId])
 
   // Odaklanan çapanın vurgusu: blok yeniden çizilince de tazelenir.
+  const lastJump = useRef(null)
   useEffect(() => {
+    if (!focusAnchor) lastJump.current = null
     if (paused || !focusAnchor) return undefined
     const el = document.getElementById(`spec-node-${focusAnchor.nodeId}`)
     if (!el) return undefined
     applyAnchorMarks(el, [{ ...focusAnchor.anchor, id: focusAnchor.id }])
-    el.querySelector('mark.ui-anchor-mark')?.scrollIntoView?.({ block: 'nearest' })
+    if (lastJump.current !== focusAnchor) {
+      el.querySelector('mark.ui-anchor-mark')?.scrollIntoView?.({ block: 'nearest' })
+      lastJump.current = focusAnchor
+    }
     return () => applyAnchorMarks(el, [])
   }, [paused, focusAnchor, docVersion, nodes])
 
+  const fieldFor = useCallback(
+    (thread) => {
+      if (paused || !thread.anchor || thread.anchor.outdated) return null
+      const node = nodeByKey.get(`${thread.entityType}:${thread.entityId}`)
+      if (!node) return null
+      const block = document.getElementById('spec-node-' + node.id)
+      if (!visibleBlock(block)) return null
+      return Array.from(block.querySelectorAll('[data-anchor-field]')).find(
+        (field) => field.dataset.anchorField === thread.anchor.field,
+      )
+    },
+    [nodeByKey, paused],
+  )
   const discussionCtx = useMemo(
-    () => ({ focusThreadId, focusThread, draftAnchor, setDraftAnchor, tabRequest }),
-    [focusThreadId, focusThread, draftAnchor, tabRequest],
+    () => ({ focusThreadId, focusThread, draftAnchor, setDraftAnchor, tabRequest, fieldFor }),
+    [focusThreadId, focusThread, draftAnchor, tabRequest, fieldFor],
   )
 
   // --- Seçimden tartışma başlatma ------------------------------------------------------------------------

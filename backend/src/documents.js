@@ -35,8 +35,13 @@ import { requireClassifier } from './auth.js';
 import { assertClearance, currentClearance, withAccessScope } from './access.js';
 import { requestAfterLock } from './whatIfAccess.js';
 import { isValidClearanceLevel } from './constants.js';
-import { audit as auditTx, authorNameOf, projectTxFor, wrap as trashWrap } from './chainCommon.js';
-import { withDocumentWriter, loadDocument } from './specDocuments.js';
+import { assertUuid, audit as auditTx, authorNameOf, bad, projectTxFor, wrap as trashWrap } from './chainCommon.js';
+import { assertNarrativeEditable, withDocumentWriter, loadDocument, loadDocumentForWrite } from './specDocuments.js';
+import { assertDocumentEdit } from './documentRounds.js';
+import { assertEditable } from './editLocks.js';
+import { componentKeyOf } from './dataModel.js';
+import { assertDiagramFileUnused, richImageMaxBytes } from './richRefs.js';
+import { matchesPngShape } from './richText.js';
 import { moveToTrash } from './trashPlus.js';
 import { getOcrStatus, initOcr, sniffImage, imageFamilyOfExt } from './ocrProvider.js';
 import { loadDocForOcr, ocrView, requestOcr, cancelOcr, ocrQueueStats } from './ocrJobs.js';
@@ -208,6 +213,108 @@ router.get(
       orderBy: { createdAt: 'desc' },
     });
     res.json(rows);
+  }),
+);
+
+// The document grant is restricted to a real, editable placement. A missing
+// placement must never turn an inaccessible document into an unfiled item.
+async function diagramLevel(tx, req, pid, kind, id, documentId) {
+  const missing = () => bad('Diyagram hedefi bulunamadı.', 404, 'NOT_FOUND');
+  await assertPermission(tx, req, pid, 'read');
+  const narrative = kind === 'documentNode';
+  const target = narrative ? { id } : kind === 'requirement' ? { requirementId: id } : { testCaseId: id };
+  const node = await tx.documentNode.findFirst({
+    where: { projectId: pid, ...target },
+    select: { documentId: true, kind: true, clearanceLevel: true },
+  });
+  if (documentId && node?.documentId !== documentId) throw missing();
+  if (node) {
+    const doc = await loadDocumentForWrite(pid, node.documentId, req, tx);
+    await assertDocumentEdit(req, pid, doc, { db: tx });
+    if (narrative) {
+      if (!['text', 'clause'].includes(node.kind)) throw missing();
+      await assertNarrativeEditable(tx, pid, doc);
+      await assertEditable(tx, kind, id, req.auth.userId);
+      return node.clearanceLevel;
+    }
+    if (node.kind !== (kind === 'requirement' ? 'requirement' : 'testItem')) throw missing();
+  } else if (narrative) throw missing();
+
+  const table = kind === 'requirement' ? tx.requirement : tx.testCase;
+  const item = await table.findFirst({
+    where: { id, projectId: pid, deletedAt: null },
+    select: { id: true, type: true, clearanceLevel: true, locked: true, workflowState: true, approvalStatus: true },
+  });
+  if (!item) throw missing();
+  const component = componentKeyOf(kind, item.type);
+  if (!component || component === 'unknown-item-type') throw missing();
+  await assertPermission(tx, req, pid, 'read', component);
+  if (!node) {
+    await assertPermission(tx, req, pid, 'write', component);
+    const [placed] = await tx.$queryRaw`SELECT 1 FROM "DocumentNode" WHERE "projectId" = ${pid}
+      AND (("requirementId" = ${id} AND ${kind} = 'requirement') OR ("testCaseId" = ${id} AND ${kind} = 'testcase'))`;
+    if (placed) throw missing();
+  }
+  if (item.locked) throw bad('Madde kilitli.', 403, 'APPROVAL_LOCKED');
+  const { assertWorkflowAllowsEditTx } = await import('./workflowRoutes.js');
+  await assertWorkflowAllowsEditTx(tx, pid, kind, item, { req });
+  await assertEditable(tx, kind, id, req.auth.userId);
+  // The HTML belongs to the item. Its placement can have a higher label.
+  return item.clearanceLevel;
+}
+
+// No general library write grant. Only a PNG, with server-owned metadata.
+router.post(
+  '/diagrams/:kind/:targetId',
+  gate('read'),
+  handleFileUpload,
+  wrap(async (req, res) => {
+    const { pid, kind, targetId } = req.params;
+    if (!['requirement', 'testcase', 'documentNode'].includes(kind))
+      throw bad('Geçersiz diyagram hedefi.', 400, 'INVALID_FIELD');
+    assertUuid(targetId);
+    const documentId = req.body?.documentId;
+    if (documentId !== undefined) assertUuid(documentId);
+    if (kind === 'documentNode' && !documentId) throw bad('Doküman gerekli.', 400, 'INVALID_FIELD');
+    const file = req.file;
+    if (!file) throw bad('Bir dosya seçin.', 400, 'FILE_REQUIRED');
+    if (file.size > richImageMaxBytes()) throw bad('Görsel boyut sınırını aşıyor.', 413, 'IMAGE_TOO_LARGE');
+    if (
+      path.extname(file.originalname).toLowerCase() !== '.png' ||
+      file.mimetype !== 'image/png' ||
+      !matchesPngShape(file.buffer)
+    )
+      throw bad('Diyagram görseli PNG olmalıdır.', 415, 'IMAGE_TYPE');
+    const saved = await projectTxFor(prisma, pid, (tx) =>
+      withDocumentWriter(tx, req, pid, async (_, fresh) => {
+        const clearanceLevel = await diagramLevel(tx, fresh, pid, kind, targetId, documentId);
+        assertClearance(clearanceLevel);
+        const row = await tx.projectDocument.create({
+          data: {
+            projectId: pid,
+            fileName: 'diagram.png',
+            ext: '.png',
+            mimeType: 'image/png',
+            size: file.size,
+            content: file.buffer,
+            textStatus: 'ready',
+            extractedText: '',
+            uploadedBy: await authorNameOf(fresh, tx),
+            clearanceLevel,
+          },
+          select: { id: true },
+        });
+        await auditTx(tx, pid, {
+          action: 'DOCUMENT_UPLOAD',
+          entityType: 'document',
+          entityId: row.id,
+          actor: fresh.auth.userId,
+          message: 'Diyagram görseli yüklendi.',
+        });
+        return row;
+      }),
+    );
+    res.status(201).json(saved);
   }),
 );
 
@@ -499,8 +606,10 @@ router.patch(
       });
     if (classifyReason.length > 500)
       return res.status(400).json({ error: 'Gerekçe en fazla 500 karakter olabilir.', code: 'REASON_TOO_LONG' });
-    const classify = (db) =>
-      db.projectDocument
+    const classify = async (db) => {
+      if (row.ext === '.png') await assertDiagramFileUnused(db, pid, row.id);
+      if (row.ext === '.docx' && level > row.clearanceLevel) await assertDiagramFileUnused(db, pid, row.id, level);
+      return db.projectDocument
         .update({
           where: { id: row.id, clearanceLevel: row.clearanceLevel },
           data: { clearanceLevel: level },
@@ -513,6 +622,7 @@ router.patch(
             code: 'VERSION_CONFLICT',
           });
         });
+    };
     const actor = req.auth?.userId ?? null;
     const docAudit = {
       action: 'DOCUMENT_UPDATE',
@@ -539,7 +649,7 @@ router.patch(
           error: 'Kaynak Word dosyasından alınan görselin gizlilik seviyesi düşürülemez.',
           code: 'DOCX_IMAGE_LABEL_PROTECTED',
         });
-      const updated = await classify(prisma);
+      const updated = await projectTxFor(prisma, pid, classify);
       await audit(pid, docAudit);
       return res.json(updated);
     }
@@ -572,14 +682,14 @@ router.patch(
     }
 
     if (exposed.length === 0) {
-      const updated = await classify(prisma);
+      const updated = await projectTxFor(prisma, pid, classify);
       await audit(pid, docAudit);
       return res.json(updated);
     }
 
     // Tek transaction: belge seviyesi + alinti gizleme + her gereksinim icin audit.
     // Gereksinim kumesi transaction ICINDE yeniden okunur (yarisa karsi).
-    const { updated, scrubbed } = await prisma.$transaction(async (tx) => {
+    const { updated, scrubbed } = await projectTxFor(prisma, pid, async (tx) => {
       const targets = await tx.requirement.findMany({
         where: citationWhere(),
         select: { id: true, text_id: true, clearanceLevel: true },

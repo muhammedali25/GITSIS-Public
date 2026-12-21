@@ -1,0 +1,17 @@
+/* Dokunmatik ve dar ekranda artı, düzenleme düğmelerinin yanında kalır.
+   Fareyle çalışırken bloğun sonundaki boşluk ayrılır, içerik üzerine taşmaz. */
+@media screen and (hover: hover) and (pointer: fine) and (min-width: 48rem) {
+  [role='treeitem'][data-node-id]:has(.wr-insert) {
+    --spec-insert-gutter: 2.25rem;
+    padding-inline-end: var(--spec-insert-gutter);
+  }
+  [role='treeitem'][data-node-id]:has(.wr-insert) .wr-insert {
+    position: absolute;
+    inset-inline-end: 2px;
+    bottom: 2px;
+    opacity: 0;
+  }
+  [role='treeitem'][data-node-id]:is(:hover, :focus-within, [aria-selected='true']) .wr-insert {
+    opacity: 1;
+  }
+}

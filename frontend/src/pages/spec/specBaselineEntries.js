@@ -8,7 +8,7 @@ import { lazy } from 'react'
 export const SPEC_BASELINE_ENTRIES = [
   {
     key: 'spec-baselines',
-    workspace: 'docs',
+    workspace: 'outputs',
     hidden: true,
     labelKey: 'bl.page.title',
     Component: lazy(() => import('./SpecBaselinesPage.jsx')),

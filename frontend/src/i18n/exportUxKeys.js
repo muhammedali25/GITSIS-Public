@@ -59,6 +59,23 @@ const ROWS = [
     'An item could not be loaded. Printing stopped. Reopen the document and check your access.',
   ],
   ['exportUx.loading', 'Çıktı seçenekleri alınıyor…', 'Loading export options…'],
+  ['exportUx.action', 'Dışa Aktar', 'Export'],
+  ['exportUx.spreadsheet', 'Hesap Tablosunu İndir (.xlsx)', 'Download spreadsheet (.xlsx)'],
+  ['exportUx.spreadsheetLive', 'Kayıtlı Hesap Tablosu', 'Saved spreadsheet'],
+  ['exportUx.spreadsheetSnapshot', 'Arşivlenmiş Hesap Tablosu', 'Archived spreadsheet'],
+  ['exportUx.spreadsheetDone', '{file} indirildi.', '{file} downloaded.'],
+  [
+    'exportUx.spreadsheetOwner',
+    'Hesap tablosunu yalnızca dokümanın sahibi indirebilir.',
+    'Only the document owner can download the spreadsheet.',
+  ],
+  [
+    'exportUx.spreadsheetDenied',
+    'Hesap tablosunu indirmek için en az bir gereksinim tipinde okuma yetkisi gerekiyor.',
+    'Downloading the spreadsheet requires read access to at least one requirement type.',
+  ],
+  ['exportUx.fileContent', 'Dosya İçeriği', 'File content'],
+  ['exportUx.fileFormat', 'Dosya Biçimi', 'File format'],
   [
     'exportUx.liveMenu',
     'Word ve HTML, güncel dokümanın okunabilir içeriğini kullanır.',

@@ -20,6 +20,7 @@ import { traceWriteAccessTx } from './chainCommon.js';
 import { currentClearance } from './access.js';
 import { requestWithProjectRole, permits } from './permissions.js';
 import { nextTextId } from './idGen.js';
+import { nextTdk28Ids } from './tdk28.js';
 import { editableRequirementChildrenTx, guardPlacedItemChangesTx, liveNode, softDeleteTx } from './softDelete.js';
 import { finalizeProjectTx } from './txHooks.js';
 import { ensurePrimaryLinkTx, reconcileHierarchyTx, setParentTx, wouldCreateCycle } from './hierarchy.js';
@@ -114,23 +115,34 @@ export async function splitRequirement(prisma, projectId, reqId, newTitles, acto
     if (original.parentId) requireTrace(access, asReq(parent), asReq(original), TREE_LINK_TYPE);
     const sourceNode = await tx.documentNode.findFirst({ where: { projectId, requirementId: reqId } });
     let place = null;
+    let documentIds = null;
     if (sourceNode) {
       const { placeItemNodeTx, loadDocumentForWrite } = await import('./specDocuments.js');
       if (!access.role || !permits(access.perms, 'read', access.model.componentKeyOf('requirement', original.type)))
         throw bad('Belgeye erişim yetkiniz yok.', 403, 'PERMISSION_DENIED');
-      const req = requestWithProjectRole({ auth: { userId: actor } }, projectId, access.role, currentClearance(), access.model);
+      const req = requestWithProjectRole(
+        { auth: { userId: actor } },
+        projectId,
+        access.role,
+        currentClearance(),
+        access.model,
+      );
       const doc = await loadDocumentForWrite(projectId, sourceNode.documentId, req, tx);
+      documentIds = await nextTdk28Ids(tx, projectId, doc, { count: titles.length });
       let afterNodeId = sourceNode.id;
       place = async (item) => {
         const node = await placeItemNodeTx(tx, projectId, doc, {
-          item, kind: 'requirement', actor, place: { parentNodeId: sourceNode.parentNodeId, afterNodeId },
+          item,
+          kind: 'requirement',
+          actor,
+          place: { parentNodeId: sourceNode.parentNodeId, afterNodeId },
         });
         afterNodeId = node.id;
       };
     }
     const created = [];
     for (const title of titles) {
-      const text_id = await nextTextId(tx, projectId, original.type, false);
+      const text_id = documentIds?.shift() ?? (await nextTextId(tx, projectId, original.type, false));
       // REQ-26: orijinal Parca No tasiyorsa parca da ayni daldan (ustun blogundan) numara alir.
       let partNo = null;
       if (original.partNo) {
@@ -255,7 +267,7 @@ export async function mergeRequirements(prisma, projectId, ids, actor, { reason 
     // İki ucu birlikte eşle. Birleşme harita dışı bir bağ gerektirirse
     // silme ve üst değişiklikleri dahil bütün işlem geri alınır.
     const absorbedSet = new Set(absorbedIds);
-    const remap = (id) => absorbedSet.has(id) ? survivor.id : id;
+    const remap = (id) => (absorbedSet.has(id) ? survivor.id : id);
     const access = await traceWriteAccessTx(tx, projectId, userId ?? actor);
     const endpoints = new Set([...changedIds, ...originalLinks.flatMap((l) => [remap(l.fromId), remap(l.toId)])]);
     const resolved = new Map();

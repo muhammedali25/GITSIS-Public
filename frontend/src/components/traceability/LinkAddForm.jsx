@@ -252,7 +252,9 @@ export default function LinkAddForm({
   const found = permitted.filter((r) => !lockedFor(r) && matches(r)).sort(byCode)
   const shown = found.slice(0, RESULT_LIMIT)
   const blocked = needle
-    ? permitted.filter((r) => lockedFor(r) && matches(r)).slice(0, RESULT_LIMIT)
+    ? permitted
+        .filter((r) => lockedFor(r) && matches(r))
+        .slice(0, RESULT_LIMIT)
         .map((row) => ({ row, reason: t('linkadd.locked') }))
     : []
   const selected = shown.find((r) => r.id === targetId) || null
@@ -279,7 +281,11 @@ export default function LinkAddForm({
     const apply = (result) => {
       if (checkToken.current !== token) return
       setCheck({ id, kind: option.key, result })
-      if (submitFirst && approved(result)) linkTo(shown.find((row) => row.id === id), result)
+      if (submitFirst && approved(result))
+        linkTo(
+          shown.find((row) => row.id === id),
+          result,
+        )
     }
     checkLink(projectId, option.toStore(id))
       .then(apply)
@@ -424,7 +430,9 @@ export default function LinkAddForm({
         <p className="text-xs text-ui-text-3">{t('linkadd.direct')}</p>
       )}
       {current && !current.result && (
-        <p role="alert" className="text-xs text-ui-err">{t('linkadd.checkFailed')}</p>
+        <p role="alert" className="text-xs text-ui-err">
+          {t('linkadd.checkFailed')}
+        </p>
       )}
       {denied && (
         <p data-testid="link-not-permitted" className="text-xs text-amber-700 dark:text-amber-300">

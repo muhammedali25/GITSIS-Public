@@ -1,16 +1,17 @@
 import LivePeople from './LivePeople.jsx'
-import { openActionContext } from '../ui/actionContext.js'
+import ContextActions, { actionTarget } from '../ui/ContextActions.jsx'
 // ============================================================================
 //  SpecBlock.jsx — Şartname görünümündeki TEK düğüm: başlık, metin, gereksinim,
 //  test maddesi ya da kaynak madde (clause). Erişilebilirlik: kapsayıcı
 //  `role=tree`, blok `role=treeitem` (aria-level, aria-selected, roving tabindex).
 //  Eylemler SpecContext'ten gelir; blok yalnız kendi verisiyle yeniden çizilir.
 // ============================================================================
-import { memo } from 'react'
+import { memo, useState } from 'react'
+import TestDefinition from '../tests/TestDefinition.jsx'
 import '../../styles/motion-shell.css'
 import { getModel } from '../../utils/dataModelStore.js'
 import { useLang } from '../../context/LanguageContext.jsx'
-import { Badge, Menu, VocabBadge } from '../ui/index.js'
+import { Badge, VocabBadge } from '../ui/index.js'
 import RichTextEditor from '../common/RichTextEditor.jsx'
 import {
   IconArrowDown,
@@ -28,6 +29,9 @@ import { expectsTest } from '../../utils/verification.js'
 import BlockReviewBar from '../review/BlockReviewBar.jsx'
 import { looseEqual } from '../../utils/looseEqual.js'
 import WritingBadges from './writing/WritingBadges.jsx'
+import { RequirementFields } from './WritingLayout.jsx'
+import QuickInsert from './writing/QuickInsert.jsx'
+import { SectionInfo } from './writing/SectionGuidance.jsx'
 import { BLOCK_ACTION_ICONS } from '../common/actionIcons.js'
 import ChangeGutter from './changes/ChangeGutter.jsx'
 import BlockChangeStrip from './changes/BlockChangeStrip.jsx'
@@ -48,13 +52,14 @@ export function blockItemJobs(node, ctx, t) {
   const related = ctx.related?.(node) || {}
   const lock = ctx.lockOf?.(node)
   return [
-    // 2b-2: "İlgili madde oluştur" — alt gereksinim (türet). Test, panelin "Testler" bölümünden ve "test yok"
-    // çipinden yazılır; sözlük terimi "Bağ ekle" formundadır.
     k === 'requirement' &&
-      related.child && {
-        key: 'related-child',
-        label: `${t('tbl2.rel.group')} › ${t('tbl2.rel.child')}`,
-        onSelect: () => ctx.onDerive(node.id),
+      related.test &&
+      ctx.onVerifyingTest &&
+      (!lock || lock.mine) &&
+      (!node.requirement?.locked || ctx.isLead) && {
+        key: 'test',
+        label: t('tf.write'),
+        onSelect: () => ctx.onVerifyingTest(node.id),
       },
     k === 'requirement' &&
       related.duplicate && {
@@ -85,46 +90,113 @@ export function kindTargetsOf(node, ctx) {
 }
 
 // ---- Eylem menüsü (⋯): doküman yapısı ------------------------
-function BlockMenu({ node, canStructure, canEdit }) {
-  const { t } = useLang()
+function BlockMenu({
+  node,
+  canStructure,
+  canEdit,
+  panelAvailable,
+  removalPending,
+  definitionOpen,
+  toggleDefinition,
+}) {
+  const { t, lang } = useLang()
+  const en = lang === 'en'
   const ctx = useSpec()
   const k = node.kind
   // Başka belgeye taşıma ve kalıcı silme yalnız belge yöneticisinindir (sunucu: 403
   // DOCUMENT_MANAGER_REQUIRED); tür değişimi düzenleyebilen herkesindir.
   const manager = ctx.docManager !== false
   // Kilitli anlatı bloğunda yapı eylemleri görünür kalır ama devre dışıdır; neden üzerinde yazar.
-  const locked = narrativeLockedBlock(ctx, node)
   const lock = ctx.lockOf?.(node)
-  const lockedProps = locked ? { disabled: true, description: t('ekf.approved.locked') } : null
+  const held = Boolean(lock && !lock.mine)
+  const locked = narrativeLockedBlock(ctx, node) || held
+  const lockedProps = locked
+    ? { disabled: true, description: held ? t('tbl.lockedAction') : t('ekf.approved.locked') }
+    : null
   const kindItems = canStructure
     ? kindTargetsOf(node, ctx).map((to, i) => ({
         key: `kind-${to}`,
         // Onaylı belgede sayfa yeniden açma yolunu söyler (SpecDocument.narrativeBlocked).
         label: `${t('bd.kind.change')} › ${t(`spec.kind.${to}`)}`,
         separatorBefore: i === 0,
-        ...((k === 'heading' || (k === 'text' && to === 'heading')) && {
-          disabled: locked || Boolean(lock && !lock.mine),
-        }),
+        ...lockedProps,
         onSelect: () => ctx.onStructure(`kind:${to}`, node.id),
       }))
     : []
+  const tabs = panelAvailable && ctx.onPanel && ctx.panelTabs?.(node)
+  const code = node.requirement?.text_id || node.testCase?.text_id || node.clauseNo || node.number
   const items = [
-    canEdit &&
+    canStructure &&
+      !removalPending &&
+      !ctx.qdmsLocked &&
+      ctx.canInsertPeer?.(node) && {
+        key: 'peer',
+        label: en ? 'Insert at Same Level' : 'Aynı Seviyede Ekle',
+        onSelect: () => ctx.onInsertPeer(node.id),
+      },
+    k === 'testItem' &&
+      tabs?.runs && {
+        key: 'definition',
+        label: definitionOpen
+          ? en
+            ? 'Hide Test Definition'
+            : 'Test Tanımını Gizle'
+          : en
+            ? 'Show Test Definition'
+            : 'Test Tanımını Aç',
+        onSelect: toggleDefinition,
+      },
+    tabs?.item && {
+      key: 'links',
+      label: en ? 'Show Links' : 'Bağları Göster',
+      onSelect: () => ctx.onPanel(node.id, 'links'),
+    },
+    tabs?.runs && {
+      key: 'runs',
+      label: en ? 'View Test Runs' : 'Koşumları Gör',
+      onSelect: () => ctx.onPanel(node.id, 'runs'),
+    },
+    tabs && {
+      key: 'comments',
+      label: en ? 'Open Comments' : 'Yorumları Aç',
+      onSelect: () => ctx.onPanel(node.id, 'comments'),
+    },
+    tabs?.item && {
+      key: 'history',
+      label: en ? 'Open History' : 'Geçmişi Aç',
+      onSelect: () => ctx.onPanel(node.id, 'history'),
+    },
+    canStructure &&
+      k === 'clause' &&
+      ctx.onPromote && {
+        key: 'promote',
+        ...lockedProps,
+        label: en ? 'Convert to Requirement' : 'Gereksinime Dönüştür',
+        onSelect: () => ctx.onPromote(node.id),
+      },
+    canStructure &&
+      canEdit &&
+      !removalPending &&
+      !ctx.qdmsLocked &&
+      !held &&
       k === 'requirement' &&
-      ctx.onFields && {
-        key: 'fields',
-        label: t('spec.act.fields'),
-        onSelect: () => ctx.onFields(node),
+      ctx.onDerive &&
+      ctx.related?.(node)?.child && {
+        key: 'derive',
+        label: en ? 'Derive in Linked Document' : 'Bağlı Dokümanda Gereksinim Türet',
+        onSelect: () => ctx.onDerive(node.id),
       },
     ...(canEdit ? blockItemJobs(node, ctx, t) : []),
-    canStructure && {
-      key: 'indent',
-      ...lockedProps,
-      label: t('spec.act.indent'),
-      shortcut: 'Tab',
-      separatorBefore: true,
-      onSelect: () => ctx.onStructure('indent', node.id),
-    },
+    canStructure &&
+      k !== 'requirement' &&
+      k !== 'testItem' && {
+        key: 'indent',
+        ...lockedProps,
+        label: t('spec.act.indent'),
+        shortcut: 'Tab',
+        separatorBefore: true,
+        onSelect: () => ctx.onStructure('indent', node.id),
+      },
     canStructure && {
       key: 'outdent',
       ...lockedProps,
@@ -179,6 +251,7 @@ function BlockMenu({ node, canStructure, canEdit }) {
       manager &&
       k === 'requirement' && {
         key: 'purge',
+        ...lockedProps,
         label: t('spec.act.purgeItem'),
         danger: true,
         separatorBefore: true,
@@ -191,11 +264,29 @@ function BlockMenu({ node, canStructure, canEdit }) {
       return Icon ? { ...item, icon: <Icon size={14} /> } : item
     })
   if (!items.length) return null
+  const first =
+    k === 'requirement'
+      ? ['comments', 'links', 'history']
+      : k === 'testItem'
+        ? ['definition', 'runs', 'links']
+        : ['peer', 'comments', 'history']
+  const priority = (item) => {
+    const index = first.indexOf(item.key)
+    return index < 0 ? first.length : index
+  }
+  items.sort((a, b) => priority(a) - priority(b))
   return (
-    <Menu
-      label={t('spec.act.more')}
+    <ContextActions
+      label={[t(`spec.kind.${k}`), code].filter(Boolean).join(' · ')}
+      header={[
+        code || t(`spec.kind.${k}`),
+        node.requirement?.title || node.testCase?.title || node.heading,
+      ]
+        .filter(Boolean)
+        .join(' · ')
+        .slice(0, 110)}
       items={items}
-      buttonProps={{ 'data-testid': `block-menu-${node.id}` }}
+      testId={`block-menu-${node.id}`}
       trigger={<IconMore size={16} />}
     />
   )
@@ -329,6 +420,9 @@ function TraceChips({ node, record, trace, locked, ctx, t }) {
 // ---- Ana blok --------------------------------------------------------------------
 function SpecBlockImpl({
   node,
+  guide,
+  canWriteGuide,
+  guideBlocked,
   req,
   trace,
   ind,
@@ -341,6 +435,7 @@ function SpecBlockImpl({
   hit,
   collapsed,
   canStructure,
+  panelAvailable = true,
   canEdit,
   density,
   meta = null,
@@ -363,6 +458,8 @@ function SpecBlockImpl({
   const ctx = useSpec()
   const k = node.kind
   const editing = Boolean(editor)
+  const [definitionOpen, setDefinitionOpen] = useState(false)
+  const showDefinition = definitionOpen && k === 'testItem' && ctx.panelTabs?.(node)?.runs
   const lockedByOther = lock && !lock.mine
   const ring = selected
     ? 'spec-selected-surface'
@@ -393,6 +490,8 @@ function SpecBlockImpl({
    * formül, liste, biçim onaylayanın gözünden düşmez). Alan düz metinse (yalnız paragraf) işaretler
    * yerinde çizilir; değilse alanın hemen altında kısa fark şeridi (silinen / eklenen, kim · ne zaman).
    */
+  const onDiagramComments =
+    panelAvailable && ctx.onPanel ? () => ctx.onPanel(node.id, 'comments') : undefined
   const richField = (field, html, entity, empty = null) => {
     const m = markFields?.[field]
     if (m && isPlainHtml(html))
@@ -404,7 +503,14 @@ function SpecBlockImpl({
     return (
       <div data-anchor-field={field}>
         {html ? (
-          <RichTextEditor value={html} readOnly plain minHeight={0} entity={entity} />
+          <RichTextEditor
+            value={html}
+            readOnly
+            plain
+            minHeight={0}
+            entity={entity}
+            onDiagramComments={onDiagramComments}
+          />
         ) : (
           empty
         )}
@@ -433,6 +539,7 @@ function SpecBlockImpl({
     <BlockChangeStrip change={change} nodeId={node.id} onAction={ctx.onChangeAction} />
   )
   const select = (e) => {
+    if (!e.currentTarget.contains(e.target)) return
     if (e.target.closest('button,a,input,label,textarea,select,[contenteditable]')) return
     ctx.onSelect(node.id, e)
   }
@@ -443,9 +550,10 @@ function SpecBlockImpl({
     role: 'treeitem',
     'aria-level': node.depth + 1,
     'aria-selected': selected,
+    'data-spec-editing': editing ? '' : undefined,
     tabIndex: selected ? 0 : -1,
     onClick: select,
-    onContextMenu: openActionContext,
+    ...(!editing && actionTarget),
     'data-enter': entering ? 'true' : undefined,
     'data-moved': moved ? 'true' : undefined,
     'data-trace-old': traceOld ? 'true' : undefined,
@@ -458,7 +566,9 @@ function SpecBlockImpl({
     style: {
       contentVisibility: editing ? 'visible' : 'auto',
       containIntrinsicSize: 'auto 120px',
-      marginLeft: Math.min(node.depth, 6) * (k === 'heading' ? 0 : 12),
+      marginLeft: ['heading', 'requirement', 'testItem'].includes(k)
+        ? 0
+        : Math.min(node.depth, 6) * 12,
       ...(meta?.review?.muted && !selected ? { opacity: 0.45 } : null),
     },
   }
@@ -513,7 +623,13 @@ function SpecBlockImpl({
     <>
       <WritingBadges state={writing} />
       {(lock || people?.length > 0) && (
-        <LivePeople people={people} kind="item" nodeId={node.id} lock={lock?.owned === false ? null : lock?.lock} mine={lock?.mine} />
+        <LivePeople
+          people={people}
+          kind="item"
+          nodeId={node.id}
+          lock={lock?.owned === false ? null : lock?.lock}
+          mine={lock?.mine}
+        />
       )}
       {fresh && (
         <Badge tone="info" glyph="↻" data-testid="marker-live" title={t('spec.live.badge.hint')}>
@@ -559,6 +675,17 @@ function SpecBlockImpl({
       data-testid={`block-actions-${node.id}`}
     >
       {handle}
+      {editing && k === 'requirement' && ctx.onFields && !ctx.qdmsLocked && !lockedByOther && (
+        <button
+          type="button"
+          className="ui-focus rounded px-2 py-1 text-xs font-semibold text-ui-accent-soft-fg hover:bg-ui-surface-2"
+          data-window-action=""
+          data-testid={`edit-fields-${node.id}`}
+          onClick={() => ctx.onFields(node)}
+        >
+          {t('spec.act.fields')}
+        </button>
+      )}
       {!editing &&
         canEdit &&
         !lockedByOther &&
@@ -579,7 +706,22 @@ function SpecBlockImpl({
             <IconEdit size={14} />
           </button>
         )}
-      {!editing && <BlockMenu node={node} canStructure={canStructure} canEdit={canEdit} />}
+      {!editing &&
+        canStructure &&
+        !ctx.qdmsLocked &&
+        !removalPending &&
+        writing?.placements?.length > 0 && <QuickInsert node={node} writing={writing} />}
+      {!editing && (
+        <BlockMenu
+          node={node}
+          canStructure={canStructure}
+          canEdit={canEdit}
+          panelAvailable={panelAvailable}
+          removalPending={removalPending}
+          definitionOpen={showDefinition}
+          toggleDefinition={() => setDefinitionOpen((open) => !open)}
+        />
+      )}
     </div>
   )
   const highlight = hit ? 'bg-ui-warn-bg/40' : ''
@@ -614,14 +756,24 @@ function SpecBlockImpl({
           {editing ? (
             <div className="min-w-0 flex-1">{editor}</div>
           ) : (
-            <h3
-              data-anchor-field="heading"
-              className={`${size} min-w-0 flex-1 font-bold leading-snug text-ui-text`}
-            >
-              {mark('heading') || node.heading || (
-                <span className="italic text-ui-text-3">{t('spec.heading.empty')}</span>
+            <div className="flex min-w-0 flex-1 items-baseline gap-1">
+              <h3
+                data-anchor-field="heading"
+                className={`${size} min-w-0 font-bold leading-snug text-ui-text [overflow-wrap:anywhere]`}
+              >
+                {mark('heading') || node.heading || (
+                  <span className="italic text-ui-text-3">{t('spec.heading.empty')}</span>
+                )}
+              </h3>
+              {guide && !removalPending && (
+                <SectionInfo
+                  section={guide}
+                  canWrite={canWriteGuide}
+                  blocked={guideBlocked}
+                  onAction={ctx.onGuideAction}
+                />
               )}
-            </h3>
+            </div>
           )}
           {markers}
           {actions}
@@ -714,6 +866,7 @@ function SpecBlockImpl({
                 <RichTextEditor
                   value={node.body || ''}
                   readOnly
+                  onDiagramComments={onDiagramComments}
                   plain
                   minHeight={0}
                   entity={{ type: 'documentNode', id: node.id, version: node.version }}
@@ -792,7 +945,8 @@ function SpecBlockImpl({
                   })}
                 </div>
               )}
-              {tc?.steps?.length > 0 && (
+              {showDefinition && tc && <TestDefinition row={tc} />}
+              {!showDefinition && tc?.steps?.length > 0 && (
                 <p className="mt-1 text-xs text-ui-text-3" data-testid="testitem-steps">
                   {t('tbl2.test.stepCount', { n: tc.steps.length })}
                 </p>
@@ -814,6 +968,24 @@ function SpecBlockImpl({
   // "üst yok / test yok / doğrulanamaz" gibi yanıltıcı bir eksik bildirilmez; koleksiyon gelince
   // çipler ve doğrulama rozeti görünür (koleksiyonlar sayfa çizildikten sonra arka planda yüklenir).
   const chipsShown = !editing && Boolean(req)
+  const compact = !editing && ctx.presentation?.compact !== false
+  const title = !editing && (r?.title?.trim() || markFields?.title) && (
+    <p data-anchor-field="title" className="text-sm font-semibold text-ui-text">
+      {mark('title') || r?.title}
+    </p>
+  )
+  const description = r?.description || ''
+  const body =
+    !editing &&
+    (markFields?.description || description
+      ? richField('description', description, {
+          type: 'requirement',
+          id: r?.id,
+          version: r?.version,
+        })
+      : !title && <p className="text-sm italic text-ui-text-3">{t('docView.noDescription')}</p>)
+  // Keep long paragraphs, tables and images at full width. Render each review anchor only once.
+  const inlineBody = compact && !title && description.length <= 200 && isPlainHtml(description)
   return (
     <div className="group relative outline-none" {...common}>
       {gutter}
@@ -822,7 +994,7 @@ function SpecBlockImpl({
         className={`rounded-lg bg-ui-surface px-3.5 ${pad} shadow-e1 ${ring} ${lockedByOther ? 'border-l-4 border-l-ui-violet' : ''} ${coverage ? 'outline outline-1 outline-dashed outline-ui-err' : ''} ${highlight}`}
         data-testid="req-block"
       >
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="writing-requirement-line flex flex-wrap items-center gap-1.5">
           {check}
           <span
             className="font-mono text-[13px] font-bold text-ui-accent-soft-fg"
@@ -830,36 +1002,18 @@ function SpecBlockImpl({
           >
             {r?.text_id}
           </span>
-          {r?.type && <VocabBadge family="level" value={r.type} />}
-
+          {compact && (title || inlineBody) && (
+            <div className="min-w-0 flex-[1_1_10rem]">{title || body}</div>
+          )}
           {markers}
           {actions}
-        </div>
-        <div className="mt-1.5">
-          {editing ? (
-            editor
-          ) : (
-            <>
-              {(r?.title || markFields?.title) && (
-                <p
-                  data-anchor-field="title"
-                  className="mb-0.5 text-[14px] font-semibold text-ui-text"
-                >
-                  {mark('title') || r?.title}
-                </p>
-              )}
-              {markFields?.description || r?.description
-                ? richField('description', r?.description || '', {
-                    type: 'requirement',
-                    id: r?.id,
-                    version: r?.version,
-                  })
-                : !r?.title && (
-                    <p className="text-sm italic text-ui-text-3">{t('docView.noDescription')}</p>
-                  )}
-            </>
+          {!editing && r && ctx.presentation?.fields?.length > 0 && (
+            <RequirementFields record={req || r} fields={ctx.presentation.fields} />
           )}
         </div>
+        {editing && <div className="writing-requirement-editor mt-1.5">{editor}</div>}
+        {!compact && title && <div className="mt-1.5">{title}</div>}
+        {!inlineBody && body && <div className="mt-0.5">{body}</div>}
         {chipsShown && (
           <TraceChips
             node={node}

@@ -182,7 +182,7 @@ export const PROFILE_FALLBACK = {
   lang: 'tr',
   classificationBanners: {},
   bannerPosition: 'both',
-  watermark: 'auto',
+  watermark: 'never',
   watermarkText: '',
   headingNumbers: 'auto',
   tocDepth: 3,

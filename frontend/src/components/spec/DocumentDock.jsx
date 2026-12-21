@@ -1,4 +1,14 @@
-import { useId, useLayoutEffect, useRef, useState } from 'react'
+import {
+  memo,
+  useCallback,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react'
+import { createPortal } from 'react-dom'
+import { motionLimited, subscribeMotion } from '../../utils/motion.js'
 import { useLang } from '../../context/LanguageContext.jsx'
 import usePopupDismiss from '../../hooks/usePopupDismiss.js'
 import { IconClose } from '../common/Icons.jsx'
@@ -81,39 +91,91 @@ export function DocumentWindowControls({ onMinimize, onClose }) {
   )
 }
 
-function DockItem({ entry, index, reduced, onRestore, onClose }) {
+const DockItem = memo(function DockItem({ entry, index, previewOwner, onRestore, onClose }) {
   const t = useLabels()
   const { id, code, title, dirty } = entry
   const name = [code, title].filter(Boolean).join(' · ') || id
   const description = dirty ? `${name} · ${t.dirty}` : name
   const item = useRef(null)
-  const previous = useRef(null)
   const inList = index === undefined
-
-  // Keyed cards keep their old position when a newer document takes the first slot.
+  const [peek, setPeek] = useState(null)
+  const timer = useRef()
+  const peekId = useId()
+  const viewport = useRef(null)
   useLayoutEffect(() => {
-    const node = item.current
-    if (inList || !node.animate) return
-    const left = node.offsetLeft
-    const old = previous.current
-    previous.current = { index, left, reduced }
-    if (reduced || old?.reduced) return
-    const entering = !old || old.index === index
-    const start = entering
-      ? { transform: 'translate(16px, -28px) scale(1.08)', opacity: 0 }
-      : { transform: `translateX(${old.left - left}px)`, opacity: 1 }
-    const animation = node.animate([start, { transform: 'none', opacity: 1 }], {
-      duration: entering ? 250 : 190,
-      delay: entering ? index * 36 : 0,
-      easing: 'cubic-bezier(.2,.8,.2,1)',
-      fill: 'backwards',
-    })
-    return () => animation.cancel()
-  }, [inList, index, reduced])
+    if (peek?.display && viewport.current)
+      return peek.display(viewport.current.getBoundingClientRect())
+  }, [peek])
+  const hide = useCallback(
+    function hidePreview() {
+      clearTimeout(timer.current)
+      if (previewOwner.current === hidePreview) previewOwner.current = null
+      setPeek(null)
+    },
+    [previewOwner],
+  )
+  const show = () => {
+    clearTimeout(timer.current)
+    if (peek || !entry.preview) return
+    // Keyboard focus can stay on another button while the pointer hovers here.
+    // Only one live editor (or pending preview) may occupy this shelf.
+    if (previewOwner.current !== hide) previewOwner.current?.()
+    previewOwner.current = hide
+    timer.current = setTimeout(() => {
+      const host = item.current
+      if (!host || host.closest('[inert]') || previewOwner.current !== hide) return
+      const rect = host.getBoundingClientRect()
+      const preview = entry.preview()
+      if (!preview) return
+      const below = rect.top < 220 && window.innerHeight - rect.bottom > rect.top
+      const available = below ? window.innerHeight - rect.bottom : rect.top
+      if (available < 145) return
+      const ratio = preview.width / preview.height
+      const width = preview.display
+        ? Math.min(460, window.innerWidth - 20, (available - 72) * ratio + 18, preview.width + 18)
+        : 256
+      setPeek({
+        ...preview,
+        style: {
+          width,
+          left: Math.max(8, Math.min(rect.left, window.innerWidth - width - 10)),
+          ...(below ? { top: rect.bottom + 8 } : { bottom: window.innerHeight - rect.top + 8 }),
+        },
+      })
+    }, 310)
+  }
+  useLayoutEffect(
+    () => () => {
+      clearTimeout(timer.current)
+      if (previewOwner.current === hide) previewOwner.current = null
+    },
+    [previewOwner, hide],
+  )
+  useLayoutEffect(() => {
+    if (!peek) return
+    const dismiss = (event) => {
+      // Focus can move from the map into this restore button on pointerdown.
+      // Its own onBlur handles leaving the button.
+      if (event.type === 'blur' && event.target !== window) return
+      if (
+        event.type === 'pointerdown' &&
+        peek.display &&
+        item.current?.querySelector('button')?.contains(event.target)
+      ) {
+        return
+      }
+      if (event.type === 'scroll' && event.target?.closest?.('[data-window-peek]')) return
+      if (event.type !== 'keydown' || event.key === 'Escape') hide()
+    }
+    const events = ['scroll', 'resize', 'keydown', 'pointerdown', 'blur']
+    events.forEach((type) => window.addEventListener(type, dismiss, true))
+    return () => events.forEach((type) => window.removeEventListener(type, dismiss, true))
+  }, [peek, hide])
 
   return (
     <div
       ref={item}
+      data-dock-doc={id}
       data-dock-slot={index}
       data-testid={`doc-dock-item-${id}`}
       className={
@@ -126,10 +188,19 @@ function DockItem({ entry, index, reduced, onRestore, onClose }) {
       <button
         type="button"
         data-testid={`doc-restore-${id}`}
-        title={`${t.restore} · ${description}`}
+        aria-describedby={peek ? peekId : undefined}
+        onPointerEnter={(event) => {
+          if (event.pointerType !== 'touch') show()
+        }}
+        onPointerLeave={hide}
+        onFocus={show}
+        onBlur={hide}
         aria-label={`${t.restore} · ${description}`}
         className="ui-focus group flex h-11 min-w-0 flex-1 items-center gap-2 rounded-lg px-2 text-left hover:bg-ui-accent-soft motion-safe:transition-colors"
-        onClick={() => onRestore(id)}
+        onClick={() => {
+          if (!peek?.display) hide()
+          onRestore(id)
+        }}
       >
         <span className="shrink-0 text-ui-accent-soft-fg motion-safe:transition-transform motion-safe:group-hover:scale-110">
           <WindowIcon />
@@ -148,6 +219,34 @@ function DockItem({ entry, index, reduced, onRestore, onClose }) {
           {code && title && <span className="block truncate text-ui-text-2">{title}</span>}
         </span>
       </button>
+      {peek &&
+        createPortal(
+          <div
+            role="tooltip"
+            id={peekId}
+            className="gx-doc-peek"
+            data-viewport={peek.display ? true : undefined}
+            style={peek.style}
+          >
+            {peek.display && (
+              <div
+                className="gx-peek-viewport"
+                aria-hidden="true"
+                ref={viewport}
+                style={{ aspectRatio: peek.width + ' / ' + peek.height }}
+              />
+            )}
+            <div className="flex min-w-0 items-center gap-2">
+              <div className="truncate font-mono text-xs font-bold text-ui-accent-soft-fg">
+                {peek.code || code}
+              </div>
+              <div className="truncate font-semibold">{peek.title || title}</div>
+            </div>
+            {peek.summary && <div className="mt-1 line-clamp-3 text-ui-text-2">{peek.summary}</div>}
+            {dirty && <div className="mt-1 text-xs text-ui-warn">{t.dirty}</div>}
+          </div>,
+          peek.layer || document.body,
+        )}
       <button
         type="button"
         data-testid={`doc-dock-close-${id}`}
@@ -160,7 +259,7 @@ function DockItem({ entry, index, reduced, onRestore, onClose }) {
       </button>
     </div>
   )
-}
+})
 
 // Each row has two native buttons. Up/down stay in the same action column.
 function moveFocus(event) {
@@ -181,7 +280,7 @@ function moveFocus(event) {
   buttons[next].focus()
 }
 
-function MoreDocuments({ entries, onRestore, onClose }) {
+function MoreDocuments({ entries, previewOwner, onRestore, onClose }) {
   const t = useLabels()
   const id = useId()
   const trigger = useRef(null)
@@ -197,8 +296,9 @@ function MoreDocuments({ entries, onRestore, onClose }) {
   }, [open])
 
   function select(action, entryId) {
-    dismiss(true)
+    // Measure the actual overflow row / preview before blur dismisses it.
     action(entryId)
+    dismiss(true)
   }
 
   return (
@@ -239,6 +339,7 @@ function MoreDocuments({ entries, onRestore, onClose }) {
               <li key={entry.id}>
                 <DockItem
                   entry={entry}
+                  previewOwner={previewOwner}
                   onRestore={(id) => select(onRestore, id)}
                   onClose={(id) => select(onClose, id)}
                 />
@@ -251,36 +352,93 @@ function MoreDocuments({ entries, onRestore, onClose }) {
   )
 }
 
-export default function DocumentDock({ entries, onRestore, onClose }) {
+const DocumentDock = memo(function DocumentDock({ entries, backdrop, onRestore, onClose }) {
   if (!entries?.length) return null
-  return <DockRow entries={entries} onRestore={onRestore} onClose={onClose} />
-}
+  return <DockRow entries={entries} backdrop={backdrop} onRestore={onRestore} onClose={onClose} />
+})
 
-function DockRow({ entries, onRestore, onClose }) {
+export default DocumentDock
+
+function DockRow({ entries, backdrop, onRestore, onClose }) {
   const t = useLabels()
   const mobile = useMediaQuery('(max-width: 479px)')
   const compact = useMediaQuery('(max-width: 719px)')
-  const reduced = useMediaQuery('(prefers-reduced-motion: reduce)')
+  const limitMotion = useSyncExternalStore(subscribeMotion, motionLimited, () => true)
+  const reduced = useMediaQuery('(prefers-reduced-motion: reduce)') || limitMotion
   const dock = useRef(null)
-  const [available, setAvailable] = useState(null)
-  const limit = available
-    ? available < 416
-      ? 1
-      : available < 610
-        ? 2
-        : 3
-    : mobile
-      ? 1
-      : compact
-        ? 2
-        : 3
+  const previewOwner = useRef(null)
+  const positions = useRef(new Map())
+  const [capacity, setCapacity] = useState(null)
+  const limit = capacity ?? (mobile ? 1 : compact ? 2 : 3)
+  useLayoutEffect(() => {
+    // The origin has been measured. Release the live preview and any pending
+    // hover before the editor starts moving, even if a different row had focus.
+    if (backdrop) previewOwner.current?.()
+  }, [backdrop])
   useLayoutEffect(() => {
     const host = dock.current?.parentElement
     if (!host || typeof ResizeObserver !== 'function') return
-    const observer = new ResizeObserver(([entry]) => setAvailable(entry.contentRect.width))
+    const observer = new ResizeObserver(([entry]) => {
+      // The first row hasn't moved. Record its offsets after normal layout,
+      // without forcing the newly mounted map to lay out inside React.
+      for (const [node, position] of positions.current) position.left = node.offsetLeft
+      const width = entry.contentRect.width
+      setCapacity(width ? (width < 416 ? 1 : width < 610 ? 2 : 3) : null)
+    })
     observer.observe(host)
     return () => observer.disconnect()
   }, [])
+
+  useLayoutEffect(() => {
+    const row = dock.current
+    const previous = positions.current
+    const cards = [...row.querySelectorAll('[data-dock-slot]')]
+    const skipMotion = reduced || backdrop
+    if (
+      !skipMotion &&
+      cards.length === previous.size &&
+      cards.every((node, index) => previous.get(node)?.index === index)
+    ) {
+      return
+    }
+    const landing = row.closest('[data-window-landing]')?.dataset.windowLanding
+    const measure = !skipMotion && (previous.size > 0 || typeof ResizeObserver !== 'function')
+    const next = new Map()
+    // Collect all positions first. A dirty badge update alone never restarts
+    // a card's arrival or changes its slot.
+    for (const node of cards) {
+      next.set(node, { index: next.size, left: measure ? node.offsetLeft : null })
+    }
+    for (const [node, old] of previous) {
+      if (skipMotion || next.get(node)?.index !== old.index) old.player?.cancel()
+    }
+    for (const [node, position] of next) {
+      const old = previous.get(node)
+      if (skipMotion || !node.animate || landing === node.dataset.dockDoc) continue
+      if (old?.index === position.index) {
+        position.player = old.player
+        continue
+      }
+      const entering = !old
+      const start = entering
+        ? { transform: 'translate(16px, -28px) scale(1.08)', opacity: 0 }
+        : { transform: `translateX(${(old.left ?? position.left) - position.left}px)`, opacity: 1 }
+      position.player = node.animate([start, { transform: 'none', opacity: 1 }], {
+        duration: entering ? 410 : 320,
+        delay: entering ? position.index * 36 : 0,
+        easing: 'cubic-bezier(.2,.8,.2,1)',
+        fill: 'backwards',
+      })
+    }
+    positions.current = next
+  }, [entries, limit, reduced, backdrop])
+  useLayoutEffect(
+    () => () => {
+      for (const { player } of positions.current.values()) player?.cancel()
+      positions.current.clear()
+    },
+    [],
+  )
   const focused = useRef(null)
 
   // A confirmed close or a resize can remove the focused button, including +N.
@@ -326,13 +484,18 @@ function DockRow({ entries, onRestore, onClose }) {
           key={entry.id}
           entry={entry}
           index={index}
-          reduced={reduced}
+          previewOwner={previewOwner}
           onRestore={onRestore}
           onClose={onClose}
         />
       ))}
       {entries.length > limit && (
-        <MoreDocuments entries={entries.slice(limit)} onRestore={onRestore} onClose={onClose} />
+        <MoreDocuments
+          entries={entries.slice(limit)}
+          previewOwner={previewOwner}
+          onRestore={onRestore}
+          onClose={onClose}
+        />
       )}
     </div>
   )

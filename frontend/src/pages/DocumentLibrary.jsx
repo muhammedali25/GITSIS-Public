@@ -16,6 +16,7 @@ import { useProject } from '../context/ProjectContext.jsx'
 import { useApp } from '../context/AppContext.jsx'
 import { useAuth } from '../context/AuthContext.jsx'
 import { useLang } from '../context/LanguageContext.jsx'
+import { moveToBin } from '../utils/navigationMotion.js'
 import { formatDateTime } from '../utils/format.js'
 import ReasonModal from '../components/common/ReasonModal.jsx'
 import Modal from '../components/common/Modal.jsx'
@@ -26,6 +27,8 @@ import FileIntentDialog from '../components/common/FileIntentDialog.jsx'
 import { libraryAccept, scanImage, spreadsheet } from '../services/fileIntentService.js'
 import DocumentPreviewModal from '../components/common/DocumentPreviewModal.jsx'
 import RequirementForm from '../components/requirements/RequirementForm.jsx'
+import ContextActions, { actionTarget } from '../components/ui/ContextActions.jsx'
+import { documentMenus } from '../i18n/documentMenus.js'
 import { deriveTitle } from '../components/documents/DocumentTextView.jsx'
 import useDataModel from '../hooks/useDataModel.js'
 import {
@@ -144,7 +147,8 @@ function FileLibrary({ activeProjectId, onNavigate, fileId, clearFileLink }) {
   const { isProjectLead, can, projectAccess } = useAuth()
   // Gizlilik sınıfını PY, proje teknik yürütücüsü ve yönetici değiştirir (sunucu CLASSIFIER_ROLES).
   const canClassify = Boolean(projectAccess?.canClassify) || isProjectLead
-  const { t } = useLang()
+  const { t, lang } = useLang()
+  const labels = documentMenus(lang)
   const fileRef = useRef(null)
 
   const [docs, setDocs] = useState([])
@@ -405,6 +409,53 @@ function FileLibrary({ activeProjectId, onNavigate, fileId, clearFileLink }) {
     }
   }
 
+  const canIngest = (doc) =>
+    onNavigate &&
+    can('ingest_document') &&
+    (scanImage(doc.fileName) ||
+      ['.pdf', '.docx', '.xlsx', '.csv', '.txt', '.md'].includes(extOf(doc.fileName)))
+  const canExtract = (doc) =>
+    !scanImage(doc.fileName) && ['ready', 'pending'].includes(doc.textStatus)
+  const ingest = (doc) => onNavigate('ingestion', `doc=${encodeURIComponent(doc.id)}`)
+  const fileActions = (doc) => {
+    const busy = busyId === doc.id
+    return [
+      { key: 'preview', label: labels.preview, onSelect: () => openPreview(doc) },
+      { key: 'intent', label: labels.intent, onSelect: () => setIntentFile(doc) },
+      {
+        key: 'download',
+        label: labels.download,
+        onSelect: () => handleDownload(doc),
+        disabled: busy,
+      },
+      canExtract(doc) && {
+        key: 'items',
+        label:
+          labels.items + (doc.textStatus === 'pending' ? ' · ' + t('docs.extract.pending') : ''),
+        onSelect: () => openPreview(doc, 'items'),
+      },
+      canIngest(doc) && {
+        key: 'ingest',
+        label: scanImage(doc.fileName) ? labels.ocr : labels.ingest,
+        onSelect: () => ingest(doc),
+      },
+      canClassify && {
+        key: 'classify',
+        label: labels.classify,
+        disabled: busy,
+        onSelect: () => document.getElementById(`file-level-${doc.id}`)?.focus(),
+      },
+      canDelete && {
+        key: 'delete',
+        label: labels.removeFile,
+        disabled: busy,
+        danger: true,
+        separatorBefore: true,
+        onSelect: () => handleDelete(doc),
+      },
+    ]
+  }
+
   const handleDelete = (doc) => {
     setError(null)
     setDeleteTarget(doc)
@@ -414,6 +465,7 @@ function FileLibrary({ activeProjectId, onNavigate, fileId, clearFileLink }) {
     setBusyId(doc.id)
     try {
       await deleteDocument(activeProjectId, doc.id, reason)
+      moveToBin(doc.id, false, true)
       setDocs((prev) => prev.filter((d) => d.id !== doc.id))
       setNotice(t('docs.deleted', { name: doc.fileName }))
       setDeleteTarget(null)
@@ -581,6 +633,9 @@ function FileLibrary({ activeProjectId, onNavigate, fileId, clearFileLink }) {
             <table className="w-full text-left">
               <thead className="border-b border-slate-200 bg-slate-50 dark:border-slate-700 dark:bg-slate-800/50">
                 <tr>
+                  <th scope="col" className="sticky left-0 bg-ui-surface-2">
+                    <span className="sr-only">{t('docs.thActions')}</span>
+                  </th>
                   <th
                     scope="col"
                     className="w-full min-w-[11rem] px-6 py-3 text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400"
@@ -633,11 +688,26 @@ function FileLibrary({ activeProjectId, onNavigate, fileId, clearFileLink }) {
               </thead>
               <tbody className="divide-y divide-slate-200 dark:divide-slate-700">
                 {filtered.map((doc) => (
-                  <tr key={doc.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
+                  <tr
+                    key={doc.id}
+                    data-motion-doc={doc.id}
+                    {...actionTarget}
+                    aria-keyshortcuts="Shift+F10"
+                    tabIndex={0}
+                    className="ui-focus hover:bg-slate-50 dark:hover:bg-slate-800/50"
+                  >
+                    <td className="sticky left-0 z-10 bg-ui-surface px-1 text-center">
+                      <ContextActions
+                        label={doc.fileName}
+                        items={fileActions(doc)}
+                        testId={`file-actions-${doc.id}`}
+                      />
+                    </td>
                     <td className="w-full min-w-[11rem] max-w-0 px-6 py-4">
                       {/* Dosya adina tiklayinca sayfa-ici onizleme acilir. */}
                       <button
                         type="button"
+
                         onClick={() => openPreview(doc)}
                         title={t('docs.preview')}
                         className="group flex w-full items-center gap-3 text-left"
@@ -674,6 +744,7 @@ function FileLibrary({ activeProjectId, onNavigate, fileId, clearFileLink }) {
                     <td className="whitespace-nowrap px-4 py-4">
                       {canClassify ? (
                         <select
+                          id={`file-level-${doc.id}`}
                           value={doc.clearanceLevel ?? 1}
                           disabled={busyId === doc.id}
                           onChange={(e) => handleLevelChange(doc, Number(e.target.value))}
@@ -716,45 +787,37 @@ function FileLibrary({ activeProjectId, onNavigate, fileId, clearFileLink }) {
                         >
                           {t('fileIntent.use')}
                         </button>
-                        {!scanImage(doc.fileName) &&
-                          ['ready', 'pending'].includes(doc.textStatus) && (
-                            <button
-                              onClick={() => openPreview(doc, 'items')}
-                              className="btn-ghost btn-sm"
-                              title={t('fileIntent.extract')}
-                              aria-label={t('fileIntent.extract')}
-                              data-testid={`items-${doc.id}`}
-                            >
-                              <IconList size={17} />{' '}
-                              {spreadsheet(doc.fileName) && t('fileIntent.extract')}
-                            </button>
-                          )}
+                        {canExtract(doc) && (
+                          <button
+                            onClick={() => openPreview(doc, 'items')}
+                            className="btn-ghost btn-sm"
+                            title={t('fileIntent.extract')}
+                            aria-label={t('fileIntent.extract')}
+                            data-testid={`items-${doc.id}`}
+                          >
+                            <IconList size={17} />{' '}
+                            {spreadsheet(doc.fileName) && t('fileIntent.extract')}
+                          </button>
+                        )}
                         {/* Önizleme ve kullanıcı onayı gerektiren içe aktarma akışı. */}
-                        {onNavigate &&
-                          can('ingest_document') &&
-                          (scanImage(doc.fileName) ||
-                            ['.pdf', '.docx', '.xlsx', '.csv', '.txt', '.md'].includes(
-                              extOf(doc.fileName),
-                            )) && (
-                            <button
-                              onClick={() =>
-                                onNavigate('ingestion', `doc=${encodeURIComponent(doc.id)}`)
-                              }
-                              className="btn-ghost btn-sm whitespace-nowrap text-xs font-semibold"
-                              title={t(
-                                scanImage(doc.fileName)
-                                  ? 'fileIntent.ocr'
-                                  : 'fileIntent.ingest.effect',
-                              )}
-                              data-testid={`ingest-${doc.id}`}
-                            >
-                              {t(
-                                scanImage(doc.fileName)
-                                  ? 'fileIntent.ocr'
-                                  : 'fileIntent.ingest.title',
-                              )}
-                            </button>
-                          )}
+                        {canIngest(doc) && (
+                          <button
+                            onClick={() => ingest(doc)}
+                            className="btn-ghost btn-sm whitespace-nowrap text-xs font-semibold"
+                            title={t(
+                              scanImage(doc.fileName)
+                                ? 'fileIntent.ocr'
+                                : 'fileIntent.ingest.effect',
+                            )}
+                            data-testid={`ingest-${doc.id}`}
+                          >
+                            {t(
+                              scanImage(doc.fileName)
+                                ? 'fileIntent.ocr'
+                                : 'fileIntent.ingest.title',
+                            )}
+                          </button>
+                        )}
                         {/* AI analizi: dokumanin metnini sunucu okur (gizlilik sunucuda). */}
                         {onNavigate && !scanImage(doc.fileName) && doc.textStatus === 'ready' && (
                           <button
@@ -777,6 +840,7 @@ function FileLibrary({ activeProjectId, onNavigate, fileId, clearFileLink }) {
                         >
                           <IconDownload size={17} />
                         </button>
+
                         {canDelete && (
                           <button
                             onClick={() => handleDelete(doc)}
@@ -900,7 +964,17 @@ function FileLibrary({ activeProjectId, onNavigate, fileId, clearFileLink }) {
         onConfirm={confirmDelete}
         itemLabel={deleteTarget?.fileName}
         title={t('trashPlus.moveFile')}
-        warning={t('trashPlus.fileWarning')}
+        warning={
+          <>
+            {t('trashPlus.fileWarning')}
+            {deleteTarget && (
+              <div className="mt-1">
+                {labels.uses} ·{' '}
+                {(requirements || []).filter((r) => r.sourceDocumentId === deleteTarget.id).length}
+              </div>
+            )}
+          </>
+        }
         hint={t('trashPlus.deleteHint')}
         confirmLabel={t('trashPlus.move')}
       />

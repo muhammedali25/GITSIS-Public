@@ -1,0 +1,140 @@
+.gx-action-mark {
+  display: inline-grid;
+  width: 16px;
+  height: 16px;
+  place-items: center;
+  flex: none;
+  pointer-events: none;
+}
+.gx-action-original,
+.gx-action-mark > svg {
+  grid-area: 1 / 1;
+}
+.gx-action-original {
+  display: flex;
+}
+.gx-request-copy {
+  grid-template-columns: 16px auto;
+}
+.gx-request-copy::after {
+  grid-area: 2 / 2;
+  content: attr(data-measure);
+  visibility: hidden;
+  height: 0;
+}
+.gx-action-mark:not([data-state='idle']) .gx-action-original,
+.gx-action-mark > svg > * {
+  opacity: 0;
+}
+.gx-action-ring {
+  transform-origin: center;
+  stroke-dasharray: 0.72 0.28;
+}
+.gx-action-mark[data-state='pending'] .gx-action-ring,
+.gx-action-mark[data-state='success'] .gx-action-check,
+.gx-action-mark[data-state='error'] .gx-action-cross {
+  opacity: 1;
+}
+/* Keep the outcome legible under the pointer, even on a ghost button. */
+button.gx-press[data-action-state='success'],
+button.gx-press[data-action-state='error'] {
+  color: rgb(var(--gx-result));
+  background: rgb(var(--gx-result-bg));
+  border-color: rgb(var(--gx-result) / 0.38);
+}
+.gx-press[data-action-state='success'] {
+  --gx-result: var(--ui-ok);
+  --gx-result-bg: var(--ui-ok-bg);
+}
+.gx-press[data-action-state='error'] {
+  --gx-result: var(--ui-err);
+  --gx-result-bg: var(--ui-err-bg);
+}
+/* Plain labelled buttons keep their intrinsic width and accessible name. */
+.gx-button-progress {
+  position: absolute;
+  inset: auto 12% 2px;
+  height: 2px;
+  overflow: hidden;
+  border-radius: 2px;
+  pointer-events: none;
+}
+.gx-button-progress::after {
+  content: '';
+  display: block;
+  height: 100%;
+  background: currentColor;
+  border-radius: inherit;
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-motion='reduced']) .gx-button-progress::after {
+    animation: gx-button-progress 1050ms ease-in-out infinite;
+  }
+  html:not([data-motion='reduced']) .gx-action-original {
+    transition:
+      transform 360ms cubic-bezier(0.2, 1.48, 0.35, 1) 95ms,
+      opacity 155ms ease-out 95ms;
+  }
+  html:not([data-motion='reduced']) .gx-action-mark:not([data-state='idle']) .gx-action-original {
+    transform: translateY(-3px) rotate(-22deg) scale(0.52);
+    transition:
+      transform 200ms ease-in,
+      opacity 175ms ease-in;
+  }
+  html:not([data-motion='reduced']) .gx-action-mark > svg > * {
+    transition: opacity 145ms ease-out;
+  }
+  html:not([data-motion='reduced']) .gx-action-mark[data-state='pending'] .gx-action-ring {
+    animation: gx-action-wait 850ms linear infinite;
+  }
+  html:not([data-motion='reduced']) .gx-action-mark > svg > path {
+    stroke-dasharray: 1;
+    stroke-dashoffset: 1;
+    transition:
+      stroke-dashoffset 165ms ease-in,
+      opacity 125ms ease-in;
+  }
+  html:not([data-motion='reduced']) .gx-action-mark[data-state='success'] .gx-action-check,
+  html:not([data-motion='reduced']) .gx-action-mark[data-state='error'] .gx-action-cross {
+    stroke-dashoffset: 0;
+    transition:
+      stroke-dashoffset 375ms cubic-bezier(0.2, 0.8, 0.25, 1) 56ms,
+      opacity 70ms ease-out 45ms;
+  }
+  html:not([data-motion='reduced'])
+    .gx-action-mark[data-state='error']
+    .gx-action-cross:last-child {
+    transition-delay: 150ms, 135ms;
+  }
+  html:not([data-motion='reduced']) .gx-action-mark[data-state='success'] > svg {
+    animation: gx-action-settle 470ms cubic-bezier(0.2, 1.5, 0.35, 1) 50ms backwards;
+  }
+}
+@keyframes gx-action-wait {
+  0% {
+    stroke-dasharray: 0.23 0.77;
+  }
+  50% {
+    stroke-dasharray: 0.77 0.23;
+  }
+  100% {
+    stroke-dasharray: 0.23 0.77;
+    transform: rotate(360deg);
+  }
+}
+@keyframes gx-action-settle {
+  from {
+    transform: rotate(-8deg) scale(0.82);
+  }
+}
+@keyframes gx-button-progress {
+  from {
+    transform: translateX(-75%) scaleX(0.45);
+  }
+  50% {
+    transform: scaleX(0.7);
+  }
+  to {
+    transform: translateX(75%) scaleX(0.45);
+  }
+}

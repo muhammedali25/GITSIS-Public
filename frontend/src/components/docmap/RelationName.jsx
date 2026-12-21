@@ -1,6 +1,14 @@
 import { validRelationName } from '../../utils/documentRelations.js'
 
-export default function RelationName({ t, value, onChange, onSave, disabled, creating = false }) {
+export default function RelationName({
+  t,
+  value,
+  onChange,
+  onSave,
+  disabled,
+  creating = false,
+  nameLabel,
+}) {
   const valid = validRelationName(value)
   return (
     <form
@@ -12,7 +20,7 @@ export default function RelationName({ t, value, onChange, onSave, disabled, cre
       }}
     >
       <label className="block font-semibold">
-        {t('dmap.link.name')}
+        {nameLabel || t('dmap.link.name')}
         <input
           required
           autoFocus={creating}

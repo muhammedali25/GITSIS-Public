@@ -161,8 +161,22 @@ const AUDIT_RULES = [
   ],
 ]
 
-/** Denetim / zaman çizelgesi iletisi -> görünen ileti (yalnız TR; EN'de ve tanınmayanda aynen). */
+/** Geçmiş kayıtları değiştirmeden yalnızca sistemin ürettiği tam iletileri gösterime uyarla. */
 export function auditText(message, t, lang) {
+  if (message === 'Doküman XLSX olarak kaydedildi.')
+    return lang === 'en' ? 'Workbook saved as XLSX.' : message
+  if (message === 'Özgün XLSX dosyası dışa aktarıldı.')
+    return lang === 'en' ? 'Original XLSX file exported.' : message
+  if (
+    message === 'Klasik metin dokümanı Euro-Office ile kaydedildi.' ||
+    message === 'Doküman DOCX olarak kaydedildi.'
+  )
+    return lang === 'en' ? 'Document saved as DOCX.' : 'Doküman DOCX olarak kaydedildi.'
+  if (
+    message === 'Özgün Euro-Office dokümanı dışa aktarıldı (docx).' ||
+    message === 'Özgün DOCX dosyası dışa aktarıldı.'
+  )
+    return lang === 'en' ? 'Original DOCX file exported.' : 'Özgün DOCX dosyası dışa aktarıldı.'
   if (lang !== 'tr' || !message) return message
   for (const [re, to] of AUDIT_RULES) {
     const m = re.exec(message)
@@ -190,6 +204,10 @@ export function auditValueLabel(entityType, field, value, t) {
   if (entityType === 'change-request' && Object.hasOwn(CR_VALUE_PREFIX, field))
     return lookup(t, `${CR_VALUE_PREFIX[field]}.${value}`, value)
   switch (field) {
+    case 'docx':
+      return typeof value === 'string'
+        ? value.replace(/"euroOfficeHash"(?=\s*:)/g, '"docxHash"')
+        : value
     case 'severity':
       // Kusur önemi; bulgu önemi (blocking...) ikinci sözlükten.
       return lookup(t, `s10.def.sev.${value}`, lookup(t, `review.severity.${value}`, value))
@@ -221,16 +239,12 @@ export function auditValueLabel(entityType, field, value, t) {
  * türde). Kullanıcı metni taşıyan gövdeler (yorum, gerekçe) eşlemeye girmez.
  */
 export function notificationText(n, t, lang) {
+  // Kısıtlı kayıtta eski başlık veya gövde kalmış olsa bile ayrıntı gösterme.
+  if (n.redacted) return { title: t('classification.restrictedActivity'), body: '' }
   let { title, body } = n
-  if (
-    n.redacted &&
-    (title === 'Erişiminiz olmayan bir kayıtta etkinlik var' ||
-      title === 'Gizlilik seviyenizin üzerindeki bir öğede etkinlik var')
-  )
-    return { title: t('classification.restrictedActivity'), body: '' }
-  if (!n.redacted && n.type === 'document_appendix_revised' && n.target?.mainDocumentCode)
+  if (n.type === 'document_appendix_revised' && n.target?.mainDocumentCode)
     return { title: t('dmap.link.revised', { code: n.target.mainDocumentCode }), body }
-  if (lang !== 'tr' || n.redacted) return { title, body }
+  if (lang !== 'tr') return { title, body }
   if (n.type === 'finding_raised')
     title = title?.replace(
       /^(\S+ için )(blocking|major|minor)(?= bulgu \(BLG-\d+\)$)/,

@@ -14,9 +14,9 @@ import CoffeeSnapshot from '../spec/CoffeeSnapshot.jsx'
 //  Görünüm = { x, y, k }: ekran = dünya * k + (x, y).
 //
 //  Etkileşim
-//  - Boş alanı (ya da Boşluk + herhangi bir yeri) sürükle: kaydır. Shift + boş alanı sürükle: alan
-//    seçimi. Ctrl/⌘ + tekerlek (kıstırma): imleç etrafında yakınlaştır. Düz tekerlek harita etkinken
-//    kaydırır. Dokunmatik: tek parmak kaydırır / blok taşır, iki parmak kıstırır, uzun basma menü.
+//  - Boş alanda sol tuşla alan seç, Shift/Ctrl ile seçime ekle. Tekerlek, orta tuş veya
+//    Boşluk + sürükle ile kaydır. Ctrl/⌘ + tekerlek imleç etrafında yakınlaştırır.
+//    Dokunmatik: tek parmak kaydırır / blok taşır, iki parmak kıstırır, uzun basma menü.
 //  - Blok sürükle: seçimin tamamı birlikte taşınır; diğer blokların kenar / ortalarıyla hizalanınca
 //    ince kılavuz belirir ve oraya yaslanır (6 ekran px), yoksa ızgaraya. Konumlar 600 ms bekletilip
 //    toplu kaydedilir. Yol hesapları bağ başına önbellekte: kaydırma hiçbir bloğu/bağı yeniden
@@ -51,8 +51,6 @@ import {
   boundsOf,
   chainOf,
   edgePath,
-  edgePathToPoint,
-  hitNode,
   layoutDocuments,
   nodeRect,
   placeNew,
@@ -63,23 +61,25 @@ import {
 import {
   MINIMAP_BOX,
   centerOn,
+  dropOptions,
   fitViewSafe,
   focusOrder,
   gridPattern,
   interpolatePositions,
-  inwardAngle,
   isArrowKey,
   isPendingLink,
   isZoomWheel,
-  laneMap,
   linkOptions,
+  linkTargets,
   localPoint,
+  mapCaption,
   moveByKey,
   navigateTo,
   nextCandidate,
   pastThreshold,
   samePositions,
   statusLine,
+  unionBox,
   wheelFactor,
   wheelPan,
 } from './mapMath.js'
@@ -118,9 +118,15 @@ import { approvalBadgeOf } from './approvalBadge.js'
 import { useDocumentPresence } from '../spec/useDocumentPresence.js'
 import MapEdge from './MapEdge.jsx'
 import MapImpact from './MapImpact.jsx'
+import { documentMenus } from '../../i18n/documentMenus.js'
 import MapArrival from './MapArrival.jsx'
 import { mapImpact } from './mapImpact.js'
 import MapAnnotation from './MapAnnotation.jsx'
+import FrameDeck from './FrameDeck.jsx'
+import { deckPositions, useFrameDecks } from './useFrameDecks.js'
+import { useMapMotion } from './useMapMotion.js'
+import { linkHit } from './mapPorts.js'
+import MapRubber from './MapRubber.jsx'
 import { mapModifier, remainingCharacters } from './mapText.js'
 import MapToolbar from './MapToolbar.jsx'
 import MapMinimap from './MapMinimap.jsx'
@@ -139,31 +145,13 @@ const GLIDE_MS = 320
 const ZOOM_STEP = 1.2
 const MINIMAP_MIN_DOCS = 4
 // Düz tekerlek bu kadar süre içinde tuvalle etkileşilmişse haritayı kaydırır (yoksa sayfa kayar).
-const WHEEL_ACTIVE_MS = 3000
 const HINT_MS = 2600
 const OPEN_HINT_PREF = 'dmOpenHintSeen'
 const FLASH_MS = 1800
 const PANEL_W = 392
-const ARROW = 'M 0 0 L -11 -6 L -8 0 L -11 6 Z'
 const ORIGIN = { x: 0, y: 0 }
 const NO_SEL = { ids: new Set(), primary: null }
 const NO_GUIDES = []
-
-/** Ok başı: uç noktası `tip`, yönü `angle` (radyan); blok kenarına 3 birim girer. */
-function arrowAt(tip, angle) {
-  const x = tip.x + Math.cos(angle) * 3
-  const y = tip.y + Math.sin(angle) * 3
-  return `translate(${x} ${y}) rotate(${(angle * 180) / Math.PI})`
-}
-
-/** Ekran okuyucu için sade belge adı. */
-// Bir yönde tüm türler doluysa seçim penceresinden ters yönde bağ kurulabilir.
-function dropOptions(links, from, to) {
-  const options = linkOptions(links, from, to)
-  if (options.valid) return options
-  const reverse = linkOptions(links, to, from)
-  return reverse.valid ? reverse : options
-}
 
 const nameOf = (d) => (d ? d.title || d.code || '' : '')
 const codeOf = (d) => (d ? d.shortCode || d.code || d.title || '' : '')
@@ -223,10 +211,12 @@ function ProjectMap({
   placeHint = null,
   // U1: "Aç" ipucunun bir kez gösterildiği kullanıcı başına saklanır (uiPrefs; kimlik çağırandan).
   userId = null,
+  demoAccount,
   // U3: "İlk adımlar"ın bağ adımı her basışta bu sayıyı artırır: harita bağ kurmayı anlatır.
   linkHelpKey = 0,
 }) {
   const { t, lang } = useLang()
+  const labels = documentMenus(lang)
   const shelf = useDocumentShelf()
   const hasShelf = Boolean(shelf?.entries.length)
   const minimizedDocuments = hasShelf ? (
@@ -242,7 +232,12 @@ function ProjectMap({
   ) : null
   const map = useDocumentMap({ projectId, reloadKey, placeHint })
   const { links, annotations, canEdit, status, movePositions } = map
-  const scene = useCoffeeScene({ projectId, documents: map.documents, enabled: status === 'ready' })
+  const scene = useCoffeeScene({
+    projectId,
+    demoAccount,
+    documents: map.documents,
+    enabled: status === 'ready',
+  })
   const documents = scene.documents
   const [drawing, setDrawing] = useState(false)
   const [preview, setPreview] = useState(null)
@@ -263,8 +258,22 @@ function ProjectMap({
   const [dragIds, setDragIds] = useState(null)
   const [pan, setPan] = useState(null) // null | 'ready' | 'active'
   const [linking, setLinking] = useState(null)
+  const rubberRef = useRef(null)
   const [picker, setPicker] = useState(null)
   const [edgePop, setEdgePop] = useState(null)
+  const [savingNotes, setSavingNotes] = useState(() => new Set())
+  const saveEdgeNote = async (id, note) => {
+    setSavingNotes((prev) => new Set(prev).add(id))
+    try {
+      return await map.updateLink(id, { note })
+    } finally {
+      setSavingNotes((prev) => {
+        const next = new Set(prev)
+        next.delete(id)
+        return next
+      })
+    }
+  }
   const [activeEdge, setActiveEdge] = useState(null)
   const [delLink, setDelLink] = useState(null)
   const [glide, setGlide] = useState(null)
@@ -318,7 +327,6 @@ function ProjectMap({
   const fitted = useRef(false)
   const vpRef = useRef(DEFAULT_VIEWPORT)
   const hinted = useRef(null)
-  const lastTouch = useRef(0)
   const wheelHinted = useRef(false)
   const hintTimer = useRef(0)
   const edgeCache = useRef(new Map())
@@ -340,12 +348,35 @@ function ProjectMap({
   // Klavye (ve DOM) sırası yükleme / otomatik düzen / geri almada yenilenir; sürükleme ya da ok
   // tuşuyla taşırken DOM yeniden sıralanmaz (odaktaki blok yerinden çıkıp odağı kaybetmesin).
   const [orderSeed, setOrderSeed] = useState(0)
-  const order = useMemo(
+  const allIds = useMemo(
     () => focusOrder(documents, posRef.current),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [documents, orderSeed],
   )
   const display = glide || positions
+  const frames = useMemo(() => annotations.filter((a) => a.kind === 'frame'), [annotations])
+  const { groups, owners, lanes, visibleLinks, revealMembers, toggle, previewFold } = useFrameDecks(
+    {
+      edgeCache,
+      projectId,
+      userId,
+      frames,
+      positions: frames.length ? frozen || positions : null,
+      byId,
+      links,
+    },
+  )
+  const order = useMemo(
+    () => (owners.size ? allIds.filter((id) => !owners.has(id)) : allIds),
+    [allIds, owners],
+  )
+  const projected = useMemo(() => deckPositions(display, owners), [display, owners])
+  const pendingFocus = useRef(null)
+  useLayoutEffect(() => {
+    if (!pendingFocus.current) return
+    nodeEls.current.get(pendingFocus.current)?.focus({ preventScroll: true })
+    pendingFocus.current = null
+  }, [owners])
   const announce = useCallback((msg) => setLive(msg), [])
   const selectedId = sel.ids.size === 1 ? [...sel.ids][0] : null
 
@@ -354,9 +385,19 @@ function ProjectMap({
     setSel((s) => (s.ids.size === 1 && s.ids.has(id) ? s : { ids: new Set([id]), primary: id }))
   }, [])
   const clearSel = useCallback(() => setSel((s) => (s.ids.size ? NO_SEL : s)), [])
+  useLayoutEffect(() => {
+    if (!owners.size || !sel.ids.size) return
+    const visible = [...sel.ids].filter((id) => !owners.has(id))
+    if (visible.length !== sel.ids.size)
+      setSel({
+        ids: new Set(visible),
+        primary: owners.has(sel.primary) ? visible[0] || null : sel.primary,
+      })
+  }, [owners, sel])
 
   // --- Görünüm alanı ölçüsü (ResizeObserver; jsdom'da varsayılan) -----------------------------
   const ready = status === 'ready' && documents.length > 0
+  const dense = documents.length > 40 || links.length > 60
   const presence = useDocumentPresence({
     projectId,
     userId,
@@ -366,10 +407,12 @@ function ProjectMap({
   useLayoutEffect(() => {
     const el = rootRef.current
     if (!el) return undefined
-    const measure = () => {
-      const w = el.clientWidth || DEFAULT_VIEWPORT.w
-      const h = el.clientHeight || DEFAULT_VIEWPORT.h
-      if (vpRef.current.w !== w || vpRef.current.h !== h) vpRef.current = { w, h }
+    const measure = (entries) => {
+      const size = entries?.[0]?.contentRect
+      const w = Math.round(size?.width ?? el.clientWidth) || DEFAULT_VIEWPORT.w
+      const h = Math.round(size?.height ?? el.clientHeight) || DEFAULT_VIEWPORT.h
+      if (vpRef.current.w === w && vpRef.current.h === h) return
+      vpRef.current = { w, h }
       setViewport(vpRef.current)
     }
     measure()
@@ -393,10 +436,13 @@ function ProjectMap({
   )
 
   const fit = useCallback(() => {
-    const nodes = [...posRef.current.entries()].map(([id, p]) => ({ id, ...p }))
-    for (const a of annRef.current) nodes.push({ id: a.id, x: a.x, y: a.y, w: a.w, h: a.h })
+    const nodes = [...deckPositions(posRef.current, owners)].map(([id, p]) => ({ id, ...p }))
+    for (const a of annRef.current) {
+      if (groups.get(a.id)?.folded) continue
+      nodes.push({ id: a.id, x: a.x, y: a.y, w: a.w, h: a.h })
+    }
     setView(fitNodes(nodes))
-  }, [fitNodes])
+  }, [fitNodes, owners, groups])
 
   // İlk yüklemede her şey görünsün.
   useEffect(() => {
@@ -429,10 +475,11 @@ function ProjectMap({
       id = placeHint.documentId
     }
     if (!id) return
+    if (revealMembers(new Set([id]))) pendingFocus.current = id
     selectOnly(id)
     reveal(id)
     nodeEls.current.get(id)?.focus({ preventScroll: true })
-  }, [ready, placeHint, byId, viewport, reveal, selectOnly])
+  }, [ready, placeHint, byId, viewport, reveal, selectOnly, revealMembers])
 
   // --- U1: seçili blokta "Aç" + bir kerelik görünür ipucu ---------------------------------------
   const onOpenRef = useRef(onOpen)
@@ -499,12 +546,13 @@ function ProjectMap({
     linkHelpSeen.current = linkHelpKey
     setLinkTip(true)
     if (documents.length < 2) return
-    const id = selRef.current.primary || order[0]
+    const id = selRef.current.primary || order[0] || allIds[0]
     if (!id) return
+    if (revealMembers(new Set([id]))) pendingFocus.current = id
     selectOnly(id)
     reveal(id)
     nodeEls.current.get(id)?.focus({ preventScroll: true })
-  }, [linkHelpKey, ready, documents.length, order, selectOnly, reveal])
+  }, [linkHelpKey, ready, documents.length, order, allIds, selectOnly, reveal, revealMembers])
   useEffect(() => {
     if (linking) setLinkTip(false)
   }, [linking])
@@ -516,8 +564,10 @@ function ProjectMap({
     const onWheel = (e) => {
       setHoverEdge(null)
       if (e.target?.closest?.('[data-dm-overlay]')) return
+      // Keep the rectangle's screen and world coordinates in sync during a drag.
+      e.preventDefault()
+      if (gesture.current) return
       if (isZoomWheel(e)) {
-        e.preventDefault()
         const pt = localPoint(e, el.getBoundingClientRect())
         // Kıstırma küçük adımlar gönderir (|deltaY| < 40 px): duyarlılık artırılır.
         const dy = !e.deltaMode && Math.abs(e.deltaY) < 40 ? e.deltaY * 6 : e.deltaY
@@ -530,12 +580,6 @@ function ProjectMap({
         clearTimeout(hintTimer.current)
         hintTimer.current = setTimeout(() => setWheelHint(false), HINT_MS)
       }
-      const now = Date.now()
-      const active =
-        el.contains(document.activeElement) || now - lastTouch.current < WHEEL_ACTIVE_MS
-      if (!active) return
-      e.preventDefault()
-      lastTouch.current = now
       const d = wheelPan(e)
       setView((v) => ({ ...v, x: v.x + d.x, y: v.y + d.y }))
     }
@@ -554,26 +598,29 @@ function ProjectMap({
   )
 
   // Otomatik düzen kaydırması: ara kareler yalnız ekranda; kayıt hedef konumladır.
-  const glideTo = useCallback((from, to) => {
-    if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(raf.current)
-    if (prefersReducedMotion() || typeof requestAnimationFrame !== 'function') {
-      setGlide(null)
-      return
-    }
-    let start = null
-    const step = (now) => {
-      if (start == null) start = now
-      const p = (now - start) / GLIDE_MS
-      if (p >= 1) {
+  const glideTo = useCallback(
+    (from, to) => {
+      if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(raf.current)
+      if (dense || prefersReducedMotion() || typeof requestAnimationFrame !== 'function') {
         setGlide(null)
         return
       }
-      setGlide(interpolatePositions(from, to, p))
+      let start = null
+      const step = (now) => {
+        if (start == null) start = now
+        const p = (now - start) / GLIDE_MS
+        if (p >= 1) {
+          setGlide(null)
+          return
+        }
+        setGlide(interpolatePositions(from, to, p))
+        raf.current = requestAnimationFrame(step)
+      }
+      setGlide(interpolatePositions(from, to, 0))
       raf.current = requestAnimationFrame(step)
-    }
-    setGlide(interpolatePositions(from, to, 0))
-    raf.current = requestAnimationFrame(step)
-  }, [])
+    },
+    [dense],
+  )
 
   // --- Geri al / yinele -------------------------------------------------------------------
   const pushHistory = useCallback((step) => {
@@ -799,7 +846,7 @@ function ProjectMap({
       const s = statusLine(d, links, byId)
       m.set(d.id, {
         tone: s.tone,
-        text: t(s.key, s.params),
+        text: s.key ? t(s.key, s.params) : stageText(stageOf(d), t),
         short: s.key === 'dmap.status.suspect' ? t('dmap.shortSuspect', s.params) : null,
       })
     }
@@ -807,12 +854,15 @@ function ProjectMap({
   }, [documents, links, byId, t])
   const linkFrom = linking?.fromId || null
   const targets = useMemo(() => {
-    if (!linkFrom) return null
-    const m = new Map()
-    for (const d of documents)
-      if (d.id !== linkFrom) m.set(d.id, dropOptions(links, linkFrom, d.id))
-    return m
-  }, [linkFrom, documents, links])
+    if (!linkFrom || !canEdit || !byId.has(linkFrom) || owners.has(linkFrom)) return null
+    return linkTargets(links, linkFrom, order)
+  }, [linkFrom, canEdit, byId, owners, order, links])
+  const hitNodes = useMemo(() => {
+    if (!targets) return []
+    const nodes = order.map((id) => ({ id, ...display.get(id) }))
+    for (const group of groups.values()) if (group.count) nodes.push({ ...group.at, stack: true })
+    return nodes
+  }, [targets, order, display, groups])
   const impactTrigger = useRef(null)
   const [impact, setImpact] = useState(null)
   const canTrace = ready && selectedId && byId.has(selectedId) && !linking && !linksOpen
@@ -826,10 +876,11 @@ function ProjectMap({
     !linksOpen &&
     (!canTrace || viewport.w >= (trace ? 600 : 370))
   minimapOnRef.current = showMinimap
+  const arranging = Boolean(glide)
   // Fit only the active route, above the review and minimap. User panning
   // remains free until the panel or canvas actually changes size.
   useLayoutEffect(() => {
-    if (!trace?.steps.size) return
+    if (!trace?.steps.size || arranging) return
     const panel = impactTrigger.current?.closest('.dm-impact')
     if (!panel) return
     let lastHeight
@@ -841,25 +892,33 @@ function ProjectMap({
       const cards = [...trace.docs.keys()]
         .filter((id) => posRef.current.has(id))
         .map((id) => ({ id, ...posRef.current.get(id) }))
+      // A vertical link's badge and a detour can extend beyond both cards.
+      // SVG group bounds use map units, independent of the current zoom.
+      let bounds = boundsOf(cards)
+      const edges = rootRef.current?.querySelectorAll('.dm-edge[data-impact-step]')
+      for (const edge of edges ?? []) {
+        const box = edge.getBBox?.()
+        if (!box || (!box.width && !box.height)) continue
+        bounds = unionBox(bounds, { x: box.x, y: box.y, w: box.width, h: box.height })
+      }
       const area = { w: viewport.w, h: Math.max(1, viewport.h - bottom) }
-      setView(fitViewSafe(boundsOf(cards), area, { pad: 18, top: toolbarInset }))
+      setView(fitViewSafe(bounds, area, { pad: 18, top: toolbarInset }))
     }
     frameRoute()
     if (typeof ResizeObserver !== 'function') return
     const observer = new ResizeObserver(frameRoute)
     observer.observe(panel)
     return () => observer.disconnect()
-  }, [trace, viewport, showMinimap, toolbarInset, hasShelf])
+  }, [trace, viewport, showMinimap, toolbarInset, hasShelf, arranging, lang])
   useEffect(() => {
     if (!trace && impact) setImpact(null)
   }, [impact, trace])
   const toggleImpact = () => {
     if (!canTrace) return
-    setImpact(
-      trace
-        ? null
-        : { origin: selectedId, byId, source: links, trace: mapImpact(selectedId, byId, links) },
-    )
+    if (trace) return setImpact(null)
+    const next = mapImpact(selectedId, byId, links)
+    revealMembers(next.docs)
+    setImpact({ origin: selectedId, byId, source: links, trace: next })
   }
   // Zincir vurgusu (madde 14): tek blok seçiliyken.
   const chain = useMemo(
@@ -868,8 +927,8 @@ function ProjectMap({
   )
   // Süzgeçler (madde 6, 17) ve arama (madde 3): soluklaşan bloklar / bağlar.
   const matches = useMemo(
-    () => (search?.q ? searchMatches(documents, order, search.q) : []),
-    [search?.q, documents, order],
+    () => (search?.q ? searchMatches(documents, allIds, search.q) : []),
+    [search?.q, documents, allIds],
   )
   const faded = useMemo(() => {
     const docs = new Set()
@@ -891,6 +950,15 @@ function ProjectMap({
     }
     return { docs, links: linkIds }
   }, [documents, links, filter, queryFilter, search?.q, matches])
+  const motion = useMapMotion(
+    selectedId,
+    trace,
+    chain,
+    visibleLinks,
+    faded,
+    Boolean(!ready || linking || dragIds || glide || picker),
+    uid,
+  )
   const hoverLinks = useMemo(() => {
     if (!hoverNode) return null
     return new Set(
@@ -905,17 +973,18 @@ function ProjectMap({
     const m = new Map()
     for (const d of documents) {
       const approval = d.milestone ? null : approvalBadgeOf(d.approval, t)
+      const caption = mapCaption(d, t)
       const aria = t('dmap.node.aria', {
         title: nameOf(d),
         status: stageText(stageOf(d), t).toLocaleLowerCase(locale),
-        items: d.itemCount ?? 0,
+        items: caption.label,
         links: linkCounts.get(d.id) || 0,
       })
       m.set(d.id, {
         aria: [aria, approval?.text, t('dmap.version', { label: documentVersion(d) })]
           .filter(Boolean)
           .join(' · '),
-        items: t('dmap.node.items', { n: d.itemCount ?? 0 }),
+        caption,
         approval,
       })
     }
@@ -958,15 +1027,15 @@ function ProjectMap({
     }),
     [t],
   )
-  const lanes = useMemo(() => laneMap(links), [links])
   // Engel listesi: kayma (otomatik düzen) karelerinde yok; sürüklemede dondurulmuş, sürüklenenler hariç.
   const obstacleSrc = dragIds && frozen ? frozen : glide ? null : positions
   const obstacles = useMemo(() => {
     if (!obstacleSrc) return null
     const out = []
-    for (const [id, p] of obstacleSrc) if (!dragIds?.has(id)) out.push(nodeRect(p))
+    for (const [id, p] of deckPositions(obstacleSrc, owners))
+      if (!dragIds?.has(id)) out.push(nodeRect(p))
     return out
-  }, [obstacleSrc, dragIds])
+  }, [obstacleSrc, dragIds, owners])
   useEffect(() => {
     const ids = new Set(links.map((l) => l.id))
     for (const id of edgeCache.current.keys()) if (!ids.has(id)) edgeCache.current.delete(id)
@@ -974,8 +1043,8 @@ function ProjectMap({
   // Bağ yolu bağ başına önbellekte: uçların konum nesneleri, şerit ve engel listesi aynıysa aynı
   // nesne döner (MapEdge memo'su kaydırma/sürükleme karelerinde yeniden çizmez).
   const geoOf = (l) => {
-    const a = display.get(l.fromDocumentId)
-    const b = display.get(l.toDocumentId)
+    const a = owners.get(l.fromDocumentId)?.at || display.get(l.fromDocumentId)
+    const b = owners.get(l.toDocumentId)?.at || display.get(l.toDocumentId)
     const lane = lanes.get(l.id) || 0
     const c = edgeCache.current.get(l.id)
     if (c && c.a === a && c.b === b && c.lane === lane && c.obs === obstacles) return c.ep
@@ -1011,16 +1080,29 @@ function ProjectMap({
   // --- İşaretçi -------------------------------------------------------------------------
   const cancelLinking = useCallback(
     (say = true) => {
+      const g = gesture.current
+      if (g?.type === 'link') {
+        gesture.current = null
+        clearTimeout(pressTimer.current)
+        if (rootRef.current?.hasPointerCapture?.(g.pointerId))
+          rootRef.current.releasePointerCapture(g.pointerId)
+      }
       setLinking(null)
       if (say) announce(t('dmap.live.cancel'))
     },
     [announce, t],
   )
+  useEffect(() => {
+    if (linkFrom && !targets) cancelLinking(false)
+  }, [linkFrom, targets, cancelLinking])
 
-  const finishLinkDrop = (fromId, pt) => {
+  const finishLinkDrop = (fromId, pt, fromPort) => {
     const world = screenToWorld(viewRef.current, pt)
-    const hover = hitNode(world, posRef.current)
     setLinking(null)
+    if (!targets || !canEdit || !byId.has(fromId) || owners.has(fromId)) return
+    const hit = linkHit(world, viewRef.current.k, hitNodes, targets)
+    if (hit?.blocked) return
+    const hover = hit?.id
     if (hover === fromId) return
     if (hover) {
       const opts = dropOptions(linksRef.current, fromId, hover)
@@ -1028,11 +1110,26 @@ function ProjectMap({
         announce(t(`dmap.reason.${opts.reason}`))
         return
       }
-      setPicker({ mode: 'link', fromId, toId: hover, anchor: pt })
+      setPicker({ mode: 'link', fromId, fromPort, toId: hover, anchor: pt, port: hit.port })
       return
     }
-    if (canManage && onCreate) setPicker({ mode: 'create', fromId, anchor: pt, world })
+    if (canManage && onCreate) setPicker({ mode: 'create', fromId, fromPort, anchor: pt, world })
   }
+
+  const toggleDeck = useCallback(
+    (group) => {
+      if (gesture.current || drawing || linking || annEdit || glide) return false
+      clearHover()
+      setMenu(null)
+      setPicker(null)
+      setEdgePop(null)
+      setAnnSel(null)
+      setImpact(null)
+      toggle(group)
+      return true
+    },
+    [drawing, linking, annEdit, glide, clearHover, toggle],
+  )
 
   /** Bağlam menüsü: hedefe göre blok / not / bağ / boş alan. */
   const openMenuAt = (target, pt) => {
@@ -1040,6 +1137,7 @@ function ProjectMap({
     const edgeEl = target?.closest?.('[data-edge-id]')
     if (edgeEl) {
       setMenu(null)
+      edgeEl.focus?.({ preventScroll: true })
       setEdgePop(edgeEl.getAttribute('data-edge-id'))
       return
     }
@@ -1048,6 +1146,7 @@ function ProjectMap({
     if (nodeEl) {
       const id = nodeEl.getAttribute('data-node-id')
       if (!selRef.current.ids.has(id)) selectOnly(id)
+      nodeEls.current.get(id)?.focus({ preventScroll: true })
       setMenu({ mode: 'node', id, anchor: pt })
       return
     }
@@ -1055,7 +1154,10 @@ function ProjectMap({
     if (annEl) {
       const id = annEl.getAttribute('data-ann-id')
       setAnnSel(id)
-      if (canEdit) setMenu({ mode: 'ann', id, anchor: pt })
+      if (canEdit) {
+        annEls.current.get(id)?.focus({ preventScroll: true })
+        setMenu({ mode: 'ann', id, anchor: pt })
+      }
       return
     }
     setMenu({ mode: 'canvas', anchor: pt, world: screenToWorld(viewRef.current, pt) })
@@ -1065,7 +1167,10 @@ function ProjectMap({
     if (
       e.shiftKey ||
       e.defaultPrevented ||
-      e.target.closest?.('input,textarea,select,[contenteditable],a,img') ||
+      !e.currentTarget.contains(e.target) ||
+      e.target.closest?.(
+        'input,button,label,textarea,select,[contenteditable],a,img,[role="menu"]',
+      ) ||
       (!window.getSelection()?.isCollapsed && window.getSelection()?.containsNode?.(e.target, true))
     )
       return
@@ -1074,9 +1179,16 @@ function ProjectMap({
       cancelDrawing()
       return
     }
-    if (e.target?.closest?.('[data-dm-overlay]')) return
+    if (
+      e.target?.closest?.('[data-dm-overlay]') ||
+      (!canEdit && e.target.closest?.('[data-ann-id]'))
+    )
+      return
     e.preventDefault()
-    if (linkingRef.current) return
+    if (linkingRef.current) {
+      cancelLinking()
+      return
+    }
     openMenuAt(e.target, localPoint(e, rootRef.current.getBoundingClientRect()))
   }
 
@@ -1132,7 +1244,6 @@ function ProjectMap({
     })
   }
   const onPointerDown = (e) => {
-    lastTouch.current = Date.now()
     if (e.button !== 0 && e.button !== 1) return
     if (e.target?.closest?.('[data-dm-overlay]')) return
     const root = rootRef.current
@@ -1176,7 +1287,7 @@ function ProjectMap({
     const id = nodeEl ? nodeEl.getAttribute('data-node-id') : null
     const annEl = e.target?.closest?.('[data-ann-id]')
     const annId = annEl ? annEl.getAttribute('data-ann-id') : null
-    const isPort = Boolean(e.target?.closest?.('[data-port]'))
+    const fromPort = e.target?.closest?.('[data-port]')?.dataset.port
     const primary = e.button === 0 && !space.current
     const additive = e.shiftKey || e.ctrlKey || e.metaKey
     setEdgePop(null)
@@ -1192,15 +1303,17 @@ function ProjectMap({
         openMenuAt(target, pt)
       }, LONG_PRESS_MS)
     }
-    if (isPort && id && canEdit && primary) {
+    if (fromPort && id && canEdit && primary) {
       e.preventDefault()
-      gesture.current = { type: 'link', rect, id, pointerId: e.pointerId }
+      if (!root.contains(document.activeElement)) root.focus({ preventScroll: true })
+      gesture.current = { type: 'link', rect, id, fromPort, pointerId: e.pointerId }
       root.setPointerCapture?.(e.pointerId)
       setPicker(null)
       setLinking({
         fromId: id,
+        fromPort,
         point: screenToWorld(viewRef.current, pt),
-        hoverId: null,
+        hoverId: id,
         keyboard: false,
       })
       return
@@ -1260,9 +1373,18 @@ function ProjectMap({
         }
       return
     }
-    if (!id && !annId && primary && e.shiftKey) {
+    if (!id && !annId && primary && !touch) {
       e.preventDefault()
-      gesture.current = { type: 'marquee', rect, start: pt, started: false, pointerId: e.pointerId }
+      root.focus({ preventScroll: true })
+      gesture.current = {
+        type: 'marquee',
+        rect,
+        start: pt,
+        additive,
+        started: false,
+        pointerId: e.pointerId,
+      }
+      root.setPointerCapture?.(e.pointerId)
       return
     }
     if (e.button === 1 || space.current || !id) e.preventDefault()
@@ -1280,7 +1402,7 @@ function ProjectMap({
   const onPointerMove = (e) => {
     const g = gesture.current
     if (e.pointerType === 'touch' && touches.current.has(e.pointerId)) {
-      const pt0 = localPoint(e, rootRef.current.getBoundingClientRect())
+      const pt0 = localPoint(e, g?.rect ?? rootRef.current.getBoundingClientRect())
       touches.current.set(e.pointerId, pt0)
       if (g?.type === 'pinch' && touches.current.size >= 2) {
         const [a1, b1] = [...touches.current.values()]
@@ -1293,8 +1415,24 @@ function ProjectMap({
     const pt = localPoint(e, g.rect)
     if (g.type === 'link') {
       const world = screenToWorld(viewRef.current, pt)
-      const hoverId = hitNode(world, posRef.current)
-      setLinking((l) => (l ? { ...l, point: world, hoverId } : l))
+      const hit = linkHit(world, viewRef.current.k, hitNodes, targets)
+      const hoverId = hit?.id || null
+      if (!g.started) {
+        g.started = true
+        clearTimeout(pressTimer.current)
+      }
+      if (
+        linking?.hoverId === hoverId &&
+        linking?.port === hit?.port &&
+        linking?.blocked === hit?.blocked
+      ) {
+        const option = targets?.get(hoverId)
+        if (!option?.valid || option.reverseOnly) rubberRef.current?.move(world)
+        return
+      }
+      setLinking((l) =>
+        l ? { ...l, point: world, hoverId, port: hit?.port, blocked: hit?.blocked } : l,
+      )
       return
     }
     if (!g.started) {
@@ -1369,7 +1507,7 @@ function ProjectMap({
     if (root?.hasPointerCapture?.(e.pointerId)) root.releasePointerCapture(e.pointerId)
     if (g.type === 'link') {
       if (cancelled) setLinking(null)
-      else finishLinkDrop(g.id, localPoint(e, g.rect))
+      else finishLinkDrop(g.id, localPoint(e, g.rect), g.fromPort)
       return
     }
     if (g.type === 'node') {
@@ -1403,13 +1541,26 @@ function ProjectMap({
     }
     if (g.type === 'marquee') {
       setMarquee(null)
-      if (!g.started || cancelled) return
+      if (cancelled) return
+      if (!g.started) {
+        if (!g.additive) {
+          clearSel()
+          setAnnSel(null)
+          setPicker(null)
+        }
+        return
+      }
       const end = localPoint(e, g.rect)
       const a = screenToWorld(viewRef.current, g.start)
       const b = screenToWorld(viewRef.current, end)
-      const ids = idsInRect(posRef.current, rectFrom(a, b))
-      const all = new Set([...selRef.current.ids, ...ids])
-      setSel({ ids: all, primary: ids[ids.length - 1] || selRef.current.primary })
+      const ids = idsInRect(posRef.current, rectFrom(a, b)).filter((id) => !owners.has(id))
+      const all = new Set(g.additive ? [...selRef.current.ids, ...ids] : ids)
+      setAnnSel(null)
+      setPicker(null)
+      setSel({
+        ids: all,
+        primary: ids[ids.length - 1] || (g.additive ? selRef.current.primary : null),
+      })
       announce(t('dmap.live.selected', { n: all.size }))
       return
     }
@@ -1461,6 +1612,7 @@ function ProjectMap({
     const i = ((search?.i ?? -1) + dir + matches.length * 2) % matches.length
     const id = matches[i < 0 ? 0 : i]
     setSearch((s) => (s ? { ...s, i } : s))
+    revealMembers(new Set([id]))
     reveal(id, true)
     setFlashId(id)
     clearTimeout(flashTimer.current)
@@ -1476,7 +1628,14 @@ function ProjectMap({
   const helpAnchor = () => ({ x: Math.max(8, vpRef.current.w - 372), y: 56 })
 
   const onKeyDown = (e) => {
+    if (e.defaultPrevented) return
     const key = e.key
+    if (key === 'Escape' && gesture.current?.type === 'marquee') {
+      e.preventDefault()
+      e.stopPropagation()
+      endGesture({ pointerId: gesture.current.pointerId }, true)
+      return
+    }
     if (drawing) {
       if (key === 'Escape') {
         e.preventDefault()
@@ -1516,6 +1675,20 @@ function ProjectMap({
       return
     }
     if (e.target?.closest?.('[data-dm-overlay]')) return
+    const edge = e.target.closest?.('[data-edge-id]')
+    if (
+      edge &&
+      (key === 'Enter' || key === ' ' || key === 'ContextMenu' || (key === 'F10' && e.shiftKey))
+    ) {
+      e.preventDefault()
+      e.stopPropagation()
+      if (!linking) {
+        setMenu(null)
+        setPicker(null)
+        setEdgePop(edge.getAttribute('data-edge-id'))
+      }
+      return
+    }
     if (mod && lower === 'a') {
       e.preventDefault()
       selectAll()
@@ -1547,7 +1720,7 @@ function ProjectMap({
       if (key === 'Enter') {
         e.preventDefault()
         const to = linking.candidateId
-        if (!to) return
+        if (!to || !targets?.has(to)) return
         const info = dropOptions(links, linking.fromId, to)
         if (!info.valid) {
           announce(t(`dmap.reason.${info.reason}`))
@@ -1594,7 +1767,13 @@ function ProjectMap({
       return
     }
     if ((key === 'F10' && e.shiftKey) || key === 'ContextMenu') {
+      if (
+        e.target.closest?.('button,a,img,label,input,textarea,select,[contenteditable]') ||
+        (!canEdit && e.target.closest?.('[data-ann-id]'))
+      )
+        return
       e.preventDefault()
+      e.stopPropagation()
       const host = e.target?.getBoundingClientRect?.()
       const rect = rootRef.current.getBoundingClientRect()
       const pt = host
@@ -1705,7 +1884,7 @@ function ProjectMap({
     setPicker((p) =>
       p.mode === 'create'
         ? { ...p, reverse: !p.reverse }
-        : { ...p, fromId: p.toId, toId: p.fromId },
+        : { ...p, fromId: p.toId, toId: p.fromId, fromPort: p.port, port: p.fromPort },
     )
   }
 
@@ -1974,7 +2153,12 @@ function ProjectMap({
 
   /** Haritada bağı ortala (bağ listesinden). */
   const centreEdge = (l) => {
-    const ep = geoOf(l)
+    const deck = owners.get(l.fromDocumentId)
+    const internal = deck && deck === owners.get(l.toDocumentId)
+    if (internal) revealMembers(new Set([l.fromDocumentId, l.toDocumentId]))
+    const ep = internal
+      ? edgePath(nodeRect(display.get(l.fromDocumentId)), nodeRect(display.get(l.toDocumentId)))
+      : geoOf(l)
     const vp = vpRef.current
     const room = linksOpen ? Math.max(200, vp.w - PANEL_W) : vp.w
     const v = viewRef.current
@@ -1987,6 +2171,7 @@ function ProjectMap({
       status={status}
       byId={byId}
       positions={positions}
+      revealMembers={revealMembers}
       nodeEls={nodeEls}
       fitted={fitted}
       fitNodes={fitNodes}
@@ -2029,7 +2214,7 @@ function ProjectMap({
     return (
       <div
         data-testid="document-map"
-        className="relative flex min-h-[360px] flex-1 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-ui-line px-6 pt-12 pb-16 text-center"
+        className="relative flex min-h-0 flex-1 flex-col items-center justify-center gap-2 overflow-auto rounded-xl border border-dashed border-ui-line px-6 py-4 text-center"
       >
         {arrival}
         {minimizedDocuments}
@@ -2055,42 +2240,15 @@ function ProjectMap({
     )
 
   const grid = gridPattern(view)
-  const rectOf = (id) => nodeRect(display.get(id) || ORIGIN)
-
-  // Lastik çizgi: ok başı bağın gerçek yönünü gösterir. Blok üstünde (geçerli): A -> B, ok B'de.
-  // Boş alanda: yeni belge A'ya bağlanacak (Yeni -> A), ok A'da ve işaretçide "Yeni belge" hayaleti.
   const canCreate = Boolean(canManage && onCreate)
-  let rubber = null
-  if (linking && !linking.keyboard && linking.point) {
-    const hv = linking.hoverId && linking.hoverId !== linking.fromId ? linking.hoverId : null
-    if (hv)
-      rubber = {
-        ep: edgePath(rectOf(linking.fromId), rectOf(hv), obstacles),
-        arrow: targets?.get(hv)?.valid ? 'to' : null,
-      }
-    else
-      rubber = {
-        ep: edgePathToPoint(rectOf(linking.fromId), linking.point),
-        arrow: canCreate ? 'from' : null,
-        ghost: canCreate ? linking.point : null,
-      }
-  } else if (linking?.keyboard && linking.candidateId) {
-    rubber = {
-      ep: edgePath(rectOf(linking.fromId), rectOf(linking.candidateId), obstacles),
-      arrow: targets?.get(linking.candidateId)?.valid ? 'to' : null,
-    }
-  } else if (picker?.mode === 'link') {
-    rubber = { ep: edgePath(rectOf(picker.fromId), rectOf(picker.toId), obstacles), arrow: 'to' }
-  } else if (picker?.mode === 'create') {
-    rubber = {
-      ep: edgePathToPoint(rectOf(picker.fromId), picker.world),
-      arrow: picker.reverse ? 'to' : 'from',
-      ghost: picker.world,
-    }
-  }
-  const ghostAt = rubber?.ghost ? worldToScreen(view, rubber.ghost) : null
   const openDoc =
-    onOpen && selectedId && !linking && !dragIds && byId.has(selectedId)
+    onOpen &&
+    selectedId &&
+    !trace &&
+    !linking &&
+    !dragIds &&
+    byId.has(selectedId) &&
+    !owners.has(selectedId)
       ? {
           doc: byId.get(selectedId),
           at: display.get(selectedId) || positions.get(selectedId) || ORIGIN,
@@ -2099,7 +2257,7 @@ function ProjectMap({
   // Görünür ipucu (tek yer): "İlk adımlar"dan istenen bağ anlatımı, yoksa bir kerelik "Aç" ipucu.
   const tipText = linkTip
     ? t(documents.length >= 2 ? 'eksikA.dmap.linkHelp' : 'eksikA.dmap.linkHelpFew')
-    : !openHintSeen && selectedId && onOpen && !linking
+    : !openHintSeen && openDoc
       ? t('eksikA.dmap.openHint')
       : ''
   const closeTip = () => {
@@ -2132,10 +2290,22 @@ function ProjectMap({
     picker?.mode === 'link' ? linkOptions(links, picker.fromId, picker.toId).kinds : {}
 
   // Üzerine gelinen bağ en sona çizilir (üste çıkar); ipucu orta noktasının üstünde.
-  const hovered = hoverEdge && !gesture.current ? links.find((l) => l.id === hoverEdge) : null
-  const drawn = hovered ? [...links.filter((l) => l !== hovered), hovered] : links
+  const hovered =
+    hoverEdge && !gesture.current ? visibleLinks.find((l) => l.id === hoverEdge) : null
+  // Keep animated SVG paths mounted in place. Raising a hovered group can
+  // restart its CSS clock, and the floating tooltip covers the incoming light.
+  const drawn =
+    hovered && !trace && !motion?.lights
+      ? [...visibleLinks.filter((l) => l !== hovered), hovered]
+      : visibleLinks
   let tip = null
-  if (hovered && hovered.id !== popId && byId.has(hovered.fromDocumentId)) {
+  if (
+    !trace &&
+    hovered &&
+    !motion?.lights?.has(hovered.id) &&
+    hovered.id !== popId &&
+    byId.has(hovered.fromDocumentId)
+  ) {
     const s = worldToScreen(view, geoOf(hovered).mid)
     const pct = hovered.coverage?.percent
     const parts = [
@@ -2154,8 +2324,12 @@ function ProjectMap({
     }
   }
 
-  const frames = annotations.filter((a) => a.kind === 'frame')
-  const selectedFrame = canEdit && !annEdit && !drawing && frames.find((a) => a.id === annSel)
+  const selectedFrame =
+    canEdit &&
+    !annEdit &&
+    !drawing &&
+    !groups.get(annSel)?.folded &&
+    frames.find((a) => a.id === annSel)
   const notes = annotations.filter((a) => a.kind !== 'frame')
   const layerStyle = { transform: `translate(${view.x}px, ${view.y}px) scale(${view.k})` }
 
@@ -2165,12 +2339,21 @@ function ProjectMap({
   if (menu) {
     const atLimit = annotations.length >= ANN_LIMIT
     const limitText = t('dmap.menu.limit', { n: ANN_LIMIT })
-    if (menu.sub === 'color') {
+    const annotation = menu.mode === 'ann' && annotations.find((a) => a.id === menu.id)
+    const groupSize = menu.mode === 'node' && sel.ids.has(menu.id) ? sel.ids.size : 1
+    const cardColor = groupSize > 1 ? `${labels.groupColor} (${groupSize})` : labels.cardColor
+    if (
+      (menu.mode === 'node' && !byId.has(menu.id)) ||
+      (menu.mode === 'ann' && (!annotation || !canEdit)) ||
+      (menu.sub === 'color' && !canEdit)
+    ) {
+      menuItems = null
+    } else if (menu.sub === 'color') {
       const cur =
         menu.mode === 'ann'
           ? annotations.find((a) => a.id === menu.id)?.color || ''
           : byId.get(menu.id)?.color || ''
-      menuLabel = t('dmap.menu.color')
+      menuLabel = annotation ? labels.color : cardColor
       menuItems = DOC_COLORS.map((c) => ({
         key: `c-${c || 'none'}`,
         label: t(`dmap.color.${c || 'none'}`),
@@ -2181,85 +2364,95 @@ function ProjectMap({
       }))
     } else if (menu.mode === 'node') {
       const doc = byId.get(menu.id)
-      menuLabel = t('dmap.menu.node')
+      menuLabel = [doc.code, doc.title].filter(Boolean).join(' · ') || t('dmap.menu.node')
       // Bağsız madde raporu yalnız en az bir belge bağı olan belgede anlamlı.
       const orphans =
         onNavigate && links.some((l) => l.fromDocumentId === menu.id || l.toDocumentId === menu.id)
           ? orphanReportTarget(projectId, menu.id)
           : null
       menuItems = [
-        {
+        onOpen && {
           key: 'open',
-          label: t('dmap.menu.open'),
+          label: labels.open,
           onSelect: () => openDocument(doc),
           testId: 'dm-menu-open',
         },
-        doc &&
-          onNavigate && {
-            key: 'compare',
-            label: t('docHistory.sideBySide'),
-            onSelect: () => onNavigate('spec-document', comparisonSearch(doc.id)),
-            testId: 'dm-menu-compare',
+        canTrace &&
+          selectedId === menu.id && {
+            key: 'impact',
+            label: trace ? labels.hideImpact : labels.impact,
+            onSelect: toggleImpact,
+            testId: 'dm-menu-impact',
           },
-        onProps && {
-          key: 'props',
-          label: t('dmap.menu.props'),
-          onSelect: () => doc && onProps(doc),
-          testId: 'dm-menu-props',
-        },
-        orphans && {
-          key: 'orphans',
-          label: t('dmap.menu.orphans'),
-          onSelect: () => navigateTo(onNavigate, orphans),
-          testId: 'dm-menu-orphans',
-        },
         canEdit && {
           key: 'link',
-          label: t('dmap.menu.link'),
+          label: labels.link,
           onSelect: () => startLinking(menu.id),
           testId: 'dm-menu-link',
         },
+        orphans && {
+          key: 'orphans',
+          label: labels.orphans,
+          onSelect: () => navigateTo(onNavigate, orphans),
+          testId: 'dm-menu-orphans',
+        },
+        onNavigate && {
+          key: 'compare',
+          label: labels.compare,
+          onSelect: () => onNavigate('spec-document', comparisonSearch(doc.id)),
+          testId: 'dm-menu-compare',
+        },
         canEdit && {
           key: 'color',
-          label: t('dmap.menu.color'),
+          label: cardColor,
           keep: true,
           onSelect: () => setMenu({ ...menu, sub: 'color' }),
           testId: 'dm-menu-color',
         },
-        canManage && {
-          key: 'dup',
-          label: t('dmap.menu.duplicate'),
-          onSelect: () => doc && setDupDoc(doc),
-          testId: 'dm-menu-duplicate',
-        },
-        onDelete && {
-          key: 'del',
-          label: t('dmap.menu.delete'),
-          danger: true,
-          separatorBefore: true,
-          onSelect: () => doc && onDelete(doc),
-          testId: 'dm-menu-delete',
-        },
+        !doc.commentOnly &&
+          onProps && {
+            key: 'props',
+            label: labels.props,
+            onSelect: () => onProps(doc),
+            testId: 'dm-menu-props',
+          },
+        !doc.commentOnly &&
+          canManage && {
+            key: 'dup',
+            label: labels.duplicate,
+            onSelect: () => setDupDoc(doc),
+            testId: 'dm-menu-duplicate',
+          },
+        !doc.commentOnly &&
+          onDelete && {
+            key: 'del',
+            label: labels.deleteImpact,
+            danger: true,
+            separatorBefore: true,
+            onSelect: () => onDelete(doc),
+            testId: 'dm-menu-delete',
+          },
       ].filter(Boolean)
     } else if (menu.mode === 'ann') {
-      menuLabel = t('dmap.menu.ann')
+      const frame = annotation.kind === 'frame'
+      menuLabel = annotation.text?.trim().slice(0, 72) || t('dmap.menu.ann')
       menuItems = [
         {
           key: 'edit',
-          label: t('dmap.menu.edit'),
+          label: frame ? labels.editFrame : labels.editNote,
           onSelect: () => setAnnEdit(menu.id),
           testId: 'dm-menu-edit',
         },
         {
           key: 'color',
-          label: t('dmap.menu.color'),
+          label: labels.color,
           keep: true,
           onSelect: () => setMenu({ ...menu, sub: 'color' }),
           testId: 'dm-menu-color',
         },
         {
           key: 'del',
-          label: t('dmap.menu.delete'),
+          label: frame ? labels.removeFrame : labels.removeNote,
           danger: true,
           separatorBefore: true,
           onSelect: () => removeAnnotation(menu.id),
@@ -2271,13 +2464,13 @@ function ProjectMap({
       menuItems = [
         canCreate && {
           key: 'new',
-          label: t('dmap.newDoc'),
+          label: labels.create,
           onSelect: () => newDocument(menu.world),
           testId: 'dm-menu-new',
         },
         canEdit && {
           key: 'note',
-          label: t('dmap.menu.addNote'),
+          label: labels.note,
           disabled: atLimit,
           reason: limitText,
           onSelect: () => addAnnotation('note', menu.world),
@@ -2285,7 +2478,7 @@ function ProjectMap({
         },
         canEdit && {
           key: 'frame',
-          label: t('dmap.menu.addFrame'),
+          label: labels.frame,
           disabled: atLimit,
           reason: limitText,
           onSelect: beginDrawing,
@@ -2293,7 +2486,7 @@ function ProjectMap({
         },
         {
           key: 'fit',
-          label: t('dmap.toolbar.fit'),
+          label: labels.fit,
           onSelect: fit,
           separatorBefore: canEdit || canCreate,
           testId: 'dm-menu-fit',
@@ -2341,18 +2534,11 @@ function ProjectMap({
       ref={shellRef}
       data-testid="document-map"
       data-full={full ? 'true' : undefined}
-      className={`flex flex-col gap-1 ${full ? 'dm-full' : 'min-h-[300px] flex-1'}`}
+      className={`flex min-h-0 min-w-0 flex-col gap-1 ${full ? 'dm-full' : 'flex-1'}`}
     >
       {arrival}
-      {(!dock || scene.active) && demo}
-      {dock &&
-        createPortal(
-          <>
-            {!scene.active && demo}
-            {toolbar}
-          </>,
-          dock,
-        )}
+      {scene.active && demo}
+      {dock && createPortal(toolbar, dock)}
       <div
         ref={rootRef}
         data-testid="dm-canvas"
@@ -2360,9 +2546,10 @@ function ProjectMap({
         data-minimap={showMinimap || undefined}
         tabIndex={-1}
         data-impact={trace ? 'true' : undefined}
+        data-dense={dense || undefined}
         data-pan={pan || undefined}
         data-linking={linking ? 'true' : undefined}
-        className="dm-canvas min-h-[260px] relative flex-1 overflow-hidden rounded-xl border border-ui-line bg-ui-surface-2"
+        className="dm-canvas relative min-h-0 min-w-0 flex-1 overflow-hidden rounded-xl border border-ui-line bg-ui-surface-2"
         onPointerDownCapture={clearHover}
         onPointerLeave={clearHover}
         onPointerCancelCapture={clearHover}
@@ -2418,32 +2605,31 @@ function ProjectMap({
             style={{ ...layerStyle, '--dm-k': view.k }}
             data-testid="dm-frames"
           >
-            {frames.map((a) => (
-              <MapAnnotation
-                key={a.id}
-                ann={a}
-                selected={annSel === a.id}
-                receiving={Boolean(
-                  dragIds && [...frameMembers(a, positions).keys()].some((id) => dragIds.has(id)),
-                )}
-                editing={annEdit === a.id}
-                canEdit={canEdit}
-                labels={annLabels}
-                registerRef={registerAnn}
-                onFocus={onAnnFocus}
-                onEdit={editAnn}
-                onCommit={commitAnn}
-                onCancel={cancelAnn}
-              />
-            ))}
+            {frames.map((a) =>
+              groups.get(a.id)?.folded ? null : (
+                <MapAnnotation
+                  key={a.id}
+                  ann={a}
+                  foldable={groups.has(a.id)}
+                  selected={annSel === a.id}
+                  receiving={Boolean(
+                    dragIds && [...frameMembers(a, positions).keys()].some((id) => dragIds.has(id)),
+                  )}
+                  editing={annEdit === a.id}
+                  canEdit={canEdit}
+                  labels={annLabels}
+                  registerRef={registerAnn}
+                  onFocus={onAnnFocus}
+                  onEdit={editAnn}
+                  onCommit={commitAnn}
+                  onCancel={cancelAnn}
+                />
+              ),
+            )}
           </div>
         )}
 
-        <svg
-          className="dm-edges absolute inset-0 h-full w-full"
-          aria-hidden="true"
-          data-testid="dm-edges"
-        >
+        <svg className="dm-edges absolute inset-0 h-full w-full" data-testid="dm-edges">
           <g transform={`translate(${view.x} ${view.y}) scale(${view.k})`}>
             {drawn.map((l) => {
               if (!byId.has(l.fromDocumentId) || !byId.has(l.toDocumentId)) return null
@@ -2454,7 +2640,9 @@ function ProjectMap({
                   link={l}
                   ep={geoOf(l)}
                   impact={trace?.steps.get(l.id)}
-                  duration={trace?.duration}
+                  beam={motion?.paths?.get(l.id)}
+                  signal={motion?.lights?.get(l.id)}
+                  dense={dense}
                   dim={Boolean(chain && depth == null)}
                   chain={depth == null ? null : depth > 1 ? 'far' : 'near'}
                   faded={faded.links.has(l.id)}
@@ -2470,41 +2658,34 @@ function ProjectMap({
                 />
               )
             })}
-            {rubber && (
-              <g
-                className="pointer-events-none text-ui-accent"
-                data-testid="dm-rubber"
-                data-arrow={rubber.arrow || undefined}
-              >
-                <path
-                  className="dm-rubber"
-                  d={rubber.ep.d}
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth={2}
-                  strokeLinecap="round"
-                />
-                {rubber.arrow === 'to' && (
-                  <path
-                    d={ARROW}
-                    transform={arrowAt(rubber.ep.to, rubber.ep.angle)}
-                    fill="currentColor"
+            {/* Paint the pulses above every label and arrow, below the document cards. */}
+            {motion?.paths && (
+              <g aria-hidden="true" pointerEvents="none">
+                {Array.from(motion.paths.values(), ({ id, delay, duration }) => (
+                  <use
+                    key={id}
+                    href={`#${id}`}
+                    className="dm-impact-energy"
+                    style={{ animationDelay: `${delay + duration}ms` }}
                   />
-                )}
-                {rubber.arrow === 'from' && (
-                  <path
-                    d={ARROW}
-                    transform={arrowAt(rubber.ep.from, inwardAngle(rubber.ep.fromPort))}
-                    fill="currentColor"
-                  />
-                )}
-                {!rubber.arrow && !rubber.ghost && (
-                  <circle cx={rubber.ep.to.x} cy={rubber.ep.to.y} r={4} fill="currentColor" />
-                )}
+                ))}
               </g>
             )}
           </g>
         </svg>
+        {(linking || picker) && (
+          <MapRubber
+            ref={rubberRef}
+            linking={linking}
+            picker={picker}
+            display={display}
+            targets={targets}
+            obstacles={obstacles}
+            canCreate={canCreate}
+            view={view}
+            newLabel={t('dmap.newDoc')}
+          />
+        )}
 
         <div
           role="application"
@@ -2535,13 +2716,12 @@ function ProjectMap({
           {order.map((id) => {
             const d = byId.get(id)
             const info = targets?.get(id)
-            const target = !linking
-              ? null
-              : id === linking.fromId
+            const target =
+              !linking || !targets || id === linking.fromId
                 ? null
                 : !info?.valid
                   ? 'invalid'
-                  : id === linking.hoverId || id === linking.candidateId
+                  : !info.reverseOnly && (id === linking.hoverId || id === linking.candidateId)
                     ? 'candidate'
                     : 'valid'
             const text = nodeText.get(id)
@@ -2550,7 +2730,8 @@ function ProjectMap({
               <MapNode
                 key={id}
                 doc={d}
-                impactDelay={trace && depth ? depth * trace.duration : null}
+                affected={Boolean(trace && depth)}
+                waveDelay={motion?.waves?.get(id)}
                 impactStop={trace?.stop?.fromDocumentId === id}
                 pos={display.get(id) || positions.get(id)}
                 at={positions.get(id)}
@@ -2560,11 +2741,14 @@ function ProjectMap({
                 faded={faded.docs.has(id)}
                 flash={flashId === id}
                 target={target}
-                targetReason={target === 'invalid' ? t(`dmap.reason.${info.reason}`) : ''}
+                snappedPort={target === 'candidate' ? linking.port : null}
+                targetReason={
+                  target === 'invalid' && info?.reason ? t(`dmap.reason.${info.reason}`) : ''
+                }
                 dragging={Boolean(dragIds?.has(id))}
                 canEdit={canEdit}
                 status={statuses.get(id)}
-                itemsLabel={text?.items}
+                caption={text?.caption}
                 approvalBadge={text?.approval || null}
                 people={presence.grouped.get(id)}
                 onActivity={openActivity}
@@ -2577,11 +2761,24 @@ function ProjectMap({
               />
             )
           })}
+          {[...groups.values()].map((group) =>
+            (group.folded && !group.count) || annEdit === group.frame.id ? null : (
+              <FrameDeck
+                key={group.key}
+                group={group}
+                previewFold={previewFold}
+                lang={lang}
+                fallback={annLabels.frameDefault}
+                disabled={Boolean(linking || drawing || dragIds || annEdit || glide)}
+                onToggle={toggleDeck}
+              />
+            ),
+          )}
           {openDoc && (
             // U1: tek seçili bloğun altında görünür "Aç" (tek tık seçer, çift tık / Enter açar; bu
             // düğme ikisini bilmeyen kullanıcı içindir). Tuval işleyicileri onu data-dm-overlay ile atlar.
             <div
-              className="pointer-events-none absolute left-0 top-0 flex justify-end pr-2 pt-1.5"
+              className="dm-node-actions pointer-events-none absolute left-0 top-0 flex justify-end pr-2 pt-1.5"
               style={{
                 width: NODE_W,
                 transform: `translate(${openDoc.at.x}px, ${openDoc.at.y + NODE_H}px)`,
@@ -2598,6 +2795,26 @@ function ProjectMap({
                 className="ui-focus pointer-events-auto rounded-md border border-transparent bg-ui-accent px-2.5 py-0.5 text-xs font-semibold text-ui-accent-fg shadow-e2"
               >
                 {t('eksikA.dmap.open')}
+              </button>
+              <button
+                type="button"
+                data-dm-overlay=""
+                className="ui-focus pointer-events-auto ml-1 rounded-md border border-ui-line bg-ui-surface px-2 text-sm font-bold text-ui-text shadow-e2 hover:bg-ui-surface-2"
+                aria-haspopup="menu"
+                aria-expanded={menu?.mode === 'node' && menu.id === openDoc.doc.id}
+                aria-label={`${t('dmap.menu.node')} · ${nameOf(openDoc.doc)}`}
+                onClick={(e) => {
+                  const rect = e.currentTarget.getBoundingClientRect()
+                  const root = rootRef.current.getBoundingClientRect()
+                  setEdgePop(null)
+                  setMenu({
+                    mode: 'node',
+                    id: openDoc.doc.id,
+                    anchor: { x: rect.left - root.left, y: rect.bottom - root.top },
+                  })
+                }}
+              >
+                •••
               </button>
             </div>
           )}
@@ -2646,17 +2863,6 @@ function ProjectMap({
               height: marquee.h,
             }}
           />
-        )}
-
-        {ghostAt && (
-          <div
-            aria-hidden="true"
-            data-testid="dm-ghost"
-            className="dm-ghost pointer-events-none absolute left-0 top-0 z-10 rounded-lg border-2 border-dashed border-ui-accent bg-ui-surface px-3 py-1.5 text-xs font-semibold text-ui-accent-soft-fg shadow-e2"
-            style={{ transform: `translate(${ghostAt.x}px, ${ghostAt.y}px) translate(-50%, -50%)` }}
-          >
-            {t('dmap.newDoc')}
-          </div>
         )}
 
         {tip && (
@@ -2823,6 +3029,7 @@ function ProjectMap({
               setEdgePop(l.id)
             }}
             onDelete={(l) => {
+              if (savingNotes.has(l.id)) return
               setEdgePop(null)
               setDelLink(l)
             }}
@@ -2848,7 +3055,7 @@ function ProjectMap({
 
         {showMinimap && (
           <MapMinimap
-            positions={display}
+            positions={projected}
             view={view}
             viewport={viewport}
             onView={setView}
@@ -2872,13 +3079,13 @@ function ProjectMap({
           />
         )}
 
-        {popLink && (
+        {popLink && byId.has(popLink.fromDocumentId) && byId.has(popLink.toDocumentId) && (
           <LinkPopover
             key={edgePop}
             t={t}
             lang={lang}
             link={popLink}
-            pending={isPendingLink(popLink)}
+            pending={isPendingLink(popLink) || savingNotes.has(popLink.id)}
             fromDoc={byId.get(popLink.fromDocumentId)}
             toDoc={byId.get(popLink.toDocumentId)}
             blocked={
@@ -2887,8 +3094,8 @@ function ProjectMap({
             canEdit={canEdit}
             anchor={popAnchor}
             containerRef={rootRef}
-            workbench={workbenchTarget(projectId, popLink)}
-            matrix={matrixTarget(projectId, popLink, { reverse: false })}
+            workbench={onNavigate && workbenchTarget(projectId, popLink)}
+            matrix={onNavigate && matrixTarget(projectId, popLink, { reverse: false })}
             reverseBlocked={
               linkOptions(links, popLink.toDocumentId, popLink.fromDocumentId, popLink.id).kinds[
                 popLink.kind
@@ -2903,7 +3110,7 @@ function ProjectMap({
             onChangeKind={(kind, customName) =>
               changeLink(popLink, kind === 'other' ? { kind, customName } : { kind })
             }
-            onSaveNote={(note) => map.updateLink(popLink.id, { note })}
+            onSaveNote={(note) => saveEdgeNote(popLink.id, note)}
             onDelete={() => {
               focusNode(popLink.fromDocumentId)
               setEdgePop(null)
@@ -2956,7 +3163,7 @@ function ProjectMap({
           />
         )}
 
-        {menu && menuItems && (
+        {menu && menuItems?.length > 0 && (
           <MapContextMenu
             key={`${menu.mode}-${menu.id || ''}`}
             anchor={menu.anchor}

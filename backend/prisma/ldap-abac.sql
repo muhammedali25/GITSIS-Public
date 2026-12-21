@@ -4153,3 +4153,24 @@ END $$;
 DROP TRIGGER IF EXISTS gitsis_set_project_address ON "Project";
 CREATE TRIGGER gitsis_set_project_address BEFORE INSERT OR UPDATE OF "addressKey" ON "Project"
 FOR EACH ROW EXECUTE FUNCTION gitsis_project_address();
+
+-- A stale tab, import or move must never create a second writable outline.
+CREATE OR REPLACE FUNCTION gitsis_office_freeze_outline() RETURNS TRIGGER LANGUAGE plpgsql AS $$
+BEGIN
+  IF TG_OP IN ('DELETE','UPDATE') THEN
+    IF EXISTS (SELECT 1 FROM "Document" WHERE id=OLD."documentId" AND "euroOfficeHash" IS NOT NULL) THEN
+      RAISE EXCEPTION 'EURO_OFFICE_NATIVE' USING ERRCODE='23514';
+    END IF;
+  END IF;
+  IF TG_OP IN ('INSERT','UPDATE') THEN
+    IF EXISTS (SELECT 1 FROM "Document" WHERE id=NEW."documentId" AND "euroOfficeHash" IS NOT NULL) THEN
+      RAISE EXCEPTION 'EURO_OFFICE_NATIVE' USING ERRCODE='23514';
+    END IF;
+  END IF;
+  IF TG_OP='DELETE' THEN RETURN OLD; END IF;
+  RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS gitsis_office_outline_guard ON "DocumentNode";
+CREATE TRIGGER gitsis_office_outline_guard BEFORE INSERT OR DELETE OR UPDATE OF
+"documentId","parentNodeId","sortKey","kind","requirementId","testCaseId","heading","body","attributes"
+ON "DocumentNode" FOR EACH ROW EXECUTE FUNCTION gitsis_office_freeze_outline();

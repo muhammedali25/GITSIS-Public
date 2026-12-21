@@ -1,10 +1,12 @@
 import { useLang } from '../../context/LanguageContext.jsx'
 import { useWorkCounts } from '../../hooks/useWorkCounts.js'
-import { formatDateTime } from '../../utils/format.js'
+import { formatDateTime, formatNumber } from '../../utils/format.js'
 import { formatPercent } from '../../utils/percent.js'
 import { IconChevron, IconDoc, IconList, IconReview, IconShield } from '../common/Icons.jsx'
 import { useShell } from '../shell/ShellContext.jsx'
 import { isCount, priorityIssues } from './overviewIssues.js'
+import OverviewExplore from './OverviewExplore.jsx'
+import { AnimatedNumber } from './OverviewMotion.jsx'
 
 const lanes = {
   draft: 'border-ui-line',
@@ -17,20 +19,23 @@ const heading = 'text-sm font-bold text-ui-text'
 const row =
   'ui-focus flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-2 text-start text-sm hover:bg-ui-surface-3'
 
-function Metric({ icon: Icon, label, value, hint, onClick }) {
+function Metric({ icon: Icon, label, value, hint, onClick, percent = false }) {
+  const { lang } = useLang()
+  const valid = isCount(value)
+  const text = !valid ? '—' : percent ? formatPercent(value, lang) : value.toLocaleString(lang)
   return (
     <button
       type="button"
       className="card ui-focus min-w-0 p-[var(--ov-pad)] text-start hover:border-ui-accent"
       onClick={onClick}
-      aria-label={`${label} ${value}`}
+      aria-label={`${label} ${text}`}
       title={hint}
     >
       <span className="flex items-center gap-2 text-xs font-semibold text-ui-text-2 sm:text-sm">
         <Icon size={16} aria-hidden="true" /> {label}
       </span>
       <span className="mt-1 block break-words text-2xl font-bold tabular-nums text-ui-text">
-        {value}
+        {valid ? <AnimatedNumber value={value} percent={percent} /> : text}
       </span>
     </button>
   )
@@ -49,12 +54,12 @@ function Metrics({ counts, projectId, onNavigate }) {
   const { requirements, verified } = counts
   const validRatio =
     isCount(requirements) && requirements > 0 && isCount(verified) && verified <= requirements
-  const ratio = validRatio ? formatPercent(Math.round((100 * verified) / requirements), lang) : '—'
+  const ratio = validRatio ? Math.round((100 * verified) / requirements) : null
   const work = (total) => (
     <Metric
       icon={IconReview}
       label={t('overviewLite.work')}
-      value={number(total)}
+      value={total}
       hint={t('overviewLite.workHint')}
       onClick={() => onNavigate('review')}
     />
@@ -64,19 +69,20 @@ function Metrics({ counts, projectId, onNavigate }) {
       <Metric
         icon={IconDoc}
         label={t('overviewLite.documents')}
-        value={number(counts.documents)}
+        value={counts.documents}
         onClick={() => onNavigate('spec-documents', 'view=list')}
       />
       <Metric
         icon={IconList}
         label={t('overviewLite.requirements')}
-        value={number(requirements)}
+        value={requirements}
         onClick={() => onNavigate('spec-documents', 'view=diagram')}
       />
       <Metric
         icon={IconShield}
         label={t('overviewLite.verification')}
         value={ratio}
+        percent
         hint={
           validRatio
             ? t('overviewLite.verificationHint', {
@@ -92,8 +98,8 @@ function Metrics({ counts, projectId, onNavigate }) {
   )
 }
 
-function MiniMap({ documents, totalsAvailable, onNavigate }) {
-  const { t, lang } = useLang()
+function MiniMap({ documents, totalsAvailable, onNavigate, children }) {
+  const { t } = useLang()
   // Yalnızca aynı kapsamda gelen dokümanları kullan. Büyük projelerde DOM boyutu sabit kalsın.
   const groups = new Map(Object.keys(lanes).map((status) => [status, { count: 0, docs: [] }]))
   for (const doc of documents) {
@@ -123,7 +129,7 @@ function MiniMap({ documents, totalsAvailable, onNavigate }) {
             >
               <h3 className="mb-1 flex justify-between gap-1 text-xs font-semibold text-ui-text-2">
                 {t(`ov50.relations.${status}`)}{' '}
-                <span>{totalsAvailable ? count.toLocaleString(lang) : '—'}</span>
+                <span>{totalsAvailable ? formatNumber(count) : '—'}</span>
               </h3>
               {docs.map((doc) => (
                 <button
@@ -140,12 +146,13 @@ function MiniMap({ documents, totalsAvailable, onNavigate }) {
           )
         })}
       </div>
+      {children}
     </section>
   )
 }
 
 export default function OverviewLite({ data, onNavigate }) {
-  const { t, lang } = useLang()
+  const { t } = useLang()
   const counts = data.availability?.aggregates === false ? {} : data.counts || {}
   const docs = data.documents || []
   const issues = priorityIssues(counts, docs)
@@ -156,11 +163,13 @@ export default function OverviewLite({ data, onNavigate }) {
   return (
     <div className="grid min-w-0 gap-3">
       <Metrics counts={counts} projectId={data.project.id} onNavigate={onNavigate} />
-      <MiniMap
-        documents={docs}
-        totalsAvailable={isCount(counts.documents)}
-        onNavigate={onNavigate}
-      />
+      <MiniMap documents={docs} totalsAvailable={isCount(counts.documents)} onNavigate={onNavigate}>
+        <OverviewExplore
+          key={JSON.stringify([data.project.id, data.scope, data.range?.from, data.range?.to])}
+          data={data}
+          onNavigate={onNavigate}
+        />
+      </MiniMap>
       <div className="grid gap-3 lg:grid-cols-2">
         <section className={card}>
           <h2 className={heading}>{t('overviewLite.attention')}</h2>
@@ -170,7 +179,7 @@ export default function OverviewLite({ data, onNavigate }) {
                 <button type="button" className={row} onClick={() => onNavigate(...target)}>
                   <span className="flex-1">{t(`ov50.intro.${key}`)}</span>
                   <strong className="rounded bg-ui-warn-bg px-2 text-ui-warn">
-                    {count.toLocaleString(lang)}
+                    {formatNumber(count)}
                   </strong>
                   <IconChevron size={14} aria-hidden="true" />
                 </button>

@@ -258,6 +258,51 @@ async function reconcileLegacyData() {
   }
 }
 
+// 2.6.3 has separate grants for the historical item kinds. The type
+// migration checks read access. Check mutating grants before deploying it,
+// without changing an already released SQL migration or editing any role.
+export async function checkLegacyWriteGrants(db) {
+  const conflicts = await db.$queryRaw`
+    WITH used AS (
+      SELECT DISTINCT "projectId", type AS key, 'req-system' AS target FROM "Requirement"
+      UNION ALL
+      SELECT DISTINCT "projectId", type, 'test-system' FROM "TestCase"
+    ), binding AS (
+      SELECT used.*, COALESCE(i."permissionComponent", CASE
+        WHEN used.key = 'User Requirement' THEN 'req-user'
+        WHEN used.key IN ('System Requirement','Requirement','Interface Requirement','interface-requirement') THEN 'req-system'
+        WHEN used.key IN ('Software Requirement','Hardware Requirement','Subsystem Requirement',
+          'Sub-system Requirement','subsystem-requirement') THEN 'req-subsystem'
+        WHEN used.key IN ('System Test','Test') THEN 'test-system'
+        WHEN used.key = 'Acceptance Test' THEN 'test-acceptance'
+        WHEN used.key IN ('Sub-system Test','Subsystem Test') THEN 'test-subsystem' END) AS component
+      FROM used LEFT JOIN "ItemType" i ON i."projectId"=used."projectId" AND i.key=used.key
+    ), members AS (
+      SELECT m."projectId", COALESCE(m."roleKey",u."roleKey") AS role
+      FROM "ProjectMember" m JOIN "User" u ON u.id=m."userId"
+      WHERE u."isActive" AND u."roleKey" IS DISTINCT FROM 'admin'
+      UNION
+      SELECT p.id, 'yonetici' FROM "Project" p WHERE EXISTS (
+        SELECT FROM "User" u WHERE u."roleKey"='yonetici' AND u."isActive" AND NOT EXISTS (
+          SELECT FROM "ProjectMember" m WHERE m."userId"=u.id AND m."projectId"=p.id))
+    )
+    SELECT DISTINCT r.key, op.name FROM binding b JOIN members m USING ("projectId")
+    JOIN "SystemRole" r ON r.key=m.role AND r."isActive"
+    CROSS JOIN (VALUES ('write'),('delete'),('execute_test')) AS op(name)
+    WHERE r.permissions->op.name->>'enabled'='true' AND (r.permissions->op.name->'components') ? b.target
+      AND NOT COALESCE((r.permissions->op.name->'components') ? b.component,
+        (r.permissions->op.name->'components') ?& CASE WHEN b.target='req-system'
+          THEN ARRAY['req-user','req-system','req-subsystem']
+          ELSE ARRAY['test-acceptance','test-system','test-subsystem'] END,false)
+    ORDER BY r.key,op.name LIMIT 20`;
+  if (conflicts.length) {
+    throw new Error(
+      'Review split write grants before migration. Mevcut rollerin yetkileri genişleyebilir. ' +
+        conflicts.map(({ key, name }) => key + ' (' + name + ')').join(', '),
+    );
+  }
+}
+
 async function main() {
   if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL tanimli degil.');
   if (args.has('--reconcile-legacy-data')) {
@@ -272,13 +317,18 @@ async function main() {
   if (!migrationNames().length)
     throw new Error('prisma/migrations altinda baseline goc yok (OPERATIONS.md: regen-baseline).');
 
-  // Issue #101: systemRole -> roleKey doldurma (kolon yoksa kendiliginden atlar).
-  runNode(['scripts/migrate-system-role.mjs']);
-
   const prisma = new PrismaClient();
   try {
     const st = await detect(prisma);
     console.log(`[db-migrate] durum: ${st.state} (tablo=${st.appTables}, goc kaydi=${st.migrations.length})`);
+    const done = new Set(st.migrations.filter((r) => r.finished_at && !r.rolled_back_at).map((r) => r.migration_name));
+    if (
+      st.state === 'managed' &&
+      done.has('20261214150000_pending_content_returns') &&
+      !done.has('20261219120000_document_driven_types')
+    )
+      await checkLegacyWriteGrants(prisma);
+    runNode(['scripts/migrate-system-role.mjs']);
     if (st.state === 'legacy') await adoptLegacy(prisma);
     // Earlier db push adoptions may already have stamped CMS without its checks.
     if (

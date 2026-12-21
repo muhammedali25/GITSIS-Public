@@ -1,5 +1,5 @@
-/* motion-docmap.css — Belge haritası: tuval görünümü ve kısa hareketler (120–320 ms).
-   Düğümlerde yalnız transform / opacity oynar. Her hareket prefers-reduced-motion'da kapanır. */
+/* motion-docmap.css — Doküman haritası: tuval görünümü ve tek seferlik hareketler.
+   Kart ve bağlar aynı harita koordinatlarını izler. Hareketler prefers-reduced-motion'da kapanır. */
 
 /* --- Tuval ------------------------------------------------------------------ */
 .dm-canvas {
@@ -8,6 +8,10 @@
   -webkit-user-select: none;
   overscroll-behavior: contain;
   cursor: default;
+}
+/* The canvas only receives programmatic focus for map shortcuts. */
+.dm-canvas:focus {
+  outline: none;
 }
 .dm-canvas[data-pan='ready'] {
   cursor: grab;
@@ -20,6 +24,12 @@
 }
 .dm-layer {
   transform-origin: 0 0;
+}
+
+/* Konum React'ten gelir. Katlama bitince aynı öğe son harita konumuna döner. */
+.dm-node,
+.dm-ann {
+  transform: var(--dm-flight, var(--dm-at));
 }
 
 /* --- Düğüm ------------------------------------------------------------------ */
@@ -95,34 +105,44 @@
   transform: scale(1.25);
   background: rgb(var(--ui-accent));
 }
+.dm-node[data-target='invalid'] .dm-port {
+  opacity: 0;
+  transition: none;
+}
+.dm-node[data-target='candidate'] .dm-port[data-snapped] {
+  opacity: 1;
+  transform: scale(1.16);
+  background: rgb(var(--ui-ok));
+  border-color: rgb(var(--ui-surface));
+  box-shadow:
+    0 0 0 1.5px rgb(var(--ui-ok)),
+    0 0 0 5px rgb(var(--ui-ok) / 0.17);
+}
 
-/* 1 Düğüm girişi: ölçek + belirme. */
+/* Katlanan çerçeve açılırken kartları yeniden canlandırma. */
 @keyframes dm-node-in {
   from {
-    opacity: 0;
-    transform: scale(0.94);
+    opacity: 0.35;
   }
   to {
     opacity: 1;
-    transform: none;
   }
 }
-.dm-card {
-  animation: dm-node-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+.dm-layer[aria-describedby] {
+  animation: dm-node-in 340ms ease-out backwards;
 }
 
-/* 4 Geçerli hedef nabzı: halka bloğun DIŞ kabında (.dm-card overflow-hidden; orada kırpılırdı). */
+/* Yalnız işaretçi veya klavyeyle seçilen geçerli hedef bir kez vurgulanır. */
 @keyframes dm-pulse {
   0% {
-    opacity: 0.7;
+    opacity: 0.58;
     transform: scale(1);
   }
   100% {
     opacity: 0;
-    transform: scale(1.08);
+    transform: scale(1.04, 1.08);
   }
 }
-.dm-node[data-target='valid']::after,
 .dm-node[data-target='candidate']::after {
   content: '';
   position: absolute;
@@ -130,7 +150,8 @@
   border-radius: 15px;
   border: 2px solid rgb(var(--ui-ok));
   pointer-events: none;
-  animation: dm-pulse 1.1s ease-out infinite;
+  opacity: 0;
+  animation: dm-pulse 360ms ease-out;
 }
 
 /* --- Kenarlar --------------------------------------------------------------- */
@@ -145,6 +166,7 @@
   transition: stroke-width 200ms ease-out;
 }
 .dm-edge:hover .dm-edge-halo,
+.dm-edge:focus-visible .dm-edge-halo,
 .dm-edge[data-active='true'] .dm-edge-halo {
   stroke-opacity: 0.18;
 }
@@ -219,29 +241,58 @@
   animation: dm-draw 320ms ease-out;
 }
 .dm-edge[data-fresh='true'] .dm-edge-line {
-  animation: dm-fade-in 320ms ease-in both;
+  animation: dm-fade-in 320ms ease-in backwards;
 }
 
-/* 3 Lastik çizgi: akan kesik çizgi. */
+/* Tek ışık aynı eğriyi izler. Seçim FROM → TO, etki ise TO → FROM. */
+@keyframes dm-signal-pass {
+  0% {
+    stroke-dashoffset: 0;
+    opacity: 0;
+  }
+  8%,
+  92% {
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: -0.999;
+    opacity: 0;
+  }
+}
+.dm-signal {
+  pointer-events: none;
+  fill: none;
+  stroke: rgb(var(--ui-accent));
+  stroke-linecap: round;
+  stroke-dasharray: 0.001 1.2;
+}
+.dm-signal path {
+  opacity: 0;
+  animation: dm-signal-pass 610ms ease-in-out;
+  animation-delay: inherit;
+}
+
+/* Bağ çizimi başlarken kısa bir yön işareti. */
 @keyframes dm-flow {
+  from {
+    stroke-dashoffset: 10;
+  }
   to {
-    stroke-dashoffset: -16;
+    stroke-dashoffset: 0;
   }
 }
 .dm-rubber {
   stroke-dasharray: 6 4;
-  animation: dm-flow 320ms linear infinite;
+  animation: dm-flow 300ms ease-out;
 }
 
-/* 7 Şüpheli kenarda yavaş akan uyarı kesiği. */
+/* Şüpheli bağlar boşta da sabit ve ayırt edilebilir. */
 .dm-suspect-flow {
   stroke: rgb(var(--ui-warn));
   stroke-dasharray: 3 13;
-  animation: dm-flow 2.4s linear infinite;
 }
 
-/* The arrow and kind-specific strokes stay in place. Negative offset reveals
-   the halo from the TO end back to FROM, or just to the warning at halfway. */
+/* Etki yolu hareketten bağımsız olarak iki kart arasında tam boy kalır. */
 .dm-impact {
   max-width: min(23rem, calc(100% - 1.5rem));
   max-height: 42%;
@@ -251,12 +302,9 @@
   overscroll-behavior: contain;
   user-select: text;
 }
-.dm-canvas[data-impact] .dm-suspect-flow {
-  animation: none;
-}
 .dm-impact-path {
   pointer-events: none;
-  stroke: currentColor;
+  stroke: rgb(var(--ui-accent));
   stroke-opacity: 0.28;
   stroke-dasharray: 1 1;
   stroke-dashoffset: 0;
@@ -264,8 +312,78 @@
 .dm-impact-path[data-stop] {
   stroke: rgb(var(--ui-warn));
   stroke-opacity: 0.55;
-  stroke-dasharray: 0.5 1.5;
-  stroke-dashoffset: -0.5;
+  /* Even a suspect link connects two complete endpoints. */
+  stroke-dasharray: 1 1;
+  stroke-dashoffset: 0;
+}
+/* -1 başta yalnız TO ucunu, 0 ise FROM kartına kadar tüm izi gösterir.
+   Yol ile uç aynı anda ilerler. Beklerken ve varıştan sonra yalnız zemin kalır. */
+@keyframes dm-impact-travel {
+  from {
+    stroke-dashoffset: -1;
+    opacity: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+}
+.dm-impact-travel,
+.dm-impact-tip {
+  pointer-events: none;
+  opacity: 0;
+  animation-fill-mode: forwards;
+  animation-timing-function: cubic-bezier(0.32, 0.04, 0.64, 0.92);
+}
+/* Uç tam porta varınca enerjiyi karttaki halkaya devret. */
+@keyframes dm-impact-release {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+.dm-impact-energy {
+  pointer-events: none;
+  animation: dm-impact-release 180ms ease-out forwards;
+}
+.dm-edge[data-impact-step] .dm-suspect-flow {
+  animation: none;
+  opacity: 0;
+}
+.dm-edge[data-impact-step] .dm-pill-bg {
+  fill: rgb(var(--ui-accent-soft));
+  stroke: rgb(var(--ui-accent));
+  stroke-opacity: 0.75;
+}
+.dm-impact-heading {
+  color: rgb(var(--ui-accent-soft-fg));
+}
+.dm-impact-heading path {
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  fill: none;
+}
+.dm-impact-heading .dm-pill-text {
+  fill: currentColor;
+  font-weight: 700;
+}
+.dm-impact-path[data-stop] ~ .dm-edge-labels .dm-impact-heading {
+  color: rgb(var(--ui-warn));
+}
+.dm-impact-path[data-stop] ~ .dm-edge-labels .dm-pill-bg {
+  fill: rgb(var(--ui-warn-bg));
+  stroke: rgb(var(--ui-warn));
+  stroke-width: 1.5;
+}
+.dm-canvas[data-impact] .dm-node[data-selected='true'] .dm-card {
+  box-shadow:
+    0 0 0 2px rgb(var(--ui-accent)),
+    0 0 0 6px rgb(var(--ui-accent) / 0.16),
+    var(--ui-e2);
 }
 .dm-node[data-impact]::after {
   content: '';
@@ -278,21 +396,36 @@
 .dm-node[data-impact='stop']::after {
   border: 3px dashed rgb(var(--ui-warn));
 }
-@keyframes dm-impact-trace {
-  from {
-    stroke-dashoffset: -1;
-    stroke-opacity: 0.8;
+@keyframes dm-wave {
+  0% {
+    opacity: 1;
+    transform: scale(0.98, 0.96);
+  }
+  26% {
+    opacity: 0.95;
+    transform: scale(1.05, 1.1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.19, 1.39);
   }
 }
-@media (prefers-reduced-motion: no-preference) {
-  .dm-impact-path {
-    animation-name: dm-impact-trace;
-    animation-fill-mode: backwards;
-    animation-timing-function: ease-in-out;
-  }
-  .dm-node[data-impact]::after {
-    animation: dm-fade-in 160ms ease-out var(--impact-delay) backwards;
-  }
+.dm-impact-wave {
+  position: absolute;
+  inset: -5px;
+  border-radius: 16px;
+  color: rgb(var(--ui-accent));
+  border: 3px solid currentColor;
+  box-shadow:
+    inset 0 0 0 2px rgb(255 255 255 / 0.85),
+    0 0 12px 4px color-mix(in srgb, currentColor 55%, transparent),
+    0 0 0 8px color-mix(in srgb, currentColor 16%, transparent);
+  pointer-events: none;
+  opacity: 0;
+  animation: dm-wave 520ms ease-out;
+}
+.dm-node[data-impact='stop'] .dm-impact-wave {
+  color: rgb(var(--ui-warn));
 }
 
 /* 6 Kapsam hapı belirir (sayı CountUp ile yükselir). */
@@ -305,7 +438,15 @@
   }
 }
 .dm-pill {
-  animation: dm-pill-in 240ms ease-out both;
+  animation: dm-pill-in 240ms ease-out backwards;
+}
+.dm-canvas[data-dense] :is(.dm-card, .dm-pill),
+.dm-canvas[data-dense] .dm-edge[data-fresh='true'] .dm-edge-line,
+.dm-edge[data-impact-step][data-fresh='true'] .dm-edge-line {
+  animation: none;
+}
+.dm-canvas[data-dense] :is(.dm-card, .dm-edge, .dm-edge-line, .dm-edge-halo) {
+  transition: none;
 }
 
 /* 8 Açılır panel yaylanır. */
@@ -325,7 +466,7 @@
 }
 .dm-pop {
   transform-origin: top left;
-  animation: dm-pop 240ms cubic-bezier(0.34, 1.4, 0.64, 1) both;
+  animation: dm-pop 240ms cubic-bezier(0.34, 1.4, 0.64, 1) backwards;
 }
 
 /* Geri alma çipi. */
@@ -340,7 +481,7 @@
   }
 }
 .dm-chip {
-  animation: dm-chip-in 200ms ease-out both;
+  animation: dm-chip-in 200ms ease-out backwards;
 }
 
 /* --- Blok / not rengi paleti (madde 11). Açık temada 100 tonu zemin + 800 tonu yazı, koyu temada
@@ -536,6 +677,185 @@
   background: rgb(var(--dm-t));
   color: rgb(var(--dm-i));
 }
+
+/* A folded frame is a view control. It never becomes a link or drag target. */
+.dm-deck {
+  pointer-events: none;
+  overflow-anchor: none;
+}
+/* İkinci yaprak kapağın altında kayarak oturur. Bağların tutunduğu
+   ön yüzün ölçüsü ve konumu sabit kalır. */
+.dm-deck[data-stacked]::before {
+  content: '';
+  position: absolute;
+  inset: 0 4px;
+  z-index: -1;
+  border: 2px solid rgb(var(--dm-c) / 0.85);
+  border-radius: 13px;
+  background: rgb(var(--dm-t));
+  box-shadow: var(--ui-e2);
+  opacity: var(--dm-cover, 1);
+  transform: translateY(calc(11px * var(--dm-seat, 1))) rotate(calc(-1.6deg * var(--dm-seat, 1)));
+}
+.dm-deck[data-tight] .dm-fold-button {
+  top: -32px;
+}
+.dm-fold-button {
+  pointer-events: auto;
+  position: absolute;
+  top: 6px;
+  right: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  border: 1px solid rgb(var(--dm-c) / 0.45);
+  background: rgb(var(--ui-surface));
+  color: rgb(var(--dm-i));
+  cursor: pointer;
+  font-size: 12px;
+  line-height: 1.35;
+  font-weight: 600;
+}
+.dm-fold-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 26px;
+  padding: 3px 8px;
+  background: rgb(var(--dm-t));
+  border-radius: 7px;
+}
+.dm-fold-button:disabled {
+  pointer-events: none;
+}
+.dm-deck:not([data-folded], [data-gathering]) .dm-deck-face {
+  display: none;
+}
+.dm-deck:is([data-folded], [data-gathering]) .dm-fold-button {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 13px;
+  background: transparent;
+}
+.dm-deck-face {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+  width: 100%;
+  height: 100%;
+  gap: 4px;
+  padding: 10px 14px;
+  text-align: left;
+  color: rgb(var(--ui-text));
+  background: rgb(var(--ui-surface));
+  border-radius: 13px;
+  border: 1px solid rgb(var(--dm-c));
+  opacity: var(--dm-cover, 1);
+  box-shadow:
+    inset 4px 0 rgb(var(--dm-c)),
+    var(--ui-e2);
+}
+.dm-deck:not([data-gathering]) .dm-fold-button:is(:hover, :focus-visible),
+.dm-deck[data-gathering] .dm-fold-button:focus-visible .dm-fold-action {
+  outline: 2px solid rgb(var(--ui-accent));
+  outline-offset: 2px;
+}
+.dm-deck:is([data-folded], [data-gathering]) .dm-fold-action {
+  position: absolute;
+  top: 10px;
+  right: 11px;
+  color: rgb(var(--dm-i));
+}
+.dm-deck-name {
+  font-size: 14px;
+  padding-right: 82px;
+  min-height: 26px;
+  line-height: 26px;
+}
+.dm-deck-summary,
+.dm-deck-name,
+.dm-deck-warning {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dm-deck-summary {
+  color: rgb(var(--ui-text-2));
+  font-variant-numeric: tabular-nums;
+}
+.dm-deck-warning {
+  color: rgb(var(--ui-warn));
+}
+.dm-node[data-folding],
+.dm-deck[data-gathering] {
+  z-index: calc(4 + var(--dm-order, 0));
+}
+.dm-node[data-folding] {
+  pointer-events: none;
+  border-radius: 13px;
+  will-change: transform;
+}
+/* Use a fixed shadow and fade it with lift instead of repainting a changing blur. */
+.dm-node[data-folding]:not([data-flash])::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  box-shadow: var(--ui-e3);
+  opacity: var(--dm-lift, 0);
+}
+.dm-frame[data-folding] {
+  transform-origin: 100% 0;
+}
+.dm-frame[data-folding] > * {
+  opacity: var(--dm-caption);
+  pointer-events: none;
+}
+/* The action stays visible and focused while the cover forms beneath it. */
+.dm-deck[data-gathering] {
+  --dm-cover: 0;
+  --dm-seat: 0;
+}
+.dm-deck[data-gathering] .dm-fold-button {
+  box-shadow: none;
+}
+.dm-deck[data-gathering] .dm-fold-action {
+  --dm-raise: -3px;
+  --dm-open: calc(1 - var(--dm-cover));
+  transform: translate(calc(-2px * var(--dm-open)), calc(var(--dm-raise) * var(--dm-open)));
+}
+.dm-deck[data-gathering][data-tight] .dm-fold-action {
+  --dm-raise: -41px;
+}
+/* Keep the original click area, including the raised button on tight frames. */
+.dm-deck[data-gathering][data-tight] .dm-fold-button::before {
+  content: '';
+  position: absolute;
+  top: -34px;
+  right: 10px;
+  width: 92px;
+  height: 36px;
+}
+.dm-node[data-folding] .dm-port,
+.dm-node[data-folding][data-selected='true'] ~ .dm-node-actions {
+  visibility: hidden;
+}
+@media (prefers-reduced-motion: reduce) {
+  .dm-layer[aria-describedby] {
+    animation: none;
+  }
+}
+html[data-motion='reduced'] .dm-layer[aria-describedby],
+.dm-canvas[data-dense] .dm-layer[aria-describedby] {
+  animation: none;
+}
 .dm-frame[data-selected='true'],
 .dm-frame[data-receiving='true'] {
   box-shadow: 0 0 0 2px rgb(var(--dm-c));
@@ -689,7 +1009,7 @@
   }
 }
 .dm-sheet {
-  animation: dm-sheet-in 200ms ease-out both;
+  animation: dm-sheet-in 200ms ease-out backwards;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -711,7 +1031,6 @@
   .dm-pop,
   .dm-chip,
   .dm-edge[data-fresh='true'] .dm-edge-line,
-  .dm-node[data-target='valid']::after,
   .dm-node[data-target='candidate']::after {
     animation: none;
   }
@@ -724,6 +1043,49 @@
   .dm-edge-line,
   .dm-edge-halo {
     transition: none;
+  }
+}
+html[data-motion='reduced']
+  .dm-canvas
+  :is(
+    .dm-card,
+    .dm-port,
+    .dm-edge,
+    .dm-edge-line,
+    .dm-edge-halo,
+    .dm-edge-draw,
+    .dm-rubber,
+    .dm-pill,
+    .dm-pop,
+    .dm-chip,
+    .dm-sheet,
+    .dm-ann-handle,
+    .dm-impact-path,
+    .dm-impact-energy,
+    .dm-impact-travel,
+    .dm-impact-tip,
+    .dm-signal path,
+    .dm-impact-wave
+  ),
+html[data-motion='reduced'] .dm-node::before,
+html[data-motion='reduced'] .dm-node::after {
+  animation: none;
+  transition: none;
+}
+/* Darbenin yol üzerindeki zamanlaması satır içi. Durgun izi görünür tut. */
+html[data-motion='reduced'] :is(.dm-impact-travel, .dm-impact-tip) {
+  display: none;
+}
+@media (prefers-reduced-motion: reduce), print {
+  .dm-impact-travel,
+  .dm-impact-tip {
+    display: none;
+  }
+  .dm-signal path,
+  .dm-impact-energy,
+  .dm-impact-wave,
+  .dm-impact-path {
+    animation: none;
   }
 }
 @media print {

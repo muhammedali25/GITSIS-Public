@@ -31,6 +31,7 @@ import usePasswordPolicy from '../../hooks/usePasswordPolicy.js'
 import PasswordRules from '../../components/common/PasswordRules.jsx'
 import { roleDisplayName } from '../../utils/roles.js'
 import { useUiPref } from '../../utils/uiPrefs.js'
+import { useCoffeeDemoPreference } from '../../components/spec/useCoffeeDemoPreference.js'
 import DensityControl from '../../components/shell/DensityControl.jsx'
 import FontSizeControl from '../../components/shell/FontSizeControl.jsx'
 import { emailChanged, emailSaveError, isLocalAccount } from '../../utils/emailChange.js'
@@ -191,7 +192,49 @@ function PasswordCard({ user, changePassword, t }) {
 }
 
 // Görünüm (madde 29): tablo yoğunluğu ve yazı boyutu yan yana; ikisi de kullanıcı başına saklanır.
-function AppearanceCard({ t }) {
+function CoffeeDemoSetting({ user, t }) {
+  const { available, enabled, setEnabled } = useCoffeeDemoPreference(user)
+  const [failed, setFailed] = useState(false)
+  if (!available) return null
+  return (
+    <div className="border-t border-ui-line pt-3">
+      <div className="flex items-center justify-between gap-3">
+        <div>
+          <label
+            htmlFor="coffee-demo-switch"
+            className="cursor-pointer text-[13px] font-semibold text-ui-text"
+          >
+            {t('account.coffeeDemo.title')}
+          </label>
+          <p id="coffee-demo-detail" className="mt-1 text-xs text-ui-text-3">
+            {t('account.coffeeDemo.detail')}
+          </p>
+        </div>
+        <button
+          id="coffee-demo-switch"
+          type="button"
+          role="switch"
+          aria-checked={enabled}
+          aria-describedby="coffee-demo-detail"
+          onClick={() => setFailed(!setEnabled(!enabled))}
+          className={`ui-focus flex h-6 w-11 shrink-0 items-center rounded-full border border-ui-line p-0.5 ${enabled ? 'bg-ui-accent' : 'bg-ui-surface-3'}`}
+        >
+          <span
+            aria-hidden="true"
+            className={`h-[18px] w-[18px] rounded-full shadow-sm motion-safe:transition-transform motion-safe:duration-200 ${enabled ? 'translate-x-5 bg-ui-bg' : 'bg-ui-text-2'}`}
+          />
+        </button>
+      </div>
+      {failed && (
+        <p role="alert" className="mt-1 text-xs text-ui-err">
+          {t('account.coffeeDemo.failed')}
+        </p>
+      )}
+    </div>
+  )
+}
+
+function AppearanceCard({ t, user }) {
   const [density, setDensity] = useUiPref('density')
   return (
     <Card
@@ -208,6 +251,7 @@ function AppearanceCard({ t }) {
           <span className="text-[13px] font-semibold text-ui-text">{t('font.label')}</span>
           <FontSizeControl />
         </div>
+        {import.meta.env.DEV && <CoffeeDemoSetting user={user} t={t} />}
       </div>
     </Card>
   )
@@ -328,7 +372,7 @@ export default function AccountPage({ onNavigate }) {
       </div>
       <ProfileCard user={currentUser} t={t} />
       <PasswordCard user={currentUser} changePassword={changePassword} t={t} />
-      <AppearanceCard t={t} />
+      <AppearanceCard t={t} user={currentUser} />
       <EmailCard t={t} user={currentUser} />
       <Card id="notifications" title={t('account.notif.title')} intro={t('account.notif.intro')}>
         <Button onClick={() => onNavigate?.('notifications')} data-testid="account-notif-open">

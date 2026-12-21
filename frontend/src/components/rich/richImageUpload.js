@@ -7,6 +7,7 @@
 //   - dosya kütüphaneye yüklenir, metne yalnız dönen kimlik yazılır.
 // ============================================================================
 import { uploadDocument } from '../../services/dataService.js'
+import { upload } from '../../services/apiClient.js'
 import { CLEARANCE_LEVELS, isValidClearanceLevel } from '../../utils/clearance.js'
 
 export const RICH_IMAGE_EXT = /\.(png|jpe?g)$/i
@@ -41,8 +42,21 @@ export function richImageLevels(itemClearance = null) {
 export async function uploadRichImage(
   projectId,
   file,
-  { level = null, itemClearance = null, documentId = null } = {},
+  { level = null, itemClearance = null, documentId = null, diagramTarget = null } = {},
 ) {
+  if (diagramTarget) {
+    const form = new FormData()
+    form.append('file', file)
+    if (documentId) form.append('documentId', documentId)
+    const { kind, id } = diagramTarget
+    const result = await upload(
+      `/projects/${projectId}/documents/diagrams/${encodeURIComponent(kind)}/${encodeURIComponent(id)}`,
+      form,
+      { timeout: 120000 },
+    )
+    if (!result?.id) throw new Error('')
+    return result.id
+  }
   const { maxLevel, autoLevel } = richImageLevels(itemClearance)
   const lvl = level == null ? autoLevel : Math.min(Math.max(1, Number(level) || 1), maxLevel)
   const up = documentId

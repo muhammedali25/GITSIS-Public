@@ -4,6 +4,7 @@ import { useLang } from '../../context/LanguageContext.jsx'
 import { useDocumentWindow } from '../../context/DocumentWindow.jsx'
 import { IconUsers } from '../common/Icons.jsx'
 import useViewportPopup from '../../hooks/useViewportPopup.js'
+import { motionOff, onMotionStop } from './liveEffects.js'
 
 export const ActivityNavigation = createContext(null)
 const modes = ['edit', 'comment', 'read']
@@ -14,21 +15,77 @@ const tone = {
 }
 
 // One silhouette for all activities. Keep the shoulder mark distinct at map scale.
-function ActivityIcon({ mode }) {
+function ActivityIcon({ mode, paused }) {
+  const mark = useRef(null)
+  useEffect(() => {
+    if (paused || motionOff()) return
+    const el = mark.current
+    // The first two typing dots finish before the gesture is complete.
+    const last = el.querySelector('.gs-typing circle:last-child') || el
+    el.classList.add('gs-gesture')
+    let finished = false
+    function finish() {
+      if (finished) return
+      finished = true
+      clearTimeout(timer)
+      unsubscribe()
+      last.removeEventListener('animationend', finish)
+      el.removeEventListener('animationcancel', finish)
+      el.classList.remove('gs-gesture')
+    }
+    const unsubscribe = onMotionStop(finish)
+    const timer = setTimeout(finish, 700)
+    last.addEventListener('animationend', finish)
+    el.addEventListener('animationcancel', finish)
+    return finish
+  }, [mode, paused])
   return (
-    <svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round">
+    <svg
+      aria-hidden="true"
+      width="21"
+      height="21"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.85"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
       <circle cx="7.5" cy="8.3" r="4" />
-      <path d="M1.4 21v-2c0-3.3 2.9-4.9 6.5-4.9 4 0 6.5 1.9 6.5 5.1V21H1.4Z" fill="currentColor" stroke="none" />
-      <g transform="translate(12.7 1.6) scale(.9)">
+      <path
+        d="M1.4 21v-2c0-3.3 2.9-4.9 6.5-4.9 4 0 6.5 1.9 6.5 5.1V21H1.4Z"
+        fill="currentColor"
+        stroke="none"
+      />
+      <g ref={mark} transform="translate(12.7 1.6) scale(.9)">
         {mode === 'edit' ? (
-          <path fill="currentColor" stroke="none" fillRule="evenodd" d="M.6 11.6l.9-4.3L8 .8a2 2 0 0 1 2.8 0l.5.5a2 2 0 0 1 0 2.8l-6.5 6.5ZM7 2.6l2.5 2.5.9-.9-2.5-2.5Z" />
+          <path
+            className="gs-pencil"
+            fill="currentColor"
+            stroke="none"
+            fillRule="evenodd"
+            d="M.6 11.6l.9-4.3L8 .8a2 2 0 0 1 2.8 0l.5.5a2 2 0 0 1 0 2.8l-6.5 6.5ZM7 2.6l2.5 2.5.9-.9-2.5-2.5Z"
+          />
         ) : mode === 'comment' ? (
-          <path fill="currentColor" stroke="none" fillRule="evenodd" d="M3.3 1H9a2.7 2.7 0 0 1 2.8 2.7v3A2.7 2.7 0 0 1 9 9.4H6.2l-4.4 2.5.1-2.8A2.7 2.7 0 0 1 .4 6.7v-3A2.7 2.7 0 0 1 3.3 1ZM3.4 4.4v1.5h5.2V4.4Z"/>
-        ) : (
           <>
-            <path d="M.5 6S2.6 2.3 6 2.3 11.5 6 11.5 6 9.4 9.7 6 9.7 .5 6 .5 6Z" strokeWidth="1.6" />
-            <circle cx="6" cy="6" r="1.85" fill="currentColor" stroke="none" />
+            <path
+              strokeWidth="1.4"
+              d="M3.3 1H9a2.7 2.7 0 0 1 2.8 2.7v3A2.7 2.7 0 0 1 9 9.4H6.2l-4.4 2.5.1-2.8A2.7 2.7 0 0 1 .4 6.7v-3A2.7 2.7 0 0 1 3.3 1Z"
+            />
+            <g className="gs-typing" fill="currentColor" stroke="none">
+              <circle cx="3.4" cy="5.3" r="1" />
+              <circle cx="6.1" cy="5.3" r="1" />
+              <circle cx="8.8" cy="5.3" r="1" />
+            </g>
           </>
+        ) : (
+          <g className="gs-eye">
+            <path
+              d="M.5 6S2.6 2.3 6 2.3 11.5 6 11.5 6 9.4 9.7 6 9.7 .5 6 .5 6Z"
+              strokeWidth="1.6"
+            />
+            <circle cx="6" cy="6" r="1.85" fill="currentColor" stroke="none" />
+          </g>
         )}
       </g>
     </svg>
@@ -37,14 +94,20 @@ function ActivityIcon({ mode }) {
 
 // Only copy names and authorized navigation targets. Never pass drafts to the popover.
 function groupsFor(people, lock, nodeId) {
-  const groups = new Map(modes.map(mode => [mode, new Map()]))
-  if (lock?.name) groups.get('edit').set(lock.userId, {name: lock.name, nodeId})
+  const groups = new Map(modes.map((mode) => [mode, new Map()]))
+  if (lock?.name) groups.get('edit').set(lock.userId, { name: lock.name, nodeId })
   for (const person of people || []) {
     if (lock?.userId && person.userId === lock.userId && person.mode !== 'comment') continue
     const mode = modes.includes(person.mode) ? person.mode : 'read'
-    groups.get(mode).set(person.userId, {name:person.name, nodeId:person.nodeId || nodeId, sample:person.demo ? person.sample : undefined})
+    groups.get(mode).set(person.userId, {
+      name: person.name,
+      nodeId: person.nodeId || nodeId,
+      sample: person.demo ? person.sample : undefined,
+    })
   }
-  return modes.filter(mode => groups.get(mode).size).map(mode => ({mode, names: groups.get(mode)}))
+  return modes
+    .filter((mode) => groups.get(mode).size)
+    .map((mode) => ({ mode, names: groups.get(mode) }))
 }
 
 function PeopleByActivity({ groups, kind, lock, mine, onJump }) {
@@ -56,22 +119,31 @@ function PeopleByActivity({ groups, kind, lock, mine, onJump }) {
   const panel = useRef(null)
   const closing = useRef()
   const [shown, setShown] = useState(null)
-  const current = paused ? null : groups.find(({mode}) => mode === shown)
+  const current = paused ? null : groups.find(({ mode }) => mode === shown)
   const active = current?.mode
-  const canJump = (entry, mode) => !!onJump && mode !== 'read' && (entry.nodeId || entry.sample != null)
+  const canJump = (entry, mode) =>
+    !!onJump && mode !== 'read' && (entry.nodeId || entry.sample != null)
   const go = (entry, mode) => {
     setShown(null)
-    onJump({...entry, mode})
+    onJump({ ...entry, mode })
   }
   const choose = (group, target) => {
     const entries = [...group.names.values()]
     const first = entries[0]
-    if (canJump(first, group.mode) && entries.every(p=> p.nodeId === first.nodeId && p.sample === first.sample)) {
+    if (
+      canJump(first, group.mode) &&
+      entries.every((p) => p.nodeId === first.nodeId && p.sample === first.sample)
+    ) {
       go(first, group.mode)
       return
     }
     show(group.mode, target)
-    if (entries.some(p=>canJump(p,group.mode))) requestAnimationFrame(()=>panel.current?.querySelector('button')?.focus({preventScroll:true}))
+    if (entries.some((p) => canJump(p, group.mode)))
+      requestAnimationFrame(() => {
+        // Hızlı bir grup değişimi veya Tab sonrasında eski tıklama odağı geri almasın.
+        if (button.current !== target || document.activeElement !== target) return
+        panel.current?.querySelector('button')?.focus({ preventScroll: true })
+      })
   }
   useViewportPopup(active, button, panel, { align: 'center' })
   const cancel = () => clearTimeout(closing.current)
@@ -80,9 +152,14 @@ function PeopleByActivity({ groups, kind, lock, mine, onJump }) {
     button.current = target
     setShown(mode)
   }
-  const leave = () => {
+  const leave = (event) => {
     cancel()
-    closing.current = setTimeout(() => setShown(null), 160)
+    const pointer = event.type === 'pointerleave'
+    closing.current = setTimeout(() => {
+      if (pointer && panel.current?.contains(document.activeElement)) return
+      if (pointer && button.current?.matches(':focus-visible')) return
+      setShown(null)
+    }, 160)
   }
   useEffect(() => {
     if (!active) {
@@ -96,7 +173,8 @@ function PeopleByActivity({ groups, kind, lock, mine, onJump }) {
       if (e.key !== 'Escape') return
       e.preventDefault()
       e.stopPropagation()
-      if(panel.current?.contains(document.activeElement)) button.current?.focus({preventScroll:true})
+      if (panel.current?.contains(document.activeElement))
+        button.current?.focus({ preventScroll: true })
       setShown(null)
     }
     const clear = () => setShown(null)
@@ -115,68 +193,121 @@ function PeopleByActivity({ groups, kind, lock, mine, onJump }) {
   return (
     <span
       ref={root}
+      data-live-item={kind === 'item' ? '' : undefined}
       data-dm-overlay=""
       data-testid={'live-people-' + kind}
-      className={'inline-flex shrink-0 items-center ' + (kind === 'map' ? 'absolute bottom-1.5 right-2 z-[1]' : '')}
-      onPointerDown={e => e.stopPropagation()}
-      onClick={e => e.stopPropagation()}
-      onDoubleClick={e => e.stopPropagation()}
+      className={
+        'inline-flex shrink-0 items-center ' +
+        (kind === 'map' ? 'absolute bottom-1.5 right-2 z-[1]' : '')
+      }
+      onPointerDown={(e) => e.stopPropagation()}
+      onClick={(e) => e.stopPropagation()}
+      onDoubleClick={(e) => e.stopPropagation()}
     >
       {groups.map(({ mode, names }) => (
         <button
           key={mode}
+          data-activity={mode}
           type="button"
           aria-label={t('docLive.' + mode)}
           aria-expanded={mode === active}
           aria-describedby={mode === active ? id : undefined}
           data-dm-overlay=""
-          className={'ui-focus inline-grid h-6 w-6 place-items-center rounded-md hover:bg-ui-surface-2 ' + tone[mode]}
-          onPointerEnter={e => { if (e.pointerType !== 'touch') show(mode, e.currentTarget) }}
+          className={
+            'ui-focus inline-grid h-6 w-6 place-items-center rounded-md hover:bg-ui-surface-2 ' +
+            tone[mode]
+          }
+          onPointerEnter={(e) => {
+            if (e.pointerType !== 'touch' && !panel.current?.contains(document.activeElement))
+              show(mode, e.currentTarget)
+          }}
           onPointerLeave={leave}
-          onFocus={e => show(mode, e.currentTarget)}
+          onFocus={(e) => show(mode, e.currentTarget)}
           onBlur={leave}
-          onClick={e => choose({mode, names}, e.currentTarget)}
+          onClick={(e) => choose({ mode, names }, e.currentTarget)}
         >
-          <ActivityIcon mode={mode} />
+          <ActivityIcon key={JSON.stringify([...names.keys()])} mode={mode} paused={paused} />
           {mode === 'edit' && lock && (
-            <span className="sr-only" data-testid="edit-lock-badge" data-mine={mine ? 'true' : 'false'}>
-              {t(mine ? 'spec.lock.editingMine' : 'spec.lock.editingOther', {name: lock.name})}
+            <span
+              className="sr-only"
+              data-testid="edit-lock-badge"
+              data-mine={mine ? 'true' : 'false'}
+            >
+              {t(mine ? 'spec.lock.editingMine' : 'spec.lock.editingOther', { name: lock.name })}
             </span>
           )}
         </button>
       ))}
-      {current && createPortal(
-        <div
-          ref={panel}
-          id={id}
-          role="group"
-          aria-label={t("docLive." + active)}
-          onFocus={cancel}
-          onBlur={leave}
-          data-dm-overlay=""
-          className="fixed z-[1500] w-max overflow-auto rounded-lg border border-ui-line bg-ui-surface px-3 py-2 text-left text-[13px] leading-5 text-ui-text shadow-e3"
-          style={{visibility:'hidden'}}
-          onPointerEnter={cancel}
-          onPointerLeave={leave}
-        >
-          <div className="max-h-56 max-w-64 [overflow-wrap:anywhere]">
-            <div className={'text-xs font-semibold ' + tone[active]}>{t('docLive.' + active)}</div>
-            {[...current.names].map(([userId,entry]) => canJump(entry, active) ? <button type="button" key={userId} className="ui-focus block w-full rounded py-0.5 text-left hover:underline" onClick={() => go(entry, active)}>{entry.name}</button> : <div key={userId}>{entry.name}</div>)}
-          </div>
-        </div>, document.fullscreenElement || document.body
-      )}
+      {current &&
+        createPortal(
+          <div
+            ref={panel}
+            id={id}
+            role="group"
+            aria-label={t('docLive.' + active)}
+            onFocus={cancel}
+            onBlur={leave}
+            data-dm-overlay=""
+            className="fixed z-[1500] w-max overflow-auto rounded-lg border border-ui-line bg-ui-surface px-3 py-2 text-left text-[13px] leading-5 text-ui-text shadow-e3"
+            style={{ visibility: 'hidden' }}
+            onPointerEnter={cancel}
+            onPointerLeave={leave}
+          >
+            <div className="max-h-56 max-w-64 [overflow-wrap:anywhere]">
+              <div className={'text-xs font-semibold ' + tone[active]}>
+                {t('docLive.' + active)}
+              </div>
+              {[...current.names].map(([userId, entry]) =>
+                canJump(entry, active) ? (
+                  <button
+                    type="button"
+                    key={userId}
+                    className="ui-focus block w-full rounded py-0.5 text-left hover:underline"
+                    onClick={() => go(entry, active)}
+                  >
+                    {entry.name}
+                  </button>
+                ) : (
+                  <div key={userId}>{entry.name}</div>
+                ),
+              )}
+            </div>
+          </div>,
+          document.fullscreenElement || document.body,
+        )}
     </span>
   )
 }
 
-export default function LivePeople({ people, kind = 'header', unavailable, lock, mine, nodeId, onJump }) {
+export default function LivePeople({
+  people,
+  kind = 'header',
+  unavailable,
+  lock,
+  mine,
+  nodeId,
+  onJump,
+}) {
   const { t } = useLang()
   const navigate = useContext(ActivityNavigation)
   const groups = groupsFor(people, lock, nodeId)
-  if (!groups.length) return unavailable ? (
-    <span title={t('docLive.stale')} aria-label={t('docLive.stale')} className="inline-flex items-center text-ui-text-3">
-      <IconUsers size={14} />
-    </span>
-  ) : null
-  return <PeopleByActivity onJump={onJump || navigate} groups={groups} kind={kind} lock={lock} mine={mine} />
+  if (!groups.length)
+    return unavailable ? (
+      <span
+        title={t('docLive.stale')}
+        aria-label={t('docLive.stale')}
+        className="inline-flex items-center text-ui-text-3"
+      >
+        <IconUsers size={14} />
+      </span>
+    ) : null
+  return (
+    <PeopleByActivity
+      onJump={onJump || navigate}
+      groups={groups}
+      kind={kind}
+      lock={lock}
+      mine={mine}
+    />
+  )
 }

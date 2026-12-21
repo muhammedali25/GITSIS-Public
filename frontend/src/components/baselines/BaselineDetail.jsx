@@ -1,4 +1,4 @@
-import {versionNumber} from '../../utils/docRevision.js'
+import { versionNumber } from '../../utils/docRevision.js'
 // ============================================================================
 //  BaselineDetail.jsx — Seçili belge baseline'ının ayrıntısı: üst veri, sayılar, imza tablosu,
 //  alındığı andaki ön koşul uyarıları, zincir uyumu, ana hat (bölüm numaralarıyla) ve gözden geçirme
@@ -60,7 +60,9 @@ export default function BaselineDetail({
       <header className="space-y-1">
         <div className="flex flex-wrap items-center gap-2">
           <h2 className="text-base font-bold text-ui-text" data-testid="detail-name">
-            {b.versionLabel && /^(GİTSİS|QDMS) • /.test(b.name) ? t('dmap.version',{label:versionNumber(b.versionLabel)}) : baselineName(b.name, t)}
+            {b.versionLabel && /^(GİTSİS|QDMS) • /.test(b.name)
+              ? t('dmap.version', { label: versionNumber(b.versionLabel) })
+              : baselineName(b.name, t)}
           </h2>
           {b.versionLabel && !/^(GİTSİS|QDMS) • /.test(b.name) && (
             <span className="rounded bg-ui-accent-soft px-1.5 py-0.5 font-mono text-xs font-bold text-ui-accent-soft-fg">

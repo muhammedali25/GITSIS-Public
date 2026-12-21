@@ -7,7 +7,7 @@
 import { approvalBadgeOf } from './approvalBadge.js'
 import { documentVersion, stageOf, stageText } from '../spec/docStage.js'
 import { NODE_H, NODE_W } from './engine/index.js'
-import { strokeWidthFor } from './mapMath.js'
+import { mapCaption, strokeWidthFor } from './mapMath.js'
 
 import { DASH, docName, relationLabel } from '../../utils/documentRelations.js'
 
@@ -243,7 +243,7 @@ export function buildMapSvg({
       `<text x="${p.x + 12}" y="${p.y + 50}" font-size="14" font-weight="600" fill="${c.text}">${esc(clip(d.title, NODE_W - 24, 14))}</text>`,
     )
     const status = stageText(stageOf(d), t)
-    const items = t('dmap.node.items', { n: d.itemCount ?? 0 })
+    const { label } = mapCaption(d, t)
     // Onay rozeti dışa aktarımda kişiye özel değildir ("Sizi bekliyor" yerine "Onayda a/n").
     const approval =
       !d.milestone && approvalBadgeOf(d.approval && { ...d.approval, waitingForMe: false }, t)
@@ -251,10 +251,11 @@ export function buildMapSvg({
     const room = approval ? Math.ceil(approval.text.length * 7) + 8 : 0
     if (approval)
       out.push(
-        `<text x="${p.x + NODE_W - 12}" y="${p.y + 74}" text-anchor="end" font-size="12" font-weight="600" fill="${c.text2}">${esc(approval.text)}</text>`,
+        `<text x="${p.x + NODE_W - 12}" y="${p.y + 96}" text-anchor="end" font-size="12" font-weight="600" fill="${c.text2}">${esc(approval.text)}</text>`,
       )
     out.push(
-      `<text x="${p.x + 12}" y="${p.y + 74}" font-size="12" fill="${c.text2}">${esc(clip(`${status} · ${items}`, NODE_W - 24 - room, 12))}</text></g>`,
+      `<text x="${p.x + 12}" y="${p.y + 73}" font-size="12" fill="${c.text2}">${esc(clip(label, NODE_W - 24, 12))}</text>` +
+        `<text x="${p.x + 12}" y="${p.y + 96}" font-size="12" fill="${c.text3}">${esc(clip(status, NODE_W - 24 - room, 12))}</text></g>`,
     )
   }
 

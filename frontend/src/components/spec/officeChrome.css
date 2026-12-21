@@ -1,0 +1,175 @@
+/* Inserted in the same-origin Word frame only. The style picker shows raster
+   previews on opaque white. Blend just these swatches, never the page canvas. */
+@media (forced-colors: none) {
+  body.theme-type-dark .combo-styles:not(.shapes) .style {
+    isolation: isolate;
+    background-color: var(--background-normal);
+  }
+  body.theme-type-dark .combo-styles:not(.shapes) .style > div {
+    filter: invert(1) hue-rotate(180deg);
+    mix-blend-mode: screen;
+  }
+  body.theme-type-light .extra #header-logo {
+    background-color: var(--background-accent-button);
+    border-radius: var(--border-radius-button-base);
+  }
+}
+
+body .synch-tip-root.colored .asc-synchronizetip,
+body .dropdown-menu,
+body .asc-window {
+  border-radius: var(--border-radius-dropdown-menu);
+  border-color: var(--border-divider);
+}
+body .synch-tip-root.colored .asc-synchronizetip {
+  box-shadow: 0 6px 20px rgb(0 0 0 / 18%);
+}
+body .combo-styles:not(.shapes) .item {
+  border-radius: var(--border-radius-dataview-item);
+  overflow: hidden;
+}
+
+/* The editor's own UI only. Leave page canvases, document fonts and colour
+   previews intact. All paint tokens come from the open GİTSİS window. */
+body.gitsis-office {
+  color: var(--gitsis-text);
+  background-color: var(--gitsis-bg);
+  font-family: var(--font-family-base-custom, system-ui);
+  scrollbar-color: var(--gitsis-field) transparent;
+  scrollbar-width: thin;
+  --toolbar-tab-radius: 8px;
+  --toolbar-tab-line-radius: 3px;
+  --component-disabled-opacity: 0.48;
+}
+body.gitsis-office
+  :is(.toolbar, .statusbar, .asc-window, .dropdown-menu, .left-menu-full-ct, .settings-panel) {
+  font-family: var(--font-family-base-custom, system-ui);
+  font-size: 12px;
+  color: var(--gitsis-text);
+  border-color: var(--gitsis-line);
+}
+body.gitsis-office .toolbar :is(.box-tabs, .tabs, .box-panels, .box-controls) {
+  background-color: var(--gitsis-surface-2);
+  color: var(--gitsis-text-2);
+}
+body.gitsis-office .toolbar .tabs li {
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--gitsis-text-2);
+}
+body.gitsis-office .toolbar .tabs li > :is(a, span) {
+  font: inherit;
+  color: inherit;
+}
+body.gitsis-office .toolbar .tabs li:hover {
+  color: var(--gitsis-text);
+  background-color: var(--gitsis-surface-3);
+}
+body.gitsis-office .toolbar .tabs li.active {
+  background-color: var(--gitsis-accent-soft);
+  color: var(--gitsis-accent-soft-fg);
+  box-shadow: inset 0 -2px var(--gitsis-accent);
+}
+body.gitsis-office :is(.btn-toolbar, .btn-header, .btn-category, .btn-menu, .menu-item) {
+  color: var(--gitsis-text-2);
+  border-radius: 6px;
+}
+body.gitsis-office :is(.toolbar, .statusbar, .btn-group, .asc-window) :is(.icon, .toolbar__icon) {
+  color: inherit;
+}
+body.gitsis-office
+  :is(.btn-toolbar, .btn-header, .btn-menu, .menu-item):not(.disabled):not(:disabled):hover,
+body.gitsis-office .dropdown-menu > li:not(.disabled) > a:hover {
+  color: var(--gitsis-text);
+  background-color: var(--gitsis-surface-3);
+}
+body.gitsis-office
+  :is(.btn-toolbar, .btn-header, .btn-menu, .btn-category):is(
+    .active,
+    .pressed,
+    [aria-pressed='true'],
+    [aria-checked='true']
+  ),
+body.gitsis-office :is(.dropdown-menu, .settings-panel) .selected > a {
+  color: var(--gitsis-accent-soft-fg);
+  background-color: var(--gitsis-accent-soft);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--gitsis-accent) 55%, transparent);
+}
+body.gitsis-office
+  :is(.toolbar, .asc-window, .dropdown-menu, .settings-panel, .statusbar)
+  :is(button, a, input, select):focus-visible {
+  outline: 2px solid var(--gitsis-focus);
+  outline-offset: -2px;
+}
+body.gitsis-office :is(.asc-window, .dropdown-menu, .popover, .synch-tip-root .asc-synchronizetip) {
+  background-color: var(--gitsis-surface);
+  color: var(--gitsis-text);
+  border: 1px solid var(--gitsis-line);
+  border-radius: 11px;
+  box-shadow: 0 10px 32px rgb(0 0 0 / 23%);
+}
+body.gitsis-office .asc-window :is(.header, .footer, .inner, .body, .title) {
+  background-color: var(--gitsis-surface);
+  color: var(--gitsis-text);
+  border-color: var(--gitsis-line);
+}
+body.gitsis-office .asc-window :is(.header, .title) {
+  font-weight: 650;
+  font-size: 14px;
+  border-radius: 11px 11px 0 0;
+}
+body.gitsis-office .asc-window .footer {
+  border-radius: 0 0 11px 11px;
+}
+body.gitsis-office .asc-window .footer button {
+  background: var(--gitsis-surface-2);
+  color: var(--gitsis-text);
+  border: 1px solid var(--gitsis-line);
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 600;
+}
+body.gitsis-office
+  .asc-window
+  .footer
+  button:is(.primary, .btn-primary, [result='ok'], :only-child) {
+  background: linear-gradient(110deg, var(--gitsis-accent), var(--gitsis-accent-2));
+  color: var(--gitsis-accent-fg);
+  border-color: transparent;
+}
+body.gitsis-office
+  :is(.toolbar, .asc-window, .settings-panel, .dropdown-menu)
+  :is(.form-control, .input-group, .combobox, input[type='text'], input[type='number']) {
+  border-radius: 6px;
+  border-color: var(--gitsis-field);
+  background-color: var(--gitsis-surface);
+  color: var(--gitsis-text);
+}
+body.gitsis-office .dropdown-menu > li > a {
+  color: var(--gitsis-text);
+  border-radius: 6px;
+}
+body.gitsis-office .dropdown-menu .divider {
+  background: var(--gitsis-line);
+}
+body.gitsis-office .statusbar {
+  color: var(--gitsis-text-2);
+  background-color: var(--gitsis-surface-2);
+  box-shadow: inset 0 1px var(--gitsis-line);
+}
+body.gitsis-office .tooltip .tooltip-inner {
+  background: var(--gitsis-surface-2);
+  color: var(--gitsis-text);
+  border-radius: 7px;
+  border: 1px solid var(--gitsis-line);
+  font-size: 12px;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 18%);
+}
+@media (prefers-reduced-motion: no-preference) {
+  body.gitsis-office :is(.btn-toolbar, .btn-header, .btn-menu, .toolbar .tabs li) {
+    transition:
+      background-color 120ms ease-out,
+      color 120ms ease-out;
+  }
+}

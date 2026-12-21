@@ -4,10 +4,12 @@
 //  bulgu listesi durur. Kaydı HİÇ engellemez. Proje sağlayıcısı yoksa düz textarea'dır.
 //  Zengin metin (HTML etiketli) değerde alt çizgi çizilmez, yalnız liste gösterilir.
 // ============================================================================
-import { forwardRef, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
+import { forwardRef, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useRichProject } from '../../context/RichTextContext.js'
 import FindingList from './FindingList.jsx'
+import QualityResolution from './QualityResolution.jsx'
 import { useLiveQuality } from './useLiveQuality.js'
+import { useQualityInk } from './useQualityInk.js'
 import { isRichValue, locateFinding, sortFindings, underlineSegments } from './qualityUtils.js'
 import { useT } from '../rich/useT.js'
 
@@ -44,8 +46,11 @@ const QualityTextarea = forwardRef(function QualityTextarea(
     entityType,
     entityId,
   })
-  const findings = value.trim() ? sortFindings(live.findings.filter((f) => !f.waived)) : []
-  const segments = underlineSegments(value, findings)
+  const findings = useMemo(
+    () => (value.trim() ? sortFindings(live.findings.filter((f) => !f.waived)) : []),
+    [value, live.findings],
+  )
+  const segments = useMemo(() => underlineSegments(value, findings), [value, findings])
   const marked = segments.length > 0
 
   // Ayna, textarea ile aynı satır kırılımını verebilmek için kaydırma çubuğu kadar daralır.
@@ -67,6 +72,25 @@ const QualityTextarea = forwardRef(function QualityTextarea(
     watcher.observe(area.current)
     return () => watcher.disconnect()
   }, [marked])
+
+  const { layer, draw } = useQualityInk()
+  useLayoutEffect(() => {
+    if (!live.analyzed) return undefined
+    const spans = mirror.current?.children
+    const targets = segments
+      .filter((s) => s.severity)
+      .map((s, i) => ({ source: spans?.[i], finding: s.finding }))
+    let pending
+    const clear = draw(area.current, live, targets, (delayed) => {
+      pending?.forEach((span) => span.classList.remove('qa-ink-pending'))
+      pending = delayed
+      pending?.forEach((span) => span.classList.add('qa-ink-pending'))
+    })
+    return () => {
+      clear?.()
+      pending?.forEach((span) => span.classList.remove('qa-ink-pending'))
+    }
+  }, [draw, live, segments])
 
   const locate = (f) => {
     const span = locateFinding(value, f)
@@ -112,7 +136,9 @@ const QualityTextarea = forwardRef(function QualityTextarea(
           }}
           className={`${className} relative block ${marked ? '!bg-transparent' : ''}`}
         />
+        <span aria-hidden="true" ref={layer} className="rte-paint-layer" />
       </div>
+      {live.resolution && <QualityResolution change={live.resolution} />}
       {findings.length > 0 && (
         <div data-testid="quality-warnings" className="mt-1 rounded-md border border-ui-line">
           <p className="px-2 py-1 text-xs font-semibold text-ui-text-2">

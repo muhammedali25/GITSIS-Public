@@ -47,14 +47,12 @@ export function mapImpact(origin, byId, links) {
   const docs = new Map([[origin, 0]])
   const steps = new Map()
   const levels = new Map()
-  let maxDepth = 1
   for (const link of stop ? route.reverse() : parents.values()) {
     const depth = docs.get(link.toDocumentId) + 1
-    maxDepth = Math.max(maxDepth, depth)
     docs.set(link.fromDocumentId, depth)
     levels.set(link.id, depth)
     steps.set(link.id, { link, depth })
   }
-  const duration = Math.min(460, 2200 / maxDepth)
+  const duration = 730
   return { docs, links: levels, steps, stop, references, duration }
 }

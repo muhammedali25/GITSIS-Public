@@ -17,6 +17,9 @@ import {
 import { formatDateTime } from '../../utils/format.js'
 import { errorText } from '../../utils/errors.js'
 import { PriorityChip, StatusChip } from './CrBadges.jsx'
+import ContextActions, { actionTarget } from '../ui/ContextActions.jsx'
+import { copyToClipboard } from '../../utils/unsavedText.js'
+import { emitNotice } from '../../utils/notify.js'
 
 const PAGE = 50
 
@@ -30,7 +33,8 @@ export default function ChangeRequestList({
   reloadKey = 0,
   headerExtra = null,
 }) {
-  const { t } = useLang()
+  const { t, lang } = useLang()
+  const en = lang === 'en'
   const { personnel } = useApp()
   const [state, setState] = useState({ loading: true, error: null, res: null, rows: [] })
   const [more, setMore] = useState(false)
@@ -85,6 +89,64 @@ export default function ChangeRequestList({
     debounce.current = setTimeout(() => onFilters({ ...filters, q: v }), 300)
   }
   useEffect(() => () => clearTimeout(debounce.current), [])
+  const filterFromRow = (patch) => {
+    clearTimeout(debounce.current)
+    if (patch) onFilters({ ...filters, q, ...patch })
+    else {
+      setQ('')
+      onFilters({
+        status: '',
+        open: false,
+        mine: false,
+        ownerId: '',
+        priority: '',
+        category: '',
+        q: '',
+      })
+    }
+  }
+  const actions = (r) => [
+    { key: 'open', label: en ? 'Open Request' : 'Talebi Aç', onSelect: () => onOpen(r.id) },
+    r.code && {
+      key: 'copy',
+      label: en ? 'Copy Request Code' : 'Talep Kodunu Kopyala',
+      onSelect: async () => {
+        const ok = await copyToClipboard(r.code)
+        emitNotice('toast.raw', ok ? 'success' : 'error', {
+          text: ok
+            ? en
+              ? 'Code copied.'
+              : 'Kod kopyalandı.'
+            : en
+              ? 'Could not copy the code.'
+              : 'Kod kopyalanamadı.',
+        })
+      },
+    },
+    CR_STATUSES.includes(r.status) && {
+      key: 'status',
+      separatorBefore: true,
+      label: en ? 'Show Same Status' : 'Aynı Durumdakileri Göster',
+      disabled: more,
+      onSelect: () => filterFromRow({ status: r.status, open: false, mine: false }),
+    },
+    CR_PRIORITIES.includes(r.priority) && {
+      key: 'priority',
+      label: en ? 'Filter Loaded Rows by Priority' : 'Yüklenen Satırları Önceliğe Göre Süz',
+      onSelect: () => filterFromRow({ priority: r.priority }),
+    },
+    CR_CATEGORIES.includes(r.category) && {
+      key: 'category',
+      label: en ? 'Filter Loaded Rows by Category' : 'Yüklenen Satırları Kategoriye Göre Süz',
+      onSelect: () => filterFromRow({ category: r.category }),
+    },
+    {
+      key: 'reset',
+      label: en ? 'Clear Filters' : 'Süzgeçleri Temizle',
+      disabled: more,
+      onSelect: () => filterFromRow(null),
+    },
+  ]
   const th = 'px-3 py-2 font-semibold'
   const scope = filters.mine ? 'mine' : filters.open ? 'open' : filters.status ? 'status' : 'all'
 
@@ -242,10 +304,16 @@ export default function ChangeRequestList({
             </thead>
             <tbody className="divide-y divide-ui-line">
               {rows.map((r) => (
-                <tr key={r.id} data-testid={`cr-row-${r.id}`} className="hover:bg-ui-surface-2">
+                <tr
+                  {...actionTarget}
+                  key={r.id}
+                  data-testid={`cr-row-${r.id}`}
+                  className="hover:bg-ui-surface-2"
+                >
                   <td className="px-3 py-2">
                     <button
                       type="button"
+                      data-context-delegate=""
                       onClick={() => onOpen(r.id)}
                       className="whitespace-nowrap ui-focus rounded font-mono text-xs font-bold text-ui-accent-soft-fg hover:underline"
                     >
@@ -255,6 +323,7 @@ export default function ChangeRequestList({
                   <td className="max-w-[320px] px-3 py-2 text-ui-text">
                     <button
                       type="button"
+                      data-context-delegate=""
                       onClick={() => onOpen(r.id)}
                       className="ui-focus block max-w-full truncate rounded text-left hover:underline"
                     >
@@ -272,6 +341,7 @@ export default function ChangeRequestList({
                   <td className="px-3 py-2 text-ui-text-2">{names.get(r.ownerId) || '—'}</td>
                   <td className="px-3 py-2 text-right tabular-nums">{r.targetCount ?? 0}</td>
                   <td className="px-3 py-2 text-xs text-ui-text-3">
+                    <ContextActions label={r.code || r.title} items={actions(r)} />
                     {formatDateTime(r.updatedAt)}
                   </td>
                 </tr>

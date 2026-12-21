@@ -62,6 +62,9 @@ import {
 
 const bad = (code, message, status = 400) => Object.assign(new Error(message), { status, code });
 const TRACE_ERROR_CODES = new Set([
+  'DOCUMENT_LINK_REQUIRED',
+  'DOCUMENT_LINK_DIRECTION',
+  'DOCUMENT_LINK_AMBIGUOUS',
   'REQIF_ARCHIVE_INVALID',
   'REQIF_MEDIA_INVALID',
   'REQIF_IDENTITY_CONFLICT',
@@ -408,45 +411,54 @@ router.post('/import', handleFileUpload, async (req, res) => {
     }
 
     let imported = 0;
-    await projectTxFor(prisma, pid, async (tx) => {
-      const existing = await tx.traceabilityLink.findMany({
-        where: { projectId: pid },
-      });
-      const key = (l) => `${l.fromId}|${l.toId}|${l.type}`;
-      const seen = new Set(existing.map(key));
-      const fresh = candidates.filter((p) => !seen.has(key(p.data)));
+    await projectTxFor(
+      prisma,
+      pid,
+      async (tx) => {
+        const existing = await tx.traceabilityLink.findMany({
+          where: { projectId: pid },
+        });
+        const key = (l) => `${l.fromId}|${l.toId}|${l.type}`;
+        const seen = new Set(existing.map(key));
+        const fresh = candidates.filter((p) => !seen.has(key(p.data)));
 
-      if (fresh.length > 0) {
-        const checkMap = await loadMapItemLinks(tx, pid, fresh.flatMap(({ data }) => [data.fromId, data.toId]));
-        for (const { rowNum, data } of fresh) {
-          const hit = checkMap(data.fromId, data.toId, data.type);
-          if (!hit.ok) throw bad(hit.code, 'Satır ' + rowNum + ' — ' + hit.error, 400);
+        if (fresh.length > 0) {
+          const checkMap = await loadMapItemLinks(
+            tx,
+            pid,
+            fresh.flatMap(({ data }) => [data.fromId, data.toId]),
+          );
+          for (const { rowNum, data } of fresh) {
+            const hit = checkMap(data.fromId, data.toId, data.type);
+            if (!hit.ok) throw bad(hit.code, 'Satır ' + rowNum + ' — ' + hit.error, 400);
+          }
+          const withIds = fresh.map((p) => ({ ...p.data, id: randomUUID(), createdBy: userId }));
+          for (const part of chunk(withIds, CHUNK)) await tx.traceabilityLink.createMany({ data: part });
+          const linkAudits = fresh.map((p, i) => ({
+            projectId: pid,
+            action: 'LINK',
+            entityType: 'link',
+            entityId: withIds[i].id,
+            textId: `${p.reqObj.text_id} -> ${p.testObj.text_id}`,
+            message: `Bağ kuruldu (Excel içe aktarma): ${p.reqObj.text_id} «${p.data.type}» ${p.testObj.text_id}.`,
+            actor: userId,
+          }));
+          for (const part of chunk(linkAudits, CHUNK)) await tx.auditLog.createMany({ data: part });
         }
-        const withIds = fresh.map((p) => ({ ...p.data, id: randomUUID(), createdBy: userId }));
-        for (const part of chunk(withIds, CHUNK)) await tx.traceabilityLink.createMany({ data: part });
-        const linkAudits = fresh.map((p, i) => ({
-          projectId: pid,
-          action: 'LINK',
-          entityType: 'link',
-          entityId: withIds[i].id,
-          textId: `${p.reqObj.text_id} -> ${p.testObj.text_id}`,
-          message: `Bağ kuruldu (Excel içe aktarma): ${p.reqObj.text_id} «${p.data.type}» ${p.testObj.text_id}.`,
-          actor: userId,
-        }));
-        for (const part of chunk(linkAudits, CHUNK)) await tx.auditLog.createMany({ data: part });
-      }
-      imported = fresh.length;
+        imported = fresh.length;
 
-      await tx.auditLog.create({
-        data: {
-          projectId: pid,
-          action: 'IMPORT',
-          entityType: 'traceability_link',
-          message: `İzlenebilirlik içe aktarımı tamamlandı. ${imported} bağ eklendi, ${skippedLocked.length} bağ kilitli kayıt nedeniyle atlandı.`,
-          actor: userId,
-        },
-      });
-    }, TX_OPTIONS);
+        await tx.auditLog.create({
+          data: {
+            projectId: pid,
+            action: 'IMPORT',
+            entityType: 'traceability_link',
+            message: `İzlenebilirlik içe aktarımı tamamlandı. ${imported} bağ eklendi, ${skippedLocked.length} bağ kilitli kayıt nedeniyle atlandı.`,
+            actor: userId,
+          },
+        });
+      },
+      TX_OPTIONS,
+    );
 
     const updatedStatuses = await recomputeStatusesBulk(prisma, pid);
 
@@ -570,7 +582,11 @@ async function importReqif(req, res, previewOnly) {
       addWarning('Bu aktarım modül ağacı oluşturmaz. Modül ve belge eşlemesi için DOORS profilini kullanın.');
     function resolveTarget(item) {
       if (isGitsisSource && item.objectTypeName) {
-        if (testTypesNow().includes(item.objectTypeName) || /^(?:Acceptance|System|Sub-system) Test$/i.test(item.objectTypeName)) return { isTest: true, type: TEST_TYPE.GENERIC };
+        if (
+          testTypesNow().includes(item.objectTypeName) ||
+          /^(?:Acceptance|System|Sub-system) Test$/i.test(item.objectTypeName)
+        )
+          return { isTest: true, type: TEST_TYPE.GENERIC };
         if (reqTypesNow().includes(item.objectTypeName)) return { isTest: false, type: item.objectTypeName };
       }
       return { isTest: false, type: importType };
@@ -1013,8 +1029,11 @@ async function importReqif(req, res, previewOnly) {
           throw bad('INVALID_FORMAT', english ? 'The project rules prevent this Satisfies link.' : link.error);
         // Preserve inherited clearance in the import plan even though no parent is assigned.
         p.parentRef = parentPlan ? { plan: parentPlan } : { row: parentRow };
-        addWarning(english ? 'Place new items in linked documents before assigning a parent.'
-          : 'Yeni maddeleri önce haritada bağlı dokümanlara yerleştirin. Üst madde bağı kurulmadı.');
+        addWarning(
+          english
+            ? 'Place new items in linked documents before assigning a parent.'
+            : 'Yeni maddeleri önce haritada bağlı dokümanlara yerleştirin. Üst madde bağı kurulmadı.',
+        );
       }
       for (const p of newReqPlans) {
         const chain = [];
@@ -1237,7 +1256,7 @@ async function importReqif(req, res, previewOnly) {
             // İçe aktarma planında belirlenen veri etiketini koru (IMX-10).
             clearanceLevel: p.clearance,
             // Newly imported rows have no document placement. Do not link by a file-side parent ID.
-          ...(isTest ? {} : { parentId: null }),
+            ...(isTest ? {} : { parentId: null }),
             ...data,
           };
           createRows[entityType].push(isTest ? newRow : { row: newRow, depth: p.depth });
@@ -1877,23 +1896,39 @@ router.get('/export/matrix', async (req, res) => {
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     res.setHeader('Content-Disposition', `attachment; filename="Traceability_Matrix_${new Date().getTime()}.xlsx"`);
 
-    // 1b: sayfalar rapor seviyesine (ItemType.level) gore; yerlesik modelde
-    // user=[User], system=[System], subsystem=[Software, Hardware] (eskisiyle ayni).
-    const model = currentModel();
-    const atLevel = (lvl) => model.typesAtLevel('requirement', lvl);
+    // Generic items take their reporting level from their visible document.
+    // Never infer the level from a code or a user-entered title.
+    const levels = new Map([
+      ['customer', 'user'],
+      ['system', 'system'],
+      ['subsystem', 'subsystem'],
+      ['software-high', 'system'],
+      ['software-low', 'subsystem'],
+    ]);
+    const placements = await prisma.$queryRaw`SELECT n."requirementId" AS id, dt.role
+      FROM "DocumentNode" n JOIN "Document" d ON d.id = n."documentId" AND d."projectId" = n."projectId"
+      JOIN "DocumentType" dt ON dt."projectId" = d."projectId" AND dt.key = d."typeKey"
+      WHERE n."projectId" = ${pid} AND n.kind = 'requirement' AND n."requirementId" IS NOT NULL
+        AND n."clearanceLevel" <= ${clr} AND d."clearanceLevel" <= ${clr}`;
+    const levelById = new Map(placements.map(({ id, role }) => [id, levels.get(role)]));
     const SAT_SHEETS = [
-      { name: 'Satisfies Kullanici-Sistem', rowTypes: atLevel('user'), colTypes: atLevel('system') },
-      {
-        name: 'Satisfies Sistem-SW-HW',
-        rowTypes: atLevel('system'),
-        colTypes: atLevel('subsystem'),
-      },
-      {
-        name: 'Satisfies Kullanici-SW-HW',
-        rowTypes: atLevel('user'),
-        colTypes: atLevel('subsystem'),
-      },
+      { name: 'Satisfies Kullanici-Sistem', parent: 'user', child: 'system' },
+      { name: 'Satisfies Sistem-SW-HW', parent: 'system', child: 'subsystem' },
+      { name: 'Satisfies Kullanici-SW-HW', parent: 'user', child: 'subsystem' },
     ];
+    const knownPair = (link) =>
+      SAT_SHEETS.some(
+        ({ parent, child }) => levelById.get(link.fromId) === parent && levelById.get(link.toId) === child,
+      );
+    const satLinks = await readableTraceLinks(pid, scope, { type: TREE_LINK_TYPE });
+    // Free-form maps may also connect custom roles or same-level documents.
+    const otherLinks = satLinks.filter((link) => !knownPair(link));
+    if (otherLinks.length)
+      SAT_SHEETS.push({
+        name: 'Satisfies Diğer',
+        rowIds: new Set(otherLinks.map((l) => l.fromId)),
+        colIds: new Set(otherLinks.map((l) => l.toId)),
+      });
     const xlsx = new XlsxStreamWriter(res, ['Traceability Matrix', 'Summary', ...SAT_SHEETS.map((x) => x.name)]);
     await xlsx.start();
 
@@ -2064,11 +2099,12 @@ router.get('/export/matrix', async (req, res) => {
       select: { id: true, text_id: true, title: true, type: true },
       orderBy: { text_id: 'asc' },
     });
-    const satLinks = await readableTraceLinks(pid, scope, { type: TREE_LINK_TYPE });
     for (const def of SAT_SHEETS) {
-      const rowsOf = reqRows.filter((r) => def.rowTypes.includes(r.type));
-      const colsOf = reqRows.filter((r) => def.colTypes.includes(r.type));
-      const cellOf = new Map(satLinks.map((l) => [`${l.fromId}|${l.toId}`, l.isSuspect ? 'X?' : 'X']));
+      const rowsOf = reqRows.filter((r) => (def.rowIds ? def.rowIds.has(r.id) : levelById.get(r.id) === def.parent));
+      const colsOf = reqRows.filter((r) => (def.colIds ? def.colIds.has(r.id) : levelById.get(r.id) === def.child));
+      const cellOf = new Map(
+        (def.rowIds ? otherLinks : satLinks).map((l) => [`${l.fromId}|${l.toId}`, l.isSuspect ? 'X?' : 'X']),
+      );
       await xlsx.addSheet(def.name, { widths: [24, 36, 8, ...colsOf.map(() => 6)] }, async (sheet) => {
         await sheet.addRow(
           ['Üst Gereksinim ID', 'Başlık', 'Σ', ...colsOf.map((c) => c.text_id)],

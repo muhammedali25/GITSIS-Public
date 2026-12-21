@@ -1,0 +1,57 @@
+.gx-workbook-preview [role='row'] {
+  display: grid;
+  grid-template-columns: var(--preview-columns);
+  align-items: center;
+  border: 1px solid rgb(var(--ui-line));
+  text-align: center;
+}
+.gx-workbook-preview [role='row'] > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding-inline: 6px;
+  line-height: 1.6;
+}
+.gx-workbook-preview [role='row'] > span + span {
+  border-inline-start: 1px solid rgb(var(--ui-line));
+}
+.gx-workbook-preview .gx-workbook-columns {
+  height: 28px;
+  border-radius: 9px 9px 0 0;
+  background: rgb(var(--ui-accent-soft));
+  color: rgb(var(--ui-accent-soft-fg));
+  font-weight: 600;
+}
+.gx-workbook-preview .gx-workbook-row {
+  height: 40px;
+  margin-top: -1px;
+  background: rgb(var(--ui-surface));
+}
+.gx-workbook-preview .gx-workbook-row:last-child {
+  border-radius: 0 0 9px 9px;
+}
+.gx-workbook-preview[data-mode='requirements'] .gx-workbook-row {
+  border-color: rgb(var(--ui-accent));
+  border-radius: 10px;
+}
+.gx-workbook-preview[data-mode='requirements'] .gx-workbook-row > span {
+  border-color: transparent;
+}
+.gx-workbook-preview[data-mode='requirements'] .gx-workbook-row > span:first-child {
+  color: rgb(var(--ui-accent-soft-fg));
+  font-weight: 600;
+}
+.gx-workbook-preview[data-mode='requirements'] .gx-workbook-row > span:last-child:not(:only-child) {
+  color: rgb(var(--ui-ok));
+  font-weight: 600;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .gx-workbook-preview[data-reduced='false'] .gx-workbook-row,
+  .gx-workbook-preview[data-reduced='false'] .gx-workbook-row > span {
+    transition:
+      border-color 520ms,
+      border-radius 600ms,
+      color 520ms;
+  }
+}

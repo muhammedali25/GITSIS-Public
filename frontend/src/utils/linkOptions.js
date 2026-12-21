@@ -4,8 +4,16 @@ import { LINK_TYPE } from './constants.js'
 import { GLOSSARY_KEY } from './dataModel.js'
 
 export function buildLinkOptions({
-  model, subject, subjectKind, requirements = [], testCases = [], glossary = [],
-  links = [], pairs = [], t, lang = 'tr',
+  model,
+  subject,
+  subjectKind,
+  requirements = [],
+  testCases = [],
+  glossary = [],
+  links = [],
+  pairs = [],
+  t,
+  lang = 'tr',
 }) {
   if (!subject) return []
   const rows = new Map([...requirements, ...testCases, ...glossary].map((r) => [r.id, r]))
@@ -21,7 +29,8 @@ export function buildLinkOptions({
       const reverse = toId === subject.id && fromId === target.id
       if (!forward && !reverse) continue
       const lt = model.linkType(type)
-      if (!lt || lt.isActive === false || existing.has(JSON.stringify([type, fromId, toId]))) continue
+      if (!lt || lt.isActive === false || existing.has(JSON.stringify([type, fromId, toId])))
+        continue
       const subjectType = subjectKind === 'glossary' ? GLOSSARY_KEY : subject.type
       const targetType = type === fixed.ASSIGNED_TO && forward ? GLOSSARY_KEY : target.type
       const from = forward ? subjectType : targetType
@@ -45,7 +54,14 @@ export function buildLinkOptions({
       } else continue
       if (!byKind.has(key)) {
         const bodies = new Map()
-        byKind.set(key, { key, label, type, bodies, candidates: [], toStore: (id) => bodies.get(id) })
+        byKind.set(key, {
+          key,
+          label,
+          type,
+          bodies,
+          candidates: [],
+          toStore: (id) => bodies.get(id),
+        })
       }
       const option = byKind.get(key)
       if (!option.bodies.has(target.id)) option.candidates.push(target)
@@ -53,8 +69,9 @@ export function buildLinkOptions({
     }
   }
   const order = ['verified-by', 'satisfies-up', 'satisfies-down', 'assign-term']
-  return [...byKind.values()].sort((a, b) =>
-    (order.includes(a.key) ? order.indexOf(a.key) : order.length) -
-    (order.includes(b.key) ? order.indexOf(b.key) : order.length),
+  return [...byKind.values()].sort(
+    (a, b) =>
+      (order.includes(a.key) ? order.indexOf(a.key) : order.length) -
+      (order.includes(b.key) ? order.indexOf(b.key) : order.length),
   )
 }

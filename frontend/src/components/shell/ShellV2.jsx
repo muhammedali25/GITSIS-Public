@@ -27,6 +27,7 @@ import { EXPERT_MODULE_KEYS } from '../../utils/expertModules.js'
 import { loadHazardModule, setActiveHazardProject } from '../../utils/hazardStore.js'
 import { useSpecDocuments } from '../spec/useSpecResources.js'
 import { useWorkCounts } from '../../hooks/useWorkCounts.js'
+import { workBadges } from './WorkBadge.jsx'
 import { useMediaQuery } from '../ui/index.js'
 import CommandPalette from './CommandPalette.jsx'
 import TopProgress from './TopProgress.jsx'
@@ -36,8 +37,10 @@ import CommandActionDialog from './actions/CommandActionDialog.jsx'
 import { commandRecordLocation } from './actions/commandIntents.js'
 import { searchProject } from '../../services/searchService.js'
 import ShellRail from './ShellRail.jsx'
+import { useNotifications } from '../../hooks/useNotifications.js'
 import ShellTopbar from './ShellTopbar.jsx'
 import ShortcutsHelp from './ShortcutsHelp.jsx'
+import { settingsTabs } from '../../pages/settings/settingsTabs.js'
 import HelpSheet from './HelpSheet.jsx'
 import ConnectionBanner from './ConnectionBanner.jsx'
 import { favoriteKey, useFavorites } from './useFavorites.js'
@@ -72,7 +75,7 @@ const OWN_H2 = new Set(['pbs-tree', 'glossary', 'suspect', 'documents'])
 // teslim edilen üç matris paletteki hazır görünüm eylemleridir (sayfayı o görünümle açar).
 const OUTPUT_MATRIX_PAGE = 'link-matrix'
 // "Bana atananlar" adresi İşlerim sayfasını açar; gezinmede İşlerim etkin görünür.
-const NAV_ALIAS = { 'my-work': 'review' }
+const NAV_ALIAS = { 'my-work': 'review', 'spec-baselines': 'snapshots' }
 
 /** Kayıt -> sayfa anahtarı (komut paleti ve `?item=` bağı). */
 export function pageOfRecord(kind, record) {
@@ -96,7 +99,7 @@ export default function ShellV2({
   const requirements = app.requirements || EMPTY
   const testCases = app.testCases || EMPTY
   const glossary = app.glossary || EMPTY
-  const { can, currentUser, accessStatus, projectAccess } = useAuth()
+  const { can, currentUser, accessStatus, projectAccess, isProjectLead } = useAuth()
   // Proje ayarları (Y-6): menü düzeni, öznitelikler, konu alanları, belge tipleri — yalnız yetkililere.
   // V3: "Uzman modüller" sekmesi kullanıcının kendi görünümünü ayarlar ve her üyeye açıktır; bu yüzden
   // "Proje ayarları" girişi herkese görünür. Diğer sekmeler eskisi gibi yetkiye bağlıdır.
@@ -235,7 +238,8 @@ export default function ShellV2({
           hint: t(w.labelKey),
           page: it.target?.page || it.id,
           search: it.target?.search,
-          keywords: it.target ? [it.label] : undefined,
+          keywords:
+            it.id === 'outputs' ? ['Çıktılar', 'Outputs'] : it.target ? [it.label] : undefined,
         })
     // Belgeler kodu ve başlığıyla aranır; seçilince belge açılır.
     for (const d of specDocuments || [])
@@ -499,17 +503,14 @@ export default function ShellV2({
   // Rail: kullanıcı seçtiyse o; seçmediyse dar ekranda (< 1280 px) 56 px'e otomatik daralır.
   const railCollapsed = railPref ?? compact
   railCollapsedRef.current = railCollapsed
-  const localReviewCount = useMemo(
-    () => requirements.filter((r) => r.needsReview).length,
-    [requirements],
-  )
-  // Görev kutusu rozeti: sunucunun "benden bekleyenler" toplamı (yüklenene dek yerel sayı).
+  // Görev kutusuyla aynı hesabı kullan. Yükleme sırasında proje genelinden tahmin yapma.
   const { counts: workCounts, total: workTotal } = useWorkCounts(projectId)
-  const reviewCount = workCounts ? workTotal : localReviewCount
+  const { unread, announce } = useNotifications()
   const openWork = workCounts ? workTotal : null
+  const badges = workBadges(t, openWork, unread)
   const shellValue = useMemo(
-    () => ({ v2: true, setPanelOpen, setPageCrumbs, openWork }),
-    [openWork],
+    () => ({ v2: true, setPanelOpen, setPageCrumbs, openWork, notificationSeq: announce.seq }),
+    [openWork, announce.seq],
   )
   const TitleKey = TITLE_KEY[pageKey] || 'dashboard'
 
@@ -529,10 +530,17 @@ export default function ShellV2({
         >
           {t('a11y.skipToContent')}
         </a>
+        <span role="status" aria-live="polite" className="sr-only" data-testid="bell-live">
+          {announce.seq > 0 && (
+            <span key={announce.seq}>{t('review.notif.announce', { n: announce.n })}</span>
+          )}
+        </span>
         <TopProgress active={Boolean(app.loading)} />
         <ConnectionBanner />
         <ShellTopbar
           crumbs={crumbs}
+          routeKey={[page, openDocId, itemId].join('/')}
+          pageLabel={pageLabel}
           onNavigate={onNavigate}
           onMenu={() => setDrawer((o) => !o)}
           menuOpen={drawer}
@@ -545,6 +553,21 @@ export default function ShellV2({
         <div className="flex min-h-0 min-w-0 flex-1">
           <ShellRail
             workspaces={workspaces}
+            workspacePages={navByWs}
+            badges={badges}
+            settings={settingsTabs({ isProjectLead, can, modules: features || {} })}
+            onPalette={
+              currentCommand
+                ? undefined
+                : () => {
+                    setDrawer(false)
+                    setPaletteOpen(true)
+                  }
+            }
+            onShortcuts={() => {
+              setDrawer(false)
+              setHelpOpen(true)
+            }}
             documentPages={navByWs.docs}
             activeWorkspace={wsId}
             activePage={wsId === 'overview' ? 'dashboard' : page}
@@ -560,12 +583,13 @@ export default function ShellV2({
             }}
             open={drawer}
             onClose={() => setDrawer(false)}
-            reviewBadge={reviewCount}
             showSettings={showSettings}
           />
           <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-            {wsId !== 'docs' && (
+            {!['docs', 'outputs'].includes(wsId) && (
               <SubNav
+                workTabs={wsId === 'work'}
+                badges={wsId === 'work' ? badges : undefined}
                 items={subItems}
                 active={activeNavId}
                 onNavigate={onNavigate}
@@ -601,7 +625,9 @@ export default function ShellV2({
               className={
                 fill
                   ? 'relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden outline-none'
-                  : ['spec-documents', 'product-tree', 'pbs-tree'].includes(pageKey)
+                  : ['spec-documents', 'product-tree', 'pbs-tree', 'interface-management'].includes(
+                        pageKey,
+                      )
                     ? 'relative min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-y-contain px-3 py-2 outline-none'
                     : 'relative min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-y-contain px-3 pt-2 pb-24 outline-none'
               }

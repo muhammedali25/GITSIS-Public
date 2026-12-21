@@ -10,8 +10,11 @@ import QualityTextarea from '../quality/QualityTextarea.jsx'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { Button, Field, Input, SearchInput, Select } from '../ui/index.js'
 import { listUnfiled, specErrorText } from '../../services/specDocumentsService.js'
+import { getWordCover, numberingKind } from '../../services/wordCoverService.js'
 import { getDisplayLabel } from '../../utils/format.js'
+import { nativeDocumentFormat } from '../../utils/documentView.js'
 import useDataModel from '../../hooks/useDataModel.js'
+import useUnsavedGuard from '../../hooks/useUnsavedGuard.jsx'
 import StepsEditor from '../tests/StepsEditor.jsx'
 import PlannedMethodsField from './PlannedMethodsField.jsx'
 import { insertTypesFor } from './documentModel.js'
@@ -60,7 +63,13 @@ function PickList({ rows, value, onChange, render, empty }) {
   )
 }
 
-export default function InsertDialog({
+export default function InsertDialog(props) {
+  // A workbook has no editable document nodes or cover numbering policy.
+  if (nativeDocumentFormat(props.doc) === 'xlsx') return null
+  return <ItemInsertDialog {...props} />
+}
+
+function ItemInsertDialog({
   open,
   mode,
   onClose,
@@ -71,7 +80,7 @@ export default function InsertDialog({
   methods = [],
   can = null,
 }) {
-  const { t } = useLang()
+  const { t, lang } = useLang()
   const app = useApp()
   const attributeDefs = app?.attributeDefs
   const { model } = useDataModel()
@@ -91,6 +100,13 @@ export default function InsertDialog({
   const [unfiled, setUnfiled] = useState({ rows: [], next: null, total: 0, loading: false })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [pristine, setPristine] = useState(null)
+  const isRequirement = mode === 'requirement-new'
+  const [groupOptions, setGroupOptions] = useState(null)
+  const [tdk28Group, setTdk28Group] = useState('')
+  const draft = JSON.stringify([method, attrs, tdk28Group])
+  const dirty = isRequirement && Boolean(title || description || (pristine && draft !== pristine))
+  const { requestClose, dialog } = useUnsavedGuard({ open, dirty, onClose })
 
   useEffect(() => {
     if (!open) return
@@ -98,7 +114,9 @@ export default function InsertDialog({
     setVMethod(DEFAULT_VERIFICATION_METHOD)
     setTitle('')
     setDescription('')
-    setAttrs(defaultAttributeValues(attributeDefs || [], 'requirement'))
+    const defaults = defaultAttributeValues(attributeDefs || [], 'requirement')
+    setPristine(JSON.stringify(['', defaults, '']))
+    setAttrs(defaults)
     setMethod('')
     setQuery('')
     setPicked('')
@@ -106,6 +124,31 @@ export default function InsertDialog({
     setBusy(false)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, mode])
+
+  const documentId = doc?.id
+  const purpose = doc?.type?.authoringPurpose
+  const office = doc?.nativeWord || (purpose === 'text' && doc?.officeAvailable)
+  useEffect(() => {
+    setGroupOptions(null)
+    setTdk28Group('')
+    if (!open || !isRequirement || !readable || !projectId || !documentId || office) return
+    let active = true
+    getWordCover(projectId, documentId).then(
+      (view) => {
+        const policy = view?.wordCover?.numbering
+        if (!active || policy?.mode !== 'tdk28' || numberingKind(view, purpose) !== 'requirement')
+          return
+        const groups = view.numberingGroups?.[policy.level]
+        if (groups?.length) setGroupOptions({ groups, defaultCode: policy.group })
+      },
+      () => {
+        // No access or older API. Omit the override and let the server number the item.
+      },
+    )
+    return () => {
+      active = false
+    }
+  }, [open, isRequirement, readable, projectId, documentId, purpose, office])
 
   const loadUnfiled = async (cursor) => {
     setUnfiled((u) => ({ ...u, loading: true }))
@@ -141,6 +184,7 @@ export default function InsertDialog({
     if (mode === 'requirement-new')
       return {
         kind: 'requirement',
+        ...(groupOptions && tdk28Group ? { tdk28Group } : {}),
         requirement: {
           type,
           title: title.trim(),
@@ -181,6 +225,7 @@ export default function InsertDialog({
     try {
       await onSubmit(body(), another ? { keepOpen: true } : undefined)
       if (another) {
+        setPristine(draft)
         // "Ekle ve yenisini ekle": tip, yöntem ve öznitelikler kalır; metin + başlık sıfırlanır.
         setTitle('')
         setDescription('')
@@ -232,16 +277,16 @@ export default function InsertDialog({
     testItem: 'spec.insert.testItem',
     'testItem-new': 'spec.insert.newTest',
   }[mode]
-  return (
+  const form = (
     <Modal
       open={open}
-      onClose={busy ? () => {} : onClose}
+      onClose={busy ? () => {} : requestClose}
       title={t(titleKey || 'spec.insert.menu')}
       maxWidth="max-w-lg"
       persistent
       footer={
         <>
-          <Button onClick={onClose} disabled={busy}>
+          <Button onClick={requestClose} disabled={busy}>
             {t('common.cancel')}
           </Button>
           {isNew && (
@@ -265,7 +310,13 @@ export default function InsertDialog({
         </>
       }
     >
-      <div className="space-y-3" data-testid="insert-dialog" data-mode={mode}>
+      <div
+        className="space-y-3"
+        data-testid="insert-dialog"
+        data-mode={mode}
+        data-unsaved-draft={dirty || undefined}
+        inert={busy ? '' : undefined}
+      >
         {noTypes && (
           <p role="status" className="text-sm text-ui-warn" data-testid="insert-no-types">
             {t('spec.insert.noTypes')}
@@ -302,6 +353,21 @@ export default function InsertDialog({
         ) : mode === 'requirement-new' ? (
           <>
             {contentFields(5)}
+            {groupOptions && (
+              <Field label={lang === 'en' ? 'TDK 28 requirement group' : 'TDK 28 gereksinim grubu'}>
+                <Select value={tdk28Group} onChange={(e) => setTdk28Group(e.target.value)}>
+                  <option value="">
+                    {lang === 'en' ? 'Document default' : 'Doküman varsayılanı'} ·{' '}
+                    {groupOptions.defaultCode}
+                  </option>
+                  {groupOptions.groups.map((g) => (
+                    <option key={g.code} value={g.code}>
+                      {g.code} · {g[lang]}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+            )}
             <Field label={t('spec.method.label')}>
               <PlannedMethodsField
                 value={method}
@@ -359,5 +425,11 @@ export default function InsertDialog({
         )}
       </div>
     </Modal>
+  )
+  return (
+    <>
+      {form}
+      {dialog}
+    </>
   )
 }

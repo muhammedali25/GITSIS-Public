@@ -34,7 +34,7 @@ import { prisma, bad, wrap, assertUuid } from './chainCommon.js';
 import { userPermissions, permits } from './permissions.js';
 import { currentModel } from './dataModel.js';
 import { cleanRichText, UUID_RE } from './sanitize.js';
-import { sniffImage, richPlainText } from './richText.js';
+import { sniffImage, richPlainText, validPngHeader } from './richText.js';
 import { buildOutline } from './specDocuments.js';
 
 const ITEM_RE = /data-item-id="([0-9a-f-]{36})"/gi;
@@ -47,6 +47,61 @@ export function richImageMaxBytes(env = process.env) {
   return Number.isFinite(n) && n > 0 ? n : 5 * 1024 * 1024;
 }
 const IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg']);
+
+// A diagram stores its editable source in the HTML and its preview in the
+// library. Retain both the original label and the PNG for every edition.
+// This is an existence check only: do not return hidden rows or their counts.
+export async function assertDiagramFileUnused(db, pid, id, raisedSourceLevel = null) {
+  if (!UUID_RE.test(id)) return;
+  // The database also raises derived images when a Word source is raised.
+  let ids = [id];
+  if (raisedSourceLevel !== null) {
+    const images = await db.$queryRaw`
+      SELECT f.id FROM "DocxDerivedImage" d JOIN "ProjectDocument" f ON f.id = d."imageDocumentId"
+      WHERE d."projectId" = ${pid} AND d."sourceDocumentId" = ${id} AND f."projectId" = ${pid}
+        AND f.ext = '.png' AND f."clearanceLevel" < ${raisedSourceLevel}`;
+    ids = images.map((image) => image.id);
+    if (!ids.length) return;
+  }
+  // Match both attribute orders on the same image. JSON archives escape
+  // attribute quotes, so remove escapes only on candidate rows.
+  const candidate = ids.length === 1 ? Prisma.sql`AND position(${ids[0]} in html) > 0` : Prisma.empty;
+  const [used] = await db.$queryRaw`
+    SELECT 1 FROM (
+      SELECT description AS html FROM "Requirement" WHERE "projectId" = ${pid}
+      UNION ALL SELECT concat_ws(' ', description, preconditions, steps::text) FROM "TestCase" WHERE "projectId" = ${pid}
+      UNION ALL SELECT body FROM "DocumentNode" WHERE "projectId" = ${pid}
+      UNION ALL SELECT description FROM "Hazard" WHERE "projectId" = ${pid}
+      UNION ALL SELECT definition FROM "GlossaryTerm" WHERE "projectId" = ${pid}
+      UNION ALL SELECT description FROM "RequirementHistory" WHERE "projectId" = ${pid}
+      UNION ALL SELECT data::text FROM "ItemVersion" WHERE "projectId" = ${pid}
+      UNION ALL SELECT i.data::text FROM "SnapshotItem" i
+        JOIN "ProjectSnapshot" s ON s.id = i."snapshotId" WHERE s."projectId" = ${pid}
+      UNION ALL SELECT "baseValue"::text FROM "DocumentPendingChange" WHERE "projectId" = ${pid}
+      UNION ALL SELECT concat_ws(' ', "baseValue", "proposedValue", "appliedValue")
+        FROM "ChangeProposal" WHERE "projectId" = ${pid}
+      UNION ALL SELECT payload::text FROM "TrashArchive" WHERE "projectId" = ${pid} AND kind = 'document'
+    ) AS copies
+    WHERE position('data-gitsis-diagram=' in html) > 0 ${candidate}
+      AND EXISTS (
+        SELECT 1 FROM regexp_matches(replace(html, chr(92), ''), '<img[^>]* data-gitsis-diagram="[^>]*>', 'g') AS m(tag)
+        WHERE substring(m.tag[1] from ' data-file-id="([0-9a-f-]{36})"') = ANY(${ids}::text[])
+      )
+    LIMIT 1`;
+  if (used) throw bad('Bağlı diyagram nedeniyle dosya değiştirilemez.', 409, 'DOCUMENT_IN_USE');
+}
+
+function diagramFileIds(html) {
+  const ids = new Set();
+  if (html.includes('data-gitsis-diagram=')) {
+    for (const [tag] of html.matchAll(/<img\b[^>]*>/g)) {
+      if (!tag.includes(' data-gitsis-diagram="')) continue;
+      const id = / data-file-id="([0-9a-f-]{36})"/.exec(tag)?.[1];
+      if (id) ids.add(id);
+    }
+  }
+  return ids;
+}
 
 /** Metin(ler)deki kimlikler (kucuk harf, tekil). */
 export function collectRichRefs(htmls) {
@@ -237,15 +292,20 @@ export async function prepareRichText(
   }
   if (refs.fileIds.size) {
     const L = level();
-    const rows = await db.$queryRaw`SELECT "id", "ext", "size", "clearanceLevel" FROM "ProjectDocument"
+    const diagrams = diagramFileIds(s);
+    const header = diagrams.size ? Prisma.sql`, substring("content" from 1 for 33) AS "header"` : Prisma.empty;
+    const rows = await db.$queryRaw`SELECT "id", "ext", "size", "clearanceLevel" ${header} FROM "ProjectDocument"
       WHERE "projectId" = ${pid} AND "id" IN (${Prisma.join([...refs.fileIds])}) AND "clearanceLevel" <= ${L}`;
     const byId = new Map(rows.map((r) => [r.id, r]));
     for (const id of refs.fileIds) {
-      if (prev.fileIds.has(id)) continue;
+      // A retained diagram may have a new source. Recheck the preview on every write.
+      if (prev.fileIds.has(id) && !diagrams.has(id)) continue;
       const f = byId.get(id);
       if (!f) throw bad('Görsel kütüphanede bulunamadı ya da görülemiyor.', 400, 'IMAGE_NOT_FOUND', { fileId: id });
       if (!IMAGE_EXTS.has(f.ext))
         throw bad('Metne yalnız PNG / JPEG görsel eklenebilir.', 415, 'IMAGE_TYPE', { fileId: id });
+      if (diagrams.has(id) && (f.ext !== '.png' || !f.header || !validPngHeader(Buffer.from(f.header))))
+        throw bad('Diyagram görseli PNG olmalıdır.', 415, 'IMAGE_TYPE', { fileId: id });
       if (f.size > richImageMaxBytes())
         throw bad('Görsel boyut sınırını aşıyor.', 413, 'IMAGE_TOO_LARGE', { fileId: id, max: richImageMaxBytes() });
     }

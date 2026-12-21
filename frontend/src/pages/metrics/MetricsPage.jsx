@@ -131,9 +131,7 @@ export default function MetricsPage() {
       <div className="gx-page-bar">
         <h1 className="mr-auto text-base font-bold text-ui-text">{t('s10.met.title')}</h1>
         <label className="flex min-w-0 flex-wrap items-center gap-2">
-          <span className="text-xs font-semibold text-ui-text-2">
-            {t('s10.met.document')}
-          </span>
+          <span className="text-xs font-semibold text-ui-text-2">{t('s10.met.document')}</span>
           <select
             className={`${FIELD} !w-48 max-w-full`}
             value={docId}
@@ -149,9 +147,7 @@ export default function MetricsPage() {
           </select>
         </label>
         <label className="flex min-w-0 flex-wrap items-center gap-2">
-          <span className="text-xs font-semibold text-ui-text-2">
-            {t('s10.met.period')}
-          </span>
+          <span className="text-xs font-semibold text-ui-text-2">{t('s10.met.period')}</span>
           <select
             className={`${FIELD} !w-32`}
             value={days}

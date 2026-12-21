@@ -183,11 +183,11 @@ const r2 = (n) => Math.round(n * 100) / 100
 
 /**
  * Üst kartın alt ortasından çocuk kartın üst ortasına dik açılı, köşeleri yuvarlatılmış bağ.
- * `p` / `c`: { x, y } kartların sol-üst köşesi (canlandırmada ara konumlar da gelir).
+ * Kartlar üst ortadan ölçeklenir. Yalnızca üstün alt kenarı ölçekle yer değiştirir.
  */
 export function edgePath(p, c) {
   const sx = p.x + NODE_W / 2
-  const sy = p.y + CARD_H
+  const sy = p.y + CARD_H * (p.s ?? 1)
   const ex = c.x + NODE_W / 2
   const ey = c.y
   const my = sy + (ey - sy) / 2

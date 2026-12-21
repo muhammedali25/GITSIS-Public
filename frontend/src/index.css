@@ -1080,11 +1080,23 @@ mark.ui-anchor-mark {
   background-size: 400% 100%;
   animation: gx-shimmer 1.4s linear infinite;
 }
-.gx-press:active {
-  transform: scale(0.97);
-}
-.gx-press {
-  transition: transform 90ms ease-out;
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-motion='reduced'])
+    button:is(.gx-press, .btn-primary, .btn-secondary, .btn-danger, .btn-ghost) {
+    transition:
+      scale 305ms cubic-bezier(0.18, 1.48, 0.3, 1),
+      background-color 185ms,
+      color 185ms,
+      border-color 185ms,
+      box-shadow 215ms;
+  }
+  html:not([data-motion='reduced'])
+    button:is(.gx-press, .btn-primary, .btn-secondary, .btn-danger, .btn-ghost):enabled:active:not(
+      [aria-disabled='true']
+    ) {
+    transition-duration: 75ms;
+    scale: 0.956;
+  }
 }
 .gx-select-row {
   transition: background-color 150ms ease;
@@ -1208,20 +1220,60 @@ body {
 /* html[lang] supplies Turkish dotted/dotless I casing. Keep uppercase
    labels and acronyms. This changes presentation, never document text. */
 @media screen {
-  html :where(h1, h2, h3, h4, h5, h6, [role="heading"], th, summary, .btn,
-    .vmg-phases button, .card-title, .panel-title, .section-title, .page-title,
-    [role="columnheader"], [role="rowheader"], [role="toolbar"] a,
-    button, input[type="button"], input[type="submit"], [role="tab"],
-    [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"],
-    [role="button"]:not(.dm-card), nav a, [aria-current="page"]) {
+  html
+    :where(
+      h1,
+      h2,
+      h3,
+      h4,
+      h5,
+      h6,
+      [role='heading'],
+      th,
+      summary,
+      .btn,
+      .vmg-phases button,
+      .card-title,
+      .panel-title,
+      .section-title,
+      .page-title,
+      [role='columnheader'],
+      [role='rowheader'],
+      [role='toolbar'] a,
+      button,
+      input[type='button'],
+      input[type='submit'],
+      [role='tab'],
+      [role='menuitem'],
+      [role='menuitemcheckbox'],
+      [role='menuitemradio'],
+      [role='button']:not(.dm-card),
+      nav a,
+      [aria-current='page']
+    ) {
     text-transform: capitalize;
   }
 
-  html :where(.rte-content, [contenteditable="true"], [data-preserve-case], code, pre, kbd,
-    .font-mono:not(button), .normal-case, .dm-card, .spec-print, [role="tooltip"],
-    textarea, input:not([type="button"]):not([type="submit"]), select),
-  html :where(.rte-content, [contenteditable="true"], [data-preserve-case], .spec-print)
-    :where(h1, h2, h3, h4, h5, h6, th, [role="heading"]) {
+  html
+    :where(
+      .rte-content,
+      [contenteditable='true'],
+      [data-preserve-case],
+      code,
+      pre,
+      kbd,
+      .font-mono:not(button),
+      .normal-case,
+      .dm-card,
+      .spec-print,
+      [role='tooltip'],
+      textarea,
+      input:not([type='button']):not([type='submit']),
+      select
+    ),
+  html
+    :where(.rte-content, [contenteditable='true'], [data-preserve-case], .spec-print)
+    :where(h1, h2, h3, h4, h5, h6, th, [role='heading']) {
     text-transform: none;
   }
 }
@@ -1235,25 +1287,34 @@ body {
     min-height: 44px;
     position: static;
   }
-  .gx-page-bar > * { min-width: 0; max-width: 100%; }
+  .gx-page-bar > * {
+    min-width: 0;
+    max-width: 100%;
+  }
   .gx-page-bar :is(h1, h2):not(.sr-only) {
     @apply text-base font-bold leading-tight tracking-tight text-ui-text;
     margin: 0;
     overflow-wrap: anywhere;
   }
-  .gx-page-bar > :has([data-heading-help][aria-expanded="true"]) {
+  .gx-page-bar > :has([data-heading-help][aria-expanded='true']) {
     flex: 1 1 100%;
   }
-  .gx-page-bar.gx-editor-bar { display: block; padding: 0; }
-  .gx-map-page:has(> .gx-page-bar + [data-testid="document-map"] > .dm-canvas:first-child) {
+  .gx-page-bar.gx-editor-bar {
+    display: block;
+    padding: 0;
+  }
+  .gx-map-page:has(> .gx-page-bar + [data-testid='document-map'] > .dm-canvas:first-child) {
     gap: 0;
   }
-  .gx-map-page > .gx-page-bar:has(+ [data-testid="document-map"] > .dm-canvas:first-child) {
+  .gx-map-page > .gx-page-bar:has(+ [data-testid='document-map'] > .dm-canvas:first-child) {
     border-bottom-width: 0;
     border-bottom-left-radius: 0;
     border-bottom-right-radius: 0;
   }
-  .gx-map-page > .gx-page-bar + [data-testid="document-map"]:not([data-full]) > .dm-canvas:first-child {
+  .gx-map-page
+    > .gx-page-bar
+    + [data-testid='document-map']:not([data-full])
+    > .dm-canvas:first-child {
     border-top-left-radius: 0;
     border-top-right-radius: 0;
   }
