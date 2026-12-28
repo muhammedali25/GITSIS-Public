@@ -274,7 +274,7 @@ export default function MindMapCanvas({
     <div
       ref={boxRef}
       data-testid="mindmap-canvas"
-      className={`relative overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800 ${className}`}
+      className={`gx-mindmap relative overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800 ${className}`}
       style={{ background: colors.bg }}
     >
       <svg
@@ -600,7 +600,7 @@ export default function MindMapCanvas({
 
       <div
         data-testid="mindmap-zoom-level"
-        className="pointer-events-none absolute bottom-3 left-3 rounded-md bg-black/40 px-2 py-1 text-xs font-semibold tabular-nums text-white"
+        className="gx-mindmap-zoom pointer-events-none absolute bottom-3 left-3 rounded-md bg-black/40 px-2 py-1 text-xs font-semibold tabular-nums text-white"
       >
         {formatPercent(Math.round(view.k * 100))}
       </div>

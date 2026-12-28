@@ -4,7 +4,7 @@ export const V_MODEL_NAME_STRINGS = {
   tr: {
     'proj.docNames.title': 'Doküman adları',
     'proj.docNames.hint':
-      'Dokümanların adını ve kısaltmasını kurumunuzun kullandığı biçimde yazın. Kısaltma doküman kodunun önekidir (örn. {ornek}). Sonradan doküman tipleri ayarından değiştirilebilir.',
+      'Dokümanların adını ve kısaltmasını kurumunuzun kullandığı biçimde yazın. Kısaltma doküman kodunun önekidir (örn. {ornek}). Sonradan doküman türleri ayarından değiştirilebilir.',
     'proj.docNames.name': '{rol}: ad',
     'proj.docNames.shortCode': '{rol}: kısaltma',
     'proj.docNames.invalid':

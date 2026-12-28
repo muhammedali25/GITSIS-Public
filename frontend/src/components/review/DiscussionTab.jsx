@@ -9,6 +9,7 @@ import { InlineDraftList, useInlineDrafts } from '../spec/LiveComments.jsx'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useApp } from '../../context/AppContext.jsx'
 import { useAuth } from '../../context/AuthContext.jsx'
+import { useCommentDraft } from '../../context/DocumentWindow.jsx'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { roleDisplayName } from '../../utils/roles.js'
 import { Badge, Button, EmptyState, Popover } from '../ui/index.js'
@@ -25,7 +26,7 @@ import MentionText from './MentionText.jsx'
 import { THREAD_STATUS_VOCAB } from './reviewVocab.js'
 import { captureAnchor, htmlToPlainText } from './anchor.js'
 import { isUnread, markSeen, readSeen, useThreads } from './useThreads.js'
-import { useDiscussionCtx } from './DiscussionContext.js'
+import { useCommentFocus, useDiscussionCtx } from './DiscussionContext.js'
 import QuoteLink from './QuoteLink.jsx'
 import ResolutionMotion from './ResolutionMotion.jsx'
 
@@ -180,7 +181,8 @@ function CommentRow({ c, thread, projectId, me, isLead, nameOf, api, onDelete, c
   }
   return (
     <li
-      className="flex gap-2.5 py-2.5"
+      className="flex gap-2.5 py-2.5 focus:ring-2 focus:ring-ui-accent"
+      tabIndex={-1}
       data-testid="thread-comment"
       data-comment-id={c.id}
       data-unsaved-draft={canComment && (editing || busy) ? 'true' : undefined}
@@ -226,6 +228,7 @@ function CommentRow({ c, thread, projectId, me, isLead, nameOf, api, onDelete, c
               entityId={thread.entityId}
               actionScope={api.actionScope}
               disabled={busy}
+              audience={null}
               testId={`comment-edit-input-${c.id}`}
               ariaLabel={t('review.comment.editAria')}
             />
@@ -237,7 +240,7 @@ function CommentRow({ c, thread, projectId, me, isLead, nameOf, api, onDelete, c
             <div className="ui-dialog-actions mt-1.5">
               <Button
                 size="sm"
-                variant="primary"
+                variant="soft"
                 onClick={save}
                 disabled={busy || !draft.text.trim()}
                 data-testid={`comment-edit-save-${c.id}`}
@@ -304,14 +307,16 @@ function ThreadCard({
   canComment,
   canResolve,
   focused,
+  focusCommentId,
   unread,
   onDelete,
   onFocus,
   onSeen,
   fieldFor,
 }) {
-  const { t } = useLang()
+  const { t, lang } = useLang()
   const [reply, setReply] = useState({ text: '', picked: [] })
+  const [resolutionNote, setResolutionNote] = useState('')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const ref = useRef(null)
@@ -322,6 +327,7 @@ function ThreadCard({
     setQuoteFocus(false)
   }, [])
   const preview = fieldFor && thread.anchor?.quote && !thread.anchor.outdated
+  useCommentFocus(ref, focused && focusCommentId, thread.comments)
   useEffect(() => {
     if (focused) ref.current?.scrollIntoView?.({ block: 'center' })
   }, [focused])
@@ -347,7 +353,8 @@ function ThreadCard({
     setErr('')
     try {
       if (resolved) await api.reopen(thread.id)
-      else await api.resolve(thread.id)
+      else await api.resolve(thread.id, resolutionNote.trim() || undefined)
+      setResolutionNote('')
     } catch (e) {
       setErr(discussionErrorText(e, t))
     } finally {
@@ -360,7 +367,7 @@ function ThreadCard({
       ref={ref}
       data-testid="thread-card"
       data-unsaved-draft={
-        canComment && (reply.text.length > 0 || reply.picked.length > 0 || busy)
+        canComment && (reply.text || reply.picked.length || (canResolve && resolutionNote) || busy)
           ? 'true'
           : undefined
       }
@@ -419,23 +426,30 @@ function ThreadCard({
           />
         ))}
       </ul>
-      {resolved && thread.resolvedBy && (
-        <p
-          className="border-t border-ui-line px-3 py-1.5 text-[11px] text-ui-ok"
+      {resolved && thread.resolvedAt && (
+        <div
+          className="border-t border-ui-line px-3 py-1.5 text-xs text-ui-ok"
           data-testid="thread-resolved-by"
         >
           ✓{' '}
-          {t('review.thread.resolvedBy', {
-            name: thread.resolvedBy,
+          {t(thread.resolvedByName ? 'review.thread.resolvedBy' : 'review.resolvedAt', {
+            name: thread.resolvedByName,
             at: formatDateTime(thread.resolvedAt),
           })}
-        </p>
+          {thread.resolutionNote && (
+            <p className="mt-1 whitespace-pre-wrap text-ui-text [overflow-wrap:anywhere]">
+              <strong>{lang === 'en' ? 'Resolution reason' : 'Çözüm gerekçesi'}</strong>
+              {' · '}
+              {thread.resolutionNote}
+            </p>
+          )}
+        </div>
       )}
       {!resolved && thread.status === 'reopened' && thread.reopenedBy && (
         <p className="border-t border-ui-line px-3 py-1.5 text-[11px] text-ui-warn">
           ↺{' '}
-          {t('review.thread.reopenedBy', {
-            name: thread.reopenedBy,
+          {t(thread.reopenedByName ? 'review.thread.reopenedBy' : 'review.reopenedAt', {
+            name: thread.reopenedByName,
             at: formatDateTime(thread.reopenedAt),
           })}
         </p>
@@ -455,9 +469,26 @@ function ThreadCard({
               disabled={busy}
               placeholder={t('review.reply.placeholder')}
               ariaLabel={t('review.reply.aria')}
+              audience={null}
               testId={`reply-input-${thread.id}`}
               onSubmit={send}
             />
+          )}
+          {!resolved && canResolve && (
+            <details className="mt-2 text-xs text-ui-text-2">
+              <summary className="ui-focus cursor-pointer rounded py-1">
+                {t('review.thread.resolutionNote')}
+              </summary>
+              <textarea
+                className="ui-focus mt-1 w-full rounded border border-ui-line bg-ui-surface p-2 text-[13px] text-ui-text"
+                aria-label={t('review.thread.resolutionNote')}
+                rows={2}
+                maxLength={500}
+                disabled={busy}
+                value={resolutionNote}
+                onChange={(event) => setResolutionNote(event.target.value)}
+              />
+            </details>
           )}
           {err && (
             <p role="alert" className="mt-1 text-xs text-ui-err" data-testid="thread-error">
@@ -479,7 +510,7 @@ function ThreadCard({
             {!resolved && (
               <Button
                 size="sm"
-                variant="primary"
+                variant="soft"
                 onClick={send}
                 disabled={busy || !reply.text.trim()}
                 data-testid={`reply-send-${thread.id}`}
@@ -495,9 +526,19 @@ function ThreadCard({
 }
 
 /** Yeni zincir yazım alanı; çapa, öğenin alan metinlerinden seçimle bağlanır. */
-function NewThread({ compact, projectId, entityType, entityId, fields, anchor, setAnchor, api }) {
+function NewThread({
+  compact,
+  projectId,
+  entityType,
+  entityId,
+  fields,
+  anchor,
+  setAnchor,
+  api,
+  draftKey,
+}) {
   const { t } = useLang()
-  const [form, setForm] = useState({ text: '', picked: [] })
+  const [form, setForm] = useCommentDraft(draftKey, { text: '', picked: [] })
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const [picking, setPicking] = useState(false)
@@ -539,7 +580,7 @@ function NewThread({ compact, projectId, entityType, entityId, fields, anchor, s
             }
           : {}),
       })
-      setForm({ text: '', picked: [] })
+      setForm(null)
       setAnchor(null)
     } catch (e) {
       setErr(discussionErrorText(e, t))
@@ -556,6 +597,7 @@ function NewThread({ compact, projectId, entityType, entityId, fields, anchor, s
           : 'rounded-lg border border-ui-line bg-ui-surface-2 p-2.5'
       }
       data-testid="new-thread"
+      data-window-draft={draftKey && !busy && !picking && !anchor ? '' : undefined}
       data-unsaved-draft={
         form.text.length > 0 || form.picked.length > 0 || anchor || picking || busy
           ? 'true'
@@ -577,7 +619,7 @@ function NewThread({ compact, projectId, entityType, entityId, fields, anchor, s
       <MentionTextarea
         value={form.text}
         picked={form.picked}
-        onChange={(text, picked) => setForm({ text, picked })}
+        onChange={(text, picked) => setForm(text || picked.length ? { text, picked } : null)}
         projectId={projectId}
         entityType={entityType}
         entityId={entityId}
@@ -586,6 +628,7 @@ function NewThread({ compact, projectId, entityType, entityId, fields, anchor, s
         disabled={busy}
         placeholder={t(compact ? 'spec.review.placeholder' : 'review.thread.placeholder')}
         ariaLabel={t(compact ? 'spec.review.add' : 'review.thread.new')}
+        audience="item"
         testId="new-thread-input"
         onSubmit={submit}
       />
@@ -609,7 +652,7 @@ function NewThread({ compact, projectId, entityType, entityId, fields, anchor, s
           <div className="ui-dialog-actions">
             <Button
               size="sm"
-              variant="primary"
+              variant="soft"
               onMouseDown={(e) => e.preventDefault()}
               onClick={bind}
               data-testid="anchor-bind"
@@ -650,7 +693,7 @@ function NewThread({ compact, projectId, entityType, entityId, fields, anchor, s
         )}
         <Button
           size="sm"
-          variant="primary"
+          variant="soft"
           onClick={submit}
           disabled={busy || picking || !form.text.trim()}
           data-testid="new-thread-send"
@@ -662,8 +705,15 @@ function NewThread({ compact, projectId, entityType, entityId, fields, anchor, s
   )
 }
 
-const FILTERS = ['open', 'resolved', 'mine', 'mentions', 'all']
+const FILTERS = ['open', 'unanswered', 'resolved', 'mine', 'mentions', 'all']
 const isResolved = (thread) => thread.status === 'resolved'
+
+function isUnanswered({ status, comments }) {
+  if (status !== 'open' && status !== 'reopened') return false
+  const root = comments[0]
+  if (!root || root.deleted || root.parentId) return false
+  return !comments.some((comment, index) => index > 0 && !comment.deleted)
+}
 
 // Only the owner receives live previews. When a preview disappears, fetch
 // committed comments once. Blur precedes submit, so allow the write to finish.
@@ -697,6 +747,7 @@ function useDraftHandoff(scope, writers, reload) {
 
 export default function DiscussionTab({
   compact = false,
+  focusComposer = false,
   entityType,
   entityId,
   fields = null,
@@ -715,6 +766,15 @@ export default function DiscussionTab({
   const api = apiProp || own
   const [filter, setFilter] = useState('open')
   const discussion = useRef(null)
+  const focusedComposer = useRef(null)
+  useEffect(() => {
+    if (!focusComposer || api.loading || !canComment || focusedComposer.current === entityId) return
+    const field = discussion.current?.querySelector('[data-testid="new-thread-input"]')
+    if (!field) return
+    focusedComposer.current = entityId
+    field.scrollIntoView?.({ block: 'nearest' })
+    field.focus({ preventScroll: true })
+  }, [focusComposer, api.loading, canComment, entityId])
   const completed = useRef(null)
   const previews = useInlineDrafts(entityId)
   useDraftHandoff(
@@ -724,7 +784,9 @@ export default function DiscussionTab({
   )
   const [deleteTarget, setDeleteTarget] = useState(null)
   const [seen, setSeen] = useState(() => readSeen(me))
-  const [localAnchor, setLocalAnchor] = useState(null)
+  const draftKey =
+    compact && canComment && entityId ? JSON.stringify([projectId, me, entityType, entityId]) : null
+  const [localAnchor, setLocalAnchor] = useCommentDraft(draftKey && draftKey + ':anchor', null)
   const anchor =
     ctx?.draftAnchor && ctx.draftAnchor.entityId === entityId ? ctx.draftAnchor : localAnchor
   const setAnchor = (a) => {
@@ -753,29 +815,18 @@ export default function DiscussionTab({
     if (focusId && threads.some((x) => x.id === focusId)) setFilter('all')
   }, [focusId, threads])
 
-  const visible = useMemo(() => {
+  const filtered = useMemo(() => {
     const by = {
       open: (x) => x.status !== 'resolved',
-      resolved: (x) => x.status === 'resolved',
+      unanswered: isUnanswered,
+      resolved: isResolved,
       mine: (x) => x.createdBy?.id === me || x.comments.some((c) => c.authorId === me),
       mentions: (x) => x.comments.some((c) => (c.mentions || []).includes(me)),
       all: () => true,
     }
-    return threads.filter(by[filter])
-  }, [threads, filter, me])
-  const counts = useMemo(
-    () => ({
-      open: threads.filter((x) => x.status !== 'resolved').length,
-      resolved: threads.filter((x) => x.status === 'resolved').length,
-      mine: threads.filter(
-        (x) => x.createdBy?.id === me || x.comments.some((c) => c.authorId === me),
-      ).length,
-      mentions: threads.filter((x) => x.comments.some((c) => (c.mentions || []).includes(me)))
-        .length,
-      all: threads.length,
-    }),
-    [threads, me],
-  )
+    return Object.fromEntries(FILTERS.map((key) => [key, threads.filter(by[key])]))
+  }, [threads, me])
+  const visible = filtered[filter]
 
   if (api.loading)
     return (
@@ -807,6 +858,7 @@ export default function DiscussionTab({
       {canComment && (
         <NewThread
           compact={compact}
+          draftKey={draftKey}
           projectId={projectId}
           entityType={entityType}
           entityId={entityId}
@@ -833,7 +885,8 @@ export default function DiscussionTab({
                   : 'border-ui-line text-ui-text-2 hover:bg-ui-surface-3'
               }`}
             >
-              {t(`review.thread.filter.${f}`)} <span className="tabular-nums">{counts[f]}</span>
+              {t(`review.thread.filter.${f}`)}{' '}
+              <span className="tabular-nums">{filtered[f].length}</span>
             </button>
           ))}
         </div>
@@ -850,7 +903,7 @@ export default function DiscussionTab({
         <div className="space-y-2.5" data-testid="thread-list">
           {visible.map((th) => (
             <ThreadCard
-              key={th.id}
+              key={JSON.stringify([projectId, me, entityType, entityId, th.id])}
               thread={th}
               projectId={projectId}
               me={me}
@@ -860,6 +913,7 @@ export default function DiscussionTab({
               canComment={canComment}
               canResolve={canResolve}
               focused={focusId === th.id}
+              focusCommentId={ctx?.focusCommentId}
               fieldFor={ctx?.fieldFor}
               unread={isUnread(th, me, seen)}
               onDelete={(thread, c) => setDeleteTarget({ thread, c })}

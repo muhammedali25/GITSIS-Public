@@ -4,6 +4,8 @@
 //  Plan listesi: kod (TP-NNN), ad, durum, test / döngü sayısı. Yönetim = proje lideri ya da herhangi
 //  bir test bileşeninde yazma izni; koşum = `execute_test`. Güvenlik sınırı sunucudadır.
 // ============================================================================
+import { BAR_ICONS } from '../../components/common/actionIcons.js'
+import { windowTitle } from '../../utils/uiHeading.js'
 import { useCallback, useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useApp } from '../../context/AppContext.jsx'
@@ -75,12 +77,9 @@ function NewPlanDialog({ open, onClose, onCreated }) {
       persistent
       open={open}
       onClose={busy ? () => {} : onClose}
-      title={t('s10.plan.new')}
+      title={windowTitle(t('s10.plan.new'))}
       footer={
         <>
-          <Button onClick={onClose} disabled={busy}>
-            {t('form.cancel')}
-          </Button>
           <Button
             variant="primary"
             onClick={submit}
@@ -89,6 +88,9 @@ function NewPlanDialog({ open, onClose, onCreated }) {
             data-testid="plan-create"
           >
             {t('s10.plan.create')}
+          </Button>
+          <Button onClick={onClose} disabled={busy}>
+            {t('form.cancel')}
           </Button>
         </>
       }
@@ -284,12 +286,11 @@ export default function TestPlansPage({ onNavigate }) {
     )
 
   return (
-    <div className="mx-auto w-full max-w-6xl p-4" data-testid="test-plans-page">
+    <div data-testid="test-plans-page">
       <div className="gx-page-bar mb-3">
-        <h1 className="text-base font-bold text-ui-text">{t('s10.plan.title')}</h1>
+        <h1 className="text-base font-bold tracking-tight text-ui-text">{t('s10.plan.title')}</h1>
         {!cycleId && !planId && (
           <Tabs
-            variant="segment"
             className="min-w-0 max-w-full overflow-x-auto [&>button]:shrink-0"
             idPrefix="plans"
             ariaLabel={t('s10.plan.title')}
@@ -323,11 +324,13 @@ export default function TestPlansPage({ onNavigate }) {
             </select>
             {canManage && (
               <Button
-                variant="primary"
+                variant="soft"
                 className="ml-auto"
                 onClick={() => setNewOpen(true)}
                 data-testid="plan-new"
+                data-icon-only=""
               >
+                <BAR_ICONS.add size={16} />
                 {t('s10.plan.new')}
               </Button>
             )}

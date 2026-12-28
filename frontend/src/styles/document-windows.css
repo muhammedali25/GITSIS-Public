@@ -27,6 +27,7 @@
     display: flex;
     flex-direction: column;
     overflow: clip;
+    padding-right: 0.75rem;
   }
   #main-content:has(> .gx-window-map > .gx-map-page) > .ap-archive-banner {
     flex: none;
@@ -147,54 +148,258 @@
     }
   }
 }
-/* The window tools have their own track and never join a wrapping toolbar. */
+/* Doküman satırı (components/spec/DocumentTitleBar.jsx): kimlik kutusu, araçlar, pencere düğmeleri.
+   Yerleşim satırın kendi enine bakar. Eşikler rem'dir: yazı büyüyünce satır daha erken ikiye ayrılır. */
 @media screen {
-  .gx-doc-window .gx-page-bar.gx-editor-bar {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: start;
-    column-gap: 0;
+  .gx-page-bar.gx-editor-bar {
     container: editor / inline-size;
   }
+  .gx-page-bar.gx-editor-bar[data-layout] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0;
+  }
   .gx-editor-bar > [data-window-action] {
-    margin: 7px 8px 0 0;
+    margin-inline-end: 0.5rem;
     line-height: 0;
   }
-  .gx-editor-line {
-    min-height: 48px;
+  .gx-editor-line,
+  .gx-document-identity,
+  .gx-document-meta,
+  .gx-document-state,
+  .gx-editor-tools {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: 0.5rem;
   }
-  .gx-editor-line [data-testid='doc-owner'] {
-    flex-wrap: nowrap;
+  .gx-editor-line {
+    padding: 0.125rem 0.5rem;
+  }
+  .gx-document-identity,
+  .gx-document-name {
+    min-width: 0;
+    flex: 1 1 0;
+  }
+  .gx-document-identity > [data-testid='doc-code'] {
+    max-width: min(9rem, 35%);
+    flex: none;
+  }
+  .gx-editor-bar[data-layout] .gx-document-name > h1 {
+    line-height: 1.25;
+  }
+  .gx-document-meta {
     white-space: nowrap;
   }
-  .gx-editor-line [data-testid='doc-owner'] > span:last-child {
-    text-overflow: ellipsis;
+  .gx-document-meta > :is([data-testid='doc-owner'], [data-testid='doc-stock-number']) {
+    min-width: 0;
+    max-width: 14rem;
+  }
+  .gx-document-meta > [data-testid='doc-owner'] {
+    display: flex;
+  }
+  .gx-document-state {
+    flex: none;
+  }
+  /* Gelip giden kişi simgesi sürüm ve durumu itmez. */
+  .gx-document-meta > [data-testid='live-people-header'] {
+    order: 1;
+  }
+  .gx-document-meta > [data-testid='cms-inbound-notice'] > button {
+    max-width: 16rem;
     overflow: hidden;
+    text-overflow: ellipsis;
   }
-  .gx-editor-line [data-testid='doc-owner'] svg {
-    flex-shrink: 0;
+
+  .gx-editor-tools {
+    flex: none;
+    white-space: nowrap;
   }
-  .gx-doc-window .gx-page-bar.gx-inspection-bar:has(> [data-window-action]) {
-    position: relative;
-    padding-inline-end: 5.75rem;
+  /* Üst satırın bütün parçaları aynı boydadır. */
+  .gx-editor-bar :is(.gx-document-tools, [data-window-action] > div),
+  .gx-editor-bar .gx-review-actions > button {
+    height: var(--ui-h-bar);
   }
-  .gx-inspection-bar > [data-window-action] {
-    position: absolute;
-    top: 4px;
-    right: 8px;
+  .gx-editor-tools > [data-testid='doc-primary-tools'],
+  .gx-document-tools {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
   }
-  .gx-inspection-bar h1 {
-    flex: 1;
-    min-width: min(9rem, 100%);
+  /* Kümedeki düğmenin eni bellidir: yalnız simge ya da yazılı. */
+  .gx-editor-tools > [data-testid='doc-primary-tools'] {
+    --tool-icon: 2rem;
+    --tool-word: 5rem;
+    --tool-edge: 2px;
   }
-  @container editor (width < 108rem) {
-    .gx-counter-label {
+  [data-palette='modern'] .gx-editor-tools > [data-testid='doc-primary-tools'] {
+    --tool-icon: var(--ui-h-bar);
+    --tool-word: var(--ui-h-bar);
+    --tool-edge: 0px;
+  }
+  .gx-document-tools :is([data-testid='doc-add'], [data-testid='doc-more-toggle']) {
+    width: var(--tool-word);
+    justify-content: center;
+    padding: 0;
+  }
+  .gx-document-tools :is([data-testid='writing-presentation'], [data-testid='doc-outline-open']) {
+    width: var(--tool-icon);
+    padding: 0;
+  }
+  .gx-document-tools
+    :is([data-testid='writing-presentation'], [data-testid='doc-outline-open'])
+    > span {
+    @apply sr-only;
+  }
+  /* Sayfa içindeki ana iş vurguludur, dolu değildir. */
+  [data-palette='classic'] .gx-editor-bar [data-testid='local-review-open'].ui-accent-fill {
+    background: rgb(var(--ui-accent-soft));
+    box-shadow: none;
+    color: rgb(var(--ui-accent-soft-fg));
+  }
+  /* Aşamayı kimlik kutusundaki rozet söyler. */
+  .gx-document-identity:has([data-testid='doc-status']) ~ .gx-editor-tools .gx-review-summary {
+    display: none;
+  }
+
+  /* Modern'de kutu tek satırdır: ad ve sorumlu solda, sürüm ve durum sağ uçta. İki uçtaki kod ve
+     durum çipi aynı boydadır ve kenarlara eşit uzaklıkta durur. */
+  [data-palette='modern'] .gx-editor-bar > [data-window-action] {
+    margin-inline-end: 0;
+  }
+  [data-palette='modern'] .gx-editor-bar[data-layout] .gx-document-identity {
+    padding-inline: 0.375rem;
+  }
+  [data-palette='modern']
+    .gx-document-identity
+    :is([data-testid='doc-code'], [data-testid='doc-status'], [data-testid='doc-lifecycle'] > *) {
+    height: 1.5rem;
+    padding: 0 0.5rem;
+    border-radius: var(--ui-r-pill);
+    line-height: 1.5rem;
+  }
+  @container editor (width >= 36rem) {
+    [data-palette='modern'] .gx-document-name {
+      display: flex;
+      align-items: center;
+      gap: 0.25rem;
+    }
+    [data-palette='modern'] .gx-document-name > h1 {
+      flex: 0 1 auto;
+    }
+    [data-palette='modern'] .gx-document-meta {
+      flex: 1 0 auto;
+    }
+    [data-palette='modern'] .gx-document-meta > * {
+      order: 0;
+    }
+    [data-palette='modern'] .gx-document-state {
+      margin-inline-start: auto;
+    }
+    [data-palette='modern'] .gx-document-meta [data-testid='doc-owner'] button {
+      min-width: var(--ui-h-bar);
+      height: var(--ui-h-bar);
+      justify-content: center;
+    }
+    [data-palette='modern'] .gx-document-meta [data-testid='doc-owner'] button > span {
       @apply sr-only;
     }
-    .gx-editor-tools {
-      column-gap: 5px;
+  }
+
+  /* Ad kısalmasın diye stok numarası dar kutuda kod çipinin ipucunda okunur. */
+  @container editor (36rem <= width < 90rem) {
+    [data-palette='modern'] .gx-document-meta > [data-testid='doc-stock-number'] {
+      display: none;
     }
-    .gx-editor-line [data-testid='doc-owner'] > span:not(:last-child) {
+  }
+  @container editor (width >= 60rem) {
+    /* Kipe göre gelip giden araçların yeri durur; kip seçici kaymaz. */
+    .gx-editor-bar[data-layout] .gx-editor-tools > [data-testid='doc-primary-tools'] {
+      min-width: calc(
+        var(--doc-icons) * (var(--tool-icon) + 1px) + var(--doc-words) * (var(--tool-word) + 1px) -
+          1px + var(--tool-edge)
+      );
+    }
+  }
+  /* Dar satır iki kattır: üstte kimlik ve pencere düğmeleri, altta kipler ve araçlar. */
+  @container editor (width < 60rem) {
+    .gx-editor-line {
+      display: contents;
+    }
+    .gx-document-identity {
+      margin: 0.25rem 0.5rem 0;
+    }
+    .gx-editor-bar > [data-window-action] {
+      align-self: start;
+      margin-block-start: 0.375rem;
+    }
+    .gx-editor-tools {
+      grid-row: 2;
+      grid-column: 1 / -1;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      margin: 0.25rem 0.5rem 0.375rem;
+    }
+    .gx-editor-tools > [data-testid='doc-mode-switch'] {
+      margin-inline-end: auto;
+    }
+    [data-palette='modern'] .gx-document-identity {
+      margin: 0 0.5rem 0 0;
+    }
+    [data-palette='modern'] .gx-editor-bar > [data-window-action] {
+      align-self: center;
+      margin-block-start: 0;
+    }
+    [data-palette='modern'] .gx-editor-tools {
+      margin: 0.5rem 0 0;
+    }
+  }
+  @container editor (width < 36rem) {
+    /* Telefonda sürüm ve durum adın altında tek satıra sığar; sorumlunun adı simgenin ipucundadır. */
+    .gx-document-meta [data-testid='doc-owner'] button > span {
+      @apply sr-only;
+    }
+    [data-palette='modern'] .gx-editor-bar[data-layout] .gx-document-identity {
+      padding-block: 0.375rem;
+    }
+  }
+
+  /* Dar yerde yazılar önce gönderme düğmesinden, sonra araçlardan kalkar. Kip adları yazıyla kalır. */
+  @container editor ((60rem <= width < 66rem) or (width < 40rem)) {
+    .gx-editor-bar [data-testid='local-review-open'] > span {
+      @apply sr-only;
+    }
+  }
+  @container editor (width < 40rem) {
+    .gx-document-tools :is([data-testid='doc-add'], [data-testid='doc-more-toggle']) {
+      width: var(--tool-icon);
+      gap: 0;
+      font-size: 0;
+    }
+    .gx-document-tools [data-testid='doc-add'] > span {
+      @apply sr-only;
+    }
+  }
+
+  .gx-pair-back:disabled > span {
+    display: none;
+  }
+  @container editor (width < 80rem) {
+    .gx-pair-back > span {
+      display: none;
+    }
+  }
+  @container editor (width < 36rem) {
+    /* Dönülecek yan yana görünüm yoksa düğme telefonda yer tutmaz. */
+    .gx-pair-back:disabled,
+    .gx-pair-back:disabled + span {
+      display: none;
+    }
+  }
+  /* Süreç sayaçları: dar satırda aynı sayılar süreç penceresinde yazar. */
+  @container editor (width < 108rem) {
+    .gx-counter-label {
       @apply sr-only;
     }
   }
@@ -203,30 +408,10 @@
       display: none;
     }
   }
-  @container editor (width < 86rem) {
-    .gx-editor-line:has(.gx-review-actions) .gx-editor-tools {
-      flex-basis: 100%;
-      justify-content: flex-start;
-      padding-block: 3px;
-    }
-    .gx-editor-line:has(.gx-review-actions) [data-testid='doc-primary-tools'] {
-      margin-left: auto;
-    }
-  }
-  @container editor (width < 48rem) {
-    .gx-editor-line [data-testid='doc-code'] {
-      max-width: 30%;
-    }
-    .gx-editor-line [data-testid='doc-code'] + div {
-      min-width: min(100%, 8rem);
-    }
-    .gx-editor-line .gx-editor-tools {
-      justify-content: flex-start;
-      flex-basis: 100%;
-    }
-    .gx-editor-line [data-testid='doc-primary-tools'] {
-      flex-wrap: wrap;
-      max-width: 100%;
+  @container editor (width < 95rem) {
+    .gx-editor-tools .gx-counter-people,
+    .gx-editor-tools .gx-review-actions > div:has(.gx-counter-comments) > .gx-counter-changes {
+      display: none;
     }
   }
 }
@@ -239,8 +424,39 @@
   max-width: calc(100% - 1.5rem);
   pointer-events: none;
 }
+.gx-shelf-list {
+  width: 27rem;
+  container-type: inline-size;
+}
+.gx-shelf-list-item > button:first-child {
+  height: auto;
+  min-height: 2.75rem;
+  padding-block: 0.375rem;
+}
+.gx-shelf-full-name {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+@container (width < 22rem) {
+  .gx-shelf-list-item {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    padding-block-end: 0.25rem;
+  }
+  .gx-shelf-list-item > button:first-child {
+    flex-basis: 100%;
+  }
+}
 .dm-canvas[data-minimap] .gx-doc-shelf {
   max-width: calc(100% - 176px - 2.25rem);
+}
+.tad-step-fields {
+  grid-template-columns: minmax(0, 1fr);
+}
+@container tad-step (width >= 36rem) {
+  .tad-step-fields {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(10.5rem, 0.72fr);
+  }
 }
 .dm-canvas[data-shelf] > :is(.dm-impact, .dm-sheet) {
   bottom: calc(0.75rem + 60px);

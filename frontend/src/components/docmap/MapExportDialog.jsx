@@ -3,10 +3,11 @@ import Modal from '../common/Modal.jsx'
 import { Button } from '../ui/index.js'
 import { scopeMap } from './mapExchange.js'
 import { KINDS } from './mapMath.js'
+import { windowTitle } from '../../utils/uiHeading.js'
 
 export default function MapExportDialog({ t, graph, defaultScope, onExport, onClose }) {
   const [scope, setScope] = useState(defaultScope)
-  const [format, setFormat] = useState('json')
+  const [format, setFormat] = useState('png')
   const [theme, setTheme] = useState('current')
   const [kind, setKind] = useState('')
   const [notes, setNotes] = useState(true)
@@ -41,11 +42,28 @@ export default function MapExportDialog({ t, graph, defaultScope, onExport, onCl
     <Modal
       open
       persistent
-      title={t('mapEx.title')}
+      title={windowTitle(t('mapEx.title'))}
       onClose={busy ? () => {} : onClose}
       maxWidth="max-w-md"
+      footer={
+        <>
+          <Button
+            type="submit"
+            form="map-export-form"
+            variant="primary"
+            loading={busy}
+            disabled={Boolean(summary.error)}
+          >
+            {t(format === 'print' ? 'mapEx.print' : 'mapEx.download')}
+          </Button>
+          <Button onClick={onClose} disabled={busy}>
+            {t('dmap.dup.cancel')}
+          </Button>
+        </>
+      }
     >
       <form
+        id="map-export-form"
         className="space-y-3"
         onSubmit={async (e) => {
           e.preventDefault()
@@ -57,11 +75,11 @@ export default function MapExportDialog({ t, graph, defaultScope, onExport, onCl
       >
         <fieldset disabled={busy} className="space-y-3">
           {select('format', format, setFormat, [
-            ['json', 'JSON'],
-            ['csv', t('mapEx.csv')],
-            ['svg', 'SVG'],
             ['png', 'PNG'],
+            ['svg', 'SVG'],
             ['print', t('mapEx.print')],
+            ['csv', t('mapEx.csv')],
+            ['json', 'JSON'],
           ])}
           {select('scope', scope, setScope, [
             ['all', t('mapEx.all')],
@@ -94,14 +112,6 @@ export default function MapExportDialog({ t, graph, defaultScope, onExport, onCl
         {scope !== 'all' && <p className="text-xs text-ui-text-2">{t('mapEx.partialHint')}</p>}
         {format === 'csv' && <p className="text-xs text-ui-text-2">{t('mapEx.csvHint')}</p>}
         {visual && <p className="text-xs text-ui-text-2">{t('mapEx.visualHint')}</p>}
-        <div className="ui-dialog-actions">
-          <Button type="submit" variant="primary" loading={busy} disabled={Boolean(summary.error)}>
-            {t(format === 'print' ? 'mapEx.print' : 'mapEx.download')}
-          </Button>
-          <Button onClick={onClose} disabled={busy}>
-            {t('dmap.dup.cancel')}
-          </Button>
-        </div>
       </form>
     </Modal>
   )

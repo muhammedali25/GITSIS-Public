@@ -1,36 +1,65 @@
 import express from 'express';
 import { Prisma } from '@prisma/client';
 import { currentClearance, MAX_DATA_LEVEL, withAccessScope } from './access.js';
-import { bad, prisma, wrap } from './chainCommon.js';
+import { resolveActorNames } from './actorNames.js';
+import { audit, auditValue, bad, prisma, wrap } from './chainCommon.js';
 import { getModel } from './dataModel.js';
+import { waitingOn } from './documentMilestones.js';
 import { DOCUMENT_MANAGER_ROLES, isDocumentCompleted } from './documentRounds.js';
-import { dayOf, LEVELS, sumForLevel } from './metrics.js';
+import { APPROVED_STAGES, documentStatusOf } from './documentStatus.js';
+import { addDays, localDay, localDayEnd, localDayStart } from './localTime.js';
+import { LEVELS, sumForLevel } from './metrics.js';
 import { permits } from './permissions.js';
 import { PROJECT_LEAD_ROLE, resolveProjectRole } from './projectRoles.js';
 import { loadQualityContext } from './qualityRoutes.js';
+import { canBeRoot, myDocuments, parentDocuments, PARENT_KINDS } from './requirementParents.js';
+import { rosterFor } from './reviewRounds.js';
 import { DOC_LIST_MAX } from './specDocuments.js';
 import { VERIFIED_STATUS } from './verifiedDefinition.js';
 
 const DAY = 86_400_000;
 const MAX_DAYS = 366;
-const EARLIEST_DAY = -62_135_596_800_000;
+const EARLIEST_DAY = '0001-01-01';
 const ACTIVITY_LIMIT = 100;
 const LINK_LIMIT = 5000;
+const OVERDUE_LIMIT = 20;
+const OVERDUE_NAMES = 3;
+const EXPORT_FIELDS = {
+  'report-pdf': 'Proje raporu yazdırılmak üzere hazırlandı.',
+  'overview-png': 'Ayrıntılı analiz PNG olarak aktarıldı.',
+  'overview-svg': 'Ayrıntılı analiz SVG olarak aktarıldı.',
+};
 const isSnapshotCount = (count) => Number.isSafeInteger(count) && count >= 0;
-const ACTIVITY_ACTIONS = [
+/** Dokümanın kendisini ya da adımını değiştiren olaylar. Ziyaret özeti de aynı listeyi okur. */
+export const DOCUMENT_ACTIVITY_ACTIONS = [
   'DOCUMENT_CREATE',
   'DOCUMENT_UPDATE',
   'DOCUMENT_APPROVAL_REQUEST',
   'DOCUMENT_APPROVAL_RESUBMIT',
   'DOCUMENT_APPROVAL_WITHDRAW',
   'DOCUMENT_APPROVAL_COMPLETE',
+  // Yalnız adım değiştiren süreç olayları. Yorum, görüş ve katılımcı olayları özet listesine girmez.
+  'DOCUMENT_REVIEW_REVIEW',
+  'DOCUMENT_REVIEW_CONTROL',
+  'DOCUMENT_REVIEW_SUBMIT',
+  'DOCUMENT_REVIEW_RETURN',
+  'DOCUMENT_REVIEW_APPROVE',
+  'DOCUMENT_REVIEW_PUBLISH',
+  'DOCUMENT_REVIEW_REVISE',
 ];
+const OVERVIEW_STATUS = { draft: 'draft', in_review: 'inReview', approved: 'completed', obsolete: 'obsolete' };
+// Gün metni takvim günüdür, UTC yalnız doğrulama ve gün sayısı içindir.
 const midnight = (day) => new Date(`${day}T00:00:00.000Z`);
+const utcDay = (date) => date.toISOString().slice(0, 10);
+const daysBefore = (day, n) => {
+  const before = addDays(day, -n);
+  return before < EARLIEST_DAY ? EARLIEST_DAY : before;
+};
 
 function parseDay(value) {
   if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
     const date = midnight(value);
-    if (Number.isFinite(date.getTime()) && date.getUTCFullYear() > 0 && dayOf(date) === value) return value;
+    if (Number.isFinite(date.getTime()) && date.getUTCFullYear() > 0 && utcDay(date) === value) return value;
   }
   throw bad('Tarih YYYY-MM-DD biçiminde ve geçerli bir gün olmalıdır.', 400, 'INVALID_FIELD');
 }
@@ -38,22 +67,34 @@ function parseDay(value) {
 function overviewQuery(query, now) {
   const scope = query.scope === undefined ? 'project' : query.scope;
   if (scope !== 'project' && scope !== 'mine') throw bad('scope project veya mine olmalıdır.', 400, 'INVALID_FIELD');
-  const to = query.to === undefined ? dayOf(now) : parseDay(query.to);
-  const startOfTo = midnight(to).getTime();
-  const from = query.from === undefined ? dayOf(Math.max(startOfTo - 29 * DAY, EARLIEST_DAY)) : parseDay(query.from);
-  const start = midnight(from);
-  const end = new Date(startOfTo + DAY);
-  const duration = end.getTime() - start.getTime();
-  if (duration <= 0 || duration > MAX_DAYS * DAY)
+  const to = query.to === undefined ? localDay(now) : parseDay(query.to);
+  const from = query.from === undefined ? daysBefore(to, 29) : parseDay(query.from);
+  const days = (midnight(to) - midnight(from)) / DAY + 1;
+  if (days < 1 || days > MAX_DAYS)
     throw bad('Tarih aralığı sıralı ve en fazla 366 gün olmalıdır.', 400, 'INVALID_FIELD');
   return {
     scope,
     from,
     to,
-    start,
-    end,
-    previousFrom: dayOf(Math.max(start.getTime() - duration, EARLIEST_DAY)),
+    start: localDayStart(from),
+    end: localDayEnd(to),
+    previousFrom: daysBefore(from, days),
   };
+}
+
+/**
+ * Son tarihin takvim günü. Saati seçilmiş son tarih Türkiye gününe yazılır. Yalnız gün girilmişse
+ * (approvalDeadlines.js, 23:59:59Z) girilen gün kalır, çevrilirse ertesi güne kayardı.
+ */
+function dueDay(dueAt) {
+  const iso = dueAt.toISOString();
+  return /T23:59:59\.\d{3}Z$/.test(iso) ? iso.slice(0, 10) : localDay(dueAt);
+}
+
+function dueInRange(dueAt, range) {
+  if (!dueAt) return false;
+  const day = dueDay(dueAt);
+  return day >= range.from && day <= range.to;
 }
 
 async function projectIdentity(db, pid) {
@@ -75,18 +116,7 @@ async function projectIdentity(db, pid) {
 
 function loadDocuments(db, pid, actor, scope) {
   return db.document.findMany({
-    where: {
-      projectId: pid,
-      ...(scope === 'mine'
-        ? {
-            OR: [
-              { ownerId: actor },
-              { approverIds: { has: actor } },
-              { approvalRounds: { some: { projectId: pid, status: 'open', approverIds: { has: actor } } } },
-            ],
-          }
-        : {}),
-    },
+    where: scope === 'mine' ? myDocuments(pid, actor) : { projectId: pid },
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     take: DOC_LIST_MAX + 1,
     select: {
@@ -97,6 +127,7 @@ function loadDocuments(db, pid, actor, scope) {
       componentId: true,
       status: true,
       approvalCompletedAt: true,
+      clearanceLevel: true,
       createdAt: true,
       updatedAt: true,
     },
@@ -113,10 +144,11 @@ async function documentProducts(db, pid, docs, scope) {
       ...(scope === 'mine' ? { OR: [{ id: { in: primary } }, { documentLinks: { some: joins } }] } : {}),
     },
     orderBy: [{ name: 'asc' }, { id: 'asc' }],
-    select: { id: true, name: true },
+    select: { id: true, name: true, clearanceLevel: true },
     take: DOC_LIST_MAX + 1,
   });
-  const products = new Map(components.slice(0, DOC_LIST_MAX).map((c) => [c.id, { ...c, documentIds: new Set() }]));
+  const shown = components.slice(0, DOC_LIST_MAX);
+  const products = new Map(shown.map(({ id, name }) => [id, { id, name, documentIds: new Set() }]));
   const links = await db.componentDocument.findMany({
     where: { ...joins, componentId: { in: [...products.keys()] } },
     select: { componentId: true, documentId: true },
@@ -136,15 +168,92 @@ async function documentProducts(db, pid, docs, scope) {
   return {
     products: [...products.values()].map((p) => ({ ...p, documentIds: [...p.documentIds] })),
     byDoc,
+    level: Math.max(1, ...shown.map((c) => c.clearanceLevel)),
     truncated: components.length > DOC_LIST_MAX || links.length > LINK_LIMIT,
   };
 }
 
-async function documentRounds(db, pid, docs, authority, range) {
+// Yalnız kimin adımı olduğunu hesaplayan alanlar okunur. Gönderilen kopya, yorum ve geçmiş okunmaz.
+function documentFlows(db, pid, ids) {
+  return db.$queryRaw`
+    SELECT "documentId", stage, "clearanceLevel", "deadlineAt", "reviewerIds", "controllerIds", "approverId",
+      "publisherId",
+      CASE WHEN "localReview" IS NOT NULL THEN jsonb_build_object(
+        'done', "localReview"->'done', 'reviewedHash', "localReview"->'reviewedHash',
+        'sharedHash', "localReview"->'sharedHash', 'returned', "localReview" ? 'returned')
+      END AS "localReview"
+    FROM "QdmsProcess" WHERE "projectId" = ${pid} AND "documentId" = ANY(${ids}::text[])`;
+}
+
+// Sürecin kişilerini, sayılarını ve son tarihini yalnız dokümanın sahibi, süreçte görevi olanlar
+// ve doküman yönetici rolleri görür. Süreci yükseltilmiş dokümanda okuyanın sınırı da yetmelidir.
+function mayReadProcess(doc, flow, round, { actor, manager, level }) {
+  if ((flow?.clearanceLevel ?? 1) > level) return false;
+  if (manager || doc.ownerId === actor) return true;
+  const people = flow ? [...flow.reviewerIds, ...flow.controllerIds, flow.approverId, flow.publisherId] : [];
+  return people.includes(actor) || Boolean(round?.approverIds.includes(actor));
+}
+
+/** Süreç olaylarını yapanın adını okuyabileceği dokümanlar. */
+export async function processReadable(db, pid, docs, authority) {
   const ids = docs.map((doc) => doc.id);
-  if (!ids.length) return { roundOf: new Map(), approvals: [], deadlines: [] };
-  const active = docs.filter((doc) => !isDocumentCompleted(doc)).map((doc) => doc.id);
-  const completed = docs.filter(isDocumentCompleted).map((doc) => doc.id);
+  if (!ids.length) return new Set();
+  const [flows, rounds] = await Promise.all([
+    documentFlows(db, pid, ids),
+    db.documentApprovalRound.findMany({
+      where: { projectId: pid, documentId: { in: ids } },
+      orderBy: [{ documentId: 'asc' }, { no: 'desc' }],
+      distinct: ['documentId'],
+      select: { documentId: true, approverIds: true },
+    }),
+  ]);
+  const flowOf = new Map(flows.map((flow) => [flow.documentId, flow]));
+  const roundOf = new Map(rounds.map((round) => [round.documentId, round]));
+  return new Set(
+    docs.filter((doc) => mayReadProcess(doc, flowOf.get(doc.id), roundOf.get(doc.id), authority)).map((doc) => doc.id),
+  );
+}
+
+/** Olayı yapanın adı. Süreç olayında (gönderme, gözden geçirme, onay) yalnız süreci okuyabilene verilir. */
+export function activityActor(names, row, readable) {
+  if (/^DOCUMENT_(REVIEW|APPROVAL)_/.test(row.action) && !readable.has(row.entityId)) return null;
+  const person = names.get(row.actor);
+  return person ? person.name || person.username : null;
+}
+
+// Adım adım ilerleme. Kişi adı ve kimliği bu satıra girmez, geciken işteki adlar `overdue` içindedir.
+function flowApproval(doc, flow, authority) {
+  if (flow.stage === 'draft' || !mayReadProcess(doc, flow, null, authority)) return null;
+  const row = { documentId: doc.id, title: doc.title, stage: flow.stage };
+  if (['review', 'control'].includes(flow.stage)) {
+    const total = rosterFor(flow).length;
+    // Geri çevrilen turda da sayı, güncel metne verilmiş yanıtlardır.
+    const next = waitingOn(
+      flow.localReview ? { ...flow, localReview: { ...flow.localReview, returned: false } } : flow,
+    );
+    const decided = next && total - (next.on === 'participants' ? next.ids.length : 0);
+    return { ...row, decided, total, status: 'open' };
+  }
+  const done = APPROVED_STAGES.includes(flow.stage);
+  return { ...row, decided: done ? 1 : 0, total: 1, status: done ? 'completed' : 'open' };
+}
+
+async function documentRounds(db, pid, docs, authority, range, asOf) {
+  const ids = docs.map((doc) => doc.id);
+  if (!ids.length)
+    return {
+      roundOf: new Map(),
+      processOf: new Map(),
+      dueAtOf: new Map(),
+      approvals: [],
+      deadlines: [],
+      overdue: [],
+      level: 1,
+    };
+  const processOf = new Map((await documentFlows(db, pid, ids)).map((flow) => [flow.documentId, flow]));
+  const classic = docs.filter((doc) => !processOf.has(doc.id));
+  const active = classic.filter((doc) => !isDocumentCompleted(doc)).map((doc) => doc.id);
+  const completed = classic.filter(isDocumentCompleted).map((doc) => doc.id);
   const [rounds, dueDates] = await Promise.all([
     db.$queryRaw`
       SELECT DISTINCT ON (r."documentId") r.id, r."documentId", r.status, r."approverIds", r."dueAt"
@@ -160,7 +269,7 @@ async function documentRounds(db, pid, docs, authority, range) {
   ]);
   const roundOf = new Map(rounds.map((r) => [r.documentId, r]));
   const dueOf = new Map(dueDates.map((d) => [d.targetId, d]));
-  const detailed = docs.filter((doc) => {
+  const detailed = classic.filter((doc) => {
     const round = roundOf.get(doc.id);
     return (
       round && (authority.manager || doc.ownerId === authority.actor || round.approverIds.includes(authority.actor))
@@ -180,6 +289,9 @@ async function documentRounds(db, pid, docs, authority, range) {
   const decidedOf = new Map(decisions.map((d) => [d.roundId, d.decided]));
   const approvals = [];
   const deadlines = [];
+  const late = [];
+  const dueAtOf = new Map();
+  let level = 1;
   for (const doc of detailed) {
     const r = roundOf.get(doc.id);
     approvals.push({
@@ -192,36 +304,82 @@ async function documentRounds(db, pid, docs, authority, range) {
     if (r.status !== 'open') continue;
     const deadline = dueOf.get(doc.id);
     const dueAt = deadline?.dueAt ?? r.dueAt;
-    if (dueAt && dueAt >= range.start && dueAt < range.end)
+    dueAtOf.set(doc.id, dueAt);
+    if (dueInRange(dueAt, range))
       deadlines.push({ id: deadline?.id ?? r.id, documentId: doc.id, title: doc.title, dueAt });
   }
-  return { roundOf, approvals, deadlines: deadlines.sort((a, b) => a.dueAt - b.dueAt || a.id.localeCompare(b.id)) };
+  for (const doc of docs) {
+    const flow = processOf.get(doc.id);
+    const approval = flow && flowApproval(doc, flow, authority);
+    if (!approval) continue;
+    approvals.push(approval);
+    level = Math.max(level, flow.clearanceLevel ?? 1);
+    const dueAt = ['review', 'control'].includes(flow.stage) ? flow.deadlineAt : null;
+    dueAtOf.set(doc.id, dueAt);
+    const next = waitingOn(flow, asOf);
+    if (next?.overdue) late.push({ doc, stage: flow.stage, dueAt, ids: next.ids });
+    if (dueInRange(dueAt, range)) deadlines.push({ id: doc.id, documentId: doc.id, title: doc.title, dueAt });
+  }
+  late.sort((a, b) => a.dueAt - b.dueAt || a.doc.id.localeCompare(b.doc.id));
+  late.splice(OVERDUE_LIMIT);
+  const names = await resolveActorNames(
+    db,
+    late.flatMap(({ ids: waiting }) => waiting.slice(0, OVERDUE_NAMES)),
+  );
+  return {
+    roundOf,
+    processOf,
+    dueAtOf,
+    level,
+    approvals,
+    overdue: late.map(({ doc, stage, dueAt, ids: waiting }) => ({
+      documentId: doc.id,
+      code: doc.code,
+      title: doc.title,
+      stage,
+      dueAt,
+      waiting: waiting.length,
+      names: waiting
+        .slice(0, OVERDUE_NAMES)
+        .map((id) => names.get(id))
+        .filter(Boolean)
+        .map((person) => person.name || person.username),
+    })),
+    deadlines: deadlines.sort((a, b) => a.dueAt - b.dueAt || a.id.localeCompare(b.id)),
+  };
 }
 
-async function documentActivity(db, pid, docs, range) {
+async function documentActivity(db, pid, docs, range, readable) {
   const titles = new Map(docs.map((doc) => [doc.id, doc.title]));
-  if (!titles.size) return { rows: [], truncated: false };
+  if (!titles.size) return { rows: [], level: 1, truncated: false };
   const rows = await db.auditLog.findMany({
     where: {
       projectId: pid,
       entityType: 'spec-document',
       entityId: { in: [...titles.keys()] },
-      action: { in: ACTIVITY_ACTIONS },
+      action: { in: DOCUMENT_ACTIVITY_ACTIONS },
       createdAt: { gte: range.start, lt: range.end },
     },
     orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
     take: ACTIVITY_LIMIT + 1,
-    select: { id: true, createdAt: true, action: true, entityId: true },
+    select: { id: true, createdAt: true, action: true, entityId: true, actor: true, clearanceLevel: true },
   });
+  const shown = rows.slice(0, ACTIVITY_LIMIT);
+  const names = await resolveActorNames(
+    db,
+    shown.map((row) => row.actor),
+  );
   // Round audit messages can contain names, notes and counts of higher-classification items.
   return {
-    rows: rows.slice(0, ACTIVITY_LIMIT).map(({ id, createdAt, action, entityId }) => ({
-      id,
-      timestamp: createdAt,
-      action,
-      documentId: entityId,
-      message: titles.get(entityId),
+    rows: shown.map((row) => ({
+      id: row.id,
+      timestamp: row.createdAt,
+      action: row.action,
+      documentId: row.entityId,
+      message: titles.get(row.entityId),
+      actorName: activityActor(names, row, readable),
     })),
+    level: Math.max(1, ...shown.map((row) => row.clearanceLevel)),
     truncated: rows.length > ACTIVITY_LIMIT,
   };
 }
@@ -274,20 +432,39 @@ async function itemAndDocumentStats(db, ctx, docs, qualityHash) {
   const { pid, level, range, reqTypes, testTypes, coverageTypes, treeLinkType, completeAccess } = ctx;
   const ids = docs.map((doc) => doc.id);
   const projectScope = range.scope === 'project';
+  // Kartların kırpılmış bağlantı listesi kişisel kapsam dışındaki görünür üstleri içermez.
+  const visible = { projectId: pid, clearanceLevel: { lte: level } };
+  const edges =
+    ids.length && coverageTypes.length
+      ? await db.documentLink.findMany({
+          where: {
+            projectId: pid,
+            kind: { in: PARENT_KINDS },
+            fromDocument: visible,
+            toDocument: visible,
+            OR: [{ fromDocumentId: { in: ids } }, { toDocumentId: { in: ids } }],
+          },
+          select: { fromDocumentId: true, toDocumentId: true, kind: true },
+        })
+      : [];
+  const pairs = [...parentDocuments(edges)].flatMap(([child, parents]) =>
+    [...parents].map((parent) => [child, parent]),
+  );
   const [row] = await db.$queryRaw`
     WITH rq AS MATERIALIZED (
-      SELECT r.id, r.type, r."parentId", r.status, r.version, r."updatedAt"
+      SELECT r.id, r.type, r."parentId", r.status, r.version, r."updatedAt", r."clearanceLevel"
       FROM "Requirement" r WHERE r."projectId" = ${pid} AND r."deletedAt" IS NULL
         AND r."clearanceLevel" <= ${level} AND r.type = ANY(${reqTypes}::text[])
     ), tc AS MATERIALIZED (
-      SELECT t.id, t.version, t."updatedAt"
+      SELECT t.id, t.version, t."updatedAt", t."clearanceLevel"
       FROM "TestCase" t WHERE t."projectId" = ${pid} AND t."deletedAt" IS NULL
         AND t."clearanceLevel" <= ${level} AND t.type = ANY(${testTypes}::text[])
     ), nodes AS MATERIALIZED (
-      SELECT n.id, n."documentId", COALESCE(rq.id, tc.id) AS "itemId",
+      SELECT n.id, n."documentId", n.kind, COALESCE(rq.id, tc.id) AS "itemId",
         COALESCE(rq.version, tc.version) AS "itemVersion",
         CASE WHEN rq.id IS NOT NULL THEN 'requirement' WHEN tc.id IS NOT NULL THEN 'testcase' END AS "itemType",
-        GREATEST(n."updatedAt", rq."updatedAt", tc."updatedAt") AS "updatedAt"
+        GREATEST(n."updatedAt", rq."updatedAt", tc."updatedAt") AS "updatedAt",
+        GREATEST(n."clearanceLevel", rq."clearanceLevel", tc."clearanceLevel") AS "clearanceLevel"
       FROM "DocumentNode" n
       LEFT JOIN rq ON rq.id = n."requirementId"
       LEFT JOIN tc ON tc.id = n."testCaseId"
@@ -298,17 +475,29 @@ async function itemAndDocumentStats(db, ctx, docs, qualityHash) {
       SELECT r.* FROM rq r
       WHERE ${projectScope} OR EXISTS (SELECT FROM nodes n WHERE n."itemId" = r.id AND n."itemType" = 'requirement')
     ), test_scope AS MATERIALIZED (
-      SELECT t.id FROM tc t
+      SELECT t.id, t."clearanceLevel" FROM tc t
       WHERE ${projectScope} OR EXISTS (SELECT FROM nodes n WHERE n."itemId" = t.id AND n."itemType" = 'testcase')
     ), ends AS MATERIALIZED (
       SELECT id FROM req_scope UNION ALL SELECT id FROM test_scope
       UNION ALL SELECT g.id FROM "GlossaryTerm" g WHERE ${projectScope} AND g."projectId" = ${pid} AND g."deletedAt" IS NULL
     ), suspects AS MATERIALIZED (
-      SELECT l.id, l."fromId", l."toId"
+      SELECT l.id, l."fromId", l."toId", l."clearanceLevel"
       FROM "TraceabilityLink" l JOIN ends f ON f.id = l."fromId" JOIN ends t ON t.id = l."toId"
       WHERE l."projectId" = ${pid} AND l."clearanceLevel" <= ${level} AND l."isSuspect"
     ), expected AS (
       SELECT r.id, r."parentId" FROM req_scope r WHERE r.type = ANY(${coverageTypes}::text[])
+    ), parent_docs AS MATERIALIZED (
+      SELECT * FROM unnest(${pairs.map(([child]) => child)}::text[], ${pairs.map(([, parent]) => parent)}::text[]) AS p(child, parent)
+    ), missing_parents AS (
+      SELECT e.id FROM expected e JOIN nodes n ON n."itemId" = e.id AND n.kind = 'requirement'
+      WHERE EXISTS (SELECT FROM parent_docs d WHERE d.child = n."documentId")
+        AND NOT EXISTS (
+          SELECT FROM "TraceabilityLink" l JOIN rq p ON p.id = l."fromId"
+          JOIN "DocumentNode" pn ON pn."requirementId" = p.id AND pn.kind = 'requirement'
+          JOIN parent_docs d ON d.child = n."documentId" AND d.parent = pn."documentId"
+          WHERE l."projectId" = ${pid} AND l."toId" = e.id AND l.type = ${treeLinkType}
+            AND l."clearanceLevel" <= ${level} AND pn."projectId" = ${pid} AND pn."clearanceLevel" <= ${level}
+        )
     ), coverage_parents AS (
       SELECT e.id FROM expected e JOIN req_scope p ON p.id = e."parentId"
       UNION
@@ -348,11 +537,14 @@ async function itemAndDocumentStats(db, ctx, docs, qualityHash) {
         )
       GROUP BY fr."documentId" HAVING bool_and(fr.analyzed)
     )
-    SELECT (SELECT count(*)::int FROM req_scope) AS requirements,
+    SELECT GREATEST((SELECT max("clearanceLevel") FROM req_scope), (SELECT max("clearanceLevel") FROM test_scope),
+        (SELECT max("clearanceLevel") FROM nodes), (SELECT max("clearanceLevel") FROM suspects))::int AS "itemLevel",
+      (SELECT count(*)::int FROM req_scope) AS requirements,
       (SELECT count(*)::int FROM test_scope) AS tests,
       CASE WHEN ${completeAccess} THEN (SELECT count(*)::int FROM req_scope WHERE status = ${VERIFIED_STATUS}) END AS verified,
       (SELECT count(*)::int FROM coverage) AS "coverageExpected",
       (SELECT count(*)::int FROM coverage WHERE covered) AS covered,
+      (SELECT count(DISTINCT id)::int FROM missing_parents) AS "noParent",
       (SELECT jsonb_object_agg("documentId", jsonb_build_object('coverageExpected', expected, 'coverageCovered', covered))
        FROM (
          SELECT n."documentId", count(*)::int AS expected, count(*) FILTER (WHERE c.covered)::int AS covered
@@ -387,7 +579,7 @@ async function buildOverview(db, role, actor, pid, level, range, asOf) {
     reqTypes,
     testTypes,
     completeAccess,
-    coverageTypes: reqTypes.filter((type) => model.primaryParentTypesOf(type).length > 0),
+    coverageTypes: reqTypes.filter((type) => !canBeRoot(model, type)),
     treeLinkType: model.treeLinkType,
   };
   const [project, found, history] = await Promise.all([
@@ -401,10 +593,11 @@ async function buildOverview(db, role, actor, pid, level, range, asOf) {
   const manager = DOCUMENT_MANAGER_ROLES.includes(role.roleKey);
   const qualityHash = completeAccess && docs.length ? (await loadQualityContext(db, pid)).hash : null;
   const docIds = docs.map((d) => d.id);
+  const authority = { actor, manager, level };
   const [productView, rounds, activity, stats, owners, links] = await Promise.all([
     documentProducts(db, pid, docs, range.scope),
-    documentRounds(db, pid, docs, { actor, manager }, range),
-    documentActivity(db, pid, docs, range),
+    documentRounds(db, pid, docs, authority, range, asOf),
+    processReadable(db, pid, docs, authority).then((readable) => documentActivity(db, pid, docs, range, readable)),
     itemAndDocumentStats(db, context, docs, qualityHash),
     db.user.findMany({
       where: { id: { in: ownerIds } },
@@ -429,13 +622,11 @@ async function buildOverview(db, role, actor, pid, level, range, asOf) {
       code: d.code,
       ownerId: names.has(d.ownerId) ? d.ownerId : null,
       ownerName: names.get(d.ownerId) ?? null,
-      status: isDocumentCompleted(d)
-        ? 'completed'
-        : rounds.roundOf.has(d.id) || d.status === 'in_review'
+      status:
+        rounds.roundOf.get(d.id)?.status === 'open'
           ? 'inReview'
-          : d.status === 'obsolete'
-            ? 'obsolete'
-            : 'draft',
+          : (OVERVIEW_STATUS[documentStatusOf(d, rounds.processOf.get(d.id))] ?? 'draft'),
+      dueAt: rounds.dueAtOf.get(d.id) ?? null,
       pendingChanges: stats.pending?.[d.id] ?? 0,
       qualityIssues: stats.quality?.[d.id] ?? null,
       componentIds: [...productView.byDoc.get(d.id)],
@@ -458,6 +649,7 @@ async function buildOverview(db, role, actor, pid, level, range, asOf) {
     obsolete: truncated ? null : documents.filter((d) => d.status === 'obsolete').length,
     pendingChanges: truncated ? null : documents.reduce((n, d) => n + d.pendingChanges, 0),
     orphans: truncated ? null : documents.filter((d) => d.orphan).length,
+    noParent: truncated || !reqTypes.length ? null : stats.noParent,
     ...(truncated && range.scope === 'mine'
       ? { requirements: null, tests: null, verified: null, coverageExpected: null, covered: null, suspectLinks: null }
       : {
@@ -472,6 +664,15 @@ async function buildOverview(db, role, actor, pid, level, range, asOf) {
   return {
     asOf,
     project,
+    // Yanıta giren kayıtların en yüksek derecesi. Rapor ve resim bu işaretle çıkar.
+    marking: Math.max(
+      1,
+      ...docs.map((d) => d.clearanceLevel),
+      productView.level,
+      rounds.level,
+      activity.level,
+      stats.itemLevel ?? 1,
+    ),
     scope: range.scope,
     range: { from: range.from, to: range.to },
     counts,
@@ -482,6 +683,7 @@ async function buildOverview(db, role, actor, pid, level, range, asOf) {
     links: links.slice(0, LINK_LIMIT),
     approvals: rounds.approvals,
     deadlines: rounds.deadlines,
+    overdue: rounds.overdue,
     activity: activity.rows,
     availability: {
       history: history.series.length > 0 || history.prior !== null,
@@ -492,28 +694,63 @@ async function buildOverview(db, role, actor, pid, level, range, asOf) {
   };
 }
 
+async function readOverview(req, exportField) {
+  const asOf = new Date();
+  const range = overviewQuery(req.query, asOf);
+  const pid = req.params.pid;
+  const actor = req.auth.userId;
+  return prisma.$transaction(
+    async (db) => {
+      const role = await resolveProjectRole(db, pid, actor);
+      if (!role?.user?.isActive || role.user.roleKey === 'admin')
+        throw bad('Bu projeye erişim yetkiniz yok.', 403, 'PROJECT_ACCESS_DENIED');
+      if (!permits(role.permissions, 'read')) throw bad('Bu projeyi okuma yetkiniz yok.', 403, 'PERMISSION_DENIED');
+      const level = Math.min(currentClearance() ?? 1, req.auth.clearanceLevel ?? MAX_DATA_LEVEL);
+      return withAccessScope(
+        level,
+        async () => {
+          const result = await buildOverview(db, role, actor, pid, level, range, asOf);
+          // Kayıt çıktının derecesiyle yazılır. Yazılamazsa yanıt dönmez, çıktı da üretilmez.
+          if (exportField)
+            await withAccessScope(result.marking, async () => {
+              await audit(db, pid, {
+                action: 'EXPORT',
+                entityType: 'project',
+                entityId: pid,
+                actor,
+                field: exportField,
+                clearanceLevel: result.marking,
+                newValue: auditValue({ scope: range.scope, from: range.from, to: range.to, marking: result.marking }),
+                message: EXPORT_FIELDS[exportField],
+              });
+            });
+          return result;
+        },
+        actor,
+      );
+    },
+    { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 20_000 },
+  );
+}
+
 export function overviewRouter() {
   const router = express.Router({ mergeParams: true });
   router.get(
     '/overview',
     wrap(async (req, res) => {
       res.set('Cache-Control', 'no-store');
-      const asOf = new Date();
-      const range = overviewQuery(req.query, asOf);
-      const pid = req.params.pid;
-      const actor = req.auth.userId;
-      const result = await prisma.$transaction(
-        async (db) => {
-          const role = await resolveProjectRole(db, pid, actor);
-          if (!role?.user?.isActive || role.user.roleKey === 'admin')
-            throw bad('Bu projeye erişim yetkiniz yok.', 403, 'PROJECT_ACCESS_DENIED');
-          if (!permits(role.permissions, 'read')) throw bad('Bu projeyi okuma yetkiniz yok.', 403, 'PERMISSION_DENIED');
-          const level = Math.min(currentClearance() ?? 1, req.auth.clearanceLevel ?? MAX_DATA_LEVEL);
-          return withAccessScope(level, () => buildOverview(db, role, actor, pid, level, range, asOf), actor);
-        },
-        { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 20_000 },
-      );
-      res.json(result);
+      res.json(await readOverview(req));
+    }),
+  );
+  // Tarayıcıda üretilen çıktıdan önce çağrılır: rapor ve resim bu yanıtın verisi ve derecesiyle çıkar.
+  router.get(
+    '/overview/export',
+    wrap(async (req, res) => {
+      res.set('Cache-Control', 'no-store');
+      const { field } = req.query;
+      if (typeof field !== 'string' || !Object.hasOwn(EXPORT_FIELDS, field))
+        throw bad('field report-pdf, overview-png veya overview-svg olmalıdır.', 400, 'INVALID_FIELD');
+      res.json(await readOverview(req, field));
     }),
   );
   return router;

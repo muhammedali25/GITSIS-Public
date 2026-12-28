@@ -1,12 +1,14 @@
 import { useId, useLayoutEffect, useState } from 'react'
 import { useLang } from '../../context/LanguageContext.jsx'
+import { approvalText } from '../baselines/baselineUtils.js'
 import useReadAccessScope from '../../hooks/useReadAccessScope.js'
-import { getItemTimeline } from '../../services/itemTimelineService.js'
+import { loadStoryPage, mergeStoryEvents, storySnapshot } from './itemStory.js'
 import { getItemVersion, getItemVersionDiff } from '../../services/docBaselineService.js'
 import ContextActions, { actionTarget } from '../ui/ContextActions.jsx'
 import { Badge, Button } from '../ui/index.js'
-import { auditText } from '../../utils/serverText.js'
-import { formatDate, formatDateTime } from '../../utils/format.js'
+import { actionLabel as auditActionLabel, auditText, fixedReason } from '../../utils/serverText.js'
+import { formatDate, formatDateTime, withoutOperationIds } from '../../utils/format.js'
+import { sameRun } from '../../utils/versionRuns.js'
 
 export const TIMELINE_KINDS = [
   'version',
@@ -24,6 +26,8 @@ export const TIMELINE_KINDS = [
   'thread',
   'structure',
 ]
+
+const OTHER_KINDS = TIMELINE_KINDS.filter((kind) => kind !== 'version')
 
 const INITIAL_REQUEST = { kind: null, cursor: null }
 const EMPTY_RESULT = { request: null, events: [], nextCursor: null, error: null, snapshot: null }
@@ -90,10 +94,10 @@ function VersionDiff({ projectId, entityType, entityId, version, compare }) {
   const [view, setView] = useState(null)
   const from = version - 1
   const en = lang === 'en'
-  const show = en ? 'View Changes' : 'Değişiklikleri Gör'
-  const hide = en ? 'Hide Changes' : 'Değişiklikleri Gizle'
-  const openLabel = en ? 'View Version' : 'Sürümü Görüntüle'
-  const activeLabel = view?.single ? (en ? 'Hide Version' : 'Sürümü Gizle') : openLabel
+  const show = en ? 'View changes' : 'Değişiklikleri gör'
+  const hide = en ? 'Hide changes' : 'Değişiklikleri gizle'
+  const openLabel = en ? 'View version' : 'Sürümü görüntüle'
+  const activeLabel = view?.single ? (en ? 'Hide version' : 'Sürümü gizle') : openLabel
   const title = t('bl.ver.diffTitle', { a: from, b: version })
 
   async function load(single = false) {
@@ -226,7 +230,7 @@ function DiffBody({ diff, fields, title, projectId, entityType }) {
           projectId={projectId}
         />
       ))}
-      <AttributeChanges attributes={diff.attributes} />
+      <AttributeChanges attributes={diff.attributes} entityType={entityType} />
       <ApprovalChange approval={diff.approval} />
     </section>
   )
@@ -245,17 +249,33 @@ function actionLabel(t, event) {
 }
 
 function eventDetails(event, t, lang) {
+  if (event.historyId) {
+    const reply =
+      event.reply && ['COMMENT_CREATE', 'DOCUMENT_REVIEW_COMMENT'].includes(event.action)
+    const label = reply
+      ? t(
+          event.action === 'COMMENT_CREATE'
+            ? 'itemTimeline.thread.reply'
+            : 'itemTimeline.thread.reviewReply',
+        )
+      : auditActionLabel(event.action, t)
+    if (lang === 'tr' && event.summary) return [event.summary, event.actor]
+    const lead = label && label !== event.action ? label : t(`itemTimeline.kind.${event.kind}`)
+    // The server's localized summary may include authorized placement and reply context.
+    const context = event.summary?.split(' · ').slice(1).join(' · ')
+    return [lead, event.actor, context]
+  }
   const codeAndTitle = [event.code, event.title].filter(Boolean).join(' · ')
   switch (event.kind) {
     case 'version':
-      return [actionLabel(t, event), event.changedByName, event.changeNote]
+      return [actionLabel(t, event), event.changedByName, fixedReason(event.changeNote, t)]
     case 'vote':
       return [localized(t, `itemTimeline.vote.${event.decision}`), event.voterName, event.comment]
     case 'workflow':
       return [
         [event.fromState, event.toState].filter(Boolean).join(' → '),
         event.actorName,
-        event.reason,
+        fixedReason(event.reason, t),
       ]
     case 'review':
       return [codeAndTitle, actionLabel(t, event)]
@@ -286,14 +306,17 @@ function eventDetails(event, t, lang) {
       return [
         event.name,
         event.documentVersionLabel || event.label,
-        localized(t, `bl.sig.status.${event.signatureStatus}`),
+        event.approval && approvalText(event.approval, t),
+        // İmzacısı olmamak eksik değildir. Süreçte onaylanan sürümde de elektronik imza istenmez.
+        event.signatureStatus !== 'unsigned' &&
+          localized(t, `bl.sig.status.${event.signatureStatus}`),
       ]
     case 'suspect':
       return [actionLabel(t, event), event.originCode, event.clearResolution]
     case 'thread':
       return [actionLabel(t, event), event.createdByName, event.anchorQuote]
     case 'structure':
-      return [auditText(event.message, t, lang), event.actorName, event.reason]
+      return [withoutOperationIds(auditText(event.message, t, lang)), event.actorName]
     default:
       return []
   }
@@ -309,19 +332,27 @@ function suspectSecond(event, date) {
 }
 
 // Group after appending pages. An intervening event always ends a run.
+// Aynı kişinin kısa aralıklı kayıtları da tek satırdır (sürüm listesiyle aynı kural).
 function groupByDay(events) {
   const days = new Map()
   let previous = null
   for (const event of events) {
     const date = eventDate(event)
     const second = suspectSecond(event, date)
-    if (second !== null && second === previous?.second) {
+    const before = previous?.items.at(-1).event
+    if (
+      (second !== null && second === previous?.second) ||
+      (event.kind === 'version' &&
+        before?.kind === 'version' &&
+        previous.date?.toDateString() === date?.toDateString() &&
+        sameRun(before, event))
+    ) {
       previous.items.push({ event, date })
       continue
     }
     const key = date?.toDateString() ?? 'unknown'
     if (!days.has(key)) days.set(key, { key, date, rows: [] })
-    previous = { second, items: [{ event, date }] }
+    previous = { second, date, items: [{ event, date }] }
     days.get(key).rows.push(previous)
   }
   return [...days.values()]
@@ -330,19 +361,34 @@ function groupByDay(events) {
 function TimelineRow({ items, t, lang, item }) {
   const [first] = items
   if (items.length === 1) return <TimelineEvent {...first} t={t} lang={lang} item={item} />
-  const label = lang === 'en' ? 'suspect link events' : 'şüpheli bağ olayı'
+  const versions = first.event.kind === 'version'
+  const label = versions
+    ? [
+        t('bl.ver.run', { from: items.at(-1).event.version, to: first.event.version }),
+        first.event.changedByName,
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    : `${items.length} ${lang === 'en' ? 'suspect link events' : 'şüpheli bağ olayı'}`
   return (
     <li className="min-w-0 border-l border-ui-line pb-3 pl-3">
       <details>
         <summary className="ui-focus cursor-pointer rounded py-1 text-[13px] font-medium text-ui-text">
-          {items.length} {label}{' '}
+          {label}{' '}
           <time dateTime={first.event.at} className="ml-1 text-xs font-normal text-ui-text-3">
-            {formatDateTime(first.date)}
+            {formatDateTime(first.event.at)}
           </time>
         </summary>
         <ol className="ml-1.5 mt-2">
           {items.map(({ event, date }, index) => (
-            <TimelineEvent key={index} event={event} date={date} t={t} lang={lang} />
+            <TimelineEvent
+              key={index}
+              event={event}
+              date={date}
+              t={t}
+              lang={lang}
+              item={versions ? item : undefined}
+            />
           ))}
         </ol>
       </details>
@@ -353,6 +399,8 @@ function TimelineRow({ items, t, lang, item }) {
 function TimelineEvent({ event, date, t, lang, item }) {
   const [lead, ...details] = eventDetails(event, t, lang)
   const description = details.filter(Boolean).join(' · ')
+  // Yapı ve doküman olaylarında gerekçe kendi satırında okunur.
+  const reason = (event.historyId || event.kind === 'structure') && event.reason
   return (
     <li
       {...(event.kind === 'version' && actionTarget)}
@@ -366,7 +414,7 @@ function TimelineEvent({ event, date, t, lang, item }) {
         <Badge>{t(`itemTimeline.kind.${event.kind}`)}</Badge>
         {date && (
           <time dateTime={event.at} className="text-xs text-ui-text-3">
-            {formatDateTime(date)}
+            {formatDateTime(event.at)}
           </time>
         )}
       </div>
@@ -384,42 +432,70 @@ function TimelineEvent({ event, date, t, lang, item }) {
           {description}
         </p>
       )}
+      {reason && (
+        <p className="mt-0.5 whitespace-pre-wrap break-words text-xs text-ui-text-2">
+          {fixedReason(reason, t)}
+        </p>
+      )}
     </li>
   )
 }
 
-function ItemTimeline({ projectId, entityType, entityId }) {
+function ItemTimeline({ projectId, documentId, entityType, entityId, hideVersions }) {
   const { lang, t } = useLang()
+  const kinds = hideVersions ? OTHER_KINDS : TIMELINE_KINDS
   const [request, setRequest] = useState(INITIAL_REQUEST)
   const [result, setResult] = useState(EMPTY_RESULT)
 
   useLayoutEffect(() => {
     const controller = new AbortController()
     const { kind, cursor } = request
-    getItemTimeline(projectId, entityType, entityId, {
-      types: kind ? [kind] : undefined,
-      cursor,
-      signal: controller.signal,
-    })
+    loadStoryPage(
+      { projectId, documentId, entityType, entityId },
+      request,
+      controller.signal,
+      kinds,
+      !hideVersions,
+    )
       .then(({ events, nextCursor, counts, total, redacted }) => {
         if (controller.signal.aborted) return
         // Older redacted DTOs carry a category/date. Never render those rows.
         const visible = events.filter(
           (event) =>
-            TIMELINE_KINDS.includes(event.kind) &&
-            !event.redacted &&
-            (!kind || event.kind === kind),
+            kinds.includes(event.kind) && !event.redacted && (!kind || event.kind === kind),
         )
-        setResult((previous) => ({
-          request,
-          events: cursor ? [...previous.events, ...visible] : visible,
-          nextCursor,
-          error: null,
-          snapshot: kind || cursor ? previous.snapshot : { counts, total, redacted },
-        }))
+        setResult((previous) => {
+          const page = cursor ? [...previous.events, ...visible] : visible
+          const combined = documentId ? mergeStoryEvents(page) : page
+          const snapshot = kind
+            ? previous.snapshot
+            : documentId
+              ? storySnapshot(
+                  cursor ? previous.snapshot : null,
+                  combined,
+                  nextCursor,
+                  counts,
+                  redacted,
+                )
+              : cursor
+                ? previous.snapshot
+                : {
+                    counts,
+                    total: hideVersions ? total - (counts?.version || 0) : total,
+                    redacted,
+                  }
+          return { request, events: combined, nextCursor, error: null, snapshot }
+        })
         // One burst can fill the entire first page ahead of its version.
         // Follow just one cursor, retaining the first page even if that request fails.
-        if (!kind && !cursor && nextCursor && counts.version > 0 && visible.length > 1) {
+        if (
+          !hideVersions &&
+          !kind &&
+          !cursor &&
+          nextCursor &&
+          counts?.version > 0 &&
+          visible.length > 1
+        ) {
           const second = suspectSecond(visible[0], eventDate(visible[0]))
           if (second !== null && visible.every((e) => suspectSecond(e, eventDate(e)) === second)) {
             setRequest({ kind, cursor: nextCursor })
@@ -437,7 +513,7 @@ function ItemTimeline({ projectId, entityType, entityId }) {
         }))
       })
     return () => controller.abort()
-  }, [entityId, entityType, projectId, request])
+  }, [documentId, entityId, entityType, projectId, request, kinds, hideVersions])
 
   const pending = result.request !== request
   const sameFilter = result.request?.kind === request.kind
@@ -451,20 +527,22 @@ function ItemTimeline({ projectId, entityType, entityId }) {
     <section aria-label={t('itemTimeline.tab')} className="min-w-0 space-y-3 p-3">
       {snapshot && (
         <div role="group" aria-label={t('itemTimeline.filters')} className="flex flex-wrap gap-1.5">
-          {[null, ...TIMELINE_KINDS.filter((kind) => counts[kind] > 0)].map((kind) => (
-            <Button
-              key={kind || 'all'}
-              variant={request.kind === kind ? 'primary' : 'secondary'}
-              size="sm"
-              aria-pressed={request.kind === kind}
-              onClick={() => {
-                if (request.kind !== kind) setRequest({ kind, cursor: null })
-              }}
-            >
-              {t(kind ? `itemTimeline.kind.${kind}` : 'itemTimeline.all')}{' '}
-              {kind ? counts[kind] : snapshot.total}
-            </Button>
-          ))}
+          {[null, ...kinds.filter((kind) => counts[kind] === null || counts[kind] > 0)].map(
+            (kind) => (
+              <Button
+                key={kind || 'all'}
+                variant={request.kind === kind ? 'primary' : 'secondary'}
+                size="sm"
+                aria-pressed={request.kind === kind}
+                onClick={() => {
+                  if (request.kind !== kind) setRequest({ kind, cursor: null })
+                }}
+              >
+                {t(kind ? `itemTimeline.kind.${kind}` : 'itemTimeline.all')}{' '}
+                {kind ? counts[kind] : snapshot.total}
+              </Button>
+            ),
+          )}
         </div>
       )}
       {redacted > 0 && (
@@ -484,7 +562,10 @@ function ItemTimeline({ projectId, entityType, entityId }) {
               <ol className="ml-1.5">
                 {rows.map(({ items }, index) => (
                   <TimelineRow
-                    key={`${items[0].event.kind}:${items[0].event.at}:${index}`}
+                    key={
+                      items[0].event.historyId ??
+                      `${items[0].event.kind}:${items[0].event.at}:${items[0].event.version ?? index}`
+                    }
                     items={items}
                     item={{ projectId, entityType, entityId }}
                     t={t}
@@ -514,7 +595,7 @@ function ItemTimeline({ projectId, entityType, entityId }) {
           </Button>
         </div>
       )}
-      {!pending && !error && !events.length && (
+      {!pending && !error && !events.length && (!documentId || !result.nextCursor) && (
         <p role="status" className="text-[13px] text-ui-text-3">
           {t(request.kind ? 'itemTimeline.filteredEmpty' : 'itemTimeline.empty')}
         </p>
@@ -534,16 +615,26 @@ function ItemTimeline({ projectId, entityType, entityId }) {
   )
 }
 
-export default function TimelineTab({ projectId, entityType, entityId, itemVersion }) {
+// `hideVersions`: sürümler hemen üstte ayrı listedeyse burada tekrar edilmez, sayılara da girmez.
+export default function TimelineTab({
+  projectId,
+  documentId,
+  entityType,
+  entityId,
+  itemVersion,
+  hideVersions = false,
+}) {
   const access = useReadAccessScope(projectId)
   if (!access.enabled || !entityId || !['requirement', 'testcase'].includes(entityType)) return null
 
   return (
     <ItemTimeline
-      key={JSON.stringify([access.key, projectId, entityType, entityId, itemVersion])}
+      key={JSON.stringify([access.key, projectId, documentId, entityType, entityId, itemVersion])}
       projectId={projectId}
+      documentId={documentId}
       entityType={entityType}
       entityId={entityId}
+      hideVersions={hideVersions}
     />
   )
 }

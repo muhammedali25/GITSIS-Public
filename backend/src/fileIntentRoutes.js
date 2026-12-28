@@ -6,6 +6,8 @@ import { assertDocumentEdit } from './documentRounds.js';
 import { assertWorkflowAllowsEditTx } from './workflowRoutes.js';
 import { changeRequestBlockedIds } from './changeRequests.js';
 import { prepareRichText } from './richRefs.js';
+import { assertReviewReasonTx } from './changeNotePolicy.js';
+import { assertItemReviewReasonTx } from './placementHistory.js';
 import {
   assertNarrativeEditable,
   imagePlacementTx,
@@ -76,6 +78,8 @@ function write(req, work) {
 async function changeFileLink(req, removing) {
   return write(req, async (tx, fresh, pid) => {
     const doc = await writableDocument(tx, fresh, pid, req.params.docId);
+    // Gönderilmiş dokümanda dosya bağlama, görsel ekleme ve ayırma da gerekçe ister.
+    await assertReviewReasonTx(tx, doc.id, removing ? req.body?.reason : null);
     const existing = removing
       ? await tx.fileIntentLink.findFirst({
           where: { projectId: pid, documentId: doc.id, id: assertUuid(req.params.linkId) },
@@ -156,6 +160,7 @@ async function attachToRequirement(req) {
       await writableDocument(tx, fresh, pid, parent.documentId);
       await assertEditable(tx, 'documentNode', parent.id, fresh.auth.userId);
     }
+    await assertItemReviewReasonTx(tx, [id]);
     const file = await readFile(tx, pid, req.body?.fileId);
     checkLabel(file, row);
     const target = { projectId: pid, entityType: 'requirement', entityId: id, documentId: file.id };

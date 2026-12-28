@@ -238,7 +238,7 @@ export function dataModelRouter() {
       const toType = to ? endpointTypeKey(to.node, to.kind) : one(q.toType, 'toType');
       if (!fromType && !toType) throw bad('fromId/fromType ya da toId/toType gerekli.', 400, 'INVALID_FIELD');
       for (const key of [fromType, toType])
-        if (key && !model.itemType(key)) throw bad('Bilinmeyen madde tipi.', 400, 'UNKNOWN_ITEM_TYPE');
+        if (key && !model.itemType(key)) throw bad('Bilinmeyen madde türü.', 400, 'UNKNOWN_ITEM_TYPE');
       const linkType = one(q.linkType, 'linkType');
       // One-sided queries supply the picker with type metadata only. For an actual
       // pair the same ordered edge, lock and role gates apply as in check-bulk.
@@ -296,13 +296,13 @@ export function dataModelRouter() {
       const to = await resolveEndpoint(prisma, pid, toId);
       const perms = await userPermissions(prisma, req);
       if (!linkEndpointReadable(perms, from) || !linkEndpointReadable(perms, to))
-        throw bad('Bağ için geçersiz düğüm(ler).', 404, 'NOT_FOUND');
+        throw bad('Bağlantı için geçersiz düğüm(ler).', 404, 'NOT_FOUND');
       const lt = model.linkType(type);
       const permitted = !!lt?.isActive && linkPermitted(perms, lt, from, to);
       let v = model.validateLink(from.node, to.node, type, to.kind, { fromKind: from.kind, forCreate: true });
-      if (v.ok && !permitted) v = { ok: false, code: 'PERMISSION_DENIED', error: 'Bağ kurma yetkiniz yok.' };
+      if (v.ok && !permitted) v = { ok: false, code: 'PERMISSION_DENIED', error: 'Bağlantı kurma yetkiniz yok.' };
       if (v.ok && lockedEndpoint(req, from, to))
-        v = { ok: false, code: 'LOCKED_ENDPOINT', error: 'Kilitli maddeye bağ kurulamaz.' };
+        v = { ok: false, code: 'LOCKED_ENDPOINT', error: 'Kilitli maddeye bağlantı kurulamaz.' };
       if (v.ok) {
         const checkMap = await loadMapItemLinks(prisma, pid, [fromId, toId], model);
         v = checkMap(fromId, toId, type);
@@ -390,7 +390,7 @@ export function dataModelRouter() {
               entityType: 'dataModel',
               entityId: pid,
               newValue: added,
-              message: `Veri modeli: kurum profilindeki eksik öğeler eklendi (${added.itemTypes.length} tip, ${added.linkTypes.length} bağ tipi, ${added.rules} kural).`,
+              message: `Veri modeli: kurum profilindeki eksik öğeler eklendi (${added.itemTypes.length} tip, ${added.linkTypes.length} bağlantı tipi, ${added.rules} kural).`,
             },
           ],
         };
@@ -418,10 +418,10 @@ export function dataModelRouter() {
         const before = await tx.itemType.findUnique({
           where: { projectId_key: { projectId: pid, key: req.params.key } },
         });
-        if (!before) throw notFound('Madde tipi');
+        if (!before) throw notFound('Madde türü');
         if (before.kind === 'glossary') throw bad('Sözlük terimi tipi değiştirilemez.', 400, 'IMMUTABLE_FIELD');
         if (!BUILTIN_ITEM_TYPES.some((t) => t.key === before.key && t.kind === before.kind))
-          throw notFound('Madde tipi');
+          throw notFound('Madde türü');
         for (const field of ['nameTr', 'nameEn', 'level', 'permissionComponent']) {
           if (b[field] !== undefined && b[field] !== before[field])
             throw bad(`${field} değiştirilemez.`, 400, 'IMMUTABLE_FIELD');
@@ -455,7 +455,7 @@ export function dataModelRouter() {
   // ---- Bag tipleri -------------------------------------------------------
   const fixedLinks = wrap(async (req) => {
     await assertPerm(req, 'manage_data_model');
-    throw bad('Bağ türleri ve uçları sabittir.', 409, 'SYSTEM_TYPE');
+    throw bad('Bağlantı türleri ve uçları sabittir.', 409, 'SYSTEM_TYPE');
   });
   r.post('/data-model/link-types', fixedLinks);
   r.delete('/data-model/link-types/:key', fixedLinks);
@@ -467,7 +467,7 @@ export function dataModelRouter() {
     wrap(async (req, res) => {
       await assertPerm(req, 'manage_data_model');
       const b = req.body || {};
-      if (!BUILTIN_LINK_TYPES.some((t) => t.key === req.params.key)) throw notFound('Bağ tipi');
+      if (!BUILTIN_LINK_TYPES.some((t) => t.key === req.params.key)) throw notFound('Bağlantı tipi');
       for (const f of ['key', 'isSystem', 'definesTree', 'countsAsVerification'])
         if (b[f] !== undefined)
           throw bad(
@@ -479,10 +479,10 @@ export function dataModelRouter() {
         const before = await tx.linkType.findUnique({
           where: { projectId_key: { projectId: pid, key: req.params.key } },
         });
-        if (!before) throw notFound('Bağ tipi');
+        if (!before) throw notFound('Bağlantı tipi');
         const data = linkTypePatch(b);
         if (before.definesTree && data.isActive === false)
-          throw bad('Ağacı tanımlayan bağ tipi pasifleştirilemez.', 409, 'TREE_LINK_TYPE');
+          throw bad('Ağacı tanımlayan bağlantı türü pasifleştirilemez.', 409, 'TREE_LINK_TYPE');
         for (const field of ['category', 'permissionKey']) {
           if (b[field] !== undefined && b[field] !== before[field])
             throw bad(`${field} değiştirilemez.`, 400, 'IMMUTABLE_FIELD');
@@ -501,7 +501,7 @@ export function dataModelRouter() {
                   field: changed.join(','),
                   oldValue: Object.fromEntries(changed.map((k) => [k, before[k]])),
                   newValue: Object.fromEntries(changed.map((k) => [k, row[k]])),
-                  message: `Bağ tipi güncellendi: ${row.key} (${changed.join(', ')}).`,
+                  message: `Bağlantı tipi güncellendi: ${row.key} (${changed.join(', ')}).`,
                 },
               ]
             : [],
@@ -550,7 +550,7 @@ export function dataModelRouter() {
                   oldValue: Object.fromEntries(changed.map((k) => [k, before[k]])),
                   newValue: Object.fromEntries(changed.map((k) => [k, row[k]])),
                   reason: reason?.reason ?? null,
-                  message: `Bağ kuralı güncellendi: ${row.linkTypeKey}: ${row.fromItemType} -> ${row.toItemType} (${changed
+                  message: `Bağlantı kuralı güncellendi: ${row.linkTypeKey}: ${row.fromItemType} -> ${row.toItemType} (${changed
                     .map((k) => `${k}: ${before[k]} -> ${row[k]}`)
                     .join(
                       ', ',
@@ -656,7 +656,7 @@ async function guardTightening(tx, req, pid, rule, force) {
   if (total === 0) return null;
   if (!force)
     throw bad(
-      `Kural sıkılaştırılırsa ${linkHits} mevcut bağ ve ${parentHits} üst düğüm ilişkisi yeni kurala aykırı kalır. ` +
+      `Kural sıkılaştırılırsa ${linkHits} mevcut bağlantı ve ${parentHits} üst düğüm ilişkisi yeni kurala aykırı kalır. ` +
         'Onaylamak için force: true ve gerekçe gönderin. Aykırı kayıtlar tutarlılık raporunda listelenir. Mevcut kayıtlar korunur.',
       409,
       'RULE_IN_USE',

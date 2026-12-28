@@ -4,6 +4,7 @@
 //  hata gövdesi `err.data`, kod `err.code` içindedir (DOCUMENT_LINK_SELF / _EXISTS / _CYCLE).
 // ============================================================================
 import * as api from './apiClient.js'
+import { readSession } from './sessionStore.js'
 
 const base = (pid) => `/projects/${pid}`
 const enc = encodeURIComponent
@@ -34,6 +35,24 @@ export const deleteDocumentLink = (pid, linkId, reason) =>
 /** positions: [{ documentId, x, y, color? }] -> { saved } (color: '' | DOC_COLORS) */
 export const saveDocumentMapPositions = (pid, positions, frame) =>
   api.put(`${base(pid)}/document-map/positions`, { positions, ...(frame ? { frame } : {}) })
+
+/** Sayfa kapanırken bekleyen konumlar: `keepalive` istek sayfayla birlikte iptal olmaz. */
+export function saveDocumentMapPositionsKeepalive(pid, positions) {
+  try {
+    const s = readSession()
+    fetch(`/api${base(pid)}/document-map/positions`, {
+      method: 'PUT',
+      keepalive: true,
+      headers: {
+        'Content-Type': 'application/json',
+        ...(s?.accessToken ? { Authorization: `Bearer ${s.accessToken}` } : {}),
+      },
+      body: JSON.stringify({ positions }),
+    }).catch(() => {})
+  } catch {
+    /* en iyi çaba */
+  }
+}
 
 /** Not / çerçeve: body { kind: 'frame'|'note', x, y, w, h, text?, color? } -> 201 not. */
 export const createMapAnnotation = (pid, body) =>

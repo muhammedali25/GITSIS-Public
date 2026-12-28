@@ -13,7 +13,7 @@ export default function LinkRelationPreview({ type, from, to, detail = false }) 
       className="flex min-w-0 flex-col gap-1 rounded-lg border border-ui-line bg-ui-surface-2 px-3 py-2.5 text-left"
       data-testid={detail ? 'lw-detail-' + end : 'lw-preview-' + end}
     >
-      <span className="text-xs font-semibold capitalize text-ui-text-2">{role}</span>
+      <span className="text-xs font-semibold text-ui-text-2">{role}</span>
       {id(row) && (
         <span className="font-mono text-[13px] font-bold text-ui-accent-soft-fg [overflow-wrap:anywhere]">
           {id(row)}

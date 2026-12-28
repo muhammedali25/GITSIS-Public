@@ -122,7 +122,7 @@ export async function nextTdk28Ids(tx, pid, doc, { count = 1, test = false, grou
   if (!prefix) return null;
 
   // Use the same atomic counter as manual registrations and legacy writers.
-  // EH-P-0300-035 must never seed EH-P. Scan only on first use or a collision.
+  // PRJ-P-0300-035 must never seed PRJ-P. Scan only on first use or a collision.
   const ids = await reserveSeries(tx, pid, prefix, count);
   if (!test) await insertUsedIdentifiers(tx, pid, 'tdk28_requirement', ids);
   return ids;

@@ -6,9 +6,12 @@
 //  taşınan menülere (role=menu) tıklanırken kapanmaz: menü öğesinin açtığı
 //  pencere bu sütunun içinde çizilir, sütun gizlenirse pencere de kaybolurdu.
 // ============================================================================
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { Button } from '../ui/index.js'
 import { IconMore } from '../common/Icons.jsx'
+
+// Panel ile ekran kenarı arasında kalan en az boşluk (px).
+const EDGE = 8
 
 // İçerikteki düğme, grup ve sarmalayıcılar sütun genişliğine yayılır.
 const STACK =
@@ -38,6 +41,30 @@ export default function ToolPanel({
   )
   const root = useRef(null)
   const button = useRef(null)
+  const panel = useRef(null)
+  // Düğme dar ekranda satırın başına düşebilir. Sütun ekran dışına taşmasın diye yana kaydırılır,
+  // yüksekliği de ekranın altına göre kısalır ve kendi içinde kayar.
+  useLayoutEffect(() => {
+    if (!open) return undefined
+    const place = () => {
+      const el = panel.current
+      if (!el) return
+      el.style.right = '0px'
+      el.style.maxHeight = ''
+      const box = el.getBoundingClientRect()
+      const width = window.innerWidth
+      if (box.left < EDGE) el.style.right = `${box.left - EDGE}px`
+      else if (box.right > width - EDGE) el.style.right = `${box.right - width + EDGE}px`
+      el.style.maxHeight = `min(75vh, calc(100dvh - ${Math.max(0, Math.round(box.top))}px - 0.5rem))`
+    }
+    place()
+    window.addEventListener('resize', place)
+    window.visualViewport?.addEventListener('resize', place)
+    return () => {
+      window.removeEventListener('resize', place)
+      window.visualViewport?.removeEventListener('resize', place)
+    }
+  }, [open])
   useEffect(() => {
     if (!open) return undefined
     const dialogOpen = () => Boolean(document.querySelector('[role="dialog"][aria-modal="true"]'))
@@ -63,6 +90,7 @@ export default function ToolPanel({
       <Button
         ref={button}
         size={size}
+        data-icon-only=""
         aria-expanded={open}
         aria-controls={id}
         onClick={() => setOpen(!open)}
@@ -74,6 +102,7 @@ export default function ToolPanel({
         <IconMore size={14} />
       </Button>
       <div
+        ref={panel}
         id={id}
         role="group"
         aria-label={label}
@@ -82,7 +111,7 @@ export default function ToolPanel({
         // Pencere açıkken z katmanı kalkar: pencere sayfanın en üstünde çizilsin.
         className={
           open
-            ? `absolute right-0 top-full z-40 mt-1.5 flex max-h-[75vh] w-72 flex-col items-stretch gap-2 overflow-y-auto rounded-lg border border-ui-line bg-ui-surface p-3 shadow-e2 [&:has([aria-modal=true])]:z-auto ${STACK}`
+            ? `absolute right-0 top-full z-40 mt-1.5 flex max-h-[75vh] w-[min(18rem,calc(100vw-1rem))] flex-col items-stretch gap-2 overflow-y-auto rounded-lg border border-ui-line bg-ui-surface p-3 shadow-e2 [&:has([aria-modal=true])]:z-auto ${STACK}`
             : 'hidden'
         }
       >

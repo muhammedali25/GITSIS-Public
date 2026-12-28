@@ -22,6 +22,7 @@ import { activePublishedSourceGate } from './whatIfPublication.js';
 //   * Sinirlar: uzunluk, terim sayisi, ic ice derinlik, `in` listesi (QUERY_TOO_COMPLEX).
 // ============================================================================
 import { Prisma } from '@prisma/client';
+import { documentStatusSql } from './documentStatus.js';
 import { fold, FOLD_FROM, FOLD_TO } from './textFold.js';
 
 export const QUERY_LIMITS = Object.freeze({
@@ -280,7 +281,7 @@ export const PREDICATES = Object.freeze([
     aliases: ['var:bag', 'has:link'],
     args: 0,
     entities: RT,
-    label: { tr: 'Bağı var', en: 'Has links' },
+    label: { tr: 'Bağlantısı var', en: 'Has links' },
   },
   {
     key: 'has:document',
@@ -318,7 +319,7 @@ export const PREDICATES = Object.freeze([
     aliases: ['supheli'],
     args: 0,
     entities: RT,
-    label: { tr: 'Şüpheli bağı var', en: 'Has a suspect link' },
+    label: { tr: 'Şüpheli bağlantısı var', en: 'Has a suspect link' },
   },
   {
     key: 'open:findings',
@@ -353,14 +354,17 @@ export const PREDICATES = Object.freeze([
     aliases: ['bagli'],
     args: 1,
     entities: RT,
-    label: { tr: 'Bu tipte bağı var: linked(<bağ tipi>)', en: 'Has a link of type: linked(<link type>)' },
+    label: { tr: 'Bu türde bağlantısı var: linked(<bağlantı türü>)', en: 'Has a link of type: linked(<link type>)' },
   },
   {
     key: 'linkedTo',
     aliases: ['baglanan', 'linkedto', 'bagliolan'],
     args: '1-2',
     entities: ['requirement', 'testcase', 'defect'],
-    label: { tr: 'Şu öğeye bağlı: linkedTo(<kod>[, <bağ tipi>])', en: 'Linked to: linkedTo(<code>[, <link type>])' },
+    label: {
+      tr: 'Şu öğeye bağlı: linkedTo(<kod>[, <bağlantı türü>])',
+      en: 'Linked to: linkedTo(<code>[, <link type>])',
+    },
   },
   {
     key: 'inBaseline',
@@ -1203,7 +1207,7 @@ function col(entity, key) {
       return R('e.field');
     case 'verification':
     case 'status':
-      return R('e.status');
+      return entity === 'document' ? documentStatusSql(R('e')) : R('e.status');
     case 'approval':
       return R('e."approvalStatus"');
     case 'verdict':

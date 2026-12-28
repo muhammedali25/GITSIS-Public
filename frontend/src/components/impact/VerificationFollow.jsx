@@ -8,6 +8,7 @@
 //  (uyarı açılır alan arkasına saklanmaz). Yazma isteği, otomatik kapanış / onay /
 //  şüphe temizleme yoktur; kararlar verificationFollow.js içindedir.
 // ============================================================================
+import Mark from '../common/Mark.jsx'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useLang } from '../../context/LanguageContext.jsx'
 import useDataModel from '../../hooks/useDataModel.js'
@@ -50,7 +51,9 @@ export function FollowButton({ node, open, panelId, onToggle, buttonRef }) {
       data-testid={`vf-toggle-${node.id}`}
       className="ui-focus inline-flex h-6 items-center gap-1 rounded border border-ui-line bg-ui-surface px-1.5 text-[11px] font-semibold text-ui-text-2 hover:border-ui-accent hover:text-ui-text"
     >
-      <span aria-hidden="true">{open ? '▾' : '▸'}</span>
+      <span aria-hidden="true">
+        <Mark>{open ? '▾' : '▸'}</Mark>
+      </span>
       {t('vf.toggle')}
     </button>
   )
@@ -235,7 +238,7 @@ function FollowRow({ row, follow, requirementCode, panelId, onFilter }) {
     <>
       {expandable && (
         <span aria-hidden="true" className="text-ui-text-3">
-          {open ? '▾' : '▸'}
+          <Mark>{open ? '▾' : '▸'}</Mark>
         </span>
       )}
       {identity}
@@ -275,27 +278,27 @@ function FollowRow({ row, follow, requirementCode, panelId, onFilter }) {
                 key: 'details',
                 label: open
                   ? lang === 'en'
-                    ? 'Hide Details'
-                    : 'Ayrıntıları Gizle'
+                    ? 'Hide details'
+                    : 'Ayrıntıları gizle'
                   : row.kind === 'test'
                     ? lang === 'en'
-                      ? 'Show Run Details'
-                      : 'Koşum Ayrıntılarını Göster'
+                      ? 'Show run details'
+                      : 'Koşum ayrıntılarını göster'
                     : lang === 'en'
-                      ? 'Show Activity Records'
-                      : 'Faaliyet Kayıtlarını Göster',
+                      ? 'Show activity records'
+                      : 'Faaliyet kayıtlarını göster',
                 onSelect: toggle,
               },
               {
                 key: 'filter',
-                label: lang === 'en' ? 'Show Same Status' : 'Aynı Durumdakileri Göster',
+                label: lang === 'en' ? 'Show same status' : 'Aynı durumdakileri göster',
                 onSelect: () => onFilter(row.state),
               },
               (row.kind === 'test' || activityName === row.code) &&
                 visibleCodeAction(
                   row.code,
                   lang,
-                  lang === 'en' ? 'Copy Visible Code' : 'Görünen Kodu Kopyala',
+                  lang === 'en' ? 'Copy visible code' : 'Görünen kodu kopyala',
                 ),
             ]}
           />
@@ -411,7 +414,7 @@ export function FollowPanel({ projectId, node, id, onClose }) {
           )}
           {filter && (
             <Button size="sm" onClick={() => setFilter(null)}>
-              {t('vf.state.' + filter)} · {lang === 'en' ? 'Clear Filter' : 'Süzgeci Temizle'}
+              {t('vf.state.' + filter)} · {lang === 'en' ? 'Clear filter' : 'Süzgeci temizle'}
             </Button>
           )}
           {follow.rows.length > 0 && (

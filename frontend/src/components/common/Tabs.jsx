@@ -56,6 +56,13 @@ export function TabList({
     slideTimer.current = setTimeout(() => panel.classList.remove(cls), 300)
   }, [value, tabs, idPrefix])
   useEffect(() => () => clearTimeout(slideTimer.current), [])
+  // Şerit taşıyorsa seçili sekme görünür yere gelir; sayfa düşeyde oynamaz.
+  useEffect(() => {
+    const tab = refs.current[value]
+    const strip = tab?.parentElement
+    if (strip && strip.scrollWidth > strip.clientWidth)
+      tab.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+  }, [value])
   const move = (e, index) => {
     // Devre dışı sekmeler (tab.disabled) klavyeyle atlanır.
     const enabled = tabs.map((tb, i) => (tb.disabled ? -1 : i)).filter((i) => i >= 0)
@@ -93,6 +100,7 @@ export function TabList({
             onClick={() => !tab.disabled && onChange(tab.key)}
             onKeyDown={(e) => move(e, i)}
             data-testid={testIdPrefix ? `${testIdPrefix}${tab.key}` : undefined}
+            data-icon-only={tab.iconOnly ? '' : undefined}
             className={tabClassName(active, tab)}
           >
             {tab.content ?? tab.label}

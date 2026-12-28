@@ -5,9 +5,9 @@
 //    preset   hazır görünüm (tidm | gim | dm | methods | document | pair) ya da kayıtlı görünüm kimliği
 //             (pair: docs = satır belgesi, karşı belge — sıra korunur)
 //    docs     belge kimlikleri, virgülle ayrılmış (belge sayfasında tek belge `doc` ile gelir)
-//    scope    document | descendants | customer | requirements | project
+//    scope    document | descendants | customer | requirements | project | mine
 //    rows     item | chain
-//    gap      eksik bayrakları, virgülle (AND): noParent, noChild, noTest, noMethod, ...
+//    gap      eksik bayrakları, virgülle (AND): noLink, noParent, noChild, noTest, noMethod, ...
 //    cols     sıralı sütun anahtarları, virgülle (item.id, attr:<key>, link:<tip>:<yön> ...)
 //    view     belge sayfası kipi: write | table | history
 //    method, status, warning, responsibleId, q   süzgeçler (q yalnız istemcide aranır)
@@ -45,8 +45,10 @@ export const MATRIX_SCOPES = Object.freeze([
   'customer',
   'requirements',
   'project',
+  'mine',
 ])
 export const MATRIX_GAPS = Object.freeze([
+  'noLink',
   'noParent',
   'noChild',
   'noTest',
@@ -57,9 +59,14 @@ export const MATRIX_GAPS = Object.freeze([
   'notAssessed',
   'anyGap',
   'noPair',
+  'testNotRun',
+  'testFailed',
+  'unassigned',
+  'tbd',
+  'openComments',
 ])
 export const MATRIX_VIEWS = Object.freeze(['write', 'table', 'history'])
-export const MATRIX_METHODS = Object.freeze(['T', 'D', 'A', 'C', 'I'])
+export const MATRIX_METHODS = Object.freeze(['T', 'D', 'A', 'C', 'I', 'E'])
 export const COMPLIANCE_STATUSES = Object.freeze([
   'compliant',
   'partial',

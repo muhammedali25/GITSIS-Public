@@ -252,6 +252,9 @@ function EntityRowImpl({
     codePrefix && code?.startsWith(codePrefix) ? code.slice(codePrefix.length) : code
 
   const renderCell = (key, r, ctx) => {
+    // Düzenle, Sil ve Taşı'nın kapalı olma nedeni: onaylı madde ya da maddenin dokümanı.
+    const closed = ctx.locked ? t('tbl.lockedAction') : ctx.editBlock
+    const moveClosed = ctx.locked ? t('tbl.lockedAction') : ctx.moveBlock
     const needsBadge = ctx.needsReview ? (
       <Badge
         tone="warn"
@@ -619,12 +622,17 @@ function EntityRowImpl({
             items.push({
               key: 'edit',
               label: t('tbl.edit'),
-              disabled: ctx.locked,
-              reason: ctx.locked ? t('tbl.lockedAction') : undefined,
+              disabled: Boolean(closed),
+              reason: closed || undefined,
               onSelect: () => onEdit(r),
             })
           if (onCopyLink)
-            items.push({ key: 'copy', label: t('tbl.copyLink'), onSelect: () => onCopyLink(r) })
+            items.push({
+              key: 'copy',
+              glyph: 'copyLink',
+              label: t('tbl.copyLink'),
+              onSelect: () => onCopyLink(r),
+            })
           if (onImpact)
             items.push({ key: 'impact', label: t('tbl.impact'), onSelect: () => onImpact(r) })
           if (ctx.canLinks && onManageLinks)
@@ -640,8 +648,8 @@ function EntityRowImpl({
             items.push({
               key: 'move',
               label: t('tree.move'),
-              disabled: ctx.locked,
-              reason: ctx.locked ? t('tbl.lockedAction') : undefined,
+              disabled: Boolean(moveClosed),
+              reason: moveClosed || undefined,
               onSelect: () => onMove(r),
             })
           if (onDuplicate && ctx.canDuplicate)
@@ -672,7 +680,8 @@ function EntityRowImpl({
               key: 'delete',
               label: ctx.locked ? t('tbl.lockedAction') : t('tbl.delete'),
               danger: true,
-              disabled: ctx.locked,
+              disabled: Boolean(closed),
+              reason: ctx.locked ? undefined : closed || undefined,
               separatorBefore: true,
               testId: `row-delete-${r.id}`,
               onSelect: () => onDelete(r),
@@ -691,9 +700,9 @@ function EntityRowImpl({
               )}
               {ctx.canEdit && onEdit && (
                 <IconButton
-                  label={ctx.locked ? t('tbl.lockedAction') : t('tbl.edit')}
+                  label={closed || t('tbl.edit')}
                   size="sm"
-                  disabled={ctx.locked}
+                  disabled={Boolean(closed)}
                   onClick={() => onEdit(r)}
                   data-testid={`row-edit-${r.id}`}
                 >
@@ -773,11 +782,11 @@ function EntityRowImpl({
             )}
             {onMove && ctx.canMove && (
               <button
-                onClick={() => !ctx.locked && onMove(r)}
-                disabled={ctx.locked}
+                onClick={() => !moveClosed && onMove(r)}
+                disabled={Boolean(moveClosed)}
                 className="btn-ghost !px-2 !py-1.5 text-slate-500 disabled:cursor-not-allowed disabled:opacity-40 hover:text-slate-800 dark:hover:text-slate-100"
-                title={ctx.locked ? t('tbl.lockedAction') : t('tree.move')}
-                aria-label={`${ctx.locked ? t('tbl.lockedAction') : t('tree.move')}: ${r.text_id || ''}`}
+                title={moveClosed || t('tree.move')}
+                aria-label={`${moveClosed || t('tree.move')}: ${r.text_id || ''}`}
                 data-testid={`row-move-${r.id}`}
               >
                 <IconMove size={16} />
@@ -785,11 +794,11 @@ function EntityRowImpl({
             )}
             {ctx.canEdit && onEdit && (
               <button
-                onClick={() => !ctx.locked && onEdit(r)}
-                disabled={ctx.locked}
+                onClick={() => !closed && onEdit(r)}
+                disabled={Boolean(closed)}
                 className="btn-ghost !px-2 !py-1.5 disabled:cursor-not-allowed disabled:opacity-40"
-                title={ctx.locked ? t('tbl.lockedAction') : t('tbl.edit')}
-                aria-label={ctx.locked ? t('tbl.lockedAction') : t('tbl.edit')}
+                title={closed || t('tbl.edit')}
+                aria-label={closed || t('tbl.edit')}
                 data-testid={`row-edit-${r.id}`}
               >
                 <IconEdit size={16} />
@@ -797,11 +806,11 @@ function EntityRowImpl({
             )}
             {ctx.canDelete && onDelete && (
               <button
-                onClick={() => !ctx.locked && onDelete(r)}
-                disabled={ctx.locked}
+                onClick={() => !closed && onDelete(r)}
+                disabled={Boolean(closed)}
                 className="btn-ghost !px-2 !py-1.5 text-rose-500 hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-40 dark:hover:bg-rose-950/40"
-                title={ctx.locked ? t('tbl.lockedAction') : t('tbl.delete')}
-                aria-label={ctx.locked ? t('tbl.lockedAction') : t('tbl.delete')}
+                title={closed || t('tbl.delete')}
+                aria-label={closed || t('tbl.delete')}
                 data-testid={`row-delete-${r.id}`}
               >
                 <IconTrash size={16} />

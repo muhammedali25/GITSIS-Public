@@ -7,7 +7,7 @@ const rows = [
   [
     'BASELINE_SAFETY_COPY',
     'Otomatik yedek baseline olarak işaretlenemez.',
-    'A safety copy cannot be marked as a baseline.',
+    'An automatic backup cannot be marked as a baseline.',
   ],
   [
     'BASELINE_SET_MODULES_REQUIRED',
@@ -60,21 +60,21 @@ const rows = [
   ],
   [
     'SNAPSHOT_INTEGRITY_FAILED',
-    'Anlık görüntünün içerik özeti doğrulanamadı.',
-    'The snapshot content hash could not be verified.',
+    'Proje kaydının içerik özeti doğrulanamadı.',
+    'The content hash of the project record could not be verified.',
   ],
   [
     'SNAPSHOT_NAME_EXISTS',
-    'Bu adla bir anlık görüntü zaten var.',
-    'A snapshot with this name already exists.',
+    'Bu adla bir proje kaydı zaten var.',
+    'A project record with this name already exists.',
   ],
-  ['SNAPSHOT_NAME_REQUIRED', 'Anlık görüntünün adı zorunludur.', 'A snapshot name is required.'],
+  ['SNAPSHOT_NAME_REQUIRED', 'Kaydın adı zorunludur.', 'The project record needs a name.'],
   ['SNAPSHOT_NO_CHANGES', 'Geri yüklenecek bir fark yok.', 'There are no changes to restore.'],
-  ['SNAPSHOT_NOT_FOUND', 'Anlık görüntü bulunamadı.', 'The snapshot was not found.'],
+  ['SNAPSHOT_NOT_FOUND', 'Proje kaydı bulunamadı.', 'The project record was not found.'],
   [
     'SNAPSHOT_RESTORE_CONFLICT',
-    'Geri yüklenecek kaydın kodu veya parça numarası başka bir kayıtla çakışıyor.',
-    'A record to restore has an identifier or part number already used by another record.',
+    'Geri yüklenecek kaydın kodu ya da parça numarası başka bir kayıtla çakışıyor. Önizlemeyi yeniden açıp çakışmalara bakın.',
+    'A record to restore has a code or part number already used by another record. Open the preview again and check the conflicts.',
   ],
   ['UPLOAD_LIMIT_EXCEEDED', 'Dosya yükleme sınırı aşıldı.', 'The upload limit was exceeded.'],
 ]

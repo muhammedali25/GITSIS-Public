@@ -1,5 +1,46 @@
 /* Liste hareketleri ve Bağ kur ayracı. Hareket sınıfları prefers-reduced-motion'a uyar. */
 
+/* Sıkı görünümde de sarılan metin ve dokunma hedefleri satırı büyütebilir. */
+.ml-density[data-density='compact'] tbody > tr > td {
+  height: var(--ui-row-compact);
+  padding-block: 0.25rem;
+}
+.ml-density[data-density='comfortable'] tbody > tr > td {
+  height: var(--ui-row-comfortable);
+  padding-block: 0.75rem;
+}
+
+/* ---- Doküman listesi: işlem sütunu yalnız liste yana kayarken gölgeyle ayrılır ---- */
+.gx-doc-list {
+  container-type: inline-size;
+}
+@media (min-width: 640px) {
+  .gx-doc-list :is(th, td):first-child {
+    padding-left: 1rem;
+  }
+}
+@container (max-width: 1105px) {
+  .gx-doc-list .gx-stuck {
+    box-shadow: -6px 0 6px -6px rgb(0 0 0 / 0.4);
+  }
+}
+
+/* Tablo sığıyorsa işlem sütunu hiçbir şeyi örtmez: cam kartta kendi zemini bant gibi durmasın. */
+@container (min-width: 1106px) {
+  [data-palette='modern'].dark .gx-doc-list .gx-stuck {
+    background-color: transparent;
+    background-image: none;
+  }
+}
+
+/* Klasik temada düğmeler yazılıdır; telefonda arama ile süzgeç kendi satırını alır. */
+@media (max-width: 639px) {
+  [data-palette='classic'] .gx-view-filters {
+    order: -1;
+    flex-basis: 100%;
+  }
+}
+
 /* ---- Bağ kur: yeniden boyutlanır paneller (yalnız yan yana düzende) ---- */
 .lw-pane-wrap {
   display: flex;
@@ -167,6 +208,14 @@ tr[data-motion='collapse'] .ml-cell {
 }
 .ml-sort-arrow[data-dir='desc'] {
   transform: rotate(180deg);
+}
+
+html[data-motion='reduced']
+  :is(.gx-skeleton, tr[data-motion], tr[data-motion] > td, .ml-cell, .ml-expand, .ml-roll) {
+  animation: none;
+}
+html[data-motion='reduced'] :is(.ml-row-actions, .ml-sort-arrow) {
+  transition: none;
 }
 
 @media (prefers-reduced-motion: reduce) {

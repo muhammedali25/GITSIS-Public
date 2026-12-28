@@ -5,7 +5,7 @@ import HeadingHelp from '../common/HeadingHelp.jsx'
 //  komut paleti + kısayollar. Uzman modüller (utils/expertModules.js) kapalıyken sayfaları ne rayda
 //  ne alt gezinmede ne de palette görünür; adresleri çalışmaya devam eder.
 // ============================================================================
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useApp } from '../../context/AppContext.jsx'
 import ListTruncatedBanner from '../common/ListTruncatedBanner.jsx'
@@ -19,7 +19,7 @@ import { getDisplayLabel } from '../../utils/format.js'
 import { sharedCodePrefix } from '../../utils/traceState.js'
 import { pushRecent, readRecent, useUiPref } from '../../utils/uiPrefs.js'
 import { emitNotice } from '../../utils/notify.js'
-import { PAGE_SUB_KEY, TITLE_KEY } from './pageTitles.js'
+import { TITLE_KEY } from './pageTitles.js'
 import { chainPageAllowed, chainPageOf } from './chainRegistry.js'
 import { DELIVERABLE_PRESETS } from '../../pages/matrix/deliverables.js'
 import useExpertModules from '../../hooks/useExpertModules.js'
@@ -27,7 +27,7 @@ import { EXPERT_MODULE_KEYS } from '../../utils/expertModules.js'
 import { loadHazardModule, setActiveHazardProject } from '../../utils/hazardStore.js'
 import { useSpecDocuments } from '../spec/useSpecResources.js'
 import { useWorkCounts } from '../../hooks/useWorkCounts.js'
-import { workBadges } from './WorkBadge.jsx'
+import { groupBadge, workBadges } from './WorkBadge.jsx'
 import { useMediaQuery } from '../ui/index.js'
 import CommandPalette from './CommandPalette.jsx'
 import TopProgress from './TopProgress.jsx'
@@ -35,20 +35,24 @@ import '../../styles/motion-shell.css'
 import { openQueryQuestion, useAvailableQueryQuestion } from '../query/useQuestionAvailability.js'
 import CommandActionDialog from './actions/CommandActionDialog.jsx'
 import { commandRecordLocation } from './actions/commandIntents.js'
-import { searchProject } from '../../services/searchService.js'
+import { defectAccess, searchPalette } from './defectSearch.js'
 import ShellRail from './ShellRail.jsx'
 import { useNotifications } from '../../hooks/useNotifications.js'
 import ShellTopbar from './ShellTopbar.jsx'
 import ShortcutsHelp from './ShortcutsHelp.jsx'
 import { settingsTabs } from '../../pages/settings/settingsTabs.js'
-import HelpSheet from './HelpSheet.jsx'
+import HelpSheet, { PROJECTS_TARGET } from './HelpSheet.jsx'
+import { PAGE_WORDS, SETTINGS_WORDS } from './searchWords.js'
+import { libraryFile } from '../../utils/libraryFile.js'
 import ConnectionBanner from './ConnectionBanner.jsx'
 import { favoriteKey, useFavorites } from './useFavorites.js'
 import SubNav from './SubNav.jsx'
 import { ShellContext } from './ShellContext.jsx'
 import { buildCreateActions } from './createActions.js'
 import { useShellShortcuts } from './shortcuts.js'
+import { arrive, useFloatingBars } from '../../utils/glassMotion.js'
 import {
+  RAIL_DRAWER,
   UTILITY_PAGES,
   buildWorkspaceNav,
   visibleWorkspaces,
@@ -61,6 +65,7 @@ const EMPTY = []
 // Sayfanın KENDİ görünür başlığı olanlar: kabuk ikinci bir başlık çizmez (klasik görünümdeki
 // çift başlık sadeleşir). OWN_H1: sayfa h1 çizer; OWN_H2: yalnız h2 çizer -> kabuk görünmez h1 ekler.
 const OWN_H1 = new Set([
+  'glossary',
   'spec-documents',
   'product-tree',
   'document-library',
@@ -68,14 +73,17 @@ const OWN_H1 = new Set([
   'outputs',
   'traceability-export',
   'traceability-import',
+  'review',
+  'my-work',
 ])
-const OWN_H2 = new Set(['pbs-tree', 'glossary', 'suspect', 'documents'])
+const OWN_H2 = new Set(['pbs-tree', 'suspect', 'documents'])
 
-// V6: Çıktılar sayfasından açılan tek "Bağ matrisi": alt gezinmede sekmesi yoktur ama palette bulunur;
-// teslim edilen üç matris paletteki hazır görünüm eylemleridir (sayfayı o görünümle açar).
+// Teslim edilen üç matris, Bağlantı Tablosu sayfasının paletteki hazır görünüm eylemleridir.
 const OUTPUT_MATRIX_PAGE = 'link-matrix'
 // "Bana atananlar" adresi İşlerim sayfasını açar; gezinmede İşlerim etkin görünür.
 const NAV_ALIAS = { 'my-work': 'review', 'spec-baselines': 'snapshots' }
+// Kendi sekmesi olmayan bildirim listesinde İşlerim sekmesi etkin kalır, sayfa adı değişmez.
+const TAB_ALIAS = { notifications: 'review' }
 
 /** Kayıt -> sayfa anahtarı (komut paleti ve `?item=` bağı). */
 export function pageOfRecord(kind, record) {
@@ -119,9 +127,12 @@ export default function ShellV2({
   const [recentTick, setRecentTick] = useState(0)
   // Sayfanın bildirdiği konum izi (belge sayfası): çalışma alanından sonraki parçalar.
   const [pageCrumbs, setPageCrumbs] = useState(null)
+  // Sayfanın açık kayıt için bildirdiği arama eylemleri (belge sayfası): `run.open` sayfada çalışır.
+  const [pageActions, setPageActions] = useState(null)
   // V3: üç yerin ADI 1366 px'te de görünmeli (yalnız simge yeni kullanıcıya bir şey söylemez); ray
   // ancak 1280 px'in altında kendiliğinden daralır. Kullanıcı yine elle daraltabilir ( [ ).
   const compact = useMediaQuery('(max-width: 1279px)')
+  const railIsDrawer = useMediaQuery(RAIL_DRAWER)
 
   const { documents: specDocuments } = useSpecDocuments(projectId, can('read'))
   const openDocId = pageKey === 'spec-document' ? params.get('doc') : null
@@ -181,8 +192,11 @@ export default function ShellV2({
   )
   const crumbs = useMemo(() => {
     const list = []
-    if (wsId === 'utility') list.push({ label: t('shell.utilities') })
-    else if (ws) {
+    if (wsId === 'utility') {
+      // Menüde yeri olmayan araç (arama sayfası) için "Araçlar" adımı yazılmaz.
+      if (UTILITY_PAGES.find((u) => u.key === page)?.rail !== false)
+        list.push({ label: t('shell.utilities') })
+    } else if (ws) {
       // Menüde girdisi olmayan alan (uzman modülü kapalı sayfa) tıklanamaz: gidilecek yer yoktur.
       const target = navByWs[ws.id]?.[0]?.id || ws.home
       list.push({ label: t(ws.labelKey), onClick: target ? () => onNavigate(target) : undefined })
@@ -196,7 +210,7 @@ export default function ShellV2({
         mono: true,
       })
     return list
-  }, [ws, wsId, pageLabel, openRecord, navByWs, onNavigate, t, shortCodeOf, pageCrumbs])
+  }, [ws, wsId, page, pageLabel, openRecord, navByWs, onNavigate, t, shortCodeOf, pageCrumbs])
 
   // Açık kayıt "son açılanlar"a yazılır (palette).
   useEffect(() => {
@@ -211,6 +225,18 @@ export default function ShellV2({
     })
     setRecentTick((n) => n + 1)
   }, [openRecord, itemId, projectId, currentUser?.id])
+  // Açık doküman da yazılır; adı ve kodu saklanmaz, güncel listeden okunur. Doküman içinde açılan
+  // maddeler onu listeden düşürmesin diye madde değişince de en üste alınır.
+  const openDocKnown = Boolean(openDocId && specDocuments?.some((d) => d.id === openDocId))
+  useEffect(() => {
+    if (!openDocKnown || !projectId) return
+    pushRecent(currentUser?.id ?? null, projectId, {
+      id: `document:${openDocId}`,
+      kind: 'document',
+      recordId: openDocId,
+    })
+    setRecentTick((n) => n + 1)
+  }, [openDocKnown, openDocId, openRecord, projectId, currentUser?.id])
 
   // --- Palet verisi -----------------------------------------------------------
   const queryQuestionTarget = useAvailableQueryQuestion(projectId)
@@ -238,9 +264,15 @@ export default function ShellV2({
           hint: t(w.labelKey),
           page: it.target?.page || it.id,
           search: it.target?.search,
-          keywords:
-            it.id === 'outputs' ? ['Çıktılar', 'Outputs'] : it.target ? [it.label] : undefined,
+          keywords: PAGE_WORDS[it.id] || (it.target ? [it.label] : undefined),
         })
+    if (chainPageAllowed(chainPageOf('notifications'), can))
+      push({
+        id: 'notifications',
+        label: t('review.nav.notifications'),
+        hint: t('sn.ws.work'),
+        page: 'notifications',
+      })
     // Belgeler kodu ve başlığıyla aranır; seçilince belge açılır.
     for (const d of specDocuments || [])
       push({
@@ -250,24 +282,46 @@ export default function ShellV2({
         page: 'spec-document',
         search: `doc=${encodeURIComponent(d.id)}`,
         keywords: [d.code],
+        doc: d,
         fav: { entityType: 'document', entityId: d.id, code: d.code, title: d.title },
       })
     const matrixEntry = chainPageOf(OUTPUT_MATRIX_PAGE)
     const matrixOn = Boolean(matrixEntry && chainPageAllowed(matrixEntry, can))
-    if (matrixOn)
-      push({
-        id: OUTPUT_MATRIX_PAGE,
-        label: t(matrixEntry.labelKey),
-        hint: t('sn.ws.outputs'),
-        page: OUTPUT_MATRIX_PAGE,
-        keywords: ['matris', 'matrix', 'izlenebilirlik', 'traceability', 'uyum', 'doğrulama'],
-      })
     for (const it of navByWs.overview || [])
-      push({ id: it.id, label: it.label, hint: t('shell.utilities'), page: it.id })
+      push({
+        id: it.id,
+        label: it.label,
+        hint: t('shell.utilities'),
+        page: it.id,
+        keywords: PAGE_WORDS[it.id],
+      })
     for (const u of UTILITY_PAGES)
       if (!u.needsSettings || showSettings)
-        push({ id: u.key, label: t(u.labelKey), hint: t('shell.utilities'), page: u.key })
-    push({ id: 'account', label: t('account.nav'), hint: t('shell.utilities'), page: 'account' })
+        push({
+          id: u.key,
+          label: t(u.labelKey),
+          hint: t('shell.utilities'),
+          page: u.key,
+          keywords: PAGE_WORDS[u.key],
+        })
+    // Proje ayarlarının kişiye açık sekmeleri adıyla ve yapılan işin sözcükleriyle bulunur.
+    if (showSettings)
+      for (const tab of settingsTabs({ isProjectLead, can, modules: features }))
+        push({
+          id: `settings:${tab.key}`,
+          label: t(tab.labelKey || `nav2.set.tab.${tab.key}`),
+          hint: t('settings.nav'),
+          page: 'project-settings',
+          search: `tab=${tab.key}`,
+          keywords: SETTINGS_WORDS[tab.key],
+        })
+    push({
+      id: 'account',
+      label: t('account.nav'),
+      hint: t('shell.utilities'),
+      page: 'account',
+      keywords: PAGE_WORDS.account,
+    })
     const flat = (entries) => entries.flatMap((e) => [e, ...flat(e.children || [])])
     for (const c of flat(navByWs.componentEntries || []))
       push({
@@ -277,7 +331,8 @@ export default function ShellV2({
         page: c.key,
       })
     const actions = [
-      ...buildCreateActions({ can, t, features }).map((a) => ({
+      ...(pageActions || []),
+      ...buildCreateActions({ can, t, features, isProjectLead }).map((a) => ({
         id: a.id,
         label: a.label,
         hint: t('shell.palette.create'),
@@ -288,11 +343,17 @@ export default function ShellV2({
         ? DELIVERABLE_PRESETS.map((key) => ({
             id: `act:matrix:${key}`,
             label: t('lmp.palette.preset', { name: t(`matrix.preset.${key}`) }),
-            hint: t('sn.ws.outputs'),
+            hint: t('sn.ws.docs'),
             keywords: ['matris', 'matrix', t(`matrix.preset.${key}`)],
             run: { page: OUTPUT_MATRIX_PAGE, search: `preset=${key}` },
           }))
         : []),
+      {
+        id: 'act:overdue',
+        label: t('spec.palette.overdue'),
+        keywords: ['geciken', 'gecikme', 'son tarih', 'süre', 'overdue', 'deadline', 'due'],
+        run: { page: 'dashboard' },
+      },
       { id: 'act:shortcuts', label: t('shell.sc.title'), shortcut: '?', run: { special: 'help' } },
       { id: 'act:projects', label: t('shell.allProjects'), run: { special: 'projects' } },
       // Kapalı uzman modüller yalnız adı aranınca, sonuçların sonunda çıkar; ayara götürür (açmaz).
@@ -341,6 +402,7 @@ export default function ShellV2({
     workspaces,
     navByWs,
     can,
+    isProjectLead,
     t,
     requirements,
     testCases,
@@ -349,6 +411,7 @@ export default function ShellV2({
     canAskQuestion,
     specDocuments,
     features,
+    pageActions,
   ])
 
   const recent = useMemo(
@@ -361,6 +424,16 @@ export default function ShellV2({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [currentUser?.id, projectId, recentTick, paletteOpen, t],
   )
+
+  // Menüdeki "Son açılan" satırı: yalnız hâlâ okunabilen ve şu an açık olmayan doküman.
+  const lastDocument = useMemo(() => {
+    for (const entry of recent) {
+      const doc =
+        entry.kind === 'document' && specDocuments?.find((row) => row.id === entry.recordId)
+      if (doc) return doc.id === openDocId ? null : doc
+    }
+    return null
+  }, [recent, specDocuments, openDocId])
 
   // Sık kullanılanlar (madde 23): yalnız etkin projedekiler; sunucu okunamayanları zaten atar.
   const favoriteItems = useMemo(
@@ -410,7 +483,7 @@ export default function ShellV2({
     const rows = await listDocuments(projectId)
     return rows.map((d) => ({
       id: d.id,
-      label: d.fileName,
+      label: libraryFile(d, t).fileName,
       hint: t('shell.palette.group.documents'),
     }))
   }, [projectId, t])
@@ -425,9 +498,10 @@ export default function ShellV2({
     projectAccess?.projectId === projectId,
   )
   const canLink = hasCommandScope && LINK_PERMISSION_KEYS.some((key) => can(key))
+  const defects = hasCommandScope ? defectAccess(can, features.testPlans === true) : 'denied'
   const commandCapabilities = useMemo(
-    () => ({ open: hasCommandScope, link: canLink }),
-    [canLink, hasCommandScope],
+    () => ({ open: hasCommandScope, link: canLink, defects }),
+    [canLink, hasCommandScope, defects],
   )
   const commandScope = JSON.stringify([
     currentUser?.id,
@@ -441,18 +515,22 @@ export default function ShellV2({
     projectAccess?.permissions ?? currentUser?.permissions,
     hasCommandScope,
     canLink,
+    defects,
+    currentUser?.clearanceLevel,
+    projectAccess?.clearanceLevel,
   ])
   const currentCommand = commandAction?.scope === commandScope ? commandAction : null
   useEffect(() => {
     setCommandAction(null)
     setPaletteOpen(false)
   }, [commandScope])
+  const actorId = currentUser?.id
   const searchText = useMemo(
     () =>
-      canRead && projectId
-        ? (q, opts) => searchProject(projectId, { q, limit: 12 }, opts)
+      hasCommandScope
+        ? (q, opts) => searchPalette(projectId, actorId, defects, q, opts)
         : undefined,
-    [canRead, projectId],
+    [hasCommandScope, projectId, actorId, defects],
   )
 
   const runPalette = (group, item) => {
@@ -471,6 +549,7 @@ export default function ShellV2({
       const r = item.run || {}
       if (r.special === 'help') return setHelpOpen(true)
       if (r.special === 'projects') return closeProject()
+      if (r.special === 'page') return r.open()
       if (r.special === 'ask-query-question') {
         if (canAskQuestion) openQueryQuestion(queryQuestionTarget)
         return
@@ -481,6 +560,7 @@ export default function ShellV2({
     if (group === 'pages') return onNavigate(item.page, item.search)
     if (group === 'documents')
       return onNavigate('document-library', `file=${encodeURIComponent(item.id)}`)
+    if (item.page === 'spec-document') return onNavigate(item.page, item.search)
     // requirements | tests | glossary | recent
     const recordId = item.recordId || item.id
     onNavigate(item.page, `item=${encodeURIComponent(recordId)}`)
@@ -509,15 +589,37 @@ export default function ShellV2({
   const openWork = workCounts ? workTotal : null
   const badges = workBadges(t, openWork, unread)
   const shellValue = useMemo(
-    () => ({ v2: true, setPanelOpen, setPageCrumbs, openWork, notificationSeq: announce.seq }),
-    [openWork, announce.seq],
+    () => ({
+      v2: true,
+      setPanelOpen,
+      setPageCrumbs,
+      setPageActions,
+      openWork,
+      notificationSeq: announce.seq,
+      pendingApprovals: workCounts?.documentApprovals,
+      pendingCorrections: workCounts?.documentChangesRequested,
+    }),
+    [openWork, announce.seq, workCounts?.documentApprovals, workCounts?.documentChangesRequested],
   )
   const TitleKey = TITLE_KEY[pageKey] || 'dashboard'
+  // Kaydırma alanı sayfalar arasında ortaktır; yeni sayfa en baştan açılır.
+  const shellRef = useRef(null)
+  const mainRef = useRef(null)
+  useLayoutEffect(() => {
+    mainRef.current?.scrollTo?.(0, 0)
+    arrive(mainRef.current)
+  }, [pageKey, projectId])
+  // Açık menü İşlerim'in alt sayfalarını ve sayısını zaten gösterir; şerit menü daraltılınca gelir.
+  // Sayı da tek yerdedir: menü ekrandaysa menüde, çekmeceye dönüştüyse şeritte.
+  const showSubNav =
+    !['docs', 'outputs'].includes(wsId) && (wsId !== 'work' || railCollapsed || railIsDrawer)
+  useFloatingBars(shellRef, `${pageKey}:${showSubNav}`)
 
   return (
     <ShellContext.Provider value={shellValue}>
       <div
-        className="flex h-screen flex-col overflow-hidden bg-ui-bg text-ui-text"
+        ref={shellRef}
+        className="gx-shell flex h-screen flex-col overflow-hidden bg-ui-bg text-ui-text"
         data-testid="shell-v2"
       >
         <a
@@ -569,6 +671,7 @@ export default function ShellV2({
               setHelpOpen(true)
             }}
             documentPages={navByWs.docs}
+            lastDocument={lastDocument}
             activeWorkspace={wsId}
             activePage={wsId === 'overview' ? 'dashboard' : page}
             collapsed={railCollapsed}
@@ -585,13 +688,20 @@ export default function ShellV2({
             onClose={() => setDrawer(false)}
             showSettings={showSettings}
           />
-          <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-            {!['docs', 'outputs'].includes(wsId) && (
+          <div className="gx-content flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+            {showSubNav && (
               <SubNav
                 workTabs={wsId === 'work'}
-                badges={wsId === 'work' ? badges : undefined}
+                badges={
+                  wsId === 'work' && railIsDrawer
+                    ? {
+                        ...badges,
+                        review: groupBadge([{ id: 'review' }], badges, ['notifications']),
+                      }
+                    : undefined
+                }
                 items={subItems}
-                active={activeNavId}
+                active={TAB_ALIAS[page] || activeNavId}
                 onNavigate={onNavigate}
                 componentEntries={navByWs.componentEntries}
                 showComponents={wsId === 'expert'}
@@ -619,31 +729,33 @@ export default function ShellV2({
             <ListTruncatedBanner />
             {/* Konumlu içerik (sr-only metinler dahil) bu kaydırma alanında kalır. */}
             <main
+              ref={mainRef}
               id="main-content"
               tabIndex={-1}
               data-fill={fill ? 'true' : 'false'}
               className={
                 fill
                   ? 'relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden outline-none'
-                  : ['spec-documents', 'product-tree', 'pbs-tree', 'interface-management'].includes(
-                        pageKey,
-                      )
+                  : [
+                        'spec-documents',
+                        'product-tree',
+                        'pbs-tree',
+                        'interface-management',
+                        'review',
+                        'my-work',
+                      ].includes(pageKey)
                     ? 'relative min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-y-contain px-3 py-2 outline-none'
                     : 'relative min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-y-contain px-3 pt-2 pb-24 outline-none'
               }
             >
               {!fill && !OWN_H1.has(pageKey) && !OWN_H2.has(pageKey) && !chainEntry?.ownTitle && (
-                <div className="sx-page-head gx-page-bar mb-2">
+                <div className="sx-page-head gx-page-bar mb-3">
                   <HeadingHelp
                     key={pageKey}
                     title={pageLabel}
                     help={
                       !chainEntry || chainEntry.subKey
-                        ? t(
-                            chainEntry
-                              ? chainEntry.subKey
-                              : PAGE_SUB_KEY[pageKey] || `page.${TitleKey}.sub`,
-                          )
+                        ? t(chainEntry ? chainEntry.subKey : `page.${TitleKey}.sub`)
                         : null
                     }
                   >
@@ -678,6 +790,7 @@ export default function ShellV2({
             key={currentCommand.id}
             projectId={projectId}
             intent={currentCommand.intent}
+            allowDefects={defects === 'enabled'}
             onClose={() => setCommandAction(null)}
             onOpenRecord={(record) => {
               const location = commandRecordLocation(record)
@@ -691,6 +804,12 @@ export default function ShellV2({
         <HelpSheet
           open={helpSheetOpen}
           onClose={() => setHelpSheetOpen(false)}
+          onGo={(to, search) => (to === PROJECTS_TARGET ? closeProject() : onNavigate(to, search))}
+          canGo={(card) =>
+            card === 'addMember'
+              ? Boolean(isProjectLead)
+              : card !== 'vModel' || features?.engineering === true
+          }
           onShortcuts={() => {
             setHelpSheetOpen(false)
             setHelpOpen(true)

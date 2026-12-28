@@ -17,6 +17,7 @@ import { richResolver, collectRefs, hasRefs } from '../../utils/richResolver.js'
 import { componentKeyOf } from '../../utils/permissions.js'
 import { projectPath, specDocumentPath } from '../../utils/routes.js'
 import { flatTextOf, mapPlainRange, markInkColors, wrapRanges } from '../../utils/richDom.js'
+import { markListStyle } from '../../utils/listEditing.js'
 import { ConfirmModal } from '../common/ConfirmModal.jsx'
 import { useEntityOccurrences } from './glossaryOccurrences.jsx'
 import { useT } from './useT.js'
@@ -194,6 +195,7 @@ export default function RichContent({
     const refs = collectRefs(html)
     const plainBefore = flatTextOf(el).text
     markInkColors(el)
+    markListStyle(el)
     neutralizeExternalLinks(el, t)
     const finish = (cache) => {
       if (!alive) return

@@ -65,6 +65,24 @@ export function containsWords(q, text) {
   return words.length > 0 && words.every((w) => hay.includes(w))
 }
 
+// Kod ya da ad: tam eşit 5, başlangıç 4, sözcükleri içerir 3.
+export const TIER = { equal: 5, start: 4, name: 3, keyword: 1, letters: 0.5 }
+
+/**
+ * Bir satırın eşleşme basamağı (eşleşmezse 0). `names` kod ve ad, `keywords` yalnız arama sözcükleridir.
+ * Harf atlamalı eşleme yalnız `letters` verilince ve en son basamakta sayılır.
+ */
+export function matchTier(q, names, { keywords = [], letters = false } = {}) {
+  const query = fold(q).trim()
+  const texts = names.filter(Boolean).map((name) => fold(name).trim())
+  if (!query || (!texts.length && !keywords.length)) return 0
+  if (texts.includes(query)) return TIER.equal
+  if (texts.some((text) => text.startsWith(query))) return TIER.start
+  if (containsWords(query, texts.join(' '))) return TIER.name
+  if (keywords.some((word) => containsWords(query, word))) return TIER.keyword
+  return letters && texts.some((text) => fuzzyScore(query, text) >= 0) ? TIER.letters : 0
+}
+
 /** Birden çok alanın en iyi puanı (alan ağırlığı: dizinin başındaki daha değerli). */
 export function bestScore(q, fields) {
   let best = -1

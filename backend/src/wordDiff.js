@@ -129,6 +129,43 @@ function backtrack(trace, a, b, offset) {
   return ops;
 }
 
+/** Ortak bas ve son kisim (hizli yol + Myers'in yukunu azaltir). */
+function commonEdges(a, b) {
+  let start = 0;
+  while (start < a.length && start < b.length && a[start] === b[start]) start++;
+  let endA = a.length;
+  let endB = b.length;
+  while (endA > start && endB > start && a[endA - 1] === b[endB - 1]) {
+    endA--;
+    endB--;
+  }
+  return { start, endA, endB };
+}
+
+/** Iki deger dizisinin farki: [['eq' | 'del' | 'ins', deger], ...]. Sinir asilirsa null. */
+export function sequenceDiff(a, b) {
+  const { start, endA, endB } = commonEdges(a, b);
+  if (endA - start + endB - start > DIFF_TOKEN_LIMIT) return null;
+  const mid = myers(a.slice(start, endA), b.slice(start, endB));
+  return mid && [...a.slice(0, start).map((t) => ['eq', t]), ...mid, ...a.slice(endA).map((t) => ['eq', t])];
+}
+
+/** Iki kelime listesinin benzerligi (Dice, 0 ile 1 arasi). */
+export function dice(a, b) {
+  if (!a.length || !b.length) return 0;
+  const B = new Map();
+  for (const w of b) B.set(w, (B.get(w) || 0) + 1);
+  let common = 0;
+  for (const w of a) {
+    const n = B.get(w);
+    if (n) {
+      common += 1;
+      B.set(w, n - 1);
+    }
+  }
+  return (2 * common) / (a.length + b.length);
+}
+
 /**
  * Iki metnin (HTML olabilir) kelime duzeyi farki.
  * @returns {{ ops: Array<{op:'eq'|'del'|'ins', text:string}>, stats: {inserted:number, deleted:number, unchanged:number}, truncated: boolean }}
@@ -138,15 +175,7 @@ export function wordDiff(before, after, { html = true } = {}) {
   const a = tokenize(html ? htmlToText(project(before)) : before);
   const b = tokenize(html ? htmlToText(project(after)) : after);
   const out = [];
-  // Ortak bas ve son kisim (hizli yol + Myers'in yukunu azaltir).
-  let start = 0;
-  while (start < a.length && start < b.length && a[start] === b[start]) start++;
-  let endA = a.length;
-  let endB = b.length;
-  while (endA > start && endB > start && a[endA - 1] === b[endB - 1]) {
-    endA--;
-    endB--;
-  }
+  const { start, endA, endB } = commonEdges(a, b);
   push(out, 'eq', a.slice(0, start).join(''));
   const midA = a.slice(start, endA);
   const midB = b.slice(start, endB);

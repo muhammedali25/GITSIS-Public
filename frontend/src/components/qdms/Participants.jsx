@@ -1,4 +1,9 @@
 import { useState } from 'react'
+import { Link, useInRouterContext, useMatch } from 'react-router-dom'
+import { useLang } from '../../context/LanguageContext.jsx'
+import { useSafeAuth } from '../../hooks/useSafeAuth.js'
+import { projectPath } from '../../utils/routes.js'
+import { foldLoose } from '../../utils/search.js'
 import { Button } from '../ui/index.js'
 
 export const field =
@@ -13,11 +18,46 @@ const labels = {
   publisherId: 'publisher',
 }
 
-export function MemberList({ label, members, ids, onChange, q, single = false }) {
-  const [search, setSearch] = useState('')
-  const shown = members.filter((m) =>
-    memberName(m).toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()),
+function MembersLink({ fallback }) {
+  const { t } = useLang()
+  const { isProjectLead, projectAccess, accessStatus } = useSafeAuth()
+  const projectId = useMatch({ path: '/p/:projectId', end: false })?.params.projectId
+  // Match the Members tab gate, without using another project's cached access.
+  if (
+    !projectId ||
+    accessStatus !== 'ready' ||
+    projectAccess?.projectId !== projectId ||
+    !isProjectLead
   )
+    return fallback
+  return (
+    <Link
+      className="ui-focus rounded font-semibold text-ui-accent-soft-fg underline"
+      to={`${projectPath(projectId, 'project-settings')}?tab=members`}
+    >
+      {t('nav2.set.tab.members')}
+    </Link>
+  )
+}
+
+function MemberHelp() {
+  const { lang } = useLang()
+  const inRouter = useInRouterContext()
+  const contact =
+    lang === 'en'
+      ? 'Contact the project manager to check membership and roles.'
+      : 'Üyelikleri ve rolleri kontrol etmek için proje yöneticisine başvurun.'
+  return (
+    <p className="mt-1 text-xs text-ui-text-2">
+      {inRouter ? <MembersLink fallback={contact} /> : contact}
+    </p>
+  )
+}
+
+export function MemberList({ label, members, ids, onChange, q, single = false, showHelp = true }) {
+  const [search, setSearch] = useState('')
+  const needle = foldLoose(search).trim()
+  const shown = members.filter((m) => foldLoose(memberName(m)).includes(needle))
   return (
     <fieldset className="min-w-0">
       <legend className="font-semibold">
@@ -62,6 +102,7 @@ export function MemberList({ label, members, ids, onChange, q, single = false })
         ))}
         {!shown.length && <p className="p-2 text-ui-text-3">{q('none')}</p>}
       </div>
+      {showHelp && members.length === 0 && <MemberHelp />}
     </fieldset>
   )
 }
@@ -132,6 +173,7 @@ export default function Participants({ data, policy, q, run, disabled, draft, se
             {['reviewerIds', 'controllerIds'].map((key) => (
               <MemberList
                 key={key}
+                showHelp={false}
                 label={q(labels[key])}
                 members={reviewers}
                 ids={values[key]}
@@ -151,6 +193,7 @@ export default function Participants({ data, policy, q, run, disabled, draft, se
                   return (
                     <MemberList
                       key={key}
+                      showHelp={false}
                       single
                       label={q(labels[key])}
                       members={options}
@@ -180,6 +223,9 @@ export default function Participants({ data, policy, q, run, disabled, draft, se
               })
             )}
           </fieldset>
+          {(!reviewers.length || (!policy.fixed && (!approvers.length || !publishers.length))) && (
+            <MemberHelp />
+          )}
           <p className="text-xs text-ui-text-2">{q(policy.fixed ? 'fixed' : 'eligible')}</p>
           {incompatible && (
             <p role="alert" className="rounded-md bg-ui-warn-bg p-2">

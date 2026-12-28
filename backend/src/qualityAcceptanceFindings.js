@@ -10,7 +10,7 @@ function messages(data) {
   return {
     tr:
       `${requirement} (${required}) ve ${testcase} (${step}. adım, ${expected}) uyuşmuyor. ${rule.explanation.tr}` +
-      (isSuspect ? ' Bağ şüpheli, güncelliğini kontrol edin.' : ''),
+      (isSuspect ? ' Bağlantı şüpheli, güncelliğini kontrol edin.' : ''),
     en:
       `${requirement} (${required}) and ${testcase} (step ${step}, ${expected}) disagree. ${rule.explanation.en}` +
       (isSuspect ? ' The link is suspect and may be out of date.' : ''),

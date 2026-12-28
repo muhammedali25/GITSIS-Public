@@ -3,15 +3,69 @@
 //  canlı göstergeler. İçindekiler `role=tree`; etkin bölüm kaydırmayla izlenir
 //  (scroll-spy, aria-current). Her bölüm satırında değişti / gözden geçirme /
 //  şüpheli sayaçları görünür; gösterge satırı tıklanınca belgede vurgulanır.
-//  `replace` verilirse (kullanıcı düzenleyebiliyorsa) arama kutusunun altında "Değiştir" HEP görünür
+//  `replace` verilirse (kullanıcı düzenleyebiliyorsa) arama kutusunun içinde "Değiştir" HEP görünür
 //  (U24): geçerli isabeti ya da (onaylı önizlemeden sonra) tümünü değiştirir; kayıt kuralları
 //  components/spec/replace/useDocReplace.jsx. Ref: { focusSearch(), openReplace() } — belgede
 //  Ctrl+F aramaya odaklanır, Ctrl+H Değiştir'i açar.
 // ============================================================================
-import { forwardRef, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
+import Mark from '../common/Mark.jsx'
+import { forwardRef, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useLang } from '../../context/LanguageContext.jsx'
+import ReadingMarks, { OUTLINE_ROW, OUTLINE_TITLE, readSections } from './ReadingMarks.jsx'
+import { labelWidths, numberWidth } from './documentModel.js'
+import { IconTransfer } from '../common/glyphs.jsx'
 import '../../styles/motion-shell.css'
 import { SearchInput } from '../ui/index.js'
+import { PaneResizeHandle } from '../ui/SplitPane.jsx'
+import { useUiPref } from '../../utils/uiPrefs.js'
+
+const OUTLINE_DEFAULT = 236
+const OUTLINE_MIN = 200
+const OUTLINE_MAX = 380
+
+// Yalnız masaüstündeki içindekiler. Sağ panel açıldığında kullanıcının tercihini
+// değiştirmeden metne yer bırak, kapanınca seçilen genişliğe dön.
+export function OutlinePane({ children }) {
+  const { t } = useLang()
+  const [preferred, setPreferred] = useUiPref('docOutlineWidth', OUTLINE_DEFAULT)
+  const pane = useRef(null)
+  const [max, setMax] = useState(OUTLINE_MAX)
+  useLayoutEffect(() => {
+    const host = pane.current.parentElement
+    const update = (space) => {
+      if (space > 0) setMax(Math.max(OUTLINE_MIN, Math.min(OUTLINE_MAX, Math.floor(space * 0.4))))
+    }
+    update(host.clientWidth)
+    if (typeof ResizeObserver !== 'function') return
+    const observer = new ResizeObserver(([entry]) => update(entry.contentRect.width))
+    observer.observe(host)
+    return () => observer.disconnect()
+  }, [])
+  const width = Math.max(
+    OUTLINE_MIN,
+    Math.min(max, Math.round(Number(preferred) || OUTLINE_DEFAULT)),
+  )
+  return (
+    <div ref={pane} className="contents" data-gate-free="">
+      <div className="min-h-0 shrink-0" style={{ width }}>
+        {children}
+      </div>
+      <PaneResizeHandle
+        leftPane
+        testId="outline-resize"
+        label={t('spec.s.contentsPanelWidth')}
+        width={width}
+        min={OUTLINE_MIN}
+        max={max}
+        defaultWidth={OUTLINE_DEFAULT}
+        onWidthChange={setPreferred}
+      />
+    </div>
+  )
+}
+
+const hitButton =
+  'ui-focus inline-flex h-6 w-6 items-center justify-center rounded enabled:hover:bg-ui-surface-3 disabled:opacity-50'
 
 const DOT = {
   changed: 'bg-ui-warn',
@@ -28,12 +82,12 @@ function Counters({ s, t }) {
   ].filter(([, n]) => n > 0)
   if (!parts.length) return null
   return (
-    <span className="ml-auto flex shrink-0 items-center gap-1.5" data-testid="outline-counters">
+    <span className="flex shrink-0 items-center gap-2" data-testid="outline-counters">
       {parts.map(([k, n, label]) => (
         <span
           key={k}
           title={`${label}: ${n}`}
-          className="inline-flex items-center gap-0.5 text-xs font-semibold tabular-nums text-ui-text-2"
+          className="inline-flex items-center gap-1 text-xs font-medium tabular-nums text-ui-text-2"
         >
           <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${DOT[k]}`} />
           <span className="sr-only">{label}</span>
@@ -49,6 +103,7 @@ export default forwardRef(function SpecOutline(
     outline,
     stats,
     activeId,
+    reading,
     onJump,
     query,
     onQuery,
@@ -66,12 +121,24 @@ export default forwardRef(function SpecOutline(
   ref,
 ) {
   const { t } = useLang()
+  const [marks] = useUiPref('reading:' + reading?.key, null)
+  const version = reading?.version
+  const read = useMemo(
+    () => readSections(marks, version, new Set(outline.map((h) => h.id))),
+    [marks, version, outline],
+  )
   const [replaceOpen, setReplaceOpen] = useState(false)
   const [replacement, setReplacement] = useState('')
   const searchRef = useRef(null)
   const replaceRef = useRef(null)
   // Değiştir kutusu aranan metin olmasa da açılabilir; değiştirme düğmeleri isabet ister.
-  const canRun = Boolean(query?.trim()) && !indicator && hitCount > 0
+  const hasHits = hitCount > 0
+  const searching = Boolean(query || indicator)
+  const widths = useMemo(
+    () => labelWidths(outline.map((h) => ({ ...h, kind: 'heading' }))),
+    [outline],
+  )
+  const canRun = Boolean(query?.trim()) && !indicator && hasHits
   useImperativeHandle(
     ref,
     () => ({
@@ -121,67 +188,75 @@ export default forwardRef(function SpecOutline(
       className={`flex h-full min-h-0 shrink-0 flex-col bg-ui-surface ${wide ? 'w-full' : 'w-[236px] border-r border-ui-line'}`}
     >
       {/* SearchInput ref almaz: arama kutusu bu kapsayıcıdan bulunur. */}
-      <div ref={searchRef} className="space-y-1.5 border-b border-ui-line p-2.5">
-        <SearchInput
-          value={query}
-          onChange={(e) => onQuery(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') {
-              e.preventDefault()
-              onHitStep(e.shiftKey ? -1 : 1)
-            }
-          }}
-          placeholder={t('spec.search.placeholder')}
-          aria-label={t('spec.search.label')}
-          data-testid="spec-search"
-        />
-        {(query || indicator || replace) && (
-          <div className="flex items-center justify-between gap-1 text-xs text-ui-text-3">
-            <span role="status" data-testid="spec-hit-count">
-              {query || indicator
-                ? hitCount > 0
-                  ? t('spec.search.count', { i: hitIndex + 1, n: hitCount })
-                  : t('spec.search.none')
-                : ''}
+      <div ref={searchRef} className="space-y-2 px-3 pt-3">
+        <div className="relative">
+          <SearchInput
+            value={query}
+            onChange={(e) => onQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault()
+                if (hasHits) onHitStep(e.shiftKey ? -1 : 1)
+              }
+            }}
+            placeholder={t('spec.search.placeholder')}
+            aria-label={t('spec.search.label')}
+            className={replace ? 'pr-9' : ''}
+            data-testid="spec-search"
+          />
+          {replace && (
+            <button
+              type="button"
+              className="ui-focus absolute inset-y-0 right-0 inline-flex w-8 items-center justify-center rounded-md text-ui-text-3 hover:text-ui-text aria-expanded:text-ui-accent-soft-fg"
+              title={`${t('ep.replace.hint')} (Ctrl+H)`}
+              aria-label={t('ep.replace.toggle')}
+              aria-expanded={replaceOpen}
+              aria-controls="spec-replace-box"
+              onClick={() => setReplaceOpen((o) => !o)}
+              data-testid="spec-replace-toggle"
+            >
+              <IconTransfer size={16} />
+            </button>
+          )}
+        </div>
+        <div
+          className={
+            searching
+              ? 'flex min-h-6 items-center justify-between gap-2 text-xs text-ui-text-2'
+              : 'sr-only'
+          }
+        >
+          <span role="status" data-testid="spec-hit-count">
+            {searching &&
+              (hasHits
+                ? t('spec.search.count', { i: hitIndex + 1, n: hitCount })
+                : t('spec.search.none'))}
+          </span>
+          {searching && (
+            <span className="-mr-1 flex gap-1">
+              <button
+                type="button"
+                disabled={!hasHits}
+                className={hitButton}
+                onClick={() => onHitStep(-1)}
+                aria-label={t('spec.search.prev')}
+              >
+                <Mark>▲</Mark>
+              </button>
+              <button
+                type="button"
+                disabled={!hasHits}
+                className={hitButton}
+                onClick={() => onHitStep(1)}
+                aria-label={t('spec.search.next')}
+              >
+                <Mark>▼</Mark>
+              </button>
             </span>
-            <span className="flex gap-1">
-              {(query || indicator) && (
-                <>
-                  <button
-                    type="button"
-                    className="ui-focus inline-flex h-6 w-6 items-center justify-center rounded hover:bg-ui-surface-3"
-                    onClick={() => onHitStep(-1)}
-                    aria-label={t('spec.search.prev')}
-                  >
-                    ▲
-                  </button>
-                  <button
-                    type="button"
-                    className="ui-focus inline-flex h-6 w-6 items-center justify-center rounded hover:bg-ui-surface-3"
-                    onClick={() => onHitStep(1)}
-                    aria-label={t('spec.search.next')}
-                  >
-                    ▼
-                  </button>
-                </>
-              )}
-              {replace && (
-                <button
-                  type="button"
-                  className="ui-focus inline-flex h-6 items-center rounded px-1.5 text-xs font-semibold text-ui-accent-soft-fg hover:bg-ui-surface-3"
-                  aria-expanded={replaceOpen}
-                  aria-controls="spec-replace-box"
-                  onClick={() => setReplaceOpen((o) => !o)}
-                  data-testid="spec-replace-toggle"
-                >
-                  {t('ep.replace.toggle')}
-                </button>
-              )}
-            </span>
-          </div>
-        )}
+          )}
+        </div>
         {replace && replaceOpen && (
-          <div id="spec-replace-box" className="space-y-1.5" data-testid="spec-replace">
+          <div id="spec-replace-box" className="space-y-2" data-testid="spec-replace">
             <input
               ref={replaceRef}
               type="text"
@@ -204,7 +279,7 @@ export default forwardRef(function SpecOutline(
                 type="button"
                 disabled={replace.busy || !canRun}
                 onClick={() => replace.onOne(replacement)}
-                className="ui-focus inline-flex h-7 items-center rounded-md border border-ui-field bg-ui-surface px-2.5 text-xs font-semibold text-ui-text hover:bg-ui-surface-2 disabled:opacity-50"
+                className="ui-focus inline-flex h-7 items-center rounded text-xs font-medium text-ui-accent-soft-fg hover:underline disabled:opacity-50"
                 data-testid="spec-replace-one"
               >
                 {t('ep.replace.one')}
@@ -213,7 +288,7 @@ export default forwardRef(function SpecOutline(
                 type="button"
                 disabled={replace.busy || !canRun}
                 onClick={() => replace.onAll(replacement)}
-                className="ui-focus rounded text-xs font-semibold text-ui-accent-soft-fg hover:underline disabled:opacity-50"
+                className="ui-focus inline-flex h-7 items-center rounded text-xs font-medium text-ui-accent-soft-fg hover:underline disabled:opacity-50"
                 data-testid="spec-replace-all"
               >
                 {t('ep.replace.all')}
@@ -222,12 +297,11 @@ export default forwardRef(function SpecOutline(
           </div>
         )}
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto py-1.5">
-        <p className="px-3 pb-1 text-xs font-bold uppercase tracking-wider text-ui-text-3">
-          {t('spec.outline')}
-        </p>
+      <div className="spec-outline-scroll min-h-0 overflow-y-auto" style={widths}>
+        {reading && <ReadingMarks key={reading.key} scope={reading} outline={outline} />}
+        <p className={`${OUTLINE_TITLE} flex min-h-7 items-center`}>{t('spec.outline')}</p>
         {outline.length === 0 ? (
-          <p className="px-3 py-2 text-xs text-ui-text-3">{t('spec.outline.empty')}</p>
+          <p className="py-1 text-xs text-ui-text-3">{t('spec.outline.empty')}</p>
         ) : (
           <div ref={tocRef} className="sx-toc">
             {slide && (
@@ -238,7 +312,7 @@ export default forwardRef(function SpecOutline(
                 style={{ transform: `translateY(${slide.top}px)`, height: slide.height }}
               />
             )}
-            <ul role="tree" aria-label={t('spec.outline')} className="px-1.5">
+            <ul role="tree" aria-label={t('spec.outline')}>
               {outline.map((h) => (
                 <li key={h.id} role="none">
                   <button
@@ -248,19 +322,31 @@ export default forwardRef(function SpecOutline(
                     aria-current={activeId === h.id ? 'location' : undefined}
                     onClick={() => onJump(h.id)}
                     data-testid={`outline-${h.id}`}
-                    style={{ paddingLeft: 8 + Math.min(h.depth, 5) * 12 }}
-                    className={`ui-focus flex w-full items-baseline gap-2 rounded-md py-1 pr-2 text-left text-[13px] ${
+                    style={{ paddingInlineStart: 6 + Math.min(h.depth, 5) * 12 }}
+                    className={`${OUTLINE_ROW} flex items-baseline gap-2 py-1 text-[13px] leading-5 ${
                       activeId === h.id
-                        ? `${slide ? '' : 'bg-ui-accent-soft'} font-semibold text-ui-accent-soft-fg`
-                        : 'text-ui-text-2 hover:bg-ui-surface-3'
+                        ? `${slide ? '' : 'bg-ui-accent-soft'} font-medium text-ui-accent-soft-fg`
+                        : 'text-ui-text-2'
                     }`}
                   >
-                    <span className="min-w-[1.75rem] shrink-0 tabular-nums text-ui-text-3">
+                    <span
+                      style={numberWidth(h.depth)}
+                      className="shrink-0 tabular-nums text-ui-text-3"
+                    >
                       {h.number}
                     </span>
-                    <span className="min-w-0 flex-1 truncate" title={h.heading || undefined}>
+                    <span
+                      className="line-clamp-2 min-w-0 flex-1 [overflow-wrap:anywhere]"
+                      title={h.heading || undefined}
+                    >
                       {h.heading}
                     </span>
+                    {read.has(h.id) && (
+                      <span className="shrink-0 text-ui-ok" data-testid={`outline-read-${h.id}`}>
+                        <span aria-hidden="true">✓</span>
+                        <span className="sr-only">{t('spec.outline.read')}</span>
+                      </span>
+                    )}
                     <Counters s={stats.get(h.id)} t={t} />
                   </button>
                 </li>
@@ -269,10 +355,8 @@ export default forwardRef(function SpecOutline(
           </div>
         )}
       </div>
-      <div className="border-t border-ui-line p-2.5">
-        <p className="pb-1 text-xs font-bold uppercase tracking-wider text-ui-text-3">
-          {t('spec.ind.title')}
-        </p>
+      <div className="px-3 pb-3 pt-1">
+        <p className={`${OUTLINE_TITLE} flex min-h-7 items-center`}>{t('spec.ind.title')}</p>
         <ul>
           {rows.map(([k, n, label]) => (
             <li key={k}>
@@ -282,15 +366,14 @@ export default forwardRef(function SpecOutline(
                 aria-pressed={indicator === k}
                 onClick={() => onIndicator(indicator === k ? null : k)}
                 data-testid={`indicator-${k}`}
-                className={`ui-focus flex w-full items-center gap-2 rounded-md px-1.5 py-1 text-left text-[12px] disabled:opacity-50 ${
-                  indicator === k
-                    ? 'bg-ui-accent-soft text-ui-accent-soft-fg'
-                    : 'text-ui-text-2 hover:bg-ui-surface-3'
-                }`}
+                className={`${OUTLINE_ROW} flex items-center gap-2 text-[13px] text-ui-text-2 disabled:bg-transparent disabled:text-ui-text-3 aria-pressed:bg-ui-accent-soft aria-pressed:text-ui-accent-soft-fg`}
               >
-                <span aria-hidden="true" className={`h-2 w-2 rounded-full ${DOT[k]}`} />
+                <span
+                  aria-hidden="true"
+                  className={`h-2 w-2 shrink-0 rounded-full ${n ? DOT[k] : 'bg-ui-line'}`}
+                />
                 <span className="flex-1">{label}</span>
-                <span className="font-semibold tabular-nums">{n}</span>
+                <span className="font-medium tabular-nums">{n}</span>
               </button>
             </li>
           ))}

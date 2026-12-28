@@ -15,9 +15,15 @@
 //  Satır modeli linkMatrix.js'dedir (`mode: 'item' | 'chain'`).
 // ============================================================================
 import { bad, plainText, methodKeyOfTest, plannedMethodsLabel, PLANNED_METHODS } from './chainCommon.js';
+import { expectsTest } from './plannedMethods.js';
 import { byTextId } from './chainGraph.js';
 import { enumLabel, itemTypeLabel } from './reportLabels.js';
+import { xlsxPriorityLabel } from './xlsxPriority.js';
+import { tadVisibleText } from './tadRich.js';
 import { COMPLIANCE_LABELS } from './compliance.js';
+import { canBeRoot, parentDocuments } from './requirementParents.js';
+
+export { canBeRoot };
 
 export const MAX_COLUMNS = 120;
 export const MAX_DEPTH = 50;
@@ -46,7 +52,7 @@ export const COLUMN_GROUPS = Object.freeze([
   { key: 'item', labelTr: 'Madde', labelEn: 'Item' },
   { key: 'parent', labelTr: 'Üst madde', labelEn: 'Parent item' },
   { key: 'child', labelTr: 'Alt madde', labelEn: 'Child item' },
-  { key: 'links', labelTr: 'Diğer bağlar', labelEn: 'Other links' },
+  { key: 'links', labelTr: 'Diğer bağlantılar', labelEn: 'Other links' },
   { key: 'test', labelTr: 'Test ve sonuç', labelEn: 'Test and result' },
   { key: 'compliance', labelTr: 'Uyum', labelEn: 'Compliance' },
   { key: 'gap', labelTr: 'Eksikler', labelEn: 'Gaps' },
@@ -83,6 +89,21 @@ function headingTitles(g, documentId, ctx) {
       if (n.kind === 'heading' && n.number) map.set(n.number, n.heading || '');
     return map;
   });
+}
+
+/** Bölüm sütununda metni yazılan başlığın derecesi (çıktı damgası için); başlık yazılmıyorsa 0. */
+export function printedHeadingLevel(row, columns, ctx) {
+  if (row.mode === 'chain' || display(ctx).section !== 'numberAndHeading') return 0;
+  if (!columns.some((c) => c.key === 'item.section')) return 0;
+  const p = ctx.g.placement.get(row.itemId);
+  if (!p?.sectionNumber) return 0;
+  const levels = cached(ctx, `hl:${p.documentId}`, () => {
+    const map = new Map();
+    for (const n of ctx.g.outlines?.get(p.documentId) || [])
+      if (n.kind === 'heading' && n.number) map.set(n.number, n.clearanceLevel || 1);
+    return map;
+  });
+  return levels.get(p.sectionNumber) || 0;
 }
 
 /** Bölüm metni: yalnız numara (varsayılan) ya da numara + başlık (belge tablosu kuralı). */
@@ -129,11 +150,44 @@ function typeLabelOf(g, type, ctx) {
   return itemTypeLabel(g.model, type, L(ctx));
 }
 
-/** Ağacı tanımlayan bağ türünde birincil üst kuralı olmayan tip kök olabilir. */
-export function canBeRoot(model, type) {
-  if (!model?.treeLinkType || typeof model.primaryParentTypesOf !== 'function') return true;
-  return model.primaryParentTypesOf(type).length === 0;
+const parentDocsByGraph = new WeakMap();
+function missingRequirementParent(g, row) {
+  if (canBeRoot(g.model, row.item.type)) return false;
+  // Belge haritası saklanmamış eski anlık görüntülerin kuralını koru.
+  if (!g.documentLinks) return !parentsOf(g, row).length;
+  if (!parentDocsByGraph.has(g)) parentDocsByGraph.set(g, parentDocuments(g.documentLinks));
+  const expected = parentDocsByGraph.get(g).get(g.placement.get(row.itemId)?.documentId);
+  if (!expected) return false;
+  return !parentsOf(g, row).some((id) => expected.has(g.placement.get(id)?.documentId));
 }
+
+/** parentDocuments'ın ters yönü: üst doküman → alt dokümanlar. */
+const childDocsByGraph = new WeakMap();
+function childDocuments(g) {
+  let children = childDocsByGraph.get(g);
+  if (children) return children;
+  children = new Map();
+  for (const [child, parents] of parentDocuments(g.documentLinks))
+    for (const parent of parents) children.set(parent, (children.get(parent) ?? new Set()).add(child));
+  childDocsByGraph.set(g, children);
+  return children;
+}
+
+/** Maddenin altı beklenir mi? Tür alt kabul etmeli ve haritada dokümanının altında doküman olmalı. */
+export function expectsChild(g, row) {
+  if (row.kind !== 'requirement' || !primaryChildTypes(g.model, row.item.type).length) return false;
+  // Belge haritası saklanmamış eski anlık görüntülerin kuralını koru.
+  return !g.documentLinks || childDocuments(g).has(g.placement.get(row.itemId)?.documentId);
+}
+
+function missingRequirementChild(g, row) {
+  if (!expectsChild(g, row)) return false;
+  const children = childrenOf(g, row.itemId);
+  if (!g.documentLinks) return !children.length;
+  const expected = childDocuments(g).get(g.placement.get(row.itemId)?.documentId);
+  return !children.some((id) => expected.has(g.placement.get(id)?.documentId));
+}
+
 /** Birincil alt tipleri (ağaç bağının birincil üst kuralları; bu tip üst uçta). */
 export function primaryChildTypes(model, type) {
   if (!model?.treeLinkType || typeof model.rulesFor !== 'function') return [];
@@ -307,20 +361,21 @@ function chainRefPart(ref, part) {
   }
 }
 
-const isClauseRow = (row) => Boolean(row.isCustomerClause && row.compliance);
-
-/** Uyum alanları (yalnız müşteri maddesi; zincir modunda eski izlenebilirlik kuralı). */
+/** Görüntüleme ve süzme, satırın düzenleme izninden bağımsızdır. */
 function complianceOfRow(row) {
-  if (isClauseRow(row)) return row.compliance.compliance;
-  return null;
+  return row.compliance?.compliance ?? null;
 }
 
 // ---------------------------------------------------------------------------
 //  Eksik işaretleri (sütunlar ve süzgeçler aynı kuralı kullanır)
 // ---------------------------------------------------------------------------
+/** Yalnız madde satırlarında hesaplanan bayraklar (zincir satırında hiçbir zaman). */
+export const ITEM_FLAG_KEYS = Object.freeze(['testNotRun', 'testFailed', 'unassigned', 'tbd', 'openComments']);
 export const GAP_KEYS = Object.freeze([
   'noParent',
   'noChild',
+  // Ne üstü, ne altı, ne de testi var. Testte hiç doğruladığı madde yok.
+  'noLink',
   'noTest',
   'noMethod',
   'openDefects',
@@ -329,11 +384,17 @@ export const GAP_KEYS = Object.freeze([
   'notAssessed',
   'anyGap',
   'noPair',
+  ...ITEM_FLAG_KEYS,
 ]);
+
+/** Testin ya da gereksinimi doğrulayan testlerden birinin sonucu bu mu? Şüpheli bağ sonucu gizlemez. */
+const hasTestResult = (row, status) =>
+  row.kind === 'requirement'
+    ? (row.ver?.verifyingItems || []).some((t) => t.verificationStatus === status)
+    : row.item?.verificationStatus === status;
 
 /** Satır için tek bir eksik işareti (mantıksal). */
 export function gapOf(row, gap, g) {
-  const p = g.placement.get(row.itemId);
   if (row.mode === 'chain') {
     const c = row.chain;
     switch (gap) {
@@ -342,7 +403,7 @@ export function gapOf(row, gap, g) {
       case 'noChild':
         return !c.system && !c.subsystemRequirement;
       case 'noTest':
-        return !c.test;
+        return !c.testLinked && expectsTest(c.method);
       case 'noMethod':
         return !c.method;
       case 'openDefects':
@@ -354,7 +415,7 @@ export function gapOf(row, gap, g) {
       case 'notAssessed':
         return (c.compliance || 'not_assessed') === 'not_assessed';
       case 'anyGap':
-        return !c.method || !c.test;
+        return !c.method || (!c.testLinked && expectsTest(c.method));
       default:
         return false;
     }
@@ -363,15 +424,26 @@ export function gapOf(row, gap, g) {
   switch (gap) {
     case 'noParent':
       if (!isReq) return !(row.verifiedReqIds || []).length;
-      return !parentsOf(g, row).length && !canBeRoot(g.model, row.item.type);
+      return missingRequirementParent(g, row);
     case 'noChild':
-      return isReq && !childrenOf(g, row.itemId).length && primaryChildTypes(g.model, row.item.type).length > 0;
+      return missingRequirementChild(g, row);
+    case 'noLink':
+      if (!isReq) return !(row.verifiedReqIds || []).length;
+      return ![g.satParents, g.satChildren, g.verifiers].some((links) => links?.get(row.itemId)?.length);
     case 'noTest':
       return isReq && Boolean(row.ver?.flags?.noVerifyingItem);
     case 'noMethod':
       return isReq && Boolean(row.ver?.flags?.noMethod);
     case 'openDefects':
       return (row.openDefects || 0) > 0;
+    case 'testNotRun':
+      return hasTestResult(row, 'Not Run');
+    case 'testFailed':
+      return hasTestResult(row, 'Failed');
+    case 'unassigned':
+    case 'tbd':
+    case 'openComments':
+      return Boolean(row.marks?.[gap]);
     case 'suspect': {
       if (isReq && (row.ver?.verifyingItems || []).some((t) => t.suspect)) return true;
       const pairs = g.suspectPairs;
@@ -387,9 +459,9 @@ export function gapOf(row, gap, g) {
       return false;
     }
     case 'sourceRemoved':
-      return Boolean(p?.sourceRemoved);
+      return Boolean(g.placement.get(row.itemId)?.sourceRemoved);
     case 'notAssessed':
-      return isClauseRow(row) && row.compliance.compliance.status === 'not_assessed';
+      return complianceOfRow(row)?.status === 'not_assessed';
     case 'anyGap':
       // Eski `flag=any`: yöntemi ya da doğrulayanı olmayan.
       return isReq && Boolean(row.ver?.flags?.noMethod || row.ver?.flags?.noVerifyingItem);
@@ -451,7 +523,7 @@ const STATIC = [
   col('item.id', 'item', 'ID', 'ID', {
     value: (row) => (row.mode === 'chain' ? row.chain.clause.text_id : row.item.text_id) || '',
   }),
-  col('item.clauseNo', 'item', 'Madde no', 'Clause no', {
+  col('item.clauseNo', 'item', 'Madde no (yoksa bölüm no)', 'Clause no. (or section no.)', {
     value: (row, ctx) => {
       if (row.mode === 'chain') return row.chain.clause.clauseNo || row.chain.clause.sectionNumber || '';
       return row.clauseNo || ctx.g.placement.get(row.itemId)?.sectionNumber || '';
@@ -626,7 +698,7 @@ const STATIC = [
       contributes: (row, ctx) => pairIds(ctx.g, row, ctx),
     }),
   ),
-  col('pair.linkType', 'links', 'Karşı dokümanla bağ tipi', 'Link type to the paired document', {
+  col('pair.linkType', 'links', 'Karşı dokümanla bağlantı türü', 'Link type to the paired document', {
     rows: ROWS_ITEM,
     multi: true,
     needs: 'allLinkTypes',
@@ -718,7 +790,7 @@ const STATIC = [
       ),
     contributes: (row) => testsOf(row).map((t) => t.id),
   }),
-  col('test.suspect', 'test', 'Şüpheli bağ', 'Suspect link', {
+  col('test.suspect', 'test', 'Şüpheli bağlantı', 'Suspect link', {
     value: (row) => testsOf(row).some((t) => t.suspect),
     contributes: (row) => testsOf(row).map((t) => t.id),
   }),
@@ -748,7 +820,7 @@ const STATIC = [
     value: (row) => row.openDefects || 0,
   }),
 
-  // --- Uyum (yalnız müşteri maddesi) --------------------------------------
+  // --- Uyum (yazılabilir satırları sunucunun düzenleme izni belirler) ------
   col('compliance.status', 'compliance', 'Uyum durumu', 'Compliance status', {
     editable: 'compliance',
     value: (row, ctx) => {
@@ -777,7 +849,7 @@ const STATIC = [
   }),
   col('compliance.warnings', 'compliance', 'Uyarılar', 'Warnings', {
     multi: true,
-    value: (row, ctx) => (isClauseRow(row) ? row.compliance.warnings.map((w) => enumLabel('warning', w, L(ctx))) : []),
+    value: (row, ctx) => row.compliance?.warnings.map((w) => enumLabel('warning', w, L(ctx))) || [],
   }),
   col('compliance.updatedAt', 'compliance', 'Son güncelleme', 'Last update', {
     value: (row, ctx) => {
@@ -795,10 +867,10 @@ const STATIC = [
     ['noChild', 'Alt maddesi yok', 'No child'],
     ['noTest', 'Testi yok', 'No test'],
     ['noMethod', 'Yöntemi yok', 'No method'],
-    ['suspect', 'Şüpheli bağ var', 'Suspect link'],
+    ['suspect', 'Şüpheli bağlantı var', 'Suspect link'],
     ['sourceRemoved', 'Kaynaktan kaldırıldı', 'Removed from source'],
     ['notAssessed', 'Uyum değerlendirilmedi', 'Compliance not assessed'],
-    ['noPair', 'Karşı dokümanda bağı yok', 'Not linked to the paired document'],
+    ['noPair', 'Karşı dokümanda bağlantısı yok', 'Not linked to the paired document'],
   ].map(([gap, tr, en_]) =>
     col(`gap.${gap}`, 'gap', tr, en_, {
       value: (row, ctx) => gapOf(row, gap, ctx.g),
@@ -814,20 +886,21 @@ export const MATRIX_COLUMNS = Object.freeze(Object.fromEntries(STATIC.map((c) =>
 const ATTR_KEY_RE = /^[A-Za-z0-9_.-]{1,64}$/;
 const LINK_RE = /^link:(.{1,80}):(down|up|side)(?:\.(id|text|document))?$/;
 
-function attrValue(v, ctx) {
+function attrValue(v, ctx, def) {
   if (v === null || v === undefined) return '';
-  if (Array.isArray(v)) return v.map((x) => attrValue(x, ctx)).filter((x) => x !== '');
+  if (Array.isArray(v)) return v.map((x) => attrValue(x, ctx, def)).filter((x) => x !== '');
   if (typeof v === 'boolean') return v ? (en(ctx) ? 'Yes' : 'Evet') : en(ctx) ? 'No' : 'Hayır';
   if (typeof v === 'object') return JSON.stringify(v);
-  return String(v);
+  const text = tadVisibleText(v);
+  return String(ctx?.exportFormat === 'xlsx' ? xlsxPriorityLabel(def, text, L(ctx)) : text);
 }
 
-function attrColumn(key, label) {
+function attrColumn(key, label, def) {
   // Yerleşik öncelik tanımı İngilizce adla kayıtlıdır; adı değiştirilmemişse Türkçesi gösterilir.
   const labelTr = key === 'priority' && label === 'Priority' ? 'Öncelik' : label || key;
   return col(`attr:${key}`, 'item', labelTr, label || key, {
     multi: true,
-    value: (row, ctx) => attrValue(row.item?.attributes?.[key], ctx),
+    value: (row, ctx) => attrValue(row.item?.attributes?.[key], ctx, def),
   });
 }
 
@@ -881,7 +954,7 @@ function lookup(key, ctx) {
     const known = ctx?.attributes;
     if (Array.isArray(known)) {
       const a = known.find((x) => x.key === k);
-      return a ? attrColumn(k, a.label) : null;
+      return a ? attrColumn(k, a.label, a) : null;
     }
     return attrColumn(k, null);
   }

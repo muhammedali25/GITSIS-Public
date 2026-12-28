@@ -19,15 +19,15 @@ export default function CoverageVisuals({ cov }) {
     { id: 'gap', label: t('cov.uncovered') },
   ]
   return (
-    <div className="card grid grid-cols-1 gap-6 p-5 lg:grid-cols-2" data-testid="coverage-visuals">
+    <div className="card grid grid-cols-1 gap-6 p-4 lg:grid-cols-2" data-testid="coverage-visuals">
       <div>
         <h3 className="text-sm font-bold text-ui-text">{t('tm.cov.heatTitle')}</h3>
-        <p className="mb-2 mt-1 text-xs text-ui-text-3">{t('tm.cov.heatHint')}</p>
-        <CoverageHeatmap rows={heat.rows} cols={cols} cells={heat.cells} />
+        <p className="mb-2 mt-1 text-xs text-ui-text-2">{t('tm.cov.heatHint')}</p>
+        <CoverageHeatmap rows={heat.rows} cols={cols} cells={heat.cells} className="-ml-1" />
       </div>
       <div>
         <h3 className="text-sm font-bold text-ui-text">{t('tm.cov.gapTitle')}</h3>
-        <p className="mb-2 mt-1 text-xs text-ui-text-3">
+        <p className="mb-2 mt-1 text-xs text-ui-text-2">
           {t('tm.cov.gapSummary', { gaps: cov.uncoveredCount, total: cov.total })}
         </p>
         <GapMiniMap items={items} />

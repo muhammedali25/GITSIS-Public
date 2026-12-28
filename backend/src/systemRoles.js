@@ -213,82 +213,175 @@ const DUTY_ROLE_DEFAULTS = [
   duty(
     'project_technical_lead',
     'Proje Teknik Yürütücüsü',
-    "Sistem muhendisi: gereksinim ve testleri yazar, baglar, onaylar; belge Baseline'i alir, degisiklik taleplerini yonetir.",
+    'Gereksinimleri ve testleri yazar, bağlar ve onaylar. Doküman Baseline’ı alır, değişiklik taleplerini yönetir.',
     TECH_LEAD_PERMS,
   ),
   duty(
     'configuration_manager',
     'Konfigürasyon Sorumlusu',
-    'Belge yapisi ve tipleri, Baseline ve degisiklik talepleri; madde icerigine yazmaz.',
+    'Doküman yapısını ve tiplerini, Baseline’ı ve değişiklik taleplerini yönetir. Madde içeriğine yazmaz.',
     CONFIG_MANAGER_PERMS,
   ),
   duty(
     'quality_assurance_lead',
     'Kalite Güvence Sorumlusu',
-    'Tum kayitlari okur, gozden gecirmeyi yonetir ve onaylar; madde icerigine yazmaz.',
+    'Bütün kayıtları okur, gözden geçirmeyi yönetir ve onaylar. Madde içeriğine yazmaz.',
     QA_PERMS,
   ),
   duty(
     'system_test_lead',
     'Sistem Test Sorumlusu',
-    'Sistem seviyesi test tanimlari, dogrulama baglari ve kosum kaydi; gozden gecirir ve onaylar.',
+    'Sistem seviyesi test tanımlarını, doğrulama bağlarını ve koşum kayıtlarını yönetir. Gözden geçirir ve onaylar.',
     TEST_LEAD_PERMS,
   ),
   duty(
     'design_test_lead',
     'Tasarım Test Sorumlusu',
-    'Tasarim (alt sistem) testleri, dogrulama baglari ve kosum kaydi; gozden gecirir ve onaylar.',
+    'Tasarım (alt sistem) testlerini, doğrulama bağlarını ve koşum kayıtlarını yönetir. Gözden geçirir ve onaylar.',
     TEST_LEAD_PERMS,
   ),
   duty(
     'hardware_designer',
     'Donanım Tasarımcısı',
-    'Donanim alt sistem gereksinimlerinin sahibi; gozden gecirir ve onaylar.',
+    'Donanım alt sistem gereksinimlerinin sahibidir. Gözden geçirir ve onaylar.',
     DESIGN_PERMS,
   ),
   duty(
     'embedded_software_designer',
     'Gömülü Yazılım Tasarımcısı',
-    'Gomulu yazilim alt sistem gereksinimlerinin sahibi; gozden gecirir ve onaylar.',
+    'Gömülü yazılım alt sistem gereksinimlerinin sahibidir. Gözden geçirir ve onaylar.',
     DESIGN_PERMS,
   ),
   duty(
     'desktop_software_designer',
     'Masaüstü Yazılım Tasarımcısı',
-    'Masaustu yazilim alt sistem gereksinimlerinin sahibi; gozden gecirir ve onaylar.',
+    'Masaüstü yazılım alt sistem gereksinimlerinin sahibidir. Gözden geçirir ve onaylar.',
     DESIGN_PERMS,
   ),
   duty(
     'rf_designer',
     'RF Tasarımcısı',
-    'RF alt sistem gereksinimlerinin sahibi; gozden gecirir ve onaylar.',
+    'RF alt sistem gereksinimlerinin sahibidir. Gözden geçirir ve onaylar.',
     DESIGN_PERMS,
   ),
   duty(
     'digital_designer',
     'Sayısal Tasarımcısı',
-    'Sayisal tasarim alt sistem gereksinimlerinin sahibi; gozden gecirir ve onaylar.',
+    'Sayısal tasarım alt sistem gereksinimlerinin sahibidir. Gözden geçirir ve onaylar.',
     DESIGN_PERMS,
   ),
   duty(
     'mechanical_designer',
     'Mekanik Tasarımcısı',
-    'Mekanik alt sistem gereksinimlerinin sahibi; gozden gecirir ve onaylar.',
+    'Mekanik alt sistem gereksinimlerinin sahibidir. Gözden geçirir ve onaylar.',
     DESIGN_PERMS,
   ),
   duty(
     'platform_integration_lead',
     'Platform Entegrasyon Sorumlusu',
-    'Platform entegrasyonu: alt sistem gereksinimlerini yazar ve test kosumu kaydeder.',
+    'Platform entegrasyonundan sorumludur. Alt sistem gereksinimlerini yazar ve test koşumu kaydeder.',
     INTEGRATION_PERMS,
   ),
   duty(
     'eld_lead',
     'ELD Sorumlusu',
-    'Entegre lojistik destek: alt sistem gereksinimlerini yazar ve test kosumu kaydeder.',
+    'Entegre lojistik destekten sorumludur. Alt sistem gereksinimlerini yazar ve test koşumu kaydeder.',
     INTEGRATION_PERMS,
   ),
 ];
+
+// --- Tek rol modeli: Algoritma tasarimcisi, Okuyucu ve organizasyon rolleri ----------
+//  Izinler dutyPerms ile TAM yazilir: acilistaki izin tamamlamasi bu satirlara yetki eklemez.
+//  Izleyen: eklendigi projeyi okur, yorum yazar, kendisine gelen onayi verir (uyeliksiz erisimi yoktur).
+const OVERSEER_PERMS = dutyPerms({ read: C(ALL_COMPONENTS), approve: C(ALL_COMPONENTS), review: T(true) });
+const READER_PERMS = dutyPerms({ read: C(ALL_COMPONENTS) });
+const OVERSEER_DESCRIPTION = 'Eklendiği projeyi okur, yorum yazar ve kendisine gelen onayı verir. İçeriği değiştirmez.';
+const overseer = ([key, name]) => duty(key, name, OVERSEER_DESCRIPTION, OVERSEER_PERMS);
+const TEAM_LEAD_DEFAULTS = [
+  ['systems_team_lead', 'Sistem Tasarım Takım Lideri'],
+  ['simulation_team_lead', 'Simülasyon Takım Lideri'],
+  ['hardware_team_lead', 'Donanım Tasarım Takım Lideri'],
+  ['embedded_software_team_lead', 'Gömülü Yazılım Takım Lideri'],
+  ['ui_software_team_lead', 'Kullanıcı Arayüz Yazılım Takım Lideri'],
+  ['mechanical_team_lead', 'Mekanik Tasarım Takım Lideri'],
+  ['digital_team_lead', 'Sayısal Tasarım Takım Lideri'],
+  ['algorithm_team_lead', 'Algoritma Takım Lideri'],
+  ['platform_integration_team_lead', 'Platform Entegrasyon Takım Lideri'],
+  ['system_test_team_lead', 'Sistem Test Takım Lideri'],
+  ['design_test_team_lead', 'Tasarım Test Takım Lideri'],
+  ['quality_team_lead', 'Kalite Yönetimi Takım Lideri'],
+  ['production_team_lead', 'Üretim Takım Lideri'],
+].map(overseer);
+const MANAGER_DEFAULTS = [
+  ['systems_engineering_manager', 'Sistem Mühendisliği Müdürü'],
+  ['program_manager', 'Program Yönetim Müdürü'],
+  ['portfolio_manager', 'Proje Portföy Müdürü'],
+  ['rf_design_manager', 'RF Tasarım Müdürü'],
+].map(overseer);
+const DIRECTOR_DEFAULTS = [
+  ['engineering_director', 'Mühendislik Direktörü'],
+  ['program_director', 'Program Yönetimi Direktörü'],
+  ['system_test_director', 'Sistem ve Test Mühendisliği Direktörü'],
+  ['production_logistics_director', 'Üretim ve Lojistik Destek Direktörü'],
+].map(overseer);
+const ADDED_ROLE_DEFAULTS = [
+  duty(
+    'algorithm_designer',
+    'Algoritma Tasarımcısı',
+    'Algoritma alt sistem gereksinimlerinin sahibidir. Gözden geçirir ve onaylar.',
+    DESIGN_PERMS,
+  ),
+  duty('reader', 'Okuyucu', 'Dokümanları okur. İçeriği değiştirmez, onay vermez.', READER_PERMS),
+  ...TEAM_LEAD_DEFAULTS,
+  ...MANAGER_DEFAULTS,
+  ...DIRECTOR_DEFAULTS,
+];
+
+const ROLE_GROUPS = Object.freeze({
+  project: [
+    'pm',
+    'project_technical_lead',
+    'system_engineer',
+    'configuration_manager',
+    'quality_assurance_lead',
+    'system_test_lead',
+    'design_test_lead',
+    'hardware_designer',
+    'embedded_software_designer',
+    'desktop_software_designer',
+    'rf_designer',
+    'digital_designer',
+    'mechanical_designer',
+    'algorithm_designer',
+    'platform_integration_lead',
+    'eld_lead',
+    'reader',
+  ],
+  team: TEAM_LEAD_DEFAULTS.map((d) => d.key),
+  manager: MANAGER_DEFAULTS.map((d) => d.key),
+  director: DIRECTOR_DEFAULTS.map((d) => d.key),
+  system: ['yonetici', 'admin'],
+});
+/** Rol listesinin sirasi (GET /api/roles, yonetim listesi, birincil rol secimi). */
+export const ROLE_ORDER = Object.freeze(Object.values(ROLE_GROUPS).flat());
+/** Eski roller: tasiyanda calisir, tasimayan kisiye verilmez. */
+export const LEGACY_ROLE_KEYS = Object.freeze(['developer', 'designer', 'test_engineer']);
+const GROUP_OF = new Map(Object.entries(ROLE_GROUPS).flatMap(([group, keys]) => keys.map((key) => [key, group])));
+
+/** 'project' | 'team' | 'manager' | 'director' | 'system'; eski ve ozel rolde null. */
+export const roleGroupOf = (role) => (role?.isSystem ? (GROUP_OF.get(role.key) ?? null) : null);
+export const isLegacyRole = (role) => Boolean(role?.isSystem) && LEGACY_ROLE_KEYS.includes(role.key);
+const orderOf = (key) => (ROLE_ORDER.includes(key) ? ROLE_ORDER.indexOf(key) : ROLE_ORDER.length);
+/** Anahtar sirasi: ROLE_ORDER, sonra anahtar. */
+export const compareRoleKeys = (a, b) => orderOf(a) - orderOf(b) || (a < b ? -1 : a > b ? 1 : 0);
+/** Satir sirasi: hazir roller, yoneticinin actiklari (ada gore), en sonda eski roller. */
+export function sortRoles(rows) {
+  const rank = (r) => (isLegacyRole(r) ? 2 : roleGroupOf(r) ? 0 : 1);
+  return [...rows].sort(
+    (a, b) =>
+      rank(a) - rank(b) || (rank(a) === 1 ? a.name.localeCompare(b.name, 'tr') : 0) || compareRoleKeys(a.key, b.key),
+  );
+}
 
 /** Proje gorevi olarak GOSTERILEN ad (rol satirinin adi degismez: 'pm' sistem rolu olarak "Proje Yöneticisi"dir). */
 export const PROJECT_DUTY_NAMES = Object.freeze({ pm: 'Proje Yürütücüsü' });
@@ -302,28 +395,28 @@ export const SYSTEM_ROLE_DEFAULTS = [
   {
     key: 'pm',
     name: 'Proje Yöneticisi',
-    description: 'Proje lideri / yurutucusu: projeyi yonetir, uyeleri ve rollerini atar, tum kayitlari onaylar.',
+    description: 'Projeyi yönetir, üyeleri ve rollerini atar, bütün kayıtları onaylar.',
     permissions: ALL_PERMS,
     isSystem: true,
   },
   {
     key: 'system_engineer',
     name: 'System Engineer',
-    description: 'Sistem muhendisi: gereksinim ve testleri yazar, baglar ve onaylar.',
+    description: 'Gereksinimleri ve testleri yazar, bağlar ve onaylar.',
     permissions: SE_PERMS,
     isSystem: true,
   },
   {
     key: 'developer',
     name: 'Developer',
-    description: 'Gelistirici: kayitlari okur ve duzenler; ekleme, silme, bag ve onay yetkisi yok.',
+    description: 'Kayıtları okur ve düzenler. Ekleme, silme, bağlama ve onay yetkisi yoktur.',
     permissions: DEV_PERMS,
     isSystem: true,
   },
   {
     key: 'admin',
     name: 'Admin',
-    description: 'Sistem yoneticisi (konsol): kullanici, rol ve dizin ayarlari; proje verisine erisemez.',
+    description: 'Kullanıcı, rol ve dizin ayarlarını yönetir. Proje verisine erişemez.',
     permissions: ADMIN_PERMS,
     isSystem: true,
   },
@@ -340,7 +433,7 @@ export const SYSTEM_ROLE_DEFAULTS = [
   {
     key: 'designer',
     name: 'Tasarım Sorumlusu',
-    description: 'Tasarim sorumlusu: alt sistem (yazilim/donanim) gereksinimlerinin sahibi; gozden gecirir ve onaylar.',
+    description: 'Alt sistem (yazılım, donanım) gereksinimlerinin sahibidir. Gözden geçirir ve onaylar.',
     permissions: DESIGNER_PERMS,
     isSystem: true,
     templateOnly: true,
@@ -348,13 +441,48 @@ export const SYSTEM_ROLE_DEFAULTS = [
   {
     key: 'test_engineer',
     name: 'Test Sorumlusu',
-    description: 'Test sorumlusu: test tanimlari, Verifies baglari ve kosum kaydi; gozden gecirir ve onaylar.',
+    description: 'Test tanımlarını, doğrulama bağlarını ve koşum kayıtlarını yönetir. Gözden geçirir ve onaylar.',
     permissions: TESTER_PERMS,
     isSystem: true,
     templateOnly: true,
   },
   ...DUTY_ROLE_DEFAULTS,
+  ...ADDED_ROLE_DEFAULTS,
 ];
+
+/** 3.6.1 ve öncesinin hazır açıklamaları (aynen). Kayıtta duran metin bunlardan biriyse yenisiyle değiştirilir. */
+export const OLD_DESCRIPTIONS = Object.freeze({
+  pm: 'Proje lideri / yurutucusu: projeyi yonetir, uyeleri ve rollerini atar, tum kayitlari onaylar.',
+  system_engineer: 'Sistem muhendisi: gereksinim ve testleri yazar, baglar ve onaylar.',
+  developer: 'Gelistirici: kayitlari okur ve duzenler; ekleme, silme, bag ve onay yetkisi yok.',
+  admin: 'Sistem yoneticisi (konsol): kullanici, rol ve dizin ayarlari; proje verisine erisemez.',
+  designer: 'Tasarim sorumlusu: alt sistem (yazilim/donanim) gereksinimlerinin sahibi; gozden gecirir ve onaylar.',
+  test_engineer: 'Test sorumlusu: test tanimlari, Verifies baglari ve kosum kaydi; gozden gecirir ve onaylar.',
+  project_technical_lead:
+    "Sistem muhendisi: gereksinim ve testleri yazar, baglar, onaylar; belge Baseline'i alir, degisiklik taleplerini yonetir.",
+  configuration_manager: 'Belge yapisi ve tipleri, Baseline ve degisiklik talepleri; madde icerigine yazmaz.',
+  quality_assurance_lead: 'Tum kayitlari okur, gozden gecirmeyi yonetir ve onaylar; madde icerigine yazmaz.',
+  system_test_lead: 'Sistem seviyesi test tanimlari, dogrulama baglari ve kosum kaydi; gozden gecirir ve onaylar.',
+  design_test_lead: 'Tasarim (alt sistem) testleri, dogrulama baglari ve kosum kaydi; gozden gecirir ve onaylar.',
+  hardware_designer: 'Donanim alt sistem gereksinimlerinin sahibi; gozden gecirir ve onaylar.',
+  embedded_software_designer: 'Gomulu yazilim alt sistem gereksinimlerinin sahibi; gozden gecirir ve onaylar.',
+  desktop_software_designer: 'Masaustu yazilim alt sistem gereksinimlerinin sahibi; gozden gecirir ve onaylar.',
+  rf_designer: 'RF alt sistem gereksinimlerinin sahibi; gozden gecirir ve onaylar.',
+  digital_designer: 'Sayisal tasarim alt sistem gereksinimlerinin sahibi; gozden gecirir ve onaylar.',
+  mechanical_designer: 'Mekanik alt sistem gereksinimlerinin sahibi; gozden gecirir ve onaylar.',
+  platform_integration_lead: 'Platform entegrasyonu: alt sistem gereksinimlerini yazar ve test kosumu kaydeder.',
+  eld_lead: 'Entegre lojistik destek: alt sistem gereksinimlerini yazar ve test kosumu kaydeder.',
+});
+
+const DEFAULT_NAMES = new Map(SYSTEM_ROLE_DEFAULTS.map((d) => [d.key, d.name]));
+const DEFAULT_DESCRIPTIONS = new Map(SYSTEM_ROLE_DEFAULTS.map((d) => [d.key, d.description]));
+/** Saklanan ad hazir ad mi (yonetici degistirmedi mi)? */
+export const isDefaultRoleName = (role) => Boolean(role?.isSystem) && role.name === DEFAULT_NAMES.get(role.key);
+/** Saklanan aciklama hazir metin mi (bugunku ya da eski)? Ekran ancak o zaman cevirisini gosterir. */
+export function isDefaultRoleDescription(role) {
+  if (!role?.isSystem || !role.description) return false;
+  return role.description === DEFAULT_DESCRIPTIONS.get(role.key) || role.description === OLD_DESCRIPTIONS[role.key];
+}
 
 /** Proje lideri rolunun anahtari (proje icinde 'pm' rolu = proje lideri). */
 export const PROJECT_LEAD_ROLE = 'pm';
@@ -447,6 +575,11 @@ export async function ensureSystemRoles(prisma) {
       });
       console.log(`[system-roles] ${def.key} olusturuldu`);
       continue;
+    }
+    // Hazır açıklama hiç değiştirilmemişse düzeltilmiş metne geçer; admin'in yazdığı metin eşleşmez ve korunur.
+    if (existing.description && existing.description === OLD_DESCRIPTIONS[def.key]) {
+      await prisma.systemRole.update({ where: { key: def.key }, data: { description: def.description } });
+      existing.description = def.description;
     }
     // Faz 0: sonradan eklenen sablonlar (designer/test_engineer) mevcutsa —
     // ayni anahtarla admin'in actigi ozel bir rol olabilir — HIC dokunulmaz.

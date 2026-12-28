@@ -8,7 +8,8 @@ import { useCallback, useEffect, useState } from 'react'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { baselineName } from '../../utils/baselineLabels.js'
 import { Badge, Button, SkeletonRows } from '../ui/index.js'
-import { formatDateTime } from '../../utils/format.js'
+import { formatDateTime, stripHtml } from '../../utils/format.js'
+import { fixedReason } from '../../utils/serverText.js'
 import { getDocBaseline } from '../../services/docBaselineService.js'
 import { baselineErrorText } from './baselineUtils.js'
 import SignaturesPanel from './SignaturesPanel.jsx'
@@ -59,7 +60,7 @@ export default function BaselineDetail({
     <div className="space-y-5 p-4" data-testid="baseline-detail">
       <header className="space-y-1">
         <div className="flex flex-wrap items-center gap-2">
-          <h2 className="text-base font-bold text-ui-text" data-testid="detail-name">
+          <h2 className="text-[15px] font-bold text-ui-text" data-testid="detail-name">
             {b.versionLabel && /^(GİTSİS|QDMS) • /.test(b.name)
               ? t('dmap.version', { label: versionNumber(b.versionLabel) })
               : baselineName(b.name, t)}
@@ -73,14 +74,16 @@ export default function BaselineDetail({
           <IntegrityBadge integrity={b.integrity} />
         </div>
         <p className="text-xs text-ui-text-3">
-          {formatDateTime(b.createdAt)} · {b.createdByName || t('common.unknown')} ·{' '}
+          {formatDateTime(b.createdAt)} ·{' '}
+          {/* Onaylanan sürümde yayımlayan, onay bölümünde yazar. */}
+          {!b.approval && b.createdByName && <>{b.createdByName} · </>}
           <span className="font-mono" title={b.contentHash}>
             {String(b.contentHash || '').slice(0, 12)}
           </span>
         </p>
         {b.reason && (
           <p className="text-[13px] text-ui-text-2">
-            <span className="font-semibold">{t('bl.list.reason')}:</span> {b.reason}
+            <span className="font-semibold">{t('bl.list.reason')}:</span> {fixedReason(b.reason, t)}
           </p>
         )}
         {b.description && <p className="text-[13px] text-ui-text-2">{b.description}</p>}
@@ -135,42 +138,49 @@ export default function BaselineDetail({
 
       <BaselineConsistency projectId={projectId} docId={docId} baselineId={b.id} />
 
-      <section aria-labelledby="det-outline-h" className="space-y-1.5">
-        <h3 id="det-outline-h" className="text-sm font-bold text-ui-text">
-          {t('bl.detail.outline')}
-        </h3>
-        <ul
-          className="max-h-72 divide-y divide-ui-line overflow-y-auto rounded-md border border-ui-line text-[13px]"
-          data-testid="detail-outline"
-        >
-          {(b.outline || []).map((o) => (
-            <li
-              key={o.id}
-              className="flex items-baseline gap-2 px-3 py-1"
-              style={{ paddingLeft: `${12 + (o.depth || 0) * 14}px` }}
+      {(b.officeContent || b.outline?.length > 0) && (
+        <section aria-labelledby="det-outline-h" className="space-y-1.5">
+          <h3 id="det-outline-h" className="text-sm font-bold text-ui-text">
+            {t('bl.detail.outline')}
+          </h3>
+          {b.officeContent && (
+            <p role="status" className="text-sm text-ui-text-2">
+              {t(`bl.office.view.${b.officeContent}`)}
+            </p>
+          )}
+          {b.outline?.length > 0 && (
+            <ul
+              className="max-h-72 divide-y divide-ui-line overflow-y-auto rounded-md border border-ui-line text-[13px]"
+              data-testid="detail-outline"
             >
-              <span className="w-12 shrink-0 font-mono text-xs text-ui-text-3">
-                {o.number || o.sectionNumber || ''}
-              </span>
-              {o.code && (
-                <span className="font-mono text-xs font-bold text-ui-accent-soft-fg">{o.code}</span>
-              )}
-              <span className="min-w-0 flex-1 truncate">
-                {o.title ||
-                  o.heading ||
-                  (o.body
-                    ? String(o.body)
-                        .replace(/<[^>]+>/g, '')
-                        .slice(0, 90)
-                    : '')}
-              </span>
-              {o.itemVersion != null && (
-                <span className="text-[11px] tabular-nums text-ui-text-3">v{o.itemVersion}</span>
-              )}
-            </li>
-          ))}
-        </ul>
-      </section>
+              {(b.outline || []).map((o) => (
+                <li
+                  key={o.id}
+                  className="flex items-baseline gap-2 px-3 py-1"
+                  style={{ paddingLeft: `${12 + (o.depth || 0) * 14}px` }}
+                >
+                  <span className="w-12 shrink-0 font-mono text-xs text-ui-text-3">
+                    {o.number || o.sectionNumber || ''}
+                  </span>
+                  {o.code && (
+                    <span className="font-mono text-xs font-bold text-ui-accent-soft-fg">
+                      {o.code}
+                    </span>
+                  )}
+                  <span className="min-w-0 flex-1 truncate">
+                    {o.title || o.heading || stripHtml(o.body).slice(0, 90)}
+                  </span>
+                  {o.itemVersion != null && (
+                    <span className="text-[11px] tabular-nums text-ui-text-3">
+                      v{o.itemVersion}
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
 
       {b.reviewRecords?.length > 0 && (
         <section aria-labelledby="det-rec-h" className="space-y-1.5">

@@ -1,4 +1,7 @@
 import HeadingHelp from '../../components/common/HeadingHelp.jsx'
+import FormCard from '../../components/common/FormCard.jsx'
+import { IconEdit } from '../../components/common/Icons.jsx'
+import { FORM_GRID, ROW, ROWS, TAB_STRIP, TEXTAREA } from '../../components/common/pageClasses.js'
 // ============================================================================
 //  ProjectSettingsPage.jsx — TEK "Proje ayarları" sayfası (Aşama 2b-3, Y-6 + Y-7).
 //  V3 (görev tanımı 26 §13): günlük sekmeler ALTI tanedir — Genel · Üyeler ve roller · Belge tipleri
@@ -18,9 +21,18 @@ import { useAuth } from '../../context/AuthContext.jsx'
 import { useApp } from '../../context/AppContext.jsx'
 import { useLang } from '../../context/LanguageContext.jsx'
 import DocumentClassSettings from './DocumentClassSettings.jsx'
+import SystemInfoSettings from './SystemInfoSettings.jsx'
 import { DEFAULT_DOCUMENT_CLASSES } from '../../context/documentClassification.js'
 import { useProject } from '../../context/ProjectContext.jsx'
-import { Button, EmptyState, Tabs, tabPanelProps } from '../../components/ui/index.js'
+import {
+  Button,
+  EmptyState,
+  Field,
+  IconButton,
+  Input,
+  Tabs,
+  tabPanelProps,
+} from '../../components/ui/index.js'
 import PrefixModal from '../../components/tree/PrefixModal.jsx'
 import { setCodePrefix } from '../../services/dataService.js'
 import NavManager from '../../components/layout/NavManager.jsx'
@@ -30,8 +42,7 @@ import { MembersPanel } from '../../components/projects/MembersModal.jsx'
 import ApprovalPolicyCard from '../../components/common/ApprovalPolicyCard.jsx'
 import ChangePolicyCard from '../../components/changes/ChangePolicyCard.jsx'
 import SignatureRolesEditor from '../../components/baselines/SignatureRolesEditor.jsx'
-import useReveal from '../../hooks/useReveal.js'
-import '../../styles/motion-shell.css'
+
 import HierarchyCheckCard from '../../components/common/HierarchyCheckCard.jsx'
 import PartNoCheckCard from '../../components/common/PartNoCheckCard.jsx'
 import { useDocumentTypes } from '../../components/spec/useSpecResources.js'
@@ -52,36 +63,16 @@ const IntegrationsTab = lazy(() => import('./integrations/IntegrationsTab.jsx'))
 
 export { settingsTabs }
 
-function Card({ id, title, desc, children, action }) {
-  const [ref, shown] = useReveal()
-  return (
-    <section
-      ref={ref}
-      data-testid={`setting-${id}`}
-      data-in={shown ? 'true' : 'false'}
-      aria-labelledby={`set-${id}`}
-      className="sx-reveal rounded-lg border border-ui-line bg-ui-surface p-4"
-    >
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <HeadingHelp title={title} help={desc}>
-            <h2 id={`set-${id}`} className="text-sm font-bold text-ui-text">
-              {title}
-            </h2>
-          </HeadingHelp>
-        </div>
-        {action}
-      </div>
-      {children}
-    </section>
-  )
-}
+const Card = ({ id, desc, ...rest }) => (
+  <FormCard id={`set-${id}`} data-testid={`setting-${id}`} help={desc} {...rest} />
+)
 
 const PROFILE_KEYS = ['general', 'do178c', 'empty']
 const profileName = (t, key) => (PROFILE_KEYS.includes(key) ? t(`chain.proj.profile.${key}`) : key)
 
 function GeneralTab({ project, isProjectLead }) {
   const { t } = useLang()
+  const [params] = useSearchParams()
   const { renameProject, refreshProjects } = useProject()
   const [prefixOpen, setPrefixOpen] = useState(false)
   const [classDraft, setClassDraft] = useState(null)
@@ -122,57 +113,82 @@ function GeneralTab({ project, isProjectLead }) {
       setBusy(false)
     }
   }
-  const row = (k, v, testId) => (
-    <div className="flex flex-wrap gap-x-2 text-[13px]">
-      <dt className="w-44 shrink-0 font-semibold text-ui-text-2">{k}</dt>
-      <dd data-testid={testId} className="min-w-0 break-words text-ui-text">
-        {v || '—'}
+  const row = (k, v, testId, tool = null) => (
+    <div className={ROW}>
+      <dt className="text-[13px] text-ui-text-2">{k}</dt>
+      <dd className="flex min-w-0 items-center gap-1 text-[13px] font-semibold text-ui-text">
+        <span data-testid={testId} className="min-w-0 break-words text-right">
+          {v || '—'}
+        </span>
+        {tool}
       </dd>
     </div>
+  )
+  const facts = (
+    <>
+      {row(
+        t('proj.codePrefix'),
+        project?.codePrefix,
+        'general-prefix',
+        isProjectLead && (
+          <IconButton
+            label={t('proj.prefix.change')}
+            onClick={() => setPrefixOpen(true)}
+            data-testid="general-prefix-edit"
+            className="-mr-2"
+          >
+            <IconEdit size={16} />
+          </IconButton>
+        ),
+      )}
+      {row(
+        t('chain.dt.profile'),
+        profileName(t, typeof profile === 'string' ? profile : profile?.key || project?.profile),
+        'general-profile',
+      )}
+      {row(t('nav2.set.general.partNo'), project?.partNoFormat)}
+    </>
   )
   return (
     <div className="space-y-3">
       <Card id="general" title={t('nav2.set.general.title')} desc={t('nav2.set.general.desc')}>
         {isProjectLead ? (
-          <form onSubmit={save} onChange={() => setMsg(null)} className="mt-3 space-y-3">
-            <label className="block text-xs font-semibold text-ui-text-2">
-              {t('proj.name')}
-              <input
-                value={name}
+          <form
+            onSubmit={save}
+            onChange={() => setMsg(null)}
+            className="grid gap-x-8 gap-y-3 lg:grid-cols-2"
+          >
+            <div className="flex min-w-0 flex-col gap-3">
+              <Field label={t('proj.name')}>
+                <Input
+                  value={name}
+                  disabled={busy}
+                  onChange={(e) => setName(e.target.value)}
+                  data-testid="general-name"
+                  maxLength={200}
+                />
+              </Field>
+              <Field label={t('proj.desc')} className="flex flex-1 flex-col">
+                <textarea
+                  value={description}
+                  disabled={busy}
+                  onChange={(e) => setDescription(e.target.value)}
+                  data-testid="general-description"
+                  rows={3}
+                  maxLength={2000}
+                  className={`flex-1 resize-none ${TEXTAREA}`}
+                />
+              </Field>
+            </div>
+            <div className={`min-w-0 ${ROWS}`}>
+              <dl className={ROWS}>{facts}</dl>
+              <DocumentClassSettings
+                value={classDraft ?? policy}
+                onChange={setClassDraft}
                 disabled={busy}
-                onChange={(e) => setName(e.target.value)}
-                data-testid="general-name"
-                maxLength={200}
-                className="ui-focus mt-1 h-8 w-full rounded-md border border-ui-field bg-ui-surface px-2.5 text-[13px] text-ui-text"
               />
-            </label>
-            <label className="block text-xs font-semibold text-ui-text-2">
-              {t('proj.desc')}
-              <textarea
-                value={description}
-                disabled={busy}
-                onChange={(e) => setDescription(e.target.value)}
-                data-testid="general-description"
-                rows={3}
-                maxLength={2000}
-                className="ui-focus mt-1 w-full rounded-md border border-ui-field bg-ui-surface px-2.5 py-1.5 text-[13px] text-ui-text"
-              />
-            </label>
-            <DocumentClassSettings
-              value={classDraft ?? policy}
-              onChange={setClassDraft}
-              disabled={busy}
-            />
-            <div className="flex items-center gap-3">
-              <Button
-                type="submit"
-                variant="primary"
-                disabled={!dirty || !name.trim()}
-                loading={busy}
-                data-testid="general-save"
-              >
-                {t('nav2.set.general.save')}
-              </Button>
+            </div>
+            <div className="flex items-center justify-end gap-3 lg:col-span-2">
               {msg && (
                 <span
                   role={msg.ok ? 'status' : 'alert'}
@@ -181,32 +197,35 @@ function GeneralTab({ project, isProjectLead }) {
                   {msg.text}
                 </span>
               )}
+              <Button
+                type="submit"
+                variant="soft"
+                disabled={!dirty || !name.trim()}
+                loading={busy}
+                data-testid="general-save"
+              >
+                {t('nav2.set.general.save')}
+              </Button>
             </div>
           </form>
         ) : (
-          <dl className="mt-3 space-y-1">
+          <dl className={`-mb-1.5 border-t border-ui-line ${ROWS}`}>
             {row(t('proj.name'), project?.name, 'general-name-ro')}
             {row(t('proj.desc'), project?.description)}
+            {facts}
           </dl>
         )}
-        <dl className="mt-4 space-y-1 border-t border-ui-line pt-3">
-          {row(t('proj.codePrefix'), project?.codePrefix, 'general-prefix')}
-          {isProjectLead && (
-            <Button size="sm" onClick={() => setPrefixOpen(true)} data-testid="general-prefix-edit">
-              {t('proj.prefix.change')}
-            </Button>
-          )}
-          {row(
-            t('chain.dt.profile'),
-            profileName(
-              t,
-              typeof profile === 'string' ? profile : profile?.key || project?.profile,
-            ),
-            'general-profile',
-          )}
-          {row(t('nav2.set.general.partNo'), project?.partNoFormat)}
-        </dl>
       </Card>
+      {isProjectLead && project?.id && (
+        <SystemInfoSettings
+          key={params.get('componentId') || 'project'}
+          project={project}
+          initiallyOpen={params.get('section') === 'system-info'}
+          initialComponentId={
+            params.get('section') === 'system-info' ? params.get('componentId') || '' : ''
+          }
+        />
+      )}
       <PrefixModal
         open={prefixOpen}
         currentPrefix={project?.codePrefix || ''}
@@ -234,9 +253,9 @@ function ListCard({ id, title, desc, items, empty, actionLabel, onManage, testId
       }
     >
       {items.length === 0 ? (
-        <p className="mt-3 text-[13px] text-ui-text-3">{empty}</p>
+        <p className="text-[13px] text-ui-text-3">{empty}</p>
       ) : (
-        <ul className="mt-3 flex flex-wrap gap-1.5" data-testid={`${id}-list`}>
+        <ul className="flex flex-wrap gap-2" data-testid={`${id}-list`}>
           {items.map((x) => (
             <li
               key={x.key}
@@ -292,7 +311,7 @@ export default function ProjectSettingsPage() {
 
   if (!tabs.length)
     return (
-      <div className="mx-auto max-w-3xl space-y-3" data-testid="project-settings-page">
+      <div className="space-y-3" data-testid="project-settings-page">
         <div className="gx-page-bar">
           <h1 className="text-base font-bold tracking-tight text-ui-text">{t('settings.title')}</h1>
         </div>
@@ -314,13 +333,15 @@ export default function ProjectSettingsPage() {
       )
       break
     case 'members':
-      body = <MembersPanel open project={activeProject} />
+      body = <MembersPanel open project={activeProject} headingAs="h2" />
       break
     case 'approval':
       body = (
-        <div className="space-y-4">
-          <ApprovalPolicyCard />
-          <ChangePolicyCard />
+        <div className="space-y-3">
+          <div className={FORM_GRID}>
+            <ApprovalPolicyCard />
+            <ChangePolicyCard />
+          </div>
           <SignatureRolesEditor />
         </div>
       )
@@ -330,8 +351,10 @@ export default function ProjectSettingsPage() {
       break
     case 'doctypes':
       body = (
-        <Suspense fallback={<p className="text-sm text-ui-text-3">{t('app.loading')}</p>}>
-          <DocumentTypesPage />
+        <Suspense
+          fallback={<p className="gx-wait text-[13px] text-ui-text-3">{t('app.loading')}</p>}
+        >
+          <DocumentTypesPage embedded />
         </Suspense>
       )
       break
@@ -379,7 +402,7 @@ export default function ProjectSettingsPage() {
       break
     case 'consistency':
       body = (
-        <div className="space-y-4">
+        <div className="space-y-3">
           <HierarchyCheckCard />
           <PartNoCheckCard />
         </div>
@@ -387,42 +410,54 @@ export default function ProjectSettingsPage() {
       break
     case 'datamodel':
       body = (
-        <Suspense fallback={<p className="text-sm text-ui-text-3">{t('app.loading')}</p>}>
+        <Suspense
+          fallback={<p className="gx-wait text-[13px] text-ui-text-3">{t('app.loading')}</p>}
+        >
           <DataModelTab key={activeProject?.id} />
         </Suspense>
       )
       break
     case 'lifecycle':
       body = (
-        <Suspense fallback={<p className="text-sm text-ui-text-3">{t('app.loading')}</p>}>
+        <Suspense
+          fallback={<p className="gx-wait text-[13px] text-ui-text-3">{t('app.loading')}</p>}
+        >
           <LifecycleTab key={activeProject?.id} />
         </Suspense>
       )
       break
     case 'quality':
       body = (
-        <Suspense fallback={<p className="text-sm text-ui-text-3">{t('app.loading')}</p>}>
+        <Suspense
+          fallback={<p className="gx-wait text-[13px] text-ui-text-3">{t('app.loading')}</p>}
+        >
           <QualitySettingsTab key={activeProject?.id} />
         </Suspense>
       )
       break
     case 'hazards':
       body = (
-        <Suspense fallback={<p className="text-sm text-ui-text-3">{t('app.loading')}</p>}>
+        <Suspense
+          fallback={<p className="gx-wait text-[13px] text-ui-text-3">{t('app.loading')}</p>}
+        >
           <HazardSettingsTab key={activeProject?.id} />
         </Suspense>
       )
       break
     case 'integrations':
       body = (
-        <Suspense fallback={<p className="text-sm text-ui-text-3">{t('app.loading')}</p>}>
+        <Suspense
+          fallback={<p className="gx-wait text-[13px] text-ui-text-3">{t('app.loading')}</p>}
+        >
           <IntegrationsTab key={activeProject?.id} />
         </Suspense>
       )
       break
     case 'audit-objectives':
       body = (
-        <Suspense fallback={<p className="text-sm text-ui-text-3">{t('app.loading')}</p>}>
+        <Suspense
+          fallback={<p className="gx-wait text-[13px] text-ui-text-3">{t('app.loading')}</p>}
+        >
           <AuditObjectiveSettings projectId={activeProject?.id} />
         </Suspense>
       )
@@ -435,35 +470,37 @@ export default function ProjectSettingsPage() {
   }
 
   return (
-    <div className="mx-auto max-w-6xl space-y-3" data-testid="project-settings-page">
+    <div className="space-y-3" data-testid="project-settings-page">
       <div className="gx-page-bar">
         <HeadingHelp title={t('settings.title')} help={t('settings.sub')}>
           <h1 className="text-base font-bold tracking-tight text-ui-text">{t('settings.title')}</h1>
         </HeadingHelp>
-        <Tabs
-          idPrefix="pset"
-          ariaLabel={t('nav2.set.tabs')}
-          value={current?.key}
-          onChange={setTab}
-          testIdPrefix="settings-tab-"
-          variant="segment"
-          className="min-w-0 max-w-full flex-1 basis-48 overflow-x-auto [&>button]:shrink-0"
-          tabs={tabs.map((x) => ({
-            key: x.key,
-            disabled: x.disabled,
-            label: t(x.labelKey || `nav2.set.tab.${x.key}`),
-            content: x.disabled ? (
-              <>
-                {t(x.labelKey || `nav2.set.tab.${x.key}`)}
-                <span className="ml-1.5 rounded bg-ui-surface-3 px-1 text-xs font-semibold uppercase text-ui-text-3">
-                  {t('nav2.set.soon')}
-                </span>
-              </>
-            ) : undefined,
-          }))}
-        />
+        {/* Kap satırın kalanını alır, şerit yazısı kadar durur; dar ekranda kendi içinde kayar. */}
+        <div className="flex min-w-0 flex-1 basis-48 max-sm:basis-full sm:-my-1">
+          <Tabs
+            idPrefix="pset"
+            ariaLabel={t('nav2.set.tabs')}
+            value={current?.key}
+            onChange={setTab}
+            testIdPrefix="settings-tab-"
+            className={TAB_STRIP}
+            tabs={tabs.map((x) => ({
+              key: x.key,
+              disabled: x.disabled,
+              label: t(x.labelKey || `nav2.set.tab.${x.key}`),
+              content: x.disabled ? (
+                <>
+                  {t(x.labelKey || `nav2.set.tab.${x.key}`)}
+                  <span className="ml-1.5 rounded bg-ui-surface-3 px-1 text-xs font-semibold uppercase text-ui-text-3">
+                    {t('nav2.set.soon')}
+                  </span>
+                </>
+              ) : undefined,
+            }))}
+          />
+        </div>
       </div>
-      <div {...tabPanelProps('pset', current?.key)} className="pt-2 outline-none">
+      <div {...tabPanelProps('pset', current?.key)} className="outline-none">
         {body}
       </div>
 

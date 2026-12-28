@@ -18,6 +18,9 @@ export function placementsOf(documents, nodesByDoc) {
       if (!itemId) return
       out.set(itemId, {
         documentId: d.id,
+        ownerId: d.ownerId,
+        // Onay süreci başlamış doküman: maddenin üst maddesini de yalnız sahibi değiştirir.
+        managed: d.rights?.qdmsManaged,
         code: d.code,
         title: d.title,
         nodeId: n.id,
@@ -27,6 +30,15 @@ export function placementsOf(documents, nodesByDoc) {
     })
   }
   return out
+}
+
+/**
+ * Başkasının dokümanındaki maddede kapanan işlerin nedeni (cellEdit.js `documentBlock` bunu kullanır).
+ * Kendi dokümanında, dokümansız maddede ve sahip bilinmiyorken null.
+ */
+export function ownerBlockOf(placement, userId, t) {
+  if (placement?.ownerId === undefined || placement.ownerId === userId) return null
+  return { reason: t('tbl.ownerOnly', { code: placement.code }), managed: placement.managed }
 }
 
 /** Tablodan belgeye: seçili öğenin düğümüne kaydırılır (SpecDocument ?item= çözer). */

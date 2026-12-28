@@ -1,7 +1,8 @@
 // EH-TDK-14, Ek A (software) and Ek B (system/hardware).
 // The regular icerik writer owns the complete, ordered document and its media.
 import { repeatForm } from './tdkForms.js';
-import { plannedMethodsLabel } from './chainCommon.js';
+import { plannedMethodsLabel } from './plannedMethods.js';
+import { tadVisibleText } from './tadRich.js';
 
 export const fields = [
   { key: 'site', tr: 'Test yerleri ve tesisler', en: 'Test sites and facilities', max: 2000 },
@@ -100,7 +101,7 @@ function indexPlan(data, bodyTests, bodyReqs) {
     if (!t.code) continue;
     const item = entry(tests, t.code);
     item.title = t.title || item.title;
-    item.preconditions = t.preconditions || item.preconditions;
+    item.preconditions = tadVisibleText(t.preconditions) || item.preconditions;
     for (const id of t.requirements || t.addressed || []) link(t.code, codeOf(id));
   }
   for (const r of [...bodyReqs, ...(data.requirements || [])]) {

@@ -4,9 +4,9 @@
 //  `compact` (belge başlığı): tek düğme; "Baseline", değişti noktası ve `mark` (hazırlık rozeti) düğmenin
 //  içindedir; uzun "Son baseline: …" metni yalnız çok geniş ekranda görünür (her zaman ipucunda).
 // ============================================================================
+import { TOOL_ICONS } from '../common/actionIcons.js'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { Badge } from '../ui/index.js'
-import { IconLayers } from '../common/Icons.jsx'
 import { baselineShort } from './baselineUtils.js'
 
 export default function BaselineChip({
@@ -37,7 +37,7 @@ export default function BaselineChip({
             .join(' · ')}
           className={`ui-focus inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border px-2 text-xs font-semibold ${tone}`}
         >
-          <IconLayers size={13} />
+          <TOOL_ICONS.baseline size={13} />
           <span aria-hidden="true" className="min-[1800px]:hidden">
             {t('bl.chip.short')}
           </span>
@@ -62,17 +62,27 @@ export default function BaselineChip({
     )
   return (
     <span className="inline-flex items-center gap-1.5" data-testid="baseline-chip-wrap">
-      <button
-        type="button"
-        onClick={onClick}
-        aria-pressed={open}
-        data-testid="baseline-chip"
-        title={t('bl.chip.open')}
-        className={`ui-focus inline-flex h-7 max-w-[320px] items-center gap-1.5 rounded-md border px-2 text-xs font-semibold ${tone}`}
-      >
-        <IconLayers size={13} />
-        <span className="truncate">{text}</span>
-      </button>
+      {onClick ? (
+        <button
+          type="button"
+          onClick={onClick}
+          aria-pressed={open}
+          data-testid="baseline-chip"
+          title={t('bl.chip.open')}
+          className={`ui-focus inline-flex h-7 max-w-[320px] items-center gap-1.5 rounded-md border px-2 text-xs font-semibold ${tone}`}
+        >
+          <TOOL_ICONS.baseline size={13} />
+          <span className="truncate">{text}</span>
+        </button>
+      ) : (
+        <span
+          data-testid="baseline-chip"
+          className="max-w-[320px] truncate text-[13px] text-ui-text-2"
+          title={text}
+        >
+          {text}
+        </span>
+      )}
       {last && changed === true && (
         <Badge tone="warn" glyph="●" data-testid="baseline-dirty" title={changedHint}>
           {t('bl.chip.changed')}

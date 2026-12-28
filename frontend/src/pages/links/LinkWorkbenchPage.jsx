@@ -1,10 +1,11 @@
 import HeadingHelp from '../../components/common/HeadingHelp.jsx'
+import { FILL_PAGE } from '../../components/common/pageClasses.js'
 // Belge haritası belge çiftini, check-bulk ise izinli madde uçlarını belirler.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useApp } from '../../context/AppContext.jsx'
 import { useAuthOptional } from '../../context/AuthContext.jsx'
-import { canUnlinkLink, linkEndpoints } from '../../utils/linkPermissions.js'
+import { canUnlinkLink, linkEndpoints, removeBlockText } from '../../utils/linkPermissions.js'
 import { getModel } from '../../utils/dataModelStore.js'
 import { documentMenus } from '../../i18n/documentMenus.js'
 import { useLang } from '../../context/LanguageContext.jsx'
@@ -20,13 +21,16 @@ import { getSpecDocument } from '../../services/specDocumentsService.js'
 import { checkLinksBulk } from '../../services/linkOpsService.js'
 import LinkSuggestions from './LinkSuggestions.jsx'
 import LinkFlow from './LinkFlow.jsx'
-import { flowEnds } from '../../components/links/linkFlow.js'
+import { flowEnds, satisfactionSentence } from '../../components/links/linkFlow.js'
+import { emitNotice } from '../../utils/notify.js'
 import {
   buildRows,
   capTargets,
+  clickSelection,
   counterpartMap,
   dropStateOf,
   filterRows,
+  idsInRows,
   linkEventOf,
   neighborDocuments,
   mappedDirections,
@@ -35,6 +39,7 @@ import {
   parseSource,
   WORKBENCH_GAPS,
   rowsForSource,
+  selectionGroup,
   summarizeDrag,
 } from '../../utils/linkWorkbench.js'
 
@@ -81,6 +86,10 @@ function Workbench({ app, onNavigate }) {
   const { t } = useLang()
   const panesRef = useRef(null)
   const auth = useAuthOptional()
+  // Hiç bağ kuramayan kişiye bağlama yönergesi ve düğmesi gösterilmez. Sayfa bağları okumaya yarar.
+  const readsOnly =
+    auth?.accessStatus === 'ready' &&
+    !['link_satisfies', 'link_verifies', 'link_assigned'].some((key) => auth.can(key))
   const labels = documentMenus(t('lang.code'))
   const leftFocus = useRef(null)
   const rightFocus = useRef(null)
@@ -120,8 +129,37 @@ function Workbench({ app, onNavigate }) {
     () => linkEndpoints({ requirements, testCases }),
     [requirements, testCases],
   )
-  const mayChange = (link) =>
+  const mayRemove = (link) =>
     Boolean(link && canUnlinkLink({ model: getModel(), auth, link, endpoints }))
+  // 'owner' ve 'stage' yalnız kaldırmayı engeller, gerekçe metni yazılabilir.
+  const mayChange = (link) => mayRemove(link) || ['owner', 'stage'].includes(link?.removeBlock)
+
+  // Başkasının kurduğu bağ: sayfaya girişte ve pencere öne gelince bağlar sunucudan okunur.
+  const { refreshTrace } = app
+  const dragging = useRef(false)
+  useEffect(() => {
+    // Pencere öne gelince iki olay birlikte gelebilir: okuma sürerken yenisi başlamaz.
+    let reading = false
+    const read = async () => {
+      if (reading) return
+      reading = true
+      try {
+        await refreshTrace?.()
+      } finally {
+        reading = false
+      }
+    }
+    read()
+    const onFront = () => {
+      if (document.visibilityState !== 'hidden' && !dragging.current) read()
+    }
+    window.addEventListener('focus', onFront)
+    document.addEventListener('visibilitychange', onFront)
+    return () => {
+      window.removeEventListener('focus', onFront)
+      document.removeEventListener('visibilitychange', onFront)
+    }
+  }, [refreshTrace])
 
   // --- Paneller -----------------------------------------------------------------------------------
   const [leftSrc, setLeftSrc] = useState(null)
@@ -179,11 +217,13 @@ function Workbench({ app, onNavigate }) {
 
   // --- Seçim -----------------------------------------------------------------------------------------
   const [selSrc, setSelSrc] = useState(() => new Set())
-  const [target, setTarget] = useState(null)
-  const leftIds = useMemo(() => new Set(leftRows.map((r) => r.id)), [leftRows])
-  // Görünmeyen (süzgeçle gizlenen) seçili kaynaklar bağlamaya katılmaz.
-  const srcIds = useMemo(() => [...selSrc].filter((id) => leftIds.has(id)), [selSrc, leftIds])
-  const targetId = target && rightRows.some((r) => r.id === target) ? target : null
+  const [suggestFor, setSuggestFor] = useState(null)
+  const [selTgt, setSelTgt] = useState(() => new Set())
+  // Arama ve süzgeç işaretleri silmez: madde dokümanda durdukça seçili kalır. Gizli kalanların
+  // sayısı panelde yazar, pencere bütün çiftleri kurmadan önce gösterir.
+  const srcIds = useMemo(() => idsInRows(selSrc, leftAll), [selSrc, leftAll])
+  const tgtIds = useMemo(() => idsInRows(selTgt, rightAll), [selTgt, rightAll])
+  const targetId = tgtIds.length === 1 ? tgtIds[0] : null
   const toggleSrc = useCallback((id, forceOn = false) => {
     setSelSrc((s) => {
       const n = new Set(s)
@@ -193,10 +233,26 @@ function Workbench({ app, onNavigate }) {
     })
   }, [])
   const selectOnlySrc = useCallback((id) => setSelSrc(new Set([id])), [])
-  const selectAllSrc = useCallback((ids) => setSelSrc(new Set(ids)), [])
+  const clickSrc = useCallback((id) => setSelSrc((s) => clickSelection(s, id)), [])
+  const selectAllSrc = useCallback((ids) => setSelSrc((s) => new Set([...s, ...ids])), [])
   const clearSrc = useCallback(() => setSelSrc(new Set()), [])
-  const selectTarget = useCallback((id) => setTarget((cur) => (cur === id ? null : id)), [])
-  const targetSel = useMemo(() => new Set(targetId ? [targetId] : []), [targetId])
+  const toggleTgt = useCallback((id, forceOn = false) => {
+    setSelTgt((s) => {
+      const n = new Set(s)
+      if (n.has(id) && !forceOn) n.delete(id)
+      else n.add(id)
+      return n
+    })
+  }, [])
+  const selectOnlyTgt = useCallback((id) => setSelTgt(new Set([id])), [])
+  const clickTgt = useCallback((id) => setSelTgt((s) => clickSelection(s, id)), [])
+  const selectAllTgt = useCallback((ids) => setSelTgt((s) => new Set([...s, ...ids])), [])
+  const clearTgt = useCallback(() => setSelTgt(new Set()), [])
+  const suggestionKey =
+    srcIds.length === 1 && rightDocs.ids && forwardEdges.size
+      ? JSON.stringify([projectId, leftSource, rightSource, srcIds[0]])
+      : null
+  useEffect(() => setSuggestFor(null), [suggestionKey])
 
   const [drag, setDrag] = useState(null)
   const [dialog, setDialog] = useState(null)
@@ -207,18 +263,54 @@ function Workbench({ app, onNavigate }) {
   const dragToken = useRef(0)
   const onDragEnd = useCallback(() => {
     dragToken.current += 1
+    dragging.current = false
     setDrag(null)
   }, [])
+  // Satır dışına bırakma da yakalanır (Esc'te `drop` olmaz, ileti çıkmaz). Sürüklenen satır bu arada
+  // çizimden kalkarsa `dragend` gelmez: düğme bırakılmış ilk fare hareketi sürüklemeyi bitirir.
+  const dragActive = Boolean(drag)
+  const dragIds = drag?.ids
+  useEffect(() => {
+    if (!dragActive) return undefined
+    const onTargetRow = (e) => Boolean(e.target?.closest?.('tr[data-drop-state]'))
+    const onOver = (e) => {
+      if (onTargetRow(e)) return
+      e.preventDefault()
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'move'
+    }
+    const onDrop = (e) => {
+      if (onTargetRow(e)) return
+      e.preventDefault()
+      const own = e.target?.closest?.('tr[data-row-id]')?.getAttribute('data-row-id')
+      onDragEnd()
+      if (!dragIds.includes(own)) emitNotice('lw.drop.miss', 'info')
+    }
+    const onMove = (e) => {
+      if (e.buttons === 0) onDragEnd()
+    }
+    window.addEventListener('dragenter', onOver, true)
+    window.addEventListener('dragover', onOver, true)
+    window.addEventListener('drop', onDrop, true)
+    window.addEventListener('dragend', onDragEnd)
+    window.addEventListener('mousemove', onMove)
+    return () => {
+      window.removeEventListener('dragenter', onOver, true)
+      window.removeEventListener('dragover', onOver, true)
+      window.removeEventListener('drop', onDrop, true)
+      window.removeEventListener('dragend', onDragEnd)
+      window.removeEventListener('mousemove', onMove)
+    }
+  }, [dragActive, dragIds, onDragEnd])
   const resetPair = useCallback(() => {
     onDragEnd()
-    setTarget(null)
+    clearTgt()
     setRightSrc('')
     setRightQ('')
     setRightGap('')
     setDialog(null)
     setDetail(null)
     setLinkEvent(null)
-  }, [onDragEnd])
+  }, [onDragEnd, clearTgt])
 
   const leftDocParam = params.get('leftDoc') || ''
   const rightDocParam = params.get('rightDoc') || ''
@@ -305,10 +397,7 @@ function Workbench({ app, onNavigate }) {
   const preferredDirection = preferredType ? params.get('linkDir') || '' : ''
 
   // Seçili öğenin mevcut bağlarının karşı uçları diğer panelde vurgulanır.
-  const leftCounterparts = useMemo(
-    () => counterpartMap(links, targetId ? [targetId] : []),
-    [links, targetId],
-  )
+  const leftCounterparts = useMemo(() => counterpartMap(links, tgtIds), [links, tgtIds])
   const rightCounterparts = useMemo(() => counterpartMap(links, srcIds), [links, srcIds])
 
   // --- Sürükleme ---------------------------------------------------------------------------------------
@@ -318,20 +407,21 @@ function Workbench({ app, onNavigate }) {
       const targets = fromLeft ? rightRows : leftRows
       if (!targets.length) {
         e.preventDefault()
+        emitNotice('lw.drag.noTarget', 'info')
         return
       }
-      const ids = fromLeft && srcIds.includes(row.id) ? srcIds : [row.id]
-      if (fromLeft && !srcIds.includes(row.id)) selectOnlySrc(row.id)
-      if (!fromLeft) setTarget(row.id)
+      const ids = selectionGroup(fromLeft ? srcIds : tgtIds, row.id)
       const token = ++dragToken.current
       try {
-        e.dataTransfer.effectAllowed = 'link'
+        e.dataTransfer.effectAllowed = 'linkMove'
         e.dataTransfer.setData('text/plain', ids.join(','))
-        if (ids.length > 1 && e.dataTransfer.setDragImage) {
+        if (e.dataTransfer.setDragImage) {
           const ghost = document.createElement('div')
-          ghost.textContent = t('lw.drag.ghost', { n: ids.length })
+          ghost.textContent =
+            (ids.length === 1 && [row.code, row.title].filter(Boolean).join(' · ')) ||
+            t('lw.drag.ghost', { n: ids.length })
           ghost.style.cssText =
-            'position:fixed;top:-100px;left:-100px;padding:4px 10px;border-radius:6px;background:#1d4ed8;color:#fff;font:600 12px sans-serif'
+            'position:fixed;top:0;left:0;pointer-events:none;max-width:320px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:8px 12px;border-radius:8px;background:#25365d;color:#fff;border:1px solid #95adfd;font:600 13px system-ui'
           document.body.appendChild(ghost)
           e.dataTransfer.setDragImage(ghost, 8, 8)
           setTimeout(() => ghost.remove(), 0)
@@ -343,6 +433,7 @@ function Workbench({ app, onNavigate }) {
         ids.length,
         targets.map((r) => r.id),
       )
+      dragging.current = true
       setDrag({ token, side, ids, status: 'loading', summary: null, truncated: cap.truncated })
       // TEK toplu ön bilgi isteği: fare satırların üstünden geçtikçe istek atılmaz.
       checkLinksBulk(projectId, { sourceIds: ids, targetIds: cap.ids })
@@ -361,8 +452,9 @@ function Workbench({ app, onNavigate }) {
         )
         .catch(() => setDrag((d) => (d && d.token === token ? { ...d, status: 'error' } : d)))
     },
-    [srcIds, leftRows, rightRows, selectOnlySrc, projectId, t, forwardEdges, reverseEdges],
+    [leftRows, rightRows, srcIds, tgtIds, projectId, t, forwardEdges, reverseEdges],
   )
+  const draggingSet = useMemo(() => new Set(dragIds), [dragIds])
   const dropInfo = useCallback(
     (row) => {
       if (!drag) return null
@@ -378,19 +470,28 @@ function Workbench({ app, onNavigate }) {
   )
 
   // --- Pencereler --------------------------------------------------------------------------------------
-  const openDialog = useCallback((sourceIds, tid, reverse = false) => {
-    if (sourceIds.length && tid) setDialog({ sourceIds, targetId: tid, reverse })
+  // `reverse`: kaynaklar sağ, hedefler sol paneldedir (sağdan sola sürükleme).
+  const openDialog = useCallback((sourceIds, targetIds, reverse = false) => {
+    if (sourceIds.length && targetIds.length) setDialog({ sourceIds, targetIds, reverse })
   }, [])
   const onDropRow = useCallback(
     (e, row, side) => {
       if (!drag || drag.side === side || drag.token !== dragToken.current) return
       onDragEnd()
       const reverse = side === 'source'
-      if (reverse) selectOnlySrc(row.id)
-      else setTarget(row.id)
-      openDialog(drag.ids, row.id, reverse)
+      const others = selectionGroup(reverse ? srcIds : tgtIds, row.id)
+      const info = drag.summary?.get(row.id)
+      // Tek çift bağlanamıyorsa pencere açılmaz, nedeni kısa iletiyle yazılır.
+      if (drag.ids.length === 1 && others.length === 1 && info?.state === 'none') {
+        emitNotice('lw.drop.blocked', 'info', {
+          code: row.code,
+          reason: reasonText(t, info.reasons[0] || 'NO_RULE'),
+        })
+        return
+      }
+      openDialog(drag.ids, others, reverse)
     },
-    [drag, onDragEnd, selectOnlySrc, openDialog],
+    [drag, onDragEnd, srcIds, tgtIds, openDialog, t],
   )
   const refresh = useCallback(() => app.refresh?.(), [app])
   const eventKey = useRef(0)
@@ -407,26 +508,60 @@ function Workbench({ app, onNavigate }) {
       )
       // Drag can start in either pane, independently of the chosen relation.
       if (event && pair) {
+        const targets = new Set(pair.targetIds)
         event.pairs = ends.map(([from, to]) => ({
           from,
           to,
-          fromLeft: pair.reverse ? from === pair.targetId : to === pair.targetId,
+          fromLeft: targets.has(pair.reverse ? from : to),
         }))
       }
       setLinkEvent(event)
     },
     [rowsById],
   )
-  const bind = () => openDialog(srcIds, targetId)
+  const bind = () => openDialog(srcIds, tgtIds)
+  // Klavye: karşı panelde işaret varken satırda Enter, sürükleyip o satıra bırakmakla aynıdır.
+  const onEnter = (side, row) => {
+    const source = side === 'source'
+    const ids = source ? selectionGroup(srcIds, row.id) : srcIds
+    const tids = source ? tgtIds : selectionGroup(tgtIds, row.id)
+    if (!ids.length || !tids.length) return false
+    openDialog(ids, tids)
+    return true
+  }
+
+  // "Karşı Satırı Göster": satır süzgeçte gizliyse süzgeç kalkar, yeniden çizimden sonra gidilir.
+  const [reveal, setReveal] = useState(null) // { source, id }
+  const showOther = (source, id) => {
+    if ((source ? leftFocus : rightFocus).current?.focusRow(id)) return
+    if (!(source ? leftAll : rightAll).some((r) => r.id === id)) {
+      emitNotice('lw.row.missing', 'info')
+      return
+    }
+    if (source) {
+      setLeftQ('')
+      setLeftGap('')
+    } else {
+      setRightQ('')
+      setRightGap('')
+    }
+    setReveal({ source, id })
+  }
+  useEffect(() => {
+    if (!reveal) return
+    setReveal(null)
+    const pane = reveal.source ? leftFocus : rightFocus
+    if (!pane.current?.focusRow(reveal.id)) emitNotice('lw.row.missing', 'info')
+  }, [reveal])
 
   useEffect(() => {
     if (srcIds.length !== selSrc.size) setSelSrc(new Set(srcIds))
-    if (target && !targetId) setTarget(null)
-  }, [srcIds, selSrc.size, target, targetId])
+    if (tgtIds.length !== selTgt.size) setSelTgt(new Set(tgtIds))
+  }, [srcIds, selSrc.size, tgtIds, selTgt.size])
 
   useEffect(() => {
     if (drag && drag.ids.some((id) => !rowsById.has(id))) onDragEnd()
-    if (dialog && [dialog.targetId, ...dialog.sourceIds].some((id) => !rowsById.has(id))) {
+    if (dialog && [...dialog.targetIds, ...dialog.sourceIds].some((id) => !rowsById.has(id))) {
       setDialog(null)
     }
   }, [drag, dialog, rowsById, onDragEnd])
@@ -444,24 +579,29 @@ function Workbench({ app, onNavigate }) {
 
   const rowActions = (side, row, connections) => {
     const source = side === 'source'
-    const ids = source && !selSrc.has(row.id) ? [row.id] : srcIds
-    const tid = source ? targetId : row.id
+    const ids = source ? selectionGroup(srcIds, row.id) : srcIds
+    const tids = source ? tgtIds : selectionGroup(tgtIds, row.id)
+    const count = Math.max(ids.length, tids.length)
     const choose = () => {
       if (source) {
         if (!selSrc.has(row.id)) selectOnlySrc(row.id)
-      } else setTarget(row.id)
+      } else if (!selTgt.has(row.id)) selectOnlyTgt(row.id)
     }
     const only = connections?.length === 1 && connections[0]
     return [
       { key: 'select', label: source ? labels.source : labels.target, onSelect: choose },
       {
         key: 'preview',
-        label: labels.previewLinks + (ids.length > 1 ? ` (${ids.length})` : ''),
-        disabled: !ids.length || !tid,
-        reason: !ids.length ? t('lw.bar.needSource') : !tid ? t('lw.bar.needTarget') : undefined,
+        label: labels.previewLinks + (count > 1 ? ` (${count})` : ''),
+        disabled: !ids.length || !tids.length,
+        reason: !ids.length
+          ? t('lw.bar.needSource')
+          : !tids.length
+            ? t('lw.bar.needTarget')
+            : undefined,
         onSelect: () => {
           choose()
-          openDialog(ids, tid)
+          openDialog(ids, tids)
         },
       },
       only &&
@@ -476,16 +616,17 @@ function Workbench({ app, onNavigate }) {
     const link = linksById.get(c.linkId)
     if (!link) return null
     const other = rowsById.get(c.focusId)
-    const otherPane = side === 'source' ? rightFocus : leftFocus
     const change = mayChange(link)
+    const removable = mayRemove(link)
     return {
+      sentence: satisfactionSentence(link, (id) => rowsById.get(id)?.code, t),
       label: [rowsById.get(link.fromId).code, rowsById.get(link.toId).code].join(' → '),
       items: [
         { key: 'detail', label: labels.detail, onSelect: () => openLink(c) },
         other && {
           key: 'other',
           label: labels.other + ' · ' + other.code,
-          onSelect: () => otherPane.current?.focusRow(other.id),
+          onSelect: () => showOther(side !== 'source', other.id),
         },
         link.isSuspect && {
           key: 'suspect',
@@ -497,59 +638,168 @@ function Workbench({ app, onNavigate }) {
           label: labels.rationale,
           onSelect: () => openLink(c, 'rationale'),
         },
-        change && {
+        (removable || link.removeBlock) && {
           key: 'unlink',
           label: labels.unlink,
           separatorBefore: true,
           danger: true,
+          disabled: !removable,
+          reason: removable ? undefined : blockText(link),
           onSelect: () => openLink(c, 'remove'),
         },
       ],
     }
   }
+  const blockText = (link) => removeBlockText(t, link, rowsById.get(link?.toId)?.code)
   const targetRow = targetId ? rowsById.get(targetId) : null
-  const ready = srcIds.length > 0 && Boolean(targetId)
+  const ready = srcIds.length > 0 && tgtIds.length > 0
+  const existing = ready && srcIds.length === 1 && rightCounterparts.get(targetId)?.[0]
+  const marked = srcIds.length > 0 || tgtIds.length > 0
+  const dragText =
+    drag &&
+    t(
+      drag.status === 'loading'
+        ? 'lw.drag.loading'
+        : drag.status === 'error'
+          ? 'lw.drag.error'
+          : drag.truncated
+            ? 'lw.drag.truncated'
+            : 'lw.drag.ready',
+      { n: drag.ids.length },
+    )
+  const prefillMissing =
+    sourceParam &&
+    ((!sourceKind && loaded) || ['missing', 'unplaced'].includes(prefill?.status)) &&
+    t(prefill?.status === 'unplaced' ? 'lw.src.noPlacement' : 'lmp.lw.sourceMissing')
+  // Sürükleme, son bağ olayı ve ön seçim aynı sabit yükseklikteki satırı paylaşır, liste kaymaz.
+  const strip = Boolean(linkEvent || prefilled || prefillMissing || preload?.status)
   return (
-    <div className="flex min-h-0 flex-1 flex-col" data-testid="link-workbench">
-      <div className="gx-page-bar mx-3 my-2 justify-between">
-        <div className="min-w-0">
-          <HeadingHelp title={t('lw.title')} help={t('lw.sub')}>
-            <h1 className="text-base font-bold leading-tight tracking-tight text-ui-text">
-              {t('lw.title')}
-            </h1>
-          </HeadingHelp>
-        </div>
-        <div className="flex flex-wrap items-center gap-2" data-testid="lw-bar">
-          <span className="text-xs text-ui-text-2" role="status" data-testid="lw-summary">
-            {ready
-              ? t('lw.bar.ready', { n: srcIds.length, target: targetRow?.code || '' })
-              : srcIds.length === 0
-                ? t('lw.bar.needSource')
-                : t('lw.bar.needTarget')}
+    <div className={`flex min-h-0 flex-1 flex-col gap-3 ${FILL_PAGE}`} data-testid="link-workbench">
+      <div className="gx-page-bar">
+        <HeadingHelp
+          title={t('lw.title')}
+          help={readsOnly ? t('lw.sub') : `${t('lw.sub')} ${t('lw.hint')}`}
+        >
+          <h1 className="text-base font-bold tracking-tight text-ui-text">{t('lw.title')}</h1>
+        </HeadingHelp>
+        {/* Olay satırı başlık çubuğunda durur: yazı gelip gidince listeler kaymaz. */}
+        <div
+          className="flex h-8 min-w-0 flex-1 items-center gap-x-3 overflow-hidden text-[13px] leading-4 text-ui-text-2 max-sm:order-last max-sm:h-auto max-sm:basis-full"
+          data-testid="lw-strip"
+        >
+          <span
+            role="status"
+            aria-live="polite"
+            className={strip && !drag ? 'sr-only' : 'line-clamp-2'}
+            data-testid="lw-drag-hint"
+          >
+            {dragText}
           </span>
-          <Button variant="primary" disabled={!ready} onClick={bind} data-testid="lw-bind">
-            {t('lw.bar.bind')}
-          </Button>
+          {!drag && (
+            <>
+              {linkEvent && (
+                <span className="min-w-0 truncate" data-testid="lw-event">
+                  <LinkEventLine event={linkEvent} />
+                </span>
+              )}
+              {prefilled && (
+                <span
+                  className="flex min-w-0 items-center gap-x-2 whitespace-nowrap"
+                  data-testid={gapParam ? 'lw-gap-strip' : undefined}
+                >
+                  {gapParam && (
+                    <span className="font-semibold text-ui-warn" data-testid="lw-gap">
+                      {t('ec.lw.gap', { gap: t(`ec.gap.${gapParam}`) })}
+                    </span>
+                  )}
+                  <span role="status" className="truncate text-ui-info" data-testid="lw-prefill">
+                    {t('lmp.lw.prefilled', { code: rowsById.get(sourceParam)?.code })}
+                  </span>
+                  {back && onNavigate && (
+                    <button
+                      type="button"
+                      className="ui-focus font-semibold text-ui-accent-soft-fg underline"
+                      onClick={() => onNavigate(back.page, back.search)}
+                      data-testid="lw-back"
+                    >
+                      {t(back.page === 'coverage' ? 'ec.lw.backReport' : 'ec.lw.backMatrix')}
+                    </button>
+                  )}
+                </span>
+              )}
+              {prefillMissing && (
+                <span role="status" className="text-ui-warn" data-testid="lw-prefill-missing">
+                  {prefillMissing}
+                </span>
+              )}
+              {preload?.status === 'done' && !linkEvent && (
+                <span role="status" className="text-ui-info" data-testid="lw-preload">
+                  {t('lw.preload.done', { left: preload.left, right: preload.right })}
+                </span>
+              )}
+              {preload?.status === 'missing' && (
+                <span role="status" className="text-ui-warn" data-testid="lw-preload-missing">
+                  {t('lw.preload.missing')}
+                </span>
+              )}
+            </>
+          )}
+        </div>
+        {/* Düğmelerin yeri baştan ayrılır: işaretleyince çubuk büyümez, liste kaymaz. */}
+        <div
+          className="flex h-8 min-w-0 items-center justify-end gap-2 max-sm:basis-full max-sm:justify-between"
+          data-testid="lw-bar"
+        >
+          <span
+            className="min-w-0 truncate text-[13px] text-ui-text-2"
+            role="status"
+            data-testid="lw-summary"
+          >
+            {readsOnly
+              ? t('lw.readsOnly')
+              : ready
+                ? targetId
+                  ? t('lw.bar.ready', { n: srcIds.length, target: targetRow?.code || '' })
+                  : t('lw.bar.readyMany', { n: srcIds.length, m: tgtIds.length })
+                : srcIds.length === 0
+                  ? t('lw.bar.needSource')
+                  : t('lw.bar.needTarget')}
+          </span>
+          {marked && (
+            <Button
+              onClick={() => {
+                clearSrc()
+                clearTgt()
+                setSuggestFor(null)
+                setLinkEvent(null)
+              }}
+            >
+              {t('lw.bar.clearSelection')}
+            </Button>
+          )}
+          {suggestionKey && (
+            <Button
+              aria-expanded={suggestFor === suggestionKey}
+              onClick={() => setSuggestFor(suggestFor === suggestionKey ? null : suggestionKey)}
+            >
+              {t(
+                suggestFor === suggestionKey ? 'lw.bar.hideSuggestions' : 'lw.bar.showSuggestions',
+              )}
+            </Button>
+          )}
+          {(!readsOnly || existing) && (
+            <Button
+              variant="soft"
+              disabled={!ready}
+              onClick={existing ? () => openLink(existing) : bind}
+              data-testid="lw-bind"
+            >
+              {existing ? t('lw.bar.inspectExisting') : t('lw.bar.bind')}
+            </Button>
+          )}
         </div>
       </div>
-      <div
-        role="status"
-        aria-live="polite"
-        className="mx-4 mb-2 min-h-[1.25rem] text-xs text-ui-text-2"
-        data-testid="lw-drag-hint"
-      >
-        {drag
-          ? drag.status === 'loading'
-            ? t('lw.drag.loading')
-            : drag.status === 'error'
-              ? t('lw.drag.error')
-              : drag.truncated
-                ? t('lw.drag.truncated')
-                : t('lw.drag.ready', { n: drag.ids.length })
-          : t('lw.hint')}
-      </div>
-
-      {srcIds.length === 1 && rightDocs.ids && forwardEdges.size > 0 && !drag && (
+      {suggestionKey && suggestFor === suggestionKey && (
         <LinkSuggestions
           key={JSON.stringify([projectId, srcIds[0], rightSource])}
           projectId={projectId}
@@ -558,71 +808,20 @@ function Workbench({ app, onNavigate }) {
           rightSource={rightSource}
           rightLabel={neighbors.find((d) => 'doc:' + d.id === rightSource)?.code}
           directions={forwardEdges}
+          onDismiss={() => setSuggestFor(null)}
           visibleRows={rightRows}
           refreshKey={links
             .filter((l) => l.fromId === srcIds[0] || l.toId === srcIds[0])
             .map((l) => l.id)
             .join(',')}
-          onBind={(id) => rightDocs.ids.has(id) && rowsById.has(id) && openDialog([srcIds[0]], id)}
+          onBind={(id) =>
+            rightDocs.ids.has(id) && rowsById.has(id) && openDialog([srcIds[0]], [id])
+          }
         />
-      )}
-      {linkEvent && (
-        <div className="mx-4 mb-2" data-testid="lw-event">
-          <LinkEventLine event={linkEvent} />
-        </div>
-      )}
-      {prefilled && (
-        <div
-          className="mx-4 mb-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs"
-          data-testid={gapParam ? 'lw-gap-strip' : undefined}
-        >
-          {gapParam && (
-            <span className="font-semibold text-ui-warn" data-testid="lw-gap">
-              {t('ec.lw.gap', { gap: t(`ec.gap.${gapParam}`) })}
-            </span>
-          )}
-          <span role="status" className="text-ui-info" data-testid="lw-prefill">
-            {t('lmp.lw.prefilled', { code: rowsById.get(sourceParam)?.code })}
-          </span>
-          {back && onNavigate && (
-            <button
-              type="button"
-              className="ui-focus font-semibold text-ui-accent-soft-fg underline"
-              onClick={() => onNavigate(back.page, back.search)}
-              data-testid="lw-back"
-            >
-              {t(back.page === 'coverage' ? 'ec.lw.backReport' : 'ec.lw.backMatrix')}
-            </button>
-          )}
-        </div>
-      )}
-      {sourceParam &&
-        ((!sourceKind && loaded) || ['missing', 'unplaced'].includes(prefill?.status)) && (
-          <p
-            role="status"
-            className="mx-4 mb-2 text-xs text-ui-warn"
-            data-testid="lw-prefill-missing"
-          >
-            {t(prefill?.status === 'unplaced' ? 'lw.src.noPlacement' : 'lmp.lw.sourceMissing')}
-          </p>
-        )}
-      {preload?.status === 'done' && (
-        <p role="status" className="mx-4 mb-2 text-xs text-ui-info" data-testid="lw-preload">
-          {t('lw.preload.done', { left: preload.left, right: preload.right })}
-        </p>
-      )}
-      {preload?.status === 'missing' && (
-        <p
-          role="status"
-          className="mx-4 mb-2 text-xs text-ui-warn"
-          data-testid="lw-preload-missing"
-        >
-          {t('lw.preload.missing')}
-        </p>
       )}
       <div
         ref={panesRef}
-        className="lw-flow-host relative flex min-h-0 flex-1 flex-col gap-3 px-4 pb-4 lg:flex-row lg:gap-0"
+        className="lw-flow-host relative flex min-h-0 flex-1 flex-col gap-3 lg:flex-row lg:gap-0"
         style={{ '--lw-left': split.pct }}
         data-testid="lw-panes"
       >
@@ -667,12 +866,14 @@ function Workbench({ app, onNavigate }) {
             }}
             selected={selSrc}
             onToggle={toggleSrc}
-            onSelectOnly={selectOnlySrc}
+            onSelectOnly={clickSrc}
+            onEnter={onEnter}
             onSelectAll={selectAllSrc}
             onClear={clearSrc}
             counterparts={leftCounterparts}
             onOpenLink={openLink}
             dragOn={drag?.side === 'target'}
+            draggingIds={drag?.side === 'source' ? draggingSet : null}
             dropInfo={dropInfo}
             onDropRow={onDropRow}
             onDragStart={onDragStart}
@@ -716,14 +917,16 @@ function Workbench({ app, onNavigate }) {
               onDragEnd()
               setRightGap(v)
             }}
-            selected={targetSel}
-            onToggle={selectTarget}
-            onSelectOnly={selectTarget}
-            onSelectAll={() => {}}
-            onClear={() => setTarget(null)}
+            selected={selTgt}
+            onToggle={toggleTgt}
+            onSelectOnly={clickTgt}
+            onEnter={onEnter}
+            onSelectAll={selectAllTgt}
+            onClear={clearTgt}
             counterparts={rightCounterparts}
             onOpenLink={openLink}
             dragOn={drag?.side === 'source'}
+            draggingIds={drag?.side === 'target' ? draggingSet : null}
             onDragStart={onDragStart}
             onDragEnd={onDragEnd}
             dropInfo={dropInfo}
@@ -737,7 +940,7 @@ function Workbench({ app, onNavigate }) {
         open={Boolean(dialog)}
         projectId={projectId}
         sourceIds={dialog?.sourceIds}
-        targetId={dialog?.targetId}
+        targetIds={dialog?.targetIds}
         rowsById={rowsById}
         directions={dialog?.reverse ? reverseEdges : forwardEdges}
         preferredType={preferredType}
@@ -752,8 +955,15 @@ function Workbench({ app, onNavigate }) {
         onChanged={(res) => {
           refresh()
           const created = res?.created
-          if (created?.length) showEvent('created', created, dialog)
-          else if (!res) setLinkEvent(null) // successful undo
+          if (created?.length) {
+            showEvent('created', created, dialog)
+            // Bağlanan maddelerin işareti kalkar. İşaretsiz bir satır sürüklendiyse diğer işaretler durur.
+            const done = new Set([...dialog.sourceIds, ...dialog.targetIds])
+            const drop = (s) => new Set([...s].filter((id) => !done.has(id)))
+            setSelSrc(drop)
+            setSelTgt(drop)
+            setSuggestFor(null)
+          } else if (!res) setLinkEvent(null) // successful undo
         }}
       />
       <LinkDetailDialog
@@ -761,6 +971,8 @@ function Workbench({ app, onNavigate }) {
         projectId={projectId}
         initialField={detailField}
         canChange={mayChange(visibleLink)}
+        canRemove={mayRemove(visibleLink)}
+        removeBlock={blockText(visibleLink)}
         link={visibleLink ? detail : null}
         people={app.assignees || app.personnel || EMPTY}
         rowsById={rowsById}

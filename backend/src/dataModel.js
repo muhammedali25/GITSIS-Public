@@ -255,9 +255,9 @@ export function buildModel({ itemTypes, linkTypes, rules, version = 0, projectId
     if (!from || !to) return err('Geçersiz seçim.', 'INVALID_LINK_ENDPOINT');
     if (from.id === to.id) return err('Bir nesne kendine bağlanamaz.', 'SELF_LINK');
     const lt = linkType(type);
-    if (!lt) return err('Bilinmeyen bağ tipi.', 'UNKNOWN_LINK_TYPE');
+    if (!lt) return err('Bilinmeyen bağlantı türü.', 'UNKNOWN_LINK_TYPE');
     if (forCreate && !lt.isActive)
-      return err(`"${type}" bağ tipi pasif. Yeni bağ kurulamaz.`, 'LINK_TYPE_INACTIVE', ruleRef(type));
+      return err(`"${type}" bağlantı türü pasif. Yeni bağlantı kurulamaz.`, 'LINK_TYPE_INACTIVE', ruleRef(type));
     const fromKey = endpointTypeKey(from, fromKind ?? (from.type === 'Glossary' ? 'glossary' : null));
     const toKey = endpointTypeKey(to, toKind);
     const forbid = (msg, extra) =>
@@ -267,14 +267,15 @@ export function buildModel({ itemTypes, linkTypes, rules, version = 0, projectId
         ruleRef(type, fromKey, toKey, { rule: `${type}: ${fromKey} → ${toKey}`, ...extra }),
       );
     if (forCreate) {
-      if (!canonicalRule(type, fromKey, toKey)) return forbid('Bu madde çifti için izlenebilirlik bağı kurulamaz.');
-      if (!itemType(fromKey) || !itemType(toKey)) return forbid('Geçersiz madde tipi.');
+      if (!canonicalRule(type, fromKey, toKey))
+        return forbid('Bu madde çifti için izlenebilirlik bağlantısı kurulamaz.');
+      if (!itemType(fromKey) || !itemType(toKey)) return forbid('Geçersiz madde türü.');
       if ((fromKind && itemType(fromKey).kind !== fromKind) || itemType(toKey).kind !== toKind)
-        return forbid('Bağ uçları madde türleriyle eşleşmiyor.');
+        return forbid('Bağlantı uçları madde türleriyle eşleşmiyor.');
       const inactive = [from, to].map((n, i) => itemType(i ? toKey : fromKey)).find((t) => t && !t.isActive);
       if (inactive)
         return err(
-          `"${inactive.key}" madde tipi pasif. Bu tipe yeni bağ kurulamaz.`,
+          `"${inactive.key}" madde türü pasif. Bu türe yeni bağlantı kurulamaz.`,
           'ITEM_TYPE_INACTIVE',
           ruleRef(type, fromKey, toKey),
         );
@@ -282,21 +283,21 @@ export function buildModel({ itemTypes, linkTypes, rules, version = 0, projectId
     if (lt.category === 'hierarchy') {
       // to = ALT, from = UST (yerlesik Satisfies ile ayni yorum ve metin).
       const allowedParents = allowedFromTypes(type, toKey);
-      if (!allowedParents.length) return forbid(`"${to.type}" bir ${type} bağı başlatamaz.`);
+      if (!allowedParents.length) return forbid(`"${to.type}" bir ${type} bağlantısı başlatamaz.`);
       if (!allowedParents.includes(fromKey)) {
-        return forbid(`"${to.type}" yalnızca ${allowedParents.join(' / ')} ile ${type} bağı kurabilir.`);
+        return forbid(`"${to.type}" yalnızca ${allowedParents.join(' / ')} ile ${type} bağlantısı kurabilir.`);
       }
       return { ok: true };
     }
     if (lt.category === 'verification') {
-      if (toKind !== 'test') return forbid(`${type} bağının hedefi bir test senaryosu olmalıdır.`);
+      if (toKind !== 'test') return forbid(`${type} bağlantısının hedefi bir test senaryosu olmalıdır.`);
       const allowed = allowedFromTypes(type, toKey);
       if (!allowed.length) {
-        if (!itemType(toKey)) return forbid(`Bilinmeyen test tipi: ${to.type}.`);
-        return forbid(`"${to.type}" için ${type} kuralı tanımlı değil. Hiçbir tipi doğrulayamaz.`);
+        if (!itemType(toKey)) return forbid(`Bilinmeyen test türü: ${to.type}.`);
+        return forbid(`"${to.type}" için ${type} kuralı tanımlı değil. Hiçbir türü doğrulayamaz.`);
       }
       if (!allowed.includes(fromKey)) {
-        return forbid(`"${to.type}" yalnızca ${allowed.join(' / ')} tipini doğrulayabilir.`);
+        return forbid(`"${to.type}" yalnızca ${allowed.join(' / ')} türünü doğrulayabilir.`);
       }
       return { ok: true };
     }
@@ -307,7 +308,7 @@ export function buildModel({ itemTypes, linkTypes, rules, version = 0, projectId
     }
     if (!ruleFor(type, fromKey, toKey)) {
       return forbid(
-        `"${lt.forwardNameTr || type}" (${type}) bağı ${from.type} → ${to.type} için izinli değil. ` +
+        `"${lt.forwardNameTr || type}" (${type}) bağlantısı ${from.type} → ${to.type} için izinli değil. ` +
           `İzinli çiftler: ${pairsText(type)}.`,
       );
     }

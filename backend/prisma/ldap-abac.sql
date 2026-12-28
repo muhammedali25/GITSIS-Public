@@ -893,6 +893,107 @@ LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $body$
     '\s+', ' ', 'g'))
 $body$;
 
+-- ===========================================================================
+-- S1: test kosumunun BICIMDEN BAGIMSIZ icerik anahtari (TestRun."contentKey").
+-- Yalniz bicim degisikligi (kalin, renk, sutun genisligi, hucre dolgusu) anahtari
+-- degistirmez. Metin, tablo duzeni, alt/ust simge, bag hedefi ve gorsel degistirir.
+-- gitsis_rich_content'ten farki: oznitelikler yalniz etiketin ICINDE atilir, yazinin
+-- kendisinde gecen style="..." metni icerik sayilir. Kayitli contentHash degismez.
+-- ===========================================================================
+CREATE OR REPLACE FUNCTION gitsis_rich_form(s text) RETURNS text
+LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $body$
+  -- Tum alani saran tek, ozniteliksiz p/div: duz yazinin bicimlendirilmis hali.
+  SELECT CASE
+    WHEN x LIKE '<p>%</p>' AND strpos(substr(x, 4), '<p') = 0 AND strpos(x, '<div') = 0
+      THEN btrim(substr(x, 4, length(x) - 7))
+    WHEN x LIKE '<div>%</div>' AND strpos(substr(x, 6), '<div') = 0 AND strpos(x, '<p') = 0
+      THEN btrim(substr(x, 6, length(x) - 11))
+    ELSE x END
+  FROM (SELECT btrim(regexp_replace(
+    replace(replace(
+      regexp_replace(
+        regexp_replace(
+          regexp_replace(
+            regexp_replace(COALESCE(s, ''), '\s+(style|data-docx-fill|data-docx-grid)="[^"]*"(?=[^<>]*>)', '', 'gi'),
+            '</?(b|i|u|strong|em|span|font|mark)(\s[^>]*)?>', '', 'gi'),
+          '</?colgroup(\s[^>]*)?>|<col(\s[^>]*)?/?>', '', 'gi'),
+        '\s*/>', '>', 'g'),
+      '&nbsp;', ' '), chr(160), ' '),
+    '\s+', ' ', 'g')) AS x) q
+$body$;
+
+-- Test tanimi alani: isaretli deger zengin metin, isaretsiz deger duz yazidir (tadRich.js).
+CREATE OR REPLACE FUNCTION gitsis_tad_content(s text) RETURNS text
+LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $body$
+  SELECT CASE WHEN s IS NULL THEN NULL
+    WHEN starts_with(s, '<!--gitsis-tad:v1-->') THEN gitsis_rich_form(substr(s, 21))
+    ELSE gitsis_rich_form(regexp_replace(
+      replace(replace(replace(s, '&', '&amp;'), '<', '&lt;'), '>', '&gt;'), '\r?\n', '<br>', 'g')) END
+$body$;
+
+CREATE OR REPLACE FUNCTION gitsis_tad_steps(j jsonb) RETURNS jsonb
+LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $body$
+  SELECT COALESCE(jsonb_agg(CASE WHEN jsonb_typeof(e.v) = 'object'
+      THEN e.v || jsonb_build_object('action', gitsis_tad_content(e.v->>'action'),
+                                     'expected', gitsis_tad_content(e.v->>'expected'))
+      ELSE e.v END ORDER BY e.n), '[]'::jsonb)
+  FROM jsonb_array_elements(CASE WHEN jsonb_typeof(j) = 'array' THEN j ELSE '[]'::jsonb END) WITH ORDINALITY AS e(v, n)
+$body$;
+
+-- Kayitli contentHash formulu (testRuns.contentHashSql ile ayni). d: ham aciklama ya da
+-- gitsis_rich_content(aciklama).
+CREATE OR REPLACE FUNCTION gitsis_test_hash(title text, d text, pre text, method text, steps jsonb, attrs jsonb) RETURNS text
+LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $body$
+  SELECT md5(concat_ws(chr(31), title, d, pre, method, steps::text,
+    CASE WHEN attrs ?| ARRAY['tad_expected','tad_procedure','tad_refs','tad_groups','tad_steprefs','tad_addressed']
+    THEN jsonb_strip_nulls(jsonb_build_object(
+      'inputs', attrs->'test_inputs', 'criteria', attrs->'evaluation_criteria', 'constraints', attrs->'assumptions_constraints',
+      'expected', attrs->'tad_expected', 'notes', attrs->'tad_procedure', 'refs', attrs->'tad_refs',
+      'groups', attrs->'tad_groups', 'stepRefs', attrs->'tad_steprefs', 'ids', attrs->'tad_addressed'))::text END))
+$body$;
+
+CREATE OR REPLACE FUNCTION gitsis_test_key(title text, d text, pre text, method text, steps jsonb, attrs jsonb) RETURNS text
+LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $body$
+  SELECT md5(jsonb_build_array('v3', COALESCE(title, ''), gitsis_rich_form(d), COALESCE(gitsis_tad_content(pre), ''),
+    COALESCE(method, ''), gitsis_tad_steps(steps),
+    CASE WHEN attrs ?| ARRAY['tad_expected','tad_procedure','tad_refs','tad_groups','tad_steprefs','tad_addressed']
+    THEN jsonb_strip_nulls(jsonb_build_object(
+      'inputs', NULLIF(gitsis_tad_content(attrs->>'test_inputs'), ''),
+      'criteria', NULLIF(gitsis_tad_content(attrs->>'evaluation_criteria'), ''),
+      'constraints', NULLIF(gitsis_tad_content(attrs->>'assumptions_constraints'), ''),
+      'expected', NULLIF(gitsis_tad_content(attrs->>'tad_expected'), ''),
+      'notes', NULLIF(gitsis_tad_content(attrs->>'tad_procedure'), ''),
+      'refs', NULLIF(gitsis_tad_content(attrs->>'tad_refs'), ''),
+      'groups', NULLIF(attrs->>'tad_groups', ''), 'stepRefs', NULLIF(attrs->>'tad_steprefs', ''),
+      'ids', NULLIF(attrs->>'tad_addressed', '')))
+    ELSE '{}'::jsonb END)::text)
+$body$;
+
+-- Yakalanmis kosumun anahtari, kosulan tanimin kopyasindan. Kopya kayitli ozeti
+-- uretmiyorsa (eksik kopya) NULL: kosum yalniz eski ozetle eslesebilir.
+CREATE OR REPLACE FUNCTION gitsis_run_key(def jsonb, recorded text) RETURNS text
+LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $body$
+  SELECT CASE WHEN recorded IN (gitsis_test_hash(def->>'title', gitsis_rich_content(def->>'description'), def->>'preconditions',
+        def->>'verificationMethod', def->'steps', COALESCE(def->'tad', '{}'::jsonb)),
+      gitsis_test_hash(def->>'title', def->>'description', def->>'preconditions',
+        def->>'verificationMethod', def->'steps', COALESCE(def->'tad', '{}'::jsonb)))
+    THEN gitsis_test_key(def->>'title', def->>'description', def->>'preconditions',
+      def->>'verificationMethod', def->'steps', COALESCE(def->'tad', '{}'::jsonb)) END
+$body$;
+
+-- Eski kosumlar: yalniz testin BUGUNKU icerigiyle eslesen kosum anahtar alir. Eslesmeyen
+-- kosum bos kalir ve eski sayilmaya devam eder. Yeniden calistirmak zararsizdir.
+WITH pending AS (
+  SELECT DISTINCT "testCaseId" AS id FROM "TestRun" WHERE "contentKey" IS NULL
+), cur AS (
+  SELECT t.id, gitsis_test_key(t.title, t.description, t.preconditions, t."verificationMethod", t.steps, t.attributes) AS k,
+    gitsis_test_hash(t.title, gitsis_rich_content(t.description), t.preconditions, t."verificationMethod", t.steps, t.attributes) AS h,
+    gitsis_test_hash(t.title, t.description, t.preconditions, t."verificationMethod", t.steps, t.attributes) AS lh
+  FROM "TestCase" t JOIN pending p ON p.id = t.id
+)
+UPDATE "TestRun" r SET "contentKey" = cur.k
+FROM cur WHERE r."testCaseId" = cur.id AND r."contentKey" IS NULL AND r."contentHash" IN (cur.h, cur.lh);
+
 -- Asama 6 (IP-6.3): kalite sonucu / bulgusu / muafiyeti ogenin etiketini tasir
 -- (asagi inemez, guncellemede dusmez); ogenin etiketi yukselince bunlar da yukselir.
 DROP TRIGGER IF EXISTS gitsis_label_item_reference ON "QualityResult";
@@ -2969,7 +3070,7 @@ DROP TRIGGER IF EXISTS gitsis_raise_test_result_import_batches ON "ProjectDocume
 CREATE TRIGGER gitsis_raise_test_result_import_batches AFTER UPDATE OF "clearanceLevel" ON "ProjectDocument"
   FOR EACH ROW EXECUTE FUNCTION gitsis_raise_test_result_import_batches();
 
--- K14: bounded customer Word media keeps a durable source relationship.
+-- K14: verified Word and Excel media keep a durable source relationship.
 ALTER TABLE "DocxDerivedImage" DROP CONSTRAINT IF EXISTS gitsis_docx_image_digest;
 ALTER TABLE "DocxDerivedImage" ADD CONSTRAINT gitsis_docx_image_digest
 CHECK (digest ~ '^[0-9a-f]{64}$' AND "sourceDocumentId" <> "imageDocumentId");
@@ -2985,7 +3086,7 @@ BEGIN
   END IF;
   SELECT * INTO source_row FROM "ProjectDocument"
     WHERE id = NEW."sourceDocumentId" AND "projectId" = NEW."projectId" FOR SHARE;
-  IF NOT FOUND OR source_row.ext <> '.docx' THEN
+  IF NOT FOUND OR source_row.ext NOT IN ('.docx', '.xlsx') OR source_row.ext IS NULL THEN
     RAISE EXCEPTION 'Invalid DOCX image source' USING ERRCODE = 'foreign_key_violation';
   END IF;
   SELECT * INTO image_row FROM "ProjectDocument"

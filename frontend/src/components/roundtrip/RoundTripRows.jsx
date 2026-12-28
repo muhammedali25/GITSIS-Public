@@ -289,7 +289,7 @@ export function ChangeList({ changes, selection = null }) {
           {t('rtReduce.planned', { n: changes.length })}
         </p>
         {changes.some(needsReview) && (
-          <label className="ui-check-hit flex items-center gap-1 text-xs text-ui-text">
+          <label className="flex min-h-6 items-center gap-1 text-xs text-ui-text">
             <input
               type="checkbox"
               checked={attention}

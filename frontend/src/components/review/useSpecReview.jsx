@@ -1,6 +1,7 @@
 // ============================================================================
 //  useSpecReview — Şartname görünümünün tartışma katmanı. SpecDocument yalnız bu kancayı bağlar:
 //   * belge zincirleri (GET /threads?documentId=) -> bloklardaki açık tartışma çipleri;
+//     (`anchors`: üzerine yorum yazılmış sözcükler, blokta altları noktalı çizilir);
 //   * seçili metinden tartışma başlatma (çapa), odaklanan zincir çapasının vurgusu, `?thread=` derin bağı.
 //  Gözden geçirme kampanyaları kalktı (07-belge-onayi 2.3): eski `?review=` / `?finding=` bağları
 //  adresten düşürülür; dönüşteki gözden geçirme alanları etkisizdir (SpecDocument aynı biçimi okur).
@@ -104,11 +105,15 @@ export function useSpecReview({
       threadRequest.current += 1
     }
   }, [loadThreads, docVersion])
-  const threadCounts = useMemo(() => {
+  const metaByKey = useMemo(() => {
     const m = new Map()
     for (const th of threads) {
       const k = `${th.entityType}:${th.entityId}`
-      m.set(k, (m.get(k) || 0) + 1)
+      if (!m.has(k)) m.set(k, { threads: 0 })
+      const row = m.get(k)
+      row.threads += 1
+      if (th.anchor && !th.anchor.outdated)
+        row.anchors = [...(row.anchors || []), { ...th.anchor, id: th.id }]
     }
     return m
   }, [threads])
@@ -118,13 +123,7 @@ export function useSpecReview({
     return m
   }, [nodes])
 
-  const meta = useCallback(
-    (node) => {
-      const n = threadCounts.get(entityKeyOf(node)) || 0
-      return n ? { threads: n } : null
-    },
-    [threadCounts],
-  )
+  const meta = useCallback((node) => metaByKey.get(entityKeyOf(node)) || null, [metaByKey])
 
   // --- Tartışma odağı ----------------------------------------------------------------------------------
   const [focusThreadId, setFocusThreadId] = useState(params.get('thread') || null)
@@ -142,7 +141,7 @@ export function useSpecReview({
       setFocusThreadId(thread.id)
       const node = nodeByKey.get(`${thread.entityType}:${thread.entityId}`)
       if (node) {
-        select(node.id)
+        select(node.id, { open: true })
         jumpTo(node.id, 'center')
         requestTab(node, 'comments')
         setFocusAnchor(
@@ -156,24 +155,31 @@ export function useSpecReview({
   )
   // ?thread= derin bağı
   const threadParam = params.get('thread')
+  const commentParam = params.get('comment')
+  const focusCommentId = threadParam === focusThreadId ? commentParam : null
   const handledThread = useRef(null)
   const onThread = useRef(focusThread)
   onThread.current = focusThread
   const hasNodes = nodes.length > 0
   useEffect(() => {
-    if (paused || !threadParam || handledThread.current === threadParam || !hasNodes) return
+    if (!threadParam) {
+      handledThread.current = null
+      return
+    }
+    const target = JSON.stringify([projectId, docId, threadParam, commentParam])
+    if (paused || handledThread.current === target || !hasNodes) return
     let cancelled = false
     getThread(projectId, threadParam)
       .then((thread) => {
         if (cancelled) return
-        handledThread.current = threadParam
+        handledThread.current = target
         onThread.current(thread)
       })
       .catch(() => {})
     return () => {
       cancelled = true
     }
-  }, [paused, threadParam, hasNodes, projectId, docId])
+  }, [paused, threadParam, commentParam, hasNodes, projectId, docId])
 
   // Odaklanan çapanın vurgusu: blok yeniden çizilince de tazelenir.
   const lastJump = useRef(null)
@@ -204,8 +210,16 @@ export function useSpecReview({
     [nodeByKey, paused],
   )
   const discussionCtx = useMemo(
-    () => ({ focusThreadId, focusThread, draftAnchor, setDraftAnchor, tabRequest, fieldFor }),
-    [focusThreadId, focusThread, draftAnchor, tabRequest, fieldFor],
+    () => ({
+      focusThreadId,
+      focusCommentId,
+      focusThread,
+      draftAnchor,
+      setDraftAnchor,
+      tabRequest,
+      fieldFor,
+    }),
+    [focusThreadId, focusCommentId, focusThread, draftAnchor, tabRequest, fieldFor],
   )
 
   // --- Seçimden tartışma başlatma ------------------------------------------------------------------------
@@ -213,7 +227,7 @@ export function useSpecReview({
     ({ anchor, nodeId }) => {
       const node = byId.get(nodeId)
       if (!node || (node.kind === 'heading' && !anchor)) return
-      select(nodeId)
+      select(nodeId, { open: true })
       setDraftAnchor({ ...anchor, entityId: entityIdOf(node) })
       requestTab(node, 'comments')
     },
@@ -236,7 +250,7 @@ export function useSpecReview({
     (nodeId) => {
       const node = byId.get(nodeId)
       if (!node) return
-      select(nodeId)
+      select(nodeId, { open: true })
       requestTab(node, 'comments')
     },
     [byId, select, requestTab],

@@ -1,3 +1,5 @@
+import Mark from '../../components/common/Mark.jsx'
+import { BAR_ICONS } from '../../components/common/actionIcons.js'
 import HeadingHelp from '../../components/common/HeadingHelp.jsx'
 // ============================================================================
 //  HazardsPage.jsx — "Tehlike kütüğü" (Adım 10, 17 §12): kütük tablosu + süzgeçler + tehlike paneli, risk
@@ -198,7 +200,6 @@ function ProjectHazards({ onNavigate, actorId }) {
       </HeadingHelp>
       {mod.loaded && enabled && (
         <Tabs
-          variant="segment"
           className="min-w-0 max-w-full overflow-x-auto [&>button]:shrink-0"
           idPrefix="hazards-view"
           ariaLabel={t('hz.views')}
@@ -227,7 +228,13 @@ function ProjectHazards({ onNavigate, actorId }) {
             {t('hz.export.docx')}
           </Button>
           {canManage && (
-            <Button variant="primary" onClick={() => setCreateOpen(true)} data-testid="hazard-new">
+            <Button
+              variant="soft"
+              onClick={() => setCreateOpen(true)}
+              data-testid="hazard-new"
+              data-icon-only=""
+            >
+              <BAR_ICONS.add size={16} />
               {t('hz.new')}
             </Button>
           )}
@@ -238,18 +245,14 @@ function ProjectHazards({ onNavigate, actorId }) {
 
   if (!mod.loaded)
     return (
-      <div className="mx-auto w-full max-w-[1400px] p-4" data-testid="hazards-page">
+      <div data-testid="hazards-page">
         {header}
         <SkeletonRows rows={5} label={t('app.loading')} />
       </div>
     )
   if (!enabled)
     return (
-      <div
-        className="mx-auto w-full max-w-[1400px] p-4"
-        data-testid="hazards-page"
-        data-module="off"
-      >
+      <div data-testid="hazards-page" data-module="off">
         {header}
         <EmptyState
           title={t('hz.off.title')}
@@ -267,7 +270,7 @@ function ProjectHazards({ onNavigate, actorId }) {
 
   const owners = assignees || []
   return (
-    <div className="mx-auto w-full max-w-[1400px] p-4" data-testid="hazards-page" data-module="on">
+    <div data-testid="hazards-page" data-module="on">
       {header}
       <div {...tabPanelProps('hazards-view', view)} className="mt-3">
         {view === 'matrix' && (
@@ -410,7 +413,7 @@ function ProjectHazards({ onNavigate, actorId }) {
                     onClick={clearCell}
                     data-testid="hazard-filter-cell-clear"
                   >
-                    ×
+                    <Mark>×</Mark>
                   </button>
                 </Badge>
               )}

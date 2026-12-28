@@ -2,14 +2,16 @@ import express from 'express';
 import { randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { prisma, bad, actorOf, audit, assertUuid, optString, projectTx, wrap } from './chainCommon.js';
-import { currentClearance, MAX_DATA_LEVEL } from './access.js';
-import { currentModel, modelVersionOf } from './dataModel.js';
+import { currentClearance, MAX_DATA_LEVEL, withAccessScope } from './access.js';
+import { currentModel, getModel, modelVersionOf, setCurrentModel } from './dataModel.js';
 import { sha256, stable } from './docBaselineCapture.js';
 import { isProjectActive } from './activeProjects.js';
 import { getApprovalPolicy, authorizeSignedAction } from './approvals.js';
 import { createLdapSettingsService } from './ldapSettings.js';
 import { allowedTypes, permits, requestWithProjectRole } from './permissions.js';
-import { PROJECT_LEAD_ROLE, NON_PROJECT_ROLE_KEYS } from './systemRoles.js';
+import { assertDocumentExport } from './documentExportAccess.js';
+import { PROJECT_LEAD_ROLE, NON_PROJECT_ROLE_KEYS, OVERSIGHT_ROLE } from './systemRoles.js';
+import { oversightMember } from './projectRoles.js';
 import { notify, notifyDocumentOwner } from './notifications.js';
 import {
   documentItemRows,
@@ -31,17 +33,21 @@ import {
 } from './qdmsArtifact.js';
 import { qdmsConfig, qdmsTarget, sendQdmsEvent, storeQdmsFile } from './qdmsAdapter.js';
 import { effectiveStage, eventTypes, isRevisionCurrent, qdmsRights, recipientsFor } from './qdmsState.js';
-import { localView, reviewRights, runLocalReview } from './localReview.js';
-import { downloadWordPublication, wordReviewReaders } from './wordPublication.js';
+import { localTaskFor, localView, notesFor, ownerTaskFor, reviewRights, runLocalReview } from './localReview.js';
+import { officeLines } from './officeText.js';
+import { QDMS_EVENT_TR } from './trLabels.js';
+import { reviewStatus } from './reviewRounds.js';
+import { captureLocalReviewContent, downloadWordPublication, wordReviewReaders } from './wordPublication.js';
+import { publicationMessage } from './wordPublicationValidation.js';
 import { externalHandoff } from './documentReviewHandoff.js';
 import { localApprovalMemberIds } from './reviewEligibility.js';
 import { captureReviewContent } from './reviewContent.js';
 
 const ldap = createLdapSettingsService(prisma);
-const denied = () => bad('Bu belge sürecinde işlem yetkiniz yok.', 403, 'QDMS_FORBIDDEN');
-const conflict = () => bad('Belge süreci değişti. Yenileyin.', 409, 'QDMS_REVISION_CONFLICT');
+const denied = () => bad('Bu doküman sürecinde işlem yetkiniz yok.', 403, 'QDMS_FORBIDDEN');
+const conflict = () => bad('Doküman süreci değişti. Yenileyin.', 409, 'QDMS_REVISION_CONFLICT');
 const unavailable = () => bad('Entegrasyon ayarları veya gizlilik kapsamı uygun değil.', 409, 'QDMS_NOT_READY');
-const changed = () => bad('Belge onaya sunulan kaynakla eşleşmiyor.', 409, 'QDMS_SOURCE_CHANGED');
+const changed = () => bad('Doküman onaya sunulan kaynakla eşleşmiyor.', 409, 'QDMS_SOURCE_CHANGED');
 const recoveryBlocked = () =>
   bad(
     'İlk yayın kaydı doğrulanamadı. Hedefi ve olay kaydını konfigürasyon ekibiyle inceleyin.',
@@ -81,13 +87,33 @@ const selection = (f) => ({
 
 // Re-read active project roles after the project lock. Never send a document link or an
 // attachment to someone who can only see a subset of the document.
-async function readableMembers(db, pid, items) {
+export async function readableMembers(db, pid, items) {
   const members = await db.projectMember.findMany({
     where: { projectId: pid, user: { isActive: true } },
     select: { roleKey: true, user: { select: { id: true, name: true, username: true, roleKey: true } } },
   });
   const roleOf = (m) => m.roleKey ?? m.user.roleKey;
   const keys = [...new Set(members.map(roleOf).filter((k) => k && !NON_PROJECT_ROLE_KEYS.has(k)))];
+  const allowed = await readingRoles(db, keys, items);
+  const out = new Map();
+  for (const m of members) {
+    const key = roleOf(m);
+    if (m.user.roleKey === 'admin' || !allowed.has(key)) continue;
+    out.set(m.user.id, { ...userRef(m.user), name: m.user.name, ...allowed.get(key), roleKey: key });
+  }
+  return out;
+}
+
+// Üye olmayan Yönetici durumu okur. Üye listesine girmez: katılımcı, onaylayan veya yayımlayan seçilemez.
+async function oversightReader(db, pid, actor, items) {
+  const row = await oversightMember(db, pid, actor);
+  const role = row && (await readingRoles(db, [OVERSIGHT_ROLE], items)).get(OVERSIGHT_ROLE);
+  return role
+    ? { ...userRef(row.user), name: row.user.name, ...role, canPublish: false, roleKey: OVERSIGHT_ROLE }
+    : null;
+}
+
+async function readingRoles(db, keys, items) {
   const roles = await db.systemRole.findMany({
     where: { isActive: true, key: { in: keys } },
     select: { key: true, permissions: true },
@@ -103,64 +129,114 @@ async function readableMembers(db, pid, items) {
       allowed.set(key, { permissions: p, canPublish: key === PROJECT_LEAD_ROLE || permits(p, 'manage_baselines') });
     }
   }
-  const out = new Map();
-  for (const m of members) {
-    const key = roleOf(m);
-    if (m.user.roleKey === 'admin' || !allowed.has(key)) continue;
-    out.set(m.user.id, { ...userRef(m.user), name: m.user.name, ...allowed.get(key), roleKey: key });
-  }
-  return out;
+  return allowed;
 }
 
 // Panel düzenli yenilenir. Büyük koşum ve dosya kanıtını yalnız işlem sırasında oku.
-const panelFields = {
-  documentId: true,
-  localReview: true,
-  projectId: true,
-  stage: true,
-  revision: true,
-  clearanceLevel: true,
-  reviewerIds: true,
-  controllerIds: true,
-  publisherId: true,
-  approverId: true,
-  approvedBy: true,
-  approvedAt: true,
-  signatureAt: true,
-  sourceHash: true,
-  deadlineAt: true,
-  taskId: true,
-  templateId: true,
-  versionLabel: true,
-  baselineId: true,
-  fileHash: true,
-  destination: true,
-  storagePath: true,
-  pending: true,
-};
+const panelColumns = Prisma.raw(
+  [
+    'documentId',
+    'projectId',
+    'stage',
+    'revision',
+    'clearanceLevel',
+    'reviewerIds',
+    'controllerIds',
+    'publisherId',
+    'approverId',
+    'approvedBy',
+    'approvedAt',
+    'signatureAt',
+    'sourceHash',
+    'deadlineAt',
+    'taskId',
+    'templateId',
+    'versionLabel',
+    'baselineId',
+    'fileHash',
+    'destination',
+    'storagePath',
+    'pending',
+  ]
+    .map((name) => `"${name}"`)
+    .join(', '),
+);
+// Haklar ve sıradaki adım için gerekmeyen, içerik kopyası taşıyan alanlar.
+const copyKeys = [
+  'reads',
+  'start',
+  'previous',
+  'lastPublished',
+  'history',
+  'noteSources',
+  'noteChanges',
+  'textAnchors',
+  'cellAnchors',
+  'suggestions',
+];
 
-async function loadContext(db, req, config, writing = false, includeProof = writing) {
-  const { pid, docId } = req.params;
-  const actor = actorOf(req);
+// İşlem yapmayan okuma. Kişi başına saklanan kopyalardan yalnız bu kişinin karşılaştırması ve
+// yanıtlar için gerekenler gelir. `work`: İşlerim kopyaların hiçbirini okumaz. Tek sorgudur,
+// sürüm numarası ile durum birbirinden ayrı düşmez.
+async function readFlow(db, docId, actor, work) {
+  const state = work
+    ? Prisma.sql`"localReview" - ${copyKeys}::text[]`
+    : Prisma.sql`("localReview" - 'reads') || jsonb_build_object('reads', COALESCE((
+        SELECT jsonb_object_agg(r.key, r.value)
+          FROM jsonb_each(CASE WHEN jsonb_typeof("localReview"->'reads') = 'object' THEN "localReview"->'reads' END) r
+         WHERE r.key = "localReview"->'last'->${actor}::text->>'hash'
+            OR r.key IN (SELECT d.value->>'contentHash' FROM jsonb_each(
+                 CASE WHEN jsonb_typeof("localReview"->'done') = 'object' THEN "localReview"->'done' END) d)), '{}'::jsonb))`;
+  const [flow] = await db.$queryRaw`
+    SELECT ${panelColumns}, CASE WHEN jsonb_typeof("localReview") = 'object' THEN ${state} END AS "localReview"
+      FROM "QdmsProcess" WHERE "documentId" = ${docId}`;
+  return flow ? { ...flow, reviewerIds: flow.reviewerIds ?? [], controllerIds: flow.controllerIds ?? [] } : null;
+}
+
+function loadContext(db, req, config, writing = false, includeProof = writing) {
+  return workflowContext(
+    db,
+    {
+      pid: req.params.pid,
+      docId: req.params.docId,
+      actor: actorOf(req),
+      roleKey: req.projectAccess?.roleKey,
+      clearanceLevel: req.auth.clearanceLevel,
+    },
+    config,
+    writing,
+    includeProof,
+  );
+}
+
+async function workflowContext(
+  db,
+  { pid, docId, actor: accountId, roleKey, clearanceLevel, work = false },
+  config,
+  writing,
+  includeProof,
+) {
   const doc = await db.document.findFirst({ where: { id: docId, projectId: pid } });
-  if (!doc) throw bad('Belge bulunamadı.', 404, 'DOCUMENT_NOT_FOUND');
-  const flow = await db.qdmsProcess.findUnique({
-    where: { documentId: docId },
-    ...(includeProof ? {} : { select: panelFields }),
-  });
+  if (!doc) throw bad('Doküman bulunamadı.', 404, 'DOCUMENT_NOT_FOUND');
+  if (doc.cloudUrl) throw bad('Bulut bağlantısı onaya gönderilemez.', 409, 'CLOUD_LINK_ONLY');
+  const flow = includeProof
+    ? await db.qdmsProcess.findUnique({ where: { documentId: docId } })
+    : await readFlow(db, docId, accountId, work);
   if (flow && flow.projectId !== pid) throw denied();
   if (writing && !(await isProjectActive(db, pid))) throw bad('Proje arşivde.', 409, 'PROJECT_ARCHIVED');
   const level = Math.max(flow?.clearanceLevel || 1, await documentLevel(db, doc));
-  const clearance = Math.min(
-    currentClearance() ?? req.auth.clearanceLevel ?? 1,
-    req.auth.clearanceLevel ?? MAX_DATA_LEVEL,
-  );
+  const clearance = Math.min(currentClearance() ?? clearanceLevel ?? 1, clearanceLevel ?? MAX_DATA_LEVEL);
   if (clearance < level) throw denied();
   if ((await modelVersionOf(db, pid)).version !== currentModel().version) throw conflict();
   const items = await documentItemRows(db, doc);
   const readers = await readableMembers(db, pid, items);
-  const user = readers.get(actor);
-  if (!user || user.roleKey !== req.projectAccess?.roleKey) throw denied();
+  const member = readers.get(accountId);
+  const user =
+    member ?? (!writing && roleKey === OVERSIGHT_ROLE ? await oversightReader(db, pid, accountId, items) : null);
+  if (!user || user.roleKey !== roleKey) throw denied();
+  // Eski sahip veya eski katılımcı üyelikten çıkmışsa Yönetici olarak yalnız durumu görür.
+  // Süreçteki kimliğiyle eşleşmez: hak, içerik, görüş ve kişi listesi almaz.
+  const actor = member ? accountId : '';
   const local = flow?.localReview || (config.localOnly && !flow);
   const members = local ? await wordReviewReaders(db, { pid, doc, level, members: readers }) : readers;
   const approvalMemberIds = local ? await localApprovalMemberIds(db, { pid, doc, items, level, members }) : undefined;
@@ -216,6 +292,78 @@ async function loadContext(db, req, config, writing = false, includeProof = writ
     stage: flow?.localReview ? flow.stage : effectiveStage(flow, now),
     rights,
   };
+}
+
+// The work list spans projects. Scope each candidate to the same reader, model and
+// current content checks as the document panel, including changed or revoked access.
+// The owner's row names the one step the owner has to take next.
+export async function localDocumentWorkFor(db, projects, actor) {
+  const clearanceLevel = currentClearance() ?? 1;
+  const archive = [...projects.keys()].filter((pid) => projects.get(pid).roleKey === 'configuration_manager');
+  // Narrows the candidates only. ownerTaskFor decides after the access checks.
+  const owned = await db.$queryRaw`
+    SELECT p."documentId", p."projectId" FROM "QdmsProcess" p JOIN "Document" d ON d.id = p."documentId"
+     WHERE p."projectId" = ANY(${[...projects.keys()]}::text[]) AND d."ownerId" = ${actor}
+       AND p."clearanceLevel" <= ${clearanceLevel} AND jsonb_typeof(p."localReview") = 'object'
+       AND (p.stage = 'control' OR (p.stage = 'review' AND (
+         p."localReview" ? 'returned' OR p."deadlineAt" <= (now() AT TIME ZONE 'UTC')
+         OR p."localReview"->'done' <> '{}'::jsonb)))
+     ORDER BY p."documentId"`;
+  const assigned = await db.qdmsProcess.findMany({
+    where: {
+      projectId: { in: [...projects.keys()] },
+      localReview: { not: Prisma.DbNull },
+      clearanceLevel: { lte: clearanceLevel },
+      OR: [
+        { stage: 'review', reviewerIds: { has: actor } },
+        { stage: 'control', controllerIds: { has: actor } },
+        { stage: 'approval', approverId: actor },
+        { stage: 'approved', projectId: { in: archive } },
+      ],
+    },
+    select: { documentId: true, projectId: true },
+    orderBy: { documentId: 'asc' },
+  });
+  const candidates = new Map([...owned, ...assigned].map((row) => [row.documentId, row])).values();
+  const rows = [];
+  const models = new Map();
+  for (const { projectId: pid, documentId: docId } of candidates) {
+    const roleKey = projects.get(pid)?.roleKey;
+    if (!roleKey) continue;
+    try {
+      await withAccessScope(
+        clearanceLevel,
+        async () => {
+          if (!models.has(pid)) models.set(pid, await getModel(db, pid));
+          setCurrentModel(models.get(pid));
+          const ctx = await workflowContext(
+            db,
+            { pid, docId, actor, roleKey, clearanceLevel, work: true },
+            { localOnly: true },
+          );
+          if (!ctx.flow?.localReview || !ctx.members.has(actor)) return;
+          const owner = ctx.owner === actor;
+          let status = reviewStatus(ctx.flow, null, ctx.members);
+          const { returned, done } = ctx.flow.localReview;
+          // A returned round, or an expired one still missing a response, is known without reading the content.
+          const known =
+            owner &&
+            (returned ||
+              (ctx.flow.stage === 'review' &&
+                status.closed &&
+                status.roster.some((id) => !Object.hasOwn(done || {}, id))));
+          if (!known) status = reviewStatus(ctx.flow, await captureLocalReviewContent(db, ctx), ctx.members);
+          const open = owner && status.finished ? (await notesFor(db, ctx)).filter((note) => !note.resolvedAt) : [];
+          const row = owner ? ownerTaskFor(ctx, status, open.length) : localTaskFor(ctx, actor, status);
+          if (row) rows.push(row);
+        },
+        actor,
+      );
+    } catch (error) {
+      if (![403, 404, 409, 422].includes(error?.status)) throw error;
+    }
+  }
+  return rows;
 }
 
 async function view(db, req, config) {
@@ -336,10 +484,10 @@ function checkSelection(ctx, roster, command, recovering = false) {
     roster.reviewerIds.includes(owner) ||
     roster.controllerIds.includes(owner)
   ) {
-    throw bad('Katılımcıları, belge erişimini ve baseline yetkisini kontrol edin.', 409, 'QDMS_PARTICIPANTS');
+    throw bad('Katılımcıları, doküman erişimini ve baseline yetkisini kontrol edin.', 409, 'QDMS_PARTICIPANTS');
   }
   if (policy.requireFourEyes && owner === roster.approverId) {
-    throw bad('Belge sahibi kendi belgesini onaylayamaz.', 409, 'FOUR_EYES');
+    throw bad('Doküman sahibi kendi dokümanını onaylayamaz.', 409, 'FOUR_EYES');
   }
   if (policy.minApprovers > 1) {
     throw bad('Bu proje birden çok onay makamı gerektiriyor.', 409, 'APPROVER_MINIMUM');
@@ -354,7 +502,7 @@ async function log(tx, ctx, event, details = {}) {
     textId: ctx.doc.code,
     actor: ctx.actor,
     clearanceLevel: ctx.level,
-    message: 'QDMS · ' + event + ' · ' + ctx.doc.code,
+    message: ctx.doc.code + ' · ' + (QDMS_EVENT_TR[event] || 'Doküman süreci güncellendi'),
     newValue: JSON.stringify({ stage: ctx.stage, ...details }),
   });
 }
@@ -370,7 +518,7 @@ async function addComment(tx, ctx, body) {
       select: { id: true },
     }))
   )
-    throw bad('Belge maddesi bulunamadı.', 404, 'NODE_NOT_FOUND');
+    throw bad('Doküman maddesi bulunamadı.', 404, 'NODE_NOT_FOUND');
   if (effectiveStage(ctx.flow) !== ctx.stage) throw conflict();
   const comment = await tx.qdmsComment.create({
     data: { ...docKey(ctx), userId: ctx.actor, authorName: ctx.user.name, nodeId, stage: ctx.stage, body: text },
@@ -436,7 +584,7 @@ async function assertApprovable(tx, ctx, req) {
     project?.approvalRequiresQuality &&
     (await documentQualityBlockers(tx, scopedRequest(req, ctx), ctx.pid, ctx.items, ctx.level))
   ) {
-    throw bad('Belgede engelleyici kalite bulguları var.', 409, 'QUALITY_REQUIRED');
+    throw bad('Dokümanda engelleyici kalite bulguları var.', 409, 'QUALITY_REQUIRED');
   }
 }
 
@@ -457,7 +605,12 @@ async function assertReviewGuards(tx) {
         ('"Approval"'::regclass, 'gitsis_qdms_vote'),
         ('"QdmsComment"'::regclass, 'gitsis_qdms_comment'),
         ('"QdmsProcess"'::regclass, 'gitsis_qdms_keep_process'))`;
-  if (guards?.installed !== 12) throw unavailable();
+  if (guards?.installed !== 12)
+    throw bad(
+      'Onay için gerekli veritabanı korumaları eksik. Yönetici veritabanı güncellemelerini kontrol etmeli.',
+      409,
+      'REVIEW_GUARDS_MISSING',
+    );
 }
 
 async function saveRoster(tx, ctx, roster) {
@@ -488,9 +641,20 @@ async function signatureFor(req, action, config) {
   });
 }
 
+function eventAppendices(base, pid, evidence) {
+  return (evidence?.submission?.appendices ?? []).map(({ id, versionLabel }) => ({
+    documentId: id,
+    versionLabel,
+    documentUrl: documentUrl(base, pid, id),
+  }));
+}
+
 function eventFor(ctx, action, roster, signature, change) {
   const { doc, flow, actor, user, config, pid, members, stage } = ctx;
   const ids = recipientsFor(action, stage, roster);
+  const appendices = ['submit', 'approve', 'publish'].includes(action)
+    ? eventAppendices(config.publicUrl, pid, change.verificationEvidence ?? flow.verificationEvidence)
+    : [];
   const event = {
     eventId: randomUUID(),
     eventType: eventTypes[action],
@@ -500,6 +664,7 @@ function eventFor(ctx, action, roster, signature, change) {
     projectId: pid,
     revision: flow.revision + 1,
     documentUrl: documentUrl(config.publicUrl, pid, doc.id),
+    ...(appendices.length ? { appendices } : {}),
     participants: ids.map((id) => userRef(members.get(id))),
     previousTaskId: flow.taskId,
     deadlineAt: action === 'participants' ? flow.deadlineAt.toISOString() : null,
@@ -714,6 +879,8 @@ async function reserve(tx, req, action, config, signature) {
     if (stage !== effectiveStage(flow)) throw conflict();
   }
   const change = { revision: { increment: 1 }, clearanceLevel: level };
+  // İlk gönderim bir kez yazılır. Teyit gecikse de değişiklik notu bu andan sonra istenir.
+  if (action === 'review' && !flow.submittedAt) change.submittedAt = new Date();
   if (action === 'submit' || action === 'approve') {
     await assertApprovable(tx, ctx, req);
     if (action === 'submit') {
@@ -821,12 +988,12 @@ async function prepareFile(req, ctx, render) {
 }
 
 const messages = {
-  review: ['campaign_opened', 'Belge gözden geçirmenize açıldı'],
-  control: ['campaign_opened', 'Belge kontrolünüze açıldı'],
-  participants: ['campaign_opened', 'Belge sürecine katılımcı olarak eklendiniz'],
-  submit: ['approval_requested', 'Onayınıza bir belge sunuldu'],
-  approve: ['approval_completed', 'Belge onaylandı. Konfigürasyon kütüphanesine alın.'],
-  publish: ['approval_completed', 'Belge konfigürasyon kütüphanesine alındı'],
+  review: ['campaign_opened', 'Doküman gözden geçirmenize açıldı'],
+  control: ['campaign_opened', 'Doküman kontrolünüze açıldı'],
+  participants: ['campaign_opened', 'Doküman sürecine katılımcı olarak eklendiniz'],
+  submit: ['approval_requested', 'Onayınıza bir doküman sunuldu'],
+  approve: ['approval_completed', 'Doküman onaylandı. Yayımlayın.'],
+  publish: ['approval_completed', 'Doküman yayımlandı'],
 };
 
 async function currentDelivery(tx, req, config, event, recovery) {
@@ -839,6 +1006,10 @@ async function currentDelivery(tx, req, config, event, recovery) {
   checkSelection(ctx, job.roster ?? selection(flow), job.action, Boolean(recovery));
   if (job.action === 'approve' && policy.requireSignature && !event.signatureAt) throw denied();
   if (['submit', 'approve', 'publish'].includes(job.action)) {
+    if (
+      stable(event.appendices ?? []) !== stable(eventAppendices(config.publicUrl, ctx.pid, flow.verificationEvidence))
+    )
+      throw changed();
     const artifact = event.artifact;
     if (
       !artifact ||
@@ -872,6 +1043,8 @@ async function acknowledge(tx, req, config, event, receipt, recovery) {
     deadlineAt: null,
     clearanceLevel: level,
   };
+  // Yükseltmeden önce sıraya alınmış gönderimin tarihi burada yazılır.
+  if (action === 'review' && !flow.submittedAt) change.submittedAt = new Date();
   if (['review', 'control', 'participants'].includes(action)) {
     change.deadlineAt = new Date(receipt.deadlineAt);
     if (!receipt.deadlineAt || !Number.isFinite(change.deadlineAt.getTime())) throw conflict();
@@ -981,6 +1154,21 @@ async function external(call) {
   }
 }
 
+// Boş bir Word dosyası yalnız satırları okununca anlaşılır. Okuma proje kilidinin dışındadır,
+// sonuç yalnız okunan dosyanın özeti için geçerlidir. Okunamayan dosyada uyarı verilmez.
+async function emptyWordHash(req, config) {
+  const { pid, docId } = req.params;
+  const word = await prisma.document.findFirst({
+    where: { id: docId, projectId: pid, euroOfficeHash: { not: null } },
+    select: { id: true },
+  });
+  if (!word) return null;
+  const ctx = await loadContext(prisma, req, config);
+  if (ctx.owner !== ctx.actor) throw denied();
+  const { status, lines } = await officeLines(prisma, pid, ctx.doc, 'tr', Date.now() + 3000);
+  return status === 'text' && !lines.length ? ctx.doc.euroOfficeHash : null;
+}
+
 const fileErrors = {
   QDMS_RECOVERY_BLOCKED:
     'The original publication could not be verified. Review the destination and event with the configuration team.',
@@ -1006,6 +1194,8 @@ function fileRoute(handler) {
     try {
       await handler(req, res);
     } catch (error) {
+      if (error?.code === 'WORD_PUBLICATION_INCOMPLETE' && req.acceptsLanguages('tr', 'en') === 'en')
+        throw bad(publicationMessage(error.extra.missingFields, 'en'), error.status, error.code, error.extra);
       if (Object.hasOwn(fileErrors, error?.code) && req.acceptsLanguages('tr', 'en') === 'en')
         throw bad(fileErrors[error.code], error.status, error.code);
       throw error;
@@ -1038,6 +1228,7 @@ export function qdmsWorkflowRouter({
       const baselineId = assertUuid(req.params.baselineId);
       const file = await projectTx(req.params.pid, async (tx) => {
         const ctx = await loadContext(tx, req, config);
+        await assertDocumentExport(tx, req, ctx.doc.id);
         return downloadWordPublication(tx, ctx, baselineId);
       });
       res.set('X-Content-Type-Options', 'nosniff');
@@ -1051,6 +1242,7 @@ export function qdmsWorkflowRouter({
       const file = await projectTx(req.params.pid, async (tx) => {
         const ctx = await loadContext(tx, req, configuration(), false, true);
         if (!ctx.rights.canDownload) throw denied();
+        await assertDocumentExport(tx, req, ctx.doc.id);
         await fileAccess(tx, req, ctx, 'download');
         return checkedQdmsFile(tx, ctx.flow);
       });
@@ -1067,6 +1259,7 @@ export function qdmsWorkflowRouter({
       if (!config.localOnly) throw denied();
       if (!Number.isSafeInteger(req.body?.revision)) throw conflict();
       let signature = null;
+      const emptyWord = action === 'review' && req.body.confirmEmpty !== true ? await emptyWordHash(req, config) : null;
       if (action === 'approve') {
         const ctx = await loadContext(prisma, req, config);
         checkRevision(ctx, req.body);
@@ -1086,7 +1279,11 @@ export function qdmsWorkflowRouter({
         await runLocalReview(
           tx,
           scoped,
-          { ...ctx, guardTransition: () => guardTransition(tx, ctx) },
+          {
+            ...ctx,
+            guardTransition: () => guardTransition(tx, ctx),
+            emptyWord: Boolean(emptyWord) && emptyWord === ctx.doc.euroOfficeHash,
+          },
           action,
           signature,
           () => assertApprovable(tx, ctx, req),

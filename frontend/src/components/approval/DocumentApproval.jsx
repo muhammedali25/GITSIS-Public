@@ -14,6 +14,8 @@
 //  rakam. Kurallar sunucudadır; `rights` ne gösterileceğini söyler. `?approval=1` paneli açar,
 //  `?changes=1` değişiklik panelini (ilk yükleme başarısız olsa da parametreler tüketilir).
 // ============================================================================
+import { useSafeAuth } from '../../hooks/useSafeAuth.js'
+import { canExportStructured } from '../../utils/documentOwnership.js'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useInRouterContext, useSearchParams } from 'react-router-dom'
 import Modal from '../common/Modal.jsx'
@@ -432,6 +434,8 @@ export default function DocumentApproval({
   const docIdRef = useRef(doc.id)
   docIdRef.current = doc.id
   const signOff = useSignOff(projectId, doc)
+  const auth = useSafeAuth()
+  const canSignOff = view?.state === 'completed' && canExportStructured(doc, projectId, auth)
 
   const load = useCallback(async () => {
     const mine = ++seq.current
@@ -727,14 +731,14 @@ export default function DocumentApproval({
           else setReopenOpen(true)
         },
       },
-    view.state === 'completed' && {
+    canSignOff && {
       key: 'signoff',
       label: t('at.sign.print'),
       testId: 'doc-approval-signoff-print',
       separatorBefore: true,
       onSelect: () => signOff.run('html'),
     },
-    view.state === 'completed' && {
+    canSignOff && {
       key: 'signoff-xlsx',
       label: t('bo.menu.signoffXlsx'),
       testId: 'doc-approval-signoff-xlsx',

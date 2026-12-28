@@ -1,4 +1,3 @@
-import HeadingHelp from '../components/common/HeadingHelp.jsx'
 // ============================================================================
 //  ProjectTemplatesPage.jsx — Yönetim konsolu "Proje şablonları" (Adım 10, 16 §3): kurum şablonlarının
 //  listesi (pasifler dahil), özet sayıları, dışa aktarma (JSON), içe aktarma, pasifleştirme ve gerekçeli
@@ -7,9 +6,9 @@ import HeadingHelp from '../components/common/HeadingHelp.jsx'
 // ============================================================================
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useLang } from '../context/LanguageContext.jsx'
-import { Badge, Button, EmptyState } from '../components/ui/index.js'
-import { SummaryBadges } from '../components/common/TemplateSummary.jsx'
-import FileField from '../components/common/FileField.jsx'
+import { ADMIN_ICONS } from '../components/common/actionIcons.js'
+import { IconDownload, IconTrash, IconUpload } from '../components/common/Icons.jsx'
+import { Badge, EmptyState } from '../components/ui/index.js'
 import ReasonModal from '../components/common/ReasonModal.jsx'
 import {
   deleteProjectTemplate,
@@ -22,6 +21,39 @@ import { errorText } from '../utils/errors.js'
 import { saveBlob } from '../utils/download.js'
 import { formatDateTime } from '../utils/format.js'
 import { clearanceDisplay } from '../utils/clearance.js'
+import { AdminCount, AdminList, AdminLoading, AdminNote, RowButton } from './AdminParts.jsx'
+import AdminSlot from './AdminSlot.jsx'
+import { IconPower } from './adminGlyphs.jsx'
+
+const SUMMARY_KEYS = [
+  'documentTypes',
+  'itemTypes',
+  'linkTypes',
+  'linkRules',
+  'workflows',
+  'attributeDefinitions',
+  'fields',
+  'navItems',
+  'captureRuleSets',
+  'documents',
+]
+
+/** Şablonun sayıları tek sakin satırda; sıfır olanlar yazılmaz. */
+function Summary({ summary, t }) {
+  const keys = SUMMARY_KEYS.filter((k) => summary?.[k] > 0)
+  return (
+    <span className="text-xs text-ui-text-3" data-testid="template-summary">
+      {keys.map((k, i) => (
+        <span key={k}>
+          {i > 0 && ' · '}
+          <span className="whitespace-nowrap" data-summary={k}>
+            {t(`s10.tpl.sum.${k}`)} {summary[k]}
+          </span>
+        </span>
+      ))}
+    </span>
+  )
+}
 
 export default function ProjectTemplatesPage() {
   const { t } = useLang()
@@ -95,102 +127,129 @@ export default function ProjectTemplatesPage() {
   }
 
   return (
-    <div className="mx-auto max-w-5xl space-y-4" data-testid="project-templates-page">
-      <section className="card space-y-3">
-        <div className="flex flex-wrap items-center gap-3">
-          <HeadingHelp title={t('s10.tpl.title')} help={t('s10.tpl.intro')}>
-            <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-              {t('s10.tpl.title')}
-            </h2>
-          </HeadingHelp>
-          <div className="ml-auto">
-            <FileField
-              inputRef={fileRef}
-              accept="application/json,.json"
-              onChange={onFile}
-              disabled={busy}
-              testId="template-import-file"
-              ariaLabel={t('s10.tpl.import')}
+    <div className="gx-admin-page" data-testid="project-templates-page">
+      <AdminCount unit="adp.count.templates" total={st.rows.length} />
+      <AdminSlot name="action">
+        <label
+          data-icon-only=""
+          className="btn-primary cursor-pointer has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ui-accent has-[:focus-visible]:ring-offset-2"
+        >
+          <IconUpload size={17} />
+          {t('s10.tpl.import')}
+          <input
+            ref={fileRef}
+            type="file"
+            className="sr-only"
+            accept="application/json,.json"
+            onChange={onFile}
+            disabled={busy}
+            data-testid="template-import-file"
+            aria-label={t('s10.tpl.import')}
+          />
+        </label>
+      </AdminSlot>
+      {notice && (
+        <AdminNote tone="ok" role="status" data-testid="template-notice">
+          {notice}
+        </AdminNote>
+      )}
+      {(error || st.error) && (
+        <AdminNote tone="err" role="alert" data-testid="template-error">
+          {error || st.error}
+        </AdminNote>
+      )}
+      {st.loading ? (
+        <AdminLoading />
+      ) : st.rows.length === 0 ? (
+        !st.error && (
+          <div className="card flex flex-1 items-center justify-center">
+            <EmptyState
+              icon={<ADMIN_ICONS.templates size={32} />}
+              title={t('s10.tpl.empty')}
+              hint={t('s10.tpl.emptyHint')}
             />
           </div>
-        </div>
-        {notice && (
-          <p
-            role="status"
-            className="text-[13px] font-medium text-emerald-700 dark:text-emerald-300"
-            data-testid="template-notice"
-          >
-            {notice}
-          </p>
-        )}
-        {(error || st.error) && (
-          <p
-            role="alert"
-            className="text-[13px] font-medium text-rose-600"
-            data-testid="template-error"
-          >
-            {error || st.error}
-          </p>
-        )}
-        {!st.loading && st.rows.length === 0 ? (
-          <EmptyState title={t('s10.tpl.empty')} hint={t('s10.tpl.emptyHint')} />
-        ) : (
-          <ul className="space-y-2">
-            {st.rows.map((r) => (
-              <li
-                key={r.id}
-                data-testid="template-row"
-                data-active={r.isActive ? 'true' : 'false'}
-                className="rounded-lg border border-slate-200 p-3 dark:border-slate-700"
-              >
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-mono text-xs font-bold text-slate-500">{r.key}</span>
-                  <span className="text-sm font-semibold text-slate-900 dark:text-white">
-                    {r.name}
-                  </span>
-                  <Badge tone="info">{t(`s10.tpl.profile.${r.profile}`)}</Badge>
-                  <Badge tone="neutral">{clearanceDisplay(r.clearanceLevel, t)}</Badge>
-                  {!r.isActive && (
-                    <Badge tone="neutral" data-testid="template-inactive">
-                      {t('s10.tpl.inactive')}
-                    </Badge>
-                  )}
-                  <span className="ml-auto text-xs text-slate-400">
-                    {r.createdByName || '—'} · {formatDateTime(r.createdAt)}
-                  </span>
-                </div>
-                {r.description && (
-                  <p className="mt-1 text-[13px] text-slate-600 dark:text-slate-300">
-                    {r.description}
-                  </p>
-                )}
-                <div className="mt-1.5">
-                  <SummaryBadges summary={r.summary} t={t} />
-                </div>
-                <p className="mt-1 text-xs text-slate-400">
-                  {t('s10.tpl.source', { name: r.sourceProjectName || '—' })} · v{r.version}
-                </p>
-                <div className="mt-2 flex flex-wrap gap-2">
-                  <Button size="sm" onClick={() => doExport(r)} data-testid="template-export">
-                    {t('s10.tpl.export')}
-                  </Button>
-                  <Button size="sm" onClick={() => toggle(r)} data-testid="template-toggle">
-                    {r.isActive ? t('s10.tpl.deactivate') : t('s10.tpl.activate')}
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="danger"
-                    onClick={() => setDel(r)}
-                    data-testid="template-delete"
-                  >
-                    {t('s10.tpl.delete')}
-                  </Button>
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+        )
+      ) : (
+        <AdminList>
+          <table className="gx-admin-table">
+            <caption className="sr-only">{t('s10.tpl.title')}</caption>
+            <thead>
+              <tr>
+                <th scope="col">{t('s10.tpl.name')}</th>
+                <th scope="col" className="w-28">
+                  {t('adp.tpl.profile')}
+                </th>
+                <th scope="col" className="w-32">
+                  {t('adp.tpl.clearance')}
+                </th>
+                <th scope="col" className="w-[17%]">
+                  {t('adp.tpl.source')}
+                </th>
+                <th scope="col" className="w-40">
+                  {t('admin.leads.created')}
+                </th>
+                <th scope="col" className="gx-actions-3">
+                  <span className="sr-only">{t('admin.actions')}</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {st.rows.map((r) => (
+                <tr
+                  key={r.id}
+                  data-testid="template-row"
+                  data-active={r.isActive ? 'true' : 'false'}
+                >
+                  <td className="!py-2">
+                    <span className="flex flex-wrap items-center gap-2 text-ui-text">
+                      <span title={r.key}>{r.name}</span>
+                      {!r.isActive && (
+                        <Badge tone="neutral" data-testid="template-inactive">
+                          {t('s10.tpl.inactive')}
+                        </Badge>
+                      )}
+                    </span>
+                    {r.description && <span className="block text-ui-text-2">{r.description}</span>}
+                    <Summary summary={r.summary} t={t} />
+                  </td>
+                  <td className="text-ui-text-2">{t(`s10.tpl.profile.${r.profile}`)}</td>
+                  <td className="text-ui-text-2">{clearanceDisplay(r.clearanceLevel, t)}</td>
+                  <td className="text-ui-text-2">{r.sourceProjectName || '—'}</td>
+                  <td className="tabular-nums text-ui-text-2">
+                    <span title={r.createdByName || undefined}>{formatDateTime(r.createdAt)}</span>
+                  </td>
+                  <td data-side="">
+                    <div className="flex items-center justify-end gap-1">
+                      <RowButton
+                        icon={IconDownload}
+                        label={t('s10.tpl.export')}
+                        name={r.name}
+                        onClick={() => doExport(r)}
+                        data-testid="template-export"
+                      />
+                      <RowButton
+                        icon={IconPower}
+                        label={r.isActive ? t('s10.tpl.deactivate') : t('s10.tpl.activate')}
+                        name={r.name}
+                        onClick={() => toggle(r)}
+                        data-testid="template-toggle"
+                      />
+                      <RowButton
+                        icon={IconTrash}
+                        label={t('s10.tpl.delete')}
+                        name={r.name}
+                        onClick={() => setDel(r)}
+                        data-testid="template-delete"
+                      />
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </AdminList>
+      )}
       <ReasonModal
         open={Boolean(del)}
         onClose={() => setDel(null)}

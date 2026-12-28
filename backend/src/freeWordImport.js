@@ -3,14 +3,16 @@ import { openDocxParts } from './docxSafePackage.js';
 import { MAX_OFFICE_BYTES, officeHash, validateOfficeFile } from './euroOfficeStorage.js';
 import { inspectTemplateParts } from './wordTemplateSafety.js';
 
-const invalid = (en) =>
+// `problem` tells the reader what to do: 'corrupt' is a file nobody can open,
+// 'content' a readable one with a part that is not accepted here.
+const invalid = (en, problem = 'corrupt') =>
   Object.assign(
     new Error(
       en
         ? 'The DOCX file is unreadable or contains unsupported active content.'
         : 'DOCX dosyası okunamadı veya desteklenmeyen etkin içerik taşıyor.',
     ),
-    { status: 422, code: 'EURO_INVALID_DOCX' },
+    { status: 422, code: 'EURO_INVALID_DOCX', extra: { problem } },
   );
 const limit = (en) =>
   Object.assign(
@@ -25,17 +27,14 @@ const limit = (en) =>
 // extract headings or rewrite the package, including its headers and watermark.
 function inspect(bytes) {
   const { byName, readSourceXml } = openDocxParts(bytes);
+  if (!byName.has('word/document.xml') || !byName.has('_rels/.rels')) throw invalid();
   validateOfficeFile(bytes);
   const names = [...byName.keys()];
-  if (
-    !byName.has('word/document.xml') ||
-    !byName.has('_rels/.rels') ||
-    names.some((name) => name.length > 512 || /[:\uFFFD]|\/\/|%(?:2e|2f|5c)/i.test(name))
-  )
-    throw invalid();
+  if (names.some((name) => name.length > 512 || /[:\uFFFD]|\/\/|%(?:2e|2f|5c)/i.test(name)))
+    throw invalid(false, 'content');
   const report = { errors: [], warnings: [] };
   inspectTemplateParts({ names, has: (name) => byName.has(name), text: readSourceXml }, report, () => ({}));
-  if (report.errors.length || report.isTemplateFile !== false) throw invalid();
+  if (report.errors.length || report.isTemplateFile !== false) throw invalid(false, 'content');
   return officeHash(bytes);
 }
 
@@ -44,7 +43,9 @@ if (workerData?.freeWordImport) {
     const { buffer, byteOffset, byteLength } = workerData.buffer;
     parentPort.postMessage({ hash: inspect(Buffer.from(buffer, byteOffset, byteLength)) });
   } catch (error) {
-    parentPort.postMessage({ limit: error.status === 413 });
+    // validateOfficeFile names the broken rule. 'package' and errors without a name mean an unreadable file.
+    const rule = error.reason && error.reason !== 'package' ? 'content' : 'corrupt';
+    parentPort.postMessage({ limit: error.status === 413, problem: error.extra?.problem ?? rule });
   }
 }
 
@@ -73,7 +74,7 @@ export async function prepareFreeWord(file, lang) {
       worker.once('exit', () => reject(invalid(en)));
     });
     if (result.limit) throw limit(en);
-    if (!result.hash) throw invalid(en);
+    if (!result.hash) throw invalid(en, result.problem);
     return { content, hash: result.hash };
   } finally {
     clearTimeout(timer);

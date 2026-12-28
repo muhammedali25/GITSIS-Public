@@ -16,6 +16,8 @@
 //   * Yorum ve bulgu, hedef ogesi okunabilir degilse (gizlilik, izin, cop) HIC
 //     donmez; kesit (snippet) yalniz okunabilir ogelerden uretilir.
 //   * Kesit duz metindir + [baslangic, bitis) araliklari; DB'den HTML donmez.
+//   * Tam eslesme yoksa benzer sonuc aranir (ek ve yazim farki). Gevseyen yalniz
+//     metin kosuludur: derece, cop, proje ve izin yuklemleri ayni SQL'de kalir.
 // ============================================================================
 import express from 'express';
 import { Prisma } from '@prisma/client';
@@ -27,6 +29,7 @@ import { buildOutline } from './specDocuments.js';
 import { myProjectRows } from './reviewCommon.js';
 import { getModel } from './dataModel.js';
 import { FOLD_FROM, FOLD_TO, FOLD_MAP, fold } from './textFold.js';
+import { documentStatusSql } from './documentStatus.js';
 
 export const SEARCH_TYPES = [
   'requirement',
@@ -126,7 +129,16 @@ const LEVEL_ALIAS = {
 /** "ucus -gecici \"tam ifade\" type:requirement status:approved doc:SGD" -> yapi. */
 export function parseQuery(raw) {
   const q = String(raw ?? '');
-  const out = { pos: [], neg: [], types: null, status: [], doc: [], level: [], rawFolded: fold(q).trim() };
+  const out = {
+    pos: [],
+    neg: [],
+    phrases: new Set(), // `pos` icindeki tirnakli ifadeler
+    types: null,
+    status: [],
+    doc: [],
+    level: [],
+    rawFolded: fold(q).trim(),
+  };
   const re = /(-?)(?:([\p{L}\p{N}_]+):)?(?:"([^"]*)"|(\S+))/gu;
   let m;
   while ((m = re.exec(q))) {
@@ -151,6 +163,7 @@ export function parseQuery(raw) {
     const isPhrase = m[3] != null;
     if (!isPhrase && text.length < 2) continue;
     if (isPhrase && text.length < 1) continue;
+    if (isPhrase && !negative) out.phrases.add(text);
     (negative ? out.neg : out.pos).push(text);
   }
   out.pos = [...new Set(out.pos)].slice(0, MAX_TERMS);
@@ -159,6 +172,64 @@ export function parseQuery(raw) {
 }
 
 const hasQualifier = (p) => p.types || p.status.length || p.doc.length || p.level.length;
+
+// --- Benzer sonuc: ek ve yazim farki -------------------------------------------
+// Katlanmis cogul, iyelik ve hal ekleri. En uzun uyan bir kez atilir.
+const SUFFIXES = [
+  ...['lar', 'ler', 'lari', 'leri', 'larin', 'lerin', 'larda', 'lerde', 'lardan', 'lerden'],
+  ...['larina', 'lerine', 'larini', 'lerini'],
+  ...['i', 'u', 'a', 'e', 'in', 'un', 'im', 'um', 'si', 'su', 'yi', 'yu', 'ya', 'ye'],
+  ...['na', 'ne', 'ni', 'nu', 'nin', 'nun', 'da', 'de', 'ta', 'te', 'dan', 'den', 'tan', 'ten'],
+].sort((a, b) => b.length - a.length);
+const MIN_ROOT = 4;
+const SOFTENS = { b: 'p', p: 'b', d: 't', t: 'd', g: 'k', k: 'g' };
+
+/** Terim, eki atilmis koku ve kokun sonundaki b/p, d/t, g/k degisimi ("talebi" -> "talep"). */
+export function stemVariants(term) {
+  const suffix = SUFFIXES.find((s) => term.length - s.length >= MIN_ROOT && term.endsWith(s));
+  const root = suffix ? term.slice(0, -suffix.length) : term;
+  const out = new Set([term, root]);
+  const swap = root.length >= MIN_ROOT && SOFTENS[root.at(-1)];
+  if (swap) out.add(root.slice(0, -1) + swap);
+  return [...out];
+}
+
+const TYPO_MIN = 5;
+const TYPO_MAX = 20;
+const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * Bir harfi eksik, fazla, yanlis ya da yeri degismis bicimler: sozcuk basinda aranan tek POSIX ifadesi.
+ * Yalniz katlanmis kod ve baslikta kullanilir. Cok kisa ya da cok uzun terimde ve rakamli kodda null:
+ * SR-001 ile SR-002 ayri kayitlardir.
+ */
+export function typoPattern(term) {
+  if (term.length < TYPO_MIN || term.length > TYPO_MAX || /\d/.test(term)) return null;
+  const forms = new Set();
+  for (let i = 0; i < term.length; i++) {
+    const before = escapeRegex(term.slice(0, i));
+    const after = escapeRegex(term.slice(i + 1));
+    forms.add(before + after);
+    forms.add(`${before}\\S${after}`);
+    forms.add(`${before}\\S${escapeRegex(term.slice(i))}`);
+    if (i + 1 < term.length) forms.add(before + escapeRegex(term[i + 1] + term[i] + term.slice(i + 2)));
+  }
+  return `(^|[^a-z0-9])(${[...forms].join('|')})`;
+}
+
+/**
+ * Aramanin gevsetilmis bicimi. 1: tirnaksiz her terim ek ya da yazim farkiyla gecer. 2: bu terimlerden
+ * biri yeter. Tirnakli ifade, -dislama ve nitelikler hicbir adimda gevsemez. Gevseyecek terim yoksa null.
+ */
+export function relax(parsed, step) {
+  const strict = parsed.pos.filter((t) => parsed.phrases.has(t));
+  const any = parsed.pos
+    .filter((t) => !parsed.phrases.has(t))
+    .map((t) => ({ variants: stemVariants(t), typo: typoPattern(t) }));
+  if (step === 1 ? !any.some((a) => a.typo || a.variants.length > 1) : any.length < 2) return null;
+  const pos = [...new Set([...strict, ...any.flatMap((a) => a.variants)])];
+  return { ...parsed, pos, strict, any, oneOf: step === 2 };
+}
 
 // --- Vurgu ve kesit ----------------------------------------------------------
 export function highlightRanges(text, terms) {
@@ -264,9 +335,21 @@ function matchAny(term) {
   return Prisma.sql`(strpos(f.fc, ${term}) > 0 OR strpos(f.ft, ${term}) > 0 OR f.fb ~ ${termPattern(term)})`;
 }
 
+/** Gevsetilmis terim: bicimlerinden biri herhangi bir yerde ya da yazim farkiyla kod/baslikta. */
+function matchLoose({ variants, typo }) {
+  const c = variants.map(matchAny);
+  if (typo) c.push(Prisma.sql`f.fc ~ ${typo}`, Prisma.sql`f.ft ~ ${typo}`);
+  return Prisma.sql`(${Prisma.join(c, ' OR ')})`;
+}
+
 function textConds(parsed) {
   const c = [];
-  for (const t of parsed.pos) c.push(matchAny(t));
+  for (const t of parsed.any ? parsed.strict : parsed.pos) c.push(matchAny(t));
+  if (parsed.any) {
+    const loose = parsed.any.map(matchLoose);
+    if (parsed.oneOf) c.push(Prisma.sql`(${Prisma.join(loose, ' OR ')})`);
+    else c.push(...loose);
+  }
   for (const t of parsed.neg) c.push(Prisma.sql`NOT ${matchAny(t)}`);
   return c;
 }
@@ -487,13 +570,14 @@ function buildType(type, parsed, fields, ctx) {
         useField(fields, 'description') && Prisma.sql`concat_ws(' ', ${Prisma.raw('d.description')}, d."versionLabel")`,
       ].filter(Boolean),
     );
+    const status = documentStatusSql(Prisma.raw('d'));
     return {
       sql: Prisma.sql`
-        SELECT d.id, d.code, d.title, d.status, d.description, d."versionLabel", d."updatedAt", d.id AS "documentId",
+        SELECT d.id, d.code, d.title, ${status} AS status, d.description, d."versionLabel", d."updatedAt", d.id AS "documentId",
                d.code AS "documentCode", d.title AS "documentTitle", sc.score, count(*) OVER () AS total
         FROM "Document" d
         CROSS JOIN LATERAL (SELECT ${sqlFold(code(Prisma.raw('d.code')))} AS fc, ${sqlFold(title(Prisma.raw('d.title')))} AS ft,
-          ${lightStrip(body)} AS fb, ${sqlFold(Prisma.raw('d.status'))} AS fs, '' AS fty OFFSET 0) f ${SCL}
+          ${lightStrip(body)} AS fb, ${sqlFold(status)} AS fs, '' AS fty OFFSET 0) f ${SCL}
         WHERE d."projectId" = ${pid} AND d."clearanceLevel" <= ${L}`,
       qual: { statusCol: true, ...docBits(Prisma.raw('d.code'), Prisma.raw('d.title')) },
       fieldsOf: (r) => [{ name: 'description', text: stripHtml(`${r.description || ''} ${r.versionLabel || ''}`) }],
@@ -654,6 +738,26 @@ export async function searchProject({ pid, perms, level, parsed, types, fields, 
   return { result, counts };
 }
 
+const sumCounts = (counts) => Object.values(counts).reduce((a, b) => a + b, 0);
+
+/**
+ * Tam arama bos donerse sirayla gevsetilmis aramalari dener (0: tam, 1 ve 2: relax). `step` verilmisse
+ * yalniz o adim calisir: sonraki sayfa ilk sayfanin aramasini surdurur.
+ * @param {(parsed: object) => Promise<{counts: object}>} run
+ */
+async function searchWithFallback(run, parsed, step) {
+  let empty = null;
+  for (const s of step == null ? [0, 1, 2] : [step]) {
+    const used = s ? relax(parsed, s) : parsed;
+    if (!used) continue;
+    const found = await run(used);
+    const total = sumCounts(found.counts);
+    if (total > 0) return { ...found, total, used, step: s };
+    empty ??= found;
+  }
+  return { result: [], counts: {}, ...empty, total: 0, used: parsed, step: 0 };
+}
+
 /** Ham satir -> API ogesi (kesit + vurgu). */
 function toItem(type, row, def, parsed, pid) {
   const shape = def.shape(row);
@@ -688,7 +792,7 @@ async function addBreadcrumbs(items) {
   const docIds = [...new Set(items.map((i) => i.documentId).filter(Boolean))];
   if (!docIds.length) return;
   const nodes = await prisma.documentNode.findMany({
-    where: { documentId: { in: docIds } },
+    where: { documentId: { in: docIds }, clearanceLevel: { lte: currentClearance() ?? 1 } },
     select: { id: true, documentId: true, parentNodeId: true, sortKey: true, kind: true, heading: true },
   });
   const byDoc = new Map();
@@ -754,19 +858,22 @@ function readOptions(query) {
   }
   const limit = Math.min(MAX_LIMIT, Math.max(1, Number.parseInt(query.limit, 10) || DEFAULT_LIMIT));
   let offset = 0;
+  let step = null; // ilk sayfa: gerekirse benzer sonuclar da denenir
   if (query.cursor) {
     try {
-      offset = Number(JSON.parse(Buffer.from(String(query.cursor), 'base64url').toString('utf8')).o);
+      const cursor = JSON.parse(Buffer.from(String(query.cursor), 'base64url').toString('utf8'));
+      offset = Number(cursor.o);
+      step = cursor.s ?? 0; // eski imlecte adim yoktur
     } catch {
       offset = NaN;
     }
-    if (!Number.isInteger(offset) || offset < 0 || offset > ROW_CAP)
+    if (!Number.isInteger(offset) || offset < 0 || offset > ROW_CAP || ![0, 1, 2].includes(step))
       throw bad('cursor değeri geçersiz.', 400, 'SEARCH_BAD_CURSOR');
   }
-  return { parsed, types, fields, limit, offset };
+  return { parsed, types, fields, limit, offset, step };
 }
 
-const encodeCursor = (o) => Buffer.from(JSON.stringify({ o })).toString('base64url');
+const encodeCursor = (o, s) => Buffer.from(JSON.stringify({ o, s })).toString('base64url');
 const usable = (p) => p.pos.length > 0 || hasQualifier(p);
 
 function mergeAndPage(entries, offset, limit) {
@@ -798,32 +905,29 @@ export const searchRouter = express.Router({ mergeParams: true });
 searchRouter.get(
   '/',
   wrap(async (req, res) => {
-    const { parsed, types, fields, limit, offset } = readOptions(req.query);
+    const { parsed, types, fields, limit, offset, step } = readOptions(req.query);
     if (!usable(parsed))
       return res.json({ q: req.query.q, query: publicParsed(parsed), items: [], counts: {}, nextCursor: null });
     const pid = req.params.pid;
     const perms = await userPermissions(prisma, req);
     const take = Math.min(ROW_CAP, offset + limit + 1);
-    const { result, counts } = await searchProject({
-      pid,
-      perms,
-      level: currentClearance() ?? 1,
+    const level = currentClearance() ?? 1;
+    const found = await searchWithFallback(
+      (used) => searchProject({ pid, perms, level, parsed: used, types, fields, take }),
       parsed,
-      types,
-      fields,
-      take,
-    });
-    const { page, more } = mergeAndPage(result, offset, limit);
-    const items = page.map((e) => toItem(e.type, e.row, e.def, parsed, pid));
+      step,
+    );
+    const { page, more } = mergeAndPage(found.result, offset, limit);
+    const items = page.map((e) => toItem(e.type, e.row, e.def, found.used, pid));
     await addBreadcrumbs(items);
-    const total = Object.values(counts).reduce((a, b) => a + b, 0);
     res.json({
       q: req.query.q,
       query: publicParsed(parsed),
       items,
-      counts,
-      total,
-      nextCursor: more && offset + limit < ROW_CAP ? encodeCursor(offset + limit) : null,
+      counts: found.counts,
+      total: found.total,
+      ...(found.step > 0 && { similar: true }),
+      nextCursor: more && offset + limit < ROW_CAP ? encodeCursor(offset + limit, found.step) : null,
     });
   }),
 );
@@ -834,7 +938,7 @@ export const meSearchRouter = express.Router();
 meSearchRouter.get(
   '/',
   wrap(async (req, res) => {
-    const { parsed, types, fields, limit, offset } = readOptions(req.query);
+    const { parsed, types, fields, limit, offset, step } = readOptions(req.query);
     if (!usable(parsed))
       return res.json({ q: req.query.q, query: publicParsed(parsed), items: [], counts: {}, nextCursor: null });
     const userId = req.auth?.userId;
@@ -851,27 +955,23 @@ meSearchRouter.get(
     ]);
     const take = Math.min(ROW_CAP, offset + limit + 1);
     const level = currentClearance() ?? 1;
-    const all = [];
-    const counts = {};
-    const projectCounts = {};
-    for (const m of members) {
-      const perms = projectRolePermissions(roleByKey, m.roleKey);
-      const { result, counts: c } = await searchProject({
-        pid: m.projectId,
-        perms,
-        level,
-        parsed,
-        types,
-        fields,
-        take,
-      });
-      for (const e of result) all.push({ ...e, projectId: m.projectId, projectName: m.project.name });
-      for (const [k, v] of Object.entries(c)) counts[k] = (counts[k] || 0) + v;
-      projectCounts[m.projectId] = Object.values(c).reduce((a, b) => a + b, 0);
-    }
-    const { page, more } = mergeAndPage(all, offset, limit);
+    const searchAll = async (used) => {
+      const result = [];
+      const counts = {};
+      const projectCounts = {};
+      for (const m of members) {
+        const perms = projectRolePermissions(roleByKey, m.roleKey);
+        const found = await searchProject({ pid: m.projectId, perms, level, parsed: used, types, fields, take });
+        for (const e of found.result) result.push({ ...e, projectId: m.projectId, projectName: m.project.name });
+        for (const [k, v] of Object.entries(found.counts)) counts[k] = (counts[k] || 0) + v;
+        projectCounts[m.projectId] = sumCounts(found.counts);
+      }
+      return { result, counts, projectCounts };
+    };
+    const found = await searchWithFallback(searchAll, parsed, step);
+    const { page, more } = mergeAndPage(found.result, offset, limit);
     const items = page.map((e) => ({
-      ...toItem(e.type, e.row, e.def, parsed, e.projectId),
+      ...toItem(e.type, e.row, e.def, found.used, e.projectId),
       projectName: e.projectName,
     }));
     await addBreadcrumbs(items);
@@ -879,10 +979,11 @@ meSearchRouter.get(
       q: req.query.q,
       query: publicParsed(parsed),
       items,
-      counts,
-      projectCounts,
-      total: Object.values(counts).reduce((a, b) => a + b, 0),
-      nextCursor: more && offset + limit < ROW_CAP ? encodeCursor(offset + limit) : null,
+      counts: found.counts,
+      projectCounts: found.projectCounts,
+      total: found.total,
+      ...(found.step > 0 && { similar: true }),
+      nextCursor: more && offset + limit < ROW_CAP ? encodeCursor(offset + limit, found.step) : null,
     });
   }),
 );

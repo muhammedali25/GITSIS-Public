@@ -17,9 +17,11 @@ export default function TypeTemplateModal({
   type,
   canManage,
   isProjectLead,
+  initialTab = 'template',
+  onProfileSaved,
 }) {
   const { t } = useLang()
-  const [tab, setTab] = useState('template')
+  const [tab, setTab] = useState(initialTab)
   return (
     <Modal
       open={open}
@@ -31,6 +33,7 @@ export default function TypeTemplateModal({
       <div data-testid="type-template-modal">
         <Tabs
           idPrefix="tt"
+          className="flex-wrap"
           ariaLabel={t('tpl.modal.title', { name: type.name })}
           value={tab}
           onChange={setTab}
@@ -41,6 +44,9 @@ export default function TypeTemplateModal({
           ]}
         />
         <div className="pt-4" {...tabPanelProps('tt', tab)}>
+          <p className="mb-3 text-[13px] text-ui-text-2">
+            {t(tab === 'template' ? 'tpl.modal.templateGuide' : 'tpl.modal.profileGuide')}
+          </p>
           {tab === 'template' ? (
             <TemplatePanel
               projectId={projectId}
@@ -49,7 +55,12 @@ export default function TypeTemplateModal({
               canUpload={Boolean(canManage && isProjectLead)}
             />
           ) : (
-            <ExportProfileForm projectId={projectId} typeKey={type.key} canManage={canManage} />
+            <ExportProfileForm
+              projectId={projectId}
+              typeKey={type.key}
+              canManage={canManage}
+              onSaved={onProfileSaved}
+            />
           )}
         </div>
       </div>

@@ -283,6 +283,30 @@ export function AppProvider({ children, projectReady = true, pending = false }) 
   )
   const refresh = useCallback(() => refreshAll(), [refreshAll])
 
+  // Yalnız madde, bağ ve test listelerini yeniden okur (başkasının kurduğu bağ). Bu arada tam yenileme
+  // ya da daha yeni bir okuma başladıysa veya proje değiştiyse sonuç yazılmaz. Yeni bağ listesini
+  // döndürür, yazılmadıysa ya da okunamadıysa null.
+  const rowStamp = useRef(0) // applyRow her çağrıda artırır
+  const traceSeq = useRef(0)
+  const refreshTrace = useCallback(async () => {
+    const pid = activeProjectId
+    if (!pid || loadedPidRef.current !== pid) return null
+    const seq = ++traceSeq.current
+    const calls = callsFor(pid).filter(([key]) => ['reqs', 'lnks', 'tcs'].includes(key))
+    for (let i = 0; i < 3; i += 1) {
+      const epoch = refreshEpoch.current
+      const stamp = rowStamp.current
+      const results = await Promise.allSettled(calls.map(([, fn]) => fn()))
+      if (epoch !== refreshEpoch.current || seq !== traceSeq.current) return null
+      // Bu arada bir satır kaydedildiyse eski hali geri konmaz, yeniden okunur.
+      if (stamp !== rowStamp.current) continue
+      applyResults(calls, results, pid)
+      const links = results[calls.findIndex(([key]) => key === 'lnks')]
+      return links.status === 'fulfilled' ? links.value : null
+    }
+    return null
+  }, [activeProjectId, callsFor])
+
   // Veri modeli (1b): aktif proje degisince onbellekteki modele gec, surum farkliysa tazele; odak
   // donusunde tek kucuk surum sorgusu (sozlesme 10 §8). Hata sessizdir: yerlesik taksonomi gecerlidir.
   useEffect(() => {
@@ -385,6 +409,7 @@ export function AppProvider({ children, projectReady = true, pending = false }) 
     // Adım 12 (A1): hücre düzenlemesinden dönen TEK satırı yerinde değiştirir (koleksiyonun tamamı yeniden çekilmez).
     applyRow(entityType, row) {
       if (!row?.id) return
+      rowStamp.current += 1
       const swap = (list) => list.map((x) => (x.id === row.id ? row : x))
       if (entityType === 'testcase') setTestCases(swap)
       else setRequirements(swap)
@@ -752,6 +777,7 @@ export function AppProvider({ children, projectReady = true, pending = false }) 
     },
 
     refresh,
+    refreshTrace,
   }
 
   const richCtx = useMemo(() => ({ projectId: activeProjectId }), [activeProjectId])

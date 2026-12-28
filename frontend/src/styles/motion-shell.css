@@ -564,26 +564,22 @@ button[aria-haspopup][aria-expanded='true'] svg.rotate-90 {
   font-weight: 750;
   font-variant-numeric: tabular-nums;
 }
-.gx-rail-count {
+/* Daraltılmış menüde sayı düğmenin köşesinden taşar; simge açıkta kalır. */
+.gx-rail-corner {
   position: absolute;
   z-index: 1;
-  top: 1px;
-  left: 20px;
-  min-width: 15px;
-  height: 15px;
-  padding: 0 3px;
-  font-size: 10px;
+  top: -4px;
+  right: -4px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  font-size: 11px;
   font-weight: 750;
-  line-height: 15px;
+  line-height: 16px;
   text-align: center;
   font-variant-numeric: tabular-nums;
   border-radius: 999px;
-  box-shadow: 0 0 0 1.5px rgb(var(--ui-surface));
   pointer-events: none;
-}
-.gx-rail-button:has(.gx-rail-count) {
-  gap: 16px;
-  --rail-reserved: 5px;
 }
 .gx-rail[data-collapsed='true']:not([data-moving]) .gx-rail-button:not([data-nested]) {
   height: 36px;
@@ -591,14 +587,11 @@ button[aria-haspopup][aria-expanded='true'] svg.rotate-90 {
   padding-inline: 0;
   gap: 0;
   justify-content: center;
+  overflow: visible;
 }
 .gx-rail[data-collapsed='true']:not([data-moving]) .gx-rail-copy[aria-hidden],
 .gx-rail[data-collapsed='true']:not([data-moving]) .gx-rail-list {
   display: none;
-}
-.gx-rail[data-collapsed='true']:not([data-moving]) .gx-rail-count {
-  left: auto;
-  right: 0;
 }
 @media (pointer: coarse) {
   .gx-rail .gx-rail-button {
@@ -620,12 +613,12 @@ button[aria-haspopup][aria-expanded='true'] svg.rotate-90 {
   flex: 1;
   align-items: center;
   min-width: 0;
-  gap: 6px;
+  gap: 8px;
   overflow-wrap: anywhere;
 }
 .gx-rail-button:not([data-nested]) .gx-rail-copy {
   /* Sabit satır genişliği, panel daralırken etiketin tekrar satırlara bölünmesini önler. */
-  flex: 0 0 calc(var(--rail-content) - 47px - var(--rail-reserved, 0px));
+  flex: 0 0 calc(var(--rail-content) - 34.5px);
 }
 .gx-rail-cursor {
   display: none;
@@ -715,7 +708,7 @@ button[aria-haspopup][aria-expanded='true'] svg.rotate-90 {
 }
 .gx-rail-button[data-nested] {
   gap: 7px;
-  padding-inline: 9px 5px;
+  padding-inline: 9px 10px;
   min-height: 34px;
 }
 /* Each entry branches off the same vertical stroke, even when its label wraps. */

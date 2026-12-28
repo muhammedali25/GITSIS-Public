@@ -6,9 +6,13 @@
 //  items: [{ key, label, onSelect, disabled?, danger?, checked? (radyo), color? (renk noktası),
 //           keep? (seçince menü açık kalır; ör. "Renk" alt listesine geçiş), separatorBefore? }]
 // ============================================================================
+import Mark from '../common/Mark.jsx'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import ContextIcon from '../common/ContextIcon.jsx'
+import { contextGroups } from '../ui/contextGroups.js'
 import '../ui/contextActions.css'
+import { useLeavingRef } from '../../utils/glassMotion.js'
 import { placePopover } from './mapMath.js'
 
 const ITEM = '[role^="menuitem"]:not([aria-disabled="true"])'
@@ -23,24 +27,27 @@ export default function MapContextMenu({
   portalTarget,
 }) {
   const ref = useRef(null)
+  const leaving = useLeavingRef(ref)
   const [branch, setBranch] = useState(null)
   const en = document.documentElement.lang.startsWith('en')
   // A colour chooser already owns the secondary level.
-  const grouped = items.length > 5 && !items.some((i) => i.keep || i.checked != null)
+  const groups = contextGroups(items, !items.some((i) => i.keep || i.checked != null))
+  const grouped = groups.more.length > 0
   const inMore = grouped && branch === label
   const visible = !grouped
-    ? items
+    ? [...groups.first, ...groups.last]
     : inMore
-      ? [{ key: '__back', label: en ? '‹ Back' : '‹ Geri', back: true }, ...items.slice(3)]
+      ? [{ key: '__back', label: en ? '‹ Back' : '‹ Geri', back: true }, ...groups.more]
       : [
-          ...items.slice(0, 3),
+          ...groups.first,
           {
             key: '__more',
-            label: en ? 'More Actions' : 'Diğer İşlemler',
+            label: en ? 'More actions' : 'Diğer işlemler',
             keep: true,
             branch: true,
             separatorBefore: true,
           },
+          ...groups.last,
         ]
   const restore = useRef(true)
   const closeRef = useRef(onClose)
@@ -48,6 +55,7 @@ export default function MapContextMenu({
   const [pos, setPos] = useState({ x: -9999, y: -9999 })
   const ax = anchor?.x ?? 0
   const ay = anchor?.y ?? 0
+  const flipGap = anchor?.flipGap ?? 4
 
   useLayoutEffect(() => {
     const host = containerRef?.current?.getBoundingClientRect?.()
@@ -56,10 +64,10 @@ export default function MapContextMenu({
     const win = { w: window.innerWidth || 0, h: window.innerHeight || 0 }
     setPos(
       placePopover({ x: (host?.left || 0) + ax, y: (host?.top || 0) + ay }, size, win, {
-        flipGap: 4,
+        flipGap,
       }),
     )
-  }, [ax, ay, containerRef, visible.length, inMore, label])
+  }, [ax, ay, flipGap, containerRef, visible.length, inMore, label])
 
   // Odak menüye taşınmadan önce açan öğeyi sakla.
   useLayoutEffect(() => {
@@ -157,7 +165,7 @@ export default function MapContextMenu({
 
   return createPortal(
     <div
-      ref={ref}
+      ref={leaving}
       role="menu"
       aria-label={label}
       data-testid={testId}
@@ -221,6 +229,7 @@ export default function MapContextMenu({
                   : 'text-ui-text hover:bg-ui-surface-3'
             }`}
           >
+            {item.color == null && (item.icon || <ContextIcon item={item} />)}
             {item.color != null && (
               <span className="dm-swatch" data-color={item.color} aria-hidden="true">
                 <span className="dm-swatch-dot" />
@@ -231,7 +240,11 @@ export default function MapContextMenu({
               {item.disabled && item.reason && <span className="block text-xs">{item.reason}</span>}
             </span>
             {item.checked && <span aria-hidden="true">✓</span>}
-            {item.keep && <span aria-hidden="true">›</span>}
+            {item.keep && (
+              <span aria-hidden="true">
+                <Mark>›</Mark>
+              </span>
+            )}
           </button>
         </div>
       ))}

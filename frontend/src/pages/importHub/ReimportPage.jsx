@@ -8,7 +8,8 @@ import { useLang } from '../../context/LanguageContext.jsx'
 import { useProject } from '../../context/ProjectContext.jsx'
 import ImportFlowBar from '../../components/importHub/ImportFlowBar.jsx'
 import ReimportWizard from '../../components/reimport/ReimportWizard.jsx'
-import { ChainPageHeader } from '../../components/chain/ChainUi.jsx'
+import PageBar from '../../components/common/PageBar.jsx'
+import { FILL_PAGE, FILL_SCROLL } from '../../components/common/pageClasses.js'
 import { takeHandedFileOnce } from '../../utils/importHandoff.js'
 
 export default function ReimportPage() {
@@ -17,10 +18,11 @@ export default function ReimportPage() {
   const { activeProjectId: projectId } = useProject()
   const [handed] = useState(() => takeHandedFileOnce('reimport'))
   return (
-    <div className="flex min-h-0 flex-1 flex-col" data-testid="reimport-page">
-      <ImportFlowBar flow="reimport" />
-      <ChainPageHeader title={t('tpl.reimp.title')} sub={t('tpl.reimp.sub')} />
-      <div className="min-h-0 flex-1 overflow-auto px-4 pb-6">
+    <div className={`flex min-h-0 flex-1 flex-col gap-3 ${FILL_PAGE}`} data-testid="reimport-page">
+      <PageBar title={t('tpl.reimp.title')} help={t('tpl.reimp.sub')}>
+        <ImportFlowBar flow="reimport" />
+      </PageBar>
+      <div className={FILL_SCROLL}>
         <ReimportWizard
           projectId={projectId}
           initialFile={handed}

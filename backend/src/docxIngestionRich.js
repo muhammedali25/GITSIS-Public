@@ -1,4 +1,4 @@
-import { openDocxPackage, bytesDigest } from './docxSafePackage.js';
+import { openDocxPackage, bytesDigest, firstChild, attribute } from './docxSafePackage.js';
 import { sourceContent } from './docxSourceContent.js';
 import { plainWordBlocks, renderWordBlocks, wordAtoms, wordBlocks } from './docxRichFields.js';
 
@@ -31,6 +31,25 @@ function formatted(blocks) {
   );
 }
 
+function generatedBold(node, blocks) {
+  const props = firstChild(node, 'w:pPr');
+  const style = attribute(firstChild(props, 'w:pStyle'), 'w:val');
+  const paragraph = blocks[0];
+  if (
+    blocks.length !== 1 ||
+    paragraph.kind !== 'paragraph' ||
+    paragraph.align ||
+    !firstChild(props, 'w:keepNext') ||
+    !paragraph.runs.every((r) => r.kind === 'text' && !r.style && r.tags?.length === 1 && r.tags[0] === 'strong')
+  )
+    return null;
+  if (style === 'GitsisSgdClause') return 'label';
+  return style === 'TDKBody' && firstChild(props, 'w:outlineLvl') ? 'heading' : null;
+}
+
+const mergedRow = (unit) =>
+  unit.kind === 'row' && unit.table.rows[0].cells.some((cell) => cell.rowSpan > 1 || cell.span > 1);
+
 function unitsOf(pkg, source) {
   const units = [];
   const images = new Map();
@@ -43,7 +62,8 @@ function unitsOf(pkg, source) {
         kind: 'paragraph',
         blocks,
         text: plainWordBlocks(blocks),
-        formatted: formatted(blocks),
+        formatted: Boolean(node.cachedReference) || formatted(blocks),
+        ...(pkg.generatedSgd && !node.cachedReference && { generatedBold: generatedBold(node, blocks) }),
         unsupported: projected.unsupported || wordAtoms(blocks).length > 0,
       });
       continue;
@@ -76,9 +96,13 @@ function unitsOf(pkg, source) {
 
 // Only positional parity with the established sequence establishes ownership.
 // A similar neighboring clause never supplies a table or drawing.
-export function docxSourceAdjunct(bytes, legacy, { selected, withMedia, sourceWarnings = [] } = {}) {
-  const pkg = openDocxPackage(bytes);
-  const source = sourceContent(pkg);
+export function docxSourceAdjunct(
+  bytes,
+  legacy,
+  { selected, withMedia, sourceWarnings = [], preparedPackage, cellLabels } = {},
+) {
+  const pkg = preparedPackage ?? openDocxPackage(bytes, { ingestion: true });
+  const source = sourceContent(pkg, cellLabels);
   const { inventory, issues, warnings } = source;
   for (const code of sourceWarnings) warnings.add(code);
   let projection;
@@ -90,6 +114,7 @@ export function docxSourceAdjunct(bytes, legacy, { selected, withMedia, sourceWa
   }
   const exactUnits = [];
   if (!projection || projection.units.length !== legacy.length) {
+    if (projection?.units.some(mergedRow)) warnings.add('DOCX_TABLE_MERGE');
     if (projection) warnings.add('DOCX_RICH_UNVERIFIED');
     if (inventory.images > inventory.unsupportedImages) warnings.add('DOCX_RICH_UNANCHORED_IMAGE');
     return { warnings: [...warnings], inventory, issues, units: [], images: [], digest: null };
@@ -124,7 +149,7 @@ export function docxSourceAdjunct(bytes, legacy, { selected, withMedia, sourceWa
       if (unsupported) warnings.add('DOCX_RICH_PARTIAL');
       if (!unsupported && end > begin && !line.toc && !line.headingLevel) anchored += imagesHere;
       // The worker's label anchors selection only. Never add it to the rendered runs.
-      if ((parsed.kind === 'row' || imagesHere || unsupported || parsed.formatted) && end > begin) {
+      if (parsed.kind === 'row' || ((imagesHere || unsupported || parsed.formatted) && end > begin)) {
         exactUnits.push({
           ...parsed,
           text: imageOnly ? raw : parsed.text,
@@ -135,7 +160,10 @@ export function docxSourceAdjunct(bytes, legacy, { selected, withMedia, sourceWa
           images: imagesHere,
         });
       }
-    } else warnings.add('DOCX_RICH_UNVERIFIED');
+    } else {
+      if (mergedRow(parsed)) warnings.add('DOCX_TABLE_MERGE');
+      warnings.add('DOCX_RICH_UNVERIFIED');
+    }
     start += raw.length + 1;
   }
   if (anchored < inventory.images - inventory.unsupportedImages) warnings.add('DOCX_RICH_UNANCHORED_IMAGE');
@@ -143,6 +171,14 @@ export function docxSourceAdjunct(bytes, legacy, { selected, withMedia, sourceWa
     ? new Map(selected.map((candidate) => [unitKey(candidate.start, candidate.end), candidate]))
     : null;
   const owned = scoped ? exactUnits.filter((unit) => scoped.has(unitKey(unit.start, unit.end))) : exactUnits;
+  if (scoped) {
+    const grouped = matrixUnits(selected, exactUnits);
+    for (const [key, unit] of grouped) {
+      const index = owned.findIndex((u) => unitKey(u.start, u.end) === key);
+      if (index < 0) owned.push(unit);
+      else owned[index] = unit;
+    }
+  }
   const media = new Set(
     withMedia && scoped
       ? owned.flatMap((unit) => {
@@ -192,10 +228,26 @@ function rowCellOf(candidate, unit) {
   const where = candidate.wordCell;
   if (where && (where.table !== unit.tableIndex || where.row !== unit.rowIndex)) return null;
   const expected = shape(candidate.text);
-  const picks = unit.table.rows[0].cells.filter((cell) => {
-    if (where && cell.sourceColumn !== where.column) return false;
-    return expected === shape(unit.imageOnly ? unit.text : plainWordBlocks(cell.blocks));
-  });
+  const picks = [];
+  for (const cell of unit.table.rows[0].cells) {
+    if (where && cell.sourceColumn !== where.column) continue;
+    let blocks = cell.blocks;
+    if (where?.title) {
+      const first = blocks[0];
+      if (
+        first?.kind !== 'paragraph' ||
+        imageRuns([first]).length ||
+        shape(plainWordBlocks([first])) !== shape(where.title)
+      )
+        continue;
+      blocks = blocks.slice(1);
+    }
+    const body = shape(plainWordBlocks(blocks));
+    if (
+      where?.imageOnly ? !body && imageRuns(blocks).length > 0 : expected === (unit.imageOnly ? shape(unit.text) : body)
+    )
+      picks.push(blocks === cell.blocks ? cell : { ...cell, blocks });
+  }
   return picks.length === 1 ? picks[0] : null;
 }
 
@@ -241,15 +293,41 @@ export function richPreview(blocks) {
 }
 
 export function candidateBlocks(candidate, unit) {
-  if (
-    !candidate ||
-    !unit ||
-    unit.unsupported ||
-    candidate.rich?.state === 'invalidated' ||
-    candidate.classification === 'heading'
-  )
+  if (!candidate || !unit || candidate.rich?.state === 'invalidated' || candidate.classification === 'heading')
     return null;
+  if (unit.kind === 'matrix') return tableRange(candidate)?.whole ? unit.blocks : null;
+  if (unit.unsupported) {
+    // A cached REF or a tracked-format change can make a complete row
+    // non-round-trippable. For SGD keep only the verified visible content
+    // of the exact source cell. Never evaluate a Word field or an OLE object.
+    if (unit.kind !== 'row' || candidate.rule !== 'sgd-row' || !candidate.wordCell) return null;
+    const cell = rowCellOf(candidate, unit);
+    if (!cell || wordAtoms(cell.blocks).length) return null;
+    const runs = imageRuns(cell.blocks);
+    if (
+      !cell.blocks.length ||
+      runs.some(
+        ({ location }) =>
+          location?.table !== unit.tableIndex ||
+          location?.row !== unit.rowIndex ||
+          location?.column !== candidate.wordCell.column,
+      )
+    )
+      return null;
+    return cell.blocks;
+  }
   if (unit.kind === 'paragraph') {
+    if (candidate.sourceCaption && shape(unit.text) === shape(candidate.sourceCaption) && unit.blocks.length === 1) {
+      const number = /^(?:Tablo|Table)\s+(\d+)\./iu.exec(candidate.text)?.[1];
+      if (!number || candidate.sourceCaption.replace('.', number + '.') !== candidate.text) return null;
+      let inserted = false;
+      const runs = unit.blocks[0].runs.map((run) => {
+        if (inserted || run.kind !== 'text' || !run.value.includes('.')) return run;
+        inserted = true;
+        return { ...run, value: run.value.replace('.', number + '.') };
+      });
+      return inserted ? [{ ...unit.blocks[0], runs }] : null;
+    }
     if (!unit.images && !unit.formatted) return null;
     return shape(unit.text) === shape(candidate.text) ? unit.blocks : withoutPrefix(candidate, unit.blocks);
   }
@@ -257,7 +335,12 @@ export function candidateBlocks(candidate, unit) {
   if (!cell) return null;
   // 2.3: hücrede iç tablo varsa hücrenin kendi içeriği (paragraf + gerçek tablo) taşınır; tek hücreli dış
   // tabloya sarılmaz. Görselli hücre eskisi gibi tek hücreli tablo olarak taşınır.
-  if (cell.blocks.some((block) => block.kind === 'table') || !imageRuns(cell.blocks).length) return cell.blocks;
+  if (
+    candidate.wordCell?.title ||
+    cell.blocks.some((block) => block.kind === 'table') ||
+    !imageRuns(cell.blocks).length
+  )
+    return cell.blocks;
   const row = unit.table.rows[0];
   return [
     {
@@ -268,10 +351,80 @@ export function candidateBlocks(candidate, unit) {
   ];
 }
 
+const tableRange = (candidate) => candidate.wordTable ?? candidate.sgdTable;
+
+// Recover the original grid, including merged cells, at preview AND commit.
+// The source location and every projected row must agree. Never pair by
+// similar text, or use HTML provided by the client.
+function matrixUnits(candidates, units) {
+  const result = new Map();
+  const tables = new Map();
+  for (const c of candidates) {
+    const range = tableRange(c);
+    if (range?.whole && c.rich?.state !== 'invalidated') tables.set(range.index, []);
+  }
+  if (!tables.size) return result;
+  for (const u of units) if (u.kind === 'row') tables.get(u.tableIndex)?.push(u);
+  for (const c of candidates) {
+    const range = tableRange(c);
+    if (!range?.whole || c.rich?.state === 'invalidated') continue;
+    const { index, first, last } = range;
+    const rows = tables.get(index);
+    const lines = c.text.split('\n');
+    if (
+      !rows?.length ||
+      rows.length !== lines.length ||
+      rows.length !== last - first + 1 ||
+      rows[0].start !== c.start ||
+      rows.at(-1).end !== c.end ||
+      rows.some(
+        (u, i) =>
+          u.rowIndex !== first + i ||
+          u.text !== lines[i].split('\t').map(shape).join('\t') ||
+          wordAtoms([u.table]).length,
+      )
+    )
+      continue;
+    const grid = rows.map((u, i) => {
+      const row = u.table.rows[0];
+      if (c.wordTable || i || first !== 1) return row;
+      return { ...row, header: true, cells: row.cells.map((cell) => ({ ...cell, header: true })) };
+    });
+    const blocks = [{ ...rows[0].table, rows: grid }];
+    result.set(unitKey(c.start, c.end), {
+      kind: 'matrix',
+      blocks,
+      start: c.start,
+      end: c.end,
+      images: imageRuns(blocks).length,
+    });
+  }
+  return result;
+}
+
+// Older pending proposals only recorded slices of literal cells.
+function matrixBlocks(candidate) {
+  const rows = candidate.text.split('\n').map((line, i) => {
+    const header = !i && candidate.sgdTable.first === 1;
+    const cells = line.split('\t').map((value, col) => ({
+      col,
+      header,
+      span: 1,
+      rowSpan: 1,
+      blocks: [{ kind: 'paragraph', runs: [{ kind: 'text', tags: [], value }] }],
+    }));
+    return { cells, header };
+  });
+  return [{ kind: 'table', widths: [], rows }];
+}
+
 export function markRichCandidates(candidates, adjunct) {
   if (!adjunct) return candidates;
   const units = new Map(adjunct.units.map((unit) => [unitKey(unit.start, unit.end), unit]));
   const warnings = new Set(adjunct.warnings);
+  const matrices = matrixUnits(candidates, adjunct.units);
+  const intactTables = new Set();
+  const clauseAt = new Map();
   const assigned = new Set();
   const covered = new Set();
   const headers = new Set();
@@ -284,6 +437,26 @@ export function markRichCandidates(candidates, adjunct) {
     if (issues.length < 100) issues.push({ code, ...location });
   };
   const marked = candidates.map((candidate) => {
+    if (candidate.clauseNo && candidate.rich?.state !== 'invalidated')
+      clauseAt.set(candidate.start, candidate.clauseNo);
+    const range = tableRange(candidate);
+    if (range) {
+      if (!adjunct.digest || candidate.rich?.state === 'invalidated') return candidate;
+      const { index, first, last } = range;
+      for (let row = first; row <= last; row++) headers.add(index + ':' + row);
+      const matrix = matrices.get(unitKey(candidate.start, candidate.end));
+      if (matrix) intactTables.add(index);
+      if (!matrix && range.whole) record('DOCX_RICH_UNVERIFIED', { table: index });
+      if (!matrix && candidate.wordTable) return { ...candidate, rich: { state: 'partial', tables: 0, images: 0 } };
+      const blocks = matrix?.blocks ?? matrixBlocks(candidate);
+      const runs = imageRuns(blocks);
+      for (const run of runs) assigned.add(run.location?.image);
+      const preview = richPreview(blocks);
+      return {
+        ...candidate,
+        rich: { state: 'ready', tables: 1, images: runs.length, preview, ...(matrix && { grid: true }) },
+      };
+    }
     if (candidate.wordHeader) {
       const { wordHeader, ...item } = candidate;
       headers.add(`${wordHeader.table}:${wordHeader.row}`);
@@ -300,7 +473,7 @@ export function markRichCandidates(candidates, adjunct) {
     if (candidate.rich?.state === 'invalidated' || plainRowCell(candidate, unit)) return candidate;
     if (candidate.classification === 'heading') {
       if (unit.images) warnings.add('DOCX_RICH_UNANCHORED_IMAGE');
-      if (unit.formatted) warnings.add('DOCX_FORMAT_PARTIAL');
+      if (unit.formatted && unit.generatedBold !== 'heading') warnings.add('DOCX_FORMAT_PARTIAL');
       return candidate;
     }
     const blocks = candidateBlocks(candidate, unit);
@@ -325,7 +498,18 @@ export function markRichCandidates(candidates, adjunct) {
     };
   });
   for (const unit of adjunct.units) {
+    // A row split into requirement fields no longer has its source grid.
+    if (
+      unit.kind === 'row' &&
+      !intactTables.has(unit.tableIndex) &&
+      (unit.table.docxGrid || unit.table.rows[0].cells.some((cell) => cell.docxFill))
+    )
+      warnings.add('DOCX_FORMAT_PARTIAL');
+    if (mergedRow(unit) && !intactTables.has(unit.tableIndex))
+      record('DOCX_TABLE_MERGE', { table: unit.tableIndex, row: unit.rowIndex });
     if (covered.has(unit)) continue;
+    // A label is consumed only by the following paragraph with that exact ID.
+    if (unit.generatedBold === 'label' && clauseAt.get(unit.end + 1) === unit.text.trim().normalize('NFC')) continue;
     if (unit.formatted) warnings.add('DOCX_FORMAT_PARTIAL');
     // Yalnız seçilen sütun başlığını ve Word'ün başlık olarak işaretlediği
     // ön satırları atla. Hiç eşlenmemiş tablolar da incelemeye girer.
@@ -335,6 +519,8 @@ export function markRichCandidates(candidates, adjunct) {
       record('DOCX_TABLE_UNMAPPED', { table: unit.tableIndex, row: unit.rowIndex });
   }
   const inventory = adjunct.inventory;
+  if (inventory && assigned.size && assigned.size === inventory.images - inventory.unsupportedImages)
+    warnings.delete('DOCX_RICH_UNANCHORED_IMAGE');
   if (inventory && assigned.size < inventory.images - inventory.unsupportedImages) {
     warnings.add('DOCX_RICH_UNANCHORED_IMAGE');
     for (const unit of adjunct.units) {
@@ -359,6 +545,7 @@ export const candidateUnitMap = (adjunct) =>
   new Map(adjunct.units.map((unit) => [unitKey(unit.start, unit.end), unit]));
 
 export function candidateRichPlan(candidate, units) {
+  if (candidate.sgdTable && candidate.rich?.state === 'ready' && !candidate.rich.grid) return matrixBlocks(candidate);
   return candidateBlocks(candidate, units.get(unitKey(candidate.start, candidate.end)));
 }
 

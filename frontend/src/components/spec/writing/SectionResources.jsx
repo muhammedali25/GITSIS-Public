@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useApp } from '../../../context/AppContext.jsx'
 import { useAuth } from '../../../context/AuthContext.jsx'
 import { useLang } from '../../../context/LanguageContext.jsx'
-import { getDocumentMap } from '../../../services/documentMapService.js'
+import ReferenceList from './ReferenceList.jsx'
+import StandardCatalog from './StandardCatalog.jsx'
 import { buildManualComponentTree } from '../../../utils/components.js'
 import { getModel } from '../../../utils/dataModelStore.js'
 import { canManageRequirementLinks } from '../../../utils/linkPermissions.js'
@@ -10,50 +11,27 @@ import { componentKeyOf } from '../../../utils/permissions.js'
 import Modal from '../../common/Modal.jsx'
 import LinkManager from '../../traceability/LinkManager.jsx'
 import { Button, Input } from '../../ui/index.js'
-import { productTreeBody, referenceDocuments, requirementReference } from './purposeGuide.js'
+import { productTreeBody, requirementReference } from './purposeGuide.js'
 
-function References({ projectId, doc, onOpen }) {
-  const { lang, t } = useLang()
-  const [rows, setRows] = useState(null)
-  const [failed, setFailed] = useState(false)
-  useEffect(() => {
-    let active = true
-    getDocumentMap(projectId).then(
-      (map) => {
-        if (active) setRows(referenceDocuments(map, doc.id))
-      },
-      () => {
-        if (active) setFailed(true)
-      },
-    )
-    return () => {
-      active = false
-    }
-  }, [projectId, doc.id])
-  if (failed) return <p role="alert">{t('spec.view.error')}</p>
-  if (!rows) return <p role="status">{t('app.loading')}</p>
-  if (!rows.length) return <p>{lang === 'en' ? 'No linked documents.' : 'Bağlı doküman yok.'}</p>
+function References({ projectId, doc, onOpen, canManage, onClose }) {
+  const { t } = useLang()
   return (
-    <ul className="divide-y divide-ui-line">
-      {rows.map((row) => (
-        <li key={row.id}>
-          <button
-            type="button"
-            className="ui-focus py-2 text-left text-ui-accent-soft-fg hover:underline"
-            onClick={() => onOpen(row.id)}
-          >
-            {[row.code, row.title, row.versionLabel].filter(Boolean).join(' · ')}
-          </button>
-        </li>
-      ))}
-    </ul>
+    <>
+      {doc.linkedReferences?.length ? (
+        <ReferenceList rows={doc.linkedReferences} onOpen={onOpen} />
+      ) : (
+        <p>{t('spec.s.noLinkedDocuments')}</p>
+      )}
+      {canManage && (
+        <StandardCatalog projectId={projectId} documentId={doc.id} onLinked={onClose} />
+      )}
+    </>
   )
 }
 
 function ProductTree({ doc, onInsert }) {
   const { components = [] } = useApp()
-  const { lang } = useLang()
-  const en = lang === 'en'
+  const { t } = useLang()
   const lines = useMemo(() => {
     const tree = buildManualComponentTree(
       components.filter(
@@ -65,14 +43,7 @@ function ProductTree({ doc, onInsert }) {
       return [outline, c.partNo, c.name].filter(Boolean).join(' · ')
     })
   }, [components, doc.clearanceLevel])
-  if (!lines.length)
-    return (
-      <p>
-        {en
-          ? 'No components available at this classification.'
-          : 'Bu gizlilik düzeyinde gösterilebilecek bileşen yok.'}
-      </p>
-    )
+  if (!lines.length) return <p>{t('spec.s.noComponentsAvailableAtThisClassification')}</p>
   return (
     <>
       <ul className="mb-3 max-h-72 overflow-auto">
@@ -84,7 +55,7 @@ function ProductTree({ doc, onInsert }) {
       </ul>
       {onInsert && (
         <Button variant="primary" onClick={() => onInsert(productTreeBody(lines))}>
-          {en ? 'Insert a snapshot as text' : 'Mevcut ağacı metin olarak ekle'}
+          {t('spec.s.insertASnapshotAsText')}
         </Button>
       )}
     </>
@@ -140,28 +111,14 @@ function Records({ tests, nodes, doc, onTest, onInsert, onClose }) {
   const matches = rows.filter(({ row }) =>
     lower(`${row.text_id} ${row.title || ''}`).includes(search),
   )
-  const hint = en ? 'Search by ID or title' : 'Kod veya başlık ara'
+  const hint = t('spec.s.searchByIdOrTitleLabel')
   return (
     <Modal
       open
       onClose={onClose}
       maxWidth="max-w-xl"
-      title={
-        tests
-          ? en
-            ? 'Project tests'
-            : 'Proje testleri'
-          : en
-            ? 'Link requirement'
-            : 'Gereksinim bağla'
-      }
-      subtitle={
-        tests
-          ? doc.title
-          : en
-            ? 'Manage traceability for items in this document or cite a requirement in the section text.'
-            : 'Dokümandaki maddelerin izlenebilirlik bağlarını yönetin veya bölüm metninde bir gereksinime atıf yapın.'
-      }
+      title={tests ? t('spec.s.projectTests') : t('spec.s.linkRequirement')}
+      subtitle={tests ? doc.title : t('spec.s.manageTraceabilityForItemsInThis')}
     >
       <Input
         autoFocus
@@ -176,14 +133,12 @@ function Records({ tests, nodes, doc, onTest, onInsert, onClose }) {
             <span className="min-w-32 flex-1 break-words">
               <strong>{row.text_id}</strong> {row.title}
               {nodeId && (
-                <small className="block text-ui-text-3">
-                  {en ? 'In this document' : 'Bu dokümanda'}
-                </small>
+                <small className="block text-ui-text-3">{t('spec.s.inThisDocument')}</small>
               )}
             </span>
             {tests && (
               <Button size="sm" onClick={() => onTest(row.id, nodeId)}>
-                {en ? 'Review' : 'İncele'}
+                {t('spec.s.review')}
               </Button>
             )}
             {onInsert && manage && (
@@ -193,20 +148,14 @@ function Records({ tests, nodes, doc, onTest, onInsert, onClose }) {
             )}
             {onInsert && cite && (
               <Button size="sm" onClick={() => onInsert(requirementReference(row))}>
-                {en ? 'Insert citation' : 'Atıf ekle'}
+                {t('spec.s.insertCitation')}
               </Button>
             )}
           </li>
         ))}
       </ul>
-      {matches.length === 0 && <p>{en ? 'No matching records.' : 'Eşleşen kayıt yok.'}</p>}
-      {matches.length > 50 && (
-        <p>
-          {en
-            ? 'Showing the first 50. Refine your search.'
-            : 'İlk 50 kayıt gösteriliyor. Aramayı daraltın.'}
-        </p>
-      )}
+      {matches.length === 0 && <p>{t('spec.s.noMatchingRecords')}</p>}
+      {matches.length > 50 && <p>{t('spec.s.showingTheFirst50RefineYour')}</p>}
     </Modal>
   )
 }
@@ -214,6 +163,7 @@ function Records({ tests, nodes, doc, onTest, onInsert, onClose }) {
 export default function SectionResources({
   section,
   projectId,
+  canManageStandards,
   doc,
   nodes,
   onClose,
@@ -221,8 +171,7 @@ export default function SectionResources({
   onTest,
   onOpen,
 }) {
-  const { lang } = useLang()
-  const en = lang === 'en'
+  const { t } = useLang()
   if (section.action === 'links' || section.action === 'tests')
     return (
       <Records
@@ -240,21 +189,19 @@ export default function SectionResources({
       open
       onClose={onClose}
       subtitle={section.title}
-      title={
-        tree
-          ? en
-            ? 'Project product tree'
-            : 'Proje ürün ağacı'
-          : en
-            ? 'Linked documents'
-            : 'Bağlı dokümanlar'
-      }
+      title={tree ? t('spec.s.projectProductTree') : t('spec.s.linkedDocuments')}
     >
       <div className="text-[13px] text-ui-text">
         {tree ? (
           <ProductTree doc={doc} onInsert={onInsert} />
         ) : (
-          <References projectId={projectId} doc={doc} onOpen={onOpen} />
+          <References
+            projectId={projectId}
+            doc={doc}
+            onOpen={onOpen}
+            canManage={canManageStandards}
+            onClose={onClose}
+          />
         )}
       </div>
     </Modal>

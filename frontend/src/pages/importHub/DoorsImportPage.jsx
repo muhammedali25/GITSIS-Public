@@ -10,7 +10,8 @@ import { useLang } from '../../context/LanguageContext.jsx'
 import { useProject } from '../../context/ProjectContext.jsx'
 import { Tabs, tabPanelProps } from '../../components/ui/index.js'
 import ImportFlowBar from '../../components/importHub/ImportFlowBar.jsx'
-import { ChainPageHeader } from '../../components/chain/ChainUi.jsx'
+import PageBar from '../../components/common/PageBar.jsx'
+import { FILL_PAGE, FILL_SCROLL, TAB_STRIP } from '../../components/common/pageClasses.js'
 import DoorsImportWizard from '../../components/doors/DoorsImportWizard.jsx'
 import DoorsProfileManager from '../../components/doors/DoorsProfileManager.jsx'
 import DoorsExportPanel from '../../components/doors/DoorsExportPanel.jsx'
@@ -54,24 +55,28 @@ export default function DoorsImportPage() {
   }, [load])
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col" data-testid="doors-page">
-      <ImportFlowBar flow="doors" />
-      <ChainPageHeader title={t('int.doors.title')} sub={t('int.doors.sub')} />
-      <div className="min-h-0 flex-1 space-y-3 overflow-auto px-4 pb-6">
-        <Tabs
-          idPrefix="doors"
-          ariaLabel={t('int.doors.title')}
-          value={tab}
-          onChange={setTab}
-          testIdPrefix="doors-tab-"
-          tabs={TABS.map((k) => ({ key: k, label: t(`int.doors.tab.${k}`) }))}
-        />
+    <div className={`flex min-h-0 flex-1 flex-col gap-3 ${FILL_PAGE}`} data-testid="doors-page">
+      <PageBar title={t('int.doors.title')} help={t('int.doors.sub')}>
+        <div className="flex min-w-0 max-sm:order-last max-sm:basis-full sm:-my-1">
+          <Tabs
+            className={TAB_STRIP}
+            idPrefix="doors"
+            ariaLabel={t('int.doors.title')}
+            value={tab}
+            onChange={setTab}
+            testIdPrefix="doors-tab-"
+            tabs={TABS.map((k) => ({ key: k, label: t(`int.doors.tab.${k}`) }))}
+          />
+        </div>
+        <ImportFlowBar flow="doors" />
+      </PageBar>
+      <div className={`space-y-3 ${FILL_SCROLL}`}>
         {st.error && (
           <p role="alert" className="text-[13px] text-ui-err" data-testid="doors-load-error">
             {st.error}
           </p>
         )}
-        <div {...tabPanelProps('doors', tab)} className="pt-1 outline-none">
+        <div {...tabPanelProps('doors', tab)} className="outline-none">
           {st.loading ? (
             <p className="text-sm text-ui-text-3">{t('eksikD.loading.doors')}</p>
           ) : tab === 'import' ? (

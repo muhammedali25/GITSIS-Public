@@ -71,8 +71,24 @@ export default function DuplicateDialog({ t, open, doc, onClose, onConfirm }) {
       onClose={busy ? () => {} : onClose}
       title={t('dmap.dup.title')}
       maxWidth="max-w-md"
+      footer={
+        <>
+          <Button
+            variant="primary"
+            type="submit"
+            form="dm-dup-form"
+            loading={busy}
+            data-testid="dm-dup-confirm"
+          >
+            {t('dmap.dup.confirm')}
+          </Button>
+          <Button onClick={onClose} disabled={busy}>
+            {t('dmap.dup.cancel')}
+          </Button>
+        </>
+      }
     >
-      <form onSubmit={submit} className="space-y-3" data-testid="dm-dup-dialog">
+      <form id="dm-dup-form" onSubmit={submit} className="space-y-3" data-testid="dm-dup-dialog">
         <label className="block text-xs font-semibold text-ui-text-2">
           {t('dmap.dup.name')}
           <input
@@ -102,14 +118,6 @@ export default function DuplicateDialog({ t, open, doc, onClose, onConfirm }) {
             {error}
           </p>
         )}
-        <div className="flex justify-end gap-2 pt-1">
-          <Button onClick={onClose} disabled={busy}>
-            {t('dmap.dup.cancel')}
-          </Button>
-          <Button variant="primary" type="submit" loading={busy} data-testid="dm-dup-confirm">
-            {t('dmap.dup.confirm')}
-          </Button>
-        </div>
       </form>
     </Modal>
   )

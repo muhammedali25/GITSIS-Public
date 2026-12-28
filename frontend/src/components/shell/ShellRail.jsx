@@ -4,7 +4,8 @@
 //  açıksa dördüncü satır "Uzman ekranlar" gelir. 224 px; daraltılınca 56 px (yalnız simge + ipucu).
 //  Dar ekranda (lg altı) menü düğmesiyle açılan çekmece olur.
 // ============================================================================
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { playIcon } from '../../utils/iconMotion.js'
+import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import RailTrack from './RailTrack.jsx'
 import { useRailMotion } from './shellMotion.js'
 import WorkBadge, { groupBadge } from './WorkBadge.jsx'
@@ -12,9 +13,9 @@ import useMediaQuery from '../ui/useMediaQuery.js'
 import { IconComponent, IconFlask, IconSearch } from '../common/Icons.jsx'
 import { RAIL_ICONS, SECTION_ICONS, RailChevron } from './navigationIcons.jsx'
 import { useLang } from '../../context/LanguageContext.jsx'
-import { PAGE_ICONS } from '../common/actionIcons.js'
+import { PAGE_ICONS, TOOL_ICONS } from '../common/actionIcons.js'
 import { keyCap } from './shortcuts.js'
-import { UTILITY_PAGES } from './workspaces.js'
+import { RAIL_DRAWER, UTILITY_PAGES } from './workspaces.js'
 import ContextActions, { actionTarget } from '../ui/ContextActions.jsx'
 
 const ICONS = {
@@ -44,6 +45,8 @@ function RailItem(props) {
   return <div className="mt-1.5 border-t border-ui-line pt-1.5">{content}</div>
 }
 
+const play = ({ currentTarget }) => playIcon(currentTarget)
+
 function RailButton({
   icon,
   label,
@@ -57,6 +60,7 @@ function RailButton({
   controls,
   nested = false,
   hasMenu = false,
+  fullName,
 }) {
   const Icon = typeof icon === 'string' ? ICONS[icon] : icon
   const { t, lang } = useLang()
@@ -66,6 +70,8 @@ function RailButton({
     <button
       type="button"
       onClick={onClick}
+      onPointerEnter={play}
+      onFocus={play}
       aria-current={active && !expanded ? 'page' : undefined}
       aria-expanded={expanded}
       aria-controls={controls}
@@ -77,8 +83,8 @@ function RailButton({
       aria-label={collapsed ? [label, badge?.title].filter(Boolean).join(' · ') : undefined}
       aria-describedby={hint ? hintId : undefined}
       title={
-        hint || badge || collapsed
-          ? [label, badge?.title, hint].filter(Boolean).join(' · ')
+        fullName || hint || badge || collapsed
+          ? [fullName || label, badge?.title, hint].filter(Boolean).join(' · ')
           : undefined
       }
       data-testid={testId}
@@ -97,10 +103,10 @@ function RailButton({
           <Icon size={nested ? 15 : 18} />
         </span>
       )}
-      {!nested && badge && <WorkBadge value={badge} parent />}
+      {badge && collapsed && <WorkBadge value={badge} parent corner />}
       <span className="gx-rail-copy" aria-hidden={collapsed || undefined}>
         <span className="min-w-0 flex-1">{label}</span>
-        {nested && badge && <WorkBadge value={badge} />}
+        {badge && !collapsed && <WorkBadge value={badge} parent={!nested} />}
         {expanded !== undefined && <RailChevron size={15} className="gx-rail-chevron shrink-0" />}
       </span>
       {hint && (
@@ -121,6 +127,8 @@ function RailGroup({
   children,
   openGroup,
   setGroup,
+  onOpen,
+  onHome = false,
   ...props
 }) {
   const id = useId()
@@ -150,6 +158,11 @@ function RailGroup({
         controls={id}
         expanded={expanded}
         onClick={() => {
+          // Grubun başka bir sayfası açıkken ilk tıklama kapatmaz, grubun ana sayfasına götürür.
+          if (onOpen && expanded && !onHome) return onOpen()
+          if (onOpen && !expanded) onOpen()
+          // Simge doğrudan sayfasını açıyorsa menü dar kalır.
+          if (collapsed && onOpen) return
           if (collapsed) onExpandRail()
           setGroup(expanded ? null : props.testId)
         }}
@@ -183,8 +196,8 @@ const parentPage = {
   'pbs-tree': 'product-tree',
   'my-work': 'review',
   suspect: 'review',
+  notifications: 'review',
   'spec-baselines': 'snapshots',
-  'link-matrix': 'outputs',
 }
 
 function activeChild(pages, page) {
@@ -208,6 +221,7 @@ export default function ShellRail({
   onPalette,
   onShortcuts,
   documentPages = [],
+  lastDocument = null,
   activeWorkspace,
   activePage,
   collapsed,
@@ -220,7 +234,7 @@ export default function ShellRail({
   showSettings = false,
 }) {
   const { t, lang } = useLang()
-  const mobile = useMediaQuery('(max-width: 1023.98px)')
+  const mobile = useMediaQuery(RAIL_DRAWER)
   // Çekmece kapanırken masaüstünün dar yerleşimine geçip ikinci kez katlanmasın.
   const isCollapsed = collapsed && !mobile
   const rail = useRef(null)
@@ -262,26 +276,26 @@ export default function ShellRail({
   const secondary = tools.filter((u) => u.key !== 'dashboard')
   const en = lang === 'en'
   const settingNames = {
-    modules: en ? 'Open Expert Modules' : 'Uzman Modülleri Aç',
-    quality: en ? 'View Quality Rules' : 'Kalite Kurallarını Görüntüle',
-    members: en ? 'Manage Members' : 'Üyeleri Yönet',
-    doctypes: en ? 'Open Document Types' : 'Doküman Türlerini Aç',
-    approval: en ? 'Open Approval Settings' : 'Onay Ayarlarını Aç',
-    fields: en ? 'Manage Fields' : 'Alanları Yönet',
-    datamodel: en ? 'View Data Model' : 'Veri Modelini Görüntüle',
+    modules: en ? 'Open expert modules' : 'Uzman modülleri aç',
+    quality: en ? 'View quality rules' : 'Kalite kurallarını görüntüle',
+    members: en ? 'Manage members' : 'Üyeleri yönet',
+    doctypes: en ? 'Open document types' : 'Doküman türlerini aç',
+    approval: en ? 'Open approval settings' : 'Onay ayarlarını aç',
+    fields: en ? 'Manage fields' : 'Alanları yönet',
+    datamodel: en ? 'View data model' : 'Veri modelini görüntüle',
   }
   const railActions = (openPage, pages = []) => [
-    { key: 'open', label: en ? 'Open Page' : 'Sayfayı Aç', onSelect: openPage },
+    { key: 'open', label: en ? 'Open page' : 'Sayfayı aç', onSelect: openPage },
     ...pages,
     onPalette && {
       key: 'palette',
       separatorBefore: true,
-      label: en ? 'Open Command Palette' : 'Komut Paletini Aç',
+      label: en ? 'Open command palette' : 'Komut paletini aç',
       onSelect: onPalette,
     },
     onShortcuts && {
       key: 'shortcuts',
-      label: en ? 'Show Keyboard Shortcuts' : 'Klavye Kısayollarını Göster',
+      label: en ? 'Show keyboard shortcuts' : 'Klavye kısayollarını göster',
       onSelect: onShortcuts,
     },
   ]
@@ -293,10 +307,6 @@ export default function ShellRail({
       onSelect: () => onNavigate('project-settings', 'tab=' + key),
     }))
   const groups = { docs: documentPages, work: workspacePages.work, outputs: workspacePages.outputs }
-  const childLabels = {
-    review: en ? 'Task List' : 'İş Listesi',
-    outputs: en ? 'Export' : 'Dışa Aktar',
-  }
   const workspaceItem = (w) => {
     const pages = groups[w.id]
     const common = {
@@ -318,6 +328,8 @@ export default function ShellRail({
       )
     const selected = activeWorkspace === w.id && activeChild(pages, activePage)
     const expanded = !isCollapsed && openGroup === common.testId
+    // Bildirimlerin kendi satırı yok; sayısı İşlerim satırında durur.
+    const extra = w.id === 'work' ? ['notifications'] : []
     const actions =
       w.id !== 'docs' &&
       railActions(
@@ -339,21 +351,38 @@ export default function ShellRail({
         actions={actions}
         openGroup={openGroup}
         setGroup={setGroup}
-        badge={expanded ? null : groupBadge(pages, badges)}
+        badge={expanded ? null : groupBadge(pages, badges, extra)}
+        onOpen={w.id === 'work' ? () => onGoWorkspace(w) : undefined}
+        onHome={activePage === w.home || activePage === 'my-work'}
       >
         {pages.map((item) => (
-          <RailButton
-            key={item.id}
-            nested
-            testId={(w.id === 'work' ? 'rail-child-' : 'subnav-') + item.id}
-            badge={expanded ? badges[item.id] : null}
-            icon={SECTION_ICONS[item.pageKey] || PAGE_ICONS[item.pageKey] || IconComponent}
-            label={childLabels[item.id] || item.label}
-            active={item === selected}
-            onClick={() =>
-              item.target ? onNavigate(item.target.page, item.target.search) : onNavigate(item.id)
-            }
-          />
+          <Fragment key={item.id}>
+            <RailButton
+              nested
+              testId={(w.id === 'work' ? 'rail-child-' : 'subnav-') + item.id}
+              badge={
+                expanded ? groupBadge([item], badges, item.id === 'review' ? extra : []) : null
+              }
+              icon={SECTION_ICONS[item.pageKey] || PAGE_ICONS[item.pageKey] || IconComponent}
+              label={item.label}
+              active={item === selected}
+              onClick={() =>
+                item.target ? onNavigate(item.target.page, item.target.search) : onNavigate(item.id)
+              }
+            />
+            {item.id === 'spec-documents' && lastDocument && (
+              <RailButton
+                nested
+                testId="rail-last-document"
+                icon={TOOL_ICONS.lastDocument}
+                label={t('shell.rail.lastDocument', { code: lastDocument.code })}
+                fullName={lastDocument.title}
+                onClick={() =>
+                  onNavigate('spec-document', 'doc=' + encodeURIComponent(lastDocument.id))
+                }
+              />
+            )}
+          </Fragment>
         ))}
       </RailGroup>
     )
@@ -412,6 +441,7 @@ export default function ShellRail({
             >
               <span aria-hidden="true">{en ? 'WORKSPACE' : 'ÇALIŞMA ALANI'}</span>
               <svg
+                data-move="- - left"
                 width="20"
                 height="20"
                 viewBox="0 0 24 24"

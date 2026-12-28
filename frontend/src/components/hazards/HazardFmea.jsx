@@ -4,6 +4,7 @@ import { getHazardFmea, updateHazardFmea } from '../../services/hazardService.js
 import { Button, Field, Input } from '../ui/index.js'
 import Modal from '../common/Modal.jsx'
 import { hazardErrorText } from './hazardErrors.js'
+import { windowTitle } from '../../utils/uiHeading.js'
 
 const pageSize = 25
 const dimensions = ['severity', 'occurrence', 'detection']
@@ -168,9 +169,24 @@ export default function HazardFmea({ projectId, canManage, actionScope, onOpen }
           open
           persistent
           onClose={close}
-          title={t('hz.fmea.editNamed', { code: draft.row.code })}
+          title={windowTitle(t('hz.fmea.editNamed', { code: draft.row.code }))}
+          footer={
+            <>
+              <Button
+                type="submit"
+                form="hz-fmea-form"
+                variant="primary"
+                disabled={saving || !validDraft(draft.scores) || error?.code === 'VERSION_CONFLICT'}
+              >
+                {t('hz.save')}
+              </Button>
+              <Button type="button" disabled={saving} onClick={close}>
+                {t('form.cancel')}
+              </Button>
+            </>
+          }
         >
-          <form onSubmit={save} className="space-y-3">
+          <form id="hz-fmea-form" onSubmit={save} className="space-y-3">
             <p className="text-sm text-ui-text-2">{t('hz.fmea.scale')}</p>
             <div className="grid gap-2 sm:grid-cols-3">
               {dimensions.map((key) => (
@@ -194,18 +210,6 @@ export default function HazardFmea({ projectId, canManage, actionScope, onOpen }
                 {hazardErrorText(error, t, t('form.saveError'))}
               </p>
             )}
-            <div className="ui-dialog-actions">
-              <Button
-                type="submit"
-                variant="primary"
-                disabled={saving || !validDraft(draft.scores) || error?.code === 'VERSION_CONFLICT'}
-              >
-                {t('hz.save')}
-              </Button>
-              <Button type="button" disabled={saving} onClick={close}>
-                {t('form.cancel')}
-              </Button>
-            </div>
           </form>
         </Modal>
       )}

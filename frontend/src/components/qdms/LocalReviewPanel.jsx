@@ -1,9 +1,15 @@
+import { useSafeAuth } from '../../hooks/useSafeAuth.js'
+import { windowTitle } from '../../utils/uiHeading.js'
+import ReviewSubmissionNote from '../approval/ReviewSubmissionNote.jsx'
+import { canExportStructured } from '../../utils/documentOwnership.js'
 import CopyButton from '../ui/CopyButton.jsx'
+import { emitNotice } from '../../utils/notify.js'
 import { useConfirm } from '../../hooks/useDialogs.jsx'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { stageText } from '../spec/docStage.js'
 import { LiveCommentInput, InlineDraftList, useInlineDrafts } from '../spec/LiveComments.jsx'
 import ResolutionMotion from '../review/ResolutionMotion.jsx'
+import { useCommentFocus } from '../review/DiscussionContext.js'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '../ui/index.js'
 import ContextActions, { actionTarget } from '../ui/ContextActions.jsx'
@@ -15,7 +21,9 @@ import {
   IconComment,
   IconHistory,
   IconRefresh,
+  IconUsers,
 } from '../common/Icons.jsx'
+import { ITEM_ACTION_ICONS } from '../common/actionIcons.js'
 import Modal from '../common/Modal.jsx'
 import { formatDateTime } from '../../utils/format.js'
 import { useProjectAddress } from '../../context/ProjectAddress.jsx'
@@ -25,21 +33,30 @@ import ReturnPreview from './ReturnPreview.jsx'
 import {
   actionLabel,
   card,
+  disabledReason,
   expired,
   isRound,
   localStatus,
   muted,
-  nameOf,
+  namesOf,
+  sectionOf,
+  suggestionSource,
   transition,
+  turnSentence,
 } from './localReview.js'
 import {
   Blockers,
   Change,
   Counters,
   Deadline,
+  Decision,
   Extension,
   FixedCopy,
   History,
+  PrimaryAction,
+  Progress,
+  ReasonField,
+  Verdict,
   eventLabel,
   validDeadline,
 } from './LocalReviewDetails.jsx'
@@ -48,7 +65,24 @@ const label = (node, q) =>
   node
     ? [node.number, nodeTitleOf(node)].filter(Boolean).join(' · ') || q('block')
     : q('blockMissing')
+const WithdrawIcon = ITEM_ACTION_ICONS.withdraw
 const steps = ['review', 'control', 'localApproval', 'localConfiguration']
+
+// Her adımın altında o adımı yapacak kişiler durur. Yayımlayan önceden atanmaz, rolü yazar.
+function stepPeople(data, q) {
+  if (!data.members) return []
+  const names = (ids) => namesOf(data, ids || [], q) || q('localNotChosen')
+  const publisher =
+    data.stage === 'published'
+      ? data.history?.findLast((e) => e.action === 'publish')?.name
+      : data.publishers?.map((p) => p.name).join(', ') || (data.publishers && q('localNoPublisher'))
+  return [
+    names(data.reviewerIds),
+    names(data.controllerIds),
+    names([data.approverId]),
+    publisher || q('localPublisherRole'),
+  ]
+}
 
 function Steps({ data, q }) {
   // Yanıtların tamamlanması belgeyi bir sonraki aşamaya taşımaz.
@@ -60,6 +94,7 @@ function Steps({ data, q }) {
     approved: 3,
     published: steps.length,
   }[data.stage]
+  const people = stepPeople(data, q)
   return (
     <ol className="flex gap-1.5" aria-label={q('localStage')}>
       {steps.map((key, i) => {
@@ -70,7 +105,7 @@ function Steps({ data, q }) {
             key={key}
             aria-current={active ? 'step' : undefined}
             className={
-              'min-w-0 flex-1 text-xs capitalize ' +
+              'min-w-0 flex-1 text-xs ' +
               (active ? 'font-bold text-ui-accent-soft-fg' : 'text-ui-text-2')
             }
           >
@@ -84,6 +119,11 @@ function Steps({ data, q }) {
               {past ? <IconCheckCircle size={14} /> : <span>{i + 1}.</span>}
               {q(key)}
             </div>
+            {people[i] && (
+              <p className="mt-0.5 font-normal text-ui-text-2 [overflow-wrap:anywhere]">
+                {people[i]}
+              </p>
+            )}
           </li>
         )
       })}
@@ -91,15 +131,31 @@ function Steps({ data, q }) {
   )
 }
 
-function CommentCard({ comment: c, workflow, q, nodes, locate, onDraft, onQuote, cellLink }) {
+function CommentCard({
+  comment: c,
+  workflow,
+  q,
+  nodes,
+  locate,
+  onDraft,
+  onQuote,
+  cellLink,
+  onUseSuggestion,
+}) {
   const [mode, setMode] = useState(null)
   const input = useRef(null)
   useEffect(() => {
     if (mode) input.current?.focus()
   }, [mode])
   const [text, setText] = useState('')
-  const { data, busy, unavailable, run } = workflow
+  const [applying, setApplying] = useState(false)
+  const { data, userId, busy, unavailable, run } = workflow
   const closed = !!c.resolvedAt
+  const resolution = closed
+    ? data.history?.findLast((e) => e.action === 'resolve' && e.commentId === c.id)
+    : null
+  const resolver =
+    closed && (resolution?.name || data.members?.find((m) => m.id === c.resolvedBy)?.name)
   const target = c.nodeId && locate?.(c.nodeId)
   const showLocation = target || (c.textAnchor?.current && onQuote && (() => onQuote(c.textAnchor)))
   const canReply =
@@ -107,33 +163,81 @@ function CommentCard({ comment: c, workflow, q, nodes, locate, onDraft, onQuote,
     !closed &&
     !expired(data) &&
     (data.rights.canResolve || (data.rights.canComment && data.round === c.round))
+  // Kişi yalnız son sözünü düzeltebilir. Yanıt geldikten sonra yorum değişmez.
+  const last = c.replies?.at(-1) || c
+  const editable =
+    !c.legacy &&
+    !closed &&
+    !expired(data) &&
+    data.rights.canComment &&
+    data.round === c.round &&
+    last.userId === userId
   const allowed =
-    mode === 'reply' ? canReply : data.rights.canResolve && closed === (mode === 'reopen')
+    mode === 'reply'
+      ? canReply
+      : mode === 'edit'
+        ? editable
+        : data.rights.canResolve && closed === (mode === 'reopen')
+  // Sahip bu konuda zaten yanıt yazdıysa aynı şeyi ikinci kez yazmaz.
+  const answered = mode === 'resolve' && !!c.replies?.some((r) => r.userId === userId)
+  const node = nodes.find((n) => n.id === c.nodeId)
+  const source = c.suggestion && suggestionSource(node)
+  const canUse =
+    c.suggestion?.current && !closed && data.rights.canResolve && !!onUseSuggestion && !!source
   const reset = () => {
     setText('')
     onDraft?.(c.id, false)
     setMode(null)
   }
+  const closing = (note) => ({
+    commentId: c.id,
+    legacy: !!c.legacy,
+    note,
+    replies: c.replies?.length ?? 0,
+  })
   const submit = async () => {
     if (
       !mode ||
       busy ||
       unavailable ||
       !allowed ||
-      !text.trim() ||
+      (!text.trim() && !answered) ||
       (mode === 'reply' && expired(data))
     )
       return
-    const ok = await run(
-      mode === 'reply' ? 'comment' : mode,
-      mode === 'reply'
-        ? { body: text, parentId: c.id }
-        : { commentId: c.id, legacy: !!c.legacy, note: text, replies: c.replies.length },
-    )
+    const ok =
+      mode === 'edit'
+        ? await run('editComment', { commentId: last.id, body: text })
+        : await run(
+            mode === 'reply' ? 'comment' : mode,
+            mode === 'reply' ? { body: text, parentId: c.id } : closing(text),
+          )
     if (ok) reset()
   }
-  const action = mode === 'reply' ? 'localReply' : mode === 'reopen' ? 'localReopen' : 'localClosed'
-  const hint = mode === 'reply' ? 'localNew' : mode === 'reopen' ? 'localReason' : 'localResolution'
+  const useSuggestion = async () => {
+    if (applying || busy || unavailable) return
+    setApplying(true)
+    try {
+      if (!(await onUseSuggestion(c))) return
+      // Metin az önce değişti. Yorum, güncel kopyaya göre çözülür.
+      const fresh = await workflow.refresh(true)
+      if (fresh?.local) await run('resolve', closing(q('localSuggestionUsed')), fresh)
+    } finally {
+      setApplying(false)
+    }
+  }
+  const action = {
+    reply: 'localReply',
+    edit: 'localSaveComment',
+    reopen: 'localReopen',
+    resolve: 'localClosed',
+  }[mode]
+  const hint = {
+    reply: 'localNew',
+    edit: 'localCommentText',
+    reopen: 'localReason',
+    resolve: answered ? 'localResolutionOptional' : 'localResolution',
+  }[mode]
   return (
     <article {...actionTarget} className={card + ' space-y-2 [overflow-wrap:anywhere]'}>
       <header className="flex flex-wrap items-center gap-2 text-xs">
@@ -162,6 +266,16 @@ function CommentCard({ comment: c, workflow, q, nodes, locate, onDraft, onQuote,
                 },
               },
             !mode &&
+              editable && {
+                key: 'edit',
+                label: q('localEditComment'),
+                disabled: !!busy || unavailable,
+                onSelect: () => {
+                  setText(last.body)
+                  setMode('edit')
+                },
+              },
+            !mode &&
               data.rights.canResolve && {
                 key: closed ? 'reopen' : 'resolve',
                 label: q(closed ? 'menuReopen' : 'menuResolve'),
@@ -178,10 +292,7 @@ function CommentCard({ comment: c, workflow, q, nodes, locate, onDraft, onQuote,
             {c.cellAnchor.sheet} · {c.cellAnchor.cell}
           </bdi>
         ) : c.nodeId ? (
-          label(
-            nodes.find((n) => n.id === c.nodeId),
-            q,
-          )
+          label(node, q)
         ) : (
           q('document')
         )}
@@ -212,8 +323,50 @@ function CommentCard({ comment: c, workflow, q, nodes, locate, onDraft, onQuote,
         </div>
       )}
       <p className="whitespace-pre-wrap text-sm">{c.body}</p>
-      {c.replies.map((r, i) => (
-        <div key={r.id || i} className="ml-2 border-l-2 border-ui-line pl-3">
+      {c.suggestion && (
+        <div className="space-y-1 rounded-md bg-ui-surface-2 p-2">
+          <p className={muted}>{q('localSuggestBody')}</p>
+          {!closed && c.suggestion.current && source?.text ? (
+            <Change
+              change={{
+                id: c.nodeId,
+                code: node.number || nodeTitleOf(node),
+                kind: 'changed',
+                before: source.text,
+                after: c.suggestion.text,
+              }}
+              q={q}
+            />
+          ) : (
+            <blockquote className="whitespace-pre-wrap">{c.suggestion.text}</blockquote>
+          )}
+          {!closed &&
+            data.rights.canResolve &&
+            (!c.suggestion.current || source?.rich ? (
+              <p className={muted}>
+                {q(c.suggestion.current ? 'localSuggestionRich' : 'localSuggestionOld')}
+              </p>
+            ) : (
+              canUse && (
+                <Button
+                  size="sm"
+                  disabled={!!busy || unavailable || applying || !!mode}
+                  onClick={useSuggestion}
+                >
+                  <IconCheckCircle size={14} />
+                  {q('localUseSuggestion')}
+                </Button>
+              )
+            ))}
+        </div>
+      )}
+      {c.replies?.map((r, i) => (
+        <div
+          key={r.id || i}
+          data-comment-id={r.id}
+          tabIndex={-1}
+          className="ml-2 border-l-2 border-ui-line pl-3 focus:ring-2 focus:ring-ui-accent"
+        >
           <p className={muted}>
             {r.authorName} · {formatDateTime(r.createdAt)}
           </p>
@@ -223,9 +376,11 @@ function CommentCard({ comment: c, workflow, q, nodes, locate, onDraft, onQuote,
       {closed && (
         <div className="rounded-lg bg-ui-surface-2 p-2">
           <p className={muted}>
-            {q('localClosed')} · {formatDateTime(c.resolvedAt)}
+            {[q('localClosed'), resolver, formatDateTime(c.resolvedAt)].filter(Boolean).join(' · ')}
           </p>
-          <p className="whitespace-pre-wrap">{c.resolution}</p>
+          <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">
+            {c.resolution || resolution?.note}
+          </p>
         </div>
       )}
       {c.change && (
@@ -241,27 +396,31 @@ function CommentCard({ comment: c, workflow, q, nodes, locate, onDraft, onQuote,
             <LiveCommentInput
               ref={input}
               review
+              audience={null}
               data-presence-comment={mode === 'reply' ? c.nodeId || '' : undefined}
               className={field}
               rows={2}
-              maxLength={mode === 'reply' ? 2000 : 1000}
+              maxLength={mode === 'reply' || mode === 'edit' ? 2000 : 1000}
               value={text}
               onChange={(e) => {
                 setText(e.target.value)
-                onDraft?.(c.id, !!e.target.value.trim())
+                onDraft?.(
+                  c.id,
+                  !!e.target.value.trim() && !(mode === 'edit' && e.target.value === last.body),
+                )
               }}
             />
           </label>
           <div className="mt-2 flex flex-wrap justify-end gap-2">
-            <Button size="sm" disabled={!!busy} onClick={reset}>
-              {q('localCancel')}
-            </Button>
             <Button
               size="sm"
-              disabled={!!busy || unavailable || !text.trim() || !allowed}
+              disabled={!!busy || unavailable || (!text.trim() && !answered) || !allowed}
               onClick={submit}
             >
               {q(action)}
+            </Button>
+            <Button size="sm" disabled={!!busy} onClick={reset}>
+              {q('localCancel')}
             </Button>
           </div>
         </div>
@@ -287,6 +446,7 @@ const isClosedComment = (comment) => Boolean(comment.resolvedAt)
 
 export function ReviewComments({
   workflow,
+  focusCommentId,
   q,
   nodes,
   nodeId,
@@ -296,6 +456,9 @@ export function ReviewComments({
   filter: controlledFilter,
   onFilter,
   office,
+  onUseSuggestion,
+  suggest,
+  onSuggestOpened,
 }) {
   const [ownFilter, setOwnFilter] = useState('localAll')
   const { lang } = useLang()
@@ -310,12 +473,18 @@ export function ReviewComments({
   const setFilter = onFilter || setOwnFilter
   const [target, setTarget] = useState('')
   const [text, setText] = useState('')
+  const [suggesting, setSuggesting] = useState(false)
+  const [suggestion, setSuggestion] = useState('')
   const { data, userId, busy, unavailable } = workflow
   const previews = useInlineDrafts(nodeId)
   const list = useMemo(
     () => (nodeId ? data.comments.filter((c) => c.nodeId === nodeId) : data.comments),
     [data.comments, nodeId],
   )
+  useEffect(() => {
+    if (focusCommentId) setFilter('localAll')
+  }, [focusCommentId, setFilter])
+  useCommentFocus(commentsRoot, filter === 'localAll' && focusCommentId, list)
   const closedCount = useMemo(() => list.filter(isClosedComment).length, [list])
   const filters = ['localAll', 'localOpen', 'localClosed', 'localMine']
   if (!nodeId) filters.push('localGeneral')
@@ -325,22 +494,49 @@ export function ReviewComments({
       if (filter === 'localGeneral') return !c.nodeId && !c.textAnchor && !c.cellAnchor
       if (filter === 'localOpen') return !c.resolvedAt
       if (filter === 'localClosed') return !!c.resolvedAt
-      return c.userId === userId || c.replies.some((r) => r.userId === userId)
+      return c.userId === userId || c.replies?.some((r) => r.userId === userId)
     }),
   )
   const canComment = data.rights.canComment && !expired(data)
   const selected = nodes.find((n) => n.id === selectedId)
+  // Yeni metin yalnız yazılı bir maddeye önerilir. Dosya olarak düzenlenen dokümanda kutu çıkmaz.
+  const suggestNode = !office && canComment ? nodes.find((n) => n.id === (nodeId || target)) : null
+  const source = suggestionSource(suggestNode)
+  const proposed =
+    suggesting && !!source && !!suggestion.trim() && suggestion.trim() !== source.text.trim()
+  const openSuggestion = (on, from = source) => {
+    setSuggesting(on)
+    setSuggestion(on && from ? from.text : '')
+    onDraft?.('new', !!text.trim())
+  }
+  // Madde menüsünden gelen istek bir kez kullanılır.
+  useEffect(() => {
+    if (!suggest?.nodeId || !canComment || office) return
+    if (nodeId ? nodeId !== suggest.nodeId : selected?.id !== suggest.nodeId) return
+    const from = suggestionSource(nodes.find((n) => n.id === suggest.nodeId))
+    if (!from) return
+    if (!nodeId) setTarget(suggest.nodeId)
+    setSuggesting(true)
+    setSuggestion(suggest.text ?? from.text)
+    onSuggestOpened?.()
+    // Menü kapanırken odağı kendi düğmesine verir, kutu ondan sonra odaklanır.
+    setTimeout(() => commentsRoot.current?.querySelector('[data-suggest-text]')?.focus(), 0)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [suggest, canComment])
   const add = async () => {
     if (office?.cells?.anchor && !office.cells.validate()) return
     if (
       await workflow.run('comment', {
         nodeId: nodeId || target || null,
-        body: text,
+        body: text.trim() ? text : q('localSuggestBody'),
+        ...(proposed && { suggestion: suggestion.trim() }),
         ...(office?.anchor && { textAnchor: office.anchor }),
         ...(office?.cells?.anchor && { cellAnchor: office.cells.anchor }),
       })
     ) {
       setText('')
+      setSuggesting(false)
+      setSuggestion('')
       office?.clear()
       onDraft?.('new', false)
       setFilter('localAll')
@@ -381,13 +577,16 @@ export function ReviewComments({
         </div>
       </header>
       {(canComment || text) && (
-        <div className="space-y-2" data-unsaved-draft={text ? 'true' : undefined}>
+        <div className="space-y-2" data-unsaved-draft={text || proposed ? 'true' : undefined}>
           {!nodeId && selected && (
             <select
               className={field}
               aria-label={q('target')}
               value={target}
-              onChange={(e) => setTarget(e.target.value)}
+              onChange={(e) => {
+                setTarget(e.target.value)
+                openSuggestion(false)
+              }}
             >
               <option value="">{q('document')}</option>
               <option value={selected.id}>{label(selected, q)}</option>
@@ -429,9 +628,42 @@ export function ReviewComments({
             maxLength={2000}
             onChange={(e) => {
               setText(e.target.value)
-              onDraft?.('new', !!e.target.value.trim())
+              onDraft?.('new', !!e.target.value.trim() || proposed)
             }}
           />
+          {source && (
+            <>
+              <label className="flex min-h-6 items-center gap-2 text-xs font-semibold">
+                <input
+                  type="checkbox"
+                  className="ui-focus accent-ui-accent"
+                  checked={suggesting}
+                  disabled={!!busy}
+                  onChange={(e) => openSuggestion(e.target.checked)}
+                />
+                {q('localSuggest')}
+              </label>
+              {suggesting && (
+                <label className="block text-xs font-semibold">
+                  {q('localSuggestText')}
+                  <textarea
+                    data-suggest-text=""
+                    className={field}
+                    rows={4}
+                    maxLength={5000}
+                    value={suggestion}
+                    onChange={(e) => {
+                      setSuggestion(e.target.value)
+                      onDraft?.(
+                        'new',
+                        !!text.trim() || e.target.value.trim() !== source.text.trim(),
+                      )
+                    }}
+                  />
+                </label>
+              )}
+            </>
+          )}
           <div className="flex items-center justify-between gap-2">
             <span className={muted}>{text.length} / 2000</span>
             <Button
@@ -439,7 +671,7 @@ export function ReviewComments({
               onClick={add}
               data-cell-submit={office?.cells?.anchor ? '' : undefined}
               disabled={
-                !text.trim() ||
+                (!text.trim() && !proposed) ||
                 unavailable ||
                 !!busy ||
                 !canComment ||
@@ -463,10 +695,17 @@ export function ReviewComments({
         const hidden = !visible.has(c)
         if (hidden && !draftIds[c.id]) return null
         return (
-          <div hidden={hidden} key={c.id} data-resolution-source={c.id}>
+          <div
+            hidden={hidden}
+            key={c.id}
+            data-resolution-source={c.id}
+            data-comment-id={c.commentId || c.id}
+            tabIndex={-1}
+            className="focus:ring-2 focus:ring-ui-accent"
+          >
             <CommentCard
               comment={c}
-              {...{ workflow, q, nodes, locate }}
+              {...{ workflow, q, nodes, locate, onUseSuggestion }}
               onDraft={trackReply}
               onQuote={office?.locate}
               cellLink={office?.cells?.link}
@@ -479,7 +718,39 @@ export function ReviewComments({
   )
 }
 
-function Roster({ data, q, mode, run, disabled, blocked, onDraft }) {
+// Numaralı satır: kim seçilecek ve ne yapacak.
+function RosterRow({ step, hint, children }) {
+  return (
+    <li className="flex gap-2">
+      <span aria-hidden="true" className="font-semibold tabular-nums text-ui-text-2">
+        {step}.
+      </span>
+      <div className="min-w-0 flex-1">
+        {children}
+        <p className={muted + ' mt-1'}>{hint}</p>
+      </div>
+    </li>
+  )
+}
+
+function Roster({
+  workflow,
+  data,
+  q,
+  mode,
+  run,
+  ask,
+  disabled,
+  changed,
+  draft,
+  status,
+  office,
+  slot,
+  onDraft,
+  onCancel,
+  reviewNote,
+  setReviewNote,
+}) {
   const people = data.members.filter((m) => m.selectable)
   const eligible = people.filter((m) => m.canApprove !== false)
   const fresh = (ids) => ids.filter((id) => people.some((p) => p.id === id))
@@ -501,7 +772,6 @@ function Roster({ data, q, mode, run, disabled, blocked, onDraft }) {
   const missingReason = removal && !note.trim()
   const badTime = timed && !!deadline && !validDeadline(deadline)
   const showControl = mode !== 'submit'
-  const allowSave = mode === 'review' || mode === 'participants'
   const controller = (
     <MemberList
       members={people}
@@ -527,21 +797,43 @@ function Roster({ data, q, mode, run, disabled, blocked, onDraft }) {
       : review
         ? reviewerIds.length
         : controllerIds.length
-  const execute = (action) => {
+  const missing = !ready
+    ? mode === 'submit'
+      ? 'localChooseApprover'
+      : review
+        ? 'localChooseReviewer'
+        : 'localChooseController'
+    : missingReason
+      ? 'localReasonFirst'
+      : badTime
+        ? 'localDeadlineError'
+        : null
+  const saving = mode === 'participants'
+  const blocked = !saving && (status.blocked || draft)
+  const execute = async (action) => {
     if (!ready || missingReason || (action !== 'participants' && blocked)) return
     if (isRound(action) && deadline && !validDeadline(deadline)) return
-    return run(action, {
+    const payload = {
       reviewerIds,
       controllerIds,
       approverId: approverId || null,
       ...(removal && { note: note.trim() }),
+      ...(action === 'review' && reviewNote.trim() && { note: reviewNote.trim() }),
       ...(isRound(action) && deadline && { deadlineAt: new Date(deadline).toISOString() }),
-    })
+    }
+    if (await run(action, payload)) return
+    // Boş doküman sunucuda durur. Sahip isterse yine de gönderir, bu geçmişe yazılır.
+    if (
+      action === 'review' &&
+      workflow.lastError?.() === 'DOCUMENT_EMPTY' &&
+      (await ask({ message: q('localEmptyDocument'), confirmLabel: q('localSendAnyway') }))
+    )
+      await run(action, { ...payload, confirmEmpty: true })
   }
   return (
     <fieldset
       disabled={disabled}
-      className={card + ' min-w-0 space-y-3 [&_legend]:capitalize'}
+      className="min-w-0 space-y-3"
       data-testid="review-roster"
       onChange={(e) => {
         if (e.target.type !== 'search') onDraft('roster', true)
@@ -550,42 +842,46 @@ function Roster({ data, q, mode, run, disabled, blocked, onDraft }) {
       {mode === 'submit' && !eligible.length && (
         <p className="text-xs text-ui-warn">{q('localNoApprover')}</p>
       )}
-      {!ready && (mode === 'submit' ? eligible : people).length > 0 && (
-        <button
-          type="button"
-          className="ui-focus rounded text-xs font-semibold text-ui-accent-soft-fg underline"
-          onClick={(e) => e.currentTarget.closest('fieldset').querySelector('input')?.focus()}
-        >
-          {q('localSelectPeople')} ·{' '}
-          {q(review ? 'reviewers' : mode === 'submit' ? 'localApprover' : 'localCheck')}
-        </button>
-      )}
-      {review && (
-        <MemberList
-          members={people}
-          ids={reviewerIds}
-          label={q('reviewers')}
-          onChange={setReviewers}
-          q={q}
+      <ol className="space-y-3">
+        {review && (
+          <RosterRow step={1} hint={q('localRoleReview')}>
+            <MemberList
+              members={people}
+              ids={reviewerIds}
+              label={q('reviewers')}
+              onChange={setReviewers}
+              q={q}
+            />
+          </RosterRow>
+        )}
+        {showControl && (
+          <RosterRow
+            step={2}
+            hint={q(mode === 'review' ? 'localRoleControl' : 'localRoleControlNow')}
+          >
+            {controller}
+          </RosterRow>
+        )}
+        {mode !== 'control' && (
+          <RosterRow
+            step={3}
+            hint={q(mode === 'submit' ? 'localRoleApproveNow' : 'localRoleApprove')}
+          >
+            {approver}
+          </RosterRow>
+        )}
+        <RosterRow step={4} hint={q('localRolePublish')}>
+          <strong>{q('localPublisherLabel')}</strong>
+        </RosterRow>
+      </ol>
+      {timed && <Deadline q={q} value={deadline} onChange={setDeadline} />}
+      {mode === 'review' && (
+        <ReviewSubmissionNote
+          summary={data.reviewSummary}
+          value={reviewNote}
+          onChange={setReviewNote}
         />
       )}
-      {review ? (
-        <details>
-          <summary className="ui-focus cursor-pointer font-semibold capitalize">
-            {q('localOptional')}
-          </summary>
-          <div className="mt-2 space-y-2">
-            {controller}
-            {approver}
-          </div>
-        </details>
-      ) : (
-        <>
-          {showControl && controller}
-          {mode !== 'control' && approver}
-        </>
-      )}
-      {timed && <Deadline q={q} value={deadline} onChange={setDeadline} />}
       {removal && (
         <label className="block font-semibold">
           {q('localRemovalReason')}
@@ -599,96 +895,47 @@ function Roster({ data, q, mode, run, disabled, blocked, onDraft }) {
         </label>
       )}
       {mode === 'submit' && <p className={muted}>{q('localFreeze')}</p>}
-      <div className="flex flex-wrap justify-end gap-2">
-        {allowSave && (
-          <Button
-            className="capitalize"
-            variant={mode === 'participants' ? 'primary' : 'secondary'}
-            disabled={!ready || !!missingReason}
-            onClick={() => execute('participants')}
-          >
-            {q('save')}
-          </Button>
+      {(mode === 'review' || onCancel) && (
+        <div className="flex flex-wrap justify-end gap-2">
+          {onCancel ? (
+            <Button variant="ghost" onClick={onCancel}>
+              {q('localCancel')}
+            </Button>
+          ) : (
+            <Button
+              variant="ghost"
+              disabled={!ready || !!missingReason}
+              onClick={() => execute('participants')}
+            >
+              {q('save')}
+            </Button>
+          )}
+        </div>
+      )}
+      <PrimaryAction
+        slot={slot}
+        reason={disabledReason(
+          {
+            workflow,
+            changed,
+            draft: !saving && draft,
+            missing,
+            status: saving ? null : status,
+            office,
+          },
+          q,
         )}
-        {mode !== 'participants' && (
-          <Button
-            variant="primary"
-            className="capitalize"
-            disabled={!ready || !!missingReason || blocked || badTime}
-            onClick={() => execute(mode)}
-          >
-            <IconSend size={15} />
-            {q(actionLabel[mode])}
-          </Button>
-        )}
-      </div>
+      >
+        <Button
+          variant="primary"
+          disabled={disabled || !!missing || blocked}
+          onClick={() => execute(mode)}
+        >
+          {!saving && <IconSend size={15} />}
+          {q(saving ? 'save' : actionLabel[mode])}
+        </Button>
+      </PrimaryAction>
     </fieldset>
-  )
-}
-
-function Progress({ data, q, status }) {
-  const { active, stale, pending } = status
-  const done = active.length - pending.length
-  if (!active.length) return null
-  return (
-    <section className={card + ' space-y-2'}>
-      <h3 className="flex flex-wrap justify-between gap-1 font-semibold capitalize">
-        {q(data.stage === 'review' ? 'reviewers' : 'localCheck')}
-        <span className="tabular-nums">
-          {done}/{active.length} {q('localProgress')}
-        </span>
-      </h3>
-      <progress
-        value={done}
-        max={active.length}
-        aria-label={q('localProgress')}
-        className="block h-1.5 w-full accent-ui-accent"
-      />
-      <div className="max-h-52 divide-y divide-ui-line overflow-y-auto">
-        {[...pending, ...active.filter((id) => !pending.includes(id))].map((id) => {
-          const status = data.done[id]
-          const notes = data.comments.filter((c) => c.round === data.round && c.userId === id)
-          return (
-            <div key={id} className="flex flex-wrap items-center gap-2 py-2">
-              <span className="min-w-0 flex-1 break-words font-medium">{nameOf(data, id, q)}</span>
-              {notes.length > 0 && (
-                <span className={muted}>
-                  {notes.filter((c) => c.resolvedAt).length}/{notes.length} {q('localClosed')}
-                </span>
-              )}
-              <span
-                className={
-                  'text-xs font-semibold ' +
-                  (stale.has(id) ? 'text-ui-warn' : status ? 'text-ui-ok' : 'text-ui-text-2')
-                }
-              >
-                {q(
-                  stale.has(id)
-                    ? 'localRecheckPending'
-                    : !status
-                      ? 'localPending'
-                      : status.answer === 'none'
-                        ? 'localNone'
-                        : 'localDone',
-                )}
-              </span>
-              {status && <time className={muted}>{formatDateTime(status.at)}</time>}
-            </div>
-          )
-        })}
-      </div>
-      {data.stage === 'review' && data.controllerIds.length > 0 && (
-        <p className={muted}>
-          {q('localCheck')} · {data.controllerIds.map((id) => nameOf(data, id, q)).join(', ')}
-        </p>
-      )}
-      {data.approverId && (
-        <p className={muted}>
-          {q('localApprover')} · {nameOf(data, data.approverId, q)}
-        </p>
-      )}
-      {data.rights.canManage && data.open > 0 && <p className={muted}>{q('localChange')}</p>}
-    </section>
   )
 }
 
@@ -708,10 +955,10 @@ function ProcessActions({
   const { stage, rights, approverId } = data
   const policy = qdmsPolicy(data, userId, doc.ownerId)
   const { next, open } = status
+  // Taslakta araç çubuğunda ikinci bir menü durmaz, bütün işler pencerenin içindedir.
+  if (stage === 'draft' && !inside) return null
   const approved = stage === 'approved' || stage === 'published'
   const publish = policy.publish && userId !== doc.ownerId && userId !== approverId
-  // Opening the panel refreshes the source and clears any previous publication error.
-  const canReturn = rights.canReturn || (inside && publish && error === 'sourceChanged')
   const disabled = !!(locked || busy || unavailable || refreshing)
   const link = (key, label, id = key, blocked = false) => ({
     key,
@@ -720,19 +967,24 @@ function ProcessActions({
     disabled: blocked,
   })
   const form = (key, label, id = key) => link(key, label, id, disabled || edit)
-  const back = canReturn && form('return', stage === 'control' ? 'menuReturn' : 'menuReturnControl')
-  const step = {
-    review: policy.advance === 'review' && form('review', 'menuReview', 'roster'),
-    control: policy.advance === 'control' && form('control', 'menuControl', 'roster'),
-    submit: policy.advance === 'submit' && form('submit', 'menuSubmit', 'roster'),
-    approve: policy.approve && userId !== doc.ownerId && form('approve', 'menuApprove', 'fixed'),
-    publish: publish && form('publish', 'menuPublish', 'fixed'),
-    revise: stage === 'published' && userId === doc.ownerId && form('revise', 'menuRevise'),
-    shareChanges: policy.manage && form('shareChanges', 'menuShare'),
-    recheck: form('recheck', 'menuRecheck', 'finish'),
-    finish: form('finish', 'menuFinish'),
-    extend: policy.manage && form('extend', 'localExtend'),
-    return: back,
+  // Onaylayan kararını, kontrol eden görüşünü tek yerde verir. Bu yol yalnız onay kopyası
+  // doğrulanamadığında veya kaynak değiştiğinde açılır.
+  const canReturn =
+    (rights.canReturn && !rights.canApprove && !rights.canResubmit && stage !== 'control') ||
+    (inside && publish && error === 'sourceChanged')
+  const allowed = {
+    review: policy.advance === 'review',
+    control: policy.advance === 'control',
+    submit: policy.advance === 'submit',
+    approve: policy.approve && userId !== doc.ownerId,
+    publish,
+    revise: stage === 'published' && userId === doc.ownerId,
+    shareChanges: policy.manage,
+    recheck: true,
+    finish: true,
+    extend: policy.manage,
+    resubmit: rights.canResubmit,
+    return: canReturn,
   }[next]
   return (
     <ContextActions
@@ -743,7 +995,7 @@ function ProcessActions({
         stage !== 'draft' && link('changes', 'menuChanges'),
         approved && link('fixed', 'menuFixed'),
         approved && link('conditions', 'menuConditions'),
-        step,
+        allowed && form(next, actionLabel[next], sectionOf[next]),
         policy.manage &&
           stage !== 'draft' &&
           link(
@@ -752,21 +1004,24 @@ function ProcessActions({
             'participants',
             disabled || (!edit && rosterDirty),
           ),
-        policy.manage && rights.canExtend && next !== 'extend' && form('extend', 'localExtend'),
-        next !== 'return' && back,
+        policy.manage && status.canExtend && next !== 'extend' && form('extend', 'localExtend'),
+        canReturn && next !== 'return' && form('return', 'localCheckBack'),
+        rights.canWithdraw && form('withdraw', 'localWithdraw'),
       ]}
     />
   )
 }
 
-function PublishedWord({ workflow, q }) {
+function PublishedWord({ workflow, projectId, doc, q }) {
+  const auth = useSafeAuth()
+  const canExport = canExportStructured(doc, projectId, auth)
   const { data, busy, unavailable, refreshing, run, error } = workflow
   const versions = data.wordPublications
   if (!versions?.length || unavailable) return null
   return (
     <details className="rounded-lg border border-ui-line p-2" open={data.stage === 'published'}>
       <summary className="ui-focus cursor-pointer text-sm font-semibold">
-        {q('published')} · Word ({versions.length})
+        {q('localPublishedWord')} ({versions.length})
       </summary>
       <ul className="mt-2 max-h-64 divide-y divide-ui-line overflow-y-auto">
         {versions.map(({ baselineId, versionLabel, publishedAt, format, language }) => {
@@ -781,15 +1036,17 @@ function PublishedWord({ workflow, q }) {
                 <strong>{label}</strong>
                 <div className={muted}>{formatDateTime(publishedAt)}</div>
               </div>
-              <Button
-                size="sm"
-                variant="secondary"
-                aria-label={q('file') + ' · ' + label}
-                disabled={!!busy || !!refreshing}
-                onClick={() => run('wordPublication', { baselineId })}
-              >
-                {q('file')}
-              </Button>
+              {canExport && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  aria-label={q('file') + ' · ' + label}
+                  disabled={!!busy || !!refreshing}
+                  onClick={() => run('wordPublication', { baselineId })}
+                >
+                  {q('file')}
+                </Button>
+              )}
             </li>
           )
         })}
@@ -799,50 +1056,202 @@ function PublishedWord({ workflow, q }) {
   )
 }
 
+// Aşamayı değiştiren işler. Değişikliği olmayan dosya düzenleyicisi önce kapatılır.
+const movesStage = new Set([
+  'review',
+  'control',
+  'submit',
+  'approve',
+  'publish',
+  'revise',
+  'return',
+  'resubmit',
+  'withdraw',
+  'shareChanges',
+])
+const sentText = {
+  review: 'localSentReview',
+  control: 'localSentControl',
+  submit: 'localSentApproval',
+  return: 'localSentReturn',
+  resubmit: 'localSentAgain',
+  withdraw: 'localSentWithdraw',
+  shareChanges: 'localSentShare',
+  approve: 'localSentApprove',
+  publish: 'localSentPublish',
+  revise: 'localSentRevise',
+  finish: 'localSentVerdict',
+  recheck: 'localSentVerdict',
+  extend: 'localSentExtend',
+}
+
+function Resubmit({
+  workflow,
+  data,
+  q,
+  run,
+  disabled,
+  changed,
+  draft,
+  slot,
+  status,
+  onDraft,
+  editorKey,
+}) {
+  const [note, setNote] = useState('')
+  const [deadline, setDeadline] = useState('')
+  // Onaylayan geri çevirdiyse veya metin değiştiyse herkes baştan bakar.
+  const all =
+    ['approval', 'approved'].includes(data.returned?.from) ||
+    status.blockers.has('REVIEW_RETURN_REQUIRED') ||
+    !!data.changes?.length
+  const badTime = !!deadline && !validDeadline(deadline)
+  const editing = status.blockers.has('EDITOR_ACTIVE')
+  return (
+    <div className="space-y-2">
+      <p>{q(all ? 'localAgain' : 'localAgainSame')}</p>
+      <label className="block font-semibold">
+        {q('localWhatChanged')}
+        <textarea
+          className={field}
+          rows={2}
+          maxLength={1000}
+          value={note}
+          onChange={(e) => {
+            setNote(e.target.value)
+            onDraft('resubmit', !!e.target.value.trim())
+          }}
+        />
+      </label>
+      <Deadline q={q} value={deadline} onChange={setDeadline} />
+      <PrimaryAction
+        slot={slot}
+        reason={disabledReason(
+          {
+            workflow,
+            changed,
+            draft,
+            missing: editing ? editorKey : badTime && 'localDeadlineError',
+          },
+          q,
+        )}
+      >
+        <Button
+          variant="primary"
+          disabled={disabled || draft || editing || badTime}
+          onClick={async () => {
+            const sent = await run('resubmit', {
+              ...(note.trim() && { note: note.trim() }),
+              ...(deadline && { deadlineAt: new Date(deadline).toISOString() }),
+            })
+            if (sent) onDraft('resubmit', false)
+          }}
+        >
+          <IconSend size={15} />
+          {q('localResubmit')}
+        </Button>
+      </PrimaryAction>
+    </div>
+  )
+}
+
 function LocalBody({
   workflow,
+  focusCommentId,
+  stageLabel,
+  projectId,
   q,
   doc,
   nodes,
   selectedId,
   onChanged,
+  onRevised,
   onLocateNode,
   onOpenBlocker,
+  onOpenHistory,
+  onUseSuggestion,
+  suggest,
+  onSuggestOpened,
+  office,
+  officeChanged,
   seen,
   setSeen,
+  syncing,
+  moved,
   close,
   status,
   initial,
 }) {
   const { data, userId, busy, refresh, unavailable, error, refreshing } = workflow
   const { rights } = data
-  const { next, active, stale, closed, changes, comparison, version, fixed, returnRequired } =
-    status
+  const { next, active, stale, closed, changes, comparison, sinceYou, version, fixed } = status
+  const { returnRequired } = status
   const [edit, setEdit] = useState(
     initial === 'participants' && rights.canManage && data.stage !== 'draft',
   )
+  const [withdrawing, setWithdrawing] = useState(initial === 'withdraw' && rights.canWithdraw)
+  const [withdrawReason, setWithdrawReason] = useState('')
   const [drafts, setDrafts] = useState({})
   const [reason, setReason] = useState('')
+  const [reviewNote, setReviewNote] = useState('')
   const [copied, setCopied] = useState('')
-  const [filter, setFilter] = useState(initial === 'comments' ? 'localOpen' : 'localAll')
+  const [sent, setSent] = useState(null)
+  const [held, setHeld] = useState(null)
+  const [slot, setSlot] = useState(null)
+  const [filter, setFilter] = useState(
+    initial === 'comments' && !focusCommentId ? 'localOpen' : 'localAll',
+  )
   const [destination, setDestination] = useState({ id: edit ? 'roster' : initial })
   const sections = useRef({})
+  const ownEdit = useRef(false)
   const { ask, dialog } = useConfirm()
   const address = useProjectAddress()
-  const changed = seen !== data.contentHash
+  // Güncel kopya okunurken uyarı yazılmaz, düğmeler kapalı bekler.
+  const changed = seen !== data.contentHash && !refreshing && !syncing
+  const problem = held || error
   const notice = useRef(null)
   useEffect(() => {
-    if (changed || error) notice.current?.scrollIntoView?.({ block: 'center' })
-  }, [changed, error])
+    if (changed || problem) notice.current?.scrollIntoView?.({ block: 'center' })
+  }, [changed, problem])
   const reload = async () => {
+    setHeld(null)
     const fresh = await refresh(true)
     if (!fresh?.local) return
     if ((changed || fresh.contentHash !== seen) && (await onChanged?.(true)) === false) return
     setSeen(fresh.contentHash)
   }
+  // Kişinin kendi kaydı içeriği değiştirir. Pencere bunu başkasının değişikliği sayıp kilitlemez.
+  const acceptOwn = async (manual) => {
+    const fresh = await refresh(manual)
+    if (ownEdit.current && fresh?.local) {
+      ownEdit.current = false
+      setSeen(fresh.contentHash)
+    }
+    return fresh
+  }
+  const saveOffice = async () => {
+    setHeld(null)
+    const saved = await office.save()
+    if (saved?.cancelled) return
+    if (!saved?.ok) {
+      setHeld('localEditorActive')
+      return
+    }
+    ownEdit.current = true
+    await acceptOwn(true)
+  }
   const onDraft = (id, dirty) => setDrafts((old) => ({ ...old, [id]: dirty }))
-  const draft = Object.entries(drafts).some(([id, value]) => value && id !== 'roster')
-  const dirty = draft || drafts.roster || !!reason
+  // Yazılmakta olan yorum, süreç işini kapatır. Formların kendi notları kapatmaz.
+  const draft = Object.entries(drafts).some(
+    ([id, value]) => value && id !== 'roster' && id !== 'resubmit',
+  )
+  const dirty =
+    draft ||
+    drafts.roster ||
+    drafts.resubmit ||
+    !!reason ||
+    !!reviewNote ||
+    (withdrawing && !!withdrawReason)
   const leave = async (after) => {
     if (busy || (dirty && !(await ask({ message: q('unsaved'), confirmLabel: q('discard') }))))
       return
@@ -853,7 +1262,12 @@ function LocalBody({
     onLocateNode && nodes.some((n) => n.id === id) ? () => leave(() => onLocateNode(id)) : null
   const jump = (id) => {
     if (id === 'comments') setFilter('localOpen')
+    if (id === 'withdraw') {
+      setEdit(false)
+      setWithdrawing(true)
+    }
     if (id === 'participants') {
+      setWithdrawing(false)
       setEdit(true)
       setDestination({ id: 'roster' })
       return
@@ -873,34 +1287,68 @@ function LocalBody({
     if (el.tagName === 'DETAILS') el.open = true
     const target =
       el.querySelector('textarea[required]') ||
-      el.querySelector('summary, input[type="datetime-local"]') ||
+      (el.tagName === 'DETAILS' && el.querySelector('summary')) ||
       el
     target.focus({ preventScroll: true })
     el.scrollIntoView?.({ block: 'nearest' })
   }, [destination])
-  const started = data.history
-    .slice()
-    .reverse()
-    .find((e) => transition(e) === data.stage)
+  const events = data.history || []
+  const started = events.findLast((e) => transition(e) === data.stage)
+  // Son düzeltme isteği, yeni sürüm açılana veya yayımlanana kadar görünür kalır.
+  const lastReturn = events.findLast((e) => ['return', 'publish', 'revise'].includes(e.action))
+  const ownReturn =
+    data.returned?.by === userId || (lastReturn?.action === 'return' && lastReturn.actor === userId)
+  // Doküman onaylanınca eski düzeltme isteği karşılanmıştır, yalnız geçmişte kalır.
+  const settled = data.stage === 'approved' || data.stage === 'published'
+  const request = data.returned || (ownReturn && !settled ? lastReturn : null)
+  // Gönderenin notu yalnız bakanların işi sürerken gösterilir, sonrası geçmiştedir.
+  const senderNote =
+    (isRound(data.stage) || data.stage === 'approval') &&
+    events.findLast((e) => ['review', 'resubmit', 'return'].includes(e.action))
   const showChanges = !!changes?.length || !!stale.size || next === 'recheck'
-  const guarded = changed || error === 'localContentChanged' || (!!refreshing && !!data.contentHash)
+  const guarded =
+    changed || syncing || error === 'localContentChanged' || (!!refreshing && !!data.contentHash)
   const canSelect = ['review', 'control', 'submit'].includes(next)
   const mode = edit ? 'participants' : next
+  // Altlıkta aynı anda tek iş durur.
+  const action = withdrawing && rights.canWithdraw ? 'withdraw' : mode
+  const deciding = rights.canApprove && next === 'approve'
+  const oldReturn =
+    (rights.canReturn && !rights.canApprove && !rights.canResubmit && data.stage !== 'control') ||
+    (rights.canPublish && error === 'sourceChanged')
   const hasNote = data.comments.some(
     (c) =>
       (c.userId === userId && c.round === data.round) ||
-      c.replies.some((r) => r.round === data.round && r.userId === userId),
+      c.replies?.some((r) => r.round === data.round && r.userId === userId),
   )
   const disabled = !!busy || !!unavailable || guarded
-  const run = async (action, payload = {}) => {
+  const idle = !!office && !officeChanged
+  const editorKey = office ? 'officeUnsaved' : 'localEditorActive'
+  const turn = turnSentence(
+    data,
+    status,
+    { userId, ownerId: doc.ownerId, ownerName: doc.ownerName },
+    q,
+  )
+  const run = async (name, payload = {}) => {
     if (disabled) return false
-    if (await workflow.run(action, payload)) {
-      if (action !== 'extend') {
+    setSent(null)
+    setHeld(null)
+    if (idle && movesStage.has(name) && (await office.release()) === false) {
+      setHeld('localEditorActive')
+      return false
+    }
+    if (await workflow.run(name, payload)) {
+      setSent(q(sentText[name] || 'localActionSaved'))
+      if (name === 'review') setReviewNote('')
+      if (name !== 'extend') {
         setReason('')
+        setWithdrawReason('')
+        setWithdrawing(false)
         setEdit(false)
         onDraft('roster', false)
       }
-      if (!['participants', 'finish', 'shareChanges', 'recheck', 'extend'].includes(action))
+      if (!['participants', 'finish', 'shareChanges', 'recheck', 'extend'].includes(name))
         onChanged?.()
       setDestination({ id: 'summary' })
       return true
@@ -922,29 +1370,76 @@ function LocalBody({
       setCopied(q('failed'))
     }
   }
+  const primary = { workflow, changed, office }
+  const changeList = (rows) => (
+    <div className="max-h-64 divide-y divide-ui-line overflow-y-auto" tabIndex={0}>
+      {rows.map((change) => (
+        <Change key={change.id} {...{ change, q, locate }} />
+      ))}
+    </div>
+  )
+  const changeTitle = sinceYou
+    ? q('localSinceYou').replace('{at}', formatDateTime(sinceYou.at))
+    : q(comparison ? 'localSincePublication' : 'localChanges')
+  // Karşılaştıracak sürüm yoksa sıfır yazılmaz, nedeni yazılır.
+  const emptyChanges =
+    !changes || stale.size
+      ? 'localFullCopy'
+      : sinceYou
+        ? 'localSameSinceYou'
+        : status.noBase
+          ? 'localFirstVersion'
+          : 'localNoChanges'
+  const published = sinceYou && fixed ? data.approvalSummary?.changes : null
   return (
     <Modal
       open
       persistent
+      guarded
       dirty={dirty}
-      title={q('localTitle')}
+      title={windowTitle(q('localTitle'))}
       subtitle={[doc.code, doc.title, q('version') + ' ' + (version || q('localAutoVersion'))]
         .filter(Boolean)
         .join(' · ')}
       maxWidth="max-w-3xl"
       onClose={() => leave()}
+      footer={
+        action ? (
+          <div ref={setSlot} className="flex w-full flex-wrap items-center justify-end gap-3" />
+        ) : undefined
+      }
     >
       <div
         className="space-y-3 text-[13px] text-ui-text [overflow-wrap:anywhere]"
         aria-busy={!!busy}
       >
         <div {...section('summary')} {...actionTarget}>
+          {turn && (
+            <p className="mb-2 text-sm font-bold" data-testid="local-turn">
+              {turn}
+            </p>
+          )}
+          {request && (
+            <div
+              className={
+                'mb-3 rounded-lg p-2 ' + (data.returned ? 'bg-ui-warn-bg' : 'bg-ui-surface-2')
+              }
+              data-testid="local-returned"
+            >
+              <strong>
+                {ownReturn
+                  ? q('localYourReturn')
+                  : [q('localReturned'), request.name, request.at && formatDateTime(request.at)]
+                      .filter(Boolean)
+                      .join(' · ')}
+              </strong>
+              <p className="whitespace-pre-wrap break-words">{request.note}</p>
+            </div>
+          )}
           <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1">
-            <strong className="capitalize">{q(data.stage)}</strong>
+            <strong>{stageLabel}</strong>
             {isRound(data.stage) && data.round > 0 && (
-              <span>
-                {q('localRound')} {data.round}
-              </span>
+              <span>{q('localRoundNo').replace('{n}', data.round)}</span>
             )}
             {started && (
               <span className={muted}>
@@ -966,42 +1461,109 @@ function LocalBody({
           </div>
           <Steps data={data} q={q} />
         </div>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className={muted}>{q('localMode')}</span>
-          <div className="flex flex-wrap gap-1">
-            <CopyButton variant="ghost" size="sm" onCopy={copy}>
-              {q('localLink')}
-            </CopyButton>
-            <Button size="sm" variant="ghost" onClick={reload} disabled={!!busy || !!refreshing}>
-              <IconRefresh size={14} />
-              {q('refresh')}
-            </Button>
-          </div>
+        <div className="flex flex-wrap items-center justify-end gap-1">
+          <CopyButton variant="ghost" size="sm" onCopy={copy}>
+            {q('localLink')}
+          </CopyButton>
+          <Button size="sm" variant="ghost" onClick={reload} disabled={!!busy || !!refreshing}>
+            <IconRefresh size={14} />
+            {q('refresh')}
+          </Button>
         </div>
         {copied && (
           <p role="status" className="select-all break-all">
             {copied}
           </p>
         )}
-        {(unavailable || changed || error) && (
+        {sent && (
+          <p role="status" className="font-semibold text-ui-ok" data-testid="local-sent">
+            {sent}
+          </p>
+        )}
+        {unavailable || changed || problem ? (
           <p
             ref={notice}
             role="alert"
             className="rounded-lg border border-ui-err/40 bg-ui-err-bg p-2 text-ui-err"
           >
-            {q(unavailable ? 'localStale' : changed ? 'localContentChanged' : error)}
+            {q(unavailable ? 'localStale' : changed ? 'localContentChanged' : problem)}
           </p>
+        ) : (
+          moved &&
+          !sent && (
+            <p role="status" className="rounded-lg bg-ui-surface-2 p-2">
+              {q('localMoved')}
+            </p>
+          )
         )}
-        {started?.action === 'return' && (
+        {senderNote && senderNote.action !== 'return' && senderNote.note && (
           <div className="rounded-lg bg-ui-surface-2 p-2">
             <strong>
-              {eventLabel(started, q)} · {started.name}
+              {eventLabel(senderNote, q)} · {senderNote.name}
             </strong>
-            <p className="whitespace-pre-wrap">{started.note}</p>
+            <p className="whitespace-pre-wrap break-words">{senderNote.note}</p>
           </div>
         )}
+        {next === 'resubmit' && !edit && action !== 'withdraw' && (
+          <section {...section('resubmit')} className={card + ' ui-focus'}>
+            <Resubmit
+              {...{ workflow, data, q, run, disabled, changed, draft, slot, status, onDraft }}
+              editorKey={editorKey}
+            />
+          </section>
+        )}
+        {rights.canWithdraw && withdrawing && (
+          <section
+            {...section('withdraw')}
+            className={card + ' ui-focus space-y-2'}
+            aria-label={q('localWithdraw')}
+          >
+            <h3 className="font-semibold">{q('localWithdraw')}</h3>
+            <p className={muted}>
+              {q(data.stage === 'approval' ? 'localWithdrawApproval' : 'localWithdrawDraft')}
+            </p>
+            <ReasonField
+              testId="local-withdraw-reason"
+              label={q('localWithdrawReason')}
+              value={withdrawReason}
+              onChange={setWithdrawReason}
+            />
+            <div className="flex justify-end">
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  setWithdrawing(false)
+                  setWithdrawReason('')
+                }}
+              >
+                {q('localCancel')}
+              </Button>
+            </div>
+            <PrimaryAction
+              slot={slot}
+              reason={disabledReason(
+                { ...primary, draft, missing: !withdrawReason.trim() && 'localReasonFirst' },
+                q,
+              )}
+            >
+              <Button
+                disabled={disabled || draft || !withdrawReason.trim()}
+                onClick={() => run('withdraw', { note: withdrawReason.trim() })}
+              >
+                <WithdrawIcon size={15} />
+                {q('localWithdraw')}
+              </Button>
+            </PrimaryAction>
+          </section>
+        )}
         {data.stage !== 'draft' && <Counters {...{ status, q, jump }} />}
-        <PublishedWord workflow={workflow} q={q} />
+        <PublishedWord workflow={workflow} projectId={projectId} doc={doc} q={q} />
+        {data.stage === 'approved' && doc.ownerId === userId && (
+          <p className={muted}>{q('localWithdrawLate')}</p>
+        )}
+        {rights.canManage && data.stage === 'control' && !returnRequired && !data.returned && (
+          <p className={muted}>{q('localControlWarn')}</p>
+        )}
         {(data.stage === 'approved' || data.stage === 'published') && (
           <details {...section('conditions')}>
             <summary className="ui-focus cursor-pointer font-semibold">
@@ -1012,18 +1574,23 @@ function LocalBody({
           </details>
         )}
         <Blockers
-          {...{ data, status, q, jump }}
+          {...{ data, status, q, jump, office, disabled }}
+          onSave={office && officeChanged ? saveOffice : null}
           onOpenBlocker={onOpenBlocker && ((code) => leave(() => onOpenBlocker(code)))}
         />
-        {rights.canExtend && (
-          <details {...section('extend')} open={closed}>
+        {status.canExtend && (
+          <details {...section('extend')} open={closed && !data.returned}>
             <summary className="ui-focus cursor-pointer font-semibold">
               {q('localNewDeadline')}
             </summary>
             <Extension
-              {...{ data, q, run }}
+              {...{ data, q, run, slot }}
               disabled={disabled || edit || !!drafts.roster}
-              primary={next === 'extend' && !edit}
+              primary={action === 'extend'}
+              reason={disabledReason(
+                { ...primary, missing: !!drafts.roster && 'localRosterFirst' },
+                q,
+              )}
             />
           </details>
         )}
@@ -1031,61 +1598,90 @@ function LocalBody({
           <details
             {...section('changes')}
             open={
-              showChanges &&
-              (fixed || next === 'recheck' || next === 'shareChanges' || returnRequired)
+              moved ||
+              (showChanges &&
+                (fixed ||
+                  !!sinceYou ||
+                  next === 'recheck' ||
+                  next === 'shareChanges' ||
+                  returnRequired))
             }
           >
             <summary className="ui-focus cursor-pointer font-semibold">
-              {q(comparison ? 'localSincePublication' : 'localChanges')} · {status.changeCount}
+              {changeTitle}
+              {changes?.length > 0 && ' · ' + changes.length}
             </summary>
-            {changes?.length ? (
-              <div className="max-h-64 divide-y divide-ui-line overflow-y-auto" tabIndex={0}>
-                {changes.map((change) => (
-                  <Change key={change.id} {...{ change, q, locate }} />
-                ))}
-              </div>
-            ) : (
-              <p className={muted}>
-                {q(!changes || stale.size ? 'localFullCopy' : 'localNoChanges')}
-              </p>
-            )}
+            {changes?.length ? changeList(changes) : <p className={muted}>{q(emptyChanges)}</p>}
           </details>
         )}
-        {next === 'shareChanges' && !edit && (
-          <div
-            {...section('shareChanges')}
-            className="flex flex-wrap items-center justify-between gap-2 ui-focus"
-          >
-            <p className={muted}>{q('localShareHint')}</p>
-            <Button
-              variant="primary"
-              disabled={disabled || draft || status.blockers.has('EDITOR_ACTIVE')}
-              onClick={() => run('shareChanges')}
-            >
-              {q('localShare')}
-            </Button>
-          </div>
+        {published?.length > 0 && (
+          <details>
+            <summary className="ui-focus cursor-pointer font-semibold">
+              {q('localSincePublication')} · {published.length}
+            </summary>
+            {changeList(published)}
+          </details>
         )}
-        {stale.has(userId) && !rights.canRecheck && !closed && !returnRequired && (
-          <p role="status">{q('localWaitingShare')}</p>
+        {action === 'shareChanges' && (
+          <div {...section('shareChanges')}>
+            <p className={muted}>{q('localShareHint')}</p>
+            <PrimaryAction
+              slot={slot}
+              reason={disabledReason(
+                {
+                  ...primary,
+                  draft,
+                  missing: status.blockers.has('EDITOR_ACTIVE') && editorKey,
+                },
+                q,
+              )}
+            >
+              <Button
+                variant="primary"
+                disabled={disabled || draft || status.blockers.has('EDITOR_ACTIVE')}
+                onClick={() => run('shareChanges')}
+              >
+                {q('localShare')}
+              </Button>
+            </PrimaryAction>
+          </div>
         )}
         {fixed && (
           <div {...section('fixed')}>
-            <FixedCopy
-              key={JSON.stringify([
-                data.revision,
-                data.contentHash,
-                data.approvalSummary?.hash,
-                version,
-                data.requiresSignature,
-                rights.canApprove,
-                data.stage,
-              ])}
-              {...{ data, status, doc, q, run }}
-              disabled={
-                disabled || !!reason || (next === 'approve' && error === 'localAlreadySigned')
-              }
-            />
+            <FixedCopy {...{ data, status, doc, q, projectId }}>
+              {deciding && (
+                <Decision
+                  key={JSON.stringify([
+                    data.revision,
+                    data.contentHash,
+                    data.approvalSummary?.hash,
+                    version,
+                    data.requiresSignature,
+                  ])}
+                  {...{ workflow, data, status, doc, q, run, changed, draft, slot, office }}
+                  {...{ reason, setReason }}
+                  documentLabel={[doc.code || doc.title, version].filter(Boolean).join(' ')}
+                  disabled={disabled || error === 'localAlreadySigned'}
+                />
+              )}
+              {next === 'publish' && (
+                <>
+                  <p className={muted}>{q('localDestination')}</p>
+                  <PrimaryAction
+                    slot={slot}
+                    reason={disabledReason({ ...primary, draft, status }, q)}
+                  >
+                    <Button
+                      variant="primary"
+                      disabled={disabled || !!reason || draft || status.blocked}
+                      onClick={() => run('publish')}
+                    >
+                      {q('localLibrary')}
+                    </Button>
+                  </PrimaryAction>
+                </>
+              )}
+            </FixedCopy>
           </div>
         )}
         {active.length > 0 && (
@@ -1093,21 +1689,21 @@ function LocalBody({
             <Progress {...{ data, q, status }} />
           </div>
         )}
-        {rights.canManage && data.stage !== 'draft' && (
+        {rights.canManage && data.stage !== 'draft' && !edit && (
           <Button
             size="sm"
-            className="capitalize"
             aria-expanded={edit}
             disabled={disabled}
             onClick={() => {
               onDraft('roster', false)
-              setEdit(!edit)
+              jump('participants')
             }}
           >
-            {q(edit ? 'localCancel' : 'localRoster')}
+            <IconUsers size={14} />
+            {q('localRoster')}
           </Button>
         )}
-        {rights.canManage && (edit || canSelect) && (
+        {rights.canManage && action !== 'withdraw' && (edit || canSelect) && (
           <div {...section('roster')}>
             <Roster
               key={JSON.stringify([
@@ -1117,95 +1713,120 @@ function LocalBody({
                 data.controllerIds,
                 data.approverId,
               ])}
-              {...{ data, q, mode, run, disabled, onDraft }}
-              blocked={status.blocked || draft}
+              {...{ workflow, data, q, mode, run, ask, disabled, changed, draft, status, office }}
+              {...{ slot, onDraft, reviewNote, setReviewNote }}
+              onCancel={
+                edit
+                  ? () => {
+                      onDraft('roster', false)
+                      setEdit(false)
+                    }
+                  : null
+              }
             />
           </div>
         )}
         {rights.canRevise && (
           <section {...section('revise')} className={card + ' ui-focus'}>
             <p className={muted}>{q('localReviseHint')}</p>
-            <Button
-              className="mt-2 capitalize"
-              variant="primary"
-              disabled={disabled}
-              onClick={async () => {
-                if (await run('revise')) close()
-              }}
-            >
-              <IconEdit size={14} />
-              {q('localRevise')}
-            </Button>
+            <PrimaryAction slot={slot} reason={disabledReason({ ...primary }, q)}>
+              <Button
+                variant="primary"
+                disabled={disabled}
+                onClick={async () => {
+                  if (!(await run('revise'))) return
+                  close()
+                  emitNotice('toast.raw', 'success', { text: q('localSentRevise') })
+                  onRevised?.()
+                }}
+              >
+                <IconEdit size={14} />
+                {q('localReviseStart')}
+              </Button>
+            </PrimaryAction>
           </section>
         )}
-        {(rights.canReturn || (rights.canPublish && error === 'sourceChanged')) && (
+        {oldReturn && action !== 'withdraw' && (
           <details {...section('return')} open={returnRequired} data-testid="local-review-return">
-            <summary className="ui-focus cursor-pointer font-semibold capitalize">
-              {q(data.stage === 'control' ? 'localBack' : 'localCheckBack')}
+            <summary className="ui-focus cursor-pointer font-semibold">
+              {q('localCheckBack')}
             </summary>
-            <label className="mt-2 block font-semibold">
-              {q('localReturnReason')}
-              <textarea
-                data-testid="local-return-reason"
-                className={field + ' mb-2'}
-                maxLength={1000}
-                required
-                placeholder={q('localReason')}
+            <div className="mt-2 space-y-2">
+              <ReasonField
+                testId="local-return-reason"
+                label={q('localReturnReason')}
                 value={reason}
-                onChange={(e) => setReason(e.target.value)}
+                onChange={setReason}
               />
-            </label>
-            <ReturnPreview
-              key={JSON.stringify([doc.id, doc.ownerId, userId, data.stage, data.revision])}
-              {...{ data, doc, userId, status, q }}
-              reason={reason.trim()}
-              disabled={disabled || draft || edit}
-            />
-            <Button
-              data-testid="local-return-submit"
-              className="capitalize"
-              variant={returnRequired && !edit ? 'primary' : 'secondary'}
-              disabled={disabled || !reason.trim() || draft || edit}
-              onClick={() => run('return', { note: reason.trim() })}
-            >
-              {q(data.stage === 'control' ? 'localBack' : 'localCheckBack')}
-            </Button>
+              <ReturnPreview
+                key={JSON.stringify([doc.id, doc.ownerId, userId, data.stage, data.revision])}
+                {...{ data, doc, userId, status, q }}
+                reason={reason.trim()}
+                disabled={disabled || draft || edit}
+              />
+              {action === 'return' ? (
+                <PrimaryAction
+                  slot={slot}
+                  reason={disabledReason(
+                    { ...primary, draft, missing: !reason.trim() && 'localReasonFirst' },
+                    q,
+                  )}
+                >
+                  <Button
+                    data-testid="local-return-submit"
+                    variant="primary"
+                    disabled={disabled || !reason.trim() || draft}
+                    onClick={() => run('return', { note: reason.trim() })}
+                  >
+                    {q('localCheckBack')}
+                  </Button>
+                </PrimaryAction>
+              ) : (
+                <Button
+                  data-testid="local-return-submit"
+                  disabled={disabled || !reason.trim() || draft || edit}
+                  onClick={() => run('return', { note: reason.trim() })}
+                >
+                  {q('localCheckBack')}
+                </Button>
+              )}
+            </div>
           </details>
         )}
-        {data.stage !== 'draft' && (
+        {(data.stage !== 'draft' || data.comments.length > 0) && (
           <div {...section('comments')}>
             <ReviewComments
-              {...{ q, nodes, selectedId, onDraft, filter, locate }}
+              {...{ q, nodes, selectedId, onDraft, filter, locate, suggest, onSuggestOpened }}
+              focusCommentId={focusCommentId}
               onFilter={setFilter}
-              workflow={guarded ? { ...workflow, unavailable: true } : workflow}
+              onUseSuggestion={
+                onUseSuggestion &&
+                (async (comment) => {
+                  ownEdit.current = !!(await onUseSuggestion(comment))
+                  return ownEdit.current
+                })
+              }
+              workflow={{ ...workflow, refresh: acceptOwn, ...(guarded && { unavailable: true }) }}
             />
           </div>
         )}
-        {(next === 'finish' || next === 'recheck') && (
-          <div
-            {...section('finish')}
-            className="ui-focus flex flex-wrap items-center justify-between gap-2 border-t border-ui-line pt-3"
-          >
-            <p className={muted}>
-              {q(next === 'recheck' ? 'localRecheckHint' : 'localFinishHint')}
-            </p>
-            <Button
-              variant="primary"
-              className="capitalize"
-              disabled={disabled || draft || !!reason}
-              onClick={() =>
-                next === 'recheck'
-                  ? run('recheck')
-                  : run('finish', { answer: hasNote ? 'commented' : 'none' })
-              }
-            >
-              {q(
-                next === 'recheck' ? 'localRecheck' : hasNote ? 'localOpinions' : 'localNoOpinion',
-              )}
-            </Button>
+        {(action === 'finish' || action === 'recheck') && (
+          <div {...section('finish')} className="ui-focus border-t border-ui-line pt-3">
+            <Verdict
+              key={[data.round, next].join('/')}
+              {...{ status, doc }}
+              {...{ workflow, data, q, run, disabled, changed, draft, slot, reason, setReason }}
+              answered={hasNote}
+              recheck={next === 'recheck'}
+            />
           </div>
         )}
-        {data.history.length > 0 && <History {...{ data, q, locate }} />}
+        {events.length > 0 && (
+          <History
+            {...{ data, q, locate }}
+            onOpenHistory={onOpenHistory && (() => leave(onOpenHistory))}
+          />
+        )}
         {dialog}
       </div>
     </Modal>
@@ -1232,18 +1853,20 @@ export function PreviewWorkflow({ stage, q, doc, onExit }) {
       {open && (
         <Modal
           open
-          title={q('localTitle')}
+          title={windowTitle(q('localTitle'))}
           subtitle={doc.code + ' · ' + doc.title}
           onClose={() => setOpen(false)}
+          footer={
+            <>
+              <Button onClick={onExit}>{q('previewExit')}</Button>
+              <Button onClick={() => setOpen(false)}>{t('view.close')}</Button>
+            </>
+          }
         >
           <div className="space-y-4">
             <Steps data={{ stage: step }} q={q} />
             <p className="font-semibold">{stageText(stage, t)}</p>
             <p className={muted}>{q('previewExplanation')}</p>
-            <div className="flex justify-end gap-2">
-              <Button onClick={() => setOpen(false)}>{t('view.close')}</Button>
-              <Button onClick={onExit}>{q('previewExit')}</Button>
-            </div>
           </div>
         </Modal>
       )}
@@ -1252,19 +1875,55 @@ export function PreviewWorkflow({ stage, q, doc, onExit }) {
 }
 
 export default function LocalReviewPanel(props) {
-  const { workflow, q } = props
+  const { workflow, q, focusCommentId, openSection, onSectionOpened, office, officeChanged } = props
+  const { t } = useLang()
   const [opened, setOpened] = useState(null)
   const { data } = workflow
-  // A background poll must not silently replace the copy that was read,
-  // even when the reader closes and reopens the workflow panel.
+  // Okunan kopya sessizce değişmez. Pencere açılırken güncel kopya okunur ve değiştiyse söylenir.
+  // Pencere açıkken gelen değişiklik, kişi yenileyene kadar işlemi kapatır.
   const [seen, setSeen] = useState(data.contentHash)
-  if (!data.visible) return <PublishedWord workflow={workflow} q={q} />
-  const status = localStatus(data, props.doc, props.editing, workflow.userId)
-  const { next } = status
-  const show = (id) => {
+  const [moved, setMoved] = useState(false)
+  const [syncing, setSyncing] = useState(false)
+  const turn = useRef(0)
+  const show = async (id) => {
+    const mine = ++turn.current
     setOpened(id)
-    void workflow.refresh(true)
+    setMoved(false)
+    setSyncing(true)
+    try {
+      const fresh = await workflow.refresh(true)
+      if (mine !== turn.current || !fresh?.local || fresh.contentHash === seen) return
+      // Sayfa yenilenemediyse eski kopya ekrandadır, uyarı ve kilit kalır.
+      if ((await props.onChanged?.(true)) === false || mine !== turn.current) return
+      setSeen(fresh.contentHash)
+      setMoved(props.doc.ownerId !== workflow.userId)
+    } finally {
+      if (mine === turn.current) setSyncing(false)
+    }
   }
+  useEffect(() => {
+    if (focusCommentId && data.visible) void show('comments')
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusCommentId, data.visible])
+  // Aramadan gelen istek bir kez kullanılır. Panel yeniden bağlanınca pencere tekrar açılmaz.
+  useEffect(() => {
+    if (!openSection || !data.visible) return
+    void show(openSection)
+    onSectionOpened?.()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openSection, data.visible])
+  if (!data.visible)
+    return <PublishedWord workflow={workflow} projectId={props.projectId} doc={props.doc} q={q} />
+  const status = localStatus(data, props.doc, props.editing, workflow.userId, {
+    officeIdle: Boolean(office) && !officeChanged,
+  })
+  const { next } = status
+  const stageLabel =
+    data.milestone && data.milestone !== data.stage ? stageText(data.milestone, t) : q(data.stage)
+  const primaryLabel =
+    actionLabel[next] || data.stage === 'published'
+      ? q(actionLabel[next] || 'localSaved')
+      : stageLabel
   return (
     <>
       <div
@@ -1276,23 +1935,26 @@ export default function LocalReviewPanel(props) {
           <Button
             size="sm"
             variant="ghost"
-            className="capitalize"
+            className="gx-review-summary"
             aria-haspopup="dialog"
             aria-expanded={!!opened}
             onClick={() => show('summary')}
           >
-            {q(data.stage)}
+            {stageLabel}
           </Button>
         )}
         <Button
           size="sm"
-          className="max-w-full capitalize"
-          variant={next ? 'primary' : 'secondary'}
+          className="max-w-full"
+          // Editör açıkken tek dolu düğme Kaydet'tir.
+          variant={next && !office ? 'soft' : 'secondary'}
           data-gate-free=""
           aria-haspopup="dialog"
           aria-expanded={!!opened}
           data-testid="local-review-open"
-          onClick={() => show(next === 'return' || next === 'extend' ? next : 'summary')}
+          data-icon-only=""
+          title={primaryLabel}
+          onClick={() => show(sectionOf[next] || 'summary')}
         >
           {next === 'revise' ? (
             <IconEdit size={14} />
@@ -1301,18 +1963,14 @@ export default function LocalReviewPanel(props) {
           ) : (
             <IconComment size={14} />
           )}
-          {q(
-            next === 'return' && data.stage !== 'control'
-              ? 'localCheckBack'
-              : actionLabel[next] || (data.stage === 'published' ? 'localSaved' : data.stage),
-          )}
+          <span>{primaryLabel}</span>
         </Button>
         {data.stage !== 'draft' && <Counters compact {...{ q, status }} jump={show} />}
         <ProcessActions
           {...{ workflow, q, status }}
           doc={props.doc}
           go={show}
-          locked={seen !== data.contentHash || workflow.error === 'localContentChanged'}
+          locked={workflow.error === 'localContentChanged'}
         />
       </div>
       {opened && (
@@ -1320,8 +1978,11 @@ export default function LocalReviewPanel(props) {
           {...props}
           seen={seen}
           setSeen={setSeen}
+          moved={moved}
+          syncing={syncing}
           status={status}
           initial={opened}
+          stageLabel={stageLabel}
           close={() => setOpened(null)}
         />
       )}

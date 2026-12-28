@@ -1,5 +1,6 @@
+import { localDay } from '../../utils/format.js'
 import { creationTimeline } from '../dashboard/map-preview/previewModel.js'
-import { inRange, overviewHistory, utcDay } from './overviewCharts.js'
+import { dayKey, inRange, overviewHistory } from './overviewCharts.js'
 
 // Use the map's timestamp checks, including both endpoints. These are creation
 // events for records still visible today, never an inferred historical inventory.
@@ -9,22 +10,21 @@ export function overviewDays(data) {
   const links = data.links || []
   const times = creationTimeline(docs, links, from, to)
   const days = new Map()
-  const asOf = utcDay(data.asOf)
+  const asOf = dayKey(data.asOf)
   const dayFor = (day) => {
     if (!inRange(day, from, to) || (asOf && day > asOf)) return null
     if (!days.has(day)) days.set(day, { day, documents: [], links: [], activity: [] })
     return days.get(day)
   }
   const byId = new Map(docs.map((doc) => [doc.id, doc]))
-  const dateOf = (time) =>
-    Number.isFinite(time) ? new Date(time).toISOString().slice(0, 10) : null
+  const dateOf = (time) => (Number.isFinite(time) ? localDay(time) : null)
   for (const doc of docs) dayFor(dateOf(times.docTimes.get(doc.id)))?.documents.push(doc)
   for (const link of links) dayFor(dateOf(times.linkTimes.get(link.id)))?.links.push(link)
   for (const event of data.activity || []) {
     if (event.action !== 'DOCUMENT_CREATE' && byId.has(event.documentId))
-      dayFor(utcDay(event.timestamp))?.activity.push(event)
+      dayFor(dayKey(event.timestamp))?.activity.push(event)
   }
-  // A measurement belongs only to its own UTC day, even across a gap in the series.
+  // A measurement belongs only to its own day, even across a gap in the series.
   if (data.scope === 'project' && data.availability?.aggregates !== false) {
     const { series } = overviewHistory(data, { from, to })
     for (let i = 0; i < series.length; i++) {

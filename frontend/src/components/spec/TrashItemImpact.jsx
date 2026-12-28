@@ -1,5 +1,9 @@
 import { useLang } from '../../context/LanguageContext.jsx'
 
+/** Sunucunun çöpe taşımayı durdurma nedeni, kullanıcının yapabileceği iş ile. Tanınmazsa null. */
+export const trashErrorKey = (code) =>
+  code === 'LOCKED_ENDPOINT' ? 'spec.trash.lockedEndpoint' : null
+
 // Only inspect the collections already visible to this user. Never display
 // an inaccessible endpoint, even if a link id remains in a stale collection.
 export function trashBlocker(node, nodes, requirements) {

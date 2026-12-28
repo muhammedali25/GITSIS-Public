@@ -126,6 +126,7 @@ export default function SourcePreview({
               <span
                 key={s.start}
                 {...props}
+                data-preserve-case=""
                 data-hl={mine ? 'focus' : undefined}
                 className={cls}
                 role={!mine && oc ? 'button' : undefined}

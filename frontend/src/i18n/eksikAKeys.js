@@ -8,8 +8,7 @@ export const EKSIK_A_STRINGS = {
     'prefix.title': 'Kod öneki',
     // C32: her yerde "siz".
     'dmap.empty.cta': 'İlk dokümanınızı oluşturun',
-    'help.card.createDoc.body':
-      'Haritada “Yeni doküman”ı seçin. Adı ve kısa kodu girin, içerik türünü ve gizlilik derecesini seçin. Boş başlayabilir, Word dosyasından veya mevcut bir dokümandan başlıkları alabilirsiniz. Kısa kod sonradan değiştirilemez. Bloğa çift tıklayın veya “Aç” düğmesine basın. Açık dokümanda Ekle menüsünden de başlık ağacı ekleyebilirsiniz.',
+
     // U1: seçili blokta görünür "Aç" ve bir kerelik ipucu.
     'eksikA.dmap.open': 'Aç',
     'eksikA.dmap.openAria': '{title} dokümanını aç',
@@ -18,10 +17,12 @@ export const EKSIK_A_STRINGS = {
     'eksikA.dmap.hintClose': 'İpucunu kapat',
     // U3: "İki belgeyi birbirine bağlayın" adımı.
     'eksikA.dmap.linkHelp':
-      'Bağ kurmak için bir bloğun kenarındaki noktalardan birini başka bir bloğa sürükleyin ya da bloğu seçip L tuşuna basın.',
-    'eksikA.dmap.linkHelpFew': 'Bağ kurmak için önce en az iki doküman oluşturun.',
+      'Bağlantı kurmak için bir bloğun kenarındaki noktalardan birini başka bir bloğa sürükleyin ya da bloğu seçip L tuşuna basın.',
+    'eksikA.dmap.linkHelpFew': 'Bağlantı kurmak için önce en az iki doküman oluşturun.',
     // U13: bu oturumda kurulan bağı geri almanın denetim kaydındaki gerekçesi.
     'eksikA.dmap.undoReason': 'Geri alındı',
+    'eksikA.dmap.linkHelpOwn':
+      'Henüz size ait doküman yok. Önce bir doküman oluşturun, sonra kenarındaki noktayı başka bir dokümana sürükleyin.',
     // U5: Baseline ilk göründüğü yerde (Belgeler listesi, sürüm sütunu) bir kez açıklanır.
     'eksikA.spec.baselineTerm': 'Baseline, dokümanın dondurulmuş kopyasıdır.',
   },
@@ -29,8 +30,7 @@ export const EKSIK_A_STRINGS = {
     'proj.codePrefix': 'Code prefix',
     'prefix.title': 'Code prefix',
     'dmap.empty.cta': 'Create your first document',
-    'help.card.createDoc.body':
-      'Choose “New document” on the map. Enter a name and short code, then select the content type and classification. Start blank or take headings from a Word file or another document. You cannot change the short code later. Double-click the block to open it. You can also add an outline from the Add menu inside the document.',
+
     'eksikA.dmap.open': 'Open',
     'eksikA.dmap.openAria': 'Open {title}',
     'eksikA.dmap.openHint':
@@ -40,6 +40,8 @@ export const EKSIK_A_STRINGS = {
       'To link documents, drag one of the dots on a block’s edge onto another block, or select a block and press L.',
     'eksikA.dmap.linkHelpFew': 'Create at least two documents first to link them.',
     'eksikA.dmap.undoReason': 'Undone',
+    'eksikA.dmap.linkHelpOwn':
+      'You do not own a document yet. Create one, then drag the dot on its edge to another document.',
     'eksikA.spec.baselineTerm': 'Baseline: a frozen copy of the document that does not change.',
   },
 }

@@ -18,31 +18,34 @@ import { useAuth } from '../context/AuthContext.jsx'
 import { useLang } from '../context/LanguageContext.jsx'
 import { moveToBin } from '../utils/navigationMotion.js'
 import { formatDateTime } from '../utils/format.js'
+import LoadError from '../components/common/LoadError.jsx'
 import ReasonModal from '../components/common/ReasonModal.jsx'
 import Modal from '../components/common/Modal.jsx'
 import { ClearanceBadge } from '../components/common/Badge.jsx'
 import { clearanceChoices, clearanceDisplay } from '../utils/clearance.js'
 import UploadClearanceSelect from '../components/common/UploadClearanceSelect.jsx'
 import FileIntentDialog from '../components/common/FileIntentDialog.jsx'
-import { libraryAccept, scanImage, spreadsheet } from '../services/fileIntentService.js'
+import { libraryAccept, scanImage } from '../services/fileIntentService.js'
+import { libraryFile } from '../utils/libraryFile.js'
 import DocumentPreviewModal from '../components/common/DocumentPreviewModal.jsx'
 import RequirementForm from '../components/requirements/RequirementForm.jsx'
 import ContextActions, { actionTarget } from '../components/ui/ContextActions.jsx'
 import { documentMenus } from '../i18n/documentMenus.js'
+import { corruptText, isCorruptError, packageState } from '../utils/corruptFile.js'
 import { deriveTitle } from '../components/documents/DocumentTextView.jsx'
 import useDataModel from '../hooks/useDataModel.js'
+import { useExpertModule } from '../hooks/useExpertModules.js'
 import {
   IconDoc,
   IconUpload,
-  IconDownload,
-  IconTrash,
   IconSearch,
-  IconLoader,
   IconAlert,
-  IconEye,
   IconSparkle,
-  IconList,
 } from '../components/common/Icons.jsx'
+import DropZone from '../components/common/DropZone.jsx'
+import PageBar from '../components/common/PageBar.jsx'
+import { LIST_HEAD, TABLE, TD, TD_TOOL, TH } from '../components/common/pageClasses.js'
+import { Button, EmptyState, Input, Select, SkeletonRows } from '../components/ui/index.js'
 import {
   listDocuments,
   uploadDocument,
@@ -77,6 +80,7 @@ function formatSize(bytes) {
 export function documentErrorMessage(e, t, fallbackKey, fileName) {
   const st = e?.status
   const name = fileName ? ` (${fileName})` : ''
+  if (fileName && isCorruptError(e)) return corruptText(t, fileName)
   if (st === 413) return t('docs.errServerSize') + name
   if (st === 408 || st === 504) return t('docs.errServerTimeout') + name
   if (st === 415) return t('fileIntent.formatError') + name
@@ -90,34 +94,16 @@ export function documentErrorMessage(e, t, fallbackKey, fileName) {
 /** Metin cikarma durumu rozeti (listede): ready / pending / unsupported / failed. */
 export function ExtractionBadge({ status, t }) {
   const key = ['ready', 'pending', 'unsupported', 'failed'].includes(status) ? status : 'pending'
-  const cls = {
-    ready: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300',
-    pending: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300',
-    unsupported: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300',
-    failed: 'bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300',
-  }[key]
+  // Yalnız dikkat isteyen durum renklidir; sorunsuz satır sakin kalır.
   return (
     <span
       data-testid="extraction-badge"
       data-status={key}
       title={t(`docs.extract.${key}.hint`)}
-      className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold ${cls}`}
+      className={`flex h-5 items-center gap-1 ${key === 'failed' ? 'font-semibold text-ui-warn' : ''}`}
     >
-      {key === 'failed' && <IconAlert size={12} />}
+      {key === 'failed' && <IconAlert size={14} />}
       {t(`docs.extract.${key}`)}
-    </span>
-  )
-}
-
-/** Uzantıya göre renkli tip rozeti. */
-function TypeBadge({ ext }) {
-  const isPdf = ext === '.pdf'
-  const cls = isPdf
-    ? 'bg-rose-50 text-rose-700 dark:bg-rose-900/30 dark:text-rose-300'
-    : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300'
-  return (
-    <span className={`rounded-md px-2 py-1 text-[11px] font-bold uppercase ${cls}`}>
-      {(ext || '').replace('.', '') || '—'}
     </span>
   )
 }
@@ -149,16 +135,18 @@ function FileLibrary({ activeProjectId, onNavigate, fileId, clearFileLink }) {
   const canClassify = Boolean(projectAccess?.canClassify) || isProjectLead
   const { t, lang } = useLang()
   const labels = documentMenus(lang)
+  const aiOn = useExpertModule('ai', activeProjectId)
   const fileRef = useRef(null)
 
-  const [docs, setDocs] = useState([])
+  const [rows, setRows] = useState([])
+  const docs = useMemo(() => rows.map((row) => libraryFile(row, t)), [rows, t])
   const [fetching, setFetching] = useState(true)
   const [requestedFile, setRequestedFile] = useState(fileId)
   const loading = fetching || Boolean(fileId && fileId !== requestedFile)
   const [uploading, setUploading] = useState(false)
   const [progress, setProgress] = useState(0)
   const [error, setError] = useState(null)
-  const [loadFailed, setLoadFailed] = useState(false)
+  const [loadFailed, setLoadFailed] = useState(null)
   const [notice, setNotice] = useState(null)
   const [query, setQuery] = useState('')
   const [dragOver, setDragOver] = useState(false)
@@ -170,6 +158,11 @@ function FileLibrary({ activeProjectId, onNavigate, fileId, clearFileLink }) {
   // Bağlantıdaki kimliği yalnızca etkin projenin erişilebilir dosyalarıyla eşleştir.
   const linkedFile =
     fileId && !loading && !loadFailed ? docs.find((doc) => doc.id === fileId) : null
+  // Dokümanlardan gelen resimler istenince listelenir. Bağlantı bir resme gidiyorsa açılır.
+  const [showImages, setShowImages] = useState(false)
+  useEffect(() => {
+    if (linkedFile?.derivedIndex) setShowImages(true)
+  }, [linkedFile])
   const previewTarget = fileId ? linkedFile : localPreview?.doc
   const openPreview = (doc, mode = null) => {
     if (fileId) clearFileLink()
@@ -199,16 +192,16 @@ function FileLibrary({ activeProjectId, onNavigate, fileId, clearFileLink }) {
     const id = ++requestId.current
     setFetching(true)
     try {
-      const rows = await listDocuments(activeProjectId)
+      const list = await listDocuments(activeProjectId)
       if (id !== requestId.current) return
-      if (!Array.isArray(rows)) throw new Error(t('docs.loadError'))
-      setDocs(rows)
+      if (!Array.isArray(list)) throw new Error(t('docs.loadError'))
+      setRows(list)
       setError(null)
-      setLoadFailed(false)
+      setLoadFailed(null)
     } catch (e) {
       if (id !== requestId.current) return
       setError(documentErrorMessage(e, t, 'docs.loadError'))
-      setLoadFailed(true)
+      setLoadFailed(e)
     } finally {
       if (id === requestId.current) setFetching(false)
     }
@@ -227,17 +220,20 @@ function FileLibrary({ activeProjectId, onNavigate, fileId, clearFileLink }) {
     reload()
   }, [fileId, requestedFile, reload])
 
-  const filtered = useMemo(() => {
+  const found = useMemo(() => {
     const q = query.trim().toLocaleLowerCase('tr-TR')
     if (!q) return docs
     return docs.filter((d) =>
-      [d.fileName, d.description, d.uploadedBy]
+      [d.fileName, d.storedName, d.description, d.uploadedBy]
         .filter(Boolean)
         .some((v) => String(v).toLocaleLowerCase('tr-TR').includes(q)),
     )
   }, [docs, query])
-
-  const totalSize = useMemo(() => docs.reduce((s, d) => s + (d.size || 0), 0), [docs])
+  const listed = (d) => showImages || !d.derivedIndex
+  const filtered = found.filter(listed)
+  const counted = docs.filter(listed)
+  const totalSize = counted.reduce((s, d) => s + (d.size || 0), 0)
+  const empty = !loading && !loadFailed && docs.length === 0
 
   // Onizlenen dokumandan turetilmis gereksinimlerin pasajlari (vurgulama icin).
   const sourceRanges = useMemo(() => {
@@ -289,32 +285,43 @@ function FileLibrary({ activeProjectId, onNavigate, fileId, clearFileLink }) {
     let done = 0
     let current = ''
     const failedExtraction = []
+    const sound = []
+    const corrupt = [] // açılamayan dosya yüklenmez, seçimdeki sağlam dosyalar yüklenir
     try {
+      for (const file of files)
+        if ((await packageState(file)) === 'corrupt') corrupt.push(corruptText(t, file.name))
+        else sound.push(file)
+      if (!sound.length) {
+        setError(corrupt.join(' '))
+        return
+      }
       // Birden fazla dosya seçilirse sırayla yüklenir; her biri kütüphaneye eklenir.
-      for (const file of files) {
+      for (const file of sound) {
         current = file.name
         const created = await uploadDocument(
           activeProjectId,
           file,
           '',
-          (p) => setProgress(Math.round(((done + p / 100) / files.length) * 100)),
+          (p) => setProgress(Math.round(((done + p / 100) / sound.length) * 100)),
           uploadLevel,
         )
         if (created?.textStatus === 'failed') failedExtraction.push(file.name)
         done += 1
       }
-      setNotice(
-        t('docs.uploaded', { count: files.length }) +
-          (failedExtraction.length
-            ? ' ' + t('docs.extractFailedNotice', { name: failedExtraction.join(', ') })
-            : ''),
-      )
+      const uploaded =
+        t('docs.uploaded', { count: sound.length }) +
+        (failedExtraction.length
+          ? ' ' + t('file.corrupt.stored', { name: failedExtraction.join(', ') })
+          : '')
+      setNotice(uploaded)
       await reload()
       await refresh()
+      // Hata varken bildirim çizilmez, sağlam dosyaların yüklendiği hatanın yanında söylenir.
+      if (corrupt.length) setError([...corrupt, uploaded].join(' '))
     } catch (e) {
       // Kismi basari: onceki dosyalar yuklendi — listeyi yine de tazele.
       if (done > 0) await reload().catch(() => {})
-      setError(documentErrorMessage(e, t, 'docs.uploadError', current))
+      setError([...corrupt, documentErrorMessage(e, t, 'docs.uploadError', current)].join(' '))
     } finally {
       setUploading(false)
       setProgress(0)
@@ -356,7 +363,7 @@ function FileLibrary({ activeProjectId, onNavigate, fileId, clearFileLink }) {
       reason,
       ...(scrubCitations ? { scrubCitations: true } : {}),
     })
-    setDocs((prev) =>
+    setRows((prev) =>
       prev.map((d) =>
         d.id === doc.id ? { ...d, clearanceLevel: res?.clearanceLevel ?? level } : d,
       ),
@@ -439,6 +446,16 @@ function FileLibrary({ activeProjectId, onNavigate, fileId, clearFileLink }) {
         label: scanImage(doc.fileName) ? labels.ocr : labels.ingest,
         onSelect: () => ingest(doc),
       },
+      // Metni sunucu okur, gizlilik kuralı da orada uygulanır.
+      onNavigate &&
+        aiOn &&
+        !scanImage(doc.fileName) &&
+        doc.textStatus === 'ready' && {
+          key: 'analyze',
+          label: t('docs.analyzeAi'),
+          icon: <IconSparkle size={16} />,
+          onSelect: () => onNavigate('documents', `doc=${encodeURIComponent(doc.id)}`),
+        },
       canClassify && {
         key: 'classify',
         label: labels.classify,
@@ -448,7 +465,9 @@ function FileLibrary({ activeProjectId, onNavigate, fileId, clearFileLink }) {
       canDelete && {
         key: 'delete',
         label: labels.removeFile,
-        disabled: busy,
+        // Sunucu bu resmi hiçbir zaman sildirmez, bunu gerekçe yazmadan önce söyle.
+        disabled: busy || Boolean(doc.derivedIndex),
+        reason: doc.derivedIndex ? t('docs.derived.noDelete') : undefined,
         danger: true,
         separatorBefore: true,
         onSelect: () => handleDelete(doc),
@@ -466,8 +485,23 @@ function FileLibrary({ activeProjectId, onNavigate, fileId, clearFileLink }) {
     try {
       await deleteDocument(activeProjectId, doc.id, reason)
       moveToBin(doc.id, false, true)
-      setDocs((prev) => prev.filter((d) => d.id !== doc.id))
-      setNotice(t('docs.deleted', { name: doc.fileName }))
+      setRows((prev) => prev.filter((d) => d.id !== doc.id))
+      setNotice(
+        <>
+          {t('docs.deleted', { name: doc.fileName })}
+          {onNavigate && can('delete') && can('read') && (
+            <button
+              type="button"
+              className="ui-focus ml-2 font-semibold underline"
+              onClick={() => onNavigate('trash', 'tab=file')}
+            >
+              {lang === 'en'
+                ? 'Open Trash · Files and Images'
+                : 'Çöp Kutusunu Aç · Dosyalar ve Görseller'}
+            </button>
+          )}
+        </>,
+      )
       setDeleteTarget(null)
       await refresh()
     } finally {
@@ -476,390 +510,267 @@ function FileLibrary({ activeProjectId, onNavigate, fileId, clearFileLink }) {
   }
 
   return (
-    <div className="space-y-6">
-      {/* Başlık + özet */}
-      <div className="gx-page-bar">
-        <h1 className="text-base font-bold text-slate-900 dark:text-white">
-          {t('page.documentLibrary.title')}
-        </h1>
-        <p className="text-xs text-slate-500 dark:text-slate-400">
-          {t('docs.summary', { count: docs.length, size: formatSize(totalSize) })}
-        </p>
-        <div className="relative min-w-0 flex-1 basis-48 sm:max-w-72">
-          <IconSearch
-            size={16}
-            className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
-          />
-          <input
-            type="search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder={t('docs.searchPh')}
-            className="input w-full !pl-9"
-          />
-        </div>
-      </div>
-
-      {/* Yükleme alanı (tıkla veya sürükle-bırak) */}
-      <div className="card p-4">
-        {canUpload ? (
+    <div className="space-y-3">
+      <PageBar title={t('page.documentLibrary.title')}>
+        {docs.length > 0 && (
           <>
-            <label className="mb-3 flex flex-wrap items-center gap-2 text-sm font-medium text-slate-700 dark:text-slate-200">
-              {t('docs.uploadClearance')}
+            <p className="text-[13px] text-ui-text-2">
+              {t('docs.summary', { count: counted.length, size: formatSize(totalSize) })}
+            </p>
+            <Input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={t('docs.searchPh')}
+              aria-label={t('docs.searchPh')}
+              className="sm:!h-[--ui-h-bar] sm:ml-auto sm:!w-80"
+            />
+          </>
+        )}
+      </PageBar>
+
+      {/* Alanın dışında durur: liste yüklenince alan biçim değiştirir, seçim penceresi açıkken dosya
+          alanı yenilenirse seçilen dosyalar kaybolurdu. */}
+      {canUpload && (
+        <input
+          ref={fileRef}
+          type="file"
+          accept={ACCEPT}
+          multiple
+          hidden
+          onChange={(e) => handleFiles(e.target.files)}
+          data-testid="document-file-input"
+        />
+      )}
+      {canUpload ? (
+        <DropZone
+          data-testid="document-drop"
+          over={dragOver}
+          compact={!empty}
+          progress={uploading ? progress : null}
+          onPick={uploading ? null : () => fileRef.current?.click()}
+          title={
+            <span className="font-semibold text-ui-text">
+              {uploading
+                ? t('docs.uploading', { p: progress })
+                : t(empty ? 'docs.emptyTitle' : 'nav2.imp.drop')}
+            </span>
+          }
+          hint={
+            <span className="text-ui-text-2">
+              {empty && <span className="block">{t('nav2.imp.drop')}</span>}
+              {t('fileIntent.formats')}
+            </span>
+          }
+          onDragOver={(e) => {
+            e.preventDefault()
+            setDragOver(true)
+          }}
+          onDragLeave={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget)) setDragOver(false)
+          }}
+          onDrop={onDrop}
+        >
+          <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2">
+            <label className="flex items-center gap-2 text-[13px] text-ui-text-2">
+              <span className="shrink-0">{t('docs.uploadClearance')}</span>
               <UploadClearanceSelect
                 value={uploadLevel}
                 onChange={setUploadLevel}
                 disabled={uploading}
                 testId="upload-clearance"
-                className="input !w-auto"
               />
             </label>
-            <input
-              ref={fileRef}
-              type="file"
-              accept={ACCEPT}
-              multiple
-              onChange={(e) => handleFiles(e.target.files)}
-              className="hidden"
-              data-testid="document-file-input"
-            />
-            <button
-              type="button"
-              disabled={uploading}
-              onClick={() => fileRef.current?.click()}
-              onDragOver={(e) => {
-                e.preventDefault()
-                setDragOver(true)
-              }}
-              onDragLeave={() => setDragOver(false)}
-              onDrop={onDrop}
-              className={
-                'flex w-full flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed px-4 py-8 text-center transition-colors disabled:opacity-60 ' +
-                (dragOver
-                  ? 'border-brand-500 bg-brand-50/70 dark:border-brand-400 dark:bg-brand-900/20'
-                  : 'border-slate-300 bg-slate-50 hover:border-brand-400 hover:bg-brand-50/50 dark:border-slate-700 dark:bg-slate-800/40 dark:hover:border-brand-500')
-              }
-            >
-              {uploading ? (
-                <IconLoader size={26} className="animate-spin text-brand-500" />
-              ) : (
-                <IconUpload size={26} className="text-brand-500" />
-              )}
-              <span className="text-sm font-semibold text-slate-700 dark:text-slate-200">
-                {uploading ? t('docs.uploading', { p: progress }) : t('docs.uploadBtn')}
-              </span>
-              <span className="text-xs text-slate-400">{t('fileIntent.uploadHint')}</span>
-              <span className="text-xs text-slate-400">{t('fileIntent.formats')}</span>
-            </button>
-
-            {uploading && (
-              <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
-                <div
-                  className="h-full rounded-full bg-brand-500 transition-all"
-                  style={{ width: `${progress}%` }}
-                />
-              </div>
-            )}
-          </>
-        ) : (
-          <p className="text-sm">{t('importUx.noUpload')}</p>
-        )}
-        {error && (
-          <div
-            role="alert"
-            className="mt-3 flex items-start gap-2 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700 dark:bg-rose-900/20 dark:text-rose-300"
-          >
-            <IconAlert size={16} className="mt-0.5 shrink-0" />
-            <span>{error}</span>
+            <Button disabled={uploading} onClick={() => fileRef.current?.click()}>
+              <IconUpload size={16} /> {t('nav2.imp.pick')}
+            </Button>
           </div>
-        )}
-        {notice && !error && (
-          <div
-            role="status"
-            className="mt-3 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-700 dark:bg-emerald-900/20 dark:text-emerald-300"
-          >
-            {notice}
-          </div>
-        )}
-      </div>
-
-      {fileId && !loading && !loadFailed && !linkedFile && (
-        <div className="flex items-center justify-between gap-3 rounded-lg bg-ui-surface-2 px-4 py-3 text-sm text-ui-text">
-          <span role="status">{t('palette.fileUnavailable')}</span>
-          <button type="button" className="btn-ghost btn-sm" onClick={clearFileLink}>
-            {t('common.close')}
-          </button>
+        </DropZone>
+      ) : (
+        <p className="card px-4 py-3 text-[13px] text-ui-text-2">{t('importUx.noUpload')}</p>
+      )}
+      {error && !(loadFailed && docs.length === 0) && (
+        <div
+          role="alert"
+          className="flex items-start gap-2 rounded-xl bg-ui-err-bg px-4 py-3 text-[13px] text-ui-err"
+        >
+          <IconAlert size={16} className="mt-0.5 shrink-0" />
+          <span>{error}</span>
+        </div>
+      )}
+      {notice && !error && (
+        <div role="status" className="rounded-xl bg-ui-ok-bg px-4 py-3 text-[13px] text-ui-ok">
+          {notice}
         </div>
       )}
 
-      {/* Kütüphane listesi */}
-      <div className="card overflow-hidden">
-        {loading ? (
-          <div className="flex items-center justify-center gap-3 py-16 text-slate-400">
-            <IconLoader size={20} className="animate-spin" />
-            <span className="text-sm">{t('docs.loading')}</span>
-          </div>
-        ) : loadFailed && (fileId || docs.length === 0) ? (
-          <div
-            role="alert"
-            data-testid="docs-load-error"
-            className="flex flex-col items-center justify-center gap-3 py-16 text-center"
-          >
-            <IconAlert size={32} className="text-rose-500" />
-            <p className="max-w-md text-sm text-slate-600 dark:text-slate-300">
-              {error || t('docs.loadError')}
-            </p>
-            <button
-              type="button"
-              className="btn-secondary"
-              onClick={reload}
-              data-testid="docs-retry"
-            >
-              {t('app.retry')}
-            </button>
-          </div>
-        ) : filtered.length === 0 ? (
-          <div className="flex flex-col items-center justify-center gap-3 py-16 text-slate-400">
-            <IconDoc size={40} />
-            <h3 className="text-lg font-semibold text-slate-600 dark:text-slate-300">
-              {docs.length === 0 ? t('docs.emptyTitle') : t('docs.noMatch')}
-            </h3>
-            <p className="max-w-md text-center text-sm">
-              {docs.length === 0 ? t('fileIntent.formats') : t('docs.noMatchDesc')}
-            </p>
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left">
-              <thead className="border-b border-slate-200 bg-slate-50 dark:border-slate-700 dark:bg-slate-800/50">
-                <tr>
-                  <th scope="col" className="sticky left-0 bg-ui-surface-2">
-                    <span className="sr-only">{t('docs.thActions')}</span>
-                  </th>
-                  <th
-                    scope="col"
-                    className="w-full min-w-[11rem] px-6 py-3 text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400"
-                  >
-                    {t('docs.thName')}
-                  </th>
-                  <th
-                    scope="col"
-                    className="px-4 py-3 text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400"
-                  >
-                    {t('docs.thType')}
-                  </th>
-                  <th
-                    scope="col"
-                    className="px-4 py-3 text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400"
-                  >
-                    {t('docs.thSize')}
-                  </th>
-                  <th
-                    scope="col"
-                    className="whitespace-nowrap px-4 py-3 text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400"
-                  >
-                    {t('docs.thExtraction')}
-                  </th>
-                  <th
-                    scope="col"
-                    className="whitespace-nowrap px-4 py-3 text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400"
-                  >
-                    {t('docs.thClearance')}
-                  </th>
-                  <th
-                    scope="col"
-                    className="whitespace-nowrap px-4 py-3 text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400"
-                  >
-                    {t('docs.thUploadedBy')}
-                  </th>
-                  <th
-                    scope="col"
-                    className="whitespace-nowrap px-4 py-3 text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400"
-                  >
-                    {t('docs.thUploadedAt')}
-                  </th>
-                  <th
-                    scope="col"
-                    className="px-6 py-3 text-right text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400"
-                  >
-                    {t('docs.thActions')}
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200 dark:divide-slate-700">
-                {filtered.map((doc) => (
-                  <tr
-                    key={doc.id}
-                    data-motion-doc={doc.id}
-                    {...actionTarget}
-                    aria-keyshortcuts="Shift+F10"
-                    tabIndex={0}
-                    className="ui-focus hover:bg-slate-50 dark:hover:bg-slate-800/50"
-                  >
-                    <td className="sticky left-0 z-10 bg-ui-surface px-1 text-center">
-                      <ContextActions
-                        label={doc.fileName}
-                        items={fileActions(doc)}
-                        testId={`file-actions-${doc.id}`}
-                      />
-                    </td>
-                    <td className="w-full min-w-[11rem] max-w-0 px-6 py-4">
-                      {/* Dosya adina tiklayinca sayfa-ici onizleme acilir. */}
-                      <button
-                        type="button"
+      {fileId && !loading && !loadFailed && !linkedFile && (
+        <div className="card flex items-center justify-between gap-3 px-4 py-2 text-[13px] text-ui-text">
+          <span role="status">{t('palette.fileUnavailable')}</span>
+          <Button variant="ghost" size="sm" onClick={clearFileLink}>
+            {t('common.close')}
+          </Button>
+        </div>
+      )}
 
-                        onClick={() => openPreview(doc)}
-                        title={t('docs.preview')}
-                        className="group flex w-full items-center gap-3 text-left"
+      {/* Dosya yokken yükleme alanı boş durumu da söyler, ikinci bir boş kutu çizilmez. */}
+      {!(empty && canUpload) && (
+        <div className="card overflow-hidden">
+          {!loading && docs.some((d) => d.derivedIndex) && (
+            <label className={`${LIST_HEAD} text-[13px] text-ui-text`}>
+              <input
+                type="checkbox"
+                checked={showImages}
+                onChange={(e) => setShowImages(e.target.checked)}
+              />
+              {t('docs.derived.show', { n: found.filter((d) => d.derivedIndex).length })}
+            </label>
+          )}
+          {loading ? (
+            <SkeletonRows rows={4} label={t('docs.loading')} />
+          ) : loadFailed && (fileId || docs.length === 0) ? (
+            <LoadError
+              error={loadFailed}
+              title={t('docs.loadError')}
+              onRetry={reload}
+              testId="docs-load-error"
+            />
+          ) : filtered.length === 0 ? (
+            <EmptyState
+              icon={docs.length === 0 ? <IconDoc size={32} /> : <IconSearch size={32} />}
+              title={docs.length === 0 ? t('docs.emptyTitle') : t('docs.noMatch')}
+              hint={docs.length > 0 && t('docs.noMatchDesc')}
+              action={
+                docs.length > 0 &&
+                onNavigate && (
+                  <p className="text-[13px] text-ui-text-2">
+                    {t('docs.noPublished')}{' '}
+                    <button
+                      type="button"
+                      className="ui-focus rounded font-semibold text-ui-accent-soft-fg underline"
+                      onClick={() => onNavigate('snapshots', 'kind=document')}
+                    >
+                      {t('docs.openVersions')}
+                    </button>
+                  </p>
+                )
+              }
+            />
+          ) : (
+            <div className="relative overflow-x-auto">
+              <table className={TABLE}>
+                <thead className="border-b border-ui-line bg-ui-surface-2">
+                  <tr className="h-9 text-xs">
+                    {[
+                      'thName',
+                      'thType',
+                      'thSize',
+                      'thExtraction',
+                      'thClearance',
+                      'thUploadedBy',
+                      'thUploadedAt',
+                    ].map((key) => (
+                      <th
+                        key={key}
+                        scope="col"
+                        className={`${TH} ${key === 'thName' ? 'w-full min-w-[11rem]' : ''}`}
                       >
-                        <IconDoc
-                          size={18}
-                          className="shrink-0 text-slate-400 group-hover:text-brand-500"
-                        />
-                        <div className="min-w-0">
-                          <div className="truncate font-medium text-slate-900 group-hover:text-brand-600 group-hover:underline dark:text-white dark:group-hover:text-brand-400">
-                            {doc.fileName}
-                          </div>
-                          {doc.description && (
-                            <div className="mt-0.5 truncate text-xs text-slate-500 dark:text-slate-400">
-                              {doc.description}
-                            </div>
-                          )}
-                        </div>
-                      </button>
-                    </td>
-                    <td className="px-4 py-4">
-                      <TypeBadge ext={doc.ext} />
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-4 text-sm text-slate-600 dark:text-slate-400">
-                      {formatSize(doc.size)}
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-4">
-                      {scanImage(doc.fileName) ? (
-                        t('fileIntent.image')
-                      ) : (
-                        <ExtractionBadge status={doc.textStatus} t={t} />
-                      )}
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-4">
-                      {canClassify ? (
-                        <select
-                          id={`file-level-${doc.id}`}
-                          value={doc.clearanceLevel ?? 1}
-                          disabled={busyId === doc.id}
-                          onChange={(e) => handleLevelChange(doc, Number(e.target.value))}
-                          title={t('docs.changeClearance')}
-                          aria-label={t('docs.changeClearance')}
-                          data-testid={`doc-clearance-${doc.id}`}
-                          className="input !w-auto !py-1 text-xs"
-                        >
-                          {clearanceChoices(doc.clearanceLevel).map((l) => (
-                            <option key={l} value={l}>
-                              {clearanceDisplay(l, t)}
-                            </option>
-                          ))}
-                        </select>
-                      ) : (
-                        <ClearanceBadge level={doc.clearanceLevel ?? 1} t={t} />
-                      )}
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-4 text-sm text-slate-600 dark:text-slate-400">
-                      {doc.uploadedBy || t('common.unknown')}
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-4 text-sm text-slate-600 dark:text-slate-400">
-                      {formatDateTime(doc.createdAt)}
-                    </td>
-                    <td className="whitespace-nowrap px-6 py-4 text-right">
-                      <div className="flex items-center justify-end gap-2">
-                        <button
-                          onClick={() => openPreview(doc)}
-                          className="btn-ghost btn-sm"
-                          title={t('docs.preview')}
-                          data-testid={`preview-${doc.id}`}
-                        >
-                          <IconEye size={17} />
-                        </button>
+                        {t(`docs.${key}`)}
+                      </th>
+                    ))}
+                    <th scope="col">
+                      <span className="sr-only">{t('docs.thActions')}</span>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-ui-line">
+                  {filtered.map((doc) => (
+                    <tr
+                      key={doc.id}
+                      data-motion-doc={doc.id}
+                      {...actionTarget}
+                      aria-keyshortcuts="Shift+F10"
+                      tabIndex={0}
+                      className="ui-focus hover:bg-ui-surface-2"
+                    >
+                      <td className={`w-full min-w-[11rem] max-w-0 ${TD}`}>
+                        {/* Dosya adina tiklayinca sayfa-ici onizleme acilir. */}
                         <button
                           type="button"
-                          className="btn-ghost btn-sm"
-                          data-testid={`use-${doc.id}`}
-                          onClick={() => setIntentFile(doc)}
+                          onClick={() => openPreview(doc)}
+                          title={doc.storedName || doc.fileName}
+                          className="ui-focus group flex w-full items-start gap-3 rounded text-left"
                         >
-                          {t('fileIntent.use')}
-                        </button>
-                        {canExtract(doc) && (
-                          <button
-                            onClick={() => openPreview(doc, 'items')}
-                            className="btn-ghost btn-sm"
-                            title={t('fileIntent.extract')}
-                            aria-label={t('fileIntent.extract')}
-                            data-testid={`items-${doc.id}`}
-                          >
-                            <IconList size={17} />{' '}
-                            {spreadsheet(doc.fileName) && t('fileIntent.extract')}
-                          </button>
-                        )}
-                        {/* Önizleme ve kullanıcı onayı gerektiren içe aktarma akışı. */}
-                        {canIngest(doc) && (
-                          <button
-                            onClick={() => ingest(doc)}
-                            className="btn-ghost btn-sm whitespace-nowrap text-xs font-semibold"
-                            title={t(
-                              scanImage(doc.fileName)
-                                ? 'fileIntent.ocr'
-                                : 'fileIntent.ingest.effect',
+                          <IconDoc size={16} className="mt-0.5 shrink-0 text-ui-text-3" />
+                          <span className="min-w-0">
+                            <span className="line-clamp-2 break-words font-semibold text-ui-text group-hover:underline">
+                              {doc.fileName}
+                            </span>
+                            {doc.description && (
+                              <span className="block truncate text-xs text-ui-text-3">
+                                {doc.description}
+                              </span>
                             )}
-                            data-testid={`ingest-${doc.id}`}
-                          >
-                            {t(
-                              scanImage(doc.fileName)
-                                ? 'fileIntent.ocr'
-                                : 'fileIntent.ingest.title',
-                            )}
-                          </button>
-                        )}
-                        {/* AI analizi: dokumanin metnini sunucu okur (gizlilik sunucuda). */}
-                        {onNavigate && !scanImage(doc.fileName) && doc.textStatus === 'ready' && (
-                          <button
-                            onClick={() =>
-                              onNavigate('documents', `doc=${encodeURIComponent(doc.id)}`)
-                            }
-                            className="btn-ghost btn-sm"
-                            title={t('docs.analyzeAi')}
-                            aria-label={t('docs.analyzeAi')}
-                            data-testid={`analyze-${doc.id}`}
-                          >
-                            <IconSparkle size={17} />
-                          </button>
-                        )}
-                        <button
-                          onClick={() => handleDownload(doc)}
-                          disabled={busyId === doc.id}
-                          className="btn-ghost btn-sm"
-                          title={t('docs.download')}
-                        >
-                          <IconDownload size={17} />
+                          </span>
                         </button>
-
-                        {canDelete && (
-                          <button
-                            onClick={() => handleDelete(doc)}
+                      </td>
+                      <td className={TD}>
+                        {(doc.ext || '').replace('.', '').toLocaleUpperCase('en') || '—'}
+                      </td>
+                      <td className={`whitespace-nowrap tabular-nums ${TD}`}>
+                        {formatSize(doc.size)}
+                      </td>
+                      <td className={`whitespace-nowrap ${TD}`}>
+                        {scanImage(doc.fileName) ? (
+                          t('fileIntent.image')
+                        ) : (
+                          <ExtractionBadge status={doc.textStatus} t={t} />
+                        )}
+                      </td>
+                      <td className={`whitespace-nowrap ${canClassify ? TD_TOOL : TD}`}>
+                        {canClassify ? (
+                          <Select
+                            id={`file-level-${doc.id}`}
+                            value={doc.clearanceLevel ?? 1}
                             disabled={busyId === doc.id}
-                            className="btn-ghost btn-sm text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-900/20"
-                            title={t('docs.delete')}
+                            onChange={(e) => handleLevelChange(doc, Number(e.target.value))}
+                            title={t('docs.changeClearance')}
+                            aria-label={t('docs.changeClearance')}
+                            data-testid={`doc-clearance-${doc.id}`}
+                            className="!w-auto"
                           >
-                            <IconTrash size={17} />
-                          </button>
+                            {clearanceChoices(doc.clearanceLevel).map((l) => (
+                              <option key={l} value={l}>
+                                {clearanceDisplay(l, t)}
+                              </option>
+                            ))}
+                          </Select>
+                        ) : (
+                          <ClearanceBadge level={doc.clearanceLevel ?? 1} t={t} />
                         )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
+                      </td>
+                      <td className={`whitespace-nowrap ${TD}`}>
+                        {doc.uploadedBy || t('common.unknown')}
+                      </td>
+                      <td className={`whitespace-nowrap tabular-nums ${TD}`}>
+                        {formatDateTime(doc.createdAt)}
+                      </td>
+                      {/* Tablo yatay kaydığında işlemler sağda kalır. */}
+                      <td className="sticky right-0 z-[1] px-2 py-1.5 align-top max-lg:bg-ui-surface [&>*]:align-top">
+                        <ContextActions
+                          label={doc.fileName}
+                          items={fileActions(doc)}
+                          testId={`file-actions-${doc.id}`}
+                        />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
       {intentFile && (
         <FileIntentDialog
           storedFile={intentFile}

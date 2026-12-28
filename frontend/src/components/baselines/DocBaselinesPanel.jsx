@@ -107,7 +107,10 @@ export default function DocBaselinesPanel({
           <EmptyState
             title={t('bl.list.empty')}
             hint={
-              isProjectLead && !readOnly ? t('bl.list.emptyHint') : t('bl.list.emptyHintMember')
+              <>
+                {isProjectLead && !readOnly ? t('bl.list.emptyHint') : t('bl.list.emptyHintMember')}
+                <span className="mt-1 block">{t('bl.list.emptyHistory')}</span>
+              </>
             }
           />
         ) : (

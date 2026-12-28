@@ -235,6 +235,7 @@ export default function BulkRevertDialog({
               <ChangeLinkField
                 bulk
                 hideWhenNone
+                autoLink={false}
                 projectId={projectId}
                 entityType="requirement"
                 value={cr}

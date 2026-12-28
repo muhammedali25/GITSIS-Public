@@ -11,10 +11,13 @@
 //    (planlanan yöntem hücresi). Satır başına istek yoktur; yanıt aynı sıra korumasındadır.
 //  * `reload()` yüklenmiş satır sayısı kadar ilk sayfayı yeniden ister (kayıttan sonra uyarılar, eksik
 //    işaretleri ve özet sunucudan gelsin); eski satırlar yanıt gelene dek görünür kalır.
+//  * İstek yoksa (gövde null: görünüm daha doküman bekliyor) önceki görünümün satırları kalmaz.
 //  Ağ çağrıları services/linkMatrixService.js ve dataService (kayıtlı görünümler) üzerindendir.
 // ============================================================================
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useAuth } from '../context/AuthContext.jsx'
+import { useAppOptional } from '../context/AppContext.jsx'
+import useDataModel from './useDataModel.js'
 import useReadAccessScope from './useReadAccessScope.js'
 import {
   PAGE_DEFAULT,
@@ -24,7 +27,7 @@ import {
 } from '../services/linkMatrixService.js'
 import { getEditability } from '../services/queryService.js'
 import * as data from '../services/dataService.js'
-import { MATRIX_NAV_KEY } from '../components/matrix/matrixModel.js'
+import { MATRIX_NAV_KEY, verificationInUse } from '../components/matrix/matrixModel.js'
 
 const EDITABILITY_MAX = 1000
 const EMPTY = Object.freeze({
@@ -37,6 +40,16 @@ const EMPTY = Object.freeze({
   rows: null,
   scope: null,
 })
+const IDLE = Object.freeze({
+  ...EMPTY,
+  loading: false,
+  loadingMore: false,
+  error: null,
+  ready: false,
+})
+
+// Özet eksik süzgecinden önce sayılır: yalnız `gaps` değişince önceki sayılar geçerlidir.
+const summaryKeyOf = (body) => JSON.stringify({ ...body, gaps: undefined })
 
 const isAbort = (e) =>
   e?.name === 'CanceledError' || e?.name === 'AbortError' || e?.code === 'ERR_CANCELED'
@@ -71,13 +84,7 @@ export default function useLinkMatrix({
   const active = Boolean(enabled && access.enabled && projectId && body)
   const requestKey = active ? JSON.stringify([access.key, projectId, bodyKey, limit]) : ''
 
-  const [state, setState] = useState({
-    ...EMPTY,
-    loading: false,
-    loadingMore: false,
-    error: null,
-    ready: false,
-  })
+  const [state, setState] = useState(IDLE)
   const [editability, setEditability] = useState(() => new Map())
   const seq = useRef(0)
   const controller = useRef(null)
@@ -98,7 +105,7 @@ export default function useLinkMatrix({
   useLayoutEffect(() => {
     if (shownAccess === access.key) return
     setShownAccess(access.key)
-    setState({ ...EMPTY, loading: false, loadingMore: false, error: null, ready: false })
+    setState(IDLE)
     setEditability(new Map())
   }, [access.key, shownAccess])
 
@@ -146,8 +153,11 @@ export default function useLinkMatrix({
       controller.current?.abort()
       const ctrl = new AbortController()
       controller.current = ctrl
+      const summaryKey = summaryKeyOf(reqBody)
       setState((s) => ({
         ...(keep ? s : { ...s, ...EMPTY }),
+        // Açık bayrak listesi yanıt beklerken kısalmasın.
+        summary: keep || s.summaryKey === summaryKey ? s.summary : null,
         loading: true,
         loadingMore: false,
         error: null,
@@ -166,6 +176,7 @@ export default function useLinkMatrix({
           data: rows,
           columns: res?.columns || [],
           summary: res?.summary || null,
+          summaryKey,
           total: res?.total ?? rows.length,
           nextCursor: res?.nextCursor || null,
           preset: res?.preset ?? null,
@@ -191,6 +202,8 @@ export default function useLinkMatrix({
     if (!requestKey) {
       seq.current += 1
       controller.current?.abort()
+      loaded.current = 0
+      setState(IDLE)
       return
     }
     fetchFirst()
@@ -285,9 +298,47 @@ export function useMatrixCatalogue(projectId, { enabled = true } = {}) {
   }
 }
 
+/**
+ * Satırların proje listesindeki kayıtları ve projede doğrulama kullanılıp kullanılmadığı. Liste eksikse
+ * ya da kullanıcı bütün test türlerini göremiyorsa ikincisi bilinmez (undefined): ekran tahmin yürütmez.
+ * @returns {{ records: Map<string, object>, verificationUsed: boolean|undefined }}
+ */
+export function useMatrixRecords(projectId) {
+  const app = useAppOptional()
+  const { can } = useAuth()
+  const { model, projectId: modelProject, loading, error } = useDataModel()
+  const ours = Boolean(app && projectId && app.loadedProjectId === projectId)
+  const requirements = ours ? app.requirements : null
+  const testCases = ours ? app.testCases : null
+  const links = ours ? app.links : null
+  const cut = app?.listTruncated
+  const complete =
+    ours &&
+    !app.loading &&
+    !app.loadError &&
+    !(cut?.requirements || cut?.testCases || cut?.links) &&
+    modelProject === projectId &&
+    !loading &&
+    !error
+  const records = useMemo(
+    () => new Map([...(requirements || []), ...(testCases || [])].map((x) => [x.id, x])),
+    [requirements, testCases],
+  )
+  const verificationUsed = useMemo(() => {
+    if (!complete || ![requirements, testCases, links].every(Array.isArray)) return undefined
+    const readable = model.testTypes({ active: false }).every((type) => {
+      const component = model.componentOf(type)
+      return component && can('read', component)
+    })
+    if (!readable) return undefined
+    return verificationInUse({ requirements, testCases, links }, model.verificationLinkTypes)
+  }, [complete, requirements, testCases, links, model, can])
+  return { records, verificationUsed }
+}
+
 /** Matrisin kayıtlı görünümleri (kişisel + projeyle paylaşılan; navKey 'link-matrix'). */
 export function useMatrixViews(projectId, { enabled = true } = {}) {
-  const { access } = useScopedConfig(projectId)
+  const { access, actorId } = useScopedConfig(projectId)
   const key = enabled && access.enabled && projectId ? `${access.key}|${projectId}` : ''
   const [state, setState] = useState({ key: '', views: [], loaded: false })
   const seq = useRef(0)
@@ -302,26 +353,39 @@ export function useMatrixViews(projectId, { enabled = true } = {}) {
       if (mine === seq.current) setState({ key, views, loaded: true })
       return views
     } catch {
-      if (mine === seq.current) setState({ key, views: [], loaded: true })
+      // Yenileme başarısızsa eldeki liste kalır: seçili görünüm menüden düşmesin.
+      if (mine === seq.current)
+        setState((s) => ({ key, views: s.key === key ? s.views : [], loaded: true }))
       return []
     }
   }, [key, projectId])
   useEffect(() => {
     load()
   }, [load])
-  const create = useCallback(
-    async (payload) => {
-      const view = await data.createView(projectId, payload)
+  // Başkası görünümü silmişse (404) de liste yenilenir ki seçim boşalsın. Yetkiyi sunucu denetler.
+  const change = async (action) => {
+    try {
+      const out = await action()
       await load()
-      return view
-    },
-    [projectId, load],
-  )
+      return out
+    } catch (e) {
+      if (e?.status === 404) await load()
+      throw e
+    }
+  }
   const current = state.key === key
+  const views = current ? state.views : []
   return {
-    views: current ? state.views : [],
+    views,
+    personalViews: views.filter((v) => actorId && v.scope === 'user' && v.userId === actorId),
     loaded: current && state.loaded,
     reload: load,
-    create,
+    create: (payload) => change(() => data.createView(projectId, payload)),
+    update: (id, payload) => change(() => data.updateView(projectId, id, payload)),
+    // Başkası zaten sildiyse istenen olmuştur.
+    remove: (id) =>
+      change(() => data.deleteView(projectId, id)).catch((e) => {
+        if (e?.status !== 404) throw e
+      }),
   }
 }

@@ -52,7 +52,12 @@ export function workbenchPairs(pairs, directions) {
         a.toId === (forward ? pair.targetId : pair.sourceId)
       )
     })
-    return { ...pair, allowed }
+    // Ters yönün engeli neden olarak yazılmaz ("yön uymuyor" yerine "zaten bağlı"). Başka neden yoksa kalır.
+    const wanted = (pair.blocked || []).filter(
+      (b) => !directions || !b.direction || directions.has(b.type + '|' + b.direction),
+    )
+    const blocked = wanted.length || pair.existing?.length ? wanted : pair.blocked
+    return { ...pair, allowed, blocked }
   })
 }
 
@@ -198,6 +203,35 @@ export function gapWorkbenchTarget({
   return { page: 'link-workbench', search: `?${p}` }
 }
 
+// --- Seçim ----------------------------------------------------------------------------------------------
+/** Seçimin dokümanda hâlâ bulunan kısmı. Süzgeç satırı gizlese de madde seçili kalır. */
+export const idsInRows = (selected, rows) => {
+  const known = new Set(rows.map((r) => r.id))
+  return [...selected].filter((id) => known.has(id))
+}
+
+/** İşaretli bir satıra dokunmak işaretlilerin hepsi, işaretsiz satır yalnız kendisi demektir. */
+export const selectionGroup = (ids, id) => (ids.includes(id) ? ids : [id])
+
+/**
+ * Satıra düz tıklama (iki panelde aynı): en çok bir işaret varken yalnız o satır seçilir, seçili tek
+ * satıra yeniden tıklamak bırakır. Birden çok işaret varken seçim durur, yalnız imleç o satıra gider.
+ */
+export function clickSelection(selected, id) {
+  if (selected.size > 1) return selected
+  return new Set(selected.has(id) ? [] : [id])
+}
+
+/** Sürüklerken listenin kenarına yaklaşınca bir karede kaydırılacak piksel (yukarı eksi, aşağı artı). */
+export function edgeScrollStep(y, top, bottom, { edge = 36, max = 14 } = {}) {
+  const zone = Math.min(edge, (bottom - top) / 4)
+  if (zone <= 0) return 0
+  const near = (distance) => Math.ceil(Math.min(1, (zone - distance) / zone) * max)
+  if (y < top + zone) return -near(y - top)
+  if (y > bottom - zone) return near(bottom - y)
+  return 0
+}
+
 // --- Mevcut bağlar ---------------------------------------------------------------------------------
 /** Bir öğenin bağları: karşı uç, bağ tipi ve yönü (`outgoing`: öğe bağın `fromId` ucu). */
 export function linksOfItem(links, id) {
@@ -307,6 +341,8 @@ export function optionsFromPairs(pairs, typeOrder = []) {
         pairs: [],
       }
       if (a.treeEffect === 'becomes_primary') o.becomesPrimary = true
+      // Uçlardan biri gözden geçirmeye gönderilmiş dokümandaysa sunucu gerekçe ister.
+      if (a.reasonRequired) o.reasonRequired = true
       o.pairs.push({ sourceId: p.sourceId, targetId: p.targetId, fromId: a.fromId, toId: a.toId })
       m.set(k, o)
     }
@@ -343,6 +379,19 @@ export function unlinkablePairs(pairs, option) {
   return out
 }
 
+/** Aynı nedenle bağlanamayan çiftleri toplar, çok olandan aza: [{ code, items }]. */
+export function groupByReason(list) {
+  const groups = new Map()
+  for (const item of list || []) {
+    const items = groups.get(item.code) || []
+    items.push(item)
+    groups.set(item.code, items)
+  }
+  return [...groups]
+    .map(([code, items]) => ({ code, items }))
+    .sort((a, b) => b.items.length - a.items.length)
+}
+
 /** Sunucunun izin verdiği uçları aynen kullan. Başka bir çiftin yönünü engelli çifte uygulama. */
 export function bulkBody(option, allPairs, { abortOnError = false, rationale = '' } = {}) {
   const links = (allPairs || []).flatMap((p) => {
@@ -373,10 +422,6 @@ export function labelOfOption(option, lang = 'tr') {
 // --- Sonuç / geri al ------------------------------------------------------------------------------------
 /** Geri alınabilir bağlar: oluşan bağların kimlikleri. */
 export const undoIds = (result) => (result?.created || []).map((c) => c.id)
-
-/** Ağaç üstü (birincil Satisfies) olarak benimsenen bağ sayısı. */
-export const treeParentCount = (result) =>
-  (result?.created || []).filter((c) => c.treeParentSet).length
 
 // Harita, izin ve kilit bilgilerini yalnız sunucu birlikte denetler.
 export function dropStateOf(row, { summary }) {

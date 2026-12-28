@@ -14,16 +14,21 @@
 //  (yazanin transaction'i). Bildirimler proje transaction'inin sonunda
 //  (txHooks.finalizeProjectTx -> flushRoundInvalidationsTx).
 // ============================================================================
+import { documentExportHint } from './documentExportAccess.js';
 import express from 'express';
 import { prisma, bad, wrap, projectTx, actorOf, audit, authorNameOf, optString, reasonOf } from './chainCommon.js';
 import { getApprovalPolicy, authorizeSignedAction } from './approvals.js';
 import { notify } from './notifications.js';
-import { currentClearance, withAccessScope } from './access.js';
-import { allowedTypes, userPermissions } from './permissions.js';
+import { currentClearance, setScopeValue, withAccessScope } from './access.js';
+import { assertReviewReasonTx } from './changeNotePolicy.js';
+import { isMeaningfulReason, scopeReason } from './reason.js';
+import { allowedTypes, isProjectLead, userPermissions } from './permissions.js';
 import { activeRoleMap, effectiveRoleKey } from './projectRoles.js';
 import { currentModel } from './dataModel.js';
+import { localMinute } from './localTime.js';
 import { addTxFinalizer } from './txHooks.js';
 import { wordDiff } from './wordDiff.js';
+import { tadMarks, tadVisibleText } from './tadRich.js';
 import { itemUpdater } from './itemUpdaters.js';
 import { revertBodyFor } from './itemVersions.js';
 import { dueView, deadlineOf } from './approvalDeadlines.js';
@@ -49,7 +54,7 @@ const elevated = (fn) => withAccessScope(5, fn);
 
 const forbidden = () =>
   bad(
-    'Dokümanın izinlerini ve onayını yalnız doküman sahibi, Proje Yürütücüsü, Proje Teknik Yürütücüsü ve Yönetici yönetir.',
+    'Dokümanın izinlerini ve onayını yalnız doküman sahibi, Proje Yürütücüsü, Teknik Yürütücü ve Yönetici yönetir.',
     403,
     'DOCUMENT_PERMISSIONS_FORBIDDEN',
   );
@@ -71,6 +76,15 @@ export function isDocumentManager(req, doc) {
   return DOCUMENT_MANAGER_ROLES.includes(req?.projectAccess?.roleKey);
 }
 
+// Belge özelliklerindeki devir, genel katılımcı yönetiminden daha dar kapsamlıdır.
+export function canTransferOwnership(req, doc, process = doc.qdmsProcess) {
+  const actor = req?.auth?.userId;
+  if (!actor || isDocumentCompleted(doc)) return false;
+  if (actor === doc.ownerId) return !qdmsContentLocked(process);
+  const access = req.projectAccess;
+  return !process && access?.projectId === doc.projectId && Boolean(access?.memberId) && isProjectLead(req);
+}
+
 export async function openRoundOf(db, documentId) {
   return db.documentApprovalRound.findFirst({ where: { documentId, status: 'open' } });
 }
@@ -85,13 +99,16 @@ async function openRoundsFor(db, docIds) {
 }
 
 /** Saf hak hesabi (round: acik tur ya da null). */
+
 export function rightsFrom(req, doc, round, process = doc.qdmsProcess) {
   const uid = req?.auth?.userId ?? null;
   const isOwner = Boolean(uid && doc.ownerId === uid);
   if (process) {
     return {
       qdmsManaged: true,
+      canExportDocument: documentExportHint(req, doc),
       isOwner,
+      canTransferOwnership: canTransferOwnership(req, doc, process),
       isManager: false,
       canManagePermissions: false,
       isEditor: false,
@@ -110,17 +127,19 @@ export function rightsFrom(req, doc, round, process = doc.qdmsProcess) {
   const isEditor = false;
   const roundOpen = Boolean(round);
   const completed = isDocumentCompleted(doc);
-  const canEditContent = isOwner && !completed;
+  const canEditContent = isOwner && !completed && !doc.cloudUrl;
   return {
     isOwner,
+    canTransferOwnership: canTransferOwnership(req, doc, process),
     isManager,
+    canExportDocument: documentExportHint(req, doc),
     canManagePermissions: isManager,
     isEditor,
     isApprover,
     roundOpen,
     completed,
     canEditContent,
-    canManageApproval: isManager,
+    canManageApproval: isManager && !doc.cloudUrl,
     canDecide: isApprover && roundOpen,
     // Bu kullanicinin icerik degisikligi bekleyen degisiklik olur (tasarim 5.1).
     editsPending: false,
@@ -143,6 +162,7 @@ export async function rightsForDocs(req, docs, guards) {
 /** İçerik yetkisi belge sahibine aittir. Onay ve proje yönetimi ayrı izinlerdir. */
 export async function assertDocumentEdit(req, pid, doc, { db = prisma } = {}) {
   await assertQdmsEdit(db, doc, req.auth?.userId);
+  if (doc.cloudUrl) throw bad('İçeriği bulut üzerinden düzenleyin.', 409, 'CLOUD_LINK_ONLY');
   if (isDocumentCompleted(doc)) throw bad('Doküman onaylı. Önce dokümanı yeniden açın.', 409, 'DOCUMENT_APPROVED');
 }
 
@@ -183,9 +203,17 @@ export async function documentEditGrants(req, pid, entity, ids) {
 }
 
 /** Rol izni yoksa belge hakkina bakar; ikisi de yoksa orijinal hatayi atar. */
-export async function withItemDocumentGrant(req, pid, entityType, itemId, check, db = prisma) {
+export async function withItemDocumentGrant(
+  req,
+  pid,
+  entityType,
+  itemId,
+  check,
+  db = prisma,
+  guard = () => assertQdmsItemEdit(db, pid, entityType, itemId, req),
+) {
   // Rol izni olumlu olsa da uygulanır. 403'ü belge iznine düşen catch bloğu yakalamamalı.
-  await assertQdmsItemEdit(db, pid, entityType, itemId, req);
+  await guard();
   try {
     await check();
     return 'role';
@@ -237,6 +265,7 @@ async function userNames(ids) {
 async function loadDoc(db, pid, docId) {
   const d = await db.document.findFirst({ where: { id: String(docId), projectId: pid } });
   if (!d) throw bad('Doküman bulunamadı.', 404, 'DOCUMENT_NOT_FOUND');
+  if (d.cloudUrl) throw bad('Bulut bağlantısının yerel onay süreci yoktur.', 409, 'CLOUD_LINK_ONLY');
   return d;
 }
 
@@ -698,7 +727,7 @@ async function withdrawDecision(req) {
     const row = await tx.documentApprovalDecision.findUnique({
       where: { roundId_userId: { roundId: round.id, userId: actor } },
     });
-    if (!row) throw bad('Geri alınacak bir kararınız yok.', 404, 'DECISION_NOT_FOUND');
+    if (!row) throw bad('Geri çekilecek bir kararınız yok.', 404, 'DECISION_NOT_FOUND');
     await tx.documentApprovalDecision.delete({ where: { id: row.id } });
     await audit(tx, pid, {
       action: 'DOCUMENT_APPROVAL_DECISION_WITHDRAW',
@@ -708,7 +737,7 @@ async function withdrawDecision(req) {
       actor,
       clearanceLevel: doc0.clearanceLevel ?? 1,
       oldValue: row.decision,
-      message: `${doc0.code} (tur ${round.no}): karar geri alındı (${row.decision === 'approve' ? 'Onayla' : 'Düzeltme iste'}).`,
+      message: `${doc0.code} (tur ${round.no}): karar geri çekildi (${row.decision === 'approve' ? 'Onayla' : 'Düzeltme iste'}).`,
     });
     return { withdrawn: true, roundId: round.id };
   });
@@ -995,9 +1024,9 @@ export async function tryCompleteRoundTx(tx, req, pid, roundId, { approvalAttemp
 // ---------------------------------------------------------------------------
 const REASON_TEXT = {
   content_changed: 'içerik değişti',
-  block_added: 'blok eklendi',
-  block_removed: 'blok kaldırıldı',
-  block_moved: 'blok taşındı',
+  block_added: 'içerik eklendi',
+  block_removed: 'içerik kaldırıldı',
+  block_moved: 'içerik taşındı',
   change_rejected: 'bir değişiklik reddedildi',
 };
 
@@ -1318,7 +1347,7 @@ const FIELD_LABELS = {
   steps: 'Adımlar',
   heading: 'Başlık',
   body: 'Metin',
-  clauseNo: 'Madde no',
+  clauseNo: 'Madde numarası',
   kind: 'Tür',
   structure: 'Yapı',
 };
@@ -1336,19 +1365,28 @@ const KIND_FIELDS = {
   documentNode: ['heading', 'body', 'clauseNo', 'kind'],
 };
 const HTML_FIELDS = new Set(['description', 'body', 'preconditions']);
-const asText = (v) => {
+// Attributes and steps are compared as text. Show what a reader sees, with a mark
+// where a formatted field holds a picture.
+const asText = (v, marks) => {
+  const seen = (value) => tadVisibleText(value, marks);
   if (v == null) return '';
-  if (typeof v === 'string') return v;
+  if (typeof v === 'string') return seen(v);
   if (Array.isArray(v))
     return v
-      .map((s) => (typeof s === 'object' && s ? [s.action, s.expected].filter(Boolean).join(' → ') : String(s)))
+      .map((s) =>
+        typeof s === 'object' && s ? [seen(s.action), seen(s.expected)].filter(Boolean).join(' → ') : String(s),
+      )
       .join('\n');
   return JSON.stringify(v);
 };
 const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
-function fieldDiffs(kind, before, after) {
+/** `namesOnly`: yalnız değişen alanların adı. Döküm binlerce satırda metin farkı hesaplamaz. */
+export function fieldDiffs(kind, before, after, { namesOnly = false } = {}) {
   const out = [];
+  const diff = (a, b, html) =>
+    namesOnly ? {} : { ops: wordDiff(a, b, { html }).ops.map((o) => ({ op: o.op, text: o.text })) };
+  const marks = tadMarks();
   for (const f of KIND_FIELDS[kind] || []) {
     if (f === 'attributes') {
       const a = before?.attributes || {};
@@ -1358,17 +1396,18 @@ function fieldDiffs(kind, before, after) {
         out.push({
           field: `attributes.${k}`,
           label: k,
-          ops: wordDiff(asText(a[k]), asText(b[k]), { html: false }).ops.map((o) => ({ op: o.op, text: o.text })),
+          ...diff(asText(a[k], marks), asText(b[k], marks), false),
         });
       }
       continue;
     }
     if (same(before?.[f], after?.[f])) continue;
     const html = HTML_FIELDS.has(f);
+    const text = html ? (v) => v ?? '' : (v) => asText(v, marks);
     out.push({
       field: f,
       label: FIELD_LABELS[f] ?? f,
-      ops: wordDiff(asText(before?.[f]), asText(after?.[f]), { html }).ops.map((o) => ({ op: o.op, text: o.text })),
+      ...diff(text(before?.[f]), text(after?.[f]), html),
     });
   }
   return out;
@@ -1413,7 +1452,7 @@ async function sinceOf(req, pid, doc, raw) {
   const t = new Date(s);
   if (Number.isNaN(t.getTime()))
     throw bad('since round | lastApproval | visit | baseline:<id> | ISO tarih olmalıdır.', 400, 'INVALID_FIELD');
-  return { kind: 'date', at: t, label: `${t.toISOString().slice(0, 16).replace('T', ' ')} tarihinden beri` };
+  return { kind: 'date', at: t, label: `${localMinute(t)} tarihinden beri` };
 }
 
 /** Kaldirilan blok izinin eylemleri: blok silme ve belgedeki maddenin cop kutusuna atilmasi. */
@@ -1448,12 +1487,12 @@ export async function writeRemovalAuditTx(tx, pid, doc, entries, { action = 'NOD
     INSERT INTO "AuditLog" (id, "projectId", action, "entityType", "entityId", "textId", field, "oldValue", "newValue",
                             message, reason, actor, "clearanceLevel", "createdAt")
     VALUES (gen_random_uuid()::text, ${pid}, ${action}, 'spec-document', NULL, ${doc.code}, 'documentId',
-            ${JSON.stringify(hidden)}, ${doc.id}, ${`${doc.code}: gizli blok ayrıntısı (${hidden.length}).`},
+            ${JSON.stringify(hidden)}, ${doc.id}, ${`${doc.code}: gizli içerik ayrıntısı (${hidden.length}).`},
             ${reason ?? null}, ${actor ?? null}, ${level}, now())`;
 }
 
 /** Okuyanin gorebildigi kaldirilan blok kayitlari (since sonrasi). */
-async function removedAuditEntries(pid, doc, at, level) {
+export async function removedAuditEntries(pid, doc, at, level) {
   const rows = await elevated(() =>
     prisma.auditLog.findMany({
       where: {
@@ -1763,6 +1802,15 @@ async function visit(req) {
   return { visitedAt: row.visitedAt, previousAt: row.previousAt };
 }
 
+/**
+ * Kararla yazılan not kullanıcının gerekçesidir. Kapsama işlem açılmadan yazılır, çünkü veritabanı
+ * kapısı gerekçeyi işlemin başında okur. Not yoksa isteğin kendi gerekçesi kullanılır.
+ */
+function decisionReason(note) {
+  if (isMeaningfulReason(note) && !scopeReason()) setScopeValue('changeReason', note.slice(0, 500));
+  return note || scopeReason();
+}
+
 /** Bir maddenin / blogun bir alanini (ya da tumunu) since noktasindaki icerige dondurur. */
 async function revertChange(req) {
   const pid = req.params.pid;
@@ -1777,7 +1825,7 @@ async function revertChange(req) {
     node = await prisma.documentNode.findFirst({
       where: { documentId: doc.id, OR: [{ requirementId: b.itemId }, { testCaseId: b.itemId }] },
     });
-  if (!node) throw bad('Blok bulunamadı.', 404, 'NODE_NOT_FOUND');
+  if (!node) throw bad('İçerik bulunamadı.', 404, 'NODE_NOT_FOUND');
   const field = typeof b.field === 'string' && b.field ? b.field : null;
   const kind = node.requirementId ? 'requirement' : node.testCaseId ? 'testcase' : 'documentNode';
   const id = node.requirementId || node.testCaseId || node.id;
@@ -1785,7 +1833,7 @@ async function revertChange(req) {
     SELECT data FROM "ItemVersion" WHERE "projectId" = ${pid} AND "itemId" = ${id} AND "changedAt" <= ${since.at}
      ORDER BY version DESC LIMIT 1`;
   if (!baseRow)
-    throw bad('Bu blok o noktadan sonra eklendi; geri almak için bloğu kaldırın.', 409, 'REVERT_ADDED_BLOCK');
+    throw bad('Bu içerik o noktadan sonra eklendi. Geri almak için içeriği kaldırın.', 409, 'REVERT_ADDED_BLOCK');
   const model =
     kind === 'requirement' ? prisma.requirement : kind === 'testcase' ? prisma.testCase : prisma.documentNode;
   const current = await model.findFirst({ where: { id, projectId: pid } });
@@ -1798,11 +1846,14 @@ async function revertChange(req) {
   }
   const { body, notReverted } = await revertBodyFor(prisma, pid, kind, oldData, current);
   if (!Object.keys(body).length) return { reverted: false, notReverted };
+  const note = decisionReason(optString(b.note, 'Not', 500));
+  // Sistemin yazdığı "… içeriğe dönüldü." metni gerekçe sayılmaz, bu yüzden kural önceden aranır.
+  if (!note) await projectTx(pid, (tx) => assertReviewReasonTx(tx, doc.id));
   const result = await itemUpdater(kind)(
     req,
     pid,
     id,
-    { ...body, changeNote: optString(b.note, 'Not', 500) || `${since.label} içeriğe dönüldü.` },
+    { ...body, changeNote: note || `${since.label} içeriğe dönüldü.` },
     {
       versionSource: 'revert',
       ...(kind === 'documentNode' ? { documentId: doc.id } : {}),
@@ -1911,7 +1962,7 @@ async function canRestoreUnder(tx, node, parentId, removed = null) {
   );
 }
 
-async function restorePositionTx(tx, node, pos) {
+async function restorePositionTx(tx, req, pid, doc, node, pos) {
   const { siblings } = await import('./specDocuments.js');
   const { keyAfter } = await import('./sortKey.js');
   const desiredParent = pos?.parentNodeId ?? null;
@@ -1923,6 +1974,19 @@ async function restorePositionTx(tx, node, pos) {
     sortKey = list.length ? keyAfter(list[list.length - 1].sortKey) : 'i';
   }
   await tx.documentNode.update({ where: { id: node.id }, data: { parentNodeId, sortKey } });
+  if (parentNodeId === node.parentNodeId && sortKey === node.sortKey) return;
+  // Kayıtsız kalırsa geçmişe bakma bu içeriği yanlış yerde gösterir.
+  await audit(tx, pid, {
+    action: 'NODE_MOVE',
+    entityType: 'document-node',
+    entityId: node.id,
+    textId: doc.code,
+    actor: actorOf(req),
+    field: 'parentNodeId,sortKey',
+    oldValue: JSON.stringify({ parentNodeId: node.parentNodeId, sortKey: node.sortKey }),
+    newValue: JSON.stringify({ parentNodeId, sortKey }),
+    message: `Taşıma geri alındı, içerik eski yerine döndü (${doc.code}).`,
+  });
 }
 
 /**
@@ -2017,7 +2081,7 @@ async function rescueChildrenTx(tx, req, pid, doc, root) {
       field: 'parentNodeId,sortKey',
       oldValue: JSON.stringify({ parentNodeId: k.parentNodeId, sortKey: k.sortKey }),
       newValue: JSON.stringify({ parentNodeId, sortKey }),
-      message: `Reddedilen eklemenin altındaki blok yerine döndü (${doc.code}).`,
+      message: `Reddedilen eklemenin altındaki içerik yerine döndü (${doc.code}).`,
     });
   }
 }
@@ -2034,6 +2098,8 @@ async function assertEditableManyOf(tx, nodes, userId) {
 
 /** Reddet / geri cek: son kabul edilmis icerigi normal guncelleme yolundan geri yukler. */
 async function restorePendingTx(tx, req, pid, p, note) {
+  // Aşağıdaki hazır metinler gerekçe değildir, kural onlardan önce aranır.
+  await assertReviewReasonTx(tx, p.documentId, note);
   await tx.$executeRaw`SELECT set_config('gitsis.pending_skip', 'on', true)`;
   try {
     if (p.kind === 'added') {
@@ -2044,14 +2110,14 @@ async function restorePendingTx(tx, req, pid, p, note) {
         // Tur 3 (6): alt agactaki, kendisi bekleyen ekleme olmayan bloklar silinmez; once yerlerine doner.
         await rescueChildrenTx(tx, req, pid, doc, node);
         await deleteNodeSubtreeTx(tx, req, pid, doc, node, {
-          reason: note || 'Eklenmesi önerilen blok reddedildi.',
+          reason: note || 'Eklenmesi önerilen içerik reddedildi.',
           system: true,
           checkLocks: true,
         });
       }
     } else if (p.kind === 'moved') {
       const node = await tx.documentNode.findFirst({ where: { id: p.nodeId } });
-      if (node) await restorePositionTx(tx, node, p.basePosition);
+      if (node) await restorePositionTx(tx, req, pid, await loadDoc(tx, pid, p.documentId), node, p.basePosition);
     } else if (p.kind === 'content') {
       const kind = p.itemType;
       const model = kind === 'requirement' ? tx.requirement : kind === 'testcase' ? tx.testCase : tx.documentNode;
@@ -2115,11 +2181,12 @@ async function decidePendingTx(tx, req, pid, doc, p, action, note) {
     if (p.kind === 'removed') {
       const node = await tx.documentNode.findFirst({ where: { id: p.nodeId } });
       if (node) {
+        await assertReviewReasonTx(tx, doc.id, note);
         // Tur 3 (12): kabul onaylanan icerigi degistirir; daha once verilen onaylar duser (tasarim 5.1).
         // Tur 3 (16): baskasinin duzenleme kilidi korunur (423 ITEM_LOCKED).
         const { deleteNodeSubtreeTx } = await import('./specDocuments.js');
         await deleteNodeSubtreeTx(tx, req, pid, doc, node, {
-          reason: note || 'Silinmesi önerilen blok kaldırıldı.',
+          reason: note || 'Kaldırılması önerilen içerik kaldırıldı.',
           system: true,
           checkLocks: true,
         });
@@ -2143,7 +2210,7 @@ async function decidePending(req, action) {
   const doc0 = await loadDoc(prisma, pid, req.params.docId);
   await assertQdmsEdit(prisma, doc0, req.auth?.userId);
   if (action !== 'withdraw' && !isDocumentManager(req, doc0)) throw forbidden();
-  const note = optString(req.body?.note ?? undefined, 'Not', 1000) || null;
+  const note = decisionReason(optString(req.body?.note ?? undefined, 'Not', 1000) || null);
   const actorName = await authorNameOf(req);
   const out = await projectTx(pid, async (tx) => {
     await assertQdmsEdit(tx, await loadDoc(tx, pid, doc0.id), req.auth?.userId);
@@ -2211,7 +2278,7 @@ async function resolvePending(req) {
     where.id = { in: b.ids };
   } else if (typeof b.userId === 'string' && b.userId) where.authorIds = { has: b.userId };
   else if (b.all !== true) throw bad('ids, userId ya da all:true verin.', 400, 'INVALID_FIELD');
-  const note = optString(b.note ?? undefined, 'Not', 1000) || null;
+  const note = decisionReason(optString(b.note ?? undefined, 'Not', 1000) || null);
   const actor = actorOf(req);
   const actorName = await authorNameOf(req);
   const out = await projectTx(pid, async (tx) => {
@@ -2281,7 +2348,7 @@ export async function proposeRemovalTx(tx, req, pid, doc, node) {
     textId: doc.code,
     actor,
     clearanceLevel: node.clearanceLevel ?? 1,
-    message: `Doküman bloğunun silinmesi önerildi (${doc.code}). Doküman sahibinin kararı bekleniyor.`,
+    message: `İçeriğin kaldırılması önerildi (${doc.code}). Doküman sahibinin kararı bekleniyor.`,
   });
   return row.id;
 }

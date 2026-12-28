@@ -1,7 +1,7 @@
 {
   "name": "gitsis-frontend",
   "private": true,
-  "version": "3.4.0",
+  "version": "4.0.0",
   "description": "GİTSİS — Gereksinim ve doküman yönetimi",
   "packageManager": "pnpm@9.15.9",
   "scripts": {

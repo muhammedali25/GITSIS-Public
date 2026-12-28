@@ -56,7 +56,14 @@ export default function RecordPanel({
 
   const actions = [
     ...(onCopyLink
-      ? [{ key: 'copy', label: t('tbl.copyLink'), onSelect: () => onCopyLink(row) }]
+      ? [
+          {
+            key: 'copy',
+            glyph: 'copyLink',
+            label: t('tbl.copyLink'),
+            onSelect: () => onCopyLink(row),
+          },
+        ]
       : []),
     ...itemActions,
   ]

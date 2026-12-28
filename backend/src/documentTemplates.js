@@ -93,7 +93,7 @@ const templateView = (t) => ({
 
 async function loadType(pid, key) {
   const type = await prisma.documentType.findUnique({ where: { projectId_key: { projectId: pid, key: String(key) } } });
-  if (!type) throw bad('Belge tipi bulunamadı.', 404, 'DOCUMENT_TYPE_NOT_FOUND');
+  if (!type) throw bad('Doküman türü bulunamadı.', 404, 'DOCUMENT_TYPE_NOT_FOUND');
   return type;
 }
 function assertLead(req) {
@@ -108,7 +108,7 @@ function updateTemplate(req, type, run, leadOnly = true) {
       if (!permits(await userPermissions(tx, fresh), 'manage_documents'))
         throw bad('Şablon yönetimi için yetkiniz yok.', 403, 'PERMISSION_DENIED');
       const current = await tx.documentType.findFirst({ where: { id: type.id, projectId: pid, key: type.key } });
-      if (!current) throw bad('Belge tipi bulunamadı.', 404, 'DOCUMENT_TYPE_NOT_FOUND');
+      if (!current) throw bad('Doküman türü bulunamadı.', 404, 'DOCUMENT_TYPE_NOT_FOUND');
       const project = await tx.project.findUnique({ where: { id: pid }, select: { archivedAt: true } });
       if (!project || project.archivedAt) throw bad('Proje değişikliklere kapalı.', 409, 'PROJECT_ARCHIVED');
       if (leadOnly) {

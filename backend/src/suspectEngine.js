@@ -25,6 +25,8 @@
 //      from->to, kim, ne zaman, derinlik, yol). Bir baga birden cok neden;
 //      bir nedeni temizlemek digerlerini temizlemez.
 //    - "Anlami degistirmeyen duzeltme" (cosmetic) hic yayilim yapmaz.
+//    - Geri alma: içerik, bağın son temiz olduğu andaki haline dönünce işaret
+//      kalkar. Bunun kesin kanıtı kayıtlarda yoksa kalır (undoneLinksTx).
 // ============================================================================
 import { getModel, hopDirection } from './dataModel.js';
 
@@ -266,7 +268,9 @@ export async function propagateSuspect(tx, pid, changes, kind = 'requirement', c
     };
   });
   for (let i = 0; i < data.length; i += 2000) await tx.suspectCause.createMany({ data: data.slice(i, i + 2000) });
-  if (plan.length) await notifySuspectTx(tx, pid, plan, ids, ctx);
+  const undone = list.length === 1 ? await clearUndoneTx(tx, pid, list[0], plan, ctx) : new Set();
+  const marked = plan.filter((p) => !undone.has(p.linkId));
+  if (marked.length) await notifySuspectTx(tx, pid, marked, ids, ctx);
   return {
     down,
     up,
@@ -276,13 +280,128 @@ export async function propagateSuspect(tx, pid, changes, kind = 'requirement', c
   };
 }
 
+const UNDONE_REASON = 'Değişiklik geri alındı, içerik eski haline döndü.';
+
+/** Geri alınan değişikliğin bağlarını temizler ve izini bırakır. İşareti kalkan bağların kimliklerini döner. */
+async function clearUndoneTx(tx, pid, change, plan, ctx) {
+  const { linkIds, codes } = await undoneLinksTx(tx, pid, change, uniq(plan.map((p) => p.linkId)));
+  if (!linkIds.length) return new Set();
+  const actor = ctx.actor ?? null;
+  const resolution = 'not_affected';
+  const { links } = await clearSuspectTx(tx, pid, { linkIds, resolution, reason: UNDONE_REASON, actor });
+  const { audit, auditValue } = await import('./chainCommon.js');
+  const byId = new Map(plan.map((p) => [p.linkId, p]));
+  for (const x of links) {
+    const l = byId.get(x.linkId);
+    const textId = `${codes.get(l.fromId)} -> ${codes.get(l.toId)}`;
+    await audit(tx, pid, {
+      action: 'SUSPECT_CLEAR',
+      entityType: 'link',
+      entityId: x.linkId,
+      textId,
+      actor,
+      reason: UNDONE_REASON,
+      field: 'suspectDirection',
+      oldValue: auditValue({ ...x.before, resolution }),
+      newValue: auditValue({ ...x.after, closedCauses: x.closedCauses }),
+      message: `Şüpheli işareti kalktı, içerik eski haline döndü: ${textId} (${l.type}).`,
+    });
+  }
+  return new Set(links.map((x) => x.linkId));
+}
+
+/**
+ * Değişiklik geri alınınca işareti kalkabilecek bağlar. Kanıtın iki parçası vardır, biri eksikse işaret kalır:
+ *  1. Bağ, ilk açık nedenden hemen önce temizdi. Nedenler kaydedilirken kurulmuş ya da bütünüyle temizlenmiştir
+ *     ve ilk açık nedenden sonra kapatılan neden yoktur. Baseline geri yüklemesi ile birleştirme işareti
+ *     nedensiz taşıyabilir. Onlardan sonra kanıt, ancak bağ yeniden bütünüyle temizlenince doğar.
+ *  2. İki ucun ve her neden kaynağının o andaki içeriği bugünküyle aynıdır (K1 ölçütü). İlk nedenin kaynağında
+ *     o andaki sürüm neden satırında yazar. Ötekilerde sürüm kaydının saatine bakılır. Bu saat işlemin başıdır
+ *     ve en uzun yazım 3 dakika sürebilir, bu yüzden son 5 dakikanın bütün sürümleri aynı olmalıdır.
+ * Görünmeyen nedenler de sayılır (ham SQL).
+ */
+async function undoneLinksTx(tx, pid, change, linkIds) {
+  const codes = new Map();
+  if (!linkIds.length || !Number.isInteger(change.fromVersion)) return { linkIds: [], codes };
+  const rows = await tx.$queryRaw`
+    WITH marked AS (
+      SELECT l.id, l."fromId", l."toId", min(c."changedAt") AS since
+        FROM "TraceabilityLink" l
+        JOIN "SuspectCause" c ON c."projectId" = l."projectId" AND c."linkId" = l.id AND c.status = 'open'
+       WHERE l."projectId" = ${pid} AND l.id = ANY(${linkIds}::text[])
+       GROUP BY l.id
+      HAVING bool_and(c."fromVersion" IS NOT NULL)
+         AND min(c."fromVersion") FILTER (WHERE c."originId" = ${change.id}) < ${change.fromVersion}
+    ), clean AS (
+      SELECT k.* FROM marked k
+       WHERE NOT EXISTS (SELECT 1 FROM "SuspectCause" c
+                          WHERE c."projectId" = ${pid} AND c."linkId" = k.id AND c.status <> 'open'
+                            AND c."clearedAt" >= k.since)
+         AND EXISTS (SELECT 1 FROM "AuditLog" a JOIN "SystemMigration" m ON m.key = 'item-versions-v1'
+                      WHERE a."projectId" = ${pid} AND a."entityId" = k.id AND a."createdAt" > m."appliedAt"
+                        AND (a.action = 'LINK' OR (a.action = 'SUSPECT_CLEAR' AND a.field = 'suspectDirection'))
+                        AND NOT EXISTS (SELECT 1 FROM "AuditLog" g
+                                         WHERE g."projectId" = ${pid} AND g."createdAt" >= a."createdAt"
+                                           AND g."entityId" IN (k.id, k."fromId", k."toId")
+                                           AND CASE WHEN g."entityId" = k.id
+                                                    THEN g.action NOT IN ('LINK', 'LINK_UPDATE', 'DOORS_LINK_IDENTITY', 'SUSPECT_CLEAR')
+                                                    ELSE g.action = 'MERGE' END))
+    ), item AS (
+      SELECT k.id AS "linkId", k.since, e.id, min(c."fromVersion") AS known, bool_or(c."changedAt" = k.since) AS opened
+        FROM clean k
+       CROSS JOIN LATERAL (
+             SELECT k."fromId" AS id UNION SELECT k."toId" UNION
+             SELECT o."originId" FROM "SuspectCause" o
+              WHERE o."projectId" = ${pid} AND o."linkId" = k.id AND o.status = 'open') e
+        LEFT JOIN "SuspectCause" c
+          ON c."projectId" = ${pid} AND c."linkId" = k.id AND c.status = 'open' AND c."originId" = e.id
+       GROUP BY k.id, k.since, e.id
+    )
+    SELECT i."linkId", i.id, v."itemKind" AS kind, v.version
+      FROM item i
+      LEFT JOIN "ItemVersion" v
+        ON v."itemKind" IN ('requirement', 'testcase') AND v."itemId" = i.id
+       AND v.version <= COALESCE(i.known, v.version)
+       AND v.version >= CASE WHEN i.opened THEN i.known ELSE COALESCE(
+             (SELECT max(p.version) FROM "ItemVersion" p
+               WHERE p."itemKind" = v."itemKind" AND p."itemId" = v."itemId" AND p.version <= COALESCE(i.known, p.version)
+                 AND p."changedAt" < i.since - interval '5 minutes'), 0) END
+     ORDER BY (i.id = ${change.id}) DESC, v.version`;
+  const failed = new Set();
+  const checked = new Map();
+  for (const r of rows) {
+    if (failed.has(r.linkId)) continue;
+    const key = `${r.id}:${r.version}`;
+    if (!checked.has(key)) checked.set(key, r.version === null ? null : await unchangedCodeTx(tx, r));
+    const code = checked.get(key);
+    if (code) codes.set(r.id, code);
+    else failed.add(r.linkId);
+  }
+  return { linkIds: uniq(rows.map((r) => r.linkId)).filter((id) => !failed.has(id)), codes };
+}
+
+/** Öğenin içeriği verilen sürümdekiyle aynıysa bugünkü kodu, değilse null. */
+async function unchangedCodeTx(tx, { kind, id, version }) {
+  const { suspectContentChangedTx } = await import('./versioning.js');
+  const [row] = await tx.$queryRaw`
+    SELECT v.data AS was, COALESCE(
+             (SELECT to_jsonb(r) FROM "Requirement" r WHERE r.id = v."itemId"),
+             (SELECT to_jsonb(t) FROM "TestCase" t WHERE t.id = v."itemId")) AS now
+      FROM "ItemVersion" v WHERE v."itemKind" = ${kind} AND v."itemId" = ${id} AND v.version = ${version}`;
+  if (!row?.now) return null;
+  // Kaldırılan alan tek yönde görünmez, bu yüzden iki yönlü bakılır.
+  if (await suspectContentChangedTx(tx, kind, row.was, row.now)) return null;
+  return (await suspectContentChangedTx(tx, kind, row.now, row.was)) ? null : row.now.text_id;
+}
+
 /** Tek degisiklikte "bag supheli" bildirimi yazilan en cok etkilenen oge. */
 export const SUSPECT_NOTIFY_MAX = 500;
 
 /**
  * D3: neden satirlari yazildiktan sonra (ayni transaction) etkilenen her oge icin TEK bildirim
  * (bag basina degil): incelenmesi gereken uc (kaynak degistiyse hedef, hedef degistiyse kaynak).
- * Alicilar: ogenin sorumlulari (assignee) ve izleyenleri (oge ya da icinde bulundugu belge).
+ * Alıcılar: öğenin sorumluları (assignee) ve izleyenleri (öğe ya da içinde bulunduğu doküman).
+ * Sorumlusu olmayan öğede doküman sahibi haber alır, yoksa şüpheli bağ kimseye düşmezdi.
  * Degisikligi yapan bildirim almaz; icerik / gizlilik suzgeci ve tercihler notify() icindedir.
  */
 async function notifySuspectTx(tx, pid, plan, originIds, ctx = {}) {
@@ -352,6 +471,15 @@ async function notifySuspectTx(tx, pid, plan, originIds, ctx = {}) {
     for (const r of [...rows[0], ...rows[1]]) add(r.id, r.assigneeId);
     for (const a of reqAssignees) add(a.requirementId, a.userId);
     for (const a of testAssignees) add(a.testCaseId, a.userId);
+    const unassigned = found.filter((id) => !recipientsOf.get(id).size && docOf.has(id));
+    if (unassigned.length) {
+      const docs = await tx.document.findMany({
+        where: { projectId: pid, id: { in: [...new Set(unassigned.map((id) => docOf.get(id)))] } },
+        select: { id: true, ownerId: true },
+      });
+      const ownerOf = new Map(docs.map((d) => [d.id, d.ownerId]));
+      for (const id of unassigned) add(id, ownerOf.get(docOf.get(id)));
+    }
     const watchersOfDoc = new Map();
     for (const w of watches) {
       if (w.entityType === 'document') {
@@ -368,7 +496,7 @@ async function notifySuspectTx(tx, pid, plan, originIds, ctx = {}) {
       if (!recipients.length) continue;
       const it = byId.get(id);
       const info = affected.get(id);
-      const title = `${it.code}: bağı şüpheli oldu`;
+      const title = `${it.code}: bağlantısı şüpheli oldu`;
       await notify(tx, {
         projectId: pid,
         type: 'link_suspect',
@@ -384,8 +512,8 @@ async function notifySuspectTx(tx, pid, plan, originIds, ctx = {}) {
         },
         title,
         // Degisen ogenin kodu yazilmaz: alici o ogeyi goremeyebilir (gizlilik / bilesen izni).
-        body: `${info.links.size} bağ şüpheli; bağlı bir öğe değişti.`,
-        mailLine: `${it.code} öğesinin ${info.links.size} bağı şüpheli oldu.`,
+        body: `${info.links.size} bağlantı şüpheli; bağlı bir öğe değişti.`,
+        mailLine: `${it.code} öğesinin ${info.links.size} bağlantısı şüpheli oldu.`,
         target: { page: 'item', projectId: pid, entityType: it.entityType, entityId: it.entityId },
         groupKey: `suspect:${it.entityType}:${it.entityId}`,
       });

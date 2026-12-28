@@ -12,9 +12,15 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import usePopupDismiss from '../../hooks/usePopupDismiss.js'
 import { actionOrigin, isMenuKey } from './actionContext.js'
+import ContextIcon, { hasIcon } from '../common/ContextIcon.jsx'
+import { IconCheck } from '../common/Icons.jsx'
+import { useMenuLabel } from '../common/Mark.jsx'
+import { useThemeTraits } from '../../utils/themeTraits.js'
+import { contextGroups } from './contextGroups.js'
 import './contextActions.css'
 import Tooltip from './Tooltip.jsx'
 import '../../styles/motion-shell.css'
+import { useLeavingRef } from '../../utils/glassMotion.js'
 import useViewportPopup from '../../hooks/useViewportPopup.js'
 
 function menuHost(button) {
@@ -68,24 +74,32 @@ export default function Menu({
   const origin = useRef(null)
   const pending = useRef(new Set())
   const listRef = useRef(null)
+  const listLeaving = useLeavingRef(listRef)
   const [open, setOpen] = useState(false)
   const [anchor, setAnchor] = useState(null)
   const [more, setMore] = useState(false)
   const enabled = items.filter((i) => i && !i.hidden)
   const en = typeof document !== 'undefined' && document.documentElement.lang.startsWith('en')
-  const grouped = context && enabled.length > 5
+  const groups = contextGroups(enabled, context)
+  // Menü satırı simge + yazıdır; simgesi olmayan satırın yazısı da aynı hizada başlar.
+  const { glyphs } = useThemeTraits()
+  const menuLabel = useMenuLabel()
+  const checked = (item) => glyphs && String(item.label).startsWith('✓ ')
+  const iconColumn = glyphs && enabled.some((item) => item.icon || hasIcon(item) || checked(item))
+  const grouped = groups.more.length > 0
   const visible = !grouped
-    ? enabled
+    ? [...groups.first, ...groups.last]
     : more
-      ? [{ key: '__back', label: en ? '‹ Back' : '‹ Geri', branch: false }, ...enabled.slice(3)]
+      ? [{ key: '__back', label: en ? '‹ Back' : '‹ Geri', branch: false }, ...groups.more]
       : [
-          ...enabled.slice(0, 3),
+          ...groups.first,
           {
             key: '__more',
-            label: en ? 'More Actions ›' : 'Diğer İşlemler ›',
+            label: en ? 'More actions ›' : 'Diğer işlemler ›',
             branch: true,
             separatorBefore: true,
           },
+          ...groups.last,
         ]
   const shown = open && enabled.length > 0
   const show = () => {
@@ -290,7 +304,7 @@ export default function Menu({
       {shown &&
         createPortal(
           <div
-            ref={listRef}
+            ref={listLeaving}
             id={id}
             role="menu"
             aria-label={label}
@@ -332,27 +346,36 @@ export default function Menu({
                     select(item)
                   }}
                   data-testid={item.testId}
-                  className={`flex w-full items-center gap-2 px-3 py-1.5 text-left outline-none focus:bg-ui-surface-3 ${
+                  className={`flex w-full items-center gap-2 px-3 py-1.5 text-left outline-none focus-visible:bg-ui-surface-3 ${
                     item.disabled
                       ? 'cursor-not-allowed text-ui-text-3 opacity-60'
                       : item.danger
-                        ? 'text-ui-err hover:bg-ui-err-bg focus:bg-ui-err-bg'
+                        ? 'text-ui-err hover:bg-ui-err-bg focus-visible:bg-ui-err-bg'
                         : 'text-ui-text hover:bg-ui-surface-3'
                   }`}
                 >
-                  {item.icon && (
-                    <span aria-hidden="true" className="shrink-0 text-ui-text-3">
-                      {item.icon}
+                  {(item.icon || context || iconColumn) && (
+                    <span
+                      aria-hidden="true"
+                      className={iconColumn ? 'gx-menu-icon' : 'shrink-0 text-ui-text-3'}
+                    >
+                      {checked(item) ? (
+                        <IconCheck size={14} />
+                      ) : (
+                        item.icon || ((context || hasIcon(item)) && <ContextIcon item={item} />)
+                      )}
                     </span>
                   )}
                   <span className="min-w-0 flex-1 whitespace-normal [overflow-wrap:anywhere]">
-                    {item.label}
+                    {checked(item) && <span className="sr-only">✓ </span>}
+                    {menuLabel(checked(item) ? item.label.slice(2) : item.label)[0]}
                     {item.disabled && (item.reason || item.description) && (
                       <span className="block text-xs font-normal">
                         {item.reason || item.description}
                       </span>
                     )}
                   </span>
+                  {menuLabel(item.label)[1]}
                   {item.shortcut && <kbd className="ui-kbd shrink-0">{item.shortcut}</kbd>}
                 </button>
               </div>

@@ -4,7 +4,8 @@
 //  süzgeç (adres sorgusu), haritada bul, bağ listesi sıralaması, not/çerçeve ölçüleri, geçmiş
 //  (geri al / yinele) yığını ve dışa aktarma dosya adı.
 // ============================================================================
-import { GRID, MAX_ZOOM, MIN_ZOOM, NODE_H, NODE_W, snap } from './engine/index.js'
+import { GRID, MAX_ZOOM, MIN_ZOOM, NODE_H, NODE_W, overlapsAny, snap } from './engine/index.js'
+import { foldLoose } from '../../utils/search.js'
 
 /** Blok rengi paleti (sunucu değerleri). '' = renksiz. */
 export const DOC_COLORS = ['', 'blue', 'green', 'amber', 'rose', 'violet', 'slate']
@@ -99,8 +100,10 @@ export function alignSnap(rect, others, k = 1, px = ALIGN_PX) {
   }
   const dx = best(xLines)
   const dy = best(yLines)
-  const x = dx != null ? rect.x + dx : snap(rect.x)
-  const y = dy != null ? rect.y + dy : snap(rect.y)
+  // Kayan nokta artığı (63.999…) kaydedilmesin.
+  const tidy = (v) => Math.round(v * 100) / 100
+  const x = dx != null ? tidy(rect.x + dx) : snap(rect.x)
+  const y = dy != null ? tidy(rect.y + dy) : snap(rect.y)
   const placed = { x, y, w: rect.w, h: rect.h }
   const guides = []
   const collect = (axis, lines) => {
@@ -180,15 +183,13 @@ export const filterActive = (f) => Boolean(f && (f.kinds?.size || f.statuses?.si
 
 // --- Haritada bul -----------------------------------------------------------------------------
 
-const fold = (s) => String(s || '').toLocaleLowerCase('tr-TR')
-
 /** Kod / kısa kod / başlığında aranan metin geçen belgeler, `order` sırasıyla. */
 export function searchMatches(documents, order, q) {
-  const needle = fold(q).trim()
+  const needle = foldLoose(q).trim()
   if (!needle) return []
   const hit = new Set(
     (documents || [])
-      .filter((d) => [d.code, d.shortCode, d.title].some((v) => fold(v).includes(needle)))
+      .filter((d) => [d.code, d.shortCode, d.title].some((v) => foldLoose(v).includes(needle)))
       .map((d) => d.id),
   )
   return (order || []).filter((id) => hit.has(id))
@@ -202,7 +203,7 @@ export function searchMatches(documents, order, q) {
  */
 export function sortLinkRows(rows, key = 'from', dir = 'asc') {
   const sign = dir === 'desc' ? -1 : 1
-  const text = (v) => fold(v)
+  const text = (v) => String(v || '').toLocaleLowerCase('tr-TR')
   return [...(rows || [])].sort((a, b) => {
     let c
     if (key === 'coverage' || key === 'suspect') {
@@ -263,11 +264,97 @@ export function frameMembers(frame, positions) {
       p.x >= frame.x &&
       p.y >= frame.y &&
       p.x + NODE_W <= frame.x + frame.w &&
-      p.y + NODE_H <= frame.y + frame.h
+      p.y + NODE_H <= frame.y + frame.h &&
+      !p.outsideFrames?.includes(frame.id)
     )
       members.set(id, p)
   }
   return members
+}
+
+// --- Klasör gibi çerçeve ------------------------------------------------------------------------
+//  Üyelik kartın yerinden çıkar. Tek istisna `outsideFrames`: kart, katlı bir çerçevenin gizli
+//  alanına bırakıldıysa o çerçevenin kimliği karta yazılır ve kart dışarıda kalır.
+
+const overFrame = (p, frame) => rectsOverlap({ x: p.x, y: p.y, w: NODE_W, h: NODE_H }, frame)
+
+/** Kartın üstüne bindiği çerçevelerin kimlikleri. */
+export const framesUnder = (p, frames) => frames.filter((f) => overFrame(p, f)).map((f) => f.id)
+
+const BESIDE_STEPS = 12
+/** Çerçevenin dört yanında, karta en yakın boş yer (başka karta ve çerçeveye binmez). */
+function besideFrame(p, frame, frames, others) {
+  const spots = []
+  for (let n = 0; n < BESIDE_STEPS; n++) {
+    const dx = GRID + n * (NODE_W + GRID)
+    const dy = GRID + n * (NODE_H + GRID)
+    spots.push(
+      { x: frame.x + frame.w + dx, y: p.y },
+      { x: frame.x - NODE_W - dx, y: p.y },
+      { x: p.x, y: frame.y + frame.h + dy },
+      { x: p.x, y: frame.y - NODE_H - dy },
+    )
+  }
+  const far = (s) => Math.hypot(s.x - p.x, s.y - p.y)
+  spots.sort((a, b) => far(a) - far(b))
+  return spots.find((s) => !framesUnder(s, frames).length && !overlapsAny(s, others)) || spots[0]
+}
+
+/**
+ * Açık çerçevenin alanında duran yabancı kartları yanına çeker (yalnız görünüm). Çerçeve
+ * katlanınca kart kendi yerinde görünür. Çekilecek kart yoksa aynı harita döner.
+ */
+export function settleOutside(positions, frames, folded) {
+  let next = null
+  for (const [id, p] of positions) {
+    if (!p.outsideFrames?.length) continue
+    const frame = frames.find(
+      (f) =>
+        p.outsideFrames.includes(f.id) &&
+        overFrame(p, f) &&
+        !(folded.has(f.id) && frameMembers(f, positions).size),
+    )
+    if (!frame) continue
+    next ??= new Map(positions)
+    const others = [...next].filter(([key]) => key !== id).map(([, o]) => o)
+    const spot = besideFrame(p, frame, frames, others)
+    next.set(id, {
+      ...spot,
+      outsideFrames: [...new Set([...p.outsideFrames, ...framesUnder(spot, frames)])],
+    })
+  }
+  return next || positions
+}
+
+const SLOT_TOP = 3 * GRID
+/**
+ * Katlı çerçevenin üstüne bırakılan kartlara çerçevenin içinde boş yer bulur; sığmazsa çerçeve
+ * aşağı doğru uzar. @returns {{ placed: Map, h: number }}
+ */
+export function slotsInFrame(frame, ids, positions) {
+  const own = new Set(ids)
+  const taken = [...frameMembers(frame, positions)].filter(([id]) => !own.has(id)).map(([, p]) => p)
+  const x0 = frame.w >= NODE_W + 2 * GRID ? frame.x + GRID : frame.x
+  const cols = Math.max(1, Math.floor((frame.x + frame.w - x0 + GRID) / (NODE_W + GRID)))
+  const rows = Math.floor((ANN_MAX - SLOT_TOP) / (NODE_H + GRID))
+  const placed = new Map()
+  let h = frame.h
+  for (const id of ids) {
+    let spot = { x: x0, y: frame.y + SLOT_TOP }
+    for (let i = 0; i < rows * cols; i++) {
+      const s = {
+        x: x0 + (i % cols) * (NODE_W + GRID),
+        y: frame.y + SLOT_TOP + Math.floor(i / cols) * (NODE_H + GRID),
+      }
+      if (overlapsAny(s, taken)) continue
+      spot = s
+      break
+    }
+    placed.set(id, spot)
+    taken.push(spot)
+    h = Math.max(h, spot.y + NODE_H + GRID - frame.y)
+  }
+  return { placed, h: Math.min(h, ANN_MAX) }
 }
 
 /** Notu / çerçeveyi taşı (ızgaraya yaslı). */

@@ -54,6 +54,6 @@ export function Select({ className = '', children, ...props }) {
   )
 }
 
-export function SearchInput({ className = '', ...props }) {
-  return <input type="search" {...props} className={`${CONTROL} ${className}`} />
-}
+export const SearchInput = forwardRef(function SearchInput({ className = '', ...props }, ref) {
+  return <input ref={ref} type="search" {...props} className={`${CONTROL} ${className}`} />
+})

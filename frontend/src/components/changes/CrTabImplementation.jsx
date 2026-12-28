@@ -9,9 +9,12 @@ import { getCrChanges } from '../../services/changeService.js'
 import { formatDateTime } from '../../utils/format.js'
 import { crErrorText } from './crUtils.js'
 import { BlockerList } from './CloseDialog.jsx'
+import { useCrItemCode } from './useCrItemCode.jsx'
+import { IconHistory } from '../common/Icons.jsx'
 
-export default function CrTabImplementation({ projectId, cr, onOpenSuspects }) {
+export default function CrTabImplementation({ projectId, cr, onOpenSuspects, onNavigate }) {
   const { t } = useLang()
+  const renderCode = useCrItemCode(projectId, onNavigate, cr.targets, 'scope')
   const [state, setState] = useState({ loading: true, rows: [], error: '' })
   useEffect(() => {
     let alive = true
@@ -25,7 +28,10 @@ export default function CrTabImplementation({ projectId, cr, onOpenSuspects }) {
   const done = cr.targets.filter((x) => x.status !== 'pending').length
   const pct = cr.targets.length ? Math.round((done / cr.targets.length) * 100) : 0
   return (
-    <div className="space-y-4" data-testid="cr-implementation">
+    <div
+      className="space-y-4 rounded-xl border border-ui-line bg-ui-surface shadow-e1 p-4"
+      data-testid="cr-implementation"
+    >
       <section>
         <h3 className="mb-1 text-sm font-semibold text-ui-text">{t('cr.impl.progress')}</h3>
         <div
@@ -47,7 +53,7 @@ export default function CrTabImplementation({ projectId, cr, onOpenSuspects }) {
         <ul className="mt-2 space-y-0.5 text-[13px]">
           {cr.targets.map((x) => (
             <li key={x.id} className="flex items-center gap-2">
-              <span className="whitespace-nowrap font-mono text-xs font-bold">{x.code}</span>
+              <span className="text-xs">{renderCode(x)}</span>
               <Badge
                 tone={
                   x.status === 'implemented' ? 'ok' : x.status === 'waived' ? 'warn' : 'neutral'
@@ -77,9 +83,9 @@ export default function CrTabImplementation({ projectId, cr, onOpenSuspects }) {
             {state.error}
           </p>
         ) : state.rows.length === 0 ? (
-          <EmptyState title={t('cr.impl.noVersions')} />
+          <EmptyState icon={<IconHistory size={32} />} title={t('cr.impl.noVersions')} />
         ) : (
-          <table className="w-full max-w-4xl text-left text-[13px]" data-testid="cr-versions">
+          <table className="w-full text-left text-[13px]" data-testid="cr-versions">
             <thead className="text-[11px] uppercase text-ui-text-3">
               <tr>
                 <th scope="col" className="py-1 pr-3">
@@ -101,7 +107,7 @@ export default function CrTabImplementation({ projectId, cr, onOpenSuspects }) {
             </thead>
             <tbody className="divide-y divide-ui-line">
               {state.rows.map((v) => (
-                <tr key={`${v.itemId}:${v.version}`}>
+                <tr key={`${v.itemId}:${v.version ?? v.changedAt}`}>
                   {/* Belge düğümünde `code` serbest başlık olabilir: o satır sarılır. */}
                   <td
                     className={`py-1 pr-3 font-mono text-xs font-bold ${
@@ -110,7 +116,10 @@ export default function CrTabImplementation({ projectId, cr, onOpenSuspects }) {
                   >
                     {v.code}
                   </td>
-                  <td className="py-1 pr-3 tabular-nums">v{v.version}</td>
+                  {/* DOCX / XLSX kaydında öğe sürümü yoktur, dokümanın sürümü yazılır. */}
+                  <td className="py-1 pr-3 tabular-nums">
+                    {v.version == null ? v.versionLabel || '—' : `v${v.version}`}
+                  </td>
                   <td className="py-1 pr-3">{v.changedByName}</td>
                   <td className="py-1 pr-3 text-xs text-ui-text-3">
                     {formatDateTime(v.changedAt)}

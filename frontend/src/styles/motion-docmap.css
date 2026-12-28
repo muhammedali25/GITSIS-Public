@@ -174,6 +174,81 @@
   stroke-opacity: 0;
   transition: stroke-opacity 140ms ease-out;
 }
+/* Cam düzende renk yalnız dikkat isteyen durumdadır; etiketin çevresi kartın kenarından parlak olmaz. */
+[data-palette='modern'] .dm-canvas .dm-note-info {
+  color: rgb(var(--ui-text-2));
+}
+.dark[data-palette='modern'] .dm-canvas {
+  --ui-node-pill-line: 0.34;
+}
+/* Bilgi satırı yokken de kartlar sayfa başlığına yapışmaz. */
+[data-palette='modern']
+  .gx-map-page.gx-map-page:has(
+    > .gx-page-bar + [data-testid='document-map'] > .dm-canvas:first-child
+  ) {
+  gap: 0.75rem;
+}
+/* Zemin noktaları tuvalin üst ve sol çizgisinde başlar: başlık ve bilgi satırındaki yazıların arasına
+   noktalama işareti gibi girmez. */
+[data-palette='modern'] .gx-map-page .dm-canvas.dm-canvas > svg:first-child > rect {
+  x: 0;
+  y: 0;
+  width: calc(100% + 60rem);
+  height: calc(100% + 40rem);
+}
+/* Açılan bölümün tablosu ikinci bir kutu değildir: çizgileri bölümün kenarından kenarına gider. */
+[data-palette='modern'] .gx-map-page > [data-testid='unfiled-section'][data-open='true'] {
+  padding: 0.5rem 1rem;
+}
+[data-palette='modern'] .gx-map-page .gx-unfiled-table {
+  margin-inline: -1rem;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+/* Şüpheli bağlantıyı etiketteki nokta söyler; çizgi ikinci bir renge boyanmaz. */
+[data-palette='modern'] .dm-suspect-flow[data-marked] {
+  opacity: 0;
+}
+/* Durum kartın kendi kenarını boyar: dışarıda ikinci bir halka ve ışık yoktur. Seçili kartın kenarı
+   iki piksel, bağlı kartlarınki bir piksel ve daha soluktur. */
+[data-palette='modern'] .dm-canvas .dm-node[data-chain='near'] {
+  --gx-ring: inset 0 0 0 1px rgb(var(--ui-accent) / 0.6);
+}
+[data-palette='modern'] .dm-canvas .dm-node[data-chain='far'] {
+  --gx-ring: inset 0 0 0 1px rgb(var(--ui-accent) / 0.3);
+}
+[data-palette='modern'] .dm-canvas .dm-node[data-target='candidate'] {
+  --gx-ring: inset 0 0 0 1px rgb(var(--ui-ok));
+}
+[data-palette='modern'] .dm-canvas .dm-node[data-target='candidate'] .dm-card {
+  border-color: rgb(var(--ui-ok));
+}
+[data-palette='modern'] .dm-canvas .dm-node[data-selected='true'] {
+  --gx-ring: inset 0 0 0 1px rgb(var(--ui-accent));
+}
+[data-palette='modern'] .dm-canvas .dm-node[data-selected='true'] .dm-card {
+  border-color: rgb(var(--ui-accent));
+}
+/* Kartın araçları ve ipucu harita araçlarıyla aynı camdır. */
+[data-palette='modern'] .gx-map-actions {
+  border: 0;
+  border-radius: 1.125rem;
+  background: rgb(var(--ui-glass-tint) / var(--ui-glass-shell));
+  box-shadow: var(--ui-glass-edge-inset), var(--ui-glass-lift);
+  -webkit-backdrop-filter: var(--ui-glass-filter);
+  backdrop-filter: var(--ui-glass-filter);
+}
+[data-palette='modern'] .dm-canvas > .dm-hint {
+  position: absolute;
+  border-radius: 1.125rem;
+}
+/* Kişi simgesi sürümün sağ kenarıyla ve durum satırının ortasıyla hizalıdır. */
+.dm-node > [data-testid='live-people-map'] {
+  right: 10px;
+  bottom: 8px;
+}
 .dm-edge-kind-satisfies {
   color: rgb(var(--ui-accent));
 }
@@ -190,9 +265,10 @@
   color: rgb(var(--ui-text-3));
 }
 .dm-pill-bg {
-  fill: rgb(var(--ui-surface));
+  /* Etiket <use> ile ikinci kez çizilir; tema oraya yalnız değişkenle ulaşır. */
+  fill: var(--ui-node-pill, rgb(var(--ui-surface)));
   stroke: currentColor;
-  stroke-opacity: 0.55;
+  stroke-opacity: var(--ui-node-pill-line, 0.55);
 }
 .dm-pill-text {
   fill: rgb(var(--ui-text));
@@ -294,8 +370,8 @@
 
 /* Etki yolu hareketten bağımsız olarak iki kart arasında tam boy kalır. */
 .dm-impact {
-  max-width: min(23rem, calc(100% - 1.5rem));
-  max-height: 42%;
+  width: min(20rem, calc(100% - 1.5rem));
+  max-height: 60%;
   overflow: auto;
   overflow-wrap: anywhere;
   touch-action: pan-y;
@@ -597,6 +673,10 @@
 .dm-edge {
   pointer-events: visiblePainted;
 }
+.dm-edge-label-top {
+  cursor: pointer;
+  pointer-events: visiblePainted;
+}
 
 /* --- Zincir vurgusu (madde 14), süzgeç soluklaştırma (madde 6, 17), bul (madde 3) -------------- */
 .dm-node[data-chain='near'] .dm-card {
@@ -678,7 +758,7 @@
   color: rgb(var(--dm-i));
 }
 
-/* A folded frame is a view control. It never becomes a link or drag target. */
+/* A folded frame behaves like a folder: cards can be dropped on it, but it is never a link target. */
 .dm-deck {
   pointer-events: none;
   overflow-anchor: none;
@@ -699,6 +779,11 @@
 }
 .dm-deck[data-tight] .dm-fold-button {
   top: -32px;
+}
+/* Kart tam üstündeyken "bırakınca içine girer" işareti. */
+.dm-deck[data-receiving] .dm-deck-face {
+  outline: 3px solid rgb(var(--ui-accent));
+  outline-offset: 3px;
 }
 .dm-fold-button {
   pointer-events: auto;
@@ -732,6 +817,9 @@
 }
 .dm-deck:not([data-folded], [data-gathering]) .dm-deck-face {
   display: none;
+}
+.dm-deck[data-folded] .dm-fold-button {
+  touch-action: none;
 }
 .dm-deck:is([data-folded], [data-gathering]) .dm-fold-button {
   inset: 0;

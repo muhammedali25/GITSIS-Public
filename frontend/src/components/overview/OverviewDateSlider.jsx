@@ -1,13 +1,14 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { useReducedMotion } from '../../hooks/useMotionValue.js'
-import { formatDate, formatNumber } from '../../utils/format.js'
-import { IconChevron, IconDoc, IconLink } from '../common/Icons.jsx'
+import { formatNumber } from '../../utils/format.js'
+import HeadingHelp from '../common/HeadingHelp.jsx'
+import { IconChevron } from '../common/Icons.jsx'
 import { isCount } from './overviewIssues.js'
+import { shortDay } from './overviewCharts.js'
 import { overviewDays } from './overviewDays.js'
 
 const label = (doc) => doc?.code || doc?.title || '—'
-const date = (day) => formatDate(day, { timeZone: 'UTC' })
 const number = (n) => (isCount(n) ? formatNumber(n) : '—')
 
 export default function OverviewDateSlider({ data, title }) {
@@ -36,8 +37,8 @@ export default function OverviewDateSlider({ data, title }) {
   const actionKey = 'audit.action.' + action?.action
   const actionName = action && t(actionKey) !== actionKey ? t(actionKey) : t('ovi.documentActivity')
   const activity = action ? label(byId.get(action.documentId)) + ' · ' + actionName : ''
-  const currentDate = date(row.day) + ' UTC'
-  const previousDate = previous && date(previous.day)
+  const currentDate = shortDay(row.day)
+  const previousDate = previous && shortDay(previous.day)
   const step = (i) => setSelection({ day: days[i].day, atEnd: i === 0 || i === days.length - 1 })
   const showTotal = data.availability?.aggregates !== false
   const creationCount = (rows) =>
@@ -48,13 +49,26 @@ export default function OverviewDateSlider({ data, title }) {
     ['verified', en ? 'Verified Requirements' : 'Doğrulanan Gereksinimler'],
     ['covered', en ? 'Upstream Coverage' : 'Üst Bağ Kapsamı'],
   ]
+  const help =
+    (en
+      ? 'Only days with records. Creations refer to documents and links still visible. Test counts and metrics come from that day’s snapshot. Changes compare counts with the date shown. — means unavailable.'
+      : 'Yalnızca kayıtlı günler gösterilir. Oluşturma sayıları bugün görünen doküman ve bağlarla sınırlıdır. Test sayısı ve metrikler o günün ölçümüdür. Farklar altta yazan tarihteki sayıya göredir. — veri olmadığını gösterir.') +
+    (partial ? (en ? ' Records may be incomplete.' : ' Kayıtlar eksik olabilir.') : '')
   return (
     <section aria-label={title} className="ov-day space-y-3 text-xs">
+      <div className="flex min-h-7 items-start justify-between gap-4 text-ui-text-2">
+        <HeadingHelp title={title} help={help}>
+          <h4 className="font-semibold">{title}</h4>
+        </HeadingHelp>
+        <p key={activity} className="min-w-0 truncate leading-7" title={activity}>
+          {activity}
+        </p>
+      </div>
       <div className="ov-day-controls tabular-nums">
         <button
           type="button"
           className="ui-focus ov-step"
-          aria-label={en ? 'Previous record' : 'Önceki Kayıt'}
+          aria-label={en ? 'Previous record' : 'Önceki kayıt'}
           disabled={!pos}
           onClick={() => step(pos - 1)}
         >
@@ -76,7 +90,7 @@ export default function OverviewDateSlider({ data, title }) {
         <button
           type="button"
           className="ui-focus ov-step"
-          aria-label={en ? 'Next record' : 'Sonraki Kayıt'}
+          aria-label={en ? 'Next record' : 'Sonraki kayıt'}
           disabled={pos === days.length - 1}
           onClick={() => step(pos + 1)}
         >
@@ -91,24 +105,23 @@ export default function OverviewDateSlider({ data, title }) {
         </span>
       </div>
       <div className="ov-day-values" data-motion-enabled={Boolean(selection && !reduced)}>
-        <dl className="grid gap-2">
+        <dl className="grid">
           {[
-            [en ? 'New Documents' : 'Yeni Dokümanlar', row.documents, IconDoc, label],
+            [en ? 'New Documents' : 'Yeni Dokümanlar', row.documents, label],
             [
               en ? 'New Document Links' : 'Yeni Doküman Bağları',
               row.links,
-              IconLink,
               (link) =>
                 label(byId.get(link.fromDocumentId)) + ' → ' + label(byId.get(link.toDocumentId)),
             ],
-          ].map(([name, items, Icon, describe]) => {
+          ].map(([name, items, describe]) => {
             const sample = items.slice(0, 2).map(describe).join(' · ')
             const count = creationCount(items)
             return (
               <div key={name}>
                 <dt>{name}</dt>
-                <dd key={count} data-missing={count === '—'} className="flex items-center gap-2">
-                  <Icon size={15} /> {count}
+                <dd key={count} data-missing={count === '—'}>
+                  {count}
                 </dd>
                 <dd key={'sample-' + sample} className="truncate" title={sample}>
                   {sample}
@@ -142,16 +155,10 @@ export default function OverviewDateSlider({ data, title }) {
             )
           })}
         </dl>
-        <p key={activity} className="mt-2 h-5 truncate text-ui-text-2" title={activity}>
-          {activity}
+        <p id={hint} hidden>
+          {help}
         </p>
       </div>
-      <p id={hint} className="leading-5 text-ui-text-2">
-        {en
-          ? 'Only days with records. Creations refer to documents and links still visible. Test counts and metrics come from that day’s snapshot. Changes compare counts with the date shown. — means unavailable.'
-          : 'Yalnızca kayıtlı günler gösterilir. Oluşturma sayıları bugün görünen doküman ve bağlarla sınırlıdır. Test sayısı ve metrikler o günün ölçümüdür. Farklar altta yazan tarihteki sayıya göredir. — veri olmadığını gösterir.'}
-        {partial && (en ? ' Records may be incomplete.' : ' Kayıtlar eksik olabilir.')}
-      </p>
     </section>
   )
 }

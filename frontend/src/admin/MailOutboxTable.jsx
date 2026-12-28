@@ -6,7 +6,9 @@
 import { useEffect, useState } from 'react'
 import { useLang } from '../context/LanguageContext.jsx'
 import { formatDateTime } from '../utils/format.js'
+import ListCard from '../components/common/ListCard.jsx'
 import { Select } from '../components/ui/index.js'
+import { AdminLoading, AdminNote } from './AdminParts.jsx'
 import { listMailOutbox } from '../services/notificationService.js'
 
 export const OUTBOX_STATUSES = ['pending', 'sent', 'dead']
@@ -14,7 +16,7 @@ export const OUTBOX_STATUSES = ['pending', 'sent', 'dead']
 const fmt = (iso) => (iso ? formatDateTime(iso) || '—' : '—')
 
 export default function MailOutboxTable({ status, onStatusChange }) {
-  const { t, lang } = useLang()
+  const { t } = useLang()
   const [st, setSt] = useState({ loading: true, rows: [], error: null })
 
   useEffect(() => {
@@ -35,13 +37,13 @@ export default function MailOutboxTable({ status, onStatusChange }) {
   }, [status, t])
 
   return (
-    <div className="card space-y-3 p-5" data-testid="outbox-table">
-      <div className="flex items-center gap-2">
-        <label htmlFor="outbox-status" className="text-sm font-semibold">
-          {t('eke.outbox.status')}
-        </label>
+    <ListCard
+      id="outbox-title"
+      title={t('adp.smtp.outbox')}
+      data-testid="outbox-table"
+      tools={
         <Select
-          id="outbox-status"
+          aria-label={t('eke.outbox.status')}
           value={status || ''}
           onChange={(e) => onStatusChange(e.target.value)}
           data-testid="outbox-status"
@@ -53,50 +55,48 @@ export default function MailOutboxTable({ status, onStatusChange }) {
             </option>
           ))}
         </Select>
-      </div>
-      {st.error && (
-        <p role="alert" className="text-sm text-rose-600">
+      }
+    >
+      {st.error ? (
+        <AdminNote tone="err" inline role="alert" className="min-h-11 px-4">
           {st.error}
-        </p>
-      )}
-      {!st.error && !st.loading && st.rows.length === 0 && (
-        <p className="text-sm text-slate-500">{t('eke.outbox.empty')}</p>
-      )}
-      {st.rows.length > 0 && (
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead>
-              <tr className="text-xs text-slate-500">
-                <th className="py-1 pr-3">{t('eke.outbox.to')}</th>
-                <th className="py-1 pr-3">{t('eke.outbox.subject')}</th>
-                <th className="py-1 pr-3">{t('eke.outbox.status')}</th>
-                <th className="py-1 pr-3">{t('eke.outbox.attempts')}</th>
-                <th className="py-1 pr-3">{t('eke.outbox.created')}</th>
-                <th className="py-1">{t('eke.outbox.lastError')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {st.rows.map((r) => (
-                <tr
-                  key={r.id}
-                  className="border-t border-slate-200 align-top dark:border-slate-700"
-                >
-                  <td className="py-1 pr-3">{r.toAddress}</td>
-                  <td className="py-1 pr-3">{r.subject}</td>
-                  <td className="py-1 pr-3">
-                    {t(`eke.outbox.s.${r.status}`) === `eke.outbox.s.${r.status}`
-                      ? r.status
-                      : t(`eke.outbox.s.${r.status}`)}
-                  </td>
-                  <td className="py-1 pr-3">{r.attempts}</td>
-                  <td className="py-1 pr-3">{fmt(r.createdAt, lang)}</td>
-                  <td className="py-1 text-rose-700 dark:text-rose-300">{r.lastError || '—'}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        </AdminNote>
+      ) : st.loading && !st.rows.length ? (
+        <div className="py-3">
+          <AdminLoading />
         </div>
+      ) : st.rows.length === 0 ? (
+        <p className="px-4 py-3 text-[13px] text-ui-text-2">{t('eke.outbox.empty')}</p>
+      ) : (
+        <table className="gx-admin-table">
+          <thead>
+            <tr>
+              <th className="w-[20%]">{t('eke.outbox.to')}</th>
+              <th>{t('eke.outbox.subject')}</th>
+              <th className="w-28">{t('eke.outbox.status')}</th>
+              <th className="w-24 text-right">{t('eke.outbox.attempts')}</th>
+              <th className="w-40">{t('eke.outbox.created')}</th>
+              <th className="w-[24%]">{t('eke.outbox.lastError')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {st.rows.map((r) => (
+              <tr key={r.id} className="text-ui-text-2">
+                <td className="text-ui-text">{r.toAddress}</td>
+                <td>{r.subject}</td>
+                <td>
+                  {t(`eke.outbox.s.${r.status}`) === `eke.outbox.s.${r.status}`
+                    ? r.status
+                    : t(`eke.outbox.s.${r.status}`)}
+                </td>
+                <td className="tabular-nums lg:text-right">{r.attempts}</td>
+                <td className="whitespace-nowrap tabular-nums">{fmt(r.createdAt)}</td>
+                <td>{r.lastError || '—'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       )}
-    </div>
+    </ListCard>
   )
 }

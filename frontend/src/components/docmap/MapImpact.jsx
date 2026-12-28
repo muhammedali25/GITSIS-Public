@@ -1,74 +1,117 @@
+// ============================================================================
+//  MapImpact.jsx — Etki incelemesi: seçili kartın izi açıkken sol altta duran küçük panel. İzi kartın
+//  menüsü ya da "I" tuşu açar; panel açılınca odak kapatma düğmesine gelir, kapanınca karta döner.
+//  Bağlantılar kodla yazılır; tam adlar ipucunda ve ekran okuyucudadır.
+// ============================================================================
+import { useLayoutEffect } from 'react'
+import HeadingHelp from '../common/HeadingHelp.jsx'
+import Mark from '../common/Mark.jsx'
+import { IconClose } from '../common/Icons.jsx'
+import { Button, IconButton } from '../ui/index.js'
+import { SEGMENT } from '../ui/Tabs.jsx'
 import { mapImpactMotionKeys } from '../../i18n/mapImpactMotionKeys.js'
+import { docName, relationLabel } from '../../utils/documentRelations.js'
+import { codeOf } from './mapText.js'
 
-export default function MapImpact({ lang, t, origin, trace, label, trigger, onToggle, onReview }) {
+export default function MapImpact({
+  lang,
+  t,
+  byId,
+  origin,
+  trace,
+  traces,
+  label,
+  closeRef,
+  onClose,
+  onDirection,
+  onReview,
+  style,
+}) {
   const copy = mapImpactMotionKeys[lang] || mapImpactMotionKeys.tr
-  const stop = trace?.stop
-  const count = trace ? trace.docs.size - 1 : 0
-  const warning = stop && t('dmap.edge.suspect', { n: stop.suspect })
+  const { stop } = trace
+  const up = trace.direction === 'up'
+  const count = trace.docs.size - 1
+  useLayoutEffect(() => closeRef.current?.focus({ preventScroll: true }), [closeRef])
+  const line = (link) => (
+    <>
+      <span aria-hidden="true" title={label(link)}>
+        {codeOf(byId.get(link.fromDocumentId))} <Mark>→</Mark> {codeOf(byId.get(link.toDocumentId))}{' '}
+        · {relationLabel(t, link)}
+      </span>
+      <span className="sr-only">{label(link)}</span>
+      {link === stop && ` · ${t('dmap.panel.suspect', { n: stop.suspect })}`}
+    </>
+  )
   return (
     <div
       data-dm-overlay=""
-      className="dm-impact absolute bottom-3 left-3 z-20 rounded-lg border border-ui-line bg-ui-surface text-xs text-ui-text shadow-e2"
+      className="dm-impact absolute z-20 flex flex-col gap-2 rounded-xl border border-ui-line bg-ui-surface py-2 pl-4 text-[13px] leading-5 text-ui-text shadow-e2"
+      style={style}
       onPointerDown={(event) => event.stopPropagation()}
     >
-      <div className="flex flex-wrap items-center gap-1 p-1">
-        <button
-          type="button"
-          ref={trigger}
-          aria-expanded={Boolean(trace)}
-          aria-keyshortcuts="I"
-          className="ui-focus rounded-md bg-ui-accent-soft px-2 py-1.5 font-semibold text-ui-accent-soft-fg"
-          onClick={onToggle}
+      <div className="flex shrink-0 items-start gap-1 pr-2">
+        <div className="min-w-0 flex-1">
+          <HeadingHelp title={copy.title} help={count > 0 ? (up ? copy.hintUp : copy.hint) : ''}>
+            <h3 className="truncate text-sm font-semibold leading-7" title={docName(origin)}>
+              {copy.title} · {codeOf(origin)}
+            </h3>
+          </HeadingHelp>
+        </div>
+        <IconButton
+          size="sm"
+          ref={closeRef}
+          label={copy.close}
+          aria-keyshortcuts="Escape"
+          onClick={onClose}
         >
-          {trace ? copy.close : copy.show}
-          {!trace && (
-            <kbd aria-hidden="true" className="ml-2 font-mono">
-              I
-            </kbd>
-          )}
-        </button>
-        {stop && (
+          <IconClose size={14} />
+        </IconButton>
+      </div>
+      <div
+        role="group"
+        aria-label={t('ie.direction')}
+        className={`${SEGMENT.wrap} mr-4 shrink-0 self-start`}
+      >
+        {['down', 'up'].map((dir) => (
           <button
+            key={dir}
             type="button"
-            className="ui-focus rounded-md bg-ui-accent px-2 py-1.5 font-semibold text-ui-accent-fg"
-            onClick={() => onReview(stop)}
+            aria-pressed={trace.direction === dir}
+            className={SEGMENT.item(trace.direction === dir)}
+            onClick={() => onDirection(dir)}
           >
-            {copy.review}
+            <span aria-hidden="true">
+              <Mark>{dir === 'up' ? '↑' : '↓'}</Mark>
+            </span>
+            {t(`ie.dir.${dir}`)} ({traces[dir].docs.size - 1})
           </button>
-        )}
+        ))}
       </div>
-      <div role="status" aria-atomic="true">
-        {trace && (
-          <div className="space-y-1 px-3 pb-2">
-            <strong>
-              {copy.title} · {origin}
-            </strong>
-            <p>
-              {count ? copy.count(count) : copy.empty} {count > 0 && copy.hint}
-            </p>
-            {stop && (
-              <p className="font-semibold text-ui-warn">
-                {copy.stop} {label(stop)} · {warning}
-              </p>
-            )}
-            {trace.references.length > 0 && <p>{copy.references}</p>}
-          </div>
+      <div role="status" aria-atomic="true" className="pr-4 text-ui-text-2">
+        <p>{count ? copy.count(count) : up ? copy.emptyUp : copy.empty}</p>
+        {stop && (
+          <p>
+            <span className="block text-ui-warn">{copy.stop}</span> {line(stop)}
+          </p>
         )}
+        {trace.references.length > 0 && <p>{copy.references}</p>}
       </div>
-      {trace && (count > 0 || trace.references.length > 0) && (
-        <details className="px-3 pb-2">
-          <summary className="ui-focus cursor-pointer text-ui-accent-soft-fg">
-            {copy.details}
-          </summary>
+      {stop && (
+        <Button variant="soft" className="shrink-0 self-start" onClick={() => onReview(stop)}>
+          {copy.review}
+        </Button>
+      )}
+      {(count > 0 || trace.references.length > 0) && (
+        <details className="pr-4 text-ui-text-2">
+          <summary className="ui-focus cursor-pointer rounded">{copy.details}</summary>
           <ul className="space-y-1 pt-1">
             {[...trace.steps.values()].map(({ link, depth }) => (
               <li key={link.id}>
-                {copy.depth(depth)} · {label(link)}
-                {link === stop && ` · ${warning}`}
+                {copy.depth(depth)} · {line(link)}
               </li>
             ))}
             {trace.references.map((link) => (
-              <li key={link.id}>{label(link)}</li>
+              <li key={link.id}>{line(link)}</li>
             ))}
           </ul>
         </details>

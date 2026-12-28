@@ -4,6 +4,7 @@
 //  /access cevabindan gelir; buradaki yetenekler kullaniciya aittir:
 //    capabilities.createProject  — yeni proje acabilir
 //    capabilities.admin          — yonetim konsoluna girer
+//    capabilities.projectDeletions — silinen projelerin gerekcelerini okur
 //  Eski oturumlarda `capabilities` yoktur; o durumda eski kurala dusulur.
 // ============================================================================
 
@@ -24,10 +25,13 @@ export function canCreateProjects(user) {
 }
 
 /**
- * Silinen projelerin gerekce gecmisi (GET /api/project-deletions): sunucu proje DISI uclarda
- * `requirePM` ile SISTEM rolunu (User.roleKey === 'pm') arar; `create_project` yetenegi
- * bunu saglamaz. Dugme tam olarak sunucunun kabul ettigi kosulda gosterilir.
+ * Silinen projelerin gerekce gecmisi (GET /api/project-deletions): sunucu, yoneticinin verdigi
+ * Proje Yurutucusu rolunu arar. Yalniz projeden gelen rol ve `create_project` yetenegi bunu
+ * saglamaz. Dugme tam olarak sunucunun kabul ettigi kosulda gosterilir.
  */
 export function canViewProjectDeletions(user) {
-  return Boolean(user) && user.roleKey === 'pm'
+  if (!user) return false
+  if (typeof user.capabilities?.projectDeletions === 'boolean')
+    return user.capabilities.projectDeletions
+  return user.roleKey === 'pm'
 }

@@ -5,6 +5,7 @@
 //  dış tip ve durum listelerinden seçilir; sına yapılmadıysa kimlik elle yazılır. Öncelik kimlikleri sına
 //  yanıtındaki seçeneklerden seçilir; sınama öncesi elle kimlik girişi de korunur.
 // ============================================================================
+import Mark from '../../../components/common/Mark.jsx'
 import { useLang } from '../../../context/LanguageContext.jsx'
 import useDataModel from '../../../hooks/useDataModel.js'
 import { Button, Field, Input, Select } from '../../../components/ui/index.js'
@@ -191,7 +192,7 @@ export default function MappingEditor({
                   aria-label={t('int.map.removeRow')}
                   onClick={() => set({ statusSuggestions: rows.filter((_, j) => j !== i) })}
                 >
-                  ✕
+                  <Mark>✕</Mark>
                 </Button>
               )}
             </li>

@@ -1,8 +1,10 @@
 // ============================================================================
-//  SignaturesPanel.jsx — Baseline imza durumu tablosu: anlam, kişi, karar, açıklama, zaman, geçerlilik.
+//  SignaturesPanel.jsx — Sürümün onayı ve imza durumu tablosu: anlam, kişi, karar, açıklama, zaman,
+//  geçerlilik.
 //  Bekleyen imzacı satırında "İmzala" (kendi satırın); proje liderinde imzacı ekleme / imzalamamış
 //  imzacıyı kaldırma (gerekçeli). Eksik zorunlu anlam uyarısı gösterilir.
 // ============================================================================
+import Mark from '../common/Mark.jsx'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { useAuth } from '../../context/AuthContext.jsx'
@@ -15,13 +17,15 @@ import {
   getSignatureRoles,
   removeSignatory,
 } from '../../services/docBaselineService.js'
-import { SignatureStatusBadge, IntegrityBadge } from './BaselineList.jsx'
+import { SignatureStatusBadge } from './BaselineList.jsx'
 import BaselineSignDialog from './BaselineSignDialog.jsx'
 import SignatoryPicker from './SignatoryPicker.jsx'
 import {
   DECISION_GLYPH,
   DECISION_TONE,
+  approvalText,
   baselineErrorText,
+  missingMeaningNames,
   pendingSignaturesOf,
 } from './baselineUtils.js'
 
@@ -33,7 +37,7 @@ export default function SignaturesPanel({
   autoSign = false,
   readOnly = false,
 }) {
-  const { t } = useLang()
+  const { t, lang } = useLang()
   const { currentUser, isProjectLead, can } = useAuth()
   // V4: imzacı atama proje lideri ya da `manage_baselines` izniyle (sunucudaki kapıyla aynı).
   const canAssign = !readOnly && Boolean(isProjectLead || can?.('manage_baselines'))
@@ -46,6 +50,9 @@ export default function SignaturesPanel({
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const safety = baseline?.kind === 'safety'
+  const approval = baseline?.approval
+  // Süreçte onaylanan sürüme imzacı eklenmediyse eksik bir şey yoktur.
+  const unsignedApproval = Boolean(approval) && !baseline.signatories?.length
   const mine = useMemo(
     () => pendingSignaturesOf(baseline, currentUser?.id),
     [baseline, currentUser],
@@ -95,12 +102,12 @@ export default function SignaturesPanel({
         <h3 id="sig-h" className="text-sm font-bold text-ui-text">
           {t('bl.sig.title')}
         </h3>
-        <SignatureStatusBadge summary={baseline.signature} />
-        <IntegrityBadge integrity={baseline.integrity} />
+        <SignatureStatusBadge summary={baseline.signature} approval={approval} />
+        <span className="flex-1" />
         {!readOnly && mine.length > 0 && (
           <Button
             size="sm"
-            variant="primary"
+            variant="soft"
             onClick={() => setSignOpen(true)}
             data-testid="sign-open"
           >
@@ -114,9 +121,20 @@ export default function SignaturesPanel({
         )}
       </div>
       {safety && <p className="text-[13px] text-ui-text-3">{t('bl.sig.safetyNote')}</p>}
-      {baseline.signature?.missingMeanings?.length > 0 && (
+      {approval && (
+        <div className="text-[13px] text-ui-text-2" data-testid="sig-approval">
+          <p>{approvalText(approval, t)}</p>
+          {approval.publishedBy && (
+            <p>{t('bl.approval.published', { name: approval.publishedBy })}</p>
+          )}
+        </div>
+      )}
+      {baseline.signature?.missingMeanings?.length > 0 && !unsignedApproval && (
         <p className="text-[13px] text-ui-warn" data-testid="sig-missing">
-          ! {t('bl.sig.missing', { list: baseline.signature.missingMeanings.join(', ') })}
+          !{' '}
+          {t('bl.sig.missing', {
+            list: missingMeaningNames(baseline.signature, lang, baseline.signatories).join(', '),
+          })}
         </p>
       )}
       {error && (
@@ -158,7 +176,7 @@ export default function SignaturesPanel({
       )}
       {(baseline.signatories || []).length === 0 ? (
         <p className="text-[13px] text-ui-text-3" data-testid="sig-empty">
-          {t('bl.sig.noSignatories')}
+          {t(unsignedApproval ? 'bl.sig.noneApproved' : 'bl.sig.noSignatories')}
         </p>
       ) : (
         <div className="overflow-x-auto rounded-md border border-ui-line">
@@ -224,7 +242,7 @@ export default function SignaturesPanel({
                           data-testid={`sig-remove-${s.id}`}
                           aria-label={t('bl.sig.remove', { name: s.userName || nameOf(s.userId) })}
                         >
-                          ×
+                          <Mark>×</Mark>
                         </Button>
                       )}
                     </td>

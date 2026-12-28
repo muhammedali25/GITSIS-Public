@@ -12,10 +12,12 @@
 import { useEffect, useState } from 'react'
 import Modal from '../common/Modal.jsx'
 import { useLang } from '../../context/LanguageContext.jsx'
+import { useSafeAuth } from '../../hooks/useSafeAuth.js'
 import { errorText } from '../../utils/errors.js'
 
 export default function PrefixModal({ open, currentPrefix, sampleTextId, onClose, onSubmit }) {
   const { t } = useLang()
+  const mayRename = useSafeAuth().can('change_text_id')
   const [value, setValue] = useState(currentPrefix || '')
   const [migrate, setMigrate] = useState(true)
   const [error, setError] = useState('')
@@ -38,7 +40,7 @@ export default function PrefixModal({ open, currentPrefix, sampleTextId, onClose
     setBusy(true)
     setError('')
     try {
-      await onSubmit(clean, migrate)
+      await onSubmit(clean, mayRename && migrate)
       onClose()
     } catch (err) {
       setError(errorText(err, t, t('form.saveError')))
@@ -48,8 +50,28 @@ export default function PrefixModal({ open, currentPrefix, sampleTextId, onClose
   }
 
   return (
-    <Modal persistent open={open} onClose={onClose} title={t('prefix.title')}>
-      <form onSubmit={handleSubmit} className="space-y-4">
+    <Modal
+      persistent
+      open={open}
+      onClose={onClose}
+      title={t('prefix.title')}
+      footer={
+        <>
+          <button
+            type="submit"
+            form="prefix-form"
+            className="btn-primary"
+            disabled={busy || !changed}
+          >
+            {t('prefix.submit')}
+          </button>
+          <button type="button" onClick={onClose} className="btn-secondary" disabled={busy}>
+            {t('form.cancel')}
+          </button>
+        </>
+      }
+    >
+      <form id="prefix-form" onSubmit={handleSubmit} className="space-y-4">
         <p className="text-xs leading-relaxed text-slate-500 dark:text-slate-400">
           {t('prefix.hint')}
         </p>
@@ -93,31 +115,24 @@ export default function PrefixModal({ open, currentPrefix, sampleTextId, onClose
           </div>
         </div>
 
-        <label className="flex items-start gap-2 text-sm">
-          <input
-            type="checkbox"
-            checked={migrate}
-            onChange={(e) => setMigrate(e.target.checked)}
-            disabled={busy}
-            data-testid="prefix-migrate"
-            className="mt-0.5 accent-brand-600"
-          />
-          <span className="text-slate-700 dark:text-slate-200">
-            {t('prefix.migrate')}
-            <span className="mt-0.5 block text-xs text-slate-500 dark:text-slate-400">
-              {t('prefix.migrateHint')}
+        {mayRename && (
+          <label className="flex items-start gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={migrate}
+              onChange={(e) => setMigrate(e.target.checked)}
+              disabled={busy}
+              data-testid="prefix-migrate"
+              className="mt-0.5 accent-brand-600"
+            />
+            <span className="text-slate-700 dark:text-slate-200">
+              {t('prefix.migrate')}
+              <span className="mt-0.5 block text-xs text-slate-500 dark:text-slate-400">
+                {t('prefix.migrateHint')}
+              </span>
             </span>
-          </span>
-        </label>
-
-        <div className="ui-dialog-actions border-t border-slate-100 pt-3 dark:border-slate-800">
-          <button type="submit" className="btn-primary" disabled={busy || !changed}>
-            {t('prefix.submit')}
-          </button>
-          <button type="button" onClick={onClose} className="btn-secondary" disabled={busy}>
-            {t('form.cancel')}
-          </button>
-        </div>
+          </label>
+        )}
       </form>
     </Modal>
   )

@@ -54,9 +54,12 @@ import { nextTdk28Ids } from './tdk28.js';
 import { revisionDocumentForWrite, revisionPlacementType } from './revisionDocument.js';
 import { currentModel, componentKeyOf } from './dataModel.js';
 import { allowedTypes, permits, userPermissions } from './permissions.js';
+import { reviewPermissionsFrom } from './systemRoles.js';
 import { currentClearance } from './access.js';
 import { containsRetainedRich, restoreRoundTripField, richMismatch, verifyRoundTripField } from './roundTripRich.js';
 import { withDocxWriteScope } from './docxWriteScope.js';
+import { assertReviewReasonTx, documentSubmittedTx } from './changeNotePolicy.js';
+import { scopeReason } from './reason.js';
 import { projectArchiveRefusal } from './adminPlus.js';
 import { recomputeStatusesBulk } from './cascade.js';
 
@@ -490,6 +493,21 @@ const hiddenEdit = () =>
     hideSubject: true,
   });
 
+// Importing an external review can create proposals, threads and a receipt even
+// when no direct edit succeeds. Keep the pre-migration review default only for
+// roles without the key. This check never replaces the per-operation write gates.
+function assertReturnedWordAccess(req, doc, perms) {
+  const review = Object.hasOwn(perms, 'review') ? perms : reviewPermissionsFrom(perms);
+  if (
+    permits(review, 'review') ||
+    (doc.ownerId && doc.ownerId === req.auth?.userId) ||
+    permits(perms, 'manage_documents') ||
+    allowedTypes(perms, 'write', 'requirement').length
+  )
+    return;
+  throw hiddenEdit();
+}
+
 // Every operation may have waited behind another project writer, including the
 // final receipt. Never reuse the planning request's role or document state.
 function importTx(req, pid, doc, exp, contentWrite, run) {
@@ -514,9 +532,38 @@ function importTx(req, pid, doc, exp, contentWrite, run) {
         if (error.status === 404) throw hiddenEdit();
         throw error;
       });
+      assertReturnedWordAccess(scoped, current, perms);
+      // Baştaki denetimden sonra gönderilmiş olabilir. Otomatik not gerekçe yerine geçmez.
+      if (contentWrite) await assertReviewReasonTx(tx, doc.id);
       return run(tx, scoped, current);
     }),
   );
+}
+
+const isContentOp = (op) => op.op === 'edit' || op.op === 'added';
+const isReviewReasonError = (e) => e?.code === 'CHANGE_NOTE_REQUIRED' && e.extra?.policy === 'review';
+
+/**
+ * Bu dosya uygulanırsa gerekçe gerekir mi? Kilit almadan okunur, yazma sırasını etkilemez. Dokümana
+ * yazamayan kişiye veya açık onay turunda sorulmaz, engel her zamanki gibi satır satır bildirilir.
+ */
+async function importReasonRequired(req, pid, doc, writes) {
+  if (!writes || !(await documentSubmittedTx(prisma, doc.id))) return false;
+  try {
+    await revisionDocumentForWrite(pid, doc.id, req, prisma);
+    return true;
+  } catch (e) {
+    if (!e?.status || e.status >= 500) throw e;
+    return false;
+  }
+}
+
+/** Gerekçe başta bir kez istenir, eksikse hiçbir paragraf yazılmaz. */
+async function assertImportReason(req, pid, doc, plan, selected) {
+  if (scopeReason()) return;
+  const writes = plan.ops.some((op) => isContentOp(op) && (selected ? selected.has(op.opId) : !op.formatOnly));
+  if (await importReasonRequired(req, pid, doc, writes))
+    await importTx(req, pid, doc, plan.exp, false, (tx) => assertReviewReasonTx(tx, doc.id));
 }
 
 // Keep individual opIds and result order, but never commit the title before
@@ -736,11 +783,12 @@ async function executeImport(req, pid, doc, plan, parsed, { mode, fileName, sele
           if (mode === 'apply') {
             // The native updater enforces both role and additive document rights.
             if (op.baseVersion != null) body.expectedVersion = op.baseVersion;
-            body.changeNote = `Word gidiş-dönüşü: ${fileName}`.slice(0, 500);
+            body.changeNote = scopeReason() ?? `Word gidiş-dönüşü: ${fileName}`.slice(0, 500);
             const r = await itemUpdater(op.entityType)(scoped, pid, op.entityId, body, {
               tx,
               documentId: doc.id,
               proposalLabel: 'Word gidis-donus',
+              autoLink: false,
             });
             return { status: r.changed ? 'applied' : 'unchanged', post: r.post };
           }
@@ -833,7 +881,7 @@ async function executeImport(req, pid, doc, plan, parsed, { mode, fileName, sele
             const type =
               (await revisionPlacementType(tx, pid, current)) || currentModel().requirementTypes({ active: true })[0];
             if (!currentModel().isCreatableType('requirement', type))
-              throw bad('Geçersiz gereksinim tipi.', 400, 'INVALID_TYPE');
+              throw bad('Geçersiz gereksinim türü.', 400, 'INVALID_TYPE');
             await assertPerm(scoped, 'add_requirement', componentKeyOf('requirement', type));
             await assertPerm(scoped, 'read', componentKeyOf('requirement', type));
             await assertPerm(scoped, 'manage_documents');
@@ -953,6 +1001,7 @@ async function executeImport(req, pid, doc, plan, parsed, { mode, fileName, sele
       if (mode === 'apply' && op.op === 'added') additions.get(op.after).pending.push(op);
       if (['SESSION_REVOKED', 'PASSWORD_CHANGE_REQUIRED', 'PROJECT_ACCESS_DENIED', 'PROJECT_ARCHIVED'].includes(e.code))
         throw e;
+      if (isReviewReasonError(e)) throw e;
       for (const failed of batch)
         results.set(failed, {
           ...(e.hideSubject || e.status === 404 ? { op: failed.op, opId: failed.opId } : resultOf(failed)),
@@ -1015,6 +1064,7 @@ export function roundTripRouter() {
       const pid = req.params.pid;
       await assertPerm(req, 'read');
       const doc = await loadDocument(pid, req.params.docId);
+      assertReturnedWordAccess(req, doc, await userPermissions(prisma, req));
       if (!req.file?.buffer?.length || !/\.docx$/i.test(req.file.originalname || ''))
         throw bad('Gidiş-dönüş için dışa aktarılmış .docx dosyasını seçin.', 400, 'INVALID_FILE');
       if (
@@ -1088,11 +1138,13 @@ export function roundTripRouter() {
           ...summary,
           mode,
           dryRun: true,
+          reasonRequired: await importReasonRequired(req, pid, doc, plan.ops.some(isContentOp)),
           planHash: plan.planHash,
           changes: plan.ops.map(
             ({ html: _h, richProof: _proof, placement: _placement, sourceDigest: _digest, ...o }) => o,
           ),
         });
+      if (mode === 'apply') await assertImportReason(req, pid, doc, plan, selection?.ids ?? null);
       const record = async (tx, scoped, current, resultCount) => {
         if (plan.exp)
           await tx.roundTripExport.update({

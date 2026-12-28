@@ -26,6 +26,7 @@ import { Strategy as JwtStrategy, ExtractJwt } from 'passport-jwt';
 import { createHmac, timingSafeEqual, createHash, randomBytes } from 'node:crypto';
 import { ldapConfig, ldapDirectory } from './ldap.js';
 import { syncDirectoryUser } from './directoryUsers.js';
+import { grantedRoleKeys, ROLE_ROWS } from './userRoles.js';
 
 // Gizli anahtarlar yalnizca ortam degiskenlerinden gelir; fallback YOK.
 // Tanimsizsa process acilista durur (fail-fast, guvenli varsayilan).
@@ -134,12 +135,38 @@ export const ACCOUNT_MAX_DELAY_MS = 8000;
 export const LOGIN_IP_MAX_FAILURES = 50;
 export const LOGIN_IP_WINDOW_MS = 15 * 60 * 1000;
 
-/** Kisitlama anahtari: buyuk/kucuk harf ve bosluk duyarsiz, uzunlugu sinirli. */
-export function throttleKey(username) {
+/** Kullanıcı adının karşılaştırma biçimi. Harf büyüklüğü ve İ, I, ı, i ayrımı yapılmaz. */
+export function foldUsername(username) {
   return String(username ?? '')
+    .normalize('NFKC')
     .trim()
     .toLowerCase()
-    .slice(0, 256);
+    .replace(/\u0307/g, '')
+    .replace(/ı/g, 'i');
+}
+
+/**
+ * Yazılan ada uyan hesap. Birebir eşleşen önce gelir. Yoksa harf ayrımı yapılmadan TEK eşleşen alınır,
+ * iki eşleşme varsa hesap seçilmez. Sorgu sayısı hesap olsa da olmasa da aynıdır (süreden anlaşılmasın).
+ * `named(ad)`: aynı adayların içinden tam yazımı verilen hesap.
+ */
+export async function findAccountByUsername(db, username) {
+  const name = String(username ?? '')
+    .split('\u0000')
+    .join('')
+    .trim();
+  const rows = await db.$queryRaw`
+    SELECT id, username, "authProvider" FROM "User"
+     WHERE username = ${name}
+        OR translate(lower(translate(username, 'İI', 'ii')), ${'ı\u0307'}, 'i') = ${foldUsername(name)}`;
+  const hit = rows.find((r) => r.username === name) ?? (rows.length === 1 ? rows[0] : null);
+  const load = (row) => db.user.findFirst({ where: { id: row?.id ?? '' } });
+  return { hit, load, named: (exact) => rows.find((r) => r.username === exact) ?? null };
+}
+
+/** Kisitlama anahtari: buyuk/kucuk harf ve bosluk duyarsiz, uzunlugu sinirli. */
+export function throttleKey(username) {
+  return foldUsername(username).slice(0, 256);
 }
 
 export function createLoginThrottle({ now = Date.now, maxEntries = 50000 } = {}) {
@@ -520,20 +547,23 @@ const DUMMY_PASSWORD_HASH = bcrypt.hashSync('dummy-password-for-timing-equalisat
 //  Kullaniciya parola BELIRLEYEN her uc (admin user create/patch, register)
 //  bu tek dogrulayiciyi kullanir. bcrypt 72 bayttan sonrasini sessizce yok
 //  saydigi icin ust sinir BAYT cinsindendir.
-export const PASSWORD_MIN_LENGTH = 10;
+export const PASSWORD_MIN_LENGTH = 8;
 export const PASSWORD_MAX_BYTES = 72;
 
 export function validatePassword(password, username) {
-  const fail = (msg, code = 'PASSWORD_POLICY') => {
-    throw Object.assign(new Error(msg), { status: 400, code });
+  const fail = (msg, code = 'PASSWORD_POLICY', extra) => {
+    throw Object.assign(new Error(msg), { status: 400, code, ...(extra ? { extra } : {}) });
   };
   if (typeof password !== 'string') fail('Parola metin olmalıdır.', 'INVALID_FIELD');
   if ([...password].length < PASSWORD_MIN_LENGTH) fail(`Parola en az ${PASSWORD_MIN_LENGTH} karakter olmalıdır.`);
-  if (Buffer.byteLength(password, 'utf8') > PASSWORD_MAX_BYTES) {
-    fail(`Parola en fazla ${PASSWORD_MAX_BYTES} UTF-8 bayt olabilir.`);
+  if (Buffer.byteLength(password, 'utf8') > PASSWORD_MAX_BYTES) fail('Parola çok uzun. Daha kısa bir parola yazın.');
+  if (typeof username === 'string' && foldUsername(username) === foldUsername(password)) {
+    fail('Parola kullanıcı adıyla aynı olamaz.', 'PASSWORD_POLICY', { rule: 'notSimple' });
   }
-  if (typeof username === 'string' && username.trim().toLowerCase() === password.trim().toLowerCase()) {
-    fail('Parola kullanıcı adıyla aynı olamaz.');
+  if (!/\S/u.test(password)) fail('Parola yalnızca boşluktan oluşamaz.', 'PASSWORD_POLICY', { rule: 'notSimple' });
+  // Katlanmış ad karşılaştırmasıyla aynı kural: büyük harf ve geniş yazım farkı parolayı güçlendirmez.
+  if (new Set(foldUsername(password)).size <= 1) {
+    fail('Parola tek bir karakterin tekrarı olamaz.', 'PASSWORD_POLICY', { rule: 'notSimple' });
   }
   return password;
 }
@@ -726,17 +756,26 @@ export function configurePassport(prisma, { directorySettings } = {}) {
             // admin hesaplari kurtarma icin yerel parolayla girebilir — ayari
             // yeniden kaydetmek / sifirlamak baska turlu mumkun olmazdi.
             if (e?.code !== 'LDAP_SETTINGS_UNREADABLE') throw e;
-            const admin = await prisma.user.findUnique({ where: { username: rawName } });
+            const found = await findAccountByUsername(prisma, rawName);
+            const admin = await found.load(found.hit);
             if (!admin || admin.authProvider !== 'local' || admin.roleKey !== 'admin') {
               await bcrypt.compare(password, DUMMY_PASSWORD_HASH);
               throw e;
             }
-            settings = { config: { enabled: true, localUsers: [rawName] }, directory: null };
+            settings = { config: { enabled: true, localUsers: [admin.username] }, directory: null };
           }
           const { config, directory } = settings;
-          const useLocal = !config.enabled || config.localUsers.includes(rawName);
-          const uname = useLocal ? rawName : rawName.toLowerCase();
-          const user = await prisma.user.findUnique({ where: { username: uname } });
+          const account = await findAccountByUsername(prisma, rawName);
+          const localName = account.hit?.username ?? rawName;
+          const useLocal =
+            !config.enabled || config.localUsers.includes(rawName) || config.localUsers.includes(localName);
+          // Dizin hesapları küçük harfle saklanır. İki yazım varsa küçük harfli olan dizin hesabıdır.
+          const lower = rawName.toLowerCase().replace(/\u0307/g, '');
+          const row = useLocal
+            ? account.hit
+            : (account.named(lower) ?? (account.hit?.authProvider === 'ldap' ? account.hit : null));
+          const uname = row?.username ?? (useLocal ? rawName : lower);
+          const user = await account.load(row);
           if (!user && useLocal) {
             await bcrypt.compare(password, DUMMY_PASSWORD_HASH);
             return done(null, false, { message: 'invalid', username: uname, ip: req.ip });
@@ -750,6 +789,7 @@ export function configurePassport(prisma, { directorySettings } = {}) {
           // aksi halde 403 parola bilinmeden hesabin varligini ele verirdi.
           if (!useLocal) {
             if (user && user.authProvider !== 'ldap') {
+              await bcrypt.compare(password, DUMMY_PASSWORD_HASH);
               return done(null, false, { message: 'invalid', username: uname, ip: req.ip });
             }
             const profile = await directory.authenticate(uname, password);
@@ -808,6 +848,7 @@ export function configurePassport(prisma, { directorySettings } = {}) {
               authProvider: true,
               mustChangePassword: true,
               tokenVersion: true,
+              roleRows: ROLE_ROWS,
             },
           });
           if (!user || user.isActive === false) return done(null, false);
@@ -817,6 +858,8 @@ export function configurePassport(prisma, { directorySettings } = {}) {
           return done(null, {
             ...payload,
             roleKey: user.roleKey || null,
+            // Yoneticinin verdigi roller: proje disi rol kapilari buradan okur (requirePM).
+            grantedRoleKeys: grantedRoleKeys(user),
             // Internal operation ceiling. Ignore legacy personal claims on old tokens.
             clearanceLevel: MAX_DATA_LEVEL,
             // AUTH-10: bayrak da HER istekte DB'den okunur (token'a guvenilmez).
@@ -895,10 +938,10 @@ export function requireClassifier(req, res, next) {
 
 export function requirePM(req, res, next) {
   // Faz 0 (Karar 4): PROJE baglaminda (:pid; guard req.projectAccess'i doldurur)
-  // "PM" = bu projenin LIDERI (uyelik rolu 'pm'). Proje disi uclarda sistem
-  // rolu (User.roleKey='pm', requireAuth her istekte DB'den doldurur).
-  const key = req.projectAccess ? req.projectAccess.roleKey : req.auth?.roleKey;
-  if (key !== 'pm') {
+  // "PM" = bu projenin LIDERI (uyelik rolu 'pm'). Proje disi uclarda
+  // yoneticinin verdigi 'pm' rolu (requireAuth her istekte DB'den doldurur).
+  const keys = req.projectAccess ? [req.projectAccess.roleKey] : (req.auth?.grantedRoleKeys ?? [req.auth?.roleKey]);
+  if (!keys.includes('pm')) {
     return res.status(403).json({
       error: 'Bu işlemi yalnızca Proje Yürütücüsü yapabilir.',
       code: req.projectAccess ? 'PROJECT_LEAD_REQUIRED' : SYSTEM_PM_REQUIRED,

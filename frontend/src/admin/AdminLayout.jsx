@@ -1,4 +1,3 @@
-import HeadingHelp from '../components/common/HeadingHelp.jsx'
 // ============================================================================
 //  AdminLayout.jsx — Sistem yönetim konsolu kabuğu (Issue #90 + admin ayrımı).
 //  ADMIN hesapları proje ekranlarını hiç görmez; bu konsol kullanıcı
@@ -6,25 +5,20 @@ import HeadingHelp from '../components/common/HeadingHelp.jsx'
 //  Proje kabuğundan (Sidebar/Topbar/AppContext) tamamen bağımsızdır —
 //  "user yönetimi" ile "proje yönetimi" ayrı UI alanlarıdır.
 // ============================================================================
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import HeadingHelp from '../components/common/HeadingHelp.jsx'
 import { useConfirm } from '../hooks/useDialogs.jsx'
+import { useMediaQuery } from '../components/ui/index.js'
+import HelpSheet, { ADMIN_HELP_CARDS, ADMIN_HELP_TARGETS } from '../components/shell/HelpSheet.jsx'
 import { confirmLeave, hasUnsavedChanges } from '../utils/unsavedChanges.js'
 import Logo from '../components/common/Logo.jsx'
-import {
-  IconHistory,
-  IconList,
-  IconUsers,
-  IconShield,
-  IconKey,
-  IconTarget,
-  IconLink,
-  IconCheckCircle,
-  IconDownload,
-} from '../components/common/Icons.jsx'
+import { IconMenu } from '../components/common/Icons.jsx'
+import { ADMIN_ICONS } from '../components/common/actionIcons.js'
 import { useAuth } from '../context/AuthContext.jsx'
 import { useLang } from '../context/LanguageContext.jsx'
 import { isSystemAdmin } from '../utils/capabilities.js'
-import ThemeLangToggle from '../components/common/ThemeLangToggle.jsx'
+import AdminTools from './AdminTools.jsx'
+import { SlotHost } from './AdminSlot.jsx'
 import UsersPage from './UsersPage.jsx'
 import AuditLogPage from './AuditLogPage.jsx'
 import RolesAdminPage from './RolesAdminPage.jsx'
@@ -41,6 +35,21 @@ import DocumentPermissionsPage from './DocumentPermissionsPage.jsx'
 import FirstRunChecklist from './FirstRunChecklist.jsx'
 import SystemStatusPage from './SystemStatusPage.jsx'
 import BackupPage from './BackupPage.jsx'
+import '../styles/admin-shell.css'
+
+// Sayfanın açıklaması başlığın yanındaki ⓘ düğmesindedir, sayfada yinelenmez.
+const HELP = {
+  projects: ['admin.help.projects', 'admin.leads.explain'],
+  roles: ['admin.help.roles', 'rolesAdmin.explain'],
+  templates: ['s10.tpl.intro'],
+  deletions: ['admin.help.deletions', 'admin.deletions.hint'],
+  policy: ['admin.help.policy', 's10.pol.intro'],
+  retention: ['admin.help.retention', 'retention.description'],
+  ldap: ['admin.help.ldap', 'admin.ldap.testHint'],
+  smtp: ['admin.help.smtp', 'review.smtp.explain'],
+  integrations: ['int.ext.purpose', 'int.ext.intro'],
+  backup: ['admin.help.backup', 'adp.backup.itNote'],
+}
 
 function focusMain(e) {
   e.preventDefault()
@@ -48,23 +57,96 @@ function focusMain(e) {
 }
 
 function AdminSessionLayout({ currentUser, logout }) {
-  const { t } = useLang()
-  const [tab, setTab] = useState('users')
+  const { t, lang } = useLang()
+  const en = lang === 'en'
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [helpOpen, setHelpOpen] = useState(false)
+  const phone = useMediaQuery('(max-width: 639.98px)')
+  const menuButton = useRef(null)
+  const main = useRef(null)
+  const NAV = [
+    { key: 'users', label: t('admin.navUsers'), Icon: ADMIN_ICONS.users },
+    { key: 'projects', label: t('admin.leads.nav'), Icon: ADMIN_ICONS.projects },
+    {
+      key: 'documentPermissions',
+      label: t('bo.perm.title'),
+      Icon: ADMIN_ICONS.documentPermissions,
+    },
+    { key: 'roles', label: t('rolesAdmin.nav'), Icon: ADMIN_ICONS.roles },
+    { key: 'logs', label: t('admin.navLogs'), Icon: ADMIN_ICONS.logs },
+    { key: 'deletions', label: t('admin.deletions.title'), Icon: ADMIN_ICONS.deletions },
+    { key: 'ldap', label: t('admin.ldap.title'), Icon: ADMIN_ICONS.ldap },
+    { key: 'smtp', label: t('review.smtp.title'), Icon: ADMIN_ICONS.smtp },
+    { key: 'policy', label: t('s10.pol.nav'), Icon: ADMIN_ICONS.policy },
+    { key: 'retention', label: t('retention.title'), Icon: ADMIN_ICONS.retention },
+    { key: 'templates', label: t('s10.tpl.nav'), Icon: ADMIN_ICONS.templates },
+    { key: 'integrations', label: t('int.ext.nav'), Icon: ADMIN_ICONS.integrations },
+    { key: 'status', label: t('adp.status.title'), Icon: ADMIN_ICONS.status },
+    { key: 'backup', label: t('adp.backup.title'), Icon: ADMIN_ICONS.backup },
+    { key: 'account', label: t('admin.account.title'), Icon: ADMIN_ICONS.account },
+  ]
+  // Preserve only the page on a same-tab reload. No filters, form values or access state.
+  const pageKey = currentUser.id ? 'gitsis_ui:' + currentUser.id + ':admin-page' : null
+  const [tab, setTab] = useState(() => {
+    try {
+      if (pageKey && window.performance.getEntriesByType?.('navigation')[0]?.type === 'reload') {
+        const saved = window.sessionStorage.getItem(pageKey)
+        return NAV.find(({ key }) => key === saved)?.key ?? 'users'
+      }
+    } catch {
+      // Storage may be disabled in the browser.
+    }
+    return 'users'
+  })
+  useEffect(() => {
+    if (!pageKey) return
+    // Consume on mount. Logging out or switching accounts unmounts the listener.
+    const remember = () => {
+      try {
+        window.sessionStorage.setItem(pageKey, tab)
+      } catch {
+        // Navigation still works without persistence.
+      }
+    }
+    try {
+      window.sessionStorage.removeItem(pageKey)
+    } catch {
+      return
+    }
+    window.addEventListener('pagehide', remember)
+    return () => window.removeEventListener('pagehide', remember)
+  }, [pageKey, tab])
   // Durum sayfasındaki "Kilitli hesaplar" kullanıcı tablosunu durum süzgeciyle açar.
-  const [usersStatus, setUsersStatus] = useState('')
+  // Roller sayfasındaki kişi sayısı aynı tabloyu o rolün süzgeciyle açar.
+  const [usersFilter, setUsersFilter] = useState({})
+  // "Proje Yürütücüsü Hesabı Aç": Kullanıcılar sayfası hesap açma penceresini bu rolle açar ve
+  // isteği tüketir. Aynı sekmedeyken de çalışır.
+  const [createRequest, setCreateRequest] = useState(null)
   const { ask: askConfirm, dialog: confirmDialog } = useConfirm()
   // FE-09: kaydedilmemis admin formu (orn. LDAP ayarlari) varsa sekme degisiminden once sor.
   // K1-F7: kullanıcı süzgeci yalnız onu isteyen geçişte geçerlidir (bir kez tüketilir); başka her
   // sekme geçişi süzgeci sıfırlar, böylece Kullanıcılar sonraki gidişlerde süzgeçsiz açılır.
-  const switchTab = (key, status = '') => {
-    if (key === tab) return
+  const switchTab = (key, filter = {}, request = null) => {
+    const closeMenu = () => {
+      setMenuOpen(false)
+      if (menuOpen) main.current?.focus()
+    }
+    if (key === tab) {
+      if (request) setCreateRequest(request)
+      return closeMenu()
+    }
     const go = () => {
-      setUsersStatus(status)
+      closeMenu()
+      main.current?.scrollTo?.(0, 0)
+      setUsersFilter(filter)
+      setCreateRequest(request)
       setTab(key)
     }
     if (!hasUnsavedChanges()) return go()
     confirmLeave().then((ok) => ok && go())
   }
+  const onSetupGo = (key) =>
+    key === 'createLead' ? switchTab('users', {}, { roleKey: 'pm' }) : switchTab(key)
   const onLogout = async () => {
     const ok = await askConfirm({
       title: t('topbar.logoutTitle'),
@@ -83,172 +165,176 @@ function AdminSessionLayout({ currentUser, logout }) {
     if (ok) logout({ allSessions: true })
   }
 
-  const NAV = [
-    { key: 'users', label: t('admin.navUsers'), Icon: IconUsers },
-    { key: 'projects', label: t('admin.leads.nav'), Icon: IconTarget },
-    { key: 'documentPermissions', label: t('bo.perm.title'), Icon: IconKey },
-    { key: 'roles', label: t('rolesAdmin.nav'), Icon: IconList },
-    { key: 'logs', label: t('admin.navLogs'), Icon: IconHistory },
-    { key: 'deletions', label: t('admin.deletions.title'), Icon: IconHistory },
-    { key: 'ldap', label: t('admin.ldap.title'), Icon: IconShield },
-    { key: 'smtp', label: t('review.smtp.title'), Icon: IconKey },
-    { key: 'policy', label: t('s10.pol.nav'), Icon: IconShield },
-    { key: 'retention', label: t('retention.title'), Icon: IconHistory },
-    { key: 'templates', label: t('s10.tpl.nav'), Icon: IconList },
-    { key: 'integrations', label: t('int.ext.nav'), Icon: IconLink },
-    { key: 'status', label: t('adp.status.title'), Icon: IconCheckCircle },
-    { key: 'backup', label: t('adp.backup.title'), Icon: IconDownload },
-    { key: 'account', label: t('admin.account.title'), Icon: IconKey },
+  const groups = [
+    [en ? 'Users' : 'Kullanıcılar', ['users', 'roles', 'account']],
+    [en ? 'Projects' : 'Projeler', ['projects', 'documentPermissions', 'templates', 'deletions']],
+    [t('admin.nav.groupSettings'), ['policy', 'retention']],
+    [t('admin.nav.groupIt'), ['ldap', 'smtp', 'integrations']],
+    [en ? 'System' : 'Sistem', ['status', 'logs', 'backup']],
   ]
-  const title = {
-    users: t('admin.users'),
-    projects: t('admin.leads.title'),
-    documentPermissions: t('bo.perm.title'),
-    roles: t('rolesAdmin.title'),
-    logs: t('admin.auditLogs'),
-    deletions: t('admin.deletions.title'),
-    ldap: t('admin.ldap.title'),
-    smtp: t('review.smtp.title'),
-    policy: t('s10.pol.title'),
-    retention: t('retention.title'),
-    templates: t('s10.tpl.title'),
-    integrations: t('int.ext.title'),
-    status: t('adp.status.title'),
-    backup: t('adp.backup.title'),
-    account: t('admin.account.title'),
-  }[tab]
+  // Başlık menüdeki adın kendisidir.
+  const title = NAV.find(({ key }) => key === tab).label
+  const closeOnEscape = (event) => {
+    if (!menuOpen || event.key !== 'Escape') return
+    setMenuOpen(false)
+    menuButton.current?.focus()
+  }
 
   return (
-    <div className="flex h-screen flex-col overflow-hidden bg-slate-100 md:flex-row dark:bg-slate-950">
+    <div className="gx-admin flex h-screen flex-col overflow-hidden bg-slate-100 md:grid md:grid-cols-[14rem_minmax(0,1fr)] md:grid-rows-[auto_minmax(0,1fr)] dark:bg-slate-950">
       <a href="#main-content" className="skip-link" onClick={focusMain}>
         {t('a11y.skipToContent')}
       </a>
-      <aside className="flex min-w-0 w-full shrink-0 flex-col border-b border-slate-200 bg-white md:w-64 md:border-r md:border-b-0 dark:border-slate-800 dark:bg-slate-900">
-        {/* Logo + konsol kimliği */}
-        <div className="border-b border-slate-200 px-3 py-3 md:px-5 md:py-4 dark:border-slate-800">
-          <div className="flex items-center gap-3">
-            <Logo size={38} className="shrink-0 drop-shadow-sm" />
-            <div className="min-w-0 leading-tight">
-              <div className="truncate text-sm font-extrabold tracking-tight text-slate-900 dark:text-white">
-                {t('admin.console')}
-              </div>
-              <div className="truncate text-xs font-medium text-slate-400">
-                {t('admin.consoleSub')}
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Konsol navigasyonu — proje menüsünden bağımsız */}
-        <nav className="flex min-w-0 shrink-0 gap-1 overflow-x-auto p-2 md:flex-1 md:flex-col md:gap-0 md:space-y-1 md:overflow-y-auto md:p-3">
-          {NAV.map(({ key, label, Icon }) => (
-            <button
-              key={key}
-              onClick={() => switchTab(key)}
-              onFocus={(event) =>
-                event.currentTarget.scrollIntoView?.({
-                  block: 'nearest',
-                  inline: 'nearest',
-                  behavior: 'auto',
-                })
-              }
-              aria-current={tab === key ? 'page' : undefined}
-              className={
-                'flex w-auto shrink-0 items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-semibold whitespace-nowrap transition-colors md:w-full md:whitespace-normal ' +
-                (tab === key
-                  ? 'bg-brand-50 text-brand-700 dark:bg-brand-900/30 dark:text-brand-300'
-                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100')
-              }
-            >
-              <Icon size={19} />
-              <span className="flex-1 text-left">{label}</span>
-            </button>
-          ))}
-        </nav>
-
-        {/* Oturum bilgisi + çıkış */}
-        <div className="border-t border-slate-200 p-3 md:p-4 dark:border-slate-800">
-          <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand-600 text-xs font-bold text-white">
-              {currentUser.initials || '?'}
-            </div>
-            <div className="min-w-0 flex-1 leading-tight">
-              <div className="truncate text-xs font-bold text-slate-800 dark:text-slate-100">
-                {currentUser.name}
-              </div>
-              <div className="truncate text-xs text-slate-400">@{currentUser.username}</div>
-            </div>
-            <button
-              onClick={onLogout}
-              className="btn-ghost !px-2 !py-1 text-xs font-semibold text-rose-600 dark:text-rose-400"
-            >
-              {t('topbar.logout')}
-            </button>
-          </div>
+      <div
+        className="gx-topbar gx-admin-head flex shrink-0 border-ui-line bg-ui-surface md:col-start-1 md:row-start-1 md:self-start md:border-r"
+        onKeyDown={closeOnEscape}
+      >
+        <div className="gx-bar-brand flex min-w-0 flex-1 items-center gap-2">
+          <Logo size={28} className="shrink-0" />
+          <span
+            className="min-w-0 truncate text-sm font-semibold text-ui-text"
+            title={t('admin.consoleSub')}
+          >
+            {t('admin.console')}
+          </span>
           <button
             type="button"
-            onClick={onLogoutAll}
-            data-testid="admin-logout-all"
-            className="btn-ghost mt-2 w-full !py-1 text-xs font-semibold text-slate-500"
+            ref={menuButton}
+            aria-expanded={menuOpen}
+            aria-controls="admin-menu"
+            data-testid="admin-menu-toggle"
+            data-icon-only=""
+            onClick={() => setMenuOpen(!menuOpen)}
+            className="btn-ghost ml-auto shrink-0 md:hidden"
           >
-            {t('topbar.logoutAll')}
+            <IconMenu size={17} /> {en ? 'Menu' : 'Menü'}
           </button>
         </div>
+      </div>
+      <aside
+        id="admin-menu"
+        className={
+          (menuOpen ? 'flex' : 'hidden') +
+          ' gx-admin-rail max-h-[80dvh] min-h-0 shrink-0 flex-col overflow-y-auto border-ui-line bg-ui-surface md:col-start-1 md:row-span-2 md:row-start-1 md:flex md:max-h-none md:overflow-hidden md:border-r'
+        }
+        onKeyDown={closeOnEscape}
+      >
+        <nav
+          aria-label={t('admin.console')}
+          className="gx-rail min-w-0 shrink-0 space-y-4 px-2 py-3 md:min-h-0 md:flex-1 md:overflow-y-auto"
+        >
+          {groups.map(([group, keys]) => (
+            <section key={group} aria-label={group} className="space-y-0.5">
+              <h2 className="px-2.5 pb-0.5 text-xs font-medium leading-4 text-ui-text-2">
+                {group}
+              </h2>
+              {keys
+                .map((id) => NAV.find((item) => item.key === id))
+                .map(({ key, label, Icon }) => (
+                  <button
+                    key={key}
+                    data-testid={'admin-nav-' + key}
+                    onClick={() => switchTab(key)}
+                    onFocus={(event) =>
+                      event.currentTarget.scrollIntoView?.({
+                        block: 'nearest',
+                        inline: 'nearest',
+                      })
+                    }
+                    aria-current={tab === key ? 'page' : undefined}
+                    className={
+                      'gx-rail-button ui-focus flex w-full items-center rounded-md text-left text-[13px] font-semibold transition-colors ' +
+                      (tab === key
+                        ? 'bg-ui-accent-soft text-ui-accent-soft-fg'
+                        : 'text-ui-text-2 hover:bg-ui-surface-3 hover:text-ui-text')
+                    }
+                  >
+                    <span className="gx-rail-icon flex shrink-0" aria-hidden="true">
+                      <Icon size={18} />
+                    </span>
+                    <span className="min-w-0 flex-1 break-words">{label}</span>
+                  </button>
+                ))}
+            </section>
+          ))}
+        </nav>
       </aside>
 
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-        <header className="gx-page-bar shrink-0">
-          <HeadingHelp title={title} help={t('page.admin.sub')}>
-            <h1 className="text-base font-bold text-ui-text">{title}</h1>
-          </HeadingHelp>
-          <div className="ml-auto flex flex-wrap items-center gap-2">
-            <ThemeLangToggle />
-            <span className="rounded-full bg-brand-50 px-3 py-1 text-xs font-bold text-brand-700 dark:bg-brand-900/30 dark:text-brand-300">
-              ADMIN
-            </span>
-          </div>
-        </header>
-        <main
-          id="main-content"
-          tabIndex={-1}
-          className="relative min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-y-contain p-6 outline-none"
+      <header className="gx-page-bar m-3 mb-0 shrink-0 md:col-start-2 md:row-start-1">
+        <HeadingHelp
+          title={title}
+          help={HELP[tab] ? HELP[tab].map((key) => t(key)).join(' ') : t(`admin.help.${tab}`)}
         >
-          {(tab === 'users' || tab === 'projects') && (
-            <FirstRunChecklist onGo={(key) => switchTab(key)} refreshKey={tab} />
-          )}
-          {tab === 'users' ? (
-            <UsersPage initialStatus={usersStatus} />
-          ) : tab === 'projects' ? (
-            <ProjectLeadsPage onGoUsers={() => switchTab('users')} />
-          ) : tab === 'documentPermissions' ? (
-            <DocumentPermissionsPage />
-          ) : tab === 'roles' ? (
-            <RolesAdminPage />
-          ) : tab === 'deletions' ? (
-            <ProjectDeletionsPage />
-          ) : tab === 'ldap' ? (
-            <LdapAdminPage />
-          ) : tab === 'smtp' ? (
-            <SmtpAdminPage />
-          ) : tab === 'policy' ? (
-            <PasswordPolicyPage />
-          ) : tab === 'retention' ? (
-            <ReportRetentionCard viewerId={currentUser.id} />
-          ) : tab === 'templates' ? (
-            <ProjectTemplatesPage />
-          ) : tab === 'integrations' ? (
-            <ExternalSystemsPage />
-          ) : tab === 'status' ? (
-            <SystemStatusPage onShowLocked={() => switchTab('users', 'locked')} />
-          ) : tab === 'backup' ? (
-            <BackupPage />
-          ) : tab === 'account' ? (
-            <AccountPage />
-          ) : (
-            <AuditLogPage />
-          )}
-        </main>
-      </div>
+          <h1 className="text-base font-bold text-ui-text">{title}</h1>
+        </HeadingHelp>
+        <SlotHost name="count" />
+        <AdminTools
+          user={currentUser}
+          phone={phone}
+          onHelp={() => {
+            setMenuOpen(false)
+            setHelpOpen(true)
+          }}
+          onLogout={onLogout}
+          onLogoutAll={onLogoutAll}
+        />
+      </header>
+      <main
+        id="main-content"
+        ref={main}
+        tabIndex={-1}
+        data-fill="false"
+        className="relative min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-y-contain p-3 outline-none max-md:space-y-3 md:col-start-2 md:flex md:flex-col md:gap-3 md:row-start-2"
+      >
+        {tab === 'projects' && <FirstRunChecklist onGo={onSetupGo} refreshKey={tab} />}
+        {tab === 'users' ? (
+          <UsersPage
+            initialStatus={usersFilter.status}
+            initialRole={usersFilter.role}
+            createRequest={createRequest}
+            onCreateRequestTaken={() => setCreateRequest(null)}
+            renderOverview={(users, roles, pending) => (
+              <FirstRunChecklist users={users} roles={roles} pending={pending} onGo={onSetupGo} />
+            )}
+          />
+        ) : tab === 'projects' ? (
+          <ProjectLeadsPage onGoUsers={() => onSetupGo('createLead')} />
+        ) : tab === 'documentPermissions' ? (
+          <DocumentPermissionsPage />
+        ) : tab === 'roles' ? (
+          <RolesAdminPage onShowPeople={(role) => switchTab('users', { role })} />
+        ) : tab === 'deletions' ? (
+          <ProjectDeletionsPage />
+        ) : tab === 'ldap' ? (
+          <LdapAdminPage />
+        ) : tab === 'smtp' ? (
+          <SmtpAdminPage />
+        ) : tab === 'policy' ? (
+          <PasswordPolicyPage />
+        ) : tab === 'retention' ? (
+          <ReportRetentionCard viewerId={currentUser.id} />
+        ) : tab === 'templates' ? (
+          <ProjectTemplatesPage />
+        ) : tab === 'integrations' ? (
+          <ExternalSystemsPage />
+        ) : tab === 'status' ? (
+          <SystemStatusPage onShowLocked={() => switchTab('users', { status: 'locked' })} />
+        ) : tab === 'backup' ? (
+          <BackupPage />
+        ) : tab === 'account' ? (
+          <AccountPage />
+        ) : (
+          <AuditLogPage />
+        )}
+      </main>
+      <HelpSheet
+        open={helpOpen}
+        onClose={() => setHelpOpen(false)}
+        cards={ADMIN_HELP_CARDS}
+        targets={ADMIN_HELP_TARGETS}
+        showStatus={false}
+        onGo={(key) => switchTab(key)}
+      />
       {confirmDialog}
     </div>
   )
@@ -260,7 +346,7 @@ export default function AdminLayout() {
   if (!isSystemAdmin(currentUser)) {
     return (
       <div className="flex h-screen items-center justify-center bg-slate-100 p-6 dark:bg-slate-950">
-        <div className="card text-sm font-medium text-slate-500">{t('admin.unauthorized')}</div>
+        <div className="card p-5 text-sm font-medium text-slate-500">{t('admin.unauthorized')}</div>
       </div>
     )
   }

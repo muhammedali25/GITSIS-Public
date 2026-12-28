@@ -24,9 +24,21 @@
 //    { assigneeId: 'p1' }          -> tek atama (eski istemciler)
 //  Ikisi de gonderilmezse mevcut atama KORUNUR; bos gonderilirse
 //  ([] / null / '') tum atamalar kaldirilir.
+//
+//  Atanan kişiye bildirim atamayla aynı transaction'da yazılır (notifyAssigned).
+//
+//  Maddeyi değiştiremeyen kişi (ör. Okuyucu) yeni atanamaz. Denetim yazma işlevlerindedir
+//  (assertAssignable): tekil, toplu ve devir yollarının hepsi oradan geçer. Listede zaten olan kişi
+//  sorulmaz, böylece eski ataması maddenin düzenlenmesini engellemez.
 // ============================================================================
+import { getScopeValue } from './access.js';
+import { componentKeyOf } from './dataModel.js';
+import { batchWindowMs, notify } from './notifications.js';
+import { permits, permitsExecuteTest } from './permissions.js';
+import { activeRoleMap, effectiveRoleKey, projectRolePermissions } from './projectRoles.js';
+import { loadItemsBulk, memberCanSee, projectMembers } from './reviewCommon.js';
 
-const bad = (msg, status = 400) => Object.assign(new Error(msg), { status });
+const bad = (msg, status = 400, code) => Object.assign(new Error(msg), { status, ...(code ? { code } : {}) });
 
 // Ara tablo adlari tek yerden: gereksinim ve test icin ayni mantik, farkli
 // tablo/kolon adlari. `entity` = 'requirement' | 'testcase'.
@@ -85,6 +97,50 @@ export async function resolveAssigneeIds(prisma, pid, body) {
   return ids;
 }
 
+// Kullanıcı kararı K2: madde yalnız okuyabilen kişiye (Okuyucu) atanamaz. Değiştiren, test koşan,
+// gözden geçiren ya da onaylayan kişinin o maddede yapacağı bir iş vardır.
+const canTake = (permissions, component) =>
+  permits(permissions, 'write', component) ||
+  permits(permissions, 'approve', component) ||
+  permits(permissions, 'review') ||
+  (component.startsWith('test-') && permitsExecuteTest(permissions, component));
+
+/** Bu izinlerle atanabilecek madde türleri (bileşen anahtarları). Kişi seçici bu listeye göre süzer. */
+export const assignableComponents = (permissions) =>
+  ['req-system', 'test-system'].filter((component) => canTake(permissions, component));
+
+/**
+ * Yeni atanan her kişinin projedeki rolü, maddede okumaktan fazlasına izin vermeli.
+ * @param {Map<string,string[]>} added rowId -> yeni atanan kullanıcı id'leri
+ */
+async function assertAssignable(tx, entity, added) {
+  const wanted = [...added].filter(([, people]) => people.length > 0);
+  if (wanted.length === 0) return;
+  const rows = await tx[entity === 'requirement' ? 'requirement' : 'testCase'].findMany({
+    where: { id: { in: wanted.map(([rowId]) => rowId) } },
+    select: { id: true, type: true, projectId: true },
+  });
+  const [members, roleByKey] = await Promise.all([
+    tx.projectMember.findMany({
+      where: { projectId: rows[0]?.projectId, userId: { in: [...new Set(wanted.flatMap(([, people]) => people))] } },
+      select: { userId: true, roleKey: true, user: { select: { name: true, roleKey: true } } },
+    }),
+    activeRoleMap(tx),
+  ]);
+  const componentOf = new Map(rows.map((row) => [row.id, componentKeyOf(entity, row.type)]));
+  const refused = members.filter((m) => {
+    const permissions = projectRolePermissions(roleByKey, effectiveRoleKey(m, m.user));
+    return wanted.some(([rowId, people]) => people.includes(m.userId) && !canTake(permissions, componentOf.get(rowId)));
+  });
+  if (refused.length === 0) return;
+  const names = refused.map((m) => (m.user.name || '').trim() || 'Seçilen kişi').join(', ');
+  throw bad(
+    `${names} bu maddeye atanamaz. Projedeki rolü bu maddeyi yalnız okumaya izin veriyor.`,
+    400,
+    'ASSIGNEE_CANNOT_EDIT',
+  );
+}
+
 /**
  * Bir kaydin atama listesini istenen hale getirir (ara tablo + legacy
  * assigneeId kolonu). Cagiran bir transaction (tx) gecebilir.
@@ -96,6 +152,9 @@ export async function resolveAssigneeIds(prisma, pid, body) {
  */
 export async function setAssignees(tx, entity, rowId, ids) {
   const cfg = cfgOf(entity);
+  const before = ids.length > 0 ? await getAssigneeIds(tx, entity, rowId) : [];
+  const added = new Map([[rowId, ids.filter((id) => !before.includes(id))]]);
+  await assertAssignable(tx, entity, added);
   await tx[cfg.delegate].deleteMany({ where: { [cfg.fk]: rowId } });
   if (ids.length > 0) {
     await tx[cfg.delegate].createMany({
@@ -105,7 +164,93 @@ export async function setAssignees(tx, entity, rowId, ids) {
   }
   // Legacy tek-atama kolonu daima listenin ILK elemanini yansitir.
   const delegate = entity === 'requirement' ? 'requirement' : 'testCase';
-  return tx[delegate].update({ where: { id: rowId }, data: { assigneeId: ids[0] ?? null } });
+  const row = await tx[delegate].update({ where: { id: rowId }, data: { assigneeId: ids[0] ?? null } });
+  await notifyAssigned(tx, row.projectId, entity, added);
+  return row;
+}
+
+// Bildirimde tutulan madde kimliği sayısı. Yalnız aynı maddeyi iki kez saymamak için okunur.
+const REMEMBERED_ITEMS = 200;
+
+/**
+ * Yeni atanan kişilere bildirim. Kendine atayan kişiye gitmez. Aynı kişinin yaptığı atamalar okunana
+ * kadar (kısa sürede) tek satırda toplanır ve aynı madde yeniden sayılmaz. Alıcının göremediği madde
+ * sayıya ve ada girmez, onun yerine içeriksiz tek satır yazılır.
+ * @param {Map<string,string[]>} added rowId -> yeni atanan kullanıcı id'leri
+ */
+async function notifyAssigned(tx, projectId, entityType, added) {
+  const actorId = getScopeValue('readerId') ?? null;
+  const byPerson = new Map();
+  for (const [entityId, people] of added)
+    for (const userId of people) {
+      if (userId === actorId) continue;
+      if (!byPerson.has(userId)) byPerson.set(userId, []);
+      byPerson.get(userId).push(`${entityType}:${entityId}`);
+    }
+  if (byPerson.size === 0) return;
+  const keys = new Set([...byPerson.values()].flat());
+  const items = await loadItemsBulk(
+    tx,
+    projectId,
+    [...keys].map((key) => ({ entityType, entityId: key.slice(entityType.length + 1) })),
+  );
+  const members = await projectMembers(tx, projectId, [...byPerson.keys()]);
+  const actor = actorId ? await tx.user.findUnique({ where: { id: actorId }, select: { name: true } }) : null;
+  const groupKey = `item-assigned:${projectId}:${actorId ?? 'system'}`;
+  const send = (userId, item, title, body, target) =>
+    notify(tx, {
+      projectId,
+      type: 'item_assigned',
+      recipients: [userId],
+      actorId,
+      actorName: actor?.name ?? null,
+      item,
+      title,
+      body,
+      mailLine: title,
+      groupKey,
+      target: { projectId, ...target },
+    });
+  for (const [userId, list] of byPerson) {
+    const member = members.get(userId);
+    if (!member) continue;
+    const known = list.filter((key) => items.has(key));
+    const seen = known.filter((key) => memberCanSee(member, items.get(key)));
+    const recent = { userId, readAt: null, updatedAt: { gte: new Date(Date.now() - batchWindowMs()) } };
+    if (seen.length < known.length) {
+      const told = await tx.notification.count({
+        where: { ...recent, groupKey: `redacted:item_assigned:${projectId}` },
+      });
+      // Adsız satır için başlık ve hedefi notify() kendisi kısıtlar.
+      if (!told) await send(userId, items.get(known.find((key) => !seen.includes(key))), 'Size madde atandı', '', {});
+    }
+    const open = await tx.notification.findFirst({
+      where: { ...recent, groupKey },
+      select: { target: true, clearanceLevel: true },
+    });
+    const old = open?.target?.items ?? [];
+    const fresh = seen.filter((key) => !old.includes(key));
+    if (fresh.length === 0) continue;
+    const count = (open?.target?.params?.count ?? 0) + fresh.length;
+    const first = items.get(fresh[0]);
+    const clearanceLevel = Math.max(
+      open?.clearanceLevel ?? 1,
+      ...fresh.map((key) => items.get(key).clearanceLevel ?? 1),
+    );
+    const one = count === 1;
+    await send(
+      userId,
+      { ...first, clearanceLevel },
+      one ? `${first.code} size atandı` : `Size ${count} madde atandı`,
+      one ? first.title : '',
+      {
+        ...(one ? { page: 'item', entityType, entityId: first.entityId } : { page: 'review' }),
+        notice: 'assigned',
+        params: one ? { count, code: first.code } : { count },
+        items: [...old, ...fresh].slice(-REMEMBERED_ITEMS),
+      },
+    );
+  }
 }
 
 /** Bir kaydin atanan personel id'leri, atama SIRASIYLA. */
@@ -319,6 +464,9 @@ export async function setAssigneesBulk(tx, entity, plan) {
   const rowIds = [...plan.keys()];
   if (rowIds.length === 0) return;
 
+  const before = await getAssigneeIdsMap(tx, entity, rowIds);
+  const added = new Map([...plan].map(([rowId, ids]) => [rowId, ids.filter((id) => !before.get(rowId).includes(id))]));
+  await assertAssignable(tx, entity, added);
   await tx[cfg.delegate].deleteMany({ where: { [cfg.fk]: { in: rowIds } } });
 
   const pairs = [];
@@ -337,6 +485,13 @@ export async function setAssigneesBulk(tx, entity, plan) {
   for (const [primary, ids] of byPrimary) {
     await tx[delegate].updateMany({ where: { id: { in: ids } }, data: { assigneeId: primary } });
   }
+
+  // Bütün kayıtlar aynı projededir (toplu atama tek proje içinde çalışır).
+  const { projectId } = await tx[delegate].findUniqueOrThrow({
+    where: { id: rowIds[0] },
+    select: { projectId: true },
+  });
+  await notifyAssigned(tx, projectId, entity, added);
 }
 
 /**

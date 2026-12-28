@@ -2,6 +2,7 @@
 //  RevertPlan.jsx — Toplu dönüş / belge geri yükleme önizlemesinin ortak parçaları: dönecek maddeler
 //  (alan farkı ile), dönülemeyenler (gerekçesiyle) ve değişmeyenlerin sayısı (11 §6.4).
 // ============================================================================
+import Mark from '../common/Mark.jsx'
 import { useState } from 'react'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { Badge } from '../ui/index.js'
@@ -38,7 +39,9 @@ export function WillChangeList({ rows }) {
               onClick={() => setOpen(isOpen ? null : r.entityId)}
               className="ui-focus flex w-full flex-wrap items-center gap-2 text-left"
             >
-              <span aria-hidden="true">{isOpen ? '▾' : '▸'}</span>
+              <span aria-hidden="true">
+                <Mark>{isOpen ? '▾' : '▸'}</Mark>
+              </span>
               <span className="font-mono text-xs font-bold text-ui-accent-soft-fg">{r.code}</span>
               <span className="text-xs text-ui-text-3">
                 {t('bl.revert.versions', {
@@ -62,7 +65,7 @@ export function WillChangeList({ rows }) {
                 {(r.fields || []).map((f) => (
                   <FieldChangeView key={f.field} fc={f} entityType={r.entityType} />
                 ))}
-                <AttributeChanges attributes={r.attributes} />
+                <AttributeChanges attributes={r.attributes} entityType={r.entityType} />
                 {(r.notReverted || []).map((n) => (
                   <p key={n.field} className="text-xs text-ui-warn">
                     ! {fieldLabel(n.field, t, r.entityType)}: {reasonText(n.reason, t)}

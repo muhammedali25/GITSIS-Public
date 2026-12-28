@@ -20,6 +20,9 @@
 //     atlanacak (neden)" listesini gercek kurallarla uretir; hicbir sey yazilmaz.
 //   - Tum denetim satirlari TEK batch kimligi tasir (batchContext.js) + ozet BULK_UPDATE satiri.
 //   - En fazla BULK_UPDATE_MAX oge; istege bagli degisiklik notu her satira uygulanir.
+//   - Seçilenlerden biri gözden geçirmeye gönderilmiş dokümandaysa ve gerekçe yoksa hiçbir öğe
+//     yazılmadan tek 400 CHANGE_NOTE_REQUIRED döner. Ön izleme gerekçe istemez, yanıtta
+//     `reasonRequired: true` olur.
 // ============================================================================
 import express from 'express';
 import { randomUUID } from 'node:crypto';
@@ -35,15 +38,18 @@ import {
   normalizePlannedMethod,
   UUID_RE,
 } from './chainCommon.js';
+import { allowedTypes, userPermissions } from './permissions.js';
 import { itemUpdater } from './itemUpdaters.js';
 import { bulkBatchStore, batchTag } from './batchContext.js';
 import { applyAssignMode, sameAssignees, getAssigneeIds } from './assignees.js';
 import { assertEditable } from './editLocks.js';
 import { listDefs, validateAndMergeAttributes } from './attributes.js';
-import { currentClearance } from './access.js';
+import { currentClearance, setScopeValue, withAccessScope } from './access.js';
 import { isValidClearanceLevel, VERIFICATION_METHODS } from './constants.js';
-import { optionalChangeNote } from './reason.js';
+import { optionalChangeNote, scopeReason } from './reason.js';
+import { assertItemReviewReasonTx } from './placementHistory.js';
 import { logger } from './logger.js';
+import { tadMarks, tadVisibleText } from './tadRich.js';
 
 export const BULK_UPDATE_MAX = 500;
 export const BULK_ENTITY_TYPES = ['requirement', 'testcase'];
@@ -78,6 +84,7 @@ export function skipReasonOf(e) {
 /** Alan adlarindan (set / assignees / clearance) ogenin degisen alanlarini cikarir. */
 function diffOf(entityType, before, after, set) {
   const out = [];
+  const marks = tadMarks();
   const keys = Object.keys(set || {}).filter((k) => !['attributes', 'changeNote', 'expectedVersion'].includes(k));
   for (const k of keys) {
     const o = before[k];
@@ -87,7 +94,10 @@ function diffOf(entityType, before, after, set) {
   for (const k of Object.keys(set?.attributes || {})) {
     const o = (before.attributes || {})[k];
     const n = (after.attributes || {})[k];
-    if (!sameJson(o, n)) out.push({ field: `attributes.${k}`, oldValue: display(o), newValue: display(n) });
+    if (!sameJson(o, n)) {
+      const [oldValue, newValue] = [o, n].map((v) => display(tadVisibleText(v, marks)));
+      out.push({ field: `attributes.${k}`, oldValue, newValue });
+    }
   }
   return out;
 }
@@ -129,6 +139,7 @@ async function raiseClearanceTx(tx, req, pid, entityType, id, level) {
   await assertEditable(tx, entityType, cur.id, req.auth.userId);
   if (level < cur.clearanceLevel) throw bad('Gizlilik seviyesi düşürülemez.', 400, 'CLEARANCE_DOWNGRADE');
   if (level === cur.clearanceLevel) return { before: cur, after: cur, changed: false };
+  await assertItemReviewReasonTx(tx, [cur.id]);
   const after = await model.update({
     where: { id: cur.id },
     data: { clearanceLevel: level, version: { increment: 1 } },
@@ -168,6 +179,7 @@ export async function runBulkUpdate(
     max = BULK_UPDATE_MAX,
     changeRequestId = null,
     extendScope = false,
+    autoLink,
   },
 ) {
   if (!BULK_ENTITY_TYPES.includes(entityType))
@@ -177,6 +189,23 @@ export async function runBulkUpdate(
   const bid = batchId && UUID_RE.test(batchId) ? batchId : randomUUID();
   const updater = itemUpdater(entityType);
   const note = optionalChangeNote({ changeNote }) || undefined;
+  // Dosyayla gelen not istek gövdesinde değildir. İşlemler açılmadan önce kapsama yazılır.
+  if (note && !scopeReason()) setScopeValue('changeReason', note);
+  if (!dryRun && !scopeReason())
+    await projectTx(pid, async (tx) => {
+      // Okunamayan ya da başka projedeki maddenin varlığı gerekçe iletisinden anlaşılmamalı. O satır aşağıda atlanır.
+      const type = { in: allowedTypes(await userPermissions(tx, req), 'read', entityType) };
+      const model = entityType === 'requirement' ? tx.requirement : tx.testCase;
+      const seen = await model.findMany({
+        where: { projectId: pid, id: { in: items.map((it) => it.id) }, type },
+        select: { id: true },
+      });
+      await assertItemReviewReasonTx(
+        tx,
+        seen.map((row) => row.id),
+      );
+    });
+  let reasonRequired = false;
   const crId = typeof changeRequestId === 'string' && changeRequestId.trim() ? changeRequestId.trim() : null;
   const results = [];
   const posts = [];
@@ -185,8 +214,8 @@ export async function runBulkUpdate(
   for (const it of items) {
     const id = it.id;
     const res = { id, status: 'skipped' };
-    try {
-      const outcome = await projectTx(pid, (tx) =>
+    const apply = () =>
+      projectTx(pid, (tx) =>
         bulkBatchStore.run({ batchId: bid }, async () => {
           const model = entityType === 'requirement' ? tx.requirement : tx.testCase;
           const cur = await model.findFirst({ where: { id, projectId: pid } });
@@ -238,7 +267,7 @@ export async function runBulkUpdate(
             let undo;
             let newVersion;
             if (hasBody) {
-              const r = await updater(req, pid, id, body, { tx });
+              const r = await updater(req, pid, id, body, { tx, autoLink });
               changes = diffOf(entityType, r.before, r.row, it.set || {});
               // Geri alma: degisen alanlarin ESKI ham degerleri (bkz. POST /bulk/update { items }).
               undo = undoOf(r.before, it.set || {});
@@ -264,6 +293,16 @@ export async function runBulkUpdate(
           return result;
         }),
       );
+    try {
+      const outcome = await apply().catch((e) => {
+        if (!dryRun || e?.code !== 'CHANGE_NOTE_REQUIRED' || e.extra?.policy !== 'review') throw e;
+        // Ön izleme hep geri alınır. Asıl denetimler geçici bir gerekçeyle sürer ki öteki engeller görünsün.
+        reasonRequired = true;
+        return withAccessScope(currentClearance(), () => {
+          setScopeValue('changeReason', 'Ön izleme');
+          return apply();
+        });
+      });
       Object.assign(res, outcome, { status: outcome.changed ? 'changed' : 'unchanged' });
     } catch (e) {
       if (e instanceof DryRunRollback) {
@@ -322,7 +361,7 @@ export async function runBulkUpdate(
       }),
     );
   }
-  return { batchId: bid, dryRun: Boolean(dryRun), counts, results };
+  return { batchId: bid, dryRun: Boolean(dryRun), ...(reasonRequired ? { reasonRequired } : {}), counts, results };
 }
 
 /** `change` nesnesini ogelere ayni uygulanacak { set | assignees | clearanceLevel } parcasina cevirir. */

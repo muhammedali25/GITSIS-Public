@@ -12,6 +12,7 @@
 
 import { LINK_TYPE } from './constants.js';
 import { propagateSuspect } from './suspectEngine.js';
+import { tadValues } from './tadFields.js';
 
 // PUT'ta degisikligi tetikleyen alan listesi (issue metni: title, description,
 // priority, dal_level, field). priority/dal_level artik attributes JSONB
@@ -91,6 +92,41 @@ export function contentFieldsChanged(before, data) {
     if (newAttrs[key] !== undefined && newAttrs[key] !== oldAttrs[key]) return true;
   }
   return false;
+}
+
+const sameJson = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+
+/**
+ * K1: içerik değişikliği bağları şüpheli yapar mı? Yalnız biçim değiştiyse (kalın, eğik, altı çizili,
+ * renk, vurgu, sütun genişliği) yapmaz. Yazı, tablo düzeni, üst ve alt simge, bağ hedefi veya görsel
+ * değiştiyse yapar. Ölçüt test koşusunun geçerliliğiyle aynı SQL işlevleridir (gitsis_rich_form,
+ * gitsis_tad_content, gitsis_tad_steps). Sürüm, geçmiş ve oyların sıfırlanması bundan etkilenmez.
+ * Çağıran, contentFieldsChanged ya da test karşılığı doğruyken çağırır.
+ */
+export async function suspectContentChangedTx(tx, kind, before, data) {
+  const { description, ...rest } = data;
+  if (rest.text_id !== undefined && rest.text_id !== before.text_id) return true;
+  if (kind !== 'testcase') {
+    if (contentFieldsChanged(before, rest)) return true;
+    if (description === undefined || description === before.description) return false;
+    const [row] = await tx.$queryRaw`
+      SELECT gitsis_rich_form(${before.description ?? ''}) IS DISTINCT FROM gitsis_rich_form(${description ?? ''}) AS changed`;
+    return row.changed;
+  }
+  const next = { ...before, ...data };
+  if (next.title !== before.title || (next.verificationMethod ?? '') !== (before.verificationMethod ?? '')) return true;
+  const was = { ...tadValues(before.attributes), '*': before.preconditions ?? '' };
+  const now = { ...tadValues(next.attributes), '*': next.preconditions ?? '' };
+  const keys = [...new Set([...Object.keys(was), ...Object.keys(now)])];
+  const [row] = await tx.$queryRaw`
+    SELECT gitsis_rich_form(${before.description ?? ''}) IS DISTINCT FROM gitsis_rich_form(${next.description ?? ''})
+        OR EXISTS (SELECT 1 FROM unnest(${keys.map((k) => was[k] ?? '')}::text[], ${keys.map((k) => now[k] ?? '')}::text[]) AS f(a, b)
+                    WHERE gitsis_tad_content(f.a) IS DISTINCT FROM gitsis_tad_content(f.b)) AS changed`;
+  if (row.changed || sameJson(before.steps, next.steps)) return row.changed;
+  const [steps] = await tx.$queryRaw`
+    SELECT gitsis_tad_steps(${JSON.stringify(before.steps ?? [])}::jsonb)
+           IS DISTINCT FROM gitsis_tad_steps(${JSON.stringify(next.steps ?? [])}::jsonb) AS changed`;
+  return steps.changed;
 }
 
 /**

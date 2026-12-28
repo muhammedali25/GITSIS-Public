@@ -20,8 +20,8 @@ export function useQualityReveal(revision, className) {
       node.classList.remove(className, 'qa-reveal-wait')
     }
     function onEnd(event) {
-      // Çubukların ardından fark taranır. Puan ve kapanış aynı anda biter.
-      if (event.animationName === 'qa-limit-mark' || event.animationName === 'qa-close-rule') stop()
+      // Çubukların ardından fark taranır, iş onunla biter.
+      if (event.animationName === 'qa-limit-mark') stop()
     }
     const show = () => {
       if (!active) return

@@ -22,6 +22,8 @@ import { useMemo, useState } from 'react'
 import { useApp } from '../context/AppContext.jsx'
 import { useAuth } from '../context/AuthContext.jsx'
 import { useLang } from '../context/LanguageContext.jsx'
+import { EmptyState } from '../components/ui/index.js'
+import { IconCheckCircle } from '../components/common/Icons.jsx'
 import EntityTable from '../components/common/EntityTable.jsx'
 import ViewModal from '../components/common/ViewModal.jsx'
 import { componentKeyOf } from '../utils/permissions.js'
@@ -65,14 +67,17 @@ export default function MyAssignments({ embedded = false }) {
   // Bu sayfa salt okunurdur: duzenleme/silme kendi sayfalarindan yapilir.
   const never = () => false
 
+  const total = myRequirements.length + myTests.length
+  // İşlerim sayfasında atanmış kayıt yoksa bölüm hiç çizilmez.
+  if (embedded && total === 0) return null
   if (!myId) {
     return (
-      <div className="space-y-4">
-        <div className={embedded ? undefined : 'gx-page-bar'}>
-          <h2 className="text-base font-bold text-slate-900 dark:text-white">{t('nav.myWork')}</h2>
+      <div className="space-y-3">
+        <div className="gx-page-bar">
+          <h2 className="text-base font-bold tracking-tight text-ui-text">{t('nav.myWork')}</h2>
         </div>
-        <div className="card px-4 py-10 text-center text-sm text-slate-500 dark:text-slate-400">
-          {t('myWork.empty')}
+        <div className="card">
+          <EmptyState icon={<IconCheckCircle size={32} />} title={t('myWork.empty')} />
         </div>
       </div>
     )
@@ -80,11 +85,13 @@ export default function MyAssignments({ embedded = false }) {
 
   const section = (titleKey, rows, opts) => (
     <div className="space-y-2">
-      <h3 className="text-sm font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-        {t(titleKey)} <span className="text-slate-800 dark:text-slate-100">({rows.length})</span>
+      <h3 className="text-sm font-semibold text-ui-text">
+        {t(titleKey)} <span className="font-normal text-ui-text-2">{rows.length}</span>
       </h3>
       {rows.length === 0 ? (
-        <div className="card px-4 py-8 text-center text-sm text-slate-400">{t('myWork.empty')}</div>
+        <div className="card">
+          <EmptyState icon={<IconCheckCircle size={32} />} title={t('myWork.empty')} />
+        </div>
       ) : (
         <EntityTable
           rows={rows}
@@ -99,27 +106,13 @@ export default function MyAssignments({ embedded = false }) {
     </div>
   )
 
-  // İşlerim sayfasının bölümü olarak: atanmış kayıt yoksa iki boş tablo yerine tek satır.
-  if (embedded && myRequirements.length + myTests.length === 0) {
-    return (
-      <div className="space-y-1">
-        <h2 className="text-sm font-bold text-ui-text">{t('nav.myWork')}</h2>
-        <p className="text-[13px] text-ui-text-3" data-testid="mywork-none">
-          {t('sn.work.assignedNone')}
-        </p>
-      </div>
-    )
-  }
-
+  const Root = embedded ? 'section' : 'div'
   return (
-    <div className="space-y-6">
-      <div className={embedded ? undefined : 'gx-page-bar'}>
-        <h2 className="text-base font-bold text-slate-900 dark:text-white">{t('nav.myWork')}</h2>
-        <p className="text-sm text-slate-500 dark:text-slate-400">
-          <span className="font-bold text-slate-800 dark:text-slate-100" data-testid="mywork-total">
-            {myRequirements.length + myTests.length}
-          </span>{' '}
-          {t('myWork.records')}
+    <Root data-testid={embedded ? 'work-assigned' : undefined} className="space-y-3">
+      <div className={embedded ? 'flex items-center gap-2 pt-3' : 'gx-page-bar'}>
+        <h2 className="text-base font-bold tracking-tight text-ui-text">{t('nav.myWork')}</h2>
+        <p className="gx-page-count text-[13px] text-ui-text-2">
+          <span data-testid="mywork-total">{total}</span> {t('myWork.records')}
         </p>
       </div>
 
@@ -153,6 +146,6 @@ export default function MyAssignments({ embedded = false }) {
         approvalEntityType={viewTarget?.entityType || null}
         onClose={() => setViewTarget(null)}
       />
-    </div>
+    </Root>
   )
 }

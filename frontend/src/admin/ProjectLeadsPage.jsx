@@ -1,26 +1,55 @@
 // ============================================================================
-//  ProjectLeadsPage.jsx — Admin konsolu: proje liderleri / lidersiz projeler.
-//  GET /api/admin/projects -> her proje için ad, üye sayısı, liderler ve `orphaned`.
-//  Lider atama: POST /api/admin/projects/:projectId/lead { userId }.
-//  Yönetici proje İÇERİĞİNİ açamaz (görev ayrımı): bu ekran yalnız üyelik/lider
-//  meta verisini gösterir ve yazar; lidersiz kalan projeyi kurtarmak için vardır.
+//  ProjectLeadsPage.jsx — Admin konsolu: proje yürütücüleri / yürütücüsüz projeler.
+//  GET /api/admin/projects -> her proje için ad, üye sayısı, yürütücüler ve `orphaned`.
+//  Atama: POST /api/admin/projects/:projectId/lead { userId } (kişi `pm` rolünü taşımalıdır).
+//  Admin proje İÇERİĞİNİ açamaz: bu ekran yalnız üyelik meta verisini gösterir ve
+//  yazar; yürütücüsüz kalan projeyi kurtarmak için vardır.
 // ============================================================================
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { IconCheck } from '../components/common/Icons.jsx'
 import { useLang } from '../context/LanguageContext.jsx'
 import Modal from '../components/common/Modal.jsx'
-import {
-  assignProjectLead,
-  listAdminProjects,
-  listSystemRoles,
-  listUsers,
-} from '../services/adminService.js'
+import { assignProjectLead, listAdminProjects, listUsers } from '../services/adminService.js'
 import { formatDateTime } from '../utils/format.js'
-import { Badge, Button, EmptyState } from '../components/ui/index.js'
+import { emitNotice } from '../utils/notify.js'
+import { roleErrorText } from '../utils/roles.js'
+import { Badge, Button, EmptyState, SearchInput, Select } from '../components/ui/index.js'
+import { AdminCount, AdminList, AdminNote, RowButton } from './AdminParts.jsx'
+import { IconArchive, IconArchiveOut, IconUserPlus } from './adminGlyphs.jsx'
 import { eligibleLeads } from './leadEligibility.js'
 import ReasonModal from '../components/common/ReasonModal.jsx'
 import { useConfirm } from '../hooks/useDialogs.jsx'
 import { adminArchiveProject, adminUnarchiveProject, plusErrorText } from './adminPlusService.js'
-import '../styles/admin-plus.css'
+
+const notice = (key, name) => emitNotice(key, 'success', { name }, { check: true })
+
+/** Hiç proje yokken sıradaki iş ve kimin yapacağı. */
+function FirstProjectSteps({ hasLead, onCreateLead }) {
+  const { t } = useLang()
+  return (
+    <div className="card p-4" data-testid="empty-state">
+      <h2 className="text-sm font-bold text-ui-text">{t('admin.leads.empty')}</h2>
+      <ol className="mt-3 list-decimal space-y-2 pl-5 text-[13px] text-ui-text-2">
+        <li data-done={hasLead ? 'true' : 'false'} className={hasLead ? 'text-ui-text-3' : ''}>
+          {t('admin.leads.step1')}
+          {hasLead && (
+            <span className="ml-2 inline-block align-text-bottom text-ui-ok">
+              <IconCheck size={16} />
+              <span className="sr-only">{t('admin.setup.doneSr')}</span>
+            </span>
+          )}
+        </li>
+        <li>{t('admin.leads.step2')}</li>
+        <li>{t('admin.leads.step3')}</li>
+      </ol>
+      {!hasLead && onCreateLead && (
+        <Button variant="primary" className="mt-4" onClick={onCreateLead}>
+          {t('admin.leads.createLead')}
+        </Button>
+      )}
+    </div>
+  )
+}
 
 function AssignModal({ project, candidates, onClose, onAssigned }) {
   const { t } = useLang()
@@ -35,9 +64,9 @@ function AssignModal({ project, candidates, onClose, onAssigned }) {
     setError('')
     try {
       await assignProjectLead(project.id, userId)
-      onAssigned()
+      onAssigned(candidates.find((u) => u.id === userId))
     } catch (err) {
-      setError(err.message || t('form.saveError'))
+      setError(roleErrorText(err, t) || t('form.saveError'))
       setBusy(false)
     }
   }
@@ -69,15 +98,12 @@ function AssignModal({ project, candidates, onClose, onAssigned }) {
     >
       <form id="assign-lead-form" onSubmit={submit} className="space-y-3">
         {error && (
-          <div
-            role="alert"
-            className="rounded-lg border border-rose-300 bg-rose-50 px-3 py-2 text-sm font-medium text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300"
-          >
+          <AdminNote tone="err" inline role="alert">
             {error}
-          </div>
+          </AdminNote>
         )}
         {candidates.length === 0 ? (
-          <p className="text-sm text-slate-600 dark:text-slate-300" data-testid="no-candidates">
+          <p className="text-[13px] text-ui-text-2" data-testid="no-candidates">
             {t('admin.leads.noCandidates')}
           </p>
         ) : (
@@ -98,9 +124,7 @@ function AssignModal({ project, candidates, onClose, onAssigned }) {
                 </option>
               ))}
             </select>
-            <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
-              {t('admin.leads.userHint')}
-            </p>
+            <p className="mt-1 text-xs text-ui-text-3">{t('admin.leads.userHint')}</p>
           </div>
         )}
       </form>
@@ -125,7 +149,6 @@ export default function ProjectLeadsPage({ onGoUsers }) {
   const { t } = useLang()
   const [projects, setProjects] = useState([])
   const [users, setUsers] = useState([])
-  const [roles, setRoles] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [target, setTarget] = useState(null)
@@ -142,6 +165,7 @@ export default function ProjectLeadsPage({ onGoUsers }) {
     if (!ok) return
     try {
       await adminUnarchiveProject(p.id)
+      notice('admin.saved.unarchived', p.name)
       reload()
     } catch (e) {
       setError(plusErrorText(e, t, e.message))
@@ -152,14 +176,9 @@ export default function ProjectLeadsPage({ onGoUsers }) {
     setLoading(true)
     setError('')
     try {
-      const [p, u, r] = await Promise.all([
-        listAdminProjects(),
-        listUsers(),
-        listSystemRoles().catch(() => []),
-      ])
+      const [p, u] = await Promise.all([listAdminProjects(), listUsers()])
       setProjects(Array.isArray(p) ? p : [])
       setUsers(Array.isArray(u) ? u : [])
-      setRoles(Array.isArray(r) ? r : [])
     } catch (e) {
       setError(e.message)
     } finally {
@@ -170,8 +189,8 @@ export default function ProjectLeadsPage({ onGoUsers }) {
     reload()
   }, [reload])
 
-  const candidates = useMemo(() => eligibleLeads(users, roles), [users, roles])
-  // Lidersiz projeler önce: kurtarılması gerekenler en üstte.
+  const candidates = useMemo(() => eligibleLeads(users), [users])
+  // Yürütücüsüz projeler önce: kurtarılması gerekenler en üstte.
   const sorted = useMemo(
     () => [...projects].sort((a, b) => Number(b.orphaned) - Number(a.orphaned)),
     [projects],
@@ -182,65 +201,64 @@ export default function ProjectLeadsPage({ onGoUsers }) {
   const orphanCount = projects.filter((p) => p.orphaned).length
 
   return (
-    <div className="space-y-4" data-testid="project-leads-page">
-      <p className="text-sm text-slate-600 dark:text-slate-300" data-testid="leads-explain">
-        {t('admin.leads.explain')}
-      </p>
-
+    <div className="gx-admin-page" data-testid="project-leads-page">
+      <AdminCount unit="adp.count.projects" shown={shown.length} total={projects.length} />
       {error && (
-        <div
+        <AdminNote
+          tone="err"
           role="alert"
-          className="flex items-center justify-between gap-3 rounded-lg border border-rose-300 bg-rose-50 px-3 py-2 text-sm font-medium text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300"
+          action={
+            <Button size="sm" onClick={reload}>
+              {t('app.retry')}
+            </Button>
+          }
         >
-          <span>{error}</span>
-          <button type="button" className="btn-secondary btn-sm" onClick={reload}>
-            {t('app.retry')}
-          </button>
-        </div>
+          {error}
+        </AdminNote>
       )}
 
       {!loading && orphanCount > 0 && (
-        <div
-          role="status"
-          data-testid="orphan-banner"
-          className="flex items-start gap-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-800/60 dark:bg-amber-950/30 dark:text-amber-200"
-        >
-          <span aria-hidden="true" className="font-bold">
-            !
-          </span>
-          <span>
-            <strong>{t('admin.leads.orphanBanner', { n: orphanCount })}</strong>{' '}
-            {t('admin.leads.orphanHint')}
-          </span>
-        </div>
+        <AdminNote role="status" data-testid="orphan-banner">
+          {t('admin.leads.orphanBanner', { n: orphanCount })} {t('admin.leads.orphanHint')}
+        </AdminNote>
       )}
 
-      {loading ? (
-        <div className="card text-sm text-slate-500" role="status">
+      {!loading && projects.length > 0 && candidates.length === 0 && (
+        <AdminNote
+          data-testid="leads-no-user"
+          action={
+            onGoUsers && (
+              <Button size="sm" variant="soft" onClick={onGoUsers}>
+                {t('admin.leads.createLead')}
+              </Button>
+            )
+          }
+        >
+          {t('admin.leads.noCandidates')}
+        </AdminNote>
+      )}
+
+      {loading && !projects.length ? (
+        <p className="gx-wait px-4 text-[13px] text-ui-text-3" role="status">
           {t('admin.loading')}
-        </div>
+        </p>
       ) : projects.length === 0 ? (
-        <div className="card">
-          <EmptyState title={t('admin.leads.empty')} />
-        </div>
+        !error && <FirstProjectSteps hasLead={candidates.length > 0} onCreateLead={onGoUsers} />
       ) : (
         <>
           <div
-            className="flex flex-wrap items-center gap-2.5"
+            className="grid shrink-0 grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_14rem]"
             role="search"
             aria-label={t('eke.leads.filters')}
           >
-            <input
-              type="search"
-              className="input min-w-[220px] flex-1 !py-1.5 text-sm"
+            <SearchInput
               aria-label={t('eke.leads.search')}
               placeholder={t('eke.leads.search')}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               data-testid="leads-search"
             />
-            <select
-              className="input !py-1.5 text-sm"
+            <Select
               aria-label={t('eke.leads.view')}
               value={view}
               onChange={(e) => setView(e.target.value)}
@@ -249,120 +267,100 @@ export default function ProjectLeadsPage({ onGoUsers }) {
               <option value="">{t('eke.leads.viewAll')}</option>
               <option value="orphaned">{t('eke.leads.viewOrphaned')}</option>
               <option value="archived">{t('eke.leads.viewArchived')}</option>
-            </select>
+            </Select>
           </div>
-          <div className="card overflow-x-auto p-0">
-            <table className="w-full text-sm" data-testid="project-leads-table">
-              <caption className="sr-only">{t('admin.leads.title')}</caption>
-              <thead className="border-b border-slate-200 text-left text-xs uppercase tracking-wide text-slate-400 dark:border-slate-800">
-                <tr>
-                  <th scope="col" className="px-4 py-3">
-                    {t('admin.deletions.project')}
-                  </th>
-                  <th scope="col" className="px-4 py-3">
-                    {t('admin.leads.leads')}
-                  </th>
-                  <th scope="col" className="px-4 py-3 text-right">
-                    {t('admin.leads.members')}
-                  </th>
-                  <th scope="col" className="px-4 py-3">
-                    {t('admin.status')}
-                  </th>
-                  <th scope="col" className="px-4 py-3">
-                    {t('admin.actions')}
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {shown.length === 0 && (
+          {shown.length === 0 ? (
+            <div className="card">
+              <EmptyState illustration="search" title={t('eke.leads.noMatch')} />
+            </div>
+          ) : (
+            <AdminList>
+              <table className="gx-admin-table" data-testid="project-leads-table">
+                <caption className="sr-only">{t('admin.leads.title')}</caption>
+                <thead>
                   <tr>
-                    <td className="px-4 py-4 text-slate-500" colSpan={5}>
-                      {t('eke.leads.noMatch')}
-                    </td>
+                    <th scope="col">{t('admin.deletions.project')}</th>
+                    <th scope="col">{t('admin.leads.leads')}</th>
+                    <th scope="col" className="w-20 text-right">
+                      {t('admin.leads.members')}
+                    </th>
+                    <th scope="col" className="w-40">
+                      {t('admin.leads.created')}
+                    </th>
+                    <th scope="col" className="w-48">
+                      {t('admin.status')}
+                    </th>
+                    <th scope="col" className="gx-actions-2">
+                      <span className="sr-only">{t('admin.actions')}</span>
+                    </th>
                   </tr>
-                )}
-                {shown.map((p) => (
-                  <tr
-                    key={p.id}
-                    data-testid={`lead-row-${p.id}`}
-                    data-orphaned={p.orphaned ? 'true' : 'false'}
-                    className={`border-b border-slate-100 last:border-0 dark:border-slate-800/60 ${
-                      p.orphaned ? 'bg-amber-50/70 dark:bg-amber-950/20' : ''
-                    }`}
-                  >
-                    <td className="px-4 py-2.5">
-                      <div className="font-semibold text-slate-800 dark:text-slate-100">
-                        {p.name}
-                      </div>
-                      <div className="text-xs text-slate-400">{formatDateTime(p.createdAt)}</div>
-                      {p.archivedAt && (
-                        <span className="ap-archived-tag mt-1" data-testid={`archived-${p.id}`}>
-                          {t('adp.archive.tag')}
+                </thead>
+                <tbody>
+                  {shown.map((p) => (
+                    <tr
+                      key={p.id}
+                      data-testid={`lead-row-${p.id}`}
+                      data-orphaned={p.orphaned ? 'true' : 'false'}
+                    >
+                      <td className="text-ui-text">{p.name}</td>
+                      <td className="text-ui-text-2">
+                        {p.leads.length === 0
+                          ? '—'
+                          : p.leads.map((l, i) => (
+                              <span key={l.userId}>
+                                {i > 0 && ', '}
+                                {l.name} <span className="text-ui-text-3">@{l.username}</span>
+                              </span>
+                            ))}
+                      </td>
+                      <td className="tabular-nums text-ui-text-2 lg:text-right">
+                        <span className="lg:hidden">{t('admin.leads.members')}: </span>
+                        {p.memberCount}
+                      </td>
+                      <td className="whitespace-nowrap tabular-nums text-ui-text-2">
+                        {formatDateTime(p.createdAt)}
+                      </td>
+                      <td className="text-ui-text-2">
+                        <span className="inline-flex flex-wrap items-center gap-1 align-top">
+                          {p.orphaned ? (
+                            <Badge tone="warn" data-testid="orphan-badge">
+                              {t('admin.leads.orphan')}
+                            </Badge>
+                          ) : (
+                            !p.archivedAt && <span>{t('admin.leads.hasLead')}</span>
+                          )}
+                          {p.archivedAt && (
+                            <Badge data-testid={`archived-${p.id}`}>{t('adp.archive.tag')}</Badge>
+                          )}
                         </span>
-                      )}
-                    </td>
-                    <td className="px-4 py-2.5 text-slate-700 dark:text-slate-200">
-                      {p.leads.length === 0 ? (
-                        <span className="text-slate-400">—</span>
-                      ) : (
-                        p.leads.map((l) => (
-                          <span key={l.userId} className="mr-2 inline-block">
-                            {l.name} <span className="text-slate-400">@{l.username}</span>
-                          </span>
-                        ))
-                      )}
-                    </td>
-                    <td className="px-4 py-2.5 text-right tabular-nums">{p.memberCount}</td>
-                    <td className="px-4 py-2.5">
-                      {p.orphaned ? (
-                        <Badge tone="warn" glyph="!" data-testid="orphan-badge">
-                          {t('admin.leads.orphan')}
-                        </Badge>
-                      ) : (
-                        <Badge tone="ok" glyph="✓">
-                          {t('admin.leads.hasLead')}
-                        </Badge>
-                      )}
-                    </td>
-                    <td className="px-4 py-2.5">
-                      <Button
-                        size="sm"
-                        variant={p.orphaned ? 'primary' : 'secondary'}
-                        onClick={() => setTarget(p)}
-                        data-testid={`assign-lead-${p.id}`}
-                      >
-                        {p.orphaned ? t('admin.leads.assign') : t('admin.leads.addLead')}
-                      </Button>{' '}
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        onClick={() => (p.archivedAt ? unarchive(p) : setArchiving(p))}
-                        data-testid={`archive-toggle-${p.id}`}
-                      >
-                        {p.archivedAt ? t('adp.archive.unarchive') : t('adp.archive.archive')}
-                      </Button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </>
-      )}
-
-      {!loading && candidates.length === 0 && (
-        <p className="text-[13px] text-slate-500 dark:text-slate-400" data-testid="leads-no-user">
-          {t('admin.leads.noCandidates')}{' '}
-          {onGoUsers && (
-            <button
-              type="button"
-              className="font-semibold text-brand-600 hover:underline dark:text-brand-400"
-              onClick={onGoUsers}
-            >
-              {t('admin.leads.goUsers')}
-            </button>
+                      </td>
+                      <td data-side="">
+                        <div className="flex items-center justify-end gap-1">
+                          <RowButton
+                            icon={IconUserPlus}
+                            label={p.orphaned ? t('admin.leads.assign') : t('admin.leads.addLead')}
+                            name={p.name}
+                            onClick={() => setTarget(p)}
+                            data-testid={`assign-lead-${p.id}`}
+                          />
+                          <RowButton
+                            icon={p.archivedAt ? IconArchiveOut : IconArchive}
+                            label={
+                              p.archivedAt ? t('adp.archive.unarchive') : t('adp.archive.archive')
+                            }
+                            name={p.name}
+                            onClick={() => (p.archivedAt ? unarchive(p) : setArchiving(p))}
+                            data-testid={`archive-toggle-${p.id}`}
+                          />
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </AdminList>
           )}
-        </p>
+        </>
       )}
 
       <ReasonModal
@@ -379,6 +377,7 @@ export default function ProjectLeadsPage({ onGoUsers }) {
           } catch (e) {
             throw Object.assign(new Error(plusErrorText(e, t, e.message)), { code: null })
           }
+          notice('admin.saved.archived', archiving.name)
           setArchiving(null)
           reload()
         }}
@@ -389,7 +388,8 @@ export default function ProjectLeadsPage({ onGoUsers }) {
           project={target}
           candidates={candidates}
           onClose={() => setTarget(null)}
-          onAssigned={() => {
+          onAssigned={(user) => {
+            if (user) notice('admin.saved.lead', user.name)
             setTarget(null)
             reload()
           }}

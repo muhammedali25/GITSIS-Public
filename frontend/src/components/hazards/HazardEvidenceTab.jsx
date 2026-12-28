@@ -7,6 +7,7 @@ import {
   listHazardEvidence,
 } from '../../services/hazardService.js'
 import { saveBlob } from '../../utils/download.js'
+import { libraryFile } from '../../utils/libraryFile.js'
 import { Button, Select } from '../ui/index.js'
 import ReasonModal from '../common/ReasonModal.jsx'
 import { hazardErrorText } from './hazardErrors.js'
@@ -74,7 +75,7 @@ export default function HazardEvidenceTab({ projectId, hazard, editable, actionS
   const download = (file) =>
     operation(async (scope) => {
       const blob = await downloadDocument(projectId, file.id, scope)
-      if (!scope.signal.aborted) saveBlob(blob, file.fileName)
+      if (!scope.signal.aborted) saveBlob(blob, libraryFile(file, t).fileName)
     })
   const attached = new Set(
     page?.data.filter((row) => !row.invalidatedAt).map((row) => row.document.id),
@@ -99,7 +100,7 @@ export default function HazardEvidenceTab({ projectId, hazard, editable, actionS
               .filter((file) => !attached.has(file.id))
               .map((file) => (
                 <option key={file.id} value={file.id}>
-                  {file.fileName}
+                  {libraryFile(file, t).fileName}
                 </option>
               ))}
           </Select>
@@ -136,7 +137,7 @@ export default function HazardEvidenceTab({ projectId, hazard, editable, actionS
           {page.data.map((row) => (
             <li key={row.id} className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm">
               <div className="min-w-0 flex-1 break-words text-ui-text">
-                <span>{row.document.fileName}</span>
+                <span>{libraryFile(row.document, t).fileName}</span>
                 {row.invalidatedAt && (
                   <p className="text-xs text-ui-text-3">
                     {t('hz.evidence.invalid')}
@@ -168,7 +169,7 @@ export default function HazardEvidenceTab({ projectId, hazard, editable, actionS
           open
           onClose={() => setInvalidating(null)}
           title={t('hz.evidence.invalidate')}
-          itemLabel={invalidating.document.fileName}
+          itemLabel={libraryFile(invalidating.document, t).fileName}
           hint={t('reason.hint')}
           confirmLabel={t('hz.evidence.invalidate')}
           onConfirm={async (reason) => {

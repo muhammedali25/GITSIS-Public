@@ -6,6 +6,7 @@
 //  gösterilir: 403 onay kilidi, 423 düzenleme kilidi (tutan kişi), 409 sürüm çakışması.
 //  Eski, eksik alanlı geçmiş (legacyHistory) ayrı blokta "eksik" etiketiyle sunulur.
 // ============================================================================
+import Mark from '../common/Mark.jsx'
 import {
   memo,
   useCallback,
@@ -17,11 +18,15 @@ import {
   useState,
 } from 'react'
 import Modal from '../common/Modal.jsx'
+import { useAppOptional } from '../../context/AppContext.jsx'
 import { useLang } from '../../context/LanguageContext.jsx'
 import ContextActions, { actionTarget } from '../ui/ContextActions.jsx'
+import { attributeValue } from '../../utils/attributeLabels.js'
 import { versionNoteLabel } from '../../utils/baselineLabels.js'
+import { fixedReason } from '../../utils/serverText.js'
 import { Badge, Button, SkeletonRows } from '../ui/index.js'
 import { formatDateTime } from '../../utils/format.js'
+import { groupRuns } from '../../utils/versionRuns.js'
 import {
   getItemVersion,
   getItemVersionDiff,
@@ -33,10 +38,60 @@ import { useDeltaMotion } from '../spec/history/versionMotion.jsx'
 import PlaybackButton from '../spec/history/PlaybackButton.jsx'
 import useHistoryPlayback from '../spec/history/useHistoryPlayback.js'
 import VersionRichValue from './VersionRichValue.jsx'
-import { baselineErrorText, fieldLabel, showValue } from './baselineUtils.js'
+import { TadText } from '../spec/TadText.jsx'
+import {
+  baselineErrorText,
+  fieldLabel,
+  fieldNames,
+  rawFieldName,
+  componentName,
+  showFieldValue,
+  showValue,
+} from './baselineUtils.js'
 import { reasonText } from './RevertPlan.jsx'
 import ChangeLinkField, { NO_CR, withCrBody } from '../changes/ChangeLinkField.jsx'
 import useChangeRequired from '../changes/useChangeRequired.jsx'
+
+/** Dönmeden önce: bugünkü içerikten seçilen sürüme giderken ne değişecek. */
+function RevertPreview({ projectId, kind, itemId, docId, version }) {
+  const { t } = useLang()
+  const [state, setState] = useState(null)
+  useEffect(() => {
+    let active = true
+    setState(null)
+    // Karşılaştırma okunamazsa dönüş engellenmez, yalnız söylenir.
+    Promise.resolve(
+      getItemVersionDiff(projectId, kind, itemId, { from: 'current', to: String(version) }, docId),
+    )
+      .then((diff) => active && setState(diff ? { diff } : { failed: true }))
+      .catch(() => active && setState({ failed: true }))
+    return () => {
+      active = false
+    }
+  }, [projectId, kind, itemId, docId, version])
+  const diff = state?.diff
+  const same = diff && !diff.fields?.length && !diff.attributes?.length
+  return (
+    <section className="space-y-1.5" data-testid="ver-revert-changes">
+      <h4 className="text-xs font-semibold text-ui-text-2">{t('bl.ver.revertChanges')}</h4>
+      {!state && (
+        <p role="status" className="text-[13px] text-ui-text-3">
+          {t('app.loading')}
+        </p>
+      )}
+      {state?.failed && <p className="text-[13px] text-ui-text-2">{t('bl.ver.revertUnknown')}</p>}
+      {same && <p className="text-[13px] text-ui-text-2">{t('bl.ver.revertSame')}</p>}
+      {diff && !same && (
+        <div className="max-h-64 space-y-2 overflow-auto rounded-md border border-ui-line p-2">
+          {(diff.fields || []).map((f) => (
+            <FieldChangeView version key={f.field} fc={f} entityType={kind} projectId={projectId} />
+          ))}
+          <AttributeChanges version attributes={diff.attributes} entityType={kind} />
+        </div>
+      )}
+    </section>
+  )
+}
 
 function RevertDialog({
   open,
@@ -48,10 +103,13 @@ function RevertDialog({
   version,
   currentVersion,
   refreshing,
+  askReason,
   onDone,
 }) {
   const { t } = useLang()
-  const [reason, setReason] = useState('')
+  const [typed, setReason] = useState('')
+  // Kişinin hiç gönderilmemiş taslağında neden sorulmaz, geçmişe hazır cümle yazılır.
+  const reason = askReason ? typed : t('bl.ver.revertAuto', { v: version ?? '' })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [result, setResult] = useState(null)
@@ -153,20 +211,28 @@ function RevertDialog({
         </div>
       ) : (
         <div className="space-y-3">
-          <p className="text-[13px] text-ui-text-2">{t('bl.ver.revertExplain', { v: version })}</p>
-          <label className="block text-xs font-semibold text-ui-text-2">
-            {t('bl.revert.reason')}
-            <textarea
-              rows={2}
-              maxLength={500}
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-              data-testid="ver-revert-reason"
-              className="ui-focus mt-1 w-full rounded-md border border-ui-field bg-ui-surface px-2.5 py-1.5 text-[13px] font-normal text-ui-text"
-            />
-          </label>
+          <p className="text-[13px] text-ui-text-2">
+            {t('bl.ver.revertExplain', { v: version })} {t('bl.ver.revertKeep')}
+          </p>
+          {open && version != null && (
+            <RevertPreview {...{ projectId, kind, itemId, docId, version }} />
+          )}
+          {askReason && (
+            <label className="block text-xs font-semibold text-ui-text-2">
+              {t('bl.revert.reason')}
+              <textarea
+                rows={2}
+                maxLength={500}
+                value={typed}
+                onChange={(e) => setReason(e.target.value)}
+                data-testid="ver-revert-reason"
+                className="ui-focus mt-1 w-full rounded-md border border-ui-field bg-ui-surface px-2.5 py-1.5 text-[13px] font-normal text-ui-text"
+              />
+            </label>
+          )}
           <ChangeLinkField
             hideWhenNone
+            autoLink={false}
             projectId={projectId}
             entityType={kind}
             entityId={itemId}
@@ -196,8 +262,24 @@ function hasValue(value) {
   return /<img\s/i.test(value) || Boolean(showValue(value, ''))
 }
 
+/** Doküman öğesinin türü ("Başlık", "Metin"). Adı yoksa boş. */
+function nodeKindName(value, t) {
+  const key = `spec.kind.${value}`
+  const name = t(key)
+  return name === key ? '' : name
+}
+
 export function VersionView({ detail, kind, projectId }) {
   const { t, lang } = useLang()
+  const app = useAppOptional()
+  const defs = app?.attributeDefs
+  const readable = (key, value) => {
+    if (key === 'kind') return nodeKindName(value, t)
+    if (key === 'plannedVerificationMethod') return showFieldValue(key, value, '', lang)
+    if (key === 'componentId') return value && componentName(value, app?.components, t)
+    const attribute = key.startsWith('attributes.') && key.slice('attributes.'.length)
+    return showValue(attribute ? attributeValue(attribute, value, t, defs, kind) : value, '', 600)
+  }
   const content = detail.content || detail.data || {}
   const fields = Object.entries(content)
     .flatMap(([key, value]) =>
@@ -205,7 +287,7 @@ export function VersionView({ detail, kind, projectId }) {
         ? Object.entries(value).map(([name, entry]) => [`attributes.${name}`, entry])
         : [[key, value]],
     )
-    .filter(([, value]) => hasValue(value))
+    .filter(([key, value]) => hasValue(value) && (key !== 'kind' || nodeKindName(value, t)))
   return (
     <div
       className="min-w-0 rounded-md border border-ui-accent/40 bg-ui-surface p-2"
@@ -223,7 +305,9 @@ export function VersionView({ detail, kind, projectId }) {
       </div>
       {detail.missingFields?.length > 0 && (
         <p className="mb-2 text-xs text-ui-warn">
-          {t('bl.ver.missingFields', { list: detail.missingFields.join(', ') })}
+          {t('bl.ver.missingFields', {
+            list: fieldNames(detail.missingFields, t, 'requirement'),
+          })}
         </p>
       )}
       {!fields.length && (
@@ -234,12 +318,25 @@ export function VersionView({ detail, kind, projectId }) {
       <dl className="divide-y divide-ui-line text-[13px]">
         {fields.map(([k, v]) => (
           <div key={k} className="min-w-0 py-1 [overflow-wrap:anywhere]">
-            <dt className="text-xs font-semibold text-ui-text-3">{fieldLabel(k, t, kind)}</dt>
+            <dt className="text-xs font-semibold text-ui-text-3" title={rawFieldName(k, kind)}>
+              {fieldLabel(k, t, kind, defs)}
+            </dt>
             <dd className="min-w-0 whitespace-pre-wrap">
               {(k === 'description' || k === 'body') && typeof v === 'string' ? (
                 <VersionRichValue value={v} projectId={projectId} />
+              ) : k === 'steps' && Array.isArray(v) && v.length > 0 ? (
+                <ol className="list-decimal space-y-1 pl-5">
+                  {v.map((step, i) => (
+                    <li key={i}>
+                      <TadText value={step?.action} />
+                      <div className="text-ui-text-2">
+                        <TadText value={step?.expected} />
+                      </div>
+                    </li>
+                  ))}
+                </ol>
               ) : (
-                showValue(v, '', 600)
+                readable(k, v)
               )}
             </dd>
           </div>
@@ -261,7 +358,9 @@ function VersionPanel({
   docId = null,
   currentVersion = null,
   canRevert = true,
+  // `onReverted(sonuç)` true dönerse sayfa sonucu kendisi söylüyordur, pencere kapanır.
   onReverted,
+  askRevertReason = true,
 }) {
   const { t } = useLang()
   const [state, setState] = useState(null)
@@ -321,10 +420,15 @@ function VersionPanel({
         version={revertTo?.version}
         currentVersion={revertTo?.expectedVersion ?? cur}
         refreshing={!ready || Boolean(state.error)}
+        askReason={askRevertReason}
         onDone={(res) => {
           setRefresh((n) => n + 1)
-          if (res) onReverted?.(res)
-          else setRevertTo((target) => target && { version: target.version })
+          if (!res) setRevertTo((target) => target && { version: target.version })
+          else if (
+            onReverted?.({ ...res, expectedVersion: revertTo?.expectedVersion }) === true &&
+            !res.notReverted?.length
+          )
+            setRevertTo(null)
         }}
       />
     </>
@@ -490,7 +594,7 @@ function VersionList(props) {
           {(diff.fields || []).map((f) => (
             <FieldChangeView version key={f.field} fc={f} entityType={kind} projectId={projectId} />
           ))}
-          <AttributeChanges version attributes={diff.attributes} />
+          <AttributeChanges version attributes={diff.attributes} entityType={kind} />
           <ApprovalChange approval={diff.approval} />
         </section>
       )}
@@ -537,7 +641,10 @@ const VersionRows = memo(function VersionRows({
 
   const open = (ref) => readDetail(ref, () => getItemVersion(projectId, kind, itemId, ref, docId))
   const versionNumbers = new Set(d.versions.map((v) => v.version))
-  const versionMenu = (ref, current = false) => {
+  // Sunucu eski geçmişe her kayıtta satır yazar. Tam sürüm kaydı başladıktan sonrakiler yinelenmez.
+  const firstFull = Math.min(...d.versions.map((v) => Date.parse(v.changedAt) || Infinity))
+  const legacyRows = (d.legacyHistory || []).filter((h) => !(Date.parse(h.changedAt) > firstFull))
+  const versionMenu = (ref, current = false, before = ref - 1) => {
     const numeric = typeof ref === 'number'
     const selected = picked.includes(String(ref))
     const compareWith = (...refs) => {
@@ -555,14 +662,14 @@ const VersionRows = memo(function VersionRows({
           },
           numeric && {
             key: 'previous',
-            label: en ? 'Compare With Previous Version' : 'Önceki Sürümle Karşılaştır',
-            disabled: !versionNumbers.has(ref - 1),
-            reason: !versionNumbers.has(ref - 1)
+            label: en ? 'Compare with previous version' : 'Önceki sürümle karşılaştır',
+            disabled: !versionNumbers.has(before),
+            reason: !versionNumbers.has(before)
               ? en
                 ? 'Previous version unavailable'
                 : 'Önceki sürüm yok'
               : undefined,
-            onSelect: () => compareWith(String(ref - 1), String(ref)),
+            onSelect: () => compareWith(String(before), String(ref)),
           },
           !current && {
             key: 'current',
@@ -573,11 +680,11 @@ const VersionRows = memo(function VersionRows({
             key: 'pick',
             label: selected
               ? en
-                ? 'Deselect Version'
-                : 'Sürüm Seçimini Kaldır'
+                ? 'Deselect version'
+                : 'Sürüm seçimini kaldır'
               : en
-                ? 'Select for Comparison'
-                : 'Karşılaştırma İçin Seç',
+                ? 'Select for comparison'
+                : 'Karşılaştırma için seç',
             onSelect: () => toggle(String(ref)),
           },
           numeric &&
@@ -612,7 +719,9 @@ const VersionRows = memo(function VersionRows({
         onClick={() => (expanded ? close() : open(ref))}
         data-testid={`${legacy ? 'legacy' : 'version'}-view-${ref}`}
       >
-        <span aria-hidden="true">{expanded ? '▾' : '▸'}</span>
+        <span aria-hidden="true">
+          <Mark>{expanded ? '▾' : '▸'}</Mark>
+        </span>
         {label}
       </Button>
     )
@@ -649,90 +758,108 @@ const VersionRows = memo(function VersionRows({
     </div>
   )
 
+  /** Bir sürüm satırı. `rest`: aynı yazma işinin önceki kayıtları, satırın içinde açılır listededir. */
+  const versionRow = (v, rest = []) => {
+    const from = rest.length ? rest.at(-1).version : v.version
+    return (
+      <li
+        {...actionTarget}
+        key={v.version}
+        data-testid={`version-row-${v.version}`}
+        className={rowClass(v.version)}
+      >
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="ui-check-hit">
+            <input
+              type="checkbox"
+              checked={picked.includes(String(v.version))}
+              onChange={() => toggle(String(v.version))}
+              aria-label={t('bl.ver.select', { v: v.version })}
+              data-testid={`version-select-${v.version}`}
+            />
+          </label>
+          <span className={`text-[13px] font-bold ${rest.length ? '' : 'font-mono'}`}>
+            {rest.length ? t('bl.ver.run', { from, to: v.version }) : `v${v.version}`}
+          </span>
+          {v.current && (
+            <Badge tone="info" data-testid="version-current">
+              {t('bl.ver.currentBadge')}
+            </Badge>
+          )}
+          {v.revertedFromVersion != null && (
+            <Badge tone="info" glyph="↺" data-testid={`version-reverted-${v.version}`}>
+              {t('bl.ver.revertedFrom', { v: v.revertedFromVersion })}
+            </Badge>
+          )}
+          {v.proposalCode && <Badge tone="neutral">{v.proposalCode}</Badge>}
+          {v.changeRequestCode && (
+            <Badge tone="violet" glyph="⇄" data-testid={`version-cr-${v.version}`}>
+              {v.changeRequestCode}
+            </Badge>
+          )}
+          {v.cosmetic && (
+            <Badge
+              tone="neutral"
+              glyph="~"
+              title={t('ie.cosmetic.help')}
+              data-testid={`version-cosmetic-${v.version}`}
+            >
+              {t('ie.cosmetic.badge')}
+            </Badge>
+          )}
+          {v.source && v.source !== 'update' && v.revertedFromVersion == null && (
+            <Badge tone="neutral">{t(`bl.ver.source.${v.source}`)}</Badge>
+          )}
+          {v.contentChanged === false && (
+            <span className="text-[11px] text-ui-text-3">{t('bl.ver.noContentChange')}</span>
+          )}
+          {(v.reviews || []).map((r) => (
+            <Badge key={r.campaignId} tone="info" title={r.status}>
+              {r.campaignCode}
+            </Badge>
+          ))}
+        </div>
+        <p className="mt-0.5 text-xs text-ui-text-3">
+          {v.changedByName ||
+            (v.source === 'backfill' ? t('bl.ver.backfillActor') : t('common.unknown'))}{' '}
+          · {formatDateTime(v.changedAt)}
+          {v.changeNote ? ` · ${versionNoteLabel(fixedReason(v.changeNote, t), t)}` : ''}
+        </p>
+        <div className="mt-1 flex flex-wrap gap-1.5">
+          {viewButton(v.version)}
+          {versionMenu(v.version, v.current, from - 1)}
+          {!v.current && canRevert && (
+            <Button
+              size="sm"
+              onClick={() => onRevert(v.version)}
+              data-testid={`version-revert-${v.version}`}
+            >
+              {t('bl.ver.revert')}
+            </Button>
+          )}
+        </div>
+        {rowDetail(v.version)}
+        {rest.length > 0 && (
+          <details className="mt-1.5" data-testid={`version-run-${from}-${v.version}`}>
+            <summary className="ui-focus cursor-pointer rounded py-1 text-xs font-semibold text-ui-text-2">
+              {t('bl.ver.runOpen', { from, to: v.version })}
+            </summary>
+            <ul className="mt-1 divide-y divide-ui-line rounded-md border border-ui-line">
+              {rest.map((x) => versionRow(x))}
+            </ul>
+          </details>
+        )}
+      </li>
+    )
+  }
+
   return (
     <>
       <ul
         className="divide-y divide-ui-line rounded-md border border-ui-line"
         data-testid="versions-list"
       >
-        {d.versions.map((v) => (
-          <li
-            {...actionTarget}
-            key={v.version}
-            data-testid={`version-row-${v.version}`}
-            className={rowClass(v.version)}
-          >
-            <div className="flex flex-wrap items-center gap-2">
-              <label className="ui-check-hit">
-                <input
-                  type="checkbox"
-                  checked={picked.includes(String(v.version))}
-                  onChange={() => toggle(String(v.version))}
-                  aria-label={t('bl.ver.select', { v: v.version })}
-                  data-testid={`version-select-${v.version}`}
-                />
-              </label>
-              <span className="font-mono text-[13px] font-bold">v{v.version}</span>
-              {v.current && (
-                <Badge tone="info" data-testid="version-current">
-                  {t('bl.ver.currentBadge')}
-                </Badge>
-              )}
-              {v.revertedFromVersion != null && (
-                <Badge tone="info" glyph="↺" data-testid={`version-reverted-${v.version}`}>
-                  {t('bl.ver.revertedFrom', { v: v.revertedFromVersion })}
-                </Badge>
-              )}
-              {v.proposalCode && <Badge tone="neutral">{v.proposalCode}</Badge>}
-              {v.changeRequestCode && (
-                <Badge tone="violet" glyph="⇄" data-testid={`version-cr-${v.version}`}>
-                  {v.changeRequestCode}
-                </Badge>
-              )}
-              {v.cosmetic && (
-                <Badge
-                  tone="neutral"
-                  glyph="~"
-                  title={t('ie.cosmetic.help')}
-                  data-testid={`version-cosmetic-${v.version}`}
-                >
-                  {t('ie.cosmetic.badge')}
-                </Badge>
-              )}
-              {v.source && v.source !== 'update' && (
-                <Badge tone="neutral">{t(`bl.ver.source.${v.source}`)}</Badge>
-              )}
-              {v.contentChanged === false && (
-                <span className="text-[11px] text-ui-text-3">{t('bl.ver.noContentChange')}</span>
-              )}
-              {(v.reviews || []).map((r) => (
-                <Badge key={r.campaignId} tone="info" title={r.status}>
-                  {r.campaignCode}
-                </Badge>
-              ))}
-            </div>
-            <p className="mt-0.5 text-xs text-ui-text-3">
-              {v.changedByName ||
-                (v.source === 'backfill' ? t('bl.ver.backfillActor') : t('common.unknown'))}{' '}
-              · {formatDateTime(v.changedAt)}
-              {v.changeNote ? ` · ${versionNoteLabel(v.changeNote, t)}` : ''}
-            </p>
-            <div className="mt-1 flex flex-wrap gap-1.5">
-              {viewButton(v.version)}
-              {versionMenu(v.version, v.current)}
-              {!v.current && canRevert && (
-                <Button
-                  size="sm"
-                  onClick={() => onRevert(v.version)}
-                  data-testid={`version-revert-${v.version}`}
-                >
-                  {t('bl.ver.revert')}
-                </Button>
-              )}
-            </div>
-            {rowDetail(v.version)}
-          </li>
-        ))}
+        {groupRuns(d.versions).map((run) => versionRow(run[0], run.slice(1)))}
       </ul>
 
       {d.reviews?.length > 0 && (
@@ -747,7 +874,7 @@ const VersionRows = memo(function VersionRows({
         </p>
       )}
 
-      {d.legacyHistory?.length > 0 && (
+      {legacyRows.length > 0 && (
         <section
           aria-labelledby={`${uid}-legacy`}
           className="space-y-1.5"
@@ -764,7 +891,7 @@ const VersionRows = memo(function VersionRows({
           </h4>
           <p className="text-xs text-ui-text-3">{t('bl.ver.legacyHint')}</p>
           <ul className="divide-y divide-ui-line rounded-md border border-dashed border-ui-line">
-            {d.legacyHistory.map((h) => (
+            {legacyRows.map((h) => (
               <li
                 {...actionTarget}
                 key={h.ref}
@@ -791,7 +918,9 @@ const VersionRows = memo(function VersionRows({
                 {h.missingFields?.length > 0 &&
                   !(active === h.ref && view?.missingFields?.length) && (
                     <p className="mt-0.5 text-[11px] text-ui-text-3">
-                      {t('bl.ver.missingFields', { list: h.missingFields.join(', ') })}
+                      {t('bl.ver.missingFields', {
+                        list: fieldNames(h.missingFields, t, 'requirement'),
+                      })}
                     </p>
                   )}
                 {rowDetail(h.ref)}

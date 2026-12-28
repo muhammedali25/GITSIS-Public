@@ -22,27 +22,21 @@
 //     yonlendirmesini saglar (bkz. traceability.js resolveTarget) — bu
 //     otomatik yonlendirme SADECE sourceToolId "Gitsis" ise devreye girer,
 //     genel DOORS dosyalarinin yorumlanmasini ETKILEMEZ.
-//   - Icerik: baslik ReqIF.Name ve aciklama ReqIF.Text, IKISI DE STRING
-//     (ATTRIBUTE-VALUE-STRING/THE-VALUE XML ATTRIBUTE'u) olarak yazilir —
-//     description'in HTML'i (kalin/italik gibi ic ice bicimlendirme dahil)
-//     KAYIPSIZ, oldugu gibi kacislanmis (escaped) metin olarak gomulur.
-//     BILINCLI TERCIH: standart ReqIF'te ReqIF.Text genelde XHTML (govde
-//     ic ice XML elemanlari) tipindedir, ama fast-xml-parser (reqifParser.js)
-//     preserveOrder OLMADAN metin+eleman KARISIK icerigin (orn. "<p>metin
-//     <b>kalin</b> metin</p>") SIRASINI/ICERIGINI KORUYAMAZ — bu, kelimelerin
-//     sessizce kaybolmasina yol acardi. STRING tipi bu belirsizligi TAMAMEN
-//     ortadan kaldirir (XML ATTRIBUTE degeri asla "karisik icerik" olamaz),
-//     Gitsis<->Gitsis dongusunu bicim de dahil KAYIPSIZ kapatir. Tek bedeli:
-//     DOORS bu alani zengin metin olarak DEGIL, ham HTML etiketleriyle duz
-//     metin olarak gosterir — veri kaybina kiyasla kabul edilebilir bir
-//     bicimlendirme odunudur. Alan/Yazar/oznitelik torbasi (priority,
-//     dal_level, projeye ozel alanlar) Gitsis.Field / Gitsis.Author /
-//     Gitsis.Attr.<anahtar> adiyla ayri STRING oznitelikleri olarak yazilir.
+//   - İçerik: başlık ReqIF.Name düz metindir. Açıklama ReqIF.Text standart XHTML
+//     yazılır, böylece kalın, liste, tablo ve görsel DOORS'ta da biçimiyle görünür.
+//     Test alanları (Gitsis.Attr.<anahtar>) yalnız biçimli değer varsa XHTML olur.
+//     Testin önkoşulları ve adımları Gitsis.Test.* alanlarında bilgi olarak çıkar,
+//     geri alımda okunmaz. Diğer alanlar ayrı STRING öznitelikleridir.
+//     XHTML'de karşılığı olmayan GİTSİS bilgisi (iç atıf, tablo çizgisi, şema
+//     kaynağı) class ve param değerlerinde taşınır, reqifParser.js geri okur.
 //   - Baglar: SATISFIES/VERIFIES TraceabilityLink'leri SPEC-RELATION olarak,
 //     yalnizca HER IKI ucu da bu export'ta yer alan nesneler arasinda yazilir
 //     (kapsam disi bir ucu olan bag, DOORS tarafinda "asili referans" olurdu).
 // ============================================================================
 import { REQ_TYPE, TEST_TYPE, LINK_TYPE } from './constants.js';
+import { cleanRichText } from './sanitize.js';
+import { tadHtml, tadTextKeys } from './tadRich.js';
+import { checkWellFormed } from './xmlCheck.js';
 
 const REQ_TYPES_ORDER = [REQ_TYPE.GENERIC];
 const TEST_TYPES_ORDER = [TEST_TYPE.GENERIC];
@@ -68,6 +62,221 @@ function escXmlAttr(s) {
 function escXmlText(s) {
   return stripInvalid(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
+
+const xhtmlError = (message, code) => Object.assign(new Error(message), { status: 400, code });
+const imageError = () => xhtmlError('Görsel paketlenemedi.', 'REQIF_MEDIA_INVALID');
+
+export const FONT_PX = [10, 13, 16, 18, 24, 32, 48];
+const LIST_STYLE = { A: 'upper-alpha', a: 'lower-alpha', I: 'upper-roman', i: 'lower-roman' };
+const LINE_STYLE = { u: 'underline', s: 'line-through', strike: 'line-through', del: 'line-through' };
+
+// Temizlenmiş HTML'de ReqIF'in XHTML alt kümesine girmeyen etiket ve öznitelikleri çevirir.
+// Buradaki class, style ve param yazımını reqifParser.js ownMarkup geri okur.
+function standardTags(html, imagePaths) {
+  const open = [];
+  return html.replace(/<(\/?)([a-z][a-z0-9]*)([^<>]*)>/g, (_, end, tag, rest) => {
+    if (end) return `</${open.pop()}>`;
+    const { style, ...a } = Object.fromEntries(Array.from(rest.matchAll(/([a-z-]+)="([^"]*)"/g), (m) => [m[1], m[2]]));
+    let name = tag;
+    let kept = {};
+    let content = '';
+    const css = [];
+    const cls = [];
+    if (tag === 'img') {
+      const id = a['data-file-id'];
+      const data = !id ? a.src : imagePaths ? imagePaths.get(id) : `files/${id}.png`;
+      if (!data) throw imageError();
+      const type = /^data:image\/([a-z]+)|\.([a-z]+)$/i.exec(data);
+      const ext = (type?.[1] || type?.[2] || '').toLowerCase();
+      name = 'object';
+      kept = { data, type: `image/${ext === 'jpg' ? 'jpeg' : ext}`, width: a.width, height: a.height };
+      const diagram = a['data-gitsis-diagram'];
+      content = (diagram ? `<param name="gitsis-diagram" value="${diagram}"/>` : '') + (a.alt || '');
+      if (id && data.startsWith('data:')) cls.push(`gitsis-file-${id}`);
+    } else if (tag === 'a' && !a.href) {
+      name = 'span';
+      for (const kind of ['item', 'doc', 'node']) {
+        const id = a[`data-${kind}-id`];
+        if (id) cls.push(`gitsis-${kind}-${id}`);
+      }
+    } else if (tag === 'a') {
+      kept = { href: a.href };
+    } else if (LINE_STYLE[tag]) {
+      name = 'span';
+      cls.push(`gitsis-${tag}`);
+      css.push(`text-decoration:${LINE_STYLE[tag]}`);
+    } else if (tag === 'font') {
+      name = 'span';
+      cls.push('gitsis-font');
+      if (a.color) css.push(`color:${a.color}`);
+      if (a.face) css.push(`font-family:${a.face}`);
+      if (a.size) {
+        const size = Number(a.size) + (/^[+-]/.test(a.size) ? 3 : 0);
+        css.push(`font-size:${FONT_PX[Math.min(7, Math.max(1, size)) - 1]}px`);
+      }
+    } else if (tag === 'ol') {
+      if (a.type) css.push(`list-style-type:${LIST_STYLE[a.type]}`);
+      if (a.start) cls.push(`gitsis-start-${a.start}`);
+    } else if (tag === 'table') {
+      if (a['data-docx-grid']) cls.push(`gitsis-grid-${a['data-docx-grid'].replace(':', '-')}`);
+    } else {
+      const { 'data-docx-fill': fill, ...cell } = a;
+      if (fill) css.push(`background-color:#${fill}`);
+      kept = cell;
+    }
+    if (style) css.push(style);
+    const attrs = Object.entries({ ...kept, class: cls.join(' '), style: css.join(';') })
+      .map(([k, v]) => (v ? ` ${k}="${v}"` : ''))
+      .join('');
+    if (name === 'object') return `<object${attrs}>${content}</object>`;
+    if (/^(?:br|hr|col)$/.test(tag)) return `<${tag}${attrs}/>`;
+    open.push(name);
+    return `<${name}${attrs}>`;
+  });
+}
+
+// XHTML'in iç içe kuralı tarayıcıdan katıdır: listede yalnız madde, alıntıda yalnız blok, paragrafta
+// ve yazı biçiminde yalnız satır içi öğe olur. Buna uymayan eski veya yapıştırılmış metin, görünümü
+// değişmeden düzeltilir. Yoksa şema denetleyen araç dosyanın tamamını reddeder.
+const BLOCK = /^(?:p|div|h[3-6]|ul|ol|table|hr|blockquote)$/;
+const PART = /^(?:li|caption|colgroup|col|thead|tbody|tfoot|tr|t[dh])$/;
+const INLINE = /^(?:b|i|strong|em|span|sub|sup|code|a)$/;
+const TABLE_ORDER = ['caption', 'colgroup', 'col', 'thead', 'tfoot'];
+const hasBlock = (kids) => kids.some((k) => BLOCK.test(k.tag));
+const isBlank = (n) => !n.tag && /^[ \t\n]*$/.test(n.text);
+
+// Bloğu saran yazı biçimi bloğun içine iner: <b><p>x</p></b> → <p><b>x</b></p>
+function spread(tag, rest, kids) {
+  const out = [];
+  let run = null;
+  for (const kid of kids) {
+    if (BLOCK.test(kid.tag) || PART.test(kid.tag)) {
+      run = null;
+      out.push({ ...kid, kids: spread(tag, rest, kid.kids) });
+    } else if (run) run.kids.push(kid);
+    else if (isBlank(kid)) out.push(kid);
+    else out.push((run = { tag, rest, kids: [kid] }));
+  }
+  return out;
+}
+
+// Açıkta kalan içerik listede önceki maddeye, alıntıda bir paragrafa girer.
+function gather(list, kids) {
+  const out = [];
+  let box = null;
+  let loose = false;
+  for (const kid of kids) {
+    const fits = list ? kid.tag === 'li' : BLOCK.test(kid.tag);
+    if (fits) {
+      box = list ? kid : null;
+      loose = false;
+    }
+    if (fits || (!loose && isBlank(kid))) {
+      out.push(kid);
+      continue;
+    }
+    if (!box) out.push((box = { tag: list ? 'li' : 'p', rest: '', kids: [] }));
+    box.kids.push(kid);
+    loose = true;
+  }
+  return out;
+}
+
+function settle({ tag, rest, kids }) {
+  const list = tag === 'ul' || tag === 'ol';
+  if (!list) for (const kid of kids) if (kid.tag === 'li') kid.tag = 'div';
+  if (INLINE.test(tag) && hasBlock(kids)) return spread(tag, rest, kids);
+  if (/^(?:p|h[3-6])$/.test(tag) && hasBlock(kids)) return [{ tag: 'div', rest, kids }];
+  if (list || tag === 'blockquote') {
+    const fixed = gather(list, kids);
+    return fixed.some((k) => k.tag) ? [{ tag, rest, kids: fixed }] : [];
+  }
+  if (tag !== 'table' || !kids.some((k) => k.tag === 'tfoot')) return [{ tag, rest, kids }];
+  const rank = (k) => TABLE_ORDER.indexOf(k.tag) + 1 || TABLE_ORDER.length + 1;
+  return [{ tag, rest, kids: kids.filter((k) => !isBlank(k)).sort((a, b) => rank(a) - rank(b)) }];
+}
+
+function validNesting(html) {
+  const open = [{ kids: [] }];
+  for (const [text, end, tag, rest] of html.matchAll(/<(\/?)([a-z][a-z0-9]*)([^<>]*)>|[^<]+/g)) {
+    if (end) {
+      const nodes = settle(open.pop());
+      open.at(-1).kids.push(...nodes);
+    } else if (tag && !rest.endsWith('/')) open.push({ tag, rest, kids: [] });
+    else open.at(-1).kids.push({ tag, text, kids: [] });
+  }
+  const write = (n) => n.text ?? `<${n.tag}${n.rest}>${n.kids.map(write).join('')}</${n.tag}>`;
+  return settle(open[0])[0].kids.map(write).join('');
+}
+
+/**
+ * Temizlenmiş HTML → iyi biçimli xhtml:div. Başarısız dönüşümü reddet.
+ * `strict` ReqIF'in XHTML alt kümesine uyar ve düz metnin satır sonlarını korur (genel ReqIF
+ * çıktısı). Klasik DOORS profili onu kullanmaz, çıktısı değişmez.
+ */
+export function toXhtml(html, imagePaths, { strict = false } = {}) {
+  let x = stripInvalid(cleanRichText(html || ''));
+  let root = '<xhtml:div>';
+  if (strict) {
+    x = x.replace(/\r\n?/g, '\n');
+    if (x.includes('<')) x = validNesting(standardTags(x, imagePaths));
+    if (!x.includes('<') && x.includes('\n')) {
+      x = x.replace(/\n/g, '<br/>');
+      root = '<xhtml:div class="gitsis-text">';
+    }
+  } else {
+    if (imagePaths) {
+      x = x.replace(/<img\b[^<>]*>/gi, (tag) =>
+        tag.replace(/data-file-id="([0-9a-f-]{36})"/gi, (_, id) => {
+          const name = imagePaths.get(id.toLowerCase());
+          if (!name) throw imageError();
+          return `src="${escXmlAttr(name)}"`;
+        }),
+      );
+    }
+    if ((String(html || '').match(/<img\b/gi) || []).length !== (x.match(/<img\b/gi) || []).length) throw imageError();
+  }
+  x = x.replace(/&nbsp;/g, '&#160;').replace(/&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-f]+);)/gi, '&amp;');
+  x = x.replace(/<(br|hr|img|col)(\s[^>]*?)?\s*\/?>/gi, (_m, t, a = '') => `<${t}${a || ''}/>`);
+  x = x.replace(/<(\/?)([a-zA-Z][a-zA-Z0-9]*)(?=[\s/>])/g, '<$1xhtml:$2');
+  const wrapped = `${root}${x}</xhtml:div>`;
+  if (checkWellFormed(`<r xmlns:xhtml="http://www.w3.org/1999/xhtml">${wrapped}</r>`).ok) return wrapped;
+  throw xhtmlError('Zengin metin XHTML olarak yazılamadı. Kaynak biçimini denetleyin.', 'INVALID_FORMAT');
+}
+
+/** Test alanı: biçimli değer HTML'inden, düz değer satır sonlarıyla. */
+export function fieldXhtml(value, imagePaths) {
+  const html = tadHtml(value);
+  if (html !== null) return toXhtml(html, imagePaths, { strict: true });
+  return `<xhtml:div>${escXmlText(attrValueString(value ?? '')).replace(/\r\n?|\n/g, '<xhtml:br/>')}</xhtml:div>`;
+}
+
+function stepsXhtml(steps, imagePaths, english) {
+  const label = english ? 'Expected result: ' : 'Beklenen sonuç: ';
+  const items = steps.map((step) => {
+    const action = fieldXhtml(step?.action, imagePaths);
+    if (!step?.expected) return `<xhtml:li>${action}</xhtml:li>`;
+    const expected = fieldXhtml(step.expected, imagePaths).replace(/^<xhtml:div[^>]*>/, (tag) => tag + label);
+    return `<xhtml:li>${action}${expected}</xhtml:li>`;
+  });
+  return `<xhtml:div><xhtml:ol>${items.join('')}</xhtml:ol></xhtml:div>`;
+}
+
+const attrDef = (id, longName, lastChange, kind = 'STRING') => `
+        <ATTRIBUTE-DEFINITION-${kind} IDENTIFIER="${id}" LAST-CHANGE="${lastChange}" LONG-NAME="${longName}">
+          <TYPE><DATATYPE-DEFINITION-${kind}-REF>DT-${kind}</DATATYPE-DEFINITION-${kind}-REF></TYPE>
+        </ATTRIBUTE-DEFINITION-${kind}>`;
+
+const stringValue = (defId, value) => `
+        <ATTRIBUTE-VALUE-STRING THE-VALUE="${escXmlAttr(value)}">
+          <DEFINITION><ATTRIBUTE-DEFINITION-STRING-REF>${defId}</ATTRIBUTE-DEFINITION-STRING-REF></DEFINITION>
+        </ATTRIBUTE-VALUE-STRING>`;
+
+const xhtmlValue = (defId, xhtml) => `
+        <ATTRIBUTE-VALUE-XHTML>
+          <DEFINITION><ATTRIBUTE-DEFINITION-XHTML-REF>${defId}</ATTRIBUTE-DEFINITION-XHTML-REF></DEFINITION>
+          <THE-VALUE>${xhtml}</THE-VALUE>
+        </ATTRIBUTE-VALUE-XHTML>`;
 
 function slug(label) {
   return String(label || '')
@@ -105,8 +314,16 @@ const GITSIS_FIXED_ATTRS = [
 // (satirda `workflowStateKey`). Kullanmayan projede eklenmez (cikti bugunku gibi).
 const WORKFLOW_STATE_ATTR = ['workflowState', 'Gitsis.WorkflowState'];
 
-function buildSpecObjectType(typeName, attrKeys, lastChange, fixedAttrs = GITSIS_FIXED_ATTRS) {
+// Yalnız test tiplerinde. Salt bilgidir, geri alımda adım tablosu kurulmaz.
+const TEST_XHTML_ATTRS = [
+  ['preconditions', 'Gitsis.Test.Preconditions'],
+  ['steps', 'Gitsis.Test.Steps'],
+];
+
+/** `rich`: bu tipte XHTML yazılacak öznitelik anahtarları. */
+function buildSpecObjectType(typeName, attrKeys, lastChange, { fixedAttrs, rich = new Set(), isTest = false }) {
   const ts = slug(typeName);
+  const testAttrs = isTest ? TEST_XHTML_ATTRS : [];
   const ids = {
     type: `TYPE-${ts}`,
     name: `AD-${ts}-NAME`,
@@ -121,46 +338,29 @@ function buildSpecObjectType(typeName, attrKeys, lastChange, fixedAttrs = GITSIS
     parentId: `AD-${ts}-PARENTID`,
     sourceForeignId: `AD-${ts}-SOURCEFOREIGNID`,
     workflowState: `AD-${ts}-WORKFLOWSTATE`,
+    ...Object.fromEntries(testAttrs.map(([key]) => [key, `AD-${ts}-${key.toUpperCase()}`])),
     attr: Object.fromEntries(attrKeys.map((k, i) => [k, `AD-${ts}-ATTR-${i + 1}-${slug(k)}`])),
   };
-  const attrDefsXml = attrKeys
-    .map(
-      (k) => `
-        <ATTRIBUTE-DEFINITION-STRING IDENTIFIER="${ids.attr[k]}" LAST-CHANGE="${lastChange}" LONG-NAME="Gitsis.Attr.${escXmlAttr(k)}">
-          <TYPE><DATATYPE-DEFINITION-STRING-REF>DT-STRING</DATATYPE-DEFINITION-STRING-REF></TYPE>
-        </ATTRIBUTE-DEFINITION-STRING>`,
-    )
-    .join('');
+  const defs = [
+    attrDef(ids.name, 'ReqIF.Name', lastChange),
+    attrDef(ids.text, 'ReqIF.Text', lastChange, 'XHTML'),
+    attrDef(ids.foreignId, 'ReqIF.ForeignID', lastChange),
+    attrDef(ids.field, 'Gitsis.Field', lastChange),
+    attrDef(ids.author, 'Gitsis.Author', lastChange),
+    ...fixedAttrs.map(([key, longName]) => attrDef(ids[key], longName, lastChange)),
+    ...testAttrs.map(([key, longName]) => attrDef(ids[key], longName, lastChange, 'XHTML')),
+    ...attrKeys.map((k) =>
+      attrDef(ids.attr[k], `Gitsis.Attr.${escXmlAttr(k)}`, lastChange, rich.has(k) ? 'XHTML' : 'STRING'),
+    ),
+  ];
 
   const xml = `
     <SPEC-OBJECT-TYPE IDENTIFIER="${ids.type}" LAST-CHANGE="${lastChange}" LONG-NAME="${escXmlAttr(typeName)}">
-      <SPEC-ATTRIBUTES>
-        <ATTRIBUTE-DEFINITION-STRING IDENTIFIER="${ids.name}" LAST-CHANGE="${lastChange}" LONG-NAME="ReqIF.Name">
-          <TYPE><DATATYPE-DEFINITION-STRING-REF>DT-STRING</DATATYPE-DEFINITION-STRING-REF></TYPE>
-        </ATTRIBUTE-DEFINITION-STRING>
-        <ATTRIBUTE-DEFINITION-STRING IDENTIFIER="${ids.text}" LAST-CHANGE="${lastChange}" LONG-NAME="ReqIF.Text">
-          <TYPE><DATATYPE-DEFINITION-STRING-REF>DT-STRING</DATATYPE-DEFINITION-STRING-REF></TYPE>
-        </ATTRIBUTE-DEFINITION-STRING>
-        <ATTRIBUTE-DEFINITION-STRING IDENTIFIER="${ids.foreignId}" LAST-CHANGE="${lastChange}" LONG-NAME="ReqIF.ForeignID">
-          <TYPE><DATATYPE-DEFINITION-STRING-REF>DT-STRING</DATATYPE-DEFINITION-STRING-REF></TYPE>
-        </ATTRIBUTE-DEFINITION-STRING>
-        <ATTRIBUTE-DEFINITION-STRING IDENTIFIER="${ids.field}" LAST-CHANGE="${lastChange}" LONG-NAME="Gitsis.Field">
-          <TYPE><DATATYPE-DEFINITION-STRING-REF>DT-STRING</DATATYPE-DEFINITION-STRING-REF></TYPE>
-        </ATTRIBUTE-DEFINITION-STRING>
-        <ATTRIBUTE-DEFINITION-STRING IDENTIFIER="${ids.author}" LAST-CHANGE="${lastChange}" LONG-NAME="Gitsis.Author">
-          <TYPE><DATATYPE-DEFINITION-STRING-REF>DT-STRING</DATATYPE-DEFINITION-STRING-REF></TYPE>
-        </ATTRIBUTE-DEFINITION-STRING>${fixedAttrs
-          .map(
-            ([key, longName]) => `
-        <ATTRIBUTE-DEFINITION-STRING IDENTIFIER="${ids[key]}" LAST-CHANGE="${lastChange}" LONG-NAME="${longName}">
-          <TYPE><DATATYPE-DEFINITION-STRING-REF>DT-STRING</DATATYPE-DEFINITION-STRING-REF></TYPE>
-        </ATTRIBUTE-DEFINITION-STRING>`,
-          )
-          .join('')}${attrDefsXml}
+      <SPEC-ATTRIBUTES>${defs.join('')}
       </SPEC-ATTRIBUTES>
     </SPEC-OBJECT-TYPE>`;
 
-  return { ids, xml };
+  return { ids, rich, xml };
 }
 
 // LAST-CHANGE (xs:dateTime): kaydin son degisim zamani; yoksa export zamani.
@@ -170,34 +370,18 @@ function lastChangeOf(row, fallback = new Date()) {
   return (t && !Number.isNaN(t.getTime()) ? t : fallback).toISOString();
 }
 
-function buildSpecObject(row, ids, idOf, parentIdentifier, fallbackTime, fixedAttrs = GITSIS_FIXED_ATTRS) {
+function buildSpecObject(row, { ids, rich }, idOf, parentIdentifier, fallbackTime, options) {
+  const { fixedAttrs, imagePaths, english } = options;
   const identifier = row.attributes?.reqifExternalId || idOf(row);
   const foreignId = idOf(row);
   const attrs = row.attributes || {};
 
-  let valuesXml = `
-        <ATTRIBUTE-VALUE-STRING THE-VALUE="${escXmlAttr(row.title || '')}">
-          <DEFINITION><ATTRIBUTE-DEFINITION-STRING-REF>${ids.name}</ATTRIBUTE-DEFINITION-STRING-REF></DEFINITION>
-        </ATTRIBUTE-VALUE-STRING>
-        <ATTRIBUTE-VALUE-STRING THE-VALUE="${escXmlAttr(row.description || '')}">
-          <DEFINITION><ATTRIBUTE-DEFINITION-STRING-REF>${ids.text}</ATTRIBUTE-DEFINITION-STRING-REF></DEFINITION>
-        </ATTRIBUTE-VALUE-STRING>
-        <ATTRIBUTE-VALUE-STRING THE-VALUE="${escXmlAttr(foreignId)}">
-          <DEFINITION><ATTRIBUTE-DEFINITION-STRING-REF>${ids.foreignId}</ATTRIBUTE-DEFINITION-STRING-REF></DEFINITION>
-        </ATTRIBUTE-VALUE-STRING>`;
-
-  if (row.field) {
-    valuesXml += `
-        <ATTRIBUTE-VALUE-STRING THE-VALUE="${escXmlAttr(row.field)}">
-          <DEFINITION><ATTRIBUTE-DEFINITION-STRING-REF>${ids.field}</ATTRIBUTE-DEFINITION-STRING-REF></DEFINITION>
-        </ATTRIBUTE-VALUE-STRING>`;
-  }
-  if (row.author) {
-    valuesXml += `
-        <ATTRIBUTE-VALUE-STRING THE-VALUE="${escXmlAttr(row.author)}">
-          <DEFINITION><ATTRIBUTE-DEFINITION-STRING-REF>${ids.author}</ATTRIBUTE-DEFINITION-STRING-REF></DEFINITION>
-        </ATTRIBUTE-VALUE-STRING>`;
-  }
+  let valuesXml =
+    stringValue(ids.name, row.title || '') +
+    xhtmlValue(ids.text, toXhtml(row.description, imagePaths, { strict: true })) +
+    stringValue(ids.foreignId, foreignId);
+  if (row.field) valuesXml += stringValue(ids.field, row.field);
+  if (row.author) valuesXml += stringValue(ids.author, row.author);
   const fixed = {
     textId: row.text_id,
     partNo: row.partNo,
@@ -210,18 +394,16 @@ function buildSpecObject(row, ids, idOf, parentIdentifier, fallbackTime, fixedAt
   for (const [key] of fixedAttrs) {
     const v = fixed[key];
     if (v == null || v === '') continue;
-    valuesXml += `
-        <ATTRIBUTE-VALUE-STRING THE-VALUE="${escXmlAttr(String(v))}">
-          <DEFINITION><ATTRIBUTE-DEFINITION-STRING-REF>${ids[key]}</ATTRIBUTE-DEFINITION-STRING-REF></DEFINITION>
-        </ATTRIBUTE-VALUE-STRING>`;
+    valuesXml += stringValue(ids[key], String(v));
   }
+  if (ids.preconditions && row.preconditions)
+    valuesXml += xhtmlValue(ids.preconditions, fieldXhtml(row.preconditions, imagePaths));
+  if (ids.steps && Array.isArray(row.steps) && row.steps.length)
+    valuesXml += xhtmlValue(ids.steps, stepsXhtml(row.steps, imagePaths, english));
   for (const [k, defId] of Object.entries(ids.attr)) {
     const v = attrs[k];
     if (v == null || v === '') continue;
-    valuesXml += `
-        <ATTRIBUTE-VALUE-STRING THE-VALUE="${escXmlAttr(attrValueString(v))}">
-          <DEFINITION><ATTRIBUTE-DEFINITION-STRING-REF>${defId}</ATTRIBUTE-DEFINITION-STRING-REF></DEFINITION>
-        </ATTRIBUTE-VALUE-STRING>`;
+    valuesXml += rich.has(k) ? xhtmlValue(defId, fieldXhtml(v, imagePaths)) : stringValue(defId, attrValueString(v));
   }
 
   return `
@@ -322,7 +504,9 @@ function* hierarchyChunks(rows, identifierOf, lc) {
  * parcalar akitilarak (HTTP yanit / ZIP girisi) bellek ve olay dongusu tavani
  * kalkar (PERF-08/09).
  * @param {{ projectName?: string, requirements?: object[], testCases?: object[], links?: object[] }} args
- * @param {{ now?: Date }} [opts] test/yeniden uretilebilirlik icin sabit zaman
+ * @param {{ now?: Date, imagePaths?: Map<string, string>, english?: boolean }} [opts] `now` sabit
+ *   zaman (test), `imagePaths` kitaplık görselinin dosyadaki yolu (yoksa files/<kimlik>.png),
+ *   `english` adımlardaki "Beklenen sonuç" yazısının dili
  */
 export function* reqifChunks({ projectName, requirements = [], testCases = [], links = [] }, opts = {}) {
   const fixedAttrs = opts.withWorkflowState ? [...GITSIS_FIXED_ATTRS, WORKFLOW_STATE_ATTR] : GITSIS_FIXED_ATTRS;
@@ -350,8 +534,12 @@ export function* reqifChunks({ projectName, requirements = [], testCases = [], l
   const testAttrKeys = collectAttrKeys(testCases);
 
   const typeDefs = new Map(); // typeName -> { ids, xml }
-  for (const t of presentReqTypes) typeDefs.set(t, buildSpecObjectType(t, reqAttrKeys, lc, fixedAttrs));
-  for (const t of presentTestTypes) typeDefs.set(t, buildSpecObjectType(t, testAttrKeys, lc, fixedAttrs));
+  for (const t of presentReqTypes) typeDefs.set(t, buildSpecObjectType(t, reqAttrKeys, lc, { fixedAttrs }));
+  for (const t of presentTestTypes) {
+    const rows = testCases.filter((r) => r.type === t);
+    const rich = new Set(tadTextKeys.filter((k) => rows.some((r) => tadHtml(r.attributes?.[k]) !== null)));
+    typeDefs.set(t, buildSpecObjectType(t, testAttrKeys, lc, { fixedAttrs, rich, isTest: true }));
+  }
 
   const reqIdentifier = new Map(requirements.map((r) => [r.id, r.attributes?.reqifExternalId || reqIdOf(r)]));
   const testIdentifier = new Map(testCases.map((t) => [t.id, t.attributes?.reqifExternalId || testIdOf(t)]));
@@ -372,7 +560,8 @@ export function* reqifChunks({ projectName, requirements = [], testCases = [], l
         throw conflict();
       ids.add(id);
     };
-    for (const id of [headerId, 'ST-GITSIS', 'DT-STRING', ...types.map((t) => `SPEC-${slug(t)}`)]) claim(id);
+    for (const id of [headerId, 'ST-GITSIS', 'DT-STRING', 'DT-XHTML', ...types.map((t) => `SPEC-${slug(t)}`)])
+      claim(id);
     for (const {
       ids: { attr, ...fixed },
     } of typeDefs.values()) {
@@ -389,8 +578,10 @@ export function* reqifChunks({ projectName, requirements = [], testCases = [], l
   // MAX-LENGTH beyani gercek en uzun degeri karsilamali (IMX-04: 32000 < 40000).
   let maxLength = 32000;
   for (const r of [...requirements, ...testCases]) {
-    maxLength = Math.max(maxLength, String(r.title || '').length, String(r.description || '').length);
-    for (const v of Object.values(r.attributes || {})) maxLength = Math.max(maxLength, attrValueString(v).length);
+    maxLength = Math.max(maxLength, String(r.title || '').length);
+    const { rich } = typeDefs.get(r.type);
+    for (const [k, v] of Object.entries(r.attributes || {}))
+      if (!rich.has(k)) maxLength = Math.max(maxLength, attrValueString(v).length);
   }
 
   // --- SPEC-RELATIONS: sadece HER IKI ucu da bu export'ta bulunan bag ------
@@ -444,7 +635,7 @@ export function* reqifChunks({ projectName, requirements = [], testCases = [], l
 
   // --- Ust bilgi + tipler ---------------------------------------------------
   yield `<?xml version="1.0" encoding="UTF-8"?>
-<REQ-IF xmlns="http://www.omg.org/spec/ReqIF/20110401/reqif.xsd" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+<REQ-IF xmlns="http://www.omg.org/spec/ReqIF/20110401/reqif.xsd" xmlns:xhtml="http://www.w3.org/1999/xhtml" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
   <THE-HEADER>
     <REQ-IF-HEADER IDENTIFIER="${headerId}">
       <COMMENT>Gitsis DO-178C Requirements Management araci tarafindan export edildi.</COMMENT>
@@ -459,6 +650,7 @@ export function* reqifChunks({ projectName, requirements = [], testCases = [], l
     <REQ-IF-CONTENT>
       <DATATYPES>
         <DATATYPE-DEFINITION-STRING IDENTIFIER="DT-STRING" LAST-CHANGE="${lc}" LONG-NAME="String" MAX-LENGTH="${maxLength}"/>
+        <DATATYPE-DEFINITION-XHTML IDENTIFIER="DT-XHTML" LAST-CHANGE="${lc}" LONG-NAME="XHTML"/>
       </DATATYPES>
       <SPEC-TYPES>${specObjectTypesXml}${relationTypesXml}
         <SPECIFICATION-TYPE IDENTIFIER="ST-GITSIS" LAST-CHANGE="${lc}" LONG-NAME="Gitsis Specification"/>
@@ -466,19 +658,13 @@ export function* reqifChunks({ projectName, requirements = [], testCases = [], l
       <SPEC-OBJECTS>`;
 
   // --- SPEC-OBJECTS: BATCH'lik gruplar halinde ------------------------------
+  const write = { fixedAttrs, imagePaths: opts.imagePaths, english: opts.english };
   const objectIter = function* () {
     for (const r of requirements) {
-      yield buildSpecObject(
-        r,
-        typeDefs.get(r.type).ids,
-        reqIdOf,
-        r.parentId ? reqIdentifier.get(r.parentId) : null,
-        nowDate,
-        fixedAttrs,
-      );
+      const parent = r.parentId ? reqIdentifier.get(r.parentId) : null;
+      yield buildSpecObject(r, typeDefs.get(r.type), reqIdOf, parent, nowDate, write);
     }
-    for (const t of testCases)
-      yield buildSpecObject(t, typeDefs.get(t.type).ids, testIdOf, undefined, nowDate, fixedAttrs);
+    for (const t of testCases) yield buildSpecObject(t, typeDefs.get(t.type), testIdOf, undefined, nowDate, write);
   };
   yield* batched(objectIter());
 

@@ -7,7 +7,7 @@
 // ============================================================================
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLang } from '../../../context/LanguageContext.jsx'
-import { formatDateTime } from '../../../utils/format.js'
+import { formatDateTime, localDay } from '../../../utils/format.js'
 import { Menu, SidePanel, Tooltip } from '../../ui/index.js'
 import InlineRedline from './InlineRedline.jsx'
 import { PendingActions } from './BlockChangeStrip.jsx'
@@ -173,7 +173,7 @@ export default function ChangesPanel({ api, doc, onJump, canRevert, onClose }) {
             onChange={(e) =>
               api.setSinceSel(
                 e.target.value === 'date'
-                  ? { value: 'date', date: new Date().toISOString().slice(0, 10) }
+                  ? { value: 'date', date: localDay() }
                   : { value: e.target.value },
               )
             }

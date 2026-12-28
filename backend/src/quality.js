@@ -75,14 +75,14 @@ export const RULES = [
     severity: 'major',
     scope: 'text',
     gtwr: 'R2 Active voice / obligation',
-    title: { tr: 'Zorunluluk kipi yok', en: 'No obligation keyword' },
+    title: { tr: 'Kural olduğu belli değil', en: 'Not clearly a rule' },
     explanation: {
-      tr: 'Cümlede "-malı/-meli", "-acak/-ecek" ya da "zorunludur" gibi bir zorunluluk kipi yok.',
-      en: 'The statement has no obligation keyword ("shall", "must").',
+      tr: 'Cümle bir durumu anlatıyor. Uyulması gereken bir kuralsa fiille belli edin.',
+      en: 'The sentence describes a situation. If it must be followed, say so with the verb.',
     },
     suggestion: {
-      tr: '"... -malıdır/-melidir" kalıbıyla yazın.',
-      en: 'Use "The <subject> shall <verb> ...".',
+      tr: 'Cümleyi “-malıdır” ya da “-melidir” ile bitirin. Örnek: “Sistem kaydı saklamalıdır.”',
+      en: 'Write “The system shall …”.',
     },
   },
   {
@@ -90,24 +90,24 @@ export const RULES = [
     severity: 'minor',
     scope: 'text',
     gtwr: 'R1 Structured statements',
-    title: { tr: 'Karışık zorunluluk kipi', en: 'Mixed obligation forms' },
+    title: { tr: 'Kural dili karışık', en: 'Mixed rule wording' },
     explanation: {
-      tr: 'Aynı metinde "-malı/-meli" ile "-acak/-ecek" (ya da shall ile will/should) birlikte kullanılmış.',
-      en: 'The text mixes obligation forms (e.g. "shall" with "will" or "should").',
+      tr: 'Aynı metinde “-malıdır” ve “-acaktır” birlikte kullanılmış.',
+      en: 'The text mixes “shall” with “will” or “should”.',
     },
-    suggestion: { tr: 'Projenin kipini tutarlı kullanın.', en: 'Use the project convention consistently.' },
+    suggestion: { tr: 'Birini seçip hep onu kullanın.', en: 'Use one of them throughout.' },
   },
   {
     id: 'QA-CONVENTION',
     severity: 'minor',
     scope: 'text',
     gtwr: 'R1 Structured statements',
-    title: { tr: 'Proje kipine aykırı', en: 'Against project convention' },
+    title: { tr: 'Projenin yazım biçiminden farklı', en: 'Different from the project wording' },
     explanation: {
-      tr: 'Kullanılan zorunluluk kipi proje ayarındaki kipten farklı.',
-      en: 'The obligation keyword differs from the project convention.',
+      tr: 'Bu projede kurallar başka bir ekle yazılıyor.',
+      en: 'This project uses another word for rules.',
     },
-    suggestion: { tr: 'Proje ayarındaki kipi kullanın.', en: 'Use the keyword set in the project settings.' },
+    suggestion: { tr: 'Proje ayarındaki eki kullanın.', en: 'Use the word set in the project settings.' },
   },
   {
     id: 'QA-MULTIPLE',
@@ -138,26 +138,26 @@ export const RULES = [
     severity: 'info',
     scope: 'text',
     gtwr: 'R2 Active voice',
-    title: { tr: 'Eylemi yapan belirtilmemiş olabilir', en: 'Passive voice without actor' },
+    title: { tr: 'Kim yapacak?', en: 'Who does it?' },
     explanation: {
-      tr: 'Edilgen bir ifade bulundu. Eylemden kimin sorumlu olduğu açık mı?',
-      en: 'The passive verb ("shall be sent") does not say who acts (heuristic).',
+      tr: 'Cümlede işi kimin ya da neyin yapacağı yazmıyor.',
+      en: 'The sentence does not say who or what does this.',
     },
-    suggestion: { tr: 'Sorumluyu ve yapacağı işi açıkça yazın.', en: 'Identify the actor and the action.' },
+    suggestion: { tr: 'İşi yapacak kişiyi ya da sistemi yazın.', en: 'Name the person or system.' },
   },
   {
     id: 'QA-ABSOLUTE',
     severity: 'major',
     scope: 'text',
     gtwr: 'C7 Verifiable',
-    title: { tr: 'Doğrulanamayan mutlak ifade', en: 'Unverifiable absolute' },
+    title: { tr: 'Sınırı belli değil', en: 'No stated limit' },
     explanation: {
-      tr: '"her zaman", "asla", "%100" gibi mutlak ifadeler doğrulanamaz.',
-      en: 'Absolutes such as "always", "never", "100%" cannot be verified.',
+      tr: '“Her zaman”, “asla” gibi kesin sözlerin yerine geldiği denenerek gösterilemez.',
+      en: 'Words such as “always” or “never” cannot be shown by a test.',
     },
     suggestion: {
-      tr: 'Koşulu ve sınırı yazın (ör. "çalışma süresinin %99,9\'unda").',
-      en: 'State the condition and limit (e.g. "99.9% of operating time").',
+      tr: 'Ne kadar ve hangi koşulda olduğunu yazın. Örnek: “çalışma süresinin %99,9’unda”.',
+      en: 'State how much and when, for example “during 99.9% of operating time”.',
     },
   },
   {
@@ -294,7 +294,7 @@ export const RULES = [
     severity: 'minor',
     scope: 'text',
     gtwr: 'R1 Structured statements (EARS)',
-    title: { tr: 'EARS kalıbına uymuyor', en: 'Not an EARS pattern' },
+    title: { tr: 'Cümle kalıbı uymuyor', en: 'Sentence pattern does not match' },
     explanation: {
       tr: 'Proje EARS kalıplarını istiyor; cümle kalıplardan birine uymuyor.',
       en: 'The project uses EARS; the statement matches no pattern.',
@@ -614,6 +614,38 @@ function passivePredicate(word) {
   return /[aeiou]n$/.test(base) && hasVerbRoot(base.slice(0, -1));
 }
 
+// Geniş zamanlı bir fiile benzeyen adlar ("değer", "karar"). Katlanmış yazılır.
+const aoristNouns = new Set(
+  (
+    'deger karar sinir satir yer eser ayar kusur emir bakir agir sagir yarar benzer seker donor teker katir ' +
+    'ister veriler numaralar'
+  ).split(' '),
+);
+
+// Sözlükte yalın kökler var. Yeterlik, edilgenlik ve ettirgenlik ekleri ayrılarak aranır.
+function isVerbStem(stem) {
+  const base = fold(stem).replace(/y?[ae]bil$/, '');
+  return [base, base.replace(/(?:[iu]l|l?[iu]n)$/, ''), base.replace(/n$/, '')]
+    .flatMap((s) => [s, s.replace(/(?:(?<=[aeioulr])t|[dt][iu]r)$/, '')])
+    .some((root) => root.length > 1 && hasVerbRoot(root));
+}
+
+// "Sistem ekranı gösterir." -> { from: 'gösterir', to: 'göstermelidir' }. Fiil olduğu
+// sözlükten anlaşılmazsa örnek verilmez, "açıktır" ve "değer" bu yüzden elenir.
+function obligationExample(sentence) {
+  const [, from, mark] = /(\p{L}+)\s*([.!;]?)\s*$/u.exec(sentence ?? '') ?? [];
+  const word = from?.toLocaleLowerCase('tr') ?? '';
+  if (!word.endsWith('r') || aoristNouns.has(fold(word))) return null;
+  // Noktasız "Genel ayarlar" bir başlıktır, "ayarlamak" fiili değildir.
+  if (/l[ae]r$/.test(word) && !mark) return null;
+  let stem = [word.slice(0, -1), word.replace(/[aeıioöuü]r$/, '')].find((s) => s !== word && isVerbStem(s));
+  if (!stem) return null;
+  // Yumuşayan kök: eder -> et, kaydeder -> kaydet, gider -> git.
+  if (stem.endsWith('d') && hasVerbRoot(fold(stem.slice(0, -1) + 't'))) stem = stem.slice(0, -1) + 't';
+  const vowel = stem.match(/[aeıioöuü]/g)?.at(-1);
+  return vowel ? { from, to: stem + ('aıou'.includes(vowel) ? 'malıdır' : 'melidir') } : null;
+}
+
 // -acak/-ecek bir yüklem, sıfat-fiil veya isim olabilir. Bütün kip kuralları
 // aynı adayları kullansın ki elenen bir isim başka bir uyarıyı tetiklemesin.
 function turkishObligations(sentence) {
@@ -841,7 +873,7 @@ export function analyzeText(input, opts = {}) {
         if (on('QA-PASSIVE') && o.form === 'meli' && !fs.includes('tarafindan') && passivePredicate(o.word)) {
           const verb = plain.slice(start, start + o.len);
           add('QA-PASSIVE', start, start + o.len, {
-            message: { tr: '“' + verb + '” eylemini hangi kişi veya sistem gerçekleştirecek?' },
+            message: { tr: '“' + verb + '” işini kim ya da hangi sistem yapacak?' },
           });
         }
         const expected = settings.obligationConvention.tr;
@@ -875,8 +907,14 @@ export function analyzeText(input, opts = {}) {
         data: { words: wordCount(s.text), max: settings.maxSentenceWords },
       });
   }
-  if (on('QA-NO-OBLIGATION') && !anyObligation)
-    add('QA-NO-OBLIGATION', 0, Math.min(plain.length, 120), { keyText: '' });
+  if (on('QA-NO-OBLIGATION') && !anyObligation) {
+    const example =
+      lang === 'tr' && settings.obligationConvention.tr !== 'ecek' ? obligationExample(sentences[0]?.text) : null;
+    add('QA-NO-OBLIGATION', 0, Math.min(plain.length, 120), {
+      keyText: '',
+      ...(example && { suggestion: { tr: `Kuralsa “${example.from}” yerine “${example.to}” yazın.` } }),
+    });
+  }
   if (lang === 'en') {
     const usesShall = oblForms.has('shall');
     const others = [...oblForms].filter((f) => f !== 'shall' && f !== 'must');

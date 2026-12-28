@@ -35,15 +35,43 @@ export function parseReviewDeadline(value, previous = null) {
   return new Date(value);
 }
 
+// A comparison copy survives as long as a response or a last look refers to it.
+function keepStart(state) {
+  if (!state.start?.hash) return;
+  state.reads ??= {};
+  state.reads[state.start.hash] ??= state.start;
+  pruneReads(state);
+}
+
 export function startRound(state, content) {
   // Keep the prior copy on a justified return. Participants need to see
   // what changed before the return, not just edits made after the restart.
   state.previous = state.start && state.start.hash !== content.hash ? state.start : null;
   state.round++;
   state.done = {};
+  keepStart(state);
   state.start = content;
-  state.reads = {};
   state.sharedHash = null;
+}
+
+// The owner corrected the text before anyone looked at this round again.
+// The round and its people stay, only the comparison base moves.
+export function rebaseRound(state, content) {
+  keepStart(state);
+  state.previous = state.start;
+  state.start = content;
+  state.sharedHash = null;
+}
+
+// The content each person last responded to, across rounds and stages.
+export function rememberSeen(state, actor, content, action, at) {
+  state.last ??= {};
+  state.last[actor] = { hash: content.hash, at, action };
+  if (content.hash !== state.start?.hash) {
+    state.reads ??= {};
+    state.reads[content.hash] ??= content;
+  }
+  pruneReads(state);
 }
 
 // Share one copy per distinct revision. Old evidence remains in the audit trail
@@ -58,7 +86,10 @@ export function rememberRead(state, actor, content, answer, time) {
 }
 
 export function pruneReads(state) {
-  const needed = new Set(Object.values(state.done).map((d) => d.contentHash));
+  const needed = new Set([
+    ...Object.values(state.done || {}).map((d) => d.contentHash),
+    ...Object.values(state.last || {}).map((seen) => seen.hash),
+  ]);
   for (const hash of Object.keys(state.reads || {})) if (!needed.has(hash)) delete state.reads[hash];
 }
 
@@ -75,6 +106,11 @@ export function reviewChanges(state, actor, current, status) {
     // A pre-upgrade response with no copy cannot be compared.
     return [{ id: 'document', code: 'DOC', before: '', after: '', kind: 'changed' }];
   }
+  // Someone who has looked before sees only what changed since that look.
+  const seen = state.last?.[actor];
+  const copy =
+    seen && (state.reads?.[seen.hash] || [state.start, state.previous].find((prior) => prior?.hash === seen.hash));
+  if (copy) return copy.hash === current.hash ? [] : diffReviewContent(copy, current);
   // A document may have gone A -> B -> A. Someone who saw B still needs to
   // review it even though a start-to-current comparison would be empty.
   const from = [state.previous, state.start, ...status.staleIds.map((id) => previousCopy(state, id))];
@@ -128,10 +164,13 @@ const reviewEvents = Object.freeze({
   revise: 'version.opened',
   extend: 'round.extended',
   return: 'stage.returned',
+  resubmit: 'document.resubmitted',
+  withdraw: 'stage.withdrawn',
   shareChanges: 'document.changed',
   recheck: 'changes.reviewed',
   finish: 'review.response',
   comment: 'comment.created',
+  editComment: 'comment.edited',
   resolve: 'comment.resolved',
   reopen: 'comment.reopened',
 });

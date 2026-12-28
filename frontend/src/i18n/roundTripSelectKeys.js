@@ -10,7 +10,7 @@ export const roundTripSelectKeys = {
     'rtSelect.confirm.title': 'İçe almayı onaylayın',
     'rtSelect.confirm.selected': 'Seçili: {n}',
     'rtSelect.confirm.notSelected': 'Seçilmeyen (yazılmaz): {n}',
-    'rtSelect.confirm.stale': 'Bayat ya da atlanan (yazılmaz): {n}',
+    'rtSelect.confirm.stale': 'Güncel olmayan veya atlanan (yazılmaz): {n}',
     'rtSelect.confirm.mode.propose':
       'Seçili değişiklikler değişiklik önerisi olarak açılır; kayıtlar doğrudan değişmez.',
     'rtSelect.confirm.mode.apply':
@@ -40,7 +40,7 @@ export const roundTripSelectKeys = {
     'rtSelect.confirm.title': 'Confirm the import',
     'rtSelect.confirm.selected': 'Selected: {n}',
     'rtSelect.confirm.notSelected': 'Not selected (not written): {n}',
-    'rtSelect.confirm.stale': 'Stale or skipped (not written): {n}',
+    'rtSelect.confirm.stale': 'Out of date or skipped (not written): {n}',
     'rtSelect.confirm.mode.propose':
       'The selected changes are opened as change proposals; records are not changed directly.',
     'rtSelect.confirm.mode.apply':

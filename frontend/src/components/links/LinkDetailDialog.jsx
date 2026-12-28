@@ -1,7 +1,8 @@
 // ============================================================================
 //  LinkDetailDialog.jsx — Mevcut bir bağın ayrıntısı ve kaldırma akışı ("Bağ kur" çalışma alanı, A4).
 //  Kaldırma sunucuda GEREKÇE ister (en az 3 harf / rakam; DELETE /links/:id) — burada gerekçe sorulur.
-//  Ağaç üstü (birincil Satisfies) bağ sunucuda 409 PRIMARY_LINK_REQUIRED ile reddedilebilir: ileti gösterilir.
+//  Üst maddeyi belirleyen bağ kaldırılınca kalan en eski üst geçerli olur, yoksa madde üstsüz kalır.
+//  Kapatırken yazılmış ama kaydedilmemiş gerekçe kaydedilir.
 // ============================================================================
 import { useEffect, useState } from 'react'
 import Modal from '../common/Modal.jsx'
@@ -14,6 +15,7 @@ import LinkRationaleField from './LinkRationaleField.jsx'
 import { linkTypeLabel } from '../../utils/valueLabels.js'
 import { formatDateTime } from '../../utils/format.js'
 import { documentMenus } from '../../i18n/documentMenus.js'
+import { emitNotice } from '../../utils/notify.js'
 
 const REASON_MIN = 3
 
@@ -24,7 +26,9 @@ export default function LinkDetailDialog({
   rowsById,
   people = [],
   initialField,
-  canChange = true,
+  canChange = true, // gerekçe (not) değiştirilebilir
+  canRemove: mayRemove = canChange,
+  removeBlock = null, // kaldırılamıyorsa nedeni
   onClose,
   onRemoved,
   onUpdated,
@@ -54,7 +58,7 @@ export default function LinkDetailDialog({
   }, [open, link?.id])
   const noteChanged = note.trim() !== savedNote
   const saveNote = async () => {
-    if (!canChange || !noteChanged || saving || busy) return
+    if (!canChange || !noteChanged || saving || busy) return false
     setSaving(true)
     setError('')
     setSaved(false)
@@ -66,11 +70,20 @@ export default function LinkDetailDialog({
       setSavedNote(stored)
       setSaved(true)
       onUpdated?.(updated || { ...link, rationale: value })
+      return true
     } catch (err) {
-      setError(err?.message || t('ekf.link.rationaleError'))
+      if (!err?.cancelled) setError(err?.message || t('ekf.link.rationaleError'))
+      return false
     } finally {
       setSaving(false)
     }
+  }
+
+  const closeAndSave = async () => {
+    if (busy || saving) return
+    // Kayıt bir kez başarısız olduysa ikinci kapatma not kaydetmeden çıkar.
+    if (canChange && noteChanged && !error && !(await saveNote())) return
+    onClose?.()
   }
 
   const author = link?.createdBy ? people.find((person) => person.id === link.createdBy) : null
@@ -88,14 +101,18 @@ export default function LinkDetailDialog({
   const from = link ? rowsById.get(link.fromId) : null
   const to = link ? rowsById.get(link.toId) : null
   const meaningful = (reason.match(/[\p{L}\p{N}]/gu) || []).length
-  const canRemove = canChange && meaningful >= REASON_MIN && !busy && !saving
+  const canRemove = mayRemove && meaningful >= REASON_MIN && !busy && !saving
 
   const remove = async () => {
     if (!canRemove) return
     setBusy(true)
     setError('')
     try {
-      await removeLink(projectId, link.id, reason.trim())
+      const res = await removeLink(projectId, link.id, reason.trim())
+      const parent = res?.treeParentMovedTo
+      if (parent) emitNotice('link.treeParentMoved', 'info', { code: parent.text_id || parent.id })
+      else if (res?.treeParentRemoved)
+        emitNotice('link.treeParentRemoved', 'info', { code: to?.code || '' })
       onRemoved?.(link)
       onClose?.()
     } catch (err) {
@@ -106,13 +123,14 @@ export default function LinkDetailDialog({
   return (
     <Modal
       open={open && Boolean(link)}
-      onClose={onClose}
+      onClose={closeAndSave}
       title={t('lw.detail.title')}
       maxWidth="max-w-2xl"
       persistent
+      guarded
       footer={
         <>
-          {canChange && (
+          {mayRemove && (
             <Button
               variant="danger"
               onClick={remove}
@@ -123,7 +141,7 @@ export default function LinkDetailDialog({
               {t('lw.detail.remove')}
             </Button>
           )}
-          <Button onClick={onClose} data-testid="lw-detail-close">
+          <Button onClick={closeAndSave} loading={saving} data-testid="lw-detail-close">
             {t('common.close')}
           </Button>
         </>
@@ -185,7 +203,12 @@ export default function LinkDetailDialog({
               </p>
             )}
           </div>
-          {canChange && (
+          {!mayRemove && removeBlock && (
+            <p className="text-xs text-ui-text-2" data-testid="lw-detail-blocked">
+              {removeBlock}
+            </p>
+          )}
+          {mayRemove && (
             <label className="block">
               <span className="mb-1 block text-xs text-ui-text-2">
                 {documentMenus(lang).keepItems}

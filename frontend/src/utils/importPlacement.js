@@ -3,6 +3,37 @@
 //  Kullanıcı gerçek gereksinim belgesini seçer; sunucunun istediği hedef sayfa
 //  (targetId) seçilen madde tipinden bulunur. Saf fonksiyonlar.
 // ============================================================================
+import { canReceiveFile } from './docTypeFeatures.js'
+
+/**
+ * Yeni dosyayla güncellenebilecek dokümanlar. `reason` doluysa doküman görünür ama seçilemez:
+ * 'owner' (sahibi başkası), 'review' (incelemede), 'approved' (onaylı ya da kilitli).
+ * Seçilebilenler önce gelir. Kuralın sahibi sunucudur, burada yalnız neden önceden söylenir.
+ */
+export function updateTargets(documents) {
+  const rows = (documents || [])
+    .filter(
+      (doc) =>
+        doc.status !== 'obsolete' &&
+        !doc.cloudUrl &&
+        !doc.nativeWord &&
+        !doc.nativeSpreadsheet &&
+        canReceiveFile(doc.type),
+    )
+    .map((doc) => {
+      const rights = doc.rights || {}
+      const reason =
+        rights.isOwner === false
+          ? 'owner'
+          : rights.roundOpen || doc.status === 'in_review'
+            ? 'review'
+            : rights.completed || rights.canEditContent === false || doc.status === 'approved'
+              ? 'approved'
+              : null
+      return { ...doc, reason }
+    })
+  return [...rows.filter((doc) => !doc.reason), ...rows.filter((doc) => doc.reason)]
+}
 
 /** İçe aktarma yetkisi olan tüm madde tipleri (hedef sayfaların sırasıyla, yinelenmeden). */
 export function importableTypes(targets) {
@@ -19,7 +50,27 @@ export function typesForDocument(targets, doc) {
 /** Gereksinim kabul eden ve en az bir içe aktarılabilir tipi olan belgeler. */
 export function importDocuments(documents, targets) {
   return (documents || []).filter((doc) => {
-    if (doc.status === 'obsolete') return false
+    if (
+      ['obsolete', 'in_review', 'approved'].includes(doc.status) ||
+      doc.rights?.canEditContent === false ||
+      doc.rights?.completed ||
+      doc.rights?.roundOpen ||
+      doc.approvalRound ||
+      doc.cloudUrl ||
+      [
+        'review',
+        'review_comments',
+        'reviewed',
+        'control',
+        'control_comments',
+        'checked',
+        'approval',
+        'approved',
+        'publishing',
+        'published',
+      ].includes(doc.milestone)
+    )
+      return false
     const kinds = doc.type?.nodeKinds || []
     if (kinds.length && !kinds.includes('requirement')) return false
     return typesForDocument(targets, doc).length > 0
@@ -38,15 +89,11 @@ export function targetIdForType(targets, type, preferredId) {
 }
 
 /**
- * Pencere açılışındaki seçim. Bir sayfadan açıldıysa (`pageId`) o sayfanın tipini taşıyan
- * ilk belge; içe aktarma merkezinden açıldıysa ilk belge.
+ * Pencere açılışındaki tip ve sayfa. Bir sayfadan açıldıysa (`pageId`) o sayfanın tipi, yoksa
+ * ilk tip. Hedef dokümanı her zaman kullanıcı seçer, burada tahmin edilmez.
  */
-export function initialImportChoice(targets, documents, pageId) {
+export function initialImportChoice(targets, pageId) {
   const page = (targets || []).find((target) => target.id === pageId)
-  const fits = (doc) =>
-    typesForDocument(targets, doc).some((type) => !page || page.types.includes(type))
-  const doc = importDocuments(documents, targets).find(fits) || null
-  const types = doc ? typesForDocument(targets, doc) : page?.types || importableTypes(targets)
-  const type = types.find((value) => !page || page.types.includes(value)) || types[0] || ''
-  return { documentId: doc?.id || '', type, targetId: targetIdForType(targets, type, pageId) }
+  const type = (page?.types || importableTypes(targets))[0] || ''
+  return { type, targetId: targetIdForType(targets, type, pageId) }
 }

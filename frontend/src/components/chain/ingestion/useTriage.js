@@ -30,6 +30,8 @@ export function inverseEdit(c, op) {
     undo.title = c.title || ''
   }
   if (op.decision !== undefined) undo.decision = c.decision ?? null
+  // null seçimi kaldırır, içerik yeniden karar bekler.
+  if (op.replaceRich !== undefined) undo.replaceRich = c.replaceRich ?? null
   return undo
 }
 

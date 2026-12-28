@@ -7,6 +7,7 @@
 import { useMemo, useState } from 'react'
 import { useLang } from '../context/LanguageContext.jsx'
 import { Badge, Button, Field, Input, Select } from '../components/ui/index.js'
+import { AdminNote } from './AdminParts.jsx'
 import Modal from '../components/common/Modal.jsx'
 import { createEndpoint, updateEndpoint } from '../services/integrationService.js'
 import {
@@ -71,9 +72,6 @@ export default function ExternalEndpointForm({ endpoint = null, ceiling = 1, onC
       maxWidth="max-w-3xl"
       footer={
         <>
-          <Button onClick={onClose} disabled={busy}>
-            {t('form.cancel')}
-          </Button>
           <Button
             variant="primary"
             onClick={submit}
@@ -82,6 +80,9 @@ export default function ExternalEndpointForm({ endpoint = null, ceiling = 1, onC
             data-testid="ep-save"
           >
             {t('int.ep.save')}
+          </Button>
+          <Button onClick={onClose} disabled={busy}>
+            {t('form.cancel')}
           </Button>
         </>
       }
@@ -124,10 +125,8 @@ export default function ExternalEndpointForm({ endpoint = null, ceiling = 1, onC
           </Field>
         </div>
 
-        <fieldset className="rounded-lg border border-ui-line p-3" data-testid="ep-credential-box">
-          <legend className="px-1 text-xs font-bold text-ui-text-2">
-            {t('int.ep.credential')}
-          </legend>
+        <fieldset className="min-w-0" data-testid="ep-credential-box">
+          <legend className="sr-only">{t('int.ep.credential')}</legend>
           {cur?.hasCredential && (
             <div className="mb-2 flex flex-wrap items-center gap-2">
               <Badge tone="ok" glyph="✓" data-testid="ep-credential-saved">
@@ -167,14 +166,9 @@ export default function ExternalEndpointForm({ endpoint = null, ceiling = 1, onC
           )}
           <p className="mt-2 text-[12px] text-ui-text-3">{t('int.ep.credentialRule')}</p>
           {reentry && (
-            <p
-              role="alert"
-              className="mt-2 rounded-md border border-ui-warn/40 bg-ui-warn-bg px-3 py-2 text-[13px] font-medium text-ui-text"
-              data-testid="ep-reentry"
-            >
-              <span aria-hidden="true">⚠ </span>
+            <AdminNote inline role="alert" className="mt-2" data-testid="ep-reentry">
               {t('int.ep.reentry')}
-            </p>
+            </AdminNote>
           )}
           {err('credentialRequired') && (
             <p role="alert" className="mt-1 text-xs font-medium text-ui-err">
@@ -183,8 +177,10 @@ export default function ExternalEndpointForm({ endpoint = null, ceiling = 1, onC
           )}
         </fieldset>
 
-        <fieldset className="rounded-lg border border-ui-line p-3">
-          <legend className="px-1 text-xs font-bold text-ui-text-2">{t('int.ep.transport')}</legend>
+        <fieldset className="min-w-0">
+          <legend className="mb-2 text-xs font-semibold text-ui-text-2">
+            {t('int.ep.transport')}
+          </legend>
           <label className="flex items-start gap-2 text-[13px]">
             <input
               type="checkbox"
@@ -199,14 +195,15 @@ export default function ExternalEndpointForm({ endpoint = null, ceiling = 1, onC
             </span>
           </label>
           {(form.allowHttp || httpUrl) && (
-            <p
+            <AdminNote
+              tone="err"
+              inline
               role="alert"
-              className="mt-2 rounded-md border border-ui-err/50 bg-ui-err-bg px-3 py-2 text-[13px] font-semibold text-ui-err"
+              className="mt-2"
               data-testid="ep-http-warning"
             >
-              <span aria-hidden="true">⚠ </span>
               {t('int.ep.httpWarning')}
-            </p>
+            </AdminNote>
           )}
           <div className="mt-3">
             <div className="mb-1 flex flex-wrap items-center gap-2">
@@ -311,9 +308,9 @@ export default function ExternalEndpointForm({ endpoint = null, ceiling = 1, onC
           />
         </Field>
         {error && (
-          <p role="alert" className="text-[13px] font-medium text-ui-err" data-testid="ep-error">
+          <AdminNote tone="err" inline role="alert" data-testid="ep-error">
             {error}
-          </p>
+          </AdminNote>
         )}
       </form>
     </Modal>

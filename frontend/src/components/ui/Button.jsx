@@ -1,7 +1,7 @@
 // ============================================================================
-//  Button.jsx — Duğme ve ikon duğmesi (05 §5.4). Tek biçim: birincil / ikincil /
-//  hayalet / tehlikeli; 26 (sm) · 32 (md) · 40 (lg) px. Yalnız ikonlu duğme
-//  `label` (aria-label + ipucu) ZORUNLU tutar.
+//  Button.jsx — Düğme ve simge düğmesi. Birincil / vurgulu / ikincil / hayalet / tehlikeli.
+//  Boy: 28 (sm, satır içi) · 32 (md) · 40 (lg, dokunmatik ve giriş). Ekranda tek birincil
+//  düğme bulunur; sayfa içindeki ana iş vurguludur. Simge düğmesi `label` ister.
 // ============================================================================
 import { forwardRef } from 'react'
 import ActionMark from './ActionMark.jsx'
@@ -9,16 +9,17 @@ import Tooltip from './Tooltip.jsx'
 
 const VARIANT = {
   primary: 'ui-accent-fill bg-ui-accent text-ui-accent-fg border border-transparent',
+  soft: 'btn-soft border border-transparent bg-ui-accent-soft text-ui-accent-soft-fg hover:brightness-95 dark:hover:brightness-110',
   secondary: 'border border-ui-field bg-ui-surface text-ui-text hover:bg-ui-surface-2',
   ghost: 'border border-transparent text-ui-text-2 hover:bg-ui-surface-3 hover:text-ui-text',
   danger: 'border border-ui-err/50 bg-ui-err-bg text-ui-err hover:brightness-95',
 }
 const SIZE = {
-  sm: 'h-[26px] gap-1 px-2 text-xs',
+  sm: 'h-7 gap-1 px-2 text-xs',
   md: 'h-8 gap-1.5 px-3 text-[13px]',
   lg: 'h-10 gap-2 px-4 text-sm',
 }
-const ICON_SIZE = { sm: 'h-[26px] w-[26px]', md: 'h-8 w-8', lg: 'h-10 w-10' }
+const ICON_SIZE = { sm: 'h-7 w-7', md: 'h-8 w-8', lg: 'h-10 w-10' }
 
 const base =
   'ui-focus inline-flex shrink-0 select-none items-center justify-center rounded-md font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50'

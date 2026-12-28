@@ -10,7 +10,7 @@
 //  MODA -> "320"), cocuklar o bloktan siradaki BOS numarayi alir. Ayni ada
 //  sahip iki dugum (MODA/ALT1 ve MODB/ALT1) bu sayede farkli numara alir.
 //
-//  OMUR BOYU BENZERSIZLIK: silinen numara asla yeniden uretilmez — kara liste
+//  OMUR BOYU ONERI: silinen numara KENDILIGINDEN yeniden uretilmez, elle yazilabilir — kara liste
 //  canli kayitlara ek olarak AuditLog izlerini de tarar (bkz. partNo.js
 //  usedPartNos, idGen.js ile ayni yaklasim).
 // ============================================================================
@@ -26,10 +26,13 @@ import {
   nextPartNoInBlock,
   nextRootBlock,
   usedPartNos,
+  partNoConflict,
   registerPartNo,
   withProjectLock,
   assertValidBlock,
 } from './partNo.js';
+import { assertItemReviewReasonTx } from './placementHistory.js';
+import { scopeReason } from './reason.js';
 
 const bad = (code, message, status = 400) => Object.assign(new Error(message), { status, code });
 
@@ -134,6 +137,10 @@ async function ensurePartNumbersTx(prisma, projectId, actor) {
   };
   await walk(null, 0);
 
+  await assertItemReviewReasonTx(
+    prisma,
+    assignments.map((a) => a.id),
+  );
   for (const a of assignments) {
     await prisma.requirement.update({ where: { id: a.id }, data: { partNo: a.partNo } });
   }
@@ -149,6 +156,7 @@ async function ensurePartNumbersTx(prisma, projectId, actor) {
         newValue: a.partNo,
         message: `Parça No atandı: ${a.partNo} (${a.text_id}).`,
         actor: actor ?? null,
+        reason: scopeReason(),
       },
     });
   }
@@ -163,7 +171,7 @@ async function ensurePartNumbersTx(prisma, projectId, actor) {
 
 /**
  * Tek bir dugumun Parca No'sunu ELLE ayarlar (kullanici duzenlemesi).
- * Bicim ve PROJE ICI TEKILLIK (silinmis numaralar dahil) dogrulanir;
+ * Bicim ve PROJE ICI TEKILLIK (su an baska kayitta durmamasi) dogrulanir;
  * cakismada 409 firlatilir ve HICBIR SEY yazilmaz.
  * Bos string gonderilirse numara KALDIRILIR.
  * @returns {Promise<object>} guncellenmis gereksinim
@@ -185,24 +193,11 @@ async function setPartNoTx(prisma, projectId, requirementId, rawPartNo, actor) {
     throw bad('INVALID_PART_NO', `Parça No biçime uymuyor: “${next}” (beklenen: ${acceptedFormatsText(cfg.format)}).`);
   }
   if (next) {
-    const used = await usedPartNos(prisma, projectId);
-    used.delete(before.partNo || '');
-    if (used.has(next)) {
-      throw bad(
-        'PART_NO_RETIRED',
-        `Parça No ${next} daha önce kullanıldığı için kaydedilemedi (silinmiş kayıtlar dahil).`,
-        409,
-      );
-    }
-    // Kayit atomik: baska bir istek ayni anda ayni numarayi aldiysa false doner.
-    if (!(await registerPartNo(prisma, projectId, next))) {
-      throw bad(
-        'PART_NO_RETIRED',
-        `Parça No ${next} daha önce kullanıldığı için kaydedilemedi (silinmiş kayıtlar dahil).`,
-        409,
-      );
-    }
+    const conflict = await partNoConflict(prisma, projectId, next);
+    if (conflict) throw conflict;
   }
+  await assertItemReviewReasonTx(prisma, [requirementId]);
+  if (next) await registerPartNo(prisma, projectId, next);
 
   const updated = await prisma.requirement.update({
     where: { id: requirementId },
@@ -223,6 +218,7 @@ async function setPartNoTx(prisma, projectId, requirementId, rawPartNo, actor) {
         ? `Parça No güncellendi: ${before.partNo || '—'} -> ${next} (${before.text_id}).`
         : `Parça No kaldırıldı: ${before.partNo} (${before.text_id}).`,
       actor: actor ?? null,
+      reason: scopeReason(),
     },
   });
   return updated;
@@ -230,11 +226,17 @@ async function setPartNoTx(prisma, projectId, requirementId, rawPartNo, actor) {
 
 /** Bir dalin cocuklarina verecegi blok/onek (orn. MODA -> "320"). */
 export async function setPartNoBlock(prisma, projectId, requirementId, rawBlock, actor) {
+  return withProjectLock(prisma, projectId, (tx) => setPartNoBlockTx(tx, projectId, requirementId, rawBlock, actor));
+}
+
+async function setPartNoBlockTx(prisma, projectId, requirementId, rawBlock, actor) {
   const before = await prisma.requirement.findUnique({ where: { id: requirementId } });
   if (!before || before.projectId !== projectId) throw bad('NOT_FOUND', 'Gereksinim bulunamadı.', 404);
   const project = await loadProject(prisma, projectId);
   // REQ-34: rakam disi ya da bicimin blok hanesini asan blok kabul edilmez.
   const clean = assertValidBlock(rawBlock, configOf(project).format) || '';
+  if (clean === (before.partNoBlock || '')) return before;
+  await assertItemReviewReasonTx(prisma, [requirementId]);
   const updated = await prisma.requirement.update({
     where: { id: requirementId },
     data: { partNoBlock: clean || null },
@@ -251,6 +253,7 @@ export async function setPartNoBlock(prisma, projectId, requirementId, rawBlock,
       newValue: clean || null,
       message: `Alt parça bloğu: ${before.partNoBlock || '—'} -> ${clean || '—'} (${before.text_id}).`,
       actor: actor ?? null,
+      reason: scopeReason(),
     },
   });
   return updated;

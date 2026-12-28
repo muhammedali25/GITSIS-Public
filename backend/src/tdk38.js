@@ -1,4 +1,5 @@
 import { repeatForm } from './tdkForms.js';
+import { localDay } from './localTime.js';
 
 export const markers = [
   'tdk38.ozet',
@@ -68,12 +69,10 @@ const lines = (...items) =>
     .map(value)
     .filter((s) => s !== dash)
     .join('\n') || dash;
-const dateFormat = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Istanbul' });
 function isoDay(s) {
   if (!s) return '';
   if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
-  const date = new Date(s);
-  return Number.isFinite(+date) ? dateFormat.format(date) : '';
+  return localDay(s);
 }
 
 export function blocks(ctx, { l, paragraph, section, remap, purpose }) {

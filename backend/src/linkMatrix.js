@@ -11,7 +11,7 @@
 //      etkinlikler, işaretler — her gereksinim çapası için.
 //    - traceabilityRows (chainReports.js): "Her zincir bir satır" satırları (çok seviyeli
 //      ayrıştırma, seviye atlayan bağ, 'other' hariç, alt sistem gruplaması).
-//    - complianceRowFields (compliance.js): müşteri maddesinin uyum alanları ve uyarıları.
+//    - complianceRowFields (compliance.js): gereksinimin uyum alanları ve uyarıları.
 //
 //  rows: 'item'  -> çapa başına bir satır (gereksinim ya da test maddesi)
 //  rows: 'chain' -> madde -> sistem -> alt sistem -> test yolu başına bir satır
@@ -25,7 +25,16 @@ import { byTextId } from './chainGraph.js';
 import { traceabilityRows, verificationRows } from './chainReports.js';
 import { complianceRowFields, COMPLIANCE_STATUSES } from './compliance.js';
 import { featuresOf } from './docTypeFeatures.js';
-import { gapOf, GAP_KEYS, cellsFor, resolveColumns, rowContributors } from './matrixColumns.js';
+import {
+  gapOf,
+  expectsChild,
+  GAP_KEYS,
+  ITEM_FLAG_KEYS,
+  cellsFor,
+  printedHeadingLevel,
+  resolveColumns,
+  rowContributors,
+} from './matrixColumns.js';
 
 const MAX_SCOPE_DOCUMENTS = 200;
 const LEVELS = ['user', 'system', 'subsystem', 'other'];
@@ -83,6 +92,8 @@ function checkScope(spec) {
       throw bad('Kapsamdaki belge listesi geçersiz.', 400, 'MATRIX_BAD_SCOPE');
   }
   const hasDocs = Array.isArray(s.documentIds) && s.documentIds.length > 0;
+  if (s.mine && (hasDocs || !s.requirementDocs || s.customer || s.includeTests))
+    throw bad('Kişisel kapsam yalnız gereksinim belgeleriyle kullanılabilir.', 400, 'MATRIX_BAD_SCOPE');
   if (!hasDocs && !s.customer && !s.requirementDocs)
     throw bad('Kapsam seçilmelidir (belge, müşteri belgeleri ya da gereksinim belgeleri).', 400, 'MATRIX_BAD_SCOPE');
   if (s.level != null && !LEVELS.includes(s.level)) throw bad('Kapsam seviyesi geçersiz.', 400, 'MATRIX_BAD_SCOPE');
@@ -146,7 +157,7 @@ function verifiedByMap(g) {
  * Satırlar.
  * @param {object} g     grafik
  * @param {{rows?:'item'|'chain', scope:object, filters?:object}} spec
- * @param {{activityCoverage?:Map, openDefects?:Map}} extras
+ * @param {{activityCoverage?:Map, openDefects?:Map, unassigned?:Set, openComments?:Set, tbd?:Set, mineDocumentIds?:Set}} extras
  * @returns {{rows:object[], meta:{trace?:object, userIds:string[], documentIds:string[]}}}
  */
 export function matrixRows(g, spec, extras = {}) {
@@ -163,6 +174,11 @@ export function matrixRows(g, spec, extras = {}) {
     return complianceCache.get(reqId);
   };
   const openDefectsOf = (id) => extras.openDefects?.get(id) || 0;
+  const itemMarks = (id) => ({
+    unassigned: Boolean(extras.unassigned?.has(id)),
+    openComments: Boolean(extras.openComments?.has(id)),
+    tbd: Boolean(extras.tbd?.has(id)),
+  });
   const levelOk = (x) => !s.level || (g.model?.levelOf?.(x.type) ?? null) === s.level;
   const typeOk = (x) => !s.type || x.type === s.type;
 
@@ -242,6 +258,7 @@ export function matrixRows(g, spec, extras = {}) {
   } else {
     // Doğrulama matrisi kuralı: tüm görünür gereksinimler, öğe sırası (yerleşmemişler sonda).
     let reqs = [...g.reqs];
+    if (s.mine) reqs = reqs.filter((r) => extras.mineDocumentIds?.has(g.placement.get(r.id)?.documentId));
     if (s.placedOnly) reqs = reqs.filter((r) => g.placement.get(r.id)?.documentId);
     reqs.sort(g.itemOrder);
     for (const r of reqs) add('requirement', r.id);
@@ -258,6 +275,9 @@ export function matrixRows(g, spec, extras = {}) {
       const ver = vrows.get(r.id) || null;
       if (method && !(ver?.effectiveMethods || []).includes(method)) continue;
       const isClause = complianceTrackedDoc(g, p?.documentId);
+      // Belge TİDM'si salt okunur uyum hücrelerini de taşır. isCustomerClause
+      // yalnız izlenen tiplerde doğru kalır (editHandles yazma kapısı).
+      const showCompliance = isClause || (spec.preset === 'tidm' && docSet?.has(p?.documentId));
       rows.push({
         rowKey: `r:${r.id}`,
         mode: 'item',
@@ -267,10 +287,11 @@ export function matrixRows(g, spec, extras = {}) {
         documentId: p?.documentId ?? null,
         item: r,
         isCustomerClause: isClause,
-        compliance: isClause ? complianceFor(r.id, a.node) : null,
+        compliance: showCompliance ? complianceFor(r.id, a.node) : null,
         clauseNo: (a.node ? a.node.clauseNo : p?.clauseNo) || r.attributes?.clause_no || null,
         ver,
         openDefects: openDefectsOf(r.id),
+        marks: itemMarks(r.id),
         ...(pairDoc ? { pairDocumentId: pairDoc } : {}),
       });
     } else {
@@ -291,6 +312,7 @@ export function matrixRows(g, spec, extras = {}) {
         ver: null,
         verifiedReqIds: verifiedBy.get(t.id) || [],
         openDefects: openDefectsOf(t.id),
+        marks: itemMarks(t.id),
         ...(pairDoc ? { pairDocumentId: pairDoc } : {}),
       });
     }
@@ -303,7 +325,7 @@ function complianceSummary(rows) {
   const clauseRows = [];
   const seen = new Set();
   for (const r of rows)
-    if (r.isCustomerClause && r.compliance && !seen.has(r.itemId)) {
+    if (r.compliance && !seen.has(r.itemId)) {
       seen.add(r.itemId);
       clauseRows.push(r);
     }
@@ -324,10 +346,15 @@ function complianceSummary(rows) {
 export function matrixSummary(rows, spec, meta = {}, g = null) {
   const compliance = complianceSummary(rows);
   if ((spec?.rows || 'item') === 'chain') {
+    const counts = { noMethod: 0, noTest: 0, noChild: 0, suspect: 0, anyGap: 0, openDefects: 0 };
+    const keys = Object.keys(counts);
+    for (const row of rows) {
+      for (const key of keys) if (gapOf(row, key, g)) counts[key] += 1;
+    }
     return {
       chains: rows.length,
       ...(meta.trace || {}),
-      openDefects: rows.filter((r) => r.openDefects > 0).length,
+      ...counts,
       ...(compliance ? { compliance } : {}),
     };
   }
@@ -340,15 +367,23 @@ export function matrixSummary(rows, spec, meta = {}, g = null) {
     noVerifyingItem: 0,
     noChild: 0,
     noParent: 0,
+    noLink: 0,
+    anyGap: 0,
+    ...(g ? { suspect: 0 } : {}),
     openDefects: 0,
+    ...Object.fromEntries(ITEM_FLAG_KEYS.map((k) => [k, 0])),
     byMethod: Object.fromEntries(PLANNED_METHODS.map((k) => [k, 0])),
     byRequirementStatus: {},
     byVerification: {},
   };
   for (const r of rows) {
     if (r.openDefects > 0) summary.openDefects += 1;
+    for (const k of ITEM_FLAG_KEYS) if (gapOf(r, k, g)) summary[k] += 1;
     if (g && gapOf(r, 'noChild', g)) summary.noChild += 1;
     if (g && gapOf(r, 'noParent', g)) summary.noParent += 1;
+    if (g && gapOf(r, 'noLink', g)) summary.noLink += 1;
+    if (g && gapOf(r, 'suspect', g)) summary.suspect += 1;
+    if (gapOf(r, 'anyGap', g)) summary.anyGap += 1;
     if (r.kind !== 'requirement') {
       summary.testItems += 1;
       continue;
@@ -366,6 +401,8 @@ export function matrixSummary(rows, spec, meta = {}, g = null) {
     summary.byVerification[v.verification] = (summary.byVerification[v.verification] || 0) + 1;
   }
   summary.byStatus = summary.byRequirementStatus;
+  // Kapsamda altı beklenen madde yoksa ekran "alt maddesi yok" süzgecini göstermez.
+  if (g) summary.expectsChild = rows.some((r) => expectsChild(g, r));
   // Belge çifti: karşı belgede bağı olmayan satırlar (yalnız çift kapsamında sayılır).
   if (meta.pair && g) summary.noPair = rows.filter((r) => gapOf(r, 'noPair', g)).length;
   if (compliance) summary.compliance = compliance;
@@ -424,7 +461,7 @@ export function contributingDocumentIds(rows, columns, ctx) {
 }
 
 /**
- * Çıktı damgası: katkıda bulunan öğelerin, onların düğümlerinin ve adı geçen belgelerin EN YÜKSEK
+ * Çıktı damgası: katkıda bulunan öğelerin, onların düğümlerinin, yazılan bölüm başlıklarının ve adı geçen belgelerin EN YÜKSEK
  * etiketi (uyum kaydının etiketi maddesininkidir; çapa her zaman katkıdadır). En az 1.
  * Test / belge / düğüm etiketi için grafik `withLabels` ile okunmuş olmalıdır.
  */
@@ -439,6 +476,7 @@ export function matrixMarking(rows, columns, ctx) {
     bump(g.placement.get(id)?.nodeClearance);
   }
   for (const d of contributingDocumentIds(rows, columns, ctx)) bump(g.docById.get(d)?.clearanceLevel);
+  for (const r of rows) bump(printedHeadingLevel(r, columns, ctx));
   return Math.min(level, 5);
 }
 

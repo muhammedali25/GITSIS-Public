@@ -21,9 +21,36 @@ const prepareOfficeRequest = (req) => {
   }
 }
 
+// Tema betiği uygulamadan önce ve engelleyerek çalışmalı. İçerik güvenliği kuralı satır içi betiğe
+// izin vermez; bu yüzden içeriğine göre adlandırılmış ayrı dosya olarak sayfanın başına yazılır.
+const themeBoot = () => {
+  const name = 'theme-boot.js'
+  const source = readFileSync(new URL(`./src/${name}`, import.meta.url), 'utf8')
+  return {
+    name: 'theme-boot',
+    configureServer(server) {
+      server.middlewares.use(`/${name}`, (_, res) => {
+        res.setHeader('Content-Type', 'text/javascript')
+        res.end(source)
+      })
+    },
+    renderStart() {
+      this.emitFile({ type: 'asset', name, source })
+    },
+    transformIndexHtml: {
+      order: 'post',
+      handler(_, { bundle }) {
+        const file = Object.keys(bundle || {}).find((key) => /\/theme-boot-[\w-]+\.js$/.test(key))
+        return [{ tag: 'script', attrs: { src: `/${file || name}` }, injectTo: 'head-prepend' }]
+      },
+    },
+  }
+}
+
 export default defineConfig({
   plugins: [
     react(),
+    themeBoot(),
     {
       name: 'production-idle-default',
       apply: 'build',

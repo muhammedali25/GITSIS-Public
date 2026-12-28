@@ -1,26 +1,32 @@
 // ============================================================================
 //  Canlı Word çıktısı kayıtlı kapak şablonunu kullanır. Şablon seçilmemişse
 //  varsayılan profil ve tek seferlik çıktı seçenekleri kullanılabilir.
-//  V6 (S10): belge sayfası `table` (Tablo kipinin o anki durumu) verirse "Excel (tablo)" Bağ matrisinin
-//  çıktı penceresini EKRANDAKİ Tablo sütunlarıyla açar (POST …/reports/link-matrix/export). `table`
-//  verilmeyen yerlerde (ör. V diyagramı kutusu) eski belge tablosu çıktısı kalır.
+//  Sıra: Word, Excel, PDF, altında öteki işler. Dosya alınamıyorsa nedeni menünün başlığında bir kez yazar.
 // ============================================================================
-import { useRef, useState } from 'react'
+import { TOOL_ICONS } from '../common/actionIcons.js'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useLang } from '../../context/LanguageContext.jsx'
+import { useDocumentWindow } from '../../context/DocumentWindow.jsx'
 import { Menu } from '../ui/index.js'
 import { actionTarget } from '../ui/ContextActions.jsx'
-import { IconDoc, IconDownload, IconMatrix, IconRefresh, IconSettings } from '../common/Icons.jsx'
+import { IconDoc, IconDownload, IconMatrix, IconSettings } from '../common/Icons.jsx'
 import Modal from '../common/Modal.jsx'
-import { useExportAccess } from '../templates/ExportChoices.jsx'
+import { useExportAccess, useExportMarking } from '../templates/ExportChoices.jsx'
 import ExportOptionsDialog from '../templates/ExportOptionsDialog.jsx'
 import RoundTripLoader from '../roundtrip/RoundTripLoader.jsx'
 import { runDocumentExport } from '../templates/exportRun.js'
 import { useSafeAuth } from '../../hooks/useSafeAuth.js'
+import { downloadBlockReason, downloadBlockText } from '../../utils/documentOwnership.js'
 import { nativeDocumentFormat } from '../../utils/documentView.js'
+import { clearanceDisplay } from '../../utils/clearance.js'
 import { canApplyRoundTrip } from '../../utils/templateUtils.js'
+import { buildProfileExportPath } from '../../services/templateService.js'
 import { getWordCover, hasReportPeriod, resolveCover } from '../../services/wordCoverService.js'
 import { emitNotice } from '../../utils/notify.js'
-import DocTableExportDialog from './DocTableExportDialog.jsx'
+import DocExcelDialog from './DocExcelDialog.jsx'
+import usePdfOutput from './usePdfOutput.js'
+
+const FORMATS = ['native-xlsx', 'word', 'xlsx', 'pdf', 'html']
 
 export default function SpecExportMenu(props) {
   const { doc } = props
@@ -34,6 +40,7 @@ export default function SpecExportMenu(props) {
         props.documentId,
         props.baselineId,
         props.doc?.purposeKey,
+        props.typeKey,
         nativeFormat,
       ])}
       {...props}
@@ -49,33 +56,44 @@ function DocumentExports({
   baselineId = null,
   doc = null,
   nativeFormat,
-  table = null,
   block = false,
   readOnly = false,
   onWordCover,
+  // Sayfanın kendi PDF işi (usePdfOutput). Verilmezse menü kendi işini kullanır.
+  pdf: pagePdf = null,
+  officeAvailable,
   // Word gidiş-dönüş içe alması uygulandığında (açık belge yeniden okunsun).
   onApplied,
 }) {
   const { t, lang } = useLang()
   const en = lang === 'en'
-  const { can, currentUser } = useSafeAuth()
+  const { paused } = useDocumentWindow()
+  const auth = useSafeAuth()
+  const { can, currentUser } = auth
   const { denied, testsDenied } = useExportAccess()
   const spreadsheet = nativeFormat === 'xlsx'
   const invalid = !projectId || !documentId || (doc?.id && doc.id !== documentId)
-  const ownerDenied = spreadsheet && currentUser && doc?.ownerId !== currentUser.id
-  const blocked = Boolean(denied || invalid || ownerDenied)
+  const ownPdf = usePdfOutput({ projectId, doc, officeAvailable })
+  const pdf = pagePdf || ownPdf
+  const hasPdf = !baselineId && !invalid && Boolean(doc)
+  const wordBlock = downloadBlockReason(doc, projectId, auth, nativeFormat || 'docx')
+  const blocked = Boolean(denied || invalid || wordBlock)
   const reason = invalid
     ? t('exportUx.missing')
     : denied
       ? t(spreadsheet ? 'exportUx.spreadsheetDenied' : 'exportUx.denied')
-      : ownerDenied
-        ? t('exportUx.spreadsheetOwner')
-        : undefined
-  const [busy, setBusy] = useState(false)
+      : downloadBlockText(
+          t,
+          wordBlock && { ...wordBlock, pdf: wordBlock.pdf && hasPdf && !pdf.off },
+        ) || undefined
+  const [running, setBusy] = useState(false)
+  const busy = running || pdf.busy
   const [dialog, setDialog] = useState(false)
   const [roundTrip, setRoundTrip] = useState(false)
-  const [tableOpen, setTableOpen] = useState(false)
-  const exportLabel = t(spreadsheet ? 'exportUx.action' : 'docView.export')
+  const [excelOpen, setExcelOpen] = useState(false)
+  const exportLabel = nativeFormat
+    ? t(spreadsheet ? 'exportUx.action' : 'docView.export')
+    : t('spec.s.exportDocument')
   const scopeKey = spreadsheet
     ? baselineId
       ? 'exportUx.spreadsheetSnapshot'
@@ -85,10 +103,7 @@ function DocumentExports({
       : 'exportUx.liveMenu'
   const scope = [
     !invalid && doc?.code,
-    !invalid &&
-      (baselineId
-        ? (lang === 'en' ? 'Baseline ' : 'Anahat ') + String(baselineId).slice(0, 8)
-        : doc?.versionLabel),
+    !invalid && (baselineId ? 'Baseline ' + String(baselineId).slice(0, 8) : doc?.versionLabel),
     reason || t(scopeKey),
   ]
     .filter(Boolean)
@@ -98,50 +113,86 @@ function DocumentExports({
   const [cover, setCover] = useState(null)
   const request = useRef(0)
   const live = !blocked && !baselineId && !nativeFormat
-  const refreshCover = async () => {
+  const purpose = doc?.purposeKey
+  const refreshCover = useCallback(async () => {
     const id = ++request.current
     setCover(null)
     if (!live) return
+    let checked
     try {
       const view = await getWordCover(projectId, documentId)
-      if (id === request.current) setCover(resolveCover(view, doc?.purposeKey) || { failed: true })
+      checked = resolveCover(view, purpose) || { failed: true }
     } catch {
-      if (id === request.current) setCover({ failed: true })
+      checked = { failed: true }
+    }
+    if (id !== request.current) return
+    setCover(checked)
+    return checked
+  }, [live, projectId, documentId, purpose])
+  // Kişi, doküman veya yetki değişince eski yanıt kullanılmaz.
+  useEffect(
+    () => () => {
+      request.current++
+    },
+    [refreshCover, currentUser?.id, testsDenied, readOnly],
+  )
+
+  function wordState(cover) {
+    const saved = live ? cover?.wordCover : null
+    const selected = saved?.format
+    const restricted =
+      testsDenied && cover?.formats?.some((key) => key === 'tdk21' || key === 'tdk22')
+    const compatible = Boolean(selected && cover.formats.includes(selected))
+    const invalidPeriod = selected === 'tdk38' && !hasReportPeriod(saved.details)
+    function wordDisabledReason() {
+      if (!live) return reason
+      if (!cover) return t('spec.s.loadingCoverDetails')
+      if (cover.failed) return t('spec.s.couldNotVerifyTheCoverReopen')
+      if (selected && restricted) return t('exportUx.testsDenied')
+      if (selected && !compatible) return t('spec.s.theSavedTemplateIsIncompatibleReview')
+      if (invalidPeriod && (!onWordCover || readOnly || !cover.canEdit)) return periodHint
+      return undefined
+    }
+    return {
+      saved,
+      selected,
+      restricted,
+      compatible,
+      invalidPeriod,
+      wordReason: wordDisabledReason(),
     }
   }
-  const saved = live ? cover?.wordCover : null
-  const selected = saved?.format
-  const restricted =
-    testsDenied && cover?.formats?.some((key) => key === 'tdk21' || key === 'tdk22')
-  const compatible = Boolean(selected && cover.formats.includes(selected))
-  const invalidPeriod = selected === 'tdk38' && !hasReportPeriod(saved.details)
-  const periodHint = en
-    ? 'A valid reporting period must be saved in Cover details.'
-    : 'Kapak Bilgileri’nde geçerli bir rapor dönemi kayıtlı olmalıdır.'
-  function wordDisabledReason() {
-    if (!live) return reason
-    if (!cover) return en ? 'Loading cover details…' : 'Kapak bilgileri yükleniyor…'
-    if (cover.failed)
-      return en
-        ? 'Could not verify the cover. Reopen the menu to retry.'
-        : 'Kapak doğrulanamadı. Yeniden denemek için menüyü tekrar açın.'
-    if (selected && restricted) return t('exportUx.testsDenied')
-    if (selected && !compatible)
-      return en
-        ? 'The saved template is incompatible. Review Cover details.'
-        : 'Kayıtlı şablon uyumsuz. Kapak Bilgileri’ni inceleyin.'
-    if (invalidPeriod && (!onWordCover || readOnly || !cover.canEdit)) return periodHint
-    return undefined
-  }
-  const wordReason = wordDisabledReason()
+  const periodHint = t('spec.s.aValidReportingPeriodMustBe')
+  const { saved, selected, restricted, compatible, invalidPeriod, wordReason } = wordState(cover)
   const matrix =
     compatible && selected === 'tdk14b' && !restricted && cover.canDownloadPlanMatrix !== false
   const showOptions = !nativeFormat && Boolean(baselineId || (saved && !selected))
-  const run = async (format, template) => {
+  // The Word level is read from the server with the same template, and only when the menu opens.
+  const [markingFor, setMarkingFor] = useState(null)
+  const marking = useExportMarking(
+    markingFor && !blocked && !nativeFormat
+      ? buildProfileExportPath(projectId, {
+          documentId,
+          baselineId,
+          format: 'docx',
+          template: markingFor.template,
+        })
+      : null,
+    markingFor?.revision,
+  )
+  const openMenu = async () => {
+    setMarkingFor(null)
+    const state = wordState(await refreshCover())
+    if (blocked || nativeFormat || state.wordReason || state.invalidPeriod) return
+    setMarkingFor({ template: state.selected, revision: request.current })
+  }
+  const run = async (format, { checked = cover, planMatrix = false } = {}) => {
     if (busy || blocked || (nativeFormat && format !== nativeFormat)) return
     if (baselineId && format === 'xlsx' && !spreadsheet) return
-    if (format === 'docx' && wordReason) return
-    if (template === 'tdk38' && invalidPeriod) {
+    const state = wordState(checked)
+    if (format === 'docx' && state.wordReason) return
+    const template = format === 'docx' || planMatrix ? state.selected : null
+    if (template === 'tdk38' && state.invalidPeriod) {
       emitNotice('toast.raw', 'info', { text: periodHint })
       onWordCover?.()
       return
@@ -153,20 +204,32 @@ function DocumentExports({
         : format === 'xlsx'
           ? { overrides: { lang } }
           : { baselineId }
+      const id = request.current
       await runDocumentExport(
         { projectId, documentId, format, ...source, ...(template ? { template } : {}) },
         t,
+        format === 'docx' && !nativeFormat && (baselineId || (state.saved && !state.selected))
+          ? {
+              en,
+              profile: true,
+              go: (field) => {
+                if (id === request.current) setDialog(field)
+              },
+            }
+          : undefined,
       )
     } finally {
       setBusy(false)
     }
   }
-  const runTable = () => {
-    if (baselineId || busy || invalid || nativeFormat) return
-    if (table?.state) setTableOpen(true)
-    else return run('xlsx')
-  }
-  const draft = en ? 'Draft preview' : 'Taslak / Önizleme'
+  // The live Word action generates a preview, not the archived publication.
+  const previewOnly = Boolean(
+    doc?.rights?.completed ||
+    doc?.approvalCompletedAt ||
+    doc?.milestone === 'published' ||
+    (readOnly && doc?.rights?.qdmsManaged),
+  )
+  const draft = previewOnly ? t('spec.s.preview') : t('spec.s.draftPreview')
   const general = live && saved && !selected
   const wordLabel =
     nativeFormat === 'docx'
@@ -187,8 +250,12 @@ function DocumentExports({
       <span {...actionTarget} className={block ? 'flex w-full' : 'inline-flex'}>
         <Menu
           label={exportLabel}
-          onOpen={refreshCover}
-          header={scope}
+          onOpen={openMenu}
+          header={
+            marking
+              ? `${scope} · ${t('exportUx.markingMenu', { level: clearanceDisplay(marking.marking, t) })}`
+              : scope
+          }
           items={[
             {
               key: 'native-xlsx',
@@ -197,7 +264,6 @@ function DocumentExports({
               label: t('exportUx.spreadsheet'),
               onSelect: () => run('xlsx'),
               disabled: busy || blocked,
-              description: reason,
             },
             {
               key: 'word',
@@ -205,11 +271,46 @@ function DocumentExports({
               icon: <IconDownload size={14} />,
               label:
                 invalidPeriod && !wordReason
-                  ? `${wordLabel} · ${en ? 'Set reporting period…' : 'Rapor dönemi gir…'}`
+                  ? `${wordLabel} · ${t('spec.s.setReportingPeriod')}`
                   : wordLabel,
-              onSelect: () => run('docx', selected),
+              onSelect: () => run('docx'),
               disabled: busy || blocked || Boolean(wordReason),
-              description: wordReason || wordHint,
+              // Engelin nedeni başlıktadır, burada yinelenmez.
+              description: blocked ? undefined : wordReason || wordHint,
+            },
+            {
+              key: 'xlsx',
+              hidden: Boolean(baselineId || nativeFormat),
+              icon: <IconMatrix size={14} />,
+              label: 'Excel',
+              onSelect: () => setExcelOpen(true),
+              disabled: busy || blocked,
+            },
+            {
+              key: 'pdf',
+              hidden: !hasPdf,
+              icon: <IconDoc size={14} />,
+              label: t(pdf.print ? 'tpl.export.html' : 'exportUx.pdfSave'),
+              testId: pdf.print ? 'doc-print' : 'doc-pdf',
+              onSelect: pdf.run,
+              disabled: busy || pdf.blocked || Boolean(pdf.reason),
+              description: blocked && pdf.blocked ? undefined : pdf.reason || undefined,
+            },
+            {
+              key: 'html',
+              hidden: !baselineId || Boolean(nativeFormat),
+              icon: <IconDoc size={14} />,
+              label: t('tpl.export.html'),
+              onSelect: () => run('html'),
+              disabled: busy || blocked,
+            },
+            {
+              key: 'word-cover',
+              hidden: !onWordCover || Boolean(baselineId || nativeFormat),
+              icon: <TOOL_ICONS.cover size={14} />,
+              label: t('spec.s.coverDetails'),
+              onSelect: onWordCover,
+              disabled: busy || Boolean(invalid),
             },
             {
               key: 'tdk14b-matrix',
@@ -217,34 +318,8 @@ function DocumentExports({
               icon: <IconMatrix size={14} />,
               label: `${t('tpl.export.tdk14bMatrix')} · ${draft}`,
               description: t('tpl.export.tdk14bMatrix.hint'),
-              onSelect: () => run('xlsx', selected),
+              onSelect: () => run('xlsx', { planMatrix: true }),
               disabled: busy || blocked,
-            },
-            {
-              key: 'word-cover',
-              hidden: !onWordCover || Boolean(baselineId || nativeFormat),
-              icon: <IconSettings size={14} />,
-              label: en ? 'Cover details' : 'Kapak Bilgileri',
-              onSelect: onWordCover,
-              disabled: busy || Boolean(invalid),
-            },
-            {
-              key: 'html',
-              hidden: Boolean(nativeFormat),
-              icon: <IconDoc size={14} />,
-              label: t('tpl.export.html'),
-              onSelect: () => run('html'),
-              disabled: busy || blocked,
-              description: reason || t('exportUx.pdf'),
-            },
-            {
-              key: 'xlsx',
-              icon: <IconMatrix size={14} />,
-              label: t('spec.export.xlsxTable'),
-              onSelect: runTable,
-              disabled: busy || Boolean(invalid) || (!table?.state && denied),
-              description: table?.state ? t('exportUx.matrix') : reason,
-              hidden: Boolean(baselineId || nativeFormat),
             },
             {
               key: 'options',
@@ -253,34 +328,32 @@ function DocumentExports({
               label: t('tpl.export.options'),
               onSelect: () => setDialog(true),
               disabled: busy || blocked,
-              description: reason,
-              separatorBefore: true,
             },
             {
               key: 'roundtrip',
-              icon: <IconRefresh size={14} />,
-              label: selected
-                ? en
-                  ? 'External review copy…'
-                  : 'Dış inceleme kopyası…'
-                : t('tpl.rt.menu'),
-              separatorBefore: Boolean(selected),
+              icon: <TOOL_ICONS.reviewCopy size={14} />,
+              label: selected ? t('spec.s.externalReviewCopy') : t('tpl.rt.menu'),
               onSelect: () => setRoundTrip('export'),
               hidden: !doc || Boolean(baselineId || nativeFormat),
               disabled: busy || blocked,
-              description: reason,
             },
             {
               key: 'reimport',
-              icon: <IconRefresh size={14} />,
-              label:
-                lang === 'en' ? 'Review Reimport Differences' : 'Geri Aktarım Farklarını İncele',
+              icon: <TOOL_ICONS.reviewReturn size={14} />,
+              label: t('spec.s.reviewReimportDifferences'),
               onSelect: () => setRoundTrip('import'),
               hidden: !doc || readOnly || Boolean(baselineId || nativeFormat),
               disabled: busy || blocked,
-              description: reason,
             },
-          ]}
+          ]
+            .filter((item) => !item.hidden)
+            // Dosya biçimlerinden sonra tek ayraç.
+            .map((item, i, list) =>
+              i > 0 && !FORMATS.includes(item.key) && FORMATS.includes(list[i - 1].key)
+                ? { ...item, separatorBefore: true }
+                : item,
+            )
+            .map((item) => (busy ? { ...item, reason: t('docView.export.busy') } : item))}
           buttonClassName="!w-auto gap-1.5 px-2.5 text-[13px] font-semibold border border-ui-field"
           // block: araç sütununda tam genişlikte düğme (ipucu sarmalayıcısı olmadan).
           tooltip={!block}
@@ -316,14 +389,12 @@ function DocumentExports({
           </div>
         </Modal>
       )}
-      {tableOpen && table?.state && !baselineId && !invalid && !nativeFormat && (
-        <DocTableExportDialog
-          projectId={projectId}
-          state={table.state}
-          includeTests={Boolean(table.includeTests)}
-          onClose={() => setTableOpen(false)}
-        />
-      )}
+      <DocExcelDialog
+        open={excelOpen && !paused && !baselineId && !blocked && !nativeFormat}
+        projectId={projectId}
+        doc={doc}
+        onClose={() => setExcelOpen(false)}
+      />
       {dialog && !blocked && showOptions && (
         <ExportOptionsDialog
           open
@@ -333,7 +404,8 @@ function DocumentExports({
           baselineId={baselineId}
           typeKey={typeKey}
           documentCode={doc?.code}
-          onTable={!baselineId ? runTable : undefined}
+          initialField={typeof dialog === 'string' ? dialog : null}
+          officeAvailable={officeAvailable === false || pdf.off ? false : undefined}
         />
       )}
     </>

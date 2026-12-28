@@ -1,4 +1,5 @@
 import { maskVersionSources } from './whatIfPublication.js';
+import { snapshotIdentityFields, snapshotItemTotals } from './snapshotPresentation.js';
 // ============================================================================
 //  baselines.js — Baseline etiketleme + geri yukleme (restore) + fark (diff).
 //  Issue #128. Altyapi #8'de kuruldu (ProjectSnapshot/SnapshotItem); burasi
@@ -57,8 +58,14 @@ import { maskVersionSources } from './whatIfPublication.js';
 import { logger } from './logger.js';
 import crypto from 'node:crypto';
 import { Prisma } from '@prisma/client';
-import { assertClearance, assertFullProjectClearance, withAccessScope, getScopeValue } from './access.js';
-import { normalizeReason, isMeaningfulReason } from './reason.js';
+import {
+  assertClearance,
+  assertFullProjectClearance,
+  currentClearance,
+  withAccessScope,
+  getScopeValue,
+} from './access.js';
+import { normalizeReason, isMeaningfulReason, scopeReason } from './reason.js';
 import { checkHierarchy } from './hierarchy.js';
 import { getNavLayout, materializeDefaults } from './nav.js';
 import { SCOPE, normalizeScope, scopeMatcher, moduleKeyOf, moduleLabel, scopeIncludesTests } from './modules.js';
@@ -67,7 +74,10 @@ import { insertUsedIdentifiers } from './idGen.js';
 import { ensureComponentLink, syncPrimaryComponents } from './components.js';
 import { guardPlacedItemChangesTx, softDeleteTx } from './softDelete.js';
 import { finalizeProjectTx } from './txHooks.js';
-import { currentModel, getModel, TREE_LINK_TYPE } from './dataModel.js';
+import { componentKeyOf, currentModel, getModel, TREE_LINK_TYPE } from './dataModel.js';
+import { permits } from './permissions.js';
+import { resolveProjectRole } from './projectRoles.js';
+import { localStamp } from './localTime.js';
 import { setVersionMeta } from './versionMeta.js';
 import { loadWorkflowModel, workflowSnapshotRows, WORKFLOW_SNAPSHOT_FIELDS } from './workflow.js';
 
@@ -93,15 +103,26 @@ const chunks = (list, size) => {
 };
 
 /**
+ * İstek kapsamındaki değerler işlemin veritabanı ayarlarına. Yalnız bu işlem sürerken geçerlidir.
+ * `reason_rule` gönderilmiş dokümanda gerekçe kapısını açar (20261226100000_reason_gate). Tek yazan yer
+ * burasıdır: kilitten sonra lockProject ve chainCommon.js projectTx çağırır.
+ */
+export async function bindRequestTx(tx) {
+  // 07-belge-onayi: istegin kullanicisi tetikleyicilere (surum yazari yedegi, bekleyen degisiklik).
+  const actor = getScopeValue('readerId');
+  if (actor) await tx.$executeRaw`SELECT set_config('gitsis.actor', ${actor}, true)`;
+  await tx.$executeRaw`SELECT set_config('gitsis.reason_rule', '1', true),
+    set_config('gitsis.change_reason', ${scopeReason() ?? ''}, true)`;
+}
+
+/**
  * Proje bazli advisory kilit: ayni projede restore / snapshot / baseline
  * islemleri SIRAYA girer (deadlock ve surum yarisi yerine). Transaction
  * bitince kilit otomatik birakilir.
  */
 export async function lockProject(tx, projectId) {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${projectId}))`;
-  // 07-belge-onayi: istegin kullanicisi tetikleyicilere (surum yazari yedegi, bekleyen degisiklik).
-  const actor = getScopeValue('readerId');
-  if (actor) await tx.$executeRaw`SELECT set_config('gitsis.actor', ${actor}, true)`;
+  await bindRequestTx(tx);
 }
 
 // Canli tabloya GERI YAZILACAK kolonlar. Snapshot verisi `flatten()` ile
@@ -365,9 +386,12 @@ export async function withIntegrity(prisma, snapshot) {
 
 /** Liste yaniti icin: yalniz baseline satirlari icin ozet yeniden hesaplanir. */
 export async function listWithIntegrity(prisma, rows) {
+  const totals = await snapshotItemTotals(prisma, rows);
   const out = [];
   for (const row of rows) {
-    out.push(row.isBaseline ? await withIntegrity(prisma, row) : { ...row, integrity: { hash: null, ok: null } });
+    const item = row.isBaseline ? await withIntegrity(prisma, row) : { ...row, integrity: { hash: null, ok: null } };
+    if (totals.has(row.id)) item.itemsTotal = totals.get(row.id);
+    out.push(item);
   }
   return out;
 }
@@ -1271,7 +1295,7 @@ function computeWork(snapshot, rawGrouped, live, picked, env, revived = new Set(
       if (!endpointOk(item.data.fromId) || !endpointOk(item.data.toId)) {
         if (picked)
           throw bad(
-            `Seçilen bağın ucu bulunamadı (${labelOfItem('link', item.data, item.entityId)}). Önce bağın uçlarını da seçin.`,
+            `Seçilen bağlantının ucu bulunamadı (${labelOfItem('link', item.data, item.entityId)}). Önce bağlantının uçlarını da seçin.`,
             400,
             'DANGLING_RELATION',
           );
@@ -1463,7 +1487,7 @@ function computeWork(snapshot, rawGrouped, live, picked, env, revived = new Set(
       entityType: 'externalLink',
       entityId: item.entityId,
       label: `${e.fromTextId || e.fromId} -> ${e.toTextId || e.toId} (${e.type})`,
-      reason: 'Kapsam dışı bağ referans olarak saklanır.',
+      reason: 'Kapsam dışı bağlantı referans olarak saklanır.',
     });
   }
   if (!projectWide) {
@@ -1523,7 +1547,7 @@ function computeWork(snapshot, rawGrouped, live, picked, env, revived = new Set(
     notRestored.push({
       entityType: 'dataModel',
       entityId: null,
-      label: `veri modeli (${grouped.itemType.length} madde tipi, ${grouped.linkType.length} bağ tipi, ${grouped.linkRule.length} kural)`,
+      label: `veri modeli (${grouped.itemType.length} madde türü, ${grouped.linkType.length} bağlantı türü, ${grouped.linkRule.length} kural)`,
       count: grouped.itemType.length + grouped.linkType.length + grouped.linkRule.length,
       reason: 'Veri modeli salt okunur kanıttır. Geri yükleme projenin güncel modelini değiştirmez.',
     });
@@ -1543,7 +1567,7 @@ function computeWork(snapshot, rawGrouped, live, picked, env, revived = new Set(
       entityType: 'link',
       entityId: item.entityId,
       label: labelOfItem('link', item.data, item.entityId),
-      reason: 'Bağın ucu bulunamadı.',
+      reason: 'Bağlantının ucu bulunamadı.',
     });
   }
   work.notRestored = notRestored;
@@ -1729,6 +1753,10 @@ async function restoreEnv(prisma, projectId) {
  * KISMI RESTORE (`selection`): yalnizca secili kayitlar geri yuklenir ve
  * HICBIR SEY SILINMEZ.
  *
+ * ÇAKIŞMA: `conflicts`, uygulamanın 409 `SNAPSHOT_RESTORE_CONFLICT` vereceği kayıtlardır. Seçim verilmemişse
+ * `partialConflicts` kısmi geri yüklemeyi de anlatır: bir satır, `entityId` seçilince geçerlidir. `freedIfPicked`
+ * satırı, çakışan kayıt (`holder.id`) da seçilince düşer.
+ *
  * @param {object} [opts] { selection: string[] }
  */
 export async function buildRestorePlan(prisma, projectId, snapshotId, opts = {}) {
@@ -1742,7 +1770,18 @@ export async function buildRestorePlan(prisma, projectId, snapshotId, opts = {})
     logger.error('baselines.hierarchy_preview_failed', { projectId, err: e });
     return null;
   });
-  return planOf(snapshot, grouped, work);
+  const { state, revived } = await withTrashed(prisma, projectId, grouped, picked, live);
+  const check = (ids) => computeWork(snapshot, grouped, state, ids, env, revived);
+  const plan = planOf(snapshot, grouped, work);
+  plan.conflicts = (await restoreConflicts(prisma, projectId, revived.size ? check(picked) : work, revived)).filter(
+    (c) => !c.freedIfPicked,
+  );
+  if (!picked) {
+    const coded = ['requirement', 'testcase', 'glossary', 'component'].flatMap((type) => grouped[type]);
+    const any = check(new Set(coded.map((item) => item.entityId)));
+    plan.partialConflicts = await restoreConflicts(prisma, projectId, any, revived);
+  }
+  return plan;
 }
 
 // ----- Restore uygulama yardimcilari ---------------------------------------
@@ -1836,7 +1875,7 @@ export async function restoreSnapshot(prisma, projectId, snapshotId, { reason, a
       }
 
       // 1) Guvenlik kopyasi (kilit altinda, ayni okunan durumdan; ayni tx).
-      const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+      const stamp = localStamp();
       const safety = await writeSnapshot(
         tx,
         projectId,
@@ -1871,7 +1910,9 @@ export async function restoreSnapshot(prisma, projectId, snapshotId, { reason, a
     // The snapshot can have a lower label than the document or lock that refused the restore.
     const failure = ['DOCUMENT_APPROVED', 'REMOVAL_VIA_DOCUMENT', 'ITEM_LOCKED'].includes(err.code)
       ? err.code
-      : String(err.message ?? err).slice(0, 500);
+      : err.code === 'SNAPSHOT_RESTORE_CONFLICT'
+        ? 'Kod veya parça numarası çakışması.'
+        : String(err.message ?? err).slice(0, 500);
     await prisma.auditLog
       .create({
         data: {
@@ -1936,49 +1977,203 @@ export async function restoreSnapshot(prisma, projectId, snapshotId, { reason, a
  * kutusundan geri yuklemeli ya da kalici silmelidir.
  */
 async function assertNoTrashCollisions(tx, projectId, work) {
+  const [clash] = await trashCollisions(tx, projectId, work);
+  if (clash)
+    throw bad(
+      `Geri yükleme çakışması: ${clash.field === 'text_id' ? 'kod' : 'parça numarası'} "${clash.value}", çöp kutusundaki ` +
+        `veya bu işlemle çöp kutusuna taşınacak "${clash.holder.label}" kaydına ait. ` +
+        `Önce o kaydı çöp kutusundan geri yükleyin veya kalıcı olarak silin.`,
+      409,
+      'SNAPSHOT_RESTORE_CONFLICT',
+    );
+  await assertPartNumbersFree(tx, projectId, work);
+}
+
+/**
+ * Silinen ya da değişen numara elle yeniden verilebilir (partNo.js). Geri yüklenen numara bu arada başka bir
+ * gereksinime ya da bileşene verildiyse iki kayıtta duramaz. Bu işlemle silinen bileşen numarasını bırakır.
+ */
+async function assertPartNumbersFree(tx, projectId, work) {
+  const clash = (await takenPartNumbers(tx, projectId, work)).find((c) => !c.freed);
+  if (clash)
+    throw bad(
+      `Geri yükleme çakışması: parça numarası "${clash.value}" artık "${clash.holder.label}" kaydında duruyor. ` +
+        'Önce o kaydın numarasını değiştirin.',
+      409,
+      'SNAPSHOT_RESTORE_CONFLICT',
+    );
+}
+
+// Çakışan kaydı tanıtan alanlar ve okuma izninin dayandığı tip ile derece.
+const HOLDER_SELECT = {
+  requirement: { id: true, text_id: true, title: true, type: true, clearanceLevel: true, partNo: true },
+  testcase: { id: true, text_id: true, title: true, type: true, clearanceLevel: true },
+  glossary: { id: true, text_id: true, term: true },
+};
+const codeHolder = (entityType, row, inTrash) => ({
+  entityType,
+  id: row.id,
+  label: row.text_id,
+  title: row.title || row.term || null,
+  type: row.type,
+  clearanceLevel: row.clearanceLevel,
+  inTrash,
+});
+
+/**
+ * Yalnız okur. Geri yüklenecek kaydın kodunu ya da numarasını taşıyan, çöp kutusundaki ya da bu işlemle oraya
+ * gidecek kayıtlar. `revived`: önizlemede henüz çöpte duran, uygulamanın önce geri alacağı kayıtlar.
+ */
+async function trashCollisions(tx, projectId, work, revived = new Set()) {
   const models = { requirement: tx.requirement, testcase: tx.testCase, glossary: tx.glossaryTerm };
+  const found = [];
   for (const [type, delegate] of Object.entries(models)) {
     const wanted = [...work.types[type].create, ...work.types[type].update.map((u) => u.item)];
-    const holders = new Map(); // anahtar -> { id, label } (cop kutusunda/gidecek)
+    const holders = new Map(); // anahtar -> cop kutusundaki / gidecek kayit
     for (const row of work.types[type].remove) {
-      holders.set(`text_id:${row.text_id}`, { id: row.id, code: row.text_id });
-      if (type === 'requirement' && row.partNo) holders.set(`partNo:${row.partNo}`, { id: row.id, code: row.text_id });
+      holders.set(`text_id:${row.text_id}`, codeHolder(type, row, false));
+      if (type === 'requirement' && row.partNo) holders.set(`partNo:${row.partNo}`, codeHolder(type, row, false));
     }
-    const texts = [...new Set(wanted.map((i) => i.data.text_id).filter(Boolean))];
-    const partNos = type === 'requirement' ? [...new Set(wanted.map((i) => i.data.partNo).filter(Boolean))] : [];
-    for (const part of chunks(texts, ID_CHUNK)) {
-      const rows = await delegate.findMany({
-        where: { projectId, deletedAt: { not: null }, text_id: { in: part } },
-        select: { id: true, text_id: true },
-      });
-      for (const r of rows) holders.set(`text_id:${r.text_id}`, { id: r.id, code: r.text_id });
-    }
-    for (const part of chunks(partNos, ID_CHUNK)) {
-      const rows = await delegate.findMany({
-        where: { projectId, deletedAt: { not: null }, partNo: { in: part } },
-        select: { id: true, text_id: true, partNo: true },
-      });
-      for (const r of rows) holders.set(`partNo:${r.partNo}`, { id: r.id, code: r.text_id });
+    const keys = [['text_id', wanted.map((i) => i.data.text_id)]];
+    if (type === 'requirement') keys.push(['partNo', wanted.map((i) => i.data.partNo)]);
+    for (const [field, values] of keys) {
+      for (const part of chunks([...new Set(values.filter(Boolean))], ID_CHUNK)) {
+        const rows = await delegate.findMany({
+          where: { projectId, deletedAt: { not: null }, [field]: { in: part } },
+          select: HOLDER_SELECT[type],
+        });
+        for (const r of rows) if (!revived.has(r.id)) holders.set(`${field}:${r[field]}`, codeHolder(type, r, true));
+      }
     }
     for (const item of wanted) {
-      for (const [field, value] of [
-        ['text_id', item.data.text_id],
-        ['partNo', type === 'requirement' ? item.data.partNo : null],
-      ]) {
-        if (!value) continue;
-        const holder = holders.get(`${field}:${value}`);
-        if (holder && holder.id !== item.entityId) {
-          throw bad(
-            `Geri yükleme çakışması: ${field === 'text_id' ? 'kod' : 'parça numarası'} "${value}", çöp kutusundaki ` +
-              `veya bu işlemle çöp kutusuna taşınacak "${holder.code}" kaydına ait. ` +
-              `Önce o kaydı çöp kutusundan geri yükleyin veya kalıcı olarak silin.`,
-            409,
-            'SNAPSHOT_RESTORE_CONFLICT',
-          );
-        }
+      for (const [field] of keys) {
+        const value = item.data[field];
+        const holder = value && holders.get(`${field}:${value}`);
+        if (holder && holder.id !== item.entityId) found.push({ type, item, field, value, holder });
       }
     }
   }
+  return found;
+}
+
+/**
+ * Yalnız okur. Geri yüklenecek numarayı taşıyan öteki kayıtlar. `freed`: kayıt bu geri yüklemede numarasını
+ * bırakır (silinen bileşen ya da numarası da geri yüklenen kayıt), çakışma sayılmaz.
+ */
+async function takenPartNumbers(tx, projectId, work) {
+  const { requirement, component } = work.types;
+  const wanted = new Map(); // numara -> geri yüklenen kayıtlar
+  const leaving = new Set(component.remove.map((row) => row.id));
+  for (const [type, { create, update }] of Object.entries({ requirement, component }))
+    for (const item of [...create, ...update.map((u) => u.item)]) {
+      const value = item.data.partNo;
+      if (value === undefined) continue;
+      leaving.add(item.entityId);
+      if (value) wanted.set(value, [...(wanted.get(value) || []), { type, item }]);
+    }
+  const found = [];
+  for (const part of chunks([...wanted.keys()], ID_CHUNK)) {
+    const holders = await tx.$queryRaw`
+      SELECT id, "partNo", text_id AS label, title, type, "clearanceLevel", "deletedAt" IS NOT NULL AS "inTrash",
+          'requirement' AS "entityType" FROM "Requirement"
+        WHERE "projectId" = ${projectId} AND "partNo" = ANY(${part}::text[])
+      UNION ALL SELECT id, "partNo", name, NULL, NULL, "clearanceLevel", FALSE, 'component' FROM "Component"
+        WHERE "projectId" = ${projectId} AND "partNo" = ANY(${part}::text[])`;
+    for (const { partNo: value, ...holder } of holders)
+      for (const { type, item } of wanted.get(value))
+        if (holder.id !== item.entityId)
+          found.push({ type, item, field: 'partNo', value, holder, freed: leaving.has(holder.id) });
+  }
+  return found;
+}
+
+/** Geri yüklenecek kodu taşıyan ve bu işlemle kodu değişmeyen kayıtlar (uygulamada veritabanı reddeder). */
+function codesInUse(work) {
+  const found = [];
+  for (const type of ['requirement', 'testcase', 'glossary']) {
+    const { create, update, remove } = work.types[type];
+    const moving = new Set(remove.map((row) => row.id));
+    for (const u of update) if (u.fields.includes('text_id')) moving.add(u.row.id);
+    const holders = new Map();
+    for (const row of work.liveBy[type].values()) if (!moving.has(row.id)) holders.set(row.text_id, row);
+    for (const item of [...create, ...update.map((u) => u.item)]) {
+      const value = item.data.text_id;
+      const row = value && holders.get(value);
+      if (row && row.id !== item.entityId)
+        found.push({ type, item, field: 'text_id', value, holder: codeHolder(type, row, Boolean(row.deletedAt)) });
+    }
+  }
+  return found;
+}
+
+/** Önizleme: uygulamanın önce çöp kutusundan geri alacağı kayıtlar (reviveTrashed) yazmadan canlı sayılır. */
+async function withTrashed(prisma, projectId, grouped, picked, live) {
+  const state = { ...live };
+  const revived = new Set();
+  for (const [delegate, type, key] of [
+    [prisma.requirement, 'requirement', 'requirements'],
+    [prisma.testCase, 'testcase', 'testCases'],
+    [prisma.glossaryTerm, 'glossary', 'glossary'],
+  ]) {
+    const wanted = grouped[type].map((i) => i.entityId).filter((id) => !picked || picked.has(id));
+    for (const part of chunks(wanted, ID_CHUNK)) {
+      const rows = await delegate.findMany({ where: { projectId, id: { in: part }, deletedAt: { not: null } } });
+      if (rows.length > 0) state[key] = [...state[key], ...rows];
+      for (const r of rows) revived.add(r.id);
+    }
+  }
+  return { state, revived };
+}
+
+/**
+ * İsteği yapan bu kaydı okuyabilir mi? Numara denetimi ham SQL okur, gizlilik süzgeci orada yoktur. İzin,
+ * projedeki rolden her istekte çözülür. İstek dışı çağrıda okuyan kişi yoktur, süzgeç uygulanmaz.
+ */
+async function holderReader(prisma, projectId) {
+  const level = currentClearance();
+  const readerId = getScopeValue('readerId');
+  const role = readerId ? await resolveProjectRole(prisma, projectId, readerId) : null;
+  return (row) => {
+    if (level != null && (row.clearanceLevel ?? 1) > level) return false;
+    if (!readerId) return true;
+    const typed = row.entityType === 'requirement' || row.entityType === 'testcase';
+    return permits(role?.permissions, 'read', typed ? componentKeyOf(row.entityType, row.type) : null);
+  };
+}
+
+/**
+ * Önizleme: geri yükleme hangi kayıtlara takılır? Uygulamanın denetimiyle aynı hesap, yazmadan. Okuyanın
+ * göremediği kayıt hiç bildirilmez. Adı da varlığı da sızmaz, uygulama anındaki denetim yine reddeder.
+ */
+async function restoreConflicts(prisma, projectId, work, revived) {
+  const found = [
+    ...(await trashCollisions(prisma, projectId, work, revived)),
+    ...codesInUse(work),
+    ...(await takenPartNumbers(prisma, projectId, work)),
+  ];
+  if (found.length === 0) return [];
+  const mayRead = await holderReader(prisma, projectId);
+  const out = new Map();
+  for (const { type, item, field, value, holder, freed } of found) {
+    const key = [item.entityId, field, holder.id].join('|');
+    if (out.has(key) || !mayRead(holder)) continue;
+    out.set(key, {
+      entityType: type,
+      entityId: item.entityId,
+      label: labelOfItem(type, item.data, item.entityId),
+      field,
+      value,
+      holder: {
+        entityType: holder.entityType,
+        id: holder.id,
+        label: holder.label,
+        title: holder.title,
+        inTrash: holder.inTrash,
+      },
+      freedIfPicked: Boolean(freed),
+    });
+  }
+  return [...out.values()];
 }
 
 async function applyWork(tx, { projectId, snapshot, grouped, work, live, actor, clean, picked }) {
@@ -2036,7 +2231,7 @@ async function applyWork(tx, { projectId, snapshot, grouped, work, live, actor, 
       entityType: 'link',
       entityId: l.id,
       textId: linkLabel(l),
-      note: 'bağ kaldırıldı',
+      note: 'bağlantı kaldırıldı',
       clearanceLevel: l.clearanceLevel,
     });
   }
@@ -2062,6 +2257,13 @@ async function applyWork(tx, { projectId, snapshot, grouped, work, live, actor, 
     'partNo',
     [...T.requirement.remove, ...T.component.remove].map((r) => r.partNo).filter(Boolean),
   );
+
+  // Silinecek bilesenler en sonda silinir. Numaralari geri yuklenen bilesene simdiden birakilir.
+  for (const part of chunks(
+    T.component.remove.filter((r) => r.partNo).map((r) => r.id),
+    ID_CHUNK,
+  ))
+    await tx.component.updateMany({ where: { id: { in: part } }, data: { partNo: null } });
 
   // ---- Gecici yeniden adlandirma: text_id/Parca No TAKASI cakismasin (BSL-12)
   for (const [type, delegate] of [
@@ -2373,7 +2575,7 @@ async function applyWork(tx, { projectId, snapshot, grouped, work, live, actor, 
       entityType: 'link',
       entityId: item.entityId,
       textId: labelOfItem('link', item.data, item.entityId),
-      note: 'bağ yeniden kuruldu',
+      note: 'bağlantı yeniden kuruldu',
       clearanceLevel: item.data.clearanceLevel,
     });
   }
@@ -2384,7 +2586,7 @@ async function applyWork(tx, { projectId, snapshot, grouped, work, live, actor, 
       entityId: u.row.id,
       textId: labelOfItem('link', u.item.data, u.row.id),
       ...fieldAudit(u.fields, u.row, u.item.data),
-      note: 'bağ güncellendi',
+      note: 'bağlantı güncellendi',
       clearanceLevel: u.row.clearanceLevel,
     });
   }
@@ -2736,7 +2938,7 @@ function workflowDiffValue(field, value) {
  * @param {string} fromRef snapshot id ya da 'live'
  * @param {string} toRef   snapshot id ya da 'live'
  */
-export async function diffSnapshots(prisma, projectId, fromRef, toRef, flatten) {
+export async function diffSnapshots(prisma, projectId, fromRef, toRef, flatten, perms) {
   if (fromRef === toRef) throw bad('Karşılaştırma için iki farklı sürüm seçin.', 400, 'SNAPSHOT_COMPARE_SAME_VERSION');
   // Kapsam ancak iki tarafin ust verisi okunduktan SONRA bilinir; satirlar
   // dogrudan o kapsamla yuklenir (canli taraf, kapsam disi baglari ancak
@@ -2775,7 +2977,7 @@ export async function diffSnapshots(prisma, projectId, fromRef, toRef, flatten) 
           entityId: id,
           label: labelOfRow(entityType, toRow),
           status: DIFF_STATUS.ADDED,
-          fields: [],
+          fields: snapshotIdentityFields(projectId, perms, entityType, toRow, DIFF_STATUS.ADDED),
           ...(entityType === 'testRun' ? { readOnly: true, evidence: true } : {}),
         });
         continue;
@@ -2822,7 +3024,7 @@ export async function diffSnapshots(prisma, projectId, fromRef, toRef, flatten) 
         entityId: id,
         label: labelOfRow(entityType, fromRow),
         status: DIFF_STATUS.REMOVED,
-        fields: [],
+        fields: snapshotIdentityFields(projectId, perms, entityType, fromRow, DIFF_STATUS.REMOVED),
         ...(entityType === 'testRun' ? { readOnly: true, evidence: true } : {}),
       });
     }
@@ -3005,7 +3207,7 @@ export async function updateSnapshotMeta(prisma, projectId, snapshotId, body) {
 const RECORD_ENTITY_TYPES = ['requirement', 'testcase', 'glossary'];
 
 function assertRecordEntityType(entityType) {
-  if (!RECORD_ENTITY_TYPES.includes(entityType)) throw bad(`Geçersiz kayıt tipi: ${entityType}.`, 400, 'INVALID_TYPE');
+  if (!RECORD_ENTITY_TYPES.includes(entityType)) throw bad(`Geçersiz kayıt türü: ${entityType}.`, 400, 'INVALID_TYPE');
 }
 
 /**
@@ -3016,7 +3218,7 @@ function assertRecordEntityType(entityType) {
  * @param {'requirement'|'testcase'|'glossary'} entityType
  * @returns {Promise<{entityType, entityId, baselines: object[], total: number}>}
  */
-export async function listRecordBaselines(prisma, projectId, entityType, entityId) {
+export async function listRecordBaselines(prisma, projectId, entityType, entityId, visible = async (rows) => rows) {
   assertRecordEntityType(entityType);
   const items = await prisma.snapshotItem.findMany({
     where: { entityType, entityId, snapshot: { projectId } },
@@ -3034,7 +3236,7 @@ export async function listRecordBaselines(prisma, projectId, entityType, entityI
   return {
     entityType,
     entityId,
-    baselines: snapshots.map(snapshotMeta),
+    baselines: (await visible(snapshots)).map(snapshotMeta),
     total: snapshots.length,
   };
 }
@@ -3046,7 +3248,15 @@ export async function listRecordBaselines(prisma, projectId, entityType, entityI
  * Kayit canlida silinmisse `live` null doner ve tum alanlar "silinmis" farki
  * olarak okunur — baseline'daki hal yine de salt okunur gosterilebilir.
  */
-export async function recordBaselineDetail(prisma, projectId, entityType, entityId, snapshotId, flatten) {
+export async function recordBaselineDetail(
+  prisma,
+  projectId,
+  entityType,
+  entityId,
+  snapshotId,
+  flatten,
+  visible = async (rows) => rows,
+) {
   assertRecordEntityType(entityType);
   const snapshot = await prisma.projectSnapshot.findUnique({ where: { id: snapshotId }, include: { set: true } });
   if (!snapshot || snapshot.projectId !== projectId) throw bad('Anlık görüntü bulunamadı.', 404, 'SNAPSHOT_NOT_FOUND');
@@ -3071,7 +3281,7 @@ export async function recordBaselineDetail(prisma, projectId, entityType, entity
   }
 
   return {
-    snapshot: snapshotMeta(snapshot),
+    snapshot: snapshotMeta((await visible([snapshot]))[0]),
     entityType,
     entityId,
     // Baseline'daki hal: salt okunur gosterilir.

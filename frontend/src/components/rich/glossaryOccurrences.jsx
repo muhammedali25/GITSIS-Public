@@ -36,21 +36,34 @@ export function indexOccurrences(res) {
   const items = new Map()
   for (const it of res?.items || []) items.set(`${it.entityType}:${it.entityId}`, it)
   const terms = new Map((res?.terms || []).map((t) => [t.id, t]))
-  return { items, terms }
+  return {
+    items,
+    terms,
+    automaticAbbreviations: res?.automaticAbbreviations ?? [],
+    definedAbbreviations: res?.definedAbbreviations ?? [],
+  }
 }
 
 /** Belge ölçeği sağlayıcı: belgenin tüm öğeleri için tek çağrı. `version` değişince yeniden çeker. */
 export function GlossaryOccurrencesProvider({ documentId, version = 0, children }) {
   const pid = useRichProject()
-  const [index, setIndex] = useState(null)
+  const [loaded, setLoaded] = useState(null)
+  const index =
+    loaded?.pid === pid && loaded?.documentId === documentId && loaded?.version === version
+      ? loaded?.index
+      : null
   useEffect(() => {
     let alive = true
-    setIndex(null)
     if (!pid || !documentId) return undefined
-    const key = `doc:${documentId}:${version}`
-    loadOccurrences(pid, key, { documentId }).then(
-      (res) => alive && res && setIndex(indexOccurrences(res)),
-    )
+    // Do not reuse document definitions across readers or changes in visibility.
+    Promise.resolve()
+      .then(() => getGlossaryOccurrences(pid, { documentId }))
+      .then((res) => {
+        if (alive) setLoaded({ pid, documentId, version, index: indexOccurrences(res) })
+      })
+      .catch(() => {
+        if (alive) setLoaded(null)
+      })
     return () => {
       alive = false
     }

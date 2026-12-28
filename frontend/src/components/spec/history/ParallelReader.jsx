@@ -10,6 +10,7 @@ import { DiagramNotice } from '../../baselines/DiagramComparison.jsx'
 import { insertedValue, useDeltaMotion } from './versionMotion.jsx'
 import { parallelLayout } from './parallelLayout.js'
 import './parallelMoves.css'
+import { translate } from '../../../i18n/translate.js'
 
 const colors = {
   added: 'text-ui-ok',
@@ -186,7 +187,7 @@ function MoveButton({ link, left, lang, t, reader }) {
   const Arrow = from === to ? across : up ? IconArrowUp : IconArrowDown
   const side = t(left ? 'docHistory.right' : 'docHistory.left')
   const en = lang === 'en'
-  const label = en ? `Go to ${side}, row ${target}` : `${side}, ${target}. satıra git`
+  const label = translate('spec.s.goToRow', { side, target }, en ? 'en' : 'tr')
   const id = reader.id + '-' + row.index
   const other = id + (left ? '-right' : '-left')
   return (
@@ -198,7 +199,7 @@ function MoveButton({ link, left, lang, t, reader }) {
       className="gs-move-button ui-focus inline-flex items-center gap-1 rounded bg-ui-accent-soft px-1.5 font-medium tabular-nums text-ui-accent-soft-fg"
       onClick={() => reader.follow(row.index, other)}
     >
-      <span>{en ? `Row ${current}` : `${current}. Satır`}</span>
+      <span>{translate('spec.s.row', { current }, en ? 'en' : 'tr')}</span>
       <span aria-hidden="true" className="inline-flex items-center">
         <Arrow size={14} />
         {target}
@@ -379,7 +380,7 @@ export default function ParallelReader({
         <div className="flex flex-wrap items-center gap-2 px-3 py-2 text-xs">
           {Object.entries(counts).map(([kind, n]) => (
             <span key={kind} className={'font-semibold ' + colors[kind]}>
-              {t('docHistory.' + kind)} {n}
+              {n == null ? t('docHistory.movesUnknown') : `${t('docHistory.' + kind)} ${n}`}
             </span>
           ))}
           <label className="ml-auto flex items-center gap-1.5">

@@ -76,18 +76,148 @@
   --pt-t: var(--pt-t-6);
   --pt-i: var(--pt-i-6);
 }
+:root.dark[data-palette='modern'] {
+  --pt-level-bg: rgb(var(--pt-c) / 0.16);
+}
 .pt-level {
-  background: rgb(var(--pt-t));
+  background: var(--pt-level-bg, rgb(var(--pt-t)));
   color: rgb(var(--pt-i));
 }
 
 /* --- Tuval ------------------------------------------------------------------------------------- */
+/* Kart köşesi temaya göre değişir; halkalar onunla eş merkezlidir. */
+.pt-canvas,
+.pt-ghost {
+  --pt-r: 12px;
+}
+[data-palette='modern'] :is(.pt-canvas, .pt-ghost) {
+  --pt-r: 1.125rem;
+}
+/* Araçlar Klasik'te tuvalin içinde, Modern'de sayfa kutusunun köşesindedir (haritayla aynı yer). */
+.pt-corner {
+  right: 0.75rem;
+  bottom: 0.75rem;
+}
+[data-palette='modern'] .pt-corner {
+  right: 0;
+  bottom: 0;
+}
 .pt-canvas {
   touch-action: none;
   cursor: default;
   background-color: rgb(var(--ui-surface-2));
-  background-image: radial-gradient(rgb(var(--ui-line)) 1px, transparent 1.2px);
   outline: none;
+}
+.pt-grid {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image: radial-gradient(rgb(var(--ui-line)) 1px, transparent 1.2px);
+  background-origin: content-box;
+}
+/*
+ * Modern'de zemin haritadaki gibi sayfayla birdir: kendi yüzeyi yoktur, kaydırılan kartlar başlık
+ * satırının ve kenar boşluklarının altında da sürer. Alçak pencerede sayfa kayar.
+ */
+[data-palette='modern'] [data-testid='pt-page'] .pt-canvas.pt-canvas {
+  overflow: visible;
+  border-radius: 0;
+  background: none;
+}
+[data-palette='modern'] .pt-grid {
+  inset: 0 -0.75rem -0.75rem -20rem;
+  padding: 0 0.75rem 0.75rem 20rem;
+  background-image: radial-gradient(rgb(var(--ui-text-3) / 0.32) 1px, transparent 1.2px);
+  /* Nokta başlık satırındaki yazıların arasında noktalama gibi durur: orada zemin düzdür. */
+  mask-image: linear-gradient(transparent, black 1.5rem);
+}
+[data-palette='modern'] [data-testid='pt-page'] > .gx-page-bar {
+  position: relative;
+  z-index: 2;
+  pointer-events: none;
+}
+[data-palette='modern'] [data-testid='pt-page'] > .gx-page-bar > * {
+  pointer-events: auto;
+}
+[data-testid='pt-page'] > .gx-page-bar {
+  border-radius: 0;
+}
+[data-palette='modern'] [data-testid='pt-page'] {
+  gap: 0.75rem;
+}
+[data-palette='modern'] [data-testid='pt-page'] > .gx-page-bar .gx-group {
+  margin-left: 0;
+}
+[data-palette='modern'] [data-testid='pt-page'] > .gx-page-bar > .gx-tabs {
+  background:
+    linear-gradient(var(--ui-glass-track), var(--ui-glass-track)),
+    rgb(var(--ui-glass-tint) / var(--gx-haze));
+}
+[data-testid='pt-page'] > .gx-page-bar > .pt-find {
+  max-width: 16rem;
+}
+/* Yan panel ve çekmece Modern'de tuvalin üstünde duran yuvarlak yüzeydir. */
+.pt-side {
+  position: relative;
+  z-index: 10;
+}
+.pt-side.absolute {
+  position: absolute;
+}
+[data-palette='modern'] .pt-side {
+  overflow: hidden;
+  border: 0;
+  /* Camın kenar çizgisi kutunun 1 px dışındadır; öbür kutularla aynı hizada bitsin. */
+  margin: 1px;
+  border-radius: var(--ui-r-menu);
+}
+[data-palette='modern'] [data-pt-frame] {
+  gap: 0.75rem;
+}
+/* Arama da satırdaki öbür kapsüllerle aynı camdır; alan kapsülün tamamıdır. */
+[data-palette='modern'] [data-testid='pt-page'] .pt-find > input {
+  height: var(--ui-h-bar);
+  border-radius: 999px;
+  background: none;
+}
+[data-palette='modern'] [data-testid='pt-page'] .pt-find > input:not(:focus) {
+  border-color: transparent;
+  box-shadow: none;
+}
+/* Liste Modern'de öbür tablolar gibi yuvarlak karttır; ilk sütun kenardan 16, öbürleri 12 px. */
+.ptp-cells {
+  padding: 0 0.5rem 0 0.75rem;
+}
+[data-palette='modern'] .ptp-cells {
+  padding-left: 1rem;
+}
+[data-palette='modern'] .ptp-list {
+  border: 1px solid rgb(var(--ui-line));
+  border-radius: var(--ui-r-xl);
+  background: rgb(var(--ui-surface));
+  /* Son satırın bırakma çizgisi 1 px taşar; tek başına kaydırma çubuğu açmasın. */
+  padding-bottom: 1px;
+}
+[data-palette='modern'] .ptp-list .ptp-row:last-child {
+  border-bottom: 0;
+}
+@media (min-width: 640px) {
+  [data-palette='modern'] .ptp-list .context-trigger:not(:hover, [aria-expanded='true']) {
+    background: none;
+    box-shadow: none;
+  }
+}
+.pt-ground {
+  background: rgb(var(--ui-surface-2));
+}
+[data-palette='modern'] .pt-ground {
+  background: none;
+}
+@media (min-height: 561px) {
+  [data-palette='modern'] #main-content:has(> [data-testid='pt-page'] .pt-canvas) {
+    overflow: clip;
+    padding-right: 0.75rem;
+  }
 }
 .pt-canvas[data-pan='true'],
 .pt-canvas[data-space='true'] {
@@ -105,6 +235,8 @@
   top: 0;
   transform-origin: 0 0;
   will-change: transform;
+  /* Sürüklerken kart yazıları seçilmesin. */
+  user-select: none;
 }
 .pt-edges {
   position: absolute;
@@ -115,20 +247,18 @@
   overflow: visible;
   pointer-events: none;
 }
+/* Çizgi doludur: aynı gövdede üst üste binen çizgiler koyulaşmaz. */
 .pt-edge {
   fill: none;
-  stroke: rgb(var(--ui-text-3) / 0.55);
-  stroke-width: max(1.5px, var(--pt-line-min, 0px));
-  stroke-linejoin: round;
-  stroke-linecap: round;
-  transition: opacity 160ms ease-out;
+  stroke: color-mix(in srgb, rgb(var(--ui-text-3)) 45%, rgb(var(--ui-surface-2)));
+  stroke-width: var(--pt-line, 2px);
+  transition: stroke 160ms ease-out;
 }
 .pt-edge[data-dim='true'] {
-  opacity: 0.25;
+  stroke: color-mix(in srgb, rgb(var(--ui-text-3)) 14%, rgb(var(--ui-surface-2)));
 }
 .pt-edge[data-hl='true'] {
-  stroke: rgb(var(--ui-accent) / 0.85);
-  stroke-width: max(2px, calc(1.5 * var(--pt-line-min, 0px)));
+  stroke: color-mix(in srgb, rgb(var(--ui-accent)) 85%, rgb(var(--ui-surface-2)));
 }
 
 /* --- Düğüm: .pt-node (konum: JS) > .pt-shell (kaldırma / aralanma) > .pt-card --------------------- */
@@ -152,7 +282,7 @@
 .pt-card {
   position: relative;
   height: 100%;
-  border-radius: 12px;
+  border-radius: var(--pt-r);
   border: 1px solid rgb(var(--ui-line));
   background: rgb(var(--ui-surface));
   box-shadow: var(--ui-e1);
@@ -177,7 +307,7 @@
 .pt-ring {
   position: absolute;
   inset: -4px;
-  border-radius: 15px;
+  border-radius: calc(var(--pt-r) + 4px);
   border: 2px solid rgb(var(--ui-accent));
   pointer-events: none;
   opacity: 0;
@@ -195,25 +325,41 @@
   opacity: 1;
   transform: none;
 }
+/* Modern'de seçim haritadaki gibi kartın kenarına oturur ve hafifçe ışır. */
+[data-palette='modern'] .pt-ring {
+  inset: 1px;
+  border: 0;
+  border-radius: var(--pt-r);
+  box-shadow:
+    0 0 0 2px rgb(var(--ui-accent)),
+    0 0 26px rgb(var(--ui-accent) / 0.45);
+  transform: none;
+}
 
-/* Üstüne gelince / odakta görünen denetimler: yer AYRILMIŞTIR (yalnız saydamlık değişir). */
+/* Üstüne gelince, odakta ve seçiliyken görünen işlemler: yer AYRILMIŞTIR (yalnız saydamlık
+   değişir). Görünmezken altındaki boşluğa basmayı engellemez. */
 .pt-ctl {
   opacity: 0;
+  pointer-events: none;
   transition: opacity 140ms ease-out;
 }
-.pt-node:hover .pt-ctl,
-.pt-node:focus-within .pt-ctl,
-.pt-node[data-selected='true'] .pt-ctl,
-.pt-node[data-menu='true'] .pt-ctl {
+.pt-node:is(:hover, :focus-within, [data-selected='true'], [data-menu='true']) .pt-ctl {
   opacity: 1;
+  pointer-events: auto;
 }
 .pt-canvas[data-dragging='true'] .pt-ctl {
   opacity: 0;
 }
-@media (hover: none) {
-  .pt-ctl {
-    opacity: 1;
-  }
+/* İki işlem tek kapsüldür. */
+[data-palette='modern'] .pt-ctl > button:first-child:not(:last-child) {
+  border-radius: 999px 0 0 999px;
+}
+[data-palette='modern'] .pt-ctl > button:last-child:not(:first-child) {
+  border-radius: 0 999px 999px 0;
+}
+/* Düğme çizginin üstünde durur: camlı temada da zemini doludur. */
+[data-palette='modern'] .pt-knob {
+  --ui-glass-btn: linear-gradient(rgb(var(--ui-node-solid)), rgb(var(--ui-node-solid)));
 }
 .pt-toggle {
   transition:
@@ -229,8 +375,12 @@
 }
 
 /* Arama: eşleşmeyenler soluk; eşleşenler bir kez nabız atar. */
-.pt-node[data-dim='true'] .pt-shell {
-  opacity: 0.3;
+.pt-node[data-dim='true'] .pt-card > :not(.pt-flash),
+.pt-node[data-dim='true'] .pt-card::before {
+  opacity: 0.35;
+}
+.pt-node[data-dim='true'] .pt-knob {
+  color: rgb(var(--ui-text-3) / 0.6);
 }
 @keyframes pt-hit {
   0% {
@@ -259,7 +409,7 @@
 .pt-flash {
   position: absolute;
   inset: 0;
-  border-radius: 12px;
+  border-radius: inherit;
   background: rgb(var(--ui-accent) / 0.22);
   pointer-events: none;
   opacity: 0;
@@ -312,7 +462,7 @@
 .pt-ghost-in {
   transform: scale(1.03);
   box-shadow: var(--ui-e3, 0 12px 32px rgb(0 0 0 / 0.18));
-  border-radius: 12px;
+  border-radius: var(--pt-r);
   animation: pt-lift 160ms var(--pt-ease) both;
 }
 @keyframes pt-lift {
@@ -343,7 +493,7 @@
 .pt-target {
   position: absolute;
   inset: -5px;
-  border-radius: 16px;
+  border-radius: calc(var(--pt-r) + 5px);
   border: 2px solid rgb(var(--ui-accent));
   background: rgb(var(--ui-accent) / 0.06);
   pointer-events: none;

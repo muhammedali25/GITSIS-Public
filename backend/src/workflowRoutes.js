@@ -161,7 +161,7 @@ function requireWorkflow(wf, entityType) {
   if (!wf)
     throw bad(
       entityType === 'document'
-        ? 'Bu belge tipine bir yaşam döngüsü uygulanmıyor (appliesTo içinde document:* ya da document:<tip> yok).'
+        ? 'Bu doküman türüne bir yaşam döngüsü uygulanmıyor (appliesTo içinde document:* ya da document:<tip> yok).'
         : 'Bu öğe tipine uygulanan yaşam döngüsü yok.',
       400,
       'WORKFLOW_NOT_APPLICABLE',
@@ -283,8 +283,8 @@ export async function evaluateConditions(db, pid, entityType, row, condsOrTransi
           code: 'OPEN_SUSPECTS',
           count: r.n,
           message: isDoc
-            ? `Belgedeki öğelere dokunan ${r.n} şüpheli bağ var.`
-            : `Öğeye dokunan ${r.n} şüpheli bağ var.`,
+            ? `Belgedeki öğelere dokunan ${r.n} şüpheli bağlantı var.`
+            : `Öğeye dokunan ${r.n} şüpheli bağlantı var.`,
         });
     } else if (c.kind === 'approved') {
       const items = isDoc ? await itemsOfDoc() : [row];

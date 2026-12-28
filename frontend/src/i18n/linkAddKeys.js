@@ -4,13 +4,13 @@
 // ============================================================================
 export const LINK_ADD_STRINGS = {
   tr: {
-    'linkadd.title': 'Bağ ekle',
+    'linkadd.title': 'Bağlantı ekle',
     'linkadd.direct': 'Yalnız haritada doğrudan bağlı dokümanlardaki uygun maddeler gösterilir.',
-    'linkadd.checkFailed': 'Dokümanlar arasındaki bağ ve izinler doğrulanamadı.',
+    'linkadd.checkFailed': 'Dokümanlar arasındaki bağlantı ve izinler doğrulanamadı.',
     'linkadd.retry': 'Yeniden dene',
     'linkadd.noTarget': 'Haritada bu dokümana doğrudan bağlı uygun bir hedef doküman yok.',
     'linkadd.terms': 'Sözlük terimleri',
-    'linkadd.type': 'Bağ türü',
+    'linkadd.type': 'Bağlantı türü',
     'linkadd.kind.up': 'Karşıladığı üst gereksinim',
     'linkadd.kind.down': 'Karşılayan alt gereksinim',
     'linkadd.kind.test': 'Doğrulayan test',
@@ -23,8 +23,9 @@ export const LINK_ADD_STRINGS = {
     'linkadd.more': '{n} kayıt daha; aramayı daraltın',
     'linkadd.empty': 'Uygun hedef bulunamadı.',
     'linkadd.locked': 'onaylı ve kilitli — yalnız Proje Yürütücüsü bağlayabilir',
-    'linkadd.subjectLocked': 'Bu kayıt onaylı ve kilitli; yalnız Proje Yürütücüsü bağ ekleyebilir.',
-    'linkadd.noKinds': 'Bu kayıt için kurulabilecek bağ türü yok.',
+    'linkadd.subjectLocked':
+      'Bu kayıt onaylı ve kilitli; yalnız Proje Yürütücüsü bağlantı ekleyebilir.',
+    'linkadd.noKinds': 'Bu kayıt için kurulabilecek bağlantı türü yok.',
   },
   en: {
     'linkadd.title': 'Add link',

@@ -116,12 +116,8 @@ export default function CollectionsPendingGate({ pending, label, children }) {
     >
       {children}
       {pending && (
-        <div
-          role="status"
-          data-testid="collections-pending"
-          className="pointer-events-none fixed bottom-4 left-1/2 z-50 flex -translate-x-1/2 items-center gap-2 rounded-full border border-ui-line bg-ui-surface px-4 py-2 text-sm text-ui-text-2 shadow-lg"
-        >
-          <span className="h-4 w-4 animate-spin rounded-full border-2 border-slate-300 border-t-brand-600" />
+        // Görünen işaret kabuğun üst ilerleme çizgisidir; yazı metnin üstünü örtmez.
+        <div role="status" data-testid="collections-pending" className="sr-only">
           {label}
         </div>
       )}

@@ -1,9 +1,10 @@
 import { actorOf, assertUuid, audit, authorNameOf, bad, prisma, projectTx, reasonOf, wrap } from './chainCommon.js';
 import { HAZARD_LOCKED_STATUSES } from './hazards.js';
 import { hazardLevel, withHazardManager } from './hazardScope.js';
+import { withLibraryOrigins } from './documents.js';
 import { pageArgs, keysetDesc, encodeCursor } from './reviewCommon.js';
 
-const fileSelect = { id: true, fileName: true, mimeType: true, size: true };
+const fileSelect = { id: true, fileName: true, ext: true, mimeType: true, size: true };
 const fileScope = (projectId) => ({ projectId, clearanceLevel: { lte: hazardLevel() } });
 const evidenceScope = (projectId, entityId) => ({
   projectId,
@@ -63,12 +64,19 @@ export function mountHazardEvidence(router, { assertRead, enabledProject }) {
       const data = await prisma.$transaction(
         async (db) => {
           const parent = await evidenceParent(db, pid, req.params.id);
-          return db.attachment.findMany({
+          const rows = await db.attachment.findMany({
             where: { ...evidenceScope(pid, parent.id), ...(page ? { AND: page } : {}) },
             orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
             take: limit + 1,
             include: { document: { select: fileSelect } },
           });
+          const files = await withLibraryOrigins(
+            db,
+            pid,
+            hazardLevel(),
+            rows.map((row) => row.document),
+          );
+          return rows.map((row, i) => ({ ...row, document: files[i] }));
         },
         { isolationLevel: 'RepeatableRead' },
       );

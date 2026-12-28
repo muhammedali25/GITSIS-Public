@@ -9,6 +9,7 @@ import {
 } from '../../../services/verificationActivityService.js'
 import { Button } from '../../ui/index.js'
 import { parsePlannedMethods } from '../../../utils/plannedMethods.js'
+import { libraryFile } from '../../../utils/libraryFile.js'
 
 const RESULTS = ['Passed', 'Failed', 'Blocked']
 const FIELD =
@@ -218,7 +219,7 @@ export default function ActivityResultForm({
                 <option value="">{text('chooseDocument')}</option>
                 {eligibleDocuments.map((doc) => (
                   <option key={doc.id} value={doc.id}>
-                    {doc.fileName}
+                    {libraryFile(doc, t).fileName}
                   </option>
                 ))}
               </select>

@@ -24,6 +24,8 @@
 //  Kullanici duzenli ifadeleri worker thread'de (zaman asimli) calistirilir (ingestion.js).
 // ============================================================================
 
+import { workbookRoles } from './xlsxRequirementColumns.js';
+
 const bad = (message, status = 400, code = 'INVALID_RULES') => Object.assign(new Error(message), { status, code });
 
 export const RULE_SCHEMA = 1;
@@ -179,6 +181,13 @@ export function normalizeRules(input) {
       throw bad(`${where}.columns.${k} başlık adı ya da 1-tabanlı sıra olmalı.`);
     };
     if (col(c.text, 'text') === null) throw bad(`${where}.columns.text zorunlu.`);
+    const workbook = {};
+    for (const key of workbookRoles) {
+      const ref = col(c[key], key);
+      if (ref !== null) workbook[key] = ref;
+    }
+    if (workbook.sourceId && col(c.id, 'id'))
+      throw bad('Kaynak kimliği ve madde numarası için tek bir kimlik sütunu seçin.');
     const attrs = list(c.attributes, `${where}.columns.attributes`).map((a) => {
       const target = a?.target ? String(a.target) : a?.key ? `attribute:${a.key}` : null;
       if (!target || !(target === 'plannedVerificationMethod' || /^attribute:[a-z0-9_]{1,64}$/i.test(target)))
@@ -200,6 +209,7 @@ export function normalizeRules(input) {
         text: col(c.text, 'text'),
         kind: col(c.kind, 'kind'),
         section: col(c.section, 'section'),
+        ...workbook,
         attributes: attrs,
       },
     };

@@ -26,13 +26,19 @@ import { isTdk, readTdk, tdkOf, tdkBlocks, tdkFields, tdkRevisions } from './tdk
 import { prepareForms, frontForms } from './tdkForms.js';
 import { purposeBody } from './tdkPurpose.js';
 import { tdkHistory } from './tdkHistory.js';
-import { collectTdkData, wantsData } from './tdkData.js';
+import { collectTdkData, readablePreconditions, wantsData } from './tdkData.js';
 import { readWordCover } from './wordCover.js';
+import { generalWordFields, generalWordPlan, visibleGeneralCover } from './generalWord.js';
+import { documentTraceMatrix, traceHeadingId, traceMatrixTitle } from './documentTraceMatrix.js';
+import { createSgdWordIndexes, createWordIndexes, wordHeadingPrefix } from './wordIndexes.js';
 import { createZip, ZipStreamWriter } from './zipUtil.js';
 import { createPrismaClient } from './db.js';
 import { xmlEscape } from './xlsxStream.js';
+import { LOCAL_ZONE, localDay } from './localTime.js';
 import { parseRichText, plainTextOf } from './richText.js';
 import { readPackage, planFormat, renderTemplate, PLACEHOLDERS, validatedTemplate } from './docxTemplate.js';
+import { isAppendixHeading } from './appendixExport.js';
+import { orderedLists } from './orderedLists.js';
 import { docxRaster } from './docxSafePackage.js';
 import { currentClearance, withAccessScope } from './access.js';
 import { lossParagraph, recordLoss, wordMedia } from './wordExportQuality.js';
@@ -49,10 +55,14 @@ import {
   forEachBlock,
   docxTable,
   docxTableParts,
+  takeAppendices,
   docxDescription,
   docxTestDetails,
   docxRequirement,
+  docxSimpleRequirement,
   summaryColumns,
+  traceAtHeading,
+  printedLinks,
   signatureTableRows,
   attrDisplay,
 } from './docExport.js';
@@ -188,24 +198,26 @@ export function normalizeProfile(input = {}, { partial = false } = {}) {
   return out;
 }
 
+const formatOptions = [
+  'layout',
+  'idPlacement',
+  'columns',
+  'watermark',
+  'headingNumbers',
+  'tocDepth',
+  'watermarkText',
+  'pageSize',
+  'orientation',
+  'marginMm',
+];
+
+export { wordHeadingPrefix };
+
 /** Kayitli profil + sorgu ezmeleri -> etkin secenekler. */
 export function effectiveOptions(stored, query = {}) {
   const base = String(query.profile ?? '1') === '0' ? { ...DEFAULT_PROFILE } : normalizeProfile(stored || {});
   const over = {};
-  for (const k of [
-    'layout',
-    'idPlacement',
-    'columns',
-    'lang',
-    'watermark',
-    'headingNumbers',
-    'tocDepth',
-    'watermarkText',
-    'pageSize',
-    'orientation',
-    'marginMm',
-  ])
-    if (query[k] !== undefined && query[k] !== '') over[k] = query[k];
+  for (const k of [...formatOptions, 'lang']) if (query[k] !== undefined && query[k] !== '') over[k] = query[k];
   if (query.banner !== undefined && query.banner !== '') over.bannerPosition = query.banner;
   if (query.include !== undefined) over.include = query.include;
   if (query.sections !== undefined) over.sections = query.sections;
@@ -278,8 +290,10 @@ function logoParagraph(logo) {
 export function buildDefaultTemplate({
   lang = 'tr',
   starter = false,
+  tocBreak = true,
   logo = null,
   verificationMatrix = false,
+  matrixHeading,
   pageSize = 'A4',
   orientation = 'portrait',
   marginMm = null,
@@ -320,15 +334,15 @@ export function buildDefaultTemplate({
     body += p(x.history, 'TOCHeading');
     body += p('{{degisiklik_gecmisi}}');
   }
-  if (starter || sections.includes('toc')) body += pageBreak + p('{{icindekiler}}');
+  if (starter || sections.includes('toc')) body += (tocBreak ? pageBreak : '') + p('{{icindekiler}}');
   if (sections.includes('abbreviations'))
     body += p(lang === 'en' ? 'Abbreviations' : 'Kısaltmalar', 'TOCHeading') + p('{{kisaltmalar}}');
   if (sections.includes('glossary')) body += p(lang === 'en' ? 'Glossary' : 'Tanımlar', 'TOCHeading') + p('{{sozluk}}');
   body += pageBreak;
   body += p('{{icerik}}');
   // V4 (karar 8): ana test planinda izlenebilirlik ozeti yerine gereksinim basina yontem tablosu.
-  if ((!verificationMatrix && sections.includes('matrix')) || starter) {
-    body += p(x.summary, 'Heading1');
+  if ((!verificationMatrix && sections.includes('matrix') && matrixHeading !== null) || starter) {
+    body += p(starter ? traceMatrixTitle(lang) : (matrixHeading ?? x.summary), 'Heading1');
     body += p('{{izlenebilirlik}}');
   }
   if (starter || (verificationMatrix && sections.includes('matrix'))) {
@@ -416,15 +430,22 @@ export function buildDefaultTemplate({
 // ---------------------------------------------------------------------------
 export function remap(xml, fmt) {
   const st = fmt.st;
-  const scale = fmt.contentWidth && fmt.contentWidth !== CONTENT_W ? fmt.contentWidth / CONTENT_W : 1;
+  // Resolve each source ID once. A template may itself call a heading "Body".
+  const styles = {
+    Body: st.body,
+    Label: st.label,
+    Cell: st.cell,
+    Spacer: st.spacer,
+    TOCHeading: st.tocHeading,
+    Caption: st.caption,
+    TDKBody: st.tdkBody || st.body,
+    TDKCell: st.tdkCell || st.cell,
+  };
   let out = xml
-    .replace(
-      /<w:pStyle w:val="(Heading|TOC)(\d)"\/>/g,
-      (m, k, n) => `<w:pStyle w:val="${k === 'Heading' ? st.heading[n] : st.toc[n]}"/>`,
-    )
-    .replace(/<w:pStyle w:val="(Body|Label|Cell|Spacer|TOCHeading)"\/>/g, (m, k) => {
-      const id = { Body: st.body, Label: st.label, Cell: st.cell, Spacer: st.spacer, TOCHeading: st.tocHeading }[k];
-      return `<w:pStyle w:val="${id}"/>`;
+    .replace(/<w:pStyle w:val="(?:(Heading|TOC)([1-9])|(\w+))"\/>/g, (m, kind, n, role) => {
+      const levels = kind === 'Heading' ? st.heading : st.toc;
+      const id = kind ? levels[n] : Object.hasOwn(styles, role) && styles[role];
+      return id ? `<w:pStyle w:val="${id}"/>` : m;
     })
     .replace(/<w:tblStyle w:val="TableGrid"\/>/g, `<w:tblStyle w:val="${st.table}"/>`)
     .replace(/<w:numId w:val="2"\/>/g, `<w:numId w:val="${fmt.bulletNumId}"/>`)
@@ -432,10 +453,10 @@ export function remap(xml, fmt) {
     .replace(/(w:name|w:anchor)="_Toc(\d+)"/g, '$1="_TocG$2"')
     .replace(/(<wp:docPr id="|<pic:cNvPr id=")(\d+)"/g, (m, a, n) => `${a}${Number(n) + fmt.docPrBase}"`)
     .replace(/r:embed="rIdImg/g, () => 'r:embed="' + fmt.imagePrefix);
-  if (scale !== 1)
+  if (fmt.contentWidth && fmt.contentWidth !== CONTENT_W)
     out = out.replace(
       /(<w:(?:tblW|gridCol|tcW) w:w=")(\d+)"/g,
-      (m, a, n) => `${a}${Math.max(1, Math.floor(Number(n) * scale))}"`,
+      (m, a, n) => `${a}${Math.max(1, Math.floor((Number(n) * fmt.contentWidth) / CONTENT_W))}"`,
     );
   return out;
 }
@@ -631,9 +652,13 @@ function makeEmitter(ctx, write) {
       if (block.kind === 'heading') {
         const level = Math.min(block.depth + 1, 9);
         const numbered = fmt.numberedLevels[level];
-        const suppress = numbered && opts.headingNumbers !== 'auto' ? '<w:numPr><w:numId w:val="0"/></w:numPr>' : '';
+        const prefix = wordHeadingPrefix(block.number, block.title);
+        const suppress =
+          numbered && (opts.headingNumbers !== 'auto' || (block.number && !prefix))
+            ? '<w:numPr><w:numId w:val="0"/></w:numPr>'
+            : '';
         const inline = opts.headingNumbers === 'text' || (!numbered && opts.headingNumbers === 'auto');
-        const numText = inline && block.number ? `${block.number}  ` : '';
+        const numText = inline ? prefix : '';
         let inner;
         if (rt) {
           ctx.rtItems.push({
@@ -649,13 +674,14 @@ function makeEmitter(ctx, write) {
             runSdt(ctx, `${RT_PREFIX}:heading:${block.nodeId}:0`, block.title || 'heading', wr(block.title || ''));
         } else inner = wr(numText + block.title);
         return W(
-          `<w:p><w:pPr><w:pStyle w:val="Heading${level}"/>${suppress}</w:pPr><w:bookmarkStart w:id="${tocId}" w:name="_Toc${tocId}"/>${inner}<w:bookmarkEnd w:id="${tocId}"/></w:p>`,
+          `<w:p><w:pPr><w:pStyle w:val="Heading${level}"/>${suppress}</w:pPr><w:bookmarkStart w:id="${tocId}" w:name="_Toc${tocId}"/>${inner}<w:bookmarkEnd w:id="${tocId}"/></w:p>` +
+            (isAppendixHeading(block.title) ? takeAppendices(ctx) : ''),
         );
       }
       if (block.kind === 'text') {
         if (!rt) {
           const clause = block.clauseNo ? para(wr(block.clauseNo, '<w:b/>'), 'Label') : '';
-          return W(clause + docxDescription(block.description, ctx.media, t));
+          return W(clause + docxDescription(block.description, ctx.media, t, { wordBody: true }));
         }
         const { xml, rich } = richField(block.description, block.bodyHtml);
         ctx.rtItems.push({
@@ -697,6 +723,8 @@ function makeEmitter(ctx, write) {
         );
       }
       // Gereksinim
+      if (layout === 'detailed' && ctx.simple)
+        return W(docxSimpleRequirement(block, ctx.media, t, ctx.lang) + extrasXml(block, ctx));
       if (layout === 'detailed')
         return W(docxRequirement(block, ctx.media, t, tocId, { asItem: true }) + extrasXml(block, ctx));
       if (!rt) {
@@ -806,10 +834,10 @@ function makeEmitter(ctx, write) {
 // ---------------------------------------------------------------------------
 //  Blok yer tutucular
 // ---------------------------------------------------------------------------
-function tocXml(ctx, depth) {
-  const { t, ordered } = ctx;
+function tocXml(ctx, depth, heading = ctx.t.toc) {
+  const { ordered } = ctx;
   const TOC_DEPTH = depth;
-  let out = `<w:p><w:pPr><w:pStyle w:val="TOCHeading"/></w:pPr>${wr(t.toc)}</w:p>`;
+  let out = `<w:p><w:pPr><w:pStyle w:val="TOCHeading"/></w:pPr>${wr(heading)}</w:p>`;
   const entries = ordered
     .map((e, i) => ({ e, id: i + 1 }))
     .filter(({ e }) => e.depth < TOC_DEPTH && e.kind === 'heading');
@@ -819,7 +847,8 @@ function tocXml(ctx, depth) {
     '<w:r><w:fldChar w:fldCharType="separate"/></w:r>';
   if (!entries.length) return out + `<w:p>${begin}<w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>`;
   entries.forEach(({ e, id }, i) => {
-    const title = ctx.opts.headingNumbers === 'none' ? e.node.title : `${e.number}  ${e.node.title}`;
+    const title =
+      ctx.opts.headingNumbers === 'none' ? e.node.title : wordHeadingPrefix(e.number, e.node.title) + e.node.title;
     out += `<w:p><w:pPr><w:pStyle w:val="TOC${Math.min(e.depth + 1, 9)}"/></w:pPr>${i === 0 ? begin : ''}<w:hyperlink w:anchor="_Toc${id}" w:history="1">${wr(title)}</w:hyperlink></w:p>`;
   });
   return out + '<w:p><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>';
@@ -831,18 +860,18 @@ function infoTable(ctx) {
   const roles = ctx.wordParticipants || {};
   const rows = [
     [en ? 'Project code' : 'Proje kodu', ctx.project.codePrefix],
-    [en ? 'Document number' : 'Belge numarası', docRow.documentNumber || t.none],
+    [en ? 'Document number' : 'Doküman numarası', docRow.documentNumber],
     [en ? 'Stock number' : 'Stok numarası', docRow.stockNumber],
     [t.version, ctx.wordVersion],
     [en ? 'Revision' : 'Revizyon', roles.revision],
-    [en ? 'Owner' : 'Belge sahibi', ctx.wordOwner],
+    [en ? 'Owner' : 'Doküman sahibi', ctx.wordOwner],
     [en ? 'Prepared by' : 'Hazırlayan', roles.preparedBy],
     [en ? 'Reviewers' : 'Gözden geçirenler', roles.reviewers?.join(', ')],
     [en ? 'Controllers' : 'Kontrol edenler', roles.controllers?.join(', ')],
     [en ? 'Approvers' : 'Onay makamı', roles.approvers?.join(', ')],
     [t.date, meta.date],
     [t.author, ctx.qdms ? '' : meta.author],
-    [t.baseline, meta.baselineLabel || t.live],
+    [t.baseline, meta.baselineLabel],
     [t.scope, meta.scopeText],
     [t.marking, markLabel(t, marking)],
     [t.content, `${meta.requirementCount ?? ordered.length} ${t.reqCount}`],
@@ -886,15 +915,15 @@ async function revisionHistoryXml(ctx) {
         headerRow: true,
       },
     );
+  const where = {
+    projectId: ctx.projectId,
+    scope: 'document',
+    documentId: ctx.docRow.id,
+    kind: { not: 'safety' },
+    ...(ctx.source.snapshot ? { createdAt: { lte: ctx.source.snapshot.createdAt } } : {}),
+  };
   const snaps = await prisma.projectSnapshot.findMany({
-    where: {
-      projectId: ctx.projectId,
-      scope: 'document',
-      documentId: ctx.docRow.id,
-      kind: { not: 'safety' },
-      clearanceLevel: { lte: ctx.marking },
-      ...(ctx.source.snapshot ? { createdAt: { lte: ctx.source.snapshot.createdAt } } : {}),
-    },
+    where: { ...where, clearanceLevel: { lte: ctx.marking } },
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     select: {
       id: true,
@@ -909,10 +938,17 @@ async function revisionHistoryXml(ctx) {
     take: 501,
   });
   const truncated = snaps.length > 500;
-  if (truncated) {
-    snaps.pop();
-    recordLoss(ctx, 'history');
-  }
+  if (truncated) snaps.pop();
+  // Damgayı aşan sürüm tabloya girmez. Adı ve sayısı verilmeden listenin eksik olduğu bildirilir.
+  // TDK tablosunu tdkHistory kurar ve eksiğini kendisi bildirir.
+  const above =
+    !ctx.tdk &&
+    !ctx.qdms &&
+    (await prisma.projectSnapshot.findFirst({
+      where: { ...where, clearanceLevel: { gt: ctx.marking } },
+      select: { id: true },
+    }));
+  if (truncated || above) recordLoss(ctx, 'history');
   snaps.reverse();
   const ids = [...new Set(snaps.map((s) => s.createdBy).filter((x) => x && UUID_RE.test(x)))];
   const names = new Map(
@@ -933,7 +969,7 @@ async function revisionHistoryXml(ctx) {
   }));
   const rows = snaps.map((s) => [
     s.documentVersionLabel || s.label || '',
-    s.createdAt.toISOString().slice(0, 10),
+    localDay(s.createdAt),
     [s.name, s.description || s.reason || ''].filter(Boolean).join(' — '),
     names.get(s.createdBy) || '',
   ]);
@@ -959,6 +995,15 @@ async function writeMatrix(ctx, write, widths, head, items, cells) {
     }
   }
   if (buffer) await write(remap(buffer, ctx.fmt));
+}
+
+async function traceXml(ctx, write, items, auto = false) {
+  const { tables, note } = documentTraceMatrix(items, ctx.lang, { auto });
+  for (const { caption, headers, rows } of tables) {
+    await write(remap(para(wr(caption, '<w:b/>'), 'Label'), ctx.fmt));
+    await writeMatrix(ctx, write, [CONTENT_W / 2, CONTENT_W / 2], headers, rows, (pair) => pair);
+  }
+  if (note) await write(remap(p(note, 'Body'), ctx.fmt));
 }
 
 function summaryXml(ctx, write) {
@@ -1073,17 +1118,26 @@ export async function activeTemplateOf(pid, typeKey) {
  * Belge kabi icin sablonlu ciktiyi planlar: sablon (yuklenen ya da yerlesik),
  * profil secenekleri (q.include / q.lang profile gore guncellenir).
  */
-export async function planTemplatedExport(pid, docRow, q, rawQuery, wordPublication) {
+export async function planTemplatedExport(pid, docRow, q, rawQuery, wordPublication, liveWord) {
   const db = wordPublication?.tx || prisma;
   const docType = docRow.typeKey
     ? await db.documentType.findUnique({ where: { projectId_key: { projectId: pid, key: docRow.typeKey } } })
     : null;
   const opts = effectiveOptions(docType?.exportProfile, rawQuery);
+  const methods = wordTableOf(docType) === 'methods';
+  const trace = Boolean(
+    !methods && opts.include.includes('links') && liveWord?.ordered?.some((e) => e.kind === 'requirement'),
+  );
+  const traceId = trace && opts.sections.includes('matrix') ? traceHeadingId(liveWord.ordered) : null;
+  // Bağ yoksa kendiliğinden konan bölümün başlığı da yazılmaz.
+  const linked = liveWord ? await printedLinks(pid, liveWord.ordered, liveWord.types) : null;
   let source = 'builtin';
+  let ownTocBreak = false;
   let tplRow = null;
   let pkg;
   let logo = null;
   let wordCover;
+  let generalFormat;
   if (isTdk(q.template)) {
     wordCover = wordPublication?.cover || (await readWordCover(db, docRow.id));
     pkg = await validatedTemplate(await readTdk(q.template, wordCover.language));
@@ -1096,20 +1150,62 @@ export async function planTemplatedExport(pid, docRow, q, rawQuery, wordPublicat
       tplRow = found.tpl;
     }
   }
-  if (!pkg) {
+  // Only the live, automatic download passes a cover here. Leave snapshots,
+  // round trips, stored profiles and explicit built-in layouts unchanged.
+  if (
+    !pkg &&
+    liveWord &&
+    !liveWord.cover.purposeKey &&
+    !liveWord.cover.format &&
+    q.template === 'auto' &&
+    !Object.keys(docType?.exportProfile || {}).length &&
+    rawQuery.sections === undefined &&
+    ![...formatOptions, 'banner', 'profile'].some(
+      // TASLAK yazısı genel düzende de basılır, düzeni değiştirmez.
+      (k) => !['watermark', 'watermarkText'].includes(k) && rawQuery[k] != null && rawQuery[k] !== '',
+    )
+  ) {
+    wordCover = await visibleGeneralCover(db, liveWord.req, docRow, liveWord.cover, liveWord.types);
+    if (rawQuery.lang === undefined && wordCover.language === 'en') opts.lang = 'en';
+    const x = TPL_TEXT[opts.lang];
+    const textOnly = docType?.authoringPurpose === 'text' && !methods;
+    const traceable = methods || (trace ? linked.tree : linked.tests && opts.include.includes('tests'));
+    const general = await generalWordPlan(opts.lang, {
+      cover: q.cover !== false,
+      values: wordCover,
+      // Genel düzen yalnız canlı dokümandadır. Orada imza yoktur, imza bölümü de yazılmaz.
+      front: textOnly ? '' : p('{{belge_bilgisi}}') + (q.toc === false ? '' : p('{{icindekiler}}')),
+      after:
+        traceable && !traceId
+          ? p(methods ? x.planVm : trace ? traceMatrixTitle(opts.lang) : x.summary, 'TOCHeader') +
+            p(methods ? '{{dogrulama_matrisi}}' : '{{izlenebilirlik}}')
+          : '',
+    });
+    pkg = general.pkg;
+    generalFormat = general.fmt;
+    if (q.toc === false) opts.sections = opts.sections.filter((section) => section !== 'toc');
+  } else if (!pkg) {
+    if (q.toc === false) opts.sections = opts.sections.filter((section) => section !== 'toc');
     logo = await logoOf(pid, opts.logoFileId);
+    ownTocBreak = true;
     pkg = readPackage(
       buildDefaultTemplate({
         lang: opts.lang,
         logo,
+        tocBreak: false,
         pageSize: opts.pageSize,
         orientation: opts.orientation,
         marginMm: opts.marginMm,
         sections: opts.sections,
-        verificationMatrix: wordTableOf(docType) === 'methods',
+        verificationMatrix: methods,
+        matrixHeading: traceId || (trace && !linked.tree) ? null : trace ? traceMatrixTitle(opts.lang) : undefined,
       }),
     );
-  } else if (['pageSize', 'orientation', 'marginMm', 'sections'].some((k) => rawQuery[k] != null)) {
+  } else if (
+    q.cover === false ||
+    q.toc === false ||
+    ['pageSize', 'orientation', 'marginMm', 'sections'].some((k) => rawQuery[k] != null)
+  ) {
     throw bad(
       opts.lang === 'en'
         ? 'The uploaded template defines sections and page layout. Choose the built-in template to override them.'
@@ -1130,9 +1226,18 @@ export async function planTemplatedExport(pid, docRow, q, rawQuery, wordPublicat
     q.include = new Set(['links', 'tests', 'attributes']);
     opts.layout = 'detailed';
   }
+  // A supplied traceability marker owns the position. A content-only template
+  // inherits the document's own matrix section when the profile includes it.
+  const traceSlot = pkg.report?.placeholders?.some((ph) => ph.name === 'izlenebilirlik');
   return {
     pkg,
-    fmt: planFormat(pkg),
+    fmt: generalFormat || planFormat(pkg),
+    general: Boolean(generalFormat),
+    ownTocBreak: ownTocBreak || Boolean(generalFormat),
+    trace,
+    traceId: traceSlot ? null : traceId,
+    appendTrace:
+      trace && linked.tree && source === 'uploaded' && !traceSlot && !traceId && opts.sections.includes('matrix'),
     opts,
     source,
     template: tplRow,
@@ -1224,7 +1329,7 @@ const DOC_STATUS = {
  * ctx.rtItems doldurulur.
  */
 /** Asama 6: {{kisaltmalar}} / {{sozluk}} tablosu (canli sozluk, gorunur ogeler). */
-async function glossaryTableXml(ctx, kind) {
+async function glossaryTableXml(ctx, kind, { automaticOnly = false, renderedBlocks } = {}) {
   if (ctx.source.snapshot || ctx.qdms) {
     recordLoss(ctx, 'frozen');
     return para(wr(ctx.lang === 'en' ? 'Not captured in this version.' : 'Bu sürümde kaydedilmemiş.'), 'Body');
@@ -1232,9 +1337,13 @@ async function glossaryTableXml(ctx, kind) {
   if (ctx.preview) return para(wr(ctx.lang === 'en' ? 'Sample glossary' : 'Örnek sözlük'), 'Body');
   const { documentAbbreviations } = await import('./glossaryRoutes.js');
   const { lang } = ctx;
-  const g = await documentAbbreviations(ctx.projectId, ctx.perms || null, ctx.docRow.id);
+  const g = await documentAbbreviations(ctx.projectId, ctx.perms || null, ctx.docRow.id, {
+    automaticOnly,
+    renderedBlocks,
+  });
   const en = lang === 'en';
   if (kind === 'abbreviations') {
+    if (automaticOnly && !g.abbreviations.length) return '';
     if (!g.abbreviations.length) return para(wr(en ? 'No abbreviations.' : 'Kısaltma yok.', '<w:i/>'), 'Body');
     return docxTable(
       [2000, CONTENT_W - 2000],
@@ -1261,10 +1370,12 @@ export async function writeTemplatedDocx(res, ctx, plan) {
     throw bad('TDK biçimi yalnızca güncel Word çıktılarında kullanılır.', 422, 'TDK_SOURCE');
   ctx.fmt = fmt;
   ctx.opts = opts;
+  ctx.simple = plan.general;
   ctx.sdtSeq = 0;
   ctx.rtTags = [];
   ctx.rtItems = ctx.rtItems || [];
   ctx.media = wordMedia(ctx);
+  ctx.media.orderedLists = fmt.orderedLists = orderedLists(fmt);
   const withinMarking = (fn) => withAccessScope(Math.min(currentClearance() ?? 1, marking), fn);
   ctx.enrich = (ids) => withinMarking(() => enrichFor(ctx, ids));
   const snap = ctx.source.snapshot || null;
@@ -1281,7 +1392,7 @@ export async function writeTemplatedDocx(res, ctx, plan) {
   const customBanner = opts.classificationBanners[String(marking)];
   const bannerText = ctx.tdk
     ? (t.marks[marking - 1] || markText(t, marking)).toLocaleUpperCase(ctx.lang === 'en' ? 'en-GB' : 'tr-TR')
-    : [customBanner, markText(t, marking)].filter(Boolean).join(' · ');
+    : [...new Set([customBanner, markText(t, marking)])].filter(Boolean).join(' · ');
   // Katılımcı adları yalnız görünürlüğü doğrulanmış çağırandan alınır.
   // Dışa aktaran kullanıcı belgeyi hazırlayan veya onaylayan kişi sayılmaz.
   const participants = ctx.wordParticipants || {};
@@ -1293,6 +1404,10 @@ export async function writeTemplatedDocx(res, ctx, plan) {
     'belge.onay': participants.approvers?.join(', '),
   };
   const used = new Set((pkg.report?.placeholders || []).map((ph) => ph.name));
+  // Keep signed review fields, fixed forms and frozen publications unchanged.
+  const numberCaptions = !ctx.roundTrip && !ctx.tdk && !snap && !ctx.qdms;
+  const indexes = createWordIndexes(numberCaptions ? ctx : { lang: ctx.lang }, () => recordLoss(ctx, 'references'));
+  if (numberCaptions) ctx.media.wordIndexes = indexes;
   for (const [key, value] of Object.entries(optional)) {
     if (!used.has(key) || (value != null && value !== '')) continue;
     optional[key] = ctx.lang === 'en' ? '[Unavailable]' : '[Kullanılamıyor]';
@@ -1301,6 +1416,8 @@ export async function writeTemplatedDocx(res, ctx, plan) {
   if (pkg.report?.unknownPlaceholders?.length) recordLoss(ctx, 'fields', pkg.report.unknownPlaceholders.length);
   if (!ctx.roundTrip && opts.layout === 'table' && meta.requirementCount)
     recordLoss(ctx, 'columns', ['title', 'text', 'code'].filter((name) => !opts.columns.includes(name)).length);
+  // Only the live export supplies docStatus. Frozen copies keep their stored value.
+  const docStatus = ctx.docStatus ?? docRow.status;
   const values = {
     ...optional,
     'belge.kod': docRow.code,
@@ -1308,24 +1425,26 @@ export async function writeTemplatedDocx(res, ctx, plan) {
     'belge.stok_no': docRow.stockNumber || '',
     'belge.baslik': docRow.title,
     'belge.surum': ctx.wordVersion,
-    'belge.durum': DOC_STATUS[ctx.lang][docRow.status] || docRow.status || '',
+    'belge.durum': DOC_STATUS[ctx.lang][docStatus] || docStatus || '',
     'belge.tip': (frozen ? docRow.typeName : plan.docType?.name) || docRow.typeKey || '',
     'belge.sahibi': owner,
     'belge.aciklama': docRow.description || '',
     'proje.ad': ctx.project.name,
     'proje.kod': ctx.project.codePrefix || '',
-    tarih: new Date(meta.iso).toLocaleDateString(ctx.lang === 'en' ? 'en-GB' : 'tr-TR'),
+    tarih: new Date(meta.iso).toLocaleDateString(ctx.lang === 'en' ? 'en-GB' : 'tr-TR', { timeZone: LOCAL_ZONE }),
     hazirlayan: meta.author,
     gizlilik: markLabel(t, marking),
     'gizlilik.seviye': String(marking),
     'gizlilik.bant': bannerText,
     'baseline.ad': snap?.name || '',
     'baseline.etiket': snap?.label || snap?.documentVersionLabel || '',
-    'baseline.tarih': snap?.createdAt ? new Date(snap.createdAt).toISOString().slice(0, 10) : '',
+    'baseline.tarih': snap?.createdAt ? localDay(snap.createdAt) : '',
     'icerik.sayi': String(meta.requirementCount ?? 0),
   };
+  if (plan.general) Object.assign(values, generalWordFields(docRow, ctx.project, plan.wordCover, ctx.lang));
   const db = ctx.wordPublication?.tx || prisma;
   let documentXml;
+  let markSgdBody = false;
   if (ctx.tdk) {
     ctx.wordCover = plan.wordCover || {};
     if (ctx.wordCover.format !== ctx.tdk) ctx.wordCover = { ...ctx.wordCover, details: {} };
@@ -1343,18 +1462,24 @@ export async function writeTemplatedDocx(res, ctx, plan) {
             })
           ).data;
       if (!ctx.tdkData) throw bad('Onaylanan doküman kapsamı eksik.', 409, 'QDMS_INCOMPLETE');
+      if (['tdk14a', 'tdk14b'].includes(ctx.tdk)) {
+        const { tests, hidden } = await withinMarking(() => readablePreconditions(db, ctx, ctx.tdkData.tests));
+        ctx.tdkData = { ...ctx.tdkData, tests };
+        // Bağlı dokümandaki kopuk atıf yayımı durdurmaz. Metinde "erişilemeyen öğe" yazar.
+        if (!ctx.qdms) recordLoss(ctx, 'references', hidden);
+      }
     }
     if (ctx.wordPublication) ctx.wordVersion = ctx.wordPublication.flow.versionLabel;
     ctx.history = await tdkHistory(db, ctx);
     if (pkg.text('word/document.xml').includes('w:val="gitsis.sign"')) {
-      const prepared = prepareForms(pkg, ctx.tdk);
+      const prepared = prepareForms(pkg, ctx.tdk, fmt);
       ctx.forms = prepared.forms;
       documentXml = prepared.documentXml;
     }
     Object.assign(values, tdkFields(ctx, values));
   }
   const watermark =
-    opts.watermark === 'always' || (opts.watermark === 'auto' && !snap && docRow.status !== 'approved')
+    opts.watermark === 'always' || (opts.watermark === 'auto' && !snap && docStatus !== 'approved')
       ? opts.watermarkText || (ctx.lang === 'en' ? 'DRAFT' : 'TASLAK')
       : null;
   // The controlled cover and running header carry the release status. A legacy
@@ -1362,9 +1487,31 @@ export async function writeTemplatedDocx(res, ctx, plan) {
   const overlay = ctx.tdk || isTdk(plan.source) ? null : watermark;
   ctx.watermarkApplied = overlay;
   const R = (xml) => remap(xml, fmt);
+  // Only supplement live, unbound rows. Never bring current glossary values
+  // into a fixed publication, review copy, preview or snapshot.
+  const automaticAbbreviations = async () => {
+    if (frozen || ctx.wordPublication || ctx.roundTrip || plan.templatePreview) return '';
+    const table = await withinMarking(() => glossaryTableXml(ctx, 'abbreviations', { automaticOnly: true }));
+    return table ? R(table) : '';
+  };
+  // Resolve either slot order once. Suppress only an identical, generated
+  // paragraph whose entire contents are printed by an explicit table slot.
+  const renderedBlocks = new Map();
+  const hasTermSlot =
+    !frozen &&
+    !ctx.tdk &&
+    !ctx.roundTrip &&
+    !ctx.wordPublication &&
+    !plan.templatePreview &&
+    (pkg.report?.placeholders?.some((ph) => ph.name === 'kisaltmalar') ||
+      (!plan.general && plan.source === 'builtin' && opts.sections.includes('abbreviations')));
+  const termTable = () => withinMarking(() => glossaryTableXml(ctx, 'abbreviations', { renderedBlocks }));
+  const preparedTerms = hasTermSlot ? await termTable() : null;
   const blocks = {
     icerik: async (w) => {
       const em = makeEmitter(ctx, w);
+      const autoTerms = plan.general ? await automaticAbbreviations() : '';
+      let placedTerms = false;
       if (ctx.roundTrip)
         await w(
           R(
@@ -1387,8 +1534,53 @@ export async function writeTemplatedDocx(res, ctx, plan) {
         );
       if (ctx.preview) {
         for (const block of ctx.preview) await em.emit(block);
-      } else await forEachBlock({ source: ctx.source, ordered: ctx.ordered, ctx, emit: (b) => em.emit(b) });
+      } else {
+        await forEachBlock({
+          source: ctx.source,
+          ordered: ctx.ordered,
+          ctx,
+          emit: async (b) => {
+            if (
+              hasTermSlot &&
+              b.kind === 'text' &&
+              !b.clauseNo &&
+              b.bodyHtml &&
+              renderedBlocks.get(b.nodeId) === b.bodyHtml
+            )
+              return;
+            await em.emit(b);
+            if (
+              autoTerms &&
+              !placedTerms &&
+              b.kind === 'heading' &&
+              (b.title?.trim().toLocaleLowerCase('tr') === 'kısaltmalar' || /^abbreviations$/iu.test(b.title?.trim()))
+            ) {
+              await w(autoTerms);
+              placedTerms = true;
+            }
+            if (plan.traceId && b.kind === 'heading' && b.nodeId === plan.traceId)
+              await traceXml(ctx, w, await traceAtHeading(ctx, b.nodeId));
+          },
+        });
+      }
       await em.closeTable();
+      if (autoTerms && !placedTerms) {
+        await w(R(p(ctx.lang === 'en' ? 'Abbreviations' : 'Kısaltmalar', 'Heading1')));
+        await w(autoTerms);
+      }
+      if (plan.appendTrace) {
+        await w(R(p(traceMatrixTitle(ctx.lang), 'Heading1')));
+        await traceXml(ctx, w, ctx.summary);
+      }
+      // The template has one content slot. TDK forms render their own references.
+      if (ctx.referenceXml && !ctx.tdk && !frozen && !ctx.roundTrip) await w(R(ctx.referenceXml));
+      if (plan.general && !ctx.ordered.length) await w('<w:p/>');
+      // Only the built-in layout may add pages. The streaming writer now
+      // knows which captioned objects were actually included in the output.
+      if (ctx.media.wordIndexes && plan.source === 'builtin' && opts.sections?.includes('toc')) {
+        const lists = indexes.list('figure') + indexes.list('table');
+        if (lists) await w(pageBreak + R(lists));
+      }
       if (ctx.roundTrip)
         await w(
           R(
@@ -1409,20 +1601,37 @@ export async function writeTemplatedDocx(res, ctx, plan) {
         );
     },
     icindekiler: async (w, ph) => {
+      // GİTSİS'in kendi düzeninde sayfa sonunu blok yazar: başlık yoksa boş sayfa çıkmaz.
+      if (plan.ownTocBreak) {
+        if (!ctx.ordered.some((entry) => entry.kind === 'heading')) return;
+        await w(pageBreak);
+      }
       const d = Number(ph.args?.seviye ?? ph.args?.level);
       await w(R(tocXml(ctx, Number.isInteger(d) && d >= 1 && d <= 9 ? d : opts.tocDepth)));
     },
+    basliklar: (w, ph) => {
+      const d = Number(ph.args?.seviye ?? ph.args?.level);
+      const title = ctx.lang === 'en' ? 'List of Headings' : 'Başlıklar Listesi';
+      return w(R(tocXml(ctx, Number.isInteger(d) && d >= 1 && d <= 9 ? d : 9, title)));
+    },
+    sekiller: (w) => w(R(indexes.list('figure', true))),
+    tablolar: (w) => w(R(indexes.list('table', true))),
     belge_bilgisi: async (w) => w(R(infoTable(ctx))),
     imzalar: async (w) => w(R(signaturesXml(ctx))),
     degisiklik_gecmisi: async (w) => w(R(await revisionHistoryXml(ctx))),
-    izlenebilirlik: (w) => summaryXml(ctx, w),
+    izlenebilirlik: (w) =>
+      plan.trace || plan.templatePreview ? traceXml(ctx, w, ctx.summary, !plan.templatePreview) : summaryXml(ctx, w),
     dogrulama_matrisi: (w) => (ctx.planRows ? planVerificationXml(ctx, w) : verificationXml(ctx, w)),
     // Asama 6 (IP-6.7): belgede gecen sozluk terimleri / kisaltmalar.
-    kisaltmalar: async (w) => w(R(await withinMarking(() => glossaryTableXml(ctx, 'abbreviations')))),
+    kisaltmalar: async (w) => w(R(preparedTerms ?? (await termTable()))),
     sozluk: async (w) => w(R(await withinMarking(() => glossaryTableXml(ctx, 'glossary')))),
   };
   if (ctx.tdk) {
-    const purpose = purposeBody(ctx, documentXml);
+    // A purpose-bound template may use plain placeholders without native form tables.
+    const purpose = purposeBody(ctx, documentXml ?? pkg.text('word/document.xml'));
+    if (ctx.tdk === 'tdk15' && ctx.forms?.sgd && !ctx.preview && !ctx.qdms && !snap && !ctx.roundTrip)
+      ctx.media.wordIndexes = createSgdWordIndexes(ctx, () => recordLoss(ctx, 'references'));
+    markSgdBody = ctx.tdk === 'tdk15' && !!ctx.forms?.sgd && !purpose && !ctx.preview && !ctx.roundTrip && !ctx.qdms;
     Object.assign(
       blocks,
       tdkBlocks(ctx, {
@@ -1434,12 +1643,17 @@ export async function writeTemplatedDocx(res, ctx, plan) {
         forEachBlock,
       }),
     );
-    if (purpose) documentXml = await purpose.mount(blocks);
+    if (purpose) documentXml = await purpose.mount(blocks, () => R(takeAppendices(ctx)), automaticAbbreviations);
   }
   if (ctx.forms) Object.assign(blocks, frontForms(ctx));
   const zip = new ZipStreamWriter(res);
   const out = await renderTemplate(pkg, zip, {
     documentXml,
+    qualityPageTotals: Boolean(ctx.tdk && !ctx.markSgdBody && !markSgdBody && !ctx.roundTrip),
+    fitTdk38Index: ctx.tdk === 'tdk38' && !ctx.roundTrip,
+    // A purpose-bound document already uses the template headings as its
+    // own outline. Only imported SGDs have a complete independent outline.
+    markSgdBody,
     fmt,
     values,
     blocks,
@@ -1452,10 +1666,10 @@ export async function writeTemplatedDocx(res, ctx, plan) {
       const label = plan.source === 'uploaded' ? bannerText : '';
       const scope = !ctx.qdms && !ctx.roundTrip && !ctx.preview && (snap || label) ? note : '';
       const footer = [label, scope].filter(Boolean).join(' · ');
-      return lossParagraph(ctx) + (footer ? p(footer) : '');
+      return R(takeAppendices(ctx, true)) + lossParagraph(ctx) + (footer ? p(footer) : '');
     },
     watermark: overlay,
-    omitPrintedCopyNotice: !plan.templatePreview && !!ctx.tdk,
+    omitPrintedCopyNotice: !plan.templatePreview && !!(ctx.tdk || plan.general),
     media: ctx.media,
     title:
       ctx.tdk === 'tdk22'
@@ -1521,7 +1735,7 @@ export async function writeTemplatePreview(res, buffer, report, lang) {
     },
     meta: {
       iso: now.toISOString(),
-      date: now.toLocaleDateString(t.locale),
+      date: now.toLocaleDateString(t.locale, { timeZone: LOCAL_ZONE }),
       scopeText: sample,
       requirementCount: 1,
       author,

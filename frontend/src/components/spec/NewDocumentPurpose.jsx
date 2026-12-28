@@ -5,9 +5,12 @@ import { Field, Input, Select } from '../ui/index.js'
 const labels = {
   tr: {
     purpose: 'Dokümanın amacı',
-    other: 'Diğer (şablonsuz)',
+    optional: ' (isteğe bağlı)',
+    other: 'Genel Doküman Şablonu',
     help: 'Bir amaç seçerseniz GİTSİS bölüm başlıklarını ve Word çıktı biçimini otomatik ayarlar.',
     automatic: 'Başlıklar ve Word şablonu otomatik gelir.',
+    importHelp: 'Word şablonu seçerek kaynak başlıklarını bölümlerle eşleyebilirsiniz.',
+    importLanguage: 'Dil seçimi Word şablonuna uygulanır. Kaynak metni korunur.',
     language: 'Doküman dili',
     periodStart: 'Dönem başlangıcı',
     periodEnd: 'Dönem bitişi',
@@ -16,9 +19,12 @@ const labels = {
   },
   en: {
     purpose: 'Document purpose',
-    other: 'Other (no template)',
+    optional: ' (optional)',
+    other: 'General Document Template',
     help: 'Choose a purpose to set up section headings and the Word output format automatically.',
     automatic: 'Headings and the Word template are set automatically.',
+    importHelp: 'Select a Word template to match source headings to sections.',
+    importLanguage: 'The language applies to the Word template. Source text is preserved.',
     language: 'Document language',
     periodStart: 'Period start',
     periodEnd: 'Period end',
@@ -32,7 +38,7 @@ export function periodMessage(lang, period) {
 }
 
 function purposeTitle(t, key) {
-  const title = t('tpl.source.' + key)
+  const title = t(`tpl.source.${key}`)
   return title.replace(/^(TDK \w+) · (.+)$/, '$2 · $1')
 }
 
@@ -43,23 +49,39 @@ export default function NewDocumentPurpose({
   startRef,
   endRef,
   disabled,
+  allowedKeys,
+  allowGeneral = true,
+  importing = false,
 }) {
   const { t, lang } = useLang()
   const copy = labels[lang]
-  const { key, language, period } = value
-  const options = TDK_BY_CONTENT[content]
+  const { language, period } = value
+  const options = TDK_BY_CONTENT[content]?.filter(
+    (option) => allowedKeys == null || allowedKeys.includes(option),
+  )
   if (!options) return null
+  const key = options.includes(value.key) ? value.key : ''
 
   return (
     <fieldset disabled={disabled} className="min-w-0 space-y-2">
-      <Field label={copy.purpose} help={!key && copy.help}>
+      <Field
+        label={copy.purpose + (allowGeneral ? copy.optional : '')}
+        help={!key && (importing ? copy.importHelp : copy.help)}
+      >
         <Select
           data-testid="new-doc-purpose"
           title={key ? purposeTitle(t, key) : undefined}
           value={key}
+          required={!allowGeneral}
           onChange={(e) => onChange({ ...value, key: e.target.value })}
         >
-          <option value="">{copy.other}</option>
+          {allowGeneral ? (
+            <option value="">{copy.other}</option>
+          ) : !key ? (
+            <option disabled value="">
+              {t('spec.s.chooseAPurpose')}
+            </option>
+          ) : null}
           {options.map((option) => (
             <option key={option} value={option}>
               {purposeTitle(t, option)}
@@ -87,7 +109,7 @@ export default function NewDocumentPurpose({
             <strong className="block text-ui-text">
               {t(`tpl.source.${key}.hint`).replace(/ · Word$/, '')}
             </strong>
-            {copy.automatic}
+            {importing ? copy.importLanguage : copy.automatic}
           </p>
         </div>
       )}

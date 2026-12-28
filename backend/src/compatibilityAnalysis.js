@@ -1,5 +1,5 @@
 import { purposeCatalog } from './purposeCatalog.js';
-import { validPeriod } from './tdkExtensions.js';
+import { coverGaps } from './wordPublicationValidation.js';
 
 // Use complete codes and document names. A content kind or the last remaining
 // choice alone cannot distinguish a plan from a description or a report.
@@ -20,6 +20,7 @@ const labels = {
   tdk31: 'Arayüz Kontrol Dokümanı',
   tdk38: 'Konfigürasyon Durum Değerlendirme Raporu',
 };
+export { labels as purposeLabels };
 
 const codes = new Map(
   Object.entries({
@@ -178,11 +179,11 @@ function invalidMapping(message) {
 
 // Preserve punctuation, numbers and accents. Only the catalog's translations
 // are interchangeable. A repeated title on either side needs a human decision.
-function headingKey(value) {
+export function headingKey(value) {
   return value.normalize('NFC').trim().replace(/\s+/gu, ' ').replace(/[İIı]/g, 'i').toLowerCase();
 }
 
-function matchSections(outline, headings, language, mapping, warnings) {
+export function matchSections(outline, headings, language, mapping, warnings) {
   if (!mapping || typeof mapping !== 'object' || ![null, Object.prototype].includes(Object.getPrototypeOf(mapping)))
     throw invalidMapping('Başlık eşleştirmesi bir nesne olmalıdır.');
   if (!outline.length && !Object.keys(mapping).length) return [];
@@ -226,22 +227,6 @@ function matchSections(outline, headings, language, mapping, warnings) {
   return sections;
 }
 
-function coverGaps(doc, cover, format, language) {
-  const fields = [
-    [cover.contractName, 'Sözleşme adı'],
-    [cover.contractNumber, 'Sözleşme numarası'],
-    [cover.cdrl, 'SDİL / Çıktı numarası'],
-    [doc.versionLabel, 'Sürüm'],
-    format === 'tdk22' ? [cover.reportNumber, 'Rapor numarası'] : [doc.documentNumber, 'Doküman numarası'],
-  ];
-  if (language === 'en')
-    fields.push([cover.projectName, 'İngilizce proje adı'], [cover.documentTitle, 'İngilizce doküman başlığı']);
-  const missing = fields.filter(([value]) => !value?.trim()).map(([, label]) => label);
-  if (format === 'tdk38' && !validPeriod(cover.details || {}))
-    missing.push('Geçerli rapor dönemi (başlangıç ve bitiş tarihleri)');
-  return missing;
-}
-
 function numberingGaps(requirements, tests) {
   // Without the project prefix we can check the shape, not the assignment
   // of the project, component or group. Existing identifiers are never changed.
@@ -261,9 +246,9 @@ function linkGaps(requirements, tests, linkedRequirementIds, verifiedRequirement
     return (!methods.length || methods.includes('T')) && !verifiedRequirementIds.has(r.id);
   }).length;
   const noRequirement = tests.filter((t) => !linkedTestIds.has(t.id)).length;
-  if (unlinked) warnings.push(unlinked + ' gereksinimin başka bir gereksinimle bağı yok.');
-  if (noTest) warnings.push(noTest + ' gereksinim için doğrulayan test bağı yok.');
-  if (noRequirement) warnings.push(noRequirement + ' testin gereksinim bağı yok.');
+  if (unlinked) warnings.push(unlinked + ' gereksinimin başka bir gereksinimle bağlantısı yok.');
+  if (noTest) warnings.push(noTest + ' gereksinim için doğrulayan test bağlantısı yok.');
+  if (noRequirement) warnings.push(noRequirement + ' testin gereksinim bağlantısı yok.');
   return warnings;
 }
 

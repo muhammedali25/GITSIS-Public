@@ -6,6 +6,7 @@ import { Button } from '../ui/index.js'
 import { invalidateSpecDocuments } from './useSpecResources.js'
 import OutlineStart from './OutlineStart.jsx'
 import { outlineError, useOutlineStart } from './useOutlineStart.js'
+import { windowTitle } from '../../utils/uiHeading.js'
 
 export default function OutlineAppendDialog(props) {
   const { open, projectId, document: doc } = props
@@ -65,7 +66,7 @@ function Append({ projectId, document: doc, documents, initialFile, onClose, onA
     <Modal
       open
       persistent
-      title={t('outline.append')}
+      title={windowTitle(t('outline.append'))}
       onClose={busy ? () => {} : onClose}
       maxWidth="max-w-xl"
       footer={

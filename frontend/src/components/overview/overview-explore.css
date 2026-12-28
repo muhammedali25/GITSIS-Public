@@ -3,34 +3,13 @@
   container-type: inline-size;
   color: rgb(var(--ui-text));
 }
-.ov-explore-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.375rem;
-  min-height: 2rem;
-  padding-inline: 0.625rem;
-  border: 1px solid rgb(var(--ui-line));
-  border-radius: 0.5rem;
-  font-size: 0.8125rem;
-  font-weight: 600;
-  color: rgb(var(--ui-text-2));
-  transition:
-    background-color 150ms ease-out,
-    border-color 150ms ease-out,
-    color 150ms ease-out;
-}
-.ov-explore-toggle:focus-visible,
-.ov-explore-toggle[aria-expanded='true'] {
-  background: rgb(var(--ui-accent-soft));
-  border-color: rgb(var(--ui-accent) / 0.5);
-  color: rgb(var(--ui-accent-soft-fg));
-}
 .ov-step {
   display: inline-grid;
   place-items: center;
   width: 2rem;
   height: 2rem;
   border-radius: 0.5rem;
+  color: rgb(var(--ui-text-2));
   transition:
     background-color 140ms ease-out,
     color 140ms ease-out;
@@ -44,7 +23,6 @@
   color: rgb(var(--ui-accent-soft-fg));
 }
 @media (hover: hover) {
-  .ov-explore-toggle:hover,
   .ov-step:enabled:hover {
     background: rgb(var(--ui-accent-soft));
     color: rgb(var(--ui-accent-soft-fg));
@@ -52,9 +30,6 @@
 }
 .ov-explore [data-view='stars'] {
   min-height: 16rem;
-}
-.ov-explore [data-view='history'] {
-  min-height: 14rem;
 }
 .ov-explore [data-view] > section {
   animation: ov-explore-in 180ms var(--ov-ease);
@@ -67,7 +42,7 @@
 }
 .ov-day-controls {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto 9rem;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
   align-items: center;
   gap: 0.5rem;
 }
@@ -80,39 +55,30 @@
   cursor: pointer;
 }
 .ov-day-controls time {
-  padding: 0.375rem 0.5rem;
-  border-radius: 0.5rem;
-  background: rgb(var(--ui-accent-soft));
-  color: rgb(var(--ui-accent-soft-fg));
-  text-align: center;
+  font-size: 0.8125rem;
   white-space: nowrap;
+}
+/* Okun boş payı kartın iç çizgisini geçer, ucu yazılarla aynı hizada durur. */
+.ov-day-controls .ov-step:first-child {
+  margin-left: -0.6875rem;
 }
 .ov-day-values dl {
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem 1rem;
 }
 .ov-day-values dl > div {
   min-width: 0;
-  overflow-wrap: anywhere;
-  background: rgb(var(--ui-surface-2));
-  border-radius: 0.625rem;
-  padding: 0.625rem;
 }
 .ov-day-values dt {
-  min-height: 2rem;
   color: rgb(var(--ui-text-2));
-  font-weight: 600;
 }
 .ov-day-values dd {
   font-variant-numeric: tabular-nums;
 }
 .ov-day-values dd:first-of-type {
-  min-height: 1.875rem;
   line-height: 1.5rem;
-  font-weight: 650;
-  font-size: clamp(0.875rem, 2cqi, 1.125rem);
-}
-.ov-day-values dd svg {
-  flex-shrink: 0;
+  font-weight: 600;
+  font-size: 0.9375rem;
 }
 .ov-day-values dd:last-of-type {
   min-height: 1rem;

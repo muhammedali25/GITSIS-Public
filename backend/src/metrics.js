@@ -33,6 +33,7 @@ import {
 import { userPermissions, permits } from './permissions.js';
 import { assertClearance, currentClearance, getScopeValue, withAccessScope, MAX_DATA_LEVEL } from './access.js';
 import { XlsxStreamWriter, XLSX_STYLE } from './xlsxStream.js';
+import { addDays, localDay, localDayEnd, localDayStart, localMinute } from './localTime.js';
 import { notify } from './notifications.js';
 import { projectMembers } from './reviewCommon.js';
 import { DEFECT_OPEN, readableDefects } from './verification.js';
@@ -70,15 +71,17 @@ export const METRIC_KEYS = Object.freeze([
   'testsPassed',
   'testsFailed',
   'testsBlocked',
+  'testsProvisional',
   'testsNotRun',
   'testsStale',
   'openDefects',
 ]);
 export const LEVELS = ['1', '2', '3', '4', '5'];
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
-export const dayOf = (d = new Date()) => new Date(d).toISOString().slice(0, 10);
-const dayStart = (day) => new Date(`${day}T00:00:00.000Z`);
-const dayEnd = (day) => new Date(dayStart(day).getTime() + 86400000);
+// Ölçüm günü Türkiye günüdür. Eski satırlar UTC gününe göre kapanmıştır, yeniden hesaplanmaz.
+export const dayOf = localDay;
+const dayStart = localDayStart;
+const dayEnd = localDayEnd;
 
 // 50 madde (35): izlenebilirlik kapsama sayaclari. METRIC_KEYS disinda tutulur (pano / rapor
 // sozlesmesi degismez); anlik goruntuye yalniz GERCEK gunluk goruntude yazilir (`coverage: 1`).
@@ -151,6 +154,7 @@ export async function computeMetrics(db, pid, { documentId = null, maxLevel = 5,
               COUNT(*) FILTER (WHERE "verificationStatus" = 'Passed')::int AS passed,
               COUNT(*) FILTER (WHERE "verificationStatus" = 'Failed')::int AS failed,
               COUNT(*) FILTER (WHERE "verificationStatus" = 'Blocked')::int AS blocked,
+              COUNT(*) FILTER (WHERE "verificationStatus" = 'Provisional')::int AS provisional,
               COUNT(*) FILTER (WHERE "verificationStatus" = 'Not Run')::int AS notrun,
               COUNT(*) FILTER (WHERE "verificationStatus" = 'Stale')::int AS stale
          FROM "TestCase" WHERE "projectId" = $1 AND "deletedAt" IS NULL AND "clearanceLevel" <= $2 ${docFilter('id')}
@@ -249,6 +253,7 @@ export async function computeMetrics(db, pid, { documentId = null, maxLevel = 5,
     testsPassed: 'passed',
     testsFailed: 'failed',
     testsBlocked: 'blocked',
+    testsProvisional: 'provisional',
     testsNotRun: 'notrun',
     testsStale: 'stale',
   });
@@ -352,7 +357,7 @@ export async function runDailySnapshots(db, { now = new Date() } = {}) {
   const nowMs = now.getTime();
   for (const [key, at] of snapshotFailures) if (nowMs - at > 86400000) snapshotFailures.delete(key);
   const today = dayOf(now);
-  const day = dayOf(new Date(dayStart(today).getTime() - 86400000));
+  const day = addDays(today, -1);
   const closedAt = dayEnd(day);
   // Arsivdeki proje salt okunur: gunluk goruntu yazilmaz (icerigi zaten degismez).
   const ids = await activeProjectIds(db);
@@ -512,7 +517,7 @@ const dashboardView = (d) => ({
 
 async function trendFor(pid, level, { days, documentId = null, from = null, to = null }, included) {
   const end = to || dayOf();
-  const start = from || dayOf(new Date(dayStart(end).getTime() - (days - 1) * 86400000));
+  const start = from || addDays(end, -(days - 1));
   const actor = getScopeValue('readerId') ?? null;
   const rows = await prisma.$queryRaw`WITH chosen AS MATERIALIZED(
     SELECT s.*,gitsis_revision_metric_sources(s,${level}::int) AS sources FROM "MetricSnapshot" s
@@ -572,6 +577,7 @@ async function widgetData(req, pid, w, cache) {
           Blocked: m.testsBlocked,
           'Not Run': m.testsNotRun,
           Stale: m.testsStale,
+          ...(m.testsProvisional ? { Provisional: m.testsProvisional } : {}),
         },
       };
     if (w.metric === 'approval') return { buckets: { Approved: m.approved, Pending: m.requirements - m.approved } };
@@ -766,7 +772,7 @@ async function buildReportFor(member, pid, s, level) {
           await x.start();
           await x.addSheet('Kusurlar', { widths: [10, 50, 12, 12, 20] }, async (sh) => {
             await sh.addRow(['Kod', 'Başlık', 'Önem', 'Durum', 'Açılış'], XLSX_STYLE.HEADER_BLUE);
-            for (const d of rows) await sh.addRow([d.code, d.title, d.severity, d.status, d.createdAt.toISOString()]);
+            for (const d of rows) await sh.addRow([d.code, d.title, d.severity, d.status, localMinute(d.createdAt)]);
           });
           await x.finish();
         });
@@ -786,7 +792,7 @@ async function buildReportFor(member, pid, s, level) {
         await x.start();
         await x.addSheet('Döngü', { widths: [16, 50, 12, 10] }, async (sh) => {
           await sh.addRow([`${cycle.name}: ${progress.passed}/${progress.total} geçti`], XLSX_STYLE.TITLE);
-          await sh.addRow(['Test', 'Başlık', 'Sonuç', 'Bayat'], XLSX_STYLE.HEADER_BLUE);
+          await sh.addRow(['Test', 'Başlık', 'Sonuç', 'Güncel değil'], XLSX_STYLE.HEADER_BLUE);
           for (const r of rows) await sh.addRow([r.code, r.title, r.status, r.stale ? 'evet' : '']);
         });
         await x.finish();
@@ -1073,7 +1079,7 @@ export function metricsRouter() {
       )
         throw bad('Belge bulunamadı.', 404, 'DOCUMENT_NOT_FOUND');
       const to = parseDay(req.query.to, 'to') || dayOf();
-      const from = parseDay(req.query.from, 'from') || dayOf(new Date(dayStart(to).getTime() - 29 * 86400000));
+      const from = parseDay(req.query.from, 'from') || addDays(to, -29);
       if (from > to) throw bad('from, to tarihinden sonra olamaz.', 400, 'INVALID_FIELD');
       const level = currentClearance() ?? 1;
       // 50 madde (35): kapsama gecmisinin basladigi gun (ozellik yayinlandiktan sonraki ilk gercek goruntu).
@@ -1093,7 +1099,7 @@ export function metricsRouter() {
     wrap(async (req, res) => {
       await assertAggregateRead(req);
       const to = parseDay(req.query.to, 'to') || dayOf();
-      const from = parseDay(req.query.from, 'from') || dayOf(new Date(dayStart(to).getTime() - 29 * 86400000));
+      const from = parseDay(req.query.from, 'from') || addDays(to, -29);
       res.json(
         await volatilityOf(prisma, req.params.pid, {
           from: dayStart(from),

@@ -1,11 +1,13 @@
 // ============================================================================
-//  CompliancePage.jsx — Uyum Matrisi (sayfa anahtarı: compliance). Müşteri belgesinin madde
+//  CompliancePage.jsx — Uyum Matrisi (sayfa anahtarı: compliance). Seçilen belgenin madde
 //  madde uyum durumu, gerekçe, açıklama, sorumlu ve karşılayan gereksinimler (06 §9).
 //  Satır içi düzenleme (iyimser, expectedVersion), toplu atama, süzgeç, sunucu sayfalaması,
 //  XLSX / DOCX dışa aktarma. Düzenleme izni: edit_compliance; yoksa salt okunur.
 //  Hücre düzenleyicileri (durum hücresi, satır formu, toplu çubuk, hata alanı eşlemesi)
 //  components/matrix/compliance/ altındadır; Bağ matrisi de aynılarını kullanır.
 // ============================================================================
+import { FILL_PAGE, FILL_SCROLL } from '../../components/common/pageClasses.js'
+import { canExportDocumentScope } from '../../utils/documentExportScope.js'
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useApp } from '../../context/AppContext.jsx'
@@ -14,6 +16,7 @@ import { useLang } from '../../context/LanguageContext.jsx'
 import { useProject } from '../../context/ProjectContext.jsx'
 import { Button, EmptyState } from '../../components/ui/index.js'
 import * as chain from '../../services/chainService.js'
+import { foldLoose } from '../../utils/search.js'
 import {
   ChainPageHeader,
   ErrorBanner,
@@ -28,7 +31,7 @@ import {
   chainErrorText,
   warningsAfterSave,
 } from '../../components/chain/chainUtils.js'
-import { useCustomerDocs } from '../../components/chain/useCustomerDocs.js'
+import { isCustomerDoc, useCustomerDocs } from '../../components/chain/useCustomerDocs.js'
 import ComplianceStatusCell, {
   ComplianceWarnings,
 } from '../../components/matrix/compliance/ComplianceStatusCell.jsx'
@@ -221,12 +224,19 @@ const ComplianceRowView = memo(function ComplianceRowView({
 
 export default function CompliancePage() {
   const { t, lang } = useLang()
-  const { can } = useAuth()
+  const auth = useAuth()
+  const { can } = auth
   const { assignees } = useApp()
   const { activeProjectId: projectId } = useProject()
   const [params, setParams] = useSearchParams()
-  const { docs, loading: docsLoading } = useCustomerDocs(projectId)
-  const canEdit = can('edit_compliance')
+  const {
+    docs,
+    loading: docsLoading,
+    error: docsError,
+  } = useCustomerDocs(projectId, {
+    feature: null,
+  })
+  const trackedDocs = docs.filter((d) => isCustomerDoc(d))
   const members = useMemo(() => assignees || [], [assignees])
   const [systemTypes, setSystemTypes] = useState([])
   useEffect(() => {
@@ -246,12 +256,11 @@ export default function CompliancePage() {
     }
   }, [projectId])
 
-  const docParam = params.get('doc')
-  const [docId, setDocId] = useState(docParam || '')
-  useEffect(() => {
-    if (!docId && docs.length)
-      setDocId(docParam && docs.some((d) => d.id === docParam) ? docParam : docs[0].id)
-  }, [docs, docId, docParam])
+  // null = ilk açılış, boş değer = izlenen belgelerin tamamı.
+  const [selection, setSelection] = useState(params.get('doc'))
+  const docId = selection ?? trackedDocs[0]?.id ?? docs[0]?.id ?? ''
+  const tracked = docId ? trackedDocs.some((d) => d.id === docId) : trackedDocs.length > 0
+  const canEdit = tracked && can('edit_compliance')
 
   const [filters, setFilters] = useState({ status: '', responsibleId: '', warning: '', query: '' })
   const [rows, setRows] = useState([])
@@ -285,7 +294,7 @@ export default function CompliancePage() {
   }, [docId, filters.status, filters.responsibleId, filters.warning])
 
   const load = useCallback(async () => {
-    if (docsLoading || (!docId && docs.length)) return
+    if (docsLoading || !docs.length) return
     const my = ++epoch.current
     setLoading(true)
     setError('')
@@ -305,27 +314,31 @@ export default function CompliancePage() {
     } finally {
       if (my === epoch.current) setLoading(false)
     }
-  }, [projectId, queryParams, docsLoading, docId, docs.length, t])
+  }, [projectId, queryParams, docsLoading, docs.length, t])
   useEffect(() => {
     load()
   }, [load])
 
   const loadMore = async () => {
+    const my = epoch.current
     setLoadingMore(true)
     try {
       const r = await chain.getCompliance(projectId, { ...queryParams, limit: PAGE, cursor: next })
+      if (my !== epoch.current) return
       setRows((cur) => [...cur, ...(r.data || [])])
       setNext(r.nextCursor || null)
     } catch (e) {
-      setError(chainErrorText(e, t))
+      if (my === epoch.current) setError(chainErrorText(e, t))
     } finally {
       setLoadingMore(false)
     }
   }
 
   const refreshSummary = useCallback(async () => {
+    const my = epoch.current
     try {
       const r = await chain.getCompliance(projectId, { ...queryParams, limit: 1 })
+      if (my !== epoch.current) return
       setSummary(r.summary || null)
       setTotal(r.total ?? 0)
     } catch {
@@ -334,12 +347,10 @@ export default function CompliancePage() {
   }, [projectId, queryParams])
 
   const visible = useMemo(() => {
-    const q = filters.query.trim().toLocaleLowerCase('tr')
+    const q = foldLoose(filters.query).trim()
     if (!q) return rows
     return rows.filter((r) =>
-      `${r.text} ${r.clauseNo || ''} ${r.text_id} ${r.sectionNumber}`
-        .toLocaleLowerCase('tr')
-        .includes(q),
+      foldLoose(`${r.text} ${r.clauseNo || ''} ${r.text_id} ${r.sectionNumber}`).includes(q),
     )
   }, [rows, filters.query])
 
@@ -351,6 +362,8 @@ export default function CompliancePage() {
   // yeniden kaydetme yeni sürümle gider.
   const save = useCallback(
     async (row, patch, { fromEditor = false } = {}) => {
+      if (!canEdit) return
+      const my = epoch.current
       const before = row
       const c = row.compliance
       const body = complianceBody(c, patch)
@@ -370,6 +383,7 @@ export default function CompliancePage() {
       }))
       try {
         const res = await chain.putCompliance(projectId, row.requirementId, body)
+        if (my !== epoch.current) return
         replaceRow(row.requirementId, (r) => ({
           ...r,
           compliance: {
@@ -382,6 +396,7 @@ export default function CompliancePage() {
         setEditing(null)
         refreshSummary()
       } catch (e) {
+        if (my !== epoch.current) return
         replaceRow(row.requirementId, () => before)
         const kind = complianceFailureKind(e, { fromEditor })
         if (kind === 'conflict') {
@@ -399,7 +414,7 @@ export default function CompliancePage() {
         }
       }
     },
-    [projectId, members, refreshSummary, load, t],
+    [canEdit, projectId, members, refreshSummary, load, t],
   )
 
   // Hızlı durum: kural hatası (gerekçe / açıklama) olursa düzenleyici hatayla açılır.
@@ -452,21 +467,28 @@ export default function CompliancePage() {
   const warnings = summary?.warnings || {}
 
   const pickDoc = (id) => {
-    setDocId(id)
+    if (id === docId) return
+    epoch.current += 1
+    setSelection(id)
+    setRows([])
+    setEditing(null)
+    setSelected(new Set())
+    setNext(null)
+    setSummary(null)
+    setTotal(0)
     const sp = new URLSearchParams(params)
     if (id) sp.set('doc', id)
     else sp.delete('doc')
     setParams(sp, { replace: true })
   }
+  const canExport =
+    !docsLoading && (docId ? canExportDocumentScope(projectId, [docId], docs, auth) : tracked)
   const exportParams = { ...(docId ? { documentId: docId } : {}), lang }
-  // Başlıkta müşteri ve sistem belgesinin KULLANICININ verdiği ad / kısaltma (belge tipi satırları).
+  // İzlenmeyen tek belgeyi müşteri/sistem çifti olarak gösterme.
   const typeText = (x) => (x?.name ? `${x.name} (${x.shortCode})` : '')
-  const customerText = [
-    ...new Set((docId ? docs.filter((d) => d.id === docId) : docs).map((d) => typeText(d.type))),
-  ]
-    .filter(Boolean)
-    .join(', ')
-  const systemText = systemTypes.map(typeText).filter(Boolean).join(', ')
+  const sources = docId ? docs.filter((d) => d.id === docId) : trackedDocs
+  const customerText = [...new Set(sources.map((d) => typeText(d.type)))].filter(Boolean).join(', ')
+  const systemText = tracked ? systemTypes.map(typeText).filter(Boolean).join(', ') : ''
   const between = customerText
     ? systemText
       ? t('chain.cmp.between', { customer: customerText, system: systemText })
@@ -488,14 +510,18 @@ export default function CompliancePage() {
     return (
       <>
         <ChainPageHeader title={t('chain.cmp.title')} sub={t('chain.cmp.sub')} />
-        <EmptyState title={t('chain.cmp.noDocs')} hint={t('chain.cmp.noDocsHint')} />
+        {docsError ? (
+          <ErrorBanner className="mb-3">{chainErrorText(docsError, t)}</ErrorBanner>
+        ) : (
+          <EmptyState title={t('chain.cmp.noDocs')} hint={t('chain.cmp.noDocsHint')} />
+        )}
       </>
     )
 
   const cols = canEdit ? 9 : 7
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col" data-testid="compliance-page">
+    <div className={`flex min-h-0 flex-1 flex-col ${FILL_PAGE}`} data-testid="compliance-page">
       <ChainPageHeader
         title={t('chain.cmp.title')}
         sub={headerSub}
@@ -504,42 +530,48 @@ export default function CompliancePage() {
             <select
               value={docId}
               onChange={(e) => pickDoc(e.target.value)}
-              aria-label={t('chain.cmp.doc')}
+              aria-label={t('chain.cmp.sourceDoc')}
               data-testid="doc-picker"
               className="ui-focus h-8 max-w-[260px] rounded-md border border-ui-field bg-ui-surface px-2 text-[13px] text-ui-text"
             >
-              <option value="">{t('chain.cmp.allDocs')}</option>
+              {trackedDocs.length > 0 && <option value="">{t('chain.cmp.trackedDocs')}</option>}
               {docs.map((d) => (
                 <option key={d.id} value={d.id}>
                   {d.code} — {d.title}
                 </option>
               ))}
             </select>
-            <ExportButton
-              projectId={projectId}
-              path={chain.complianceExportPath}
-              params={{ ...exportParams, format: 'xlsx' }}
-              fallbackName="teknik-ister-dogrulama-matrisi.xlsx"
-              label="XLSX"
-              onError={setError}
-              testId="export-xlsx"
-            />
-            <ExportButton
-              projectId={projectId}
-              path={chain.complianceExportPath}
-              params={{ ...exportParams, format: 'docx' }}
-              fallbackName="teknik-ister-dogrulama-matrisi.docx"
-              label="DOCX"
-              onError={setError}
-              testId="export-docx"
-            />
+            {canExport && (
+              <ExportButton
+                projectId={projectId}
+                path={chain.complianceExportPath}
+                params={{ ...exportParams, format: 'xlsx' }}
+                fallbackName="teknik-ister-dogrulama-matrisi.xlsx"
+                label="XLSX"
+                onError={setError}
+                testId="export-xlsx"
+              />
+            )}
+            {canExport && (
+              <ExportButton
+                projectId={projectId}
+                path={chain.complianceExportPath}
+                params={{ ...exportParams, format: 'docx' }}
+                fallbackName="teknik-ister-dogrulama-matrisi.docx"
+                label="DOCX"
+                onError={setError}
+                testId="export-docx"
+              />
+            )}
           </>
         }
       />
-      <ErrorBanner onDismiss={() => setError('')}>{error}</ErrorBanner>
+      <ErrorBanner className="mb-3" onDismiss={() => setError('')}>
+        {error}
+      </ErrorBanner>
 
       {summary && (
-        <div className="space-y-2 px-4 pb-2" data-testid="compliance-summary">
+        <div className="space-y-2 pb-3" data-testid="compliance-summary">
           <div className="flex flex-wrap gap-2">
             <SummaryTile label={t('chain.cmp.total')} value={total0} testId="tile-total" />
             {COMPLIANCE_STATUS_KEYS.map((k) => (
@@ -561,7 +593,7 @@ export default function CompliancePage() {
       <div
         role="toolbar"
         aria-label={t('chain.cmp.filters')}
-        className="flex flex-wrap items-center gap-2 px-4 pb-2"
+        className="flex flex-wrap items-center gap-2 pb-3"
       >
         <input
           type="search"
@@ -634,7 +666,7 @@ export default function CompliancePage() {
         />
       )}
 
-      <div className="min-h-0 flex-1 overflow-auto px-4 pb-16">
+      <div className={FILL_SCROLL}>
         <div className="overflow-x-auto rounded-md border border-ui-line bg-ui-surface">
           <table
             className="w-full min-w-[1120px] border-collapse text-left"
@@ -689,10 +721,14 @@ export default function CompliancePage() {
               </tr>
             </thead>
             <tbody>
-              {!loading && visible.length === 0 && (
+              {!loading && !error && visible.length === 0 && (
                 <tr>
                   <td colSpan={cols} className="px-3 py-10 text-center text-[13px] text-ui-text-3">
-                    {t('chain.cmp.empty')}
+                    {t(
+                      docId && summary?.total === 0
+                        ? 'matrix.emptyRequirements'
+                        : 'chain.cmp.empty',
+                    )}
                   </td>
                 </tr>
               )}
@@ -702,7 +738,7 @@ export default function CompliancePage() {
                   row={r}
                   canEdit={canEdit}
                   selected={selected.has(r.requirementId)}
-                  editing={editing?.id === r.requirementId}
+                  editing={canEdit && editing?.id === r.requirementId}
                   error={editing?.id === r.requirementId ? editing.error : null}
                   draft={editing?.id === r.requirementId ? editing.draft : null}
                   members={members}

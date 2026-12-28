@@ -60,6 +60,8 @@ import {
 import { wordDiff } from './wordDiff.js';
 import { withProposalTableDiff } from './richDiff.js';
 import { cleanRichText } from './sanitize.js';
+import { tadHtml, tadMarks, tadVisibleText } from './tadRich.js';
+import { richContentForm } from './richText.js';
 import { itemUpdater } from './itemUpdaters.js';
 import { assertProposalTarget, assertQdmsItemEdit } from './qdmsGuard.js';
 import { notify, watchersOf } from './notifications.js';
@@ -84,10 +86,29 @@ function reasonFrom(req, input, label) {
   return t.slice(0, 500);
 }
 
+// Tables, links and pictures without their text and look.
+const STRUCTURE_TAG = /<\/?(?:table|thead|tbody|tfoot|tr|t[dh]|caption|a|img)\b[^>]*>/gi;
+const structureOf = (value) => (richContentForm(tadHtml(value) ?? '').match(STRUCTURE_TAG) ?? []).join('');
+
 function diffOf(item, field, a, b) {
   const { kind } = fieldDef(item, field);
   if (kind === 'html') return withProposalTableDiff(wordDiff(a, b), a, b);
-  return kind === 'text' ? wordDiff(a, b, { html: false }) : null;
+  let sides = [a, b];
+  if (kind === 'json') {
+    // Other attributes are shown as before and after values.
+    sides = sides.map((v) => JSON.parse(v) ?? '');
+    if (item.entityType !== 'testcase' || !sides.some((v) => tadHtml(v) !== null)) return null;
+    if (sides.some((v) => typeof v !== 'string')) return null;
+  } else if (kind !== 'text') return null;
+  const marks = tadMarks();
+  const [before, after] = sides.map((v) => tadVisibleText(v, marks));
+  const sameText = a !== b && before === after;
+  const structureChanged = sameText && structureOf(sides[0]) !== structureOf(sides[1]);
+  return {
+    ...wordDiff(before, after, { html: false }),
+    formattingOnly: sameText && !structureChanged,
+    structureChanged,
+  };
 }
 
 /** Oneri gorunumu. item verilirse guncel deger + bayatlik eklenir. */

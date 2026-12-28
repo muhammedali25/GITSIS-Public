@@ -48,10 +48,11 @@ export const PHASE0_STRINGS = {
 
     // --- Roller (proje bazlı) ---------------------------------------------
     'role.pm': 'Proje Yürütücüsü',
-    'role.pm.desc': 'Projeyi yönetir, üyeleri ve rollerini atar, tüm kayıtları onaylar.',
+    'role.pm.desc': 'Proje açar, projeye kişi ekler.',
     'role.system_engineer': 'Sistem Mühendisi',
     'role.developer': 'Geliştirici',
-    'role.admin': 'Yönetici',
+    'role.admin': 'Admin',
+    'role.yonetici': 'Yönetici',
     'topbar.projects': 'Projeler',
     'topbar.projectsTitle': 'Proje seçimine dön',
     'topbar.roleInProject': 'Bu projedeki rolünüz',
@@ -63,7 +64,7 @@ export const PHASE0_STRINGS = {
       'Önek her gereksinim, test ve sözlük kodunun parçası olur ve kimlikler değişmez; önek sonradan yalnızca proje ayarlarından, bilinçli olarak değiştirilebilir. Lütfen şimdi doğru girin.',
     'proj.prefixSuggested': 'Proje adından önerildi: {value}',
     'proj.prefixPh': 'Örn: PRJ-01',
-    'proj.details': 'Kimlik önekleri ve açıklama',
+    'proj.details': 'Kayıt numaraları (isteğe bağlı)',
     'proj.createDenied': 'Yeni proje açma yetkiniz yok.',
     'proj.emptyNoCreate':
       'Henüz bir projeye atanmadınız. Bir Proje Yürütücüsünün sizi projeye eklemesini isteyin.',
@@ -85,11 +86,12 @@ export const PHASE0_STRINGS = {
     'err.REPARENT_INVALID': 'Seçilen üst kayıt, alt kayıtların seviyesine uygun değil.',
     'err.INVALID_CHILD_POLICY': 'Alt kayıtlar için geçersiz bir işlem seçildi.',
     'err.PRIMARY_LINK_REQUIRED':
-      'Bu bağ, kaydın ağaçtaki tek üstünü belirlediği için kaldırılamaz. Önce kaydı başka bir üstün altına taşıyın.',
-    'err.DANGLING_RELATION': 'Bağlı kayıt bulunamadı; bağ geçersiz.',
+      'Bu bağlantı, kaydın ağaçtaki tek üstünü belirlediği için kaldırılamaz. Önce kaydı başka bir üstün altına taşıyın.',
+    'err.DANGLING_RELATION': 'Bağlı kayıt bulunamadı; bağlantı geçersiz.',
     'err.PARENT_MISSING': 'Üst kayıt bulunamadı.',
     'err.MAX_DEPTH': 'Hiyerarşi için izin verilen en büyük derinliğe ulaşıldı.',
-    'err.NO_LINKS_CREATED': 'Hiçbir bağ oluşturulamadı; seçimleri ve bağ kurallarını kontrol edin.',
+    'err.NO_LINKS_CREATED':
+      'Hiçbir bağlantı oluşturulamadı; seçimleri ve bağlantı kurallarını kontrol edin.',
     'err.VERSION_CONFLICT':
       'Kayıt siz düzenlerken başka biri tarafından değiştirildi. Güncel sürümü yükleyip yeniden deneyin.',
     'err.DUPLICATE_IDENTIFIER': 'Bu kimlik (kod) zaten kullanılıyor.',
@@ -101,7 +103,8 @@ export const PHASE0_STRINGS = {
     'err.INVALID_PAGINATION': 'Geçersiz sayfalama değeri.',
     'err.TEST_RUN_IMMUTABLE': 'Test koşumları kayıt altındadır ve değiştirilemez.',
     'err.VERDICT_REQUIRES_RUN': 'Test sonucu yalnızca bir test koşumuyla verilir.',
-    'err.FOUR_EYES': 'Dört göz ilkesi: kaydı değiştiren kişi aynı kayda onay oyu veremez.',
+    'err.FOUR_EYES':
+      'Yazdığınız ya da son değiştirdiğiniz kaydı siz onaylayamazsınız. Başka biri onaylamalı.',
     'err.SIGNATURE_REQUIRED': 'Bu oy için elektronik imza (parola) gerekir.',
     'err.SIGNATURE_INVALID': 'İmza doğrulanamadı; parolanızı kontrol edin.',
     'err.SIGNATURE_UNAVAILABLE': 'Bu hesap için elektronik imza kullanılamıyor.',
@@ -118,19 +121,19 @@ export const PHASE0_STRINGS = {
     'err.ADMIN_CREATE_PROJECT_FORBIDDEN':
       'Admin rolü proje açamaz. Bu rol yalnızca yönetim konsolunu kullanabilir.',
     'err.SYSTEM_ROLE_DEACTIVATION_DENIED': 'PM ve Admin rolleri pasifleştirilemez.',
-    'err.SYSTEM_ROLE_DELETION_DENIED': 'Sistem rolleri silinemez. Yalnızca pasifleştirilebilir.',
+    'err.SYSTEM_ROLE_DELETION_DENIED': 'Hazır roller silinmez, devre dışı bırakılabilir.',
     'err.ROLE_IN_USE': 'Rol kullanıldığı sürece silinemez. Önce rol atamalarını değiştirin.',
     'err.PROJECT_MEMBER_INELIGIBLE':
-      'Projeye yalnızca etkin ve yönetici olmayan hesaplar üye olarak eklenebilir.',
+      'Devre dışı hesaplar ve Admin rolündeki kişiler projeye eklenemez.',
     'err.PROJECT_LEAD_INELIGIBLE':
-      'Proje Yürütücüsü yalnızca etkin ve yönetici olmayan bir hesap olabilir.',
+      'Devre dışı hesaplar ve Admin rolündeki kişiler Proje Yürütücüsü olamaz.',
     'err.ROLE_REQUIRED': 'Bir rol seçmelisiniz.',
     'err.SESSION_REVOKED': 'Oturumunuz sonlandırıldı. Lütfen yeniden giriş yapın.',
     'err.PASSWORD_CHANGE_REQUIRED': 'Devam etmeden önce parolanızı değiştirmelisiniz.',
     'err.PASSWORD_UNCHANGED': 'Yeni parola eskisiyle aynı olamaz.',
     'err.CURRENT_PASSWORD_INVALID': 'Mevcut parola yanlış.',
     'err.DIRECTORY_FIELDS_MANAGED':
-      'Kurumsal hesabın parolasını dizin hizmeti yönetir. Rol atamak için roleKey kullanın.',
+      'Kurumsal hesabın parolasını dizin hizmeti yönetir. Rolü bu pencereden değiştirebilirsiniz.',
     'err.SELF_DEACTIVATION_DENIED': 'Kendi hesabınızı devre dışı bırakamazsınız.',
     'err.SELF_DELETION_DENIED': 'Kendi hesabınızı silemezsiniz.',
     'err.ADMIN_DELETION_DENIED': 'Admin hesabı silinemez.',
@@ -163,6 +166,16 @@ export const PHASE0_STRINGS = {
       'PDF okuma bileşeni yüklenemedi. Dosyanın metnini kopyalayıp aşağıdaki alana yapıştırın ya da .txt / .md dosyası kullanın.',
     'err.FILE_READ_FAILED': 'Dosya okunamadı.',
     'err.NO_ACTIVE_PROJECT': 'Etkin proje yok.',
+    'err.ROLE_NOT_HELD': 'Bu kişide seçilen rol yok. Rolü Admin verir.',
+    'err.ROLE_USED_IN_PROJECTS': 'Bu rol kişinin projelerinde kullanılıyor.',
+    'err.ROLE_CLOSE_CONFIRM': 'Bu rol kullanılıyor. Kapatmak için onay gerekir.',
+    'err.ROLE_GRANT_REQUIRED':
+      'Kişide başka rol kalmıyor. Yeni proje açma yetkisini verin ya da başka bir rol seçin.',
+    'err.ADMIN_ROLE_EXCLUSIVE': 'Admin rolü başka rolle birlikte verilemez.',
+    'err.LEGACY_ROLE': 'Bu eski rol yeni kişilere verilmiyor.',
+    'err.ASSIGNEE_CANNOT_EDIT':
+      'Seçtiğiniz kişi bu maddeye atanamaz. Projedeki rolü bu maddeyi yalnız okumaya izin veriyor.',
+    'err.EXPORT_TOO_LARGE': 'Dışa aktarılacak kayıt çok fazla. Süzgeci daraltıp yeniden deneyin.',
     'view.loadError': 'Görünümler yüklenemedi.',
 
     // --- Yapay zekâ kapalı (normal durum) ---------------------------------
@@ -173,6 +186,19 @@ export const PHASE0_STRINGS = {
     'file.chooseMany': 'Dosya seç',
     'file.none': 'Dosya seçilmedi',
     'file.many': '{n} dosya seçildi',
+    'file.corrupt.word':
+      "{name} açılamadı. Dosya bozuk olabilir. Word'de açıp yeniden kaydedin veya başka bir kopya seçin.",
+    'file.corrupt.excel':
+      "{name} açılamadı. Dosya bozuk olabilir. Excel'de açıp yeniden kaydedin veya başka bir kopya seçin.",
+    'file.corrupt.other': '{name} açılamadı. Dosya bozuk olabilir. Başka bir kopya seçin.',
+    'file.corrupt.stored':
+      '{name} kütüphaneye kaydedildi ama içeriği okunamadı. Dosya bozuk olabilir.',
+    'file.details': 'Ayrıntı',
+    'file.rejected.link':
+      'Kaydedilmedi. Excel hücrelerinde web ve e-posta bağlantısı kullanılamaz: {cells}. Hücreye sağ tıklayıp bağlantıyı kaldırın, yazı hücrede kalır. Sonra yeniden kaydedin.',
+    'file.rejected.formula':
+      'Kaydedilmedi. Bu formül kullanılamaz: {cells}. Formülü silin ya da sonucunu yazın, sonra yeniden kaydedin.',
+    'file.rejected.more': ' ve {n} hücre daha',
 
     // --- Çevrimdışı belge çıkarımı önerileri ------------------------------
     'doc.rec.none':
@@ -189,9 +215,9 @@ export const PHASE0_STRINGS = {
     // --- Değişiklik geçmişi: ham eylem kodu yerine okunur ad ---------------
     'audit.action.CREATE': 'Oluşturuldu',
     'audit.action.UPDATE': 'Güncellendi',
-    'audit.action.LINK': 'Bağ kuruldu',
+    'audit.action.LINK': 'Bağlantı kuruldu',
     'audit.action.DELETE': 'Silindi',
-    'audit.action.UNLINK': 'Bağ kaldırıldı',
+    'audit.action.UNLINK': 'Bağlantı kaldırıldı',
     'audit.action.ATTRIBUTE_DELETE': 'Öznitelik silindi',
     'audit.action.ROLE_DELETE': 'Rol silindi',
     'audit.action.FIELD_DELETE': 'Konu alanı silindi',
@@ -219,7 +245,7 @@ export const PHASE0_STRINGS = {
     'audit.action.SPLIT': 'Bölündü',
     'audit.action.RENAME': 'Yeniden adlandırıldı',
     'audit.action.IMPORT': 'İçe aktarıldı',
-    'audit.action.RESTORE': 'Geri yüklendi',
+    'audit.action.RESTORE': 'Çöp kutusundan geri yüklendi',
     'audit.action.PURGE': 'Kalıcı silindi',
     'audit.action.ASSIGN': 'Atandı',
     'audit.action.AUTO_STATUS': 'Otomatik durum',
@@ -235,7 +261,7 @@ export const PHASE0_STRINGS = {
     'audit.action.PROJECT_CREATE': 'Proje oluşturuldu',
     'audit.action.SEED': 'Başlangıç verisi',
     'audit.action.RESET': 'Sıfırlandı',
-    'navmgr.groupLabel': 'grup',
+    'navmgr.groupLabel': 'Grup',
     'attr.builtin.priority': 'Öncelik',
     'attr.builtin.dal_level': 'DAL Seviyesi',
   },
@@ -279,10 +305,11 @@ export const PHASE0_STRINGS = {
     'dal.title': 'DO-178C Design Assurance Level (DAL)',
 
     'role.pm': 'Project Manager',
-    'role.pm.desc': 'Manages the project, assigns members and their roles, approves all records.',
+    'role.pm.desc': 'Creates projects and adds people.',
     'role.system_engineer': 'System Engineer',
     'role.developer': 'Developer',
-    'role.admin': 'Administrator',
+    'role.admin': 'Admin',
+    'role.yonetici': 'Manager (all projects)',
     'topbar.projects': 'Projects',
     'topbar.projectsTitle': 'Back to project selection',
     'topbar.roleInProject': 'Your role in this project',
@@ -293,7 +320,7 @@ export const PHASE0_STRINGS = {
       'The prefix becomes part of every requirement, test and glossary id, and ids never change; later it can only be changed deliberately from project settings. Please enter it correctly now.',
     'proj.prefixSuggested': 'Suggested from the project name: {value}',
     'proj.prefixPh': 'E.g.: PRJ-01',
-    'proj.details': 'Identifier prefixes and description',
+    'proj.details': 'Record numbers (optional)',
     'proj.createDenied': 'You are not allowed to create projects.',
     'proj.emptyNoCreate':
       'You have not been assigned to a project yet. Ask a project manager to add you to one.',
@@ -329,7 +356,8 @@ export const PHASE0_STRINGS = {
     'err.INVALID_PAGINATION': 'Invalid pagination value.',
     'err.TEST_RUN_IMMUTABLE': 'Test runs are on record and cannot be changed.',
     'err.VERDICT_REQUIRES_RUN': 'A test result can only be given by a test run.',
-    'err.FOUR_EYES': 'Four-eyes principle: the person who changed the record cannot approve it.',
+    'err.FOUR_EYES':
+      'You cannot approve a record you wrote or last changed. Someone else must approve it.',
     'err.SIGNATURE_REQUIRED': 'An electronic signature (password) is required for this vote.',
     'err.SIGNATURE_INVALID': 'The signature could not be verified; check your password.',
     'err.SIGNATURE_UNAVAILABLE': 'Electronic signatures are not available for this account.',
@@ -346,20 +374,20 @@ export const PHASE0_STRINGS = {
     'err.ADMIN_CREATE_PROJECT_FORBIDDEN':
       'The administrator role cannot create projects. It can only use the admin console.',
     'err.SYSTEM_ROLE_DEACTIVATION_DENIED': 'The PM and administrator roles cannot be deactivated.',
-    'err.SYSTEM_ROLE_DELETION_DENIED':
-      'System roles cannot be deleted. They can only be deactivated.',
+    'err.SYSTEM_ROLE_DELETION_DENIED': 'Built-in roles cannot be deleted. You can disable them.',
     'err.ROLE_IN_USE':
       'This role cannot be deleted while assigned. Change the role assignments first.',
     'err.PROJECT_MEMBER_INELIGIBLE':
-      'Only active non-administrator accounts can be added as project members.',
-    'err.PROJECT_LEAD_INELIGIBLE': 'A project manager must be an active non-administrator account.',
+      'Disabled accounts and people with the Admin role cannot be added to a project.',
+    'err.PROJECT_LEAD_INELIGIBLE':
+      'Disabled accounts and people with the Admin role cannot be project managers.',
     'err.ROLE_REQUIRED': 'You must select a role.',
     'err.SESSION_REVOKED': 'Your session was ended. Please sign in again.',
     'err.PASSWORD_CHANGE_REQUIRED': 'You must change your password before continuing.',
     'err.PASSWORD_UNCHANGED': 'The new password cannot be the same as the old one.',
     'err.CURRENT_PASSWORD_INVALID': 'The current password is wrong.',
     'err.DIRECTORY_FIELDS_MANAGED':
-      'The directory manages this account’s password. Use roleKey to assign a role.',
+      'The directory manages this account’s password. You can change the roles here.',
     'err.SELF_DEACTIVATION_DENIED': 'You cannot deactivate your own account.',
     'err.SELF_DELETION_DENIED': 'You cannot delete your own account.',
     'err.ADMIN_DELETION_DENIED': 'An administrator account cannot be deleted.',
@@ -393,6 +421,17 @@ export const PHASE0_STRINGS = {
       'The PDF reader could not be loaded. Copy the document text into the field below, or use a .txt / .md file.',
     'err.FILE_READ_FAILED': 'The file could not be read.',
     'err.NO_ACTIVE_PROJECT': 'There is no active project.',
+    'err.ROLE_NOT_HELD': 'This person does not have the selected role. An Admin assigns it.',
+    'err.ROLE_USED_IN_PROJECTS': "This role is used in the person's projects.",
+    'err.ROLE_CLOSE_CONFIRM': 'This role is in use. Confirm to disable it.',
+    'err.ROLE_GRANT_REQUIRED':
+      'No other role is left. Allow creating projects or choose another role.',
+    'err.ADMIN_ROLE_EXCLUSIVE': 'The Admin role cannot be combined with other roles.',
+    'err.LEGACY_ROLE': 'This older role is no longer assigned to people.',
+    'err.ASSIGNEE_CANNOT_EDIT':
+      'The person you selected cannot be assigned to this item. Their role in the project only allows reading it.',
+    'err.EXPORT_TOO_LARGE':
+      'There are too many records to export. Narrow the filter and try again.',
     'view.loadError': 'Views could not be loaded.',
 
     'doc.ai.disabledNote':
@@ -402,6 +441,20 @@ export const PHASE0_STRINGS = {
     'file.chooseMany': 'Choose files',
     'file.none': 'No file chosen',
     'file.many': '{n} files chosen',
+    'file.corrupt.word':
+      '{name} could not be opened. The file may be damaged. Open it in Word and save it again, or choose another copy.',
+    'file.corrupt.excel':
+      '{name} could not be opened. The file may be damaged. Open it in Excel and save it again, or choose another copy.',
+    'file.corrupt.other':
+      '{name} could not be opened. The file may be damaged. Choose another copy.',
+    'file.corrupt.stored':
+      '{name} was saved to the library, but its content could not be read. The file may be damaged.',
+    'file.details': 'Details',
+    'file.rejected.link':
+      'Not saved. Web and email links cannot be used in spreadsheet cells: {cells}. Right-click the cell and remove the link. The text stays in the cell. Then save again.',
+    'file.rejected.formula':
+      'Not saved. This formula cannot be used: {cells}. Delete it or type its result, then save again.',
+    'file.rejected.more': ' and {n} more',
 
     'doc.rec.none':
       'No clear requirement sentence using obligation language such as “shall” was found in the document. Rewriting the sentences in DO-178C “shall” language is recommended.',
@@ -447,7 +500,7 @@ export const PHASE0_STRINGS = {
     'audit.action.SPLIT': 'Split',
     'audit.action.RENAME': 'Renamed',
     'audit.action.IMPORT': 'Imported',
-    'audit.action.RESTORE': 'Restored',
+    'audit.action.RESTORE': 'Restored from trash',
     'audit.action.PURGE': 'Permanently deleted',
     'audit.action.ASSIGN': 'Assigned',
     'audit.action.AUTO_STATUS': 'Automatic status',
@@ -463,7 +516,7 @@ export const PHASE0_STRINGS = {
     'audit.action.PROJECT_CREATE': 'Project created',
     'audit.action.SEED': 'Seed data',
     'audit.action.RESET': 'Reset',
-    'navmgr.groupLabel': 'group',
+    'navmgr.groupLabel': 'Group',
     'attr.builtin.priority': 'Priority',
     'attr.builtin.dal_level': 'DAL Level',
   },

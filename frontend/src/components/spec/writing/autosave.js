@@ -16,6 +16,8 @@ import { entityOfNode } from './writingModel.js'
 
 /** Son tuştan sonra bekleme (ms). */
 export const AUTOSAVE_DELAY_MS = 2000
+// Bağlantı yokken otomatik kaydın yeniden deneme aralığı.
+export const OFFLINE_RETRY_MS = 10 * 1000
 /** Kullanıcı tercihi (utils/uiPrefs.js, kullanıcı başına). */
 export const AUTOSAVE_PREF = 'writingAutosave'
 
@@ -113,4 +115,7 @@ export function autosaveBlockReason({ enabled, cur, values, node, ctx }) {
 
 /** Ağ hatası mı (yanıt yok)? Şerit "Çevrimdışı — kaydedilemedi" der, düzenleyiciye hata yazılmaz. */
 export const isOfflineError = (err) =>
-  Boolean(err) && !err.status && err.name !== 'CanceledError' && !err.code
+  Boolean(err) &&
+  !err.status &&
+  err.name !== 'CanceledError' &&
+  (!err.code || err.code === 'ERR_NETWORK')

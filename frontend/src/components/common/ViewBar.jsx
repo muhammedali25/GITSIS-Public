@@ -10,31 +10,20 @@
 //  Bu bilesen SUNUM katmanidir: durum ve kalicilik hooks/useEntityViews.js
 //  icindedir (FilterBar ile useEntityFilters iliskisinin aynisi).
 //
-//  Kaydedilmemis degisiklik (dirty) secim kutusunda "•" ile isaretlenir ve
-//  "Guncelle" butonu etkinlesir — kullanici neyi kaydetmedigini gorur.
+//  Kaydetme, ad degistirme, varsayilan yapma ve silme secim kutusunun yanindaki
+//  "Görünümler" menusundedir (ViewMenu.jsx).
 // ============================================================================
+import { BAR_ICONS } from './actionIcons.js'
 import { useEffect, useId, useRef, useState } from 'react'
-import Modal from './Modal.jsx'
-import { IconList, IconChevron, IconTrash, IconCheck } from './Icons.jsx'
+import ViewMenu from './ViewMenu.jsx'
+import { IconChevron } from './Icons.jsx'
 import { useLang } from '../../context/LanguageContext.jsx'
-import { foldForSearch } from '../../utils/search.js'
 import {
   PAGE_SIZES,
   moveColumn,
   toggleColumn,
   sortOptionsFromCatalog,
 } from '../../utils/viewConfig.js'
-
-function copyName(name, views) {
-  const original = name.trim()
-  const suffix = /^(.+) \((\d+)\)$/.exec(original)
-  const numbered = suffix && Number.isSafeInteger(Number(suffix[2]) + views.length + 1)
-  const base = numbered ? suffix[1].trimEnd() : original
-  let n = numbered ? Math.max(2, Number(suffix[2]) + 1) : 2
-  const taken = new Set(views.map((v) => foldForSearch(v.name.trim())))
-  while (taken.has(foldForSearch(`${base} (${n})`))) n++
-  return `${base} (${n})`
-}
 
 export default function ViewBar({
   views = [],
@@ -49,9 +38,11 @@ export default function ViewBar({
   onRowLayout,
   onSave, // secili gorunumu guncelle
   onSaveAs, // (name, { scope, isDefault }) => Promise
+  onRename, // (name) => Promise; verilmezse satır çizilmez
   onMakeDefault,
   onDelete,
   canShare = false, // proje geneli (paylasilan) gorunum olusturabilir mi (PM)
+  children = null, // süzgeçler: görünüm seçimi ile sütun düzeni arasında, aynı satırda
 }) {
   const { t } = useLang()
   const [open, setOpen] = useState(false)
@@ -67,12 +58,6 @@ export default function ViewBar({
     }
     setOpen((v) => !v)
   }
-  const [saveOpen, setSaveOpen] = useState(false)
-  const [name, setName] = useState('')
-  const [scope, setScope] = useState('user')
-  const [makeDefault, setMakeDefault] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const [err, setErr] = useState(null)
   const panelRef = useRef(null)
   const columnId = useId()
 
@@ -97,35 +82,6 @@ export default function ViewBar({
   const lockedOf = (c) => Boolean(catalog.find((x) => x.key === c.key)?.locked)
   const sortOptions = sortOptionsFromCatalog(catalog, t)
 
-  const run = async (fn) => {
-    setBusy(true)
-    setErr(null)
-    try {
-      await fn()
-      return true
-    } catch (e) {
-      setErr(e?.message || t('sv.error'))
-      return false
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const openSaveAs = () => {
-    setName(selected ? copyName(selected.name, views) : '')
-    setScope('user')
-    setMakeDefault(false)
-    setErr(null)
-    setSaveOpen(true)
-  }
-
-  const submitSaveAs = async (e) => {
-    e.preventDefault()
-    if (!name.trim()) return
-    const ok = await run(() => onSaveAs(name.trim(), { scope, isDefault: makeDefault }))
-    if (ok) setSaveOpen(false)
-  }
-
   const personal = views.filter((v) => v.scope !== 'project')
   const shared = views.filter((v) => v.scope === 'project')
   const option = (v) => (
@@ -136,22 +92,42 @@ export default function ViewBar({
   )
 
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <label className="sr-only" htmlFor="view-select">
-        {t('sv.label')}
-      </label>
-      <select
-        id="view-select"
-        className="input !w-auto !py-1.5 text-sm"
-        value={selectedId || ''}
-        onChange={(e) => onSelect(e.target.value)}
-        data-testid="view-select"
-        aria-label={t('sv.label')}
-      >
-        <option value="">{t('sv.none')}</option>
-        {personal.length > 0 && <optgroup label={t('sv.mine')}>{personal.map(option)}</optgroup>}
-        {shared.length > 0 && <optgroup label={t('sv.shared')}>{shared.map(option)}</optgroup>}
-      </select>
+    <div className={`flex flex-wrap items-center gap-2 ${children ? 'min-w-0 flex-1' : ''}`}>
+      {/* Süzgeç satırında kayıtlı görünüm yokken boş seçim kutusu yer tutmaz; ilk görünüm yer imiyle kaydedilir. */}
+      {(!children || views.length > 0) && (
+        <>
+          <label className="sr-only" htmlFor="view-select">
+            {t('sv.label')}
+          </label>
+          <select
+            id="view-select"
+            className="input !w-auto max-w-44 !py-1.5 text-sm"
+            value={selectedId || ''}
+            onChange={(e) => onSelect(e.target.value)}
+            data-testid="view-select"
+            aria-label={t('sv.label')}
+          >
+            <option value="">{t('sv.none')}</option>
+            {personal.length > 0 && (
+              <optgroup label={t('sv.mine')}>{personal.map(option)}</optgroup>
+            )}
+            {shared.length > 0 && <optgroup label={t('sv.shared')}>{shared.map(option)}</optgroup>}
+          </select>
+        </>
+      )}
+
+      <ViewMenu
+        selected={selected}
+        dirty={dirty}
+        canEdit={Boolean(selected) && (selected.scope !== 'project' || canShare)}
+        canShare={canShare}
+        names={views.map((v) => v.name)}
+        onSaveAs={onSaveAs}
+        onSave={onSave}
+        onRename={onRename}
+        onMakeDefault={onMakeDefault}
+        onDelete={onDelete}
+      />
 
       {dirty && (
         <span
@@ -162,16 +138,19 @@ export default function ViewBar({
         </span>
       )}
 
-      <div className="relative" ref={panelRef}>
+      {children}
+
+      <div className={`relative ${children ? 'ml-auto' : ''}`} ref={panelRef}>
         <button
           type="button"
           onClick={toggleOpen}
           aria-expanded={open}
           aria-haspopup="true"
           data-testid="view-toggle"
+          data-icon-only=""
           className={`btn-secondary !py-1.5 text-sm ${open ? 'ring-2 ring-brand-400' : ''}`}
         >
-          <IconList size={16} />
+          <BAR_ICONS.layout size={16} />
           {t('sv.layout')}
           <IconChevron size={13} className={open ? '-rotate-90' : 'rotate-90'} />
         </button>
@@ -296,114 +275,9 @@ export default function ViewBar({
                 </select>
               </label>
             </div>
-
-            {/* --- Gorunum eylemleri --- */}
-            <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-200 pt-2.5 dark:border-slate-700">
-              <button
-                type="button"
-                className="btn-primary !py-1 text-sm disabled:opacity-40"
-                onClick={openSaveAs}
-                disabled={busy}
-                data-testid="view-save-as"
-              >
-                {t('sv.saveAs')}
-              </button>
-              <button
-                type="button"
-                className="btn-secondary !py-1 text-sm disabled:opacity-40"
-                onClick={() => run(onSave)}
-                disabled={!selected || !dirty || busy}
-                data-testid="view-save"
-              >
-                {t('sv.save')}
-              </button>
-              <button
-                type="button"
-                className="btn-ghost !py-1 text-sm disabled:opacity-40"
-                onClick={() => run(onMakeDefault)}
-                disabled={!selected || selected.isDefault || busy}
-                data-testid="view-make-default"
-              >
-                <IconCheck size={14} /> {t('sv.makeDefault')}
-              </button>
-              <button
-                type="button"
-                className="btn-ghost !py-1 text-sm text-rose-500 disabled:opacity-40"
-                onClick={() => run(onDelete)}
-                disabled={!selected || busy}
-                data-testid="view-delete"
-              >
-                <IconTrash size={14} /> {t('sv.delete')}
-              </button>
-            </div>
-            {err && <p className="mt-2 text-xs text-rose-500">{err}</p>}
           </div>
         )}
       </div>
-
-      <Modal
-        open={saveOpen}
-        onClose={() => setSaveOpen(false)}
-        title={t('sv.saveTitle')}
-        subtitle={t('sv.saveSub')}
-        maxWidth="max-w-md"
-      >
-        <form onSubmit={submitSaveAs} className="space-y-3">
-          <label className="block">
-            <span className="mb-1 block text-sm font-semibold text-slate-600 dark:text-slate-300">
-              {t('sv.name')}
-            </span>
-            <input
-              className="input"
-              value={name}
-              autoFocus
-              onChange={(e) => setName(e.target.value)}
-              placeholder={t('sv.namePh')}
-              data-testid="view-name"
-            />
-          </label>
-          {canShare && (
-            <label className="block">
-              <span className="mb-1 block text-sm font-semibold text-slate-600 dark:text-slate-300">
-                {t('sv.scope')}
-              </span>
-              <select
-                className="input"
-                value={scope}
-                onChange={(e) => setScope(e.target.value)}
-                data-testid="view-scope"
-              >
-                <option value="user">{t('sv.scopeUser')}</option>
-                <option value="project">{t('sv.scopeProject')}</option>
-              </select>
-            </label>
-          )}
-          <label className="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-300">
-            <input
-              type="checkbox"
-              className="h-4 w-4 rounded border-slate-300 accent-brand-600 dark:border-slate-600"
-              checked={makeDefault}
-              onChange={(e) => setMakeDefault(e.target.checked)}
-              data-testid="view-default-check"
-            />
-            {t('sv.makeDefault')}
-          </label>
-          {err && <p className="text-xs text-rose-500">{err}</p>}
-          <div className="flex justify-end gap-2 pt-1">
-            <button type="button" className="btn-ghost" onClick={() => setSaveOpen(false)}>
-              {t('common.close')}
-            </button>
-            <button
-              type="submit"
-              className="btn-primary disabled:opacity-40"
-              disabled={!name.trim() || busy}
-              data-testid="view-save-confirm"
-            >
-              {t('sv.save')}
-            </button>
-          </div>
-        </form>
-      </Modal>
     </div>
   )
 }

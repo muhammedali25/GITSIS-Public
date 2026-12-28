@@ -77,6 +77,8 @@ export default function SpecActionToast({ notice, onClose }) {
             className="ui-focus shrink-0 rounded-md border border-ui-field px-2.5 py-1 text-sm font-semibold text-ui-text hover:bg-ui-surface-2 disabled:opacity-50"
             onClick={runUndo}
             data-testid="spec-action-toast-undo"
+            aria-keyshortcuts="Control+Z Meta+Z"
+            title="Ctrl+Z / ⌘Z"
           >
             {t('spec.toast.undo')}
           </button>

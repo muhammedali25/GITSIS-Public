@@ -41,9 +41,17 @@ import {
   reasonOf,
 } from './chainCommon.js';
 import { loadDocument, loadDocumentForWrite, withDocumentWriter, DOC_LIST_MAX } from './specDocuments.js';
+import { assertReviewReasonTx } from './changeNotePolicy.js';
 import { coverageForLinks } from './documentLinkCoverage.js';
-import { ensureItemLinkRulesTx } from './documentLinkRules.js';
-import { documentMapExtrasRouter, MAP_COLORS, annotationView } from './documentMapExtras.js';
+import { ensureItemLinkRulesTx, reversedVerificationTx } from './documentLinkRules.js';
+import {
+  ANNOTATION_MAX,
+  MAP_COLORS,
+  annotationSize,
+  annotationView,
+  documentMapExtrasRouter,
+} from './documentMapExtras.js';
+import { qdmsContentLocked, qdmsGuardsFor } from './qdmsGuard.js';
 import { approvalState, DOCUMENT_STATUS_OF_CATEGORY, loadWorkflowModel } from './workflow.js';
 
 export const DOCUMENT_LINK_KINDS = ['satisfies', 'verifies', 'references', 'appendix', 'derived', 'supports', 'other'];
@@ -166,7 +174,7 @@ async function assertAcyclicTx(tx, pid, fromId, toId, excludeLinkId = null) {
   const stack = [toId];
   while (stack.length) {
     const cur = stack.pop();
-    if (cur === fromId) throw bad('Bu bağ dokümanlar arasında döngü oluşturur.', 409, 'DOCUMENT_LINK_CYCLE');
+    if (cur === fromId) throw bad('Bu bağlantı dokümanlar arasında döngü oluşturur.', 409, 'DOCUMENT_LINK_CYCLE');
     for (const next of out.get(cur) || []) {
       if (seen.has(next)) continue;
       seen.add(next);
@@ -244,6 +252,10 @@ export async function setParentDocumentTx(
     claimedPrevious && readable.has(claimedPrevious)
       ? claimedPrevious
       : (structural.map((l) => l.toDocumentId).find((id) => readable.has(id)) ?? null);
+  // Bağın iki ucu da değişmiş sayılır. Zaten kurulu olan bağ için gerekçe sorulmaz.
+  const removes = previousParentId && previousParentId !== parentId;
+  const adds = parentId && !structural.some((l) => l.toDocumentId === parentId);
+  if (removes || adds) await assertReviewReasonTx(tx, [docId, removes && previousParentId, adds && parentId]);
   const code = await codesOf(tx, pid, [docId, previousParentId, parentId].filter(Boolean));
   if (previousParentId && previousParentId !== parentId) {
     const old = await tx.documentLink.findMany({
@@ -260,7 +272,7 @@ export async function setParentDocumentTx(
         actor,
         code,
         oldValue: linkAuditValue(l),
-        message: `Belge bağı kaldırıldı (üst belge değişti): ${code(l.fromDocumentId)} «${l.kind}» ${code(l.toDocumentId)}.`,
+        message: `Belge bağlantısı kaldırıldı (üst belge değişti): ${code(l.fromDocumentId)} «${l.kind}» ${code(l.toDocumentId)}.`,
       });
     }
   }
@@ -291,7 +303,7 @@ export async function setParentDocumentTx(
         actor,
         code,
         newValue: linkAuditValue(link),
-        message: `Belge bağı kuruldu (üst belge): ${code(docId)} «${link.kind}» ${code(parentId)}.`,
+        message: `Belge bağlantısı kuruldu (üst belge): ${code(docId)} «${link.kind}» ${code(parentId)}.`,
       });
     }
     // Istenen ust belge birincil olsun: bag en eski satisfies/verifies bagindan once tarihlenir.
@@ -346,7 +358,7 @@ function writeLink(req, pid, run) {
 /** Uçlardan biri okunamıyorsa bağ yokmuş gibi 404 döner. */
 async function loadLinkForWrite(tx, pid, linkId, req) {
   const link = await tx.documentLink.findFirst({ where: { id: String(linkId), projectId: pid } });
-  const missing = () => bad('Doküman bağı bulunamadı.', 404, 'DOCUMENT_LINK_NOT_FOUND');
+  const missing = () => bad('Doküman bağlantısı bulunamadı.', 404, 'DOCUMENT_LINK_NOT_FOUND');
   if (!link) throw missing();
   try {
     const to = await loadDocument(pid, link.toDocumentId, tx);
@@ -369,7 +381,7 @@ async function assertNoDuplicateTx(tx, pid, fromId, toId, kind, excludeId = null
     },
     select: { id: true },
   });
-  if (dup) throw bad('Bu doküman bağı zaten var.', 409, 'DOCUMENT_LINK_EXISTS', { linkId: dup.id });
+  if (dup) throw bad('Bu doküman bağlantısı zaten var.', 409, 'DOCUMENT_LINK_EXISTS', { linkId: dup.id });
 }
 
 function colorOf(v) {
@@ -389,7 +401,7 @@ function finiteCoord(v, label) {
 // ---------------------------------------------------------------------------
 /**
  * Belge bağını İŞLEM İÇİNDE kurar (yinelenme + döngü denetimi, üst belge eşitlemesi, denetim kaydı).
- * `from` / `to`: çağıranın zaten yetki ve görünürlük denetiminden geçirdiği belge satırları ({ id, code }).
+ * `from` / `to`: çağıranın yetki ve görünürlük denetiminden geçirdiği belge satırları ({ id, code, typeKey }).
  * POST /document-links ve POST /spec-documents `linkTo` dalı aynı yolu kullanır.
  */
 export async function createDocumentLinkTx(
@@ -397,10 +409,31 @@ export async function createDocumentLinkTx(
   pid,
   { from, to, kind, customName, note = '', actor, canManageModel = false, restoredCreatedAt = null },
 ) {
-  if (!DOCUMENT_LINK_KINDS.includes(kind)) throw bad('Geçersiz bağ türü.', 400, 'INVALID_FIELD');
+  if (!DOCUMENT_LINK_KINDS.includes(kind)) throw bad('Geçersiz bağlantı türü.', 400, 'INVALID_FIELD');
   if (from.id === to.id) throw bad('Doküman kendisine bağlanamaz.', 400, 'DOCUMENT_LINK_SELF');
   await assertNoDuplicateTx(tx, pid, from.id, to.id, kind);
   if (isStructural(kind)) await assertAcyclicTx(tx, pid, from.id, to.id);
+  if (kind === 'verifies' && (await reversedVerificationTx(tx, pid, from, to))) {
+    // A client-supplied timestamp alone must not turn a new link into a legacy undo.
+    const deleted =
+      restoredCreatedAt &&
+      (await tx.auditLog.findFirst({
+        where: {
+          projectId: pid,
+          entityType: 'document-link',
+          action: 'DOCUMENT_LINK_DELETE',
+          oldValue: auditValue(linkAuditValue({ fromDocumentId: from.id, toDocumentId: to.id, kind, note })),
+        },
+        select: { id: true },
+      }));
+    if (!deleted)
+      throw bad(
+        'Test dokümanı gereksinim dokümanını doğrular. Bağlantının yönünü çevirin.',
+        400,
+        'DOCUMENT_LINK_VERIFY_DIRECTION',
+      );
+  }
+  await assertReviewReasonTx(tx, [from.id, to.id]);
   const l = await tx.documentLink.create({
     data: {
       projectId: pid,
@@ -419,8 +452,8 @@ export async function createDocumentLinkTx(
     code: (id) => (id === from.id ? from.code : to.code),
     newValue: linkAuditValue(l),
     message: restoredCreatedAt
-      ? `Doküman bağı geri yüklendi (silme geri alındı; ilk kuruluş zamanı ${restoredCreatedAt.toISOString()} korundu): ${from.code} «${kind}» ${to.code}.`
-      : `Doküman bağı kuruldu: ${from.code} «${kind}» ${to.code}.`,
+      ? `Doküman bağlantısı geri yüklendi (silme geri alındı; ilk kuruluş zamanı ${restoredCreatedAt.toISOString()} korundu): ${from.code} «${kind}» ${to.code}.`
+      : `Doküman bağlantısı kuruldu: ${from.code} «${kind}» ${to.code}.`,
   });
   // SOZLESME §4: iki belgenin maddeleri arasinda bag kurulabilsin (eksik `allowed` kurallar; kural silinmez).
   // Yetkisiz cagiranda kural eklenmez; eksikler `missingRules` olarak yanita gider.
@@ -437,16 +470,26 @@ export async function createDocumentLinkTx(
 }
 
 /** Tekilleştirilmiş ve doğrulanmış konumları tek SQL deyiminde yazar. */
+function frameIdsOf(list) {
+  if (!Array.isArray(list) || list.length > ANNOTATION_MAX)
+    throw bad('outsideFrames bir dizi olmalı.', 400, 'INVALID_FIELD');
+  return [...new Set(list.map((id) => idOf(id, 'outsideFrames')))];
+}
+
 export function upsertMapPositions(db, pid, positions) {
   return db.$executeRaw`
     WITH positions AS (
       SELECT * FROM jsonb_to_recordset(${JSON.stringify(positions)}::jsonb)
-        AS p(id text, x float8, y float8, color text)
+        AS p(id text, x float8, y float8, color text, outside jsonb)
     )
-    INSERT INTO "DocumentMapPosition" ("documentId", "projectId", x, y, color, "updatedAt")
-    SELECT id, ${pid}::text, x, y, COALESCE(color, ''), CURRENT_TIMESTAMP FROM positions
+    INSERT INTO "DocumentMapPosition" ("documentId", "projectId", x, y, color, "outsideFrames", "updatedAt")
+    SELECT id, ${pid}::text, x, y, COALESCE(color, ''),
+      ARRAY(SELECT jsonb_array_elements_text(COALESCE(outside, '[]'::jsonb))), CURRENT_TIMESTAMP FROM positions
     ON CONFLICT ("documentId") DO UPDATE SET x = EXCLUDED.x, y = EXCLUDED.y,
       color = COALESCE((SELECT p.color FROM positions p WHERE p.id = EXCLUDED."documentId"), "DocumentMapPosition".color),
+      "outsideFrames" = CASE WHEN EXISTS (
+        SELECT 1 FROM positions p WHERE p.id = EXCLUDED."documentId" AND p.outside IS NOT NULL
+      ) THEN EXCLUDED."outsideFrames" ELSE "DocumentMapPosition"."outsideFrames" END,
       "updatedAt" = CURRENT_TIMESTAMP`;
 }
 
@@ -472,6 +515,7 @@ export function documentMapRouter() {
           typeKey: true,
           ownerId: true,
           euroOfficeFormat: true,
+          cloudUrl: true,
         },
       });
       const truncated = docs.length > DOC_LIST_MAX;
@@ -508,7 +552,7 @@ export function documentMapRouter() {
       });
       const ids = list.map((d) => d.id);
       const { documentRevisions } = await import('./docBaselines.js');
-      const [types, counts, positions, links, canEdit, annotations, milestones, revisions] = await Promise.all([
+      const [types, counts, positions, links, canEdit, annotations, milestones, revisions, guards] = await Promise.all([
         prisma.documentType.findMany({
           where: { projectId: pid },
           select: { key: true, name: true, shortCode: true, nodeKinds: true, authoringPurpose: true },
@@ -523,7 +567,7 @@ export function documentMapRouter() {
         ids.length
           ? prisma.documentMapPosition.findMany({
               where: { projectId: pid, documentId: { in: ids } },
-              select: { documentId: true, x: true, y: true, color: true },
+              select: { documentId: true, x: true, y: true, color: true, outsideFrames: true },
             })
           : [],
         ids.length
@@ -539,6 +583,7 @@ export function documentMapRouter() {
         }),
         documentMilestones(pid, ids, req),
         documentRevisions(pid, list),
+        qdmsGuardsFor(prisma, ids),
       ]);
       const typeOf = new Map(types.map((t) => [t.key, t]));
       const countOf = new Map(counts.map((c) => [c.documentId, c._count._all]));
@@ -558,14 +603,18 @@ export function documentMapRouter() {
             typeKey: d.typeKey,
             typeName: t?.name ?? null,
             authoringPurpose: t?.authoringPurpose ?? null,
+            ...(d.cloudUrl && { cloudUrl: d.cloudUrl }),
             ...(d.euroOfficeFormat === 'xlsx' && { officeFormat: 'xlsx' }),
             shortCode: t?.shortCode ?? null,
             contentKinds: t?.nodeKinds ?? [],
             ...(t?.authoringPurpose === 'text' && d.ownerId !== req.auth?.userId && { commentOnly: true }),
+            // Kilitli dokümandan bağ kurulamaz; harita bunu baştan söyler.
+            ...(qdmsContentLocked(guards.get(d.id)) && { locked: true }),
             itemCount: countOf.get(d.id) ?? 0,
             x: p ? p.x : null,
             y: p ? p.y : null,
             color: p?.color ?? '',
+            ...(p?.outsideFrames.length && { outsideFrames: p.outsideFrames }),
             approval: badges.get(d.id) ?? { state: null, approved: 0, total: 0, waitingForMe: false },
           };
         }),
@@ -644,6 +693,7 @@ export function documentMapRouter() {
           await assertNoDuplicateTx(tx, pid, source.id, target.id, nextKind, before.id);
           if (isStructural(nextKind)) await assertAcyclicTx(tx, pid, source.id, target.id, before.id);
         }
+        await assertReviewReasonTx(tx, [from.id, to.id]);
         const l = await tx.documentLink.update({ where: { id: before.id }, data });
         if (reverse || isStructural(before.kind) !== isStructural(nextKind)) {
           if (isStructural(before.kind)) await syncPrimaryParentTx(tx, before.fromDocumentId);
@@ -656,7 +706,7 @@ export function documentMapRouter() {
           field: changed.join(','),
           oldValue: Object.fromEntries(changed.map((k) => [k, before[k]])),
           newValue: Object.fromEntries(changed.map((k) => [k, l[k]])),
-          message: `Doküman bağı güncellendi (${changed.join(', ')}): ${source.code} «${l.kind}» ${target.code}.`,
+          message: `Doküman bağlantısı güncellendi (${changed.join(', ')}): ${source.code} «${l.kind}» ${target.code}.`,
         });
         if (reverse || data.kind) {
           const rules = await ensureItemLinkRulesTx(tx, pid, {
@@ -682,7 +732,7 @@ export function documentMapRouter() {
     wrap(async (req, res) => {
       await assertPerm(req, 'manage_documents');
       const pid = req.params.pid;
-      const reason = reasonOf(req, 'Bağ silme gerekçesi');
+      const reason = reasonOf(req, 'Bağlantı silme gerekçesi');
       await writeLink(req, pid, async (tx, fresh) => {
         const { link, from, to } = await loadLinkForWrite(tx, pid, req.params.linkId, fresh);
         await tx.documentLink.delete({ where: { id: link.id } });
@@ -692,7 +742,7 @@ export function documentMapRouter() {
           code: (id) => (id === from.id ? from.code : to.code),
           reason,
           oldValue: linkAuditValue(link),
-          message: `Doküman bağı kaldırıldı: ${from.code} «${link.kind}» ${to.code}.`,
+          message: `Doküman bağlantısı kaldırıldı: ${from.code} «${link.kind}» ${to.code}.`,
         });
       });
       res.status(204).end();
@@ -719,6 +769,8 @@ export function documentMapRouter() {
           y: finiteCoord(p.y, 'y'),
           // Verilmediyse (undefined) renk degismez.
           color: p.color === undefined ? null : colorOf(p.color),
+          // Verilmediyse kartin cercevelerle iliskisi degismez.
+          ...(p.outsideFrames !== undefined && { outside: frameIdsOf(p.outsideFrames) }),
         });
       }
       const ids = [...byId.keys()];
@@ -727,7 +779,13 @@ export function documentMapRouter() {
       const frame = req.body?.frame;
       if (frame !== undefined) {
         const frameId = idOf(frame?.id, 'frame.id');
-        const data = { x: finiteCoord(frame.x, 'frame.x'), y: finiteCoord(frame.y, 'frame.y') };
+        const data = {
+          x: finiteCoord(frame.x, 'frame.x'),
+          y: finiteCoord(frame.y, 'frame.y'),
+          // Katli cercevenin ustune birakilan kart sigmazsa cerceve ayni islemde uzar.
+          ...(frame.w !== undefined && { w: annotationSize(frame.w, 'frame.w') }),
+          ...(frame.h !== undefined && { h: annotationSize(frame.h, 'frame.h') }),
+        };
         await projectTx(pid, async (tx) => {
           const result = await tx.documentMapAnnotation.updateMany({
             where: { projectId: pid, id: frameId, kind: 'frame' },

@@ -7,6 +7,7 @@
 // ============================================================================
 import * as api from './apiClient.js'
 import { updateRequirement, updateTestCase } from './dataService.js'
+import { saveVerification } from './verifiesLinkWrite.js'
 
 export const EDITABILITY_MAX_IDS = 1000
 
@@ -39,6 +40,18 @@ export async function getEditability(pid, entity, ids) {
  * Yerinde düzenleyicide kayıt: NORMAL güncelleme uçları (PUT /requirements|testcases/:id; belge düğümü için
  * specDocumentsService.patchNode). AppContext.editRequirement burada kullanılmaz: o her kayıtta bütün projeyi
  * yeniden çekmeyi BEKLER ve "Kaydedildi" bildirimi çıkarır; akış kesintisiz ilerlesin diye yenileme arkada yapılır.
+ * `ownNote`: gerekçeyi bu uçları çağıran düzenleyici ve değiştirme penceresi bir kez sorar, kayıtların hepsine yazar.
+ * Ortak pencere burada açılsaydı her otomatik kayıtta yeniden sorulurdu. Aynı kural patchNode içinde de geçerlidir.
  */
-export const saveRequirement = (pid, id, body) => updateRequirement(pid, id, body)
-export const saveTestCase = (pid, id, body) => updateTestCase(pid, id, body)
+const OWN_NOTE = { ownNote: true }
+export const saveRequirement = (pid, id, body) =>
+  updateRequirement(pid, id, body, undefined, OWN_NOTE)
+export const saveTestCase = async (pid, id, body) => {
+  const { tadLinks, ...test } = body
+  if (tadLinks || test.attributes?.tad_refs?.trim()) {
+    // Include the test patch in the same transaction as the picker delta.
+    const result = await saveVerification(pid, id, tadLinks ?? {}, test, undefined, OWN_NOTE)
+    return result.test
+  }
+  return updateTestCase(pid, id, body, undefined, OWN_NOTE)
+}

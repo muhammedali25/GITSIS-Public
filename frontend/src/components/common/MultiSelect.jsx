@@ -1,3 +1,4 @@
+import Mark from './Mark.jsx'
 import { useId, useState } from 'react'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { foldLoose } from '../../utils/search.js'
@@ -34,7 +35,9 @@ export default function MultiSelect({ label, value, onChange, options, testId, e
             ? t('multi.selected', { count: selected.length })
             : emptyLabel || t('filt.allOf', { label })}
         </span>
-        <span aria-hidden="true">▾</span>
+        <span aria-hidden="true">
+          <Mark>▾</Mark>
+        </span>
       </button>
       {open && (
         <div
@@ -91,7 +94,7 @@ export default function MultiSelect({ label, value, onChange, options, testId, e
               })}
               onClick={() => onChange(selected.filter((item) => item !== v))}
             >
-              {options.find((o) => String(o.value) === v)?.label || v} ×
+              {options.find((o) => String(o.value) === v)?.label || v} <Mark>×</Mark>
             </button>
           ))}
         </div>

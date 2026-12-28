@@ -9,10 +9,12 @@
 import { prisma, bad, actorOf, projectTx, safeFileName } from './chainCommon.js';
 import { currentClearance } from './access.js';
 import { allowedTypes, userPermissions } from './permissions.js';
+import { assertDocumentExport } from './documentExportAccess.js';
 import { DECISION, getApprovalPolicy } from './approvals.js';
 import { itemKey } from './approverLists.js';
 import { loadDocument } from './specDocuments.js';
 import { L as DOC_L, markText } from './docExport.js';
+import { localDay, localMinute } from './localTime.js';
 import { XlsxStreamWriter, XLSX_STYLE } from './xlsxStream.js';
 import { documentItems, poolsFor, summaries } from './documentApproval.js';
 import { deadlineOf } from './approvalDeadlines.js';
@@ -102,7 +104,8 @@ const esc = (s) =>
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
-const when = (d) => (d ? new Date(d).toISOString().replace('T', ' ').slice(0, 16) : '');
+// Son tarih gün olarak girilir ve UTC saklanır. Yerel saate çevrilirse ertesi gün görünür.
+const dueDay = (d) => new Date(d).toISOString().slice(0, 10);
 
 /** Oy satiri basina son toplu islem kimligi: `${tip}:${kayit}:${oyVeren}` -> kimlik. */
 async function batchIds(db, pid, items) {
@@ -329,10 +332,10 @@ function signOffHtml(data, lang) {
   const meta = [
     [t.project, data.projectName],
     [t.document, `${data.documentCode} — ${data.documentTitle}`],
-    [t.date, when(data.generatedAt)],
+    [t.date, localMinute(data.generatedAt)],
     [t.sentBy, data.sentByName || t.none],
-    [t.sentAt, when(data.sentAt) || t.none],
-    [t.due, data.dueAt ? when(data.dueAt).slice(0, 10) : t.none],
+    [t.sentAt, localMinute(data.sentAt) || t.none],
+    [t.due, data.dueAt ? dueDay(data.dueAt) : t.none],
     ...(data.round ? [[t.round, data.round.no]] : []),
     [t.approvers, data.approverNames.join(', ') || t.none],
   ];
@@ -347,7 +350,7 @@ function signOffHtml(data, lang) {
     r.approvers.forEach((a, i) => {
       body +=
         `<tr>${i === 0 ? head : ''}<td>${esc(a.name)}</td><td>${esc(t.dec[a.decision] || a.decision)}</td>` +
-        `<td>${esc(when(a.decidedAt) || t.none)}</td><td>${esc(t.sig[a.signature])}${a.signedAt ? ` (${esc(when(a.signedAt))})` : ''}</td>` +
+        `<td>${esc(localMinute(a.decidedAt) || t.none)}</td><td>${esc(t.sig[a.signature])}${a.signedAt ? ` (${esc(localMinute(a.signedAt))})` : ''}</td>` +
         `<td class="code">${esc(a.batchId || t.none)}</td><td>${esc(a.comment || '')}</td></tr>`;
     });
   }
@@ -413,12 +416,12 @@ async function writeXlsx(res, data, lang) {
             t.st[r.approvalStatus],
             a?.name ?? '',
             a ? t.dec[a.decision] || a.decision : '',
-            a ? when(a.decidedAt) : '',
+            a ? localMinute(a.decidedAt) : '',
             a ? t.sig[a.signature] : '',
             a?.batchId ?? '',
             a?.comment ?? '',
             r.itemVersion ?? '',
-            when(a?.signedAt),
+            localMinute(a?.signedAt),
           ]);
       }
     },
@@ -426,7 +429,7 @@ async function writeXlsx(res, data, lang) {
   await xlsx.addSheet(sumSheet, { widths: [32, 12] }, async (s) => {
     await s.addRow([t.totals, ''], XLSX_STYLE.HEADER_BLUE);
     if (data.round) await s.addRow([t.round, data.round.no]);
-    await s.addRow([t.due, data.dueAt ? when(data.dueAt).slice(0, 10) : t.none]);
+    await s.addRow([t.due, data.dueAt ? dueDay(data.dueAt) : t.none]);
     for (const [k, v] of Object.entries(data.totals)) await s.addRow([t.tot[k], v]);
   });
   await xlsx.finish();
@@ -438,6 +441,7 @@ export async function signOffReport(req, res) {
   if (!['json', 'html', 'xlsx'].includes(format))
     throw bad("format 'json', 'html' ya da 'xlsx' olmalıdır.", 400, 'INVALID_FORMAT');
   const lang = req.query.lang === 'en' ? 'en' : 'tr';
+  if (format !== 'json') await assertDocumentExport(prisma, req, req.params.docId);
   const data = await buildSignOff(req, pid, req.params.docId);
   res.setHeader('Cache-Control', 'no-store');
   if (format === 'json') return res.json(data);
@@ -458,7 +462,7 @@ export async function signOffReport(req, res) {
       },
     });
   });
-  const base = `Onay_Imza_Ozeti_${safeFileName(data.documentCode)}_${new Date().toISOString().slice(0, 10)}`;
+  const base = `Onay_Imza_Ozeti_${safeFileName(data.documentCode)}_${localDay()}`;
   if (format === 'html') {
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.setHeader('Content-Disposition', `inline; filename="${base}.html"`);

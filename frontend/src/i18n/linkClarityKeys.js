@@ -1,6 +1,6 @@
 export const linkClarityKeys = {
   tr: {
-    'dmap.step.linkReverse': 'bağ yönü değişikliği',
+    'dmap.step.linkReverse': 'bağlantı yönü değişikliği',
     'dmap.step.linkName': 'ilişki adı değişikliği',
     'dmap.link.revised': '{code} dokümanının eki güncellendi',
     'dmap.kind.appendix': 'Ekidir',
@@ -11,15 +11,16 @@ export const linkClarityKeys = {
       '“{from}”, “{to}” dokümanının ekidir. Ek revize edildiğinde ana dokümanın sahibine bildirim gider.',
     'dmap.kind.derived.hint': '“{from}”, “{to}” dokümanından türetilmiştir.',
     'dmap.kind.supports.hint': '“{from}”, “{to}” dokümanını destekler.',
-    'dmap.kind.other.hint': '“{from}” dokümanından “{to}” dokümanına giden bağa bir ad verin.',
-    'dmap.link.named': '“{from}” dokümanından “{to}” dokümanına giden bağın adı “{name}”.',
+    'dmap.kind.other.hint':
+      '“{from}” dokümanından “{to}” dokümanına giden bağlantıya bir ad verin.',
+    'dmap.link.named': '“{from}” dokümanından “{to}” dokümanına giden bağlantının adı “{name}”.',
     'dmap.link.reverse': 'Yönü çevir',
-    'dmap.link.preview': 'Bağ önizlemesi',
+    'dmap.link.preview': 'Bağlantı önizlemesi',
     'dmap.link.saved': 'Kayıtlı ilişki adı “{name}”',
     'dmap.link.saveFirst': 'Yönü çevirmek için önce özel ilişkiyi kaydedin.',
     'dmap.link.name': 'Özel ilişki adı (zorunlu)',
     'dmap.link.invalid': 'Tek satırda 1 ile 100 karakter arasında bir ad girin.',
-    'dmap.link.create': 'Bağ kur',
+    'dmap.link.create': 'Bağlantı kur',
     'dmap.link.save': 'İlişkiyi kaydet',
     'mapEx.customName': 'Özel ilişki adı',
   },

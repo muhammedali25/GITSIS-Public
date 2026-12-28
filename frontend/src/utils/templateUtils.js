@@ -601,6 +601,10 @@ export const DIFF_STATES = [
   'merged',
 ]
 
+/** Uygulamada düzenlenmiş ya da dosyadan tam okunamamış tablo/görsel için karar bekleniyor mu? */
+export const needsRichDecision = (c) =>
+  Boolean(c?.diff?.rich?.review) && typeof c.replaceRich !== 'boolean'
+
 /** Aday için görüntü durumları (birincil durum + bayraklar): ['changed', 'moved', ...]. */
 export function candidateDiffStates(c) {
   const d = c?.diff
@@ -608,6 +612,7 @@ export function candidateDiffStates(c) {
   const out = [d.status]
   if (d.moved) out.push('moved')
   if (d.renumbered) out.push('renumbered')
+  if (needsRichDecision(c)) out.push('review')
   return out
 }
 

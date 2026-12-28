@@ -48,6 +48,8 @@ export default function ChangeLinkField({
   bulk = false,
   // Secenek yoksa hicbir sey cizme (zorunlu olmayan, sik acilan yuzeylerde gurultu olmasin).
   hideWhenNone = false,
+  // Seçim yoksa sunucu, öğeyi kapsayan tek talebi kendisi bağlar. Geri almada ve talep zorunluyken bağlamaz.
+  autoLink = !required,
 }) {
   const { t } = useLang()
   const { can, currentUser } = useSafeAuth()
@@ -106,7 +108,9 @@ export default function ChangeLinkField({
         data-testid="change-link-select"
         disabled={none}
       >
-        <option value="">{none ? t('ct.field.none') : t('ct.field.noneSelected')}</option>
+        <option value="">
+          {t(none ? 'ct.field.none' : autoLink ? 'ct.field.autoLink' : 'ct.field.noneSelected')}
+        </option>
         {opts.covering.length > 0 && (
           <optgroup label={t('ct.field.covering')}>
             {opts.covering.map((c) => (

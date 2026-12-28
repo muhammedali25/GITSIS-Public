@@ -1,12 +1,14 @@
 // ============================================================================
 //  ProjectActionsTab.jsx — Proje ayarları › "Proje işlemleri" (L31). Arşivle, Kopyala,
-//  Şablon olarak kaydet ve Sil TEK dikey listede; her satır: ad + açıklama + tek eylem.
+//  Şablon olarak kaydet ve Sil TEK dikey listede; satırın kendisi düğmedir (ad + açıklama).
 //  Silme, ad yazdırma ve "Arşivle" seçeneğiyle aynı kutuda yapılır (L30).
 // ============================================================================
 import { useState } from 'react'
+import { windowTitle } from '../../utils/uiHeading.js'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { useProject } from '../../context/ProjectContext.jsx'
-import { Button } from '../../components/ui/index.js'
+import { IconChevron } from '../../components/common/Icons.jsx'
+import ListCard from '../../components/common/ListCard.jsx'
 import Modal from '../../components/common/Modal.jsx'
 import ReasonModal from '../../components/common/ReasonModal.jsx'
 import { useConfirm } from '../../hooks/useDialogs.jsx'
@@ -15,23 +17,30 @@ import CloneProjectModal from '../../admin/CloneProjectModal.jsx'
 import ProjectDeleteDialog from '../../admin/ProjectDeleteDialog.jsx'
 import { archiveProject, unarchiveProject, plusErrorText } from '../../admin/adminPlusService.js'
 
-function ActionRow({ id, title, desc, actionLabel, onAction, danger = false }) {
+function ActionRow({ id, title, desc, onAction, danger = false }) {
   return (
-    <li
-      data-testid={`project-action-${id}`}
-      className="flex flex-wrap items-center justify-between gap-3 py-3"
-    >
-      <div className="min-w-0 flex-1">
-        <h3 className="text-sm font-semibold text-ui-text">{title}</h3>
-        <p className="text-[13px] text-ui-text-3">{desc}</p>
-      </div>
-      <Button
-        variant={danger ? 'danger' : 'secondary'}
+    <li data-testid={`project-action-${id}`}>
+      <button
+        type="button"
         onClick={onAction}
+        aria-labelledby={`pa-${id}`}
+        aria-describedby={`pa-${id}-desc`}
         data-testid={`project-action-${id}-btn`}
+        className="ui-focus group flex w-full items-center justify-between gap-6 px-4 py-3 text-left hover:bg-ui-surface-2"
       >
-        {actionLabel}
-      </Button>
+        <span className="min-w-0">
+          <span
+            id={`pa-${id}`}
+            className={`block text-[13px] font-semibold leading-5 text-ui-text ${danger ? 'group-hover:text-ui-err' : ''}`}
+          >
+            {title}
+          </span>
+          <span id={`pa-${id}-desc`} className="block text-xs text-ui-text-2">
+            {desc}
+          </span>
+        </span>
+        <IconChevron size={16} className="shrink-0 text-ui-text-3" />
+      </button>
     </li>
   )
 }
@@ -66,48 +75,44 @@ export default function ProjectActionsTab({ project }) {
   }
 
   return (
-    <section
+    <ListCard
+      id="set-project-actions"
       data-testid="setting-danger"
-      aria-labelledby="set-project-actions"
-      className="rounded-lg border border-ui-line bg-ui-surface p-4"
+      title={t('eke.actions.title')}
+      help={t('eke.actions.desc')}
     >
-      <h2 id="set-project-actions" className="text-sm font-bold text-ui-text">
-        {t('eke.actions.title')}
-      </h2>
-      <p className="text-[13px] text-ui-text-3">{t('eke.actions.desc')}</p>
       {error && (
-        <p role="alert" className="mt-2 text-[13px] text-ui-err">
+        <p role="alert" className="border-b border-ui-line px-4 py-3 text-[13px] text-ui-err">
           {error}
         </p>
       )}
-      <ul className="mt-2 divide-y divide-ui-line" data-testid="project-actions-list">
+      <ul className="divide-y divide-ui-line" data-testid="project-actions-list">
         <ActionRow
           id="archive"
           title={archived ? t('adp.archive.unarchive') : t('adp.archive.archive')}
           desc={archived ? t('eke.actions.unarchiveDesc') : t('eke.actions.archiveDesc')}
-          actionLabel={archived ? t('adp.archive.unarchive') : t('adp.archive.archive')}
+
           onAction={toggleArchive}
         />
         <ActionRow
           id="clone"
           title={t('eke.actions.clone')}
           desc={t('eke.actions.cloneDesc')}
-          actionLabel={t('eke.actions.cloneBtn')}
+
           onAction={() => setCloneOpen(true)}
         />
         <ActionRow
           id="template"
           title={t('eke.actions.template')}
           desc={t('eke.actions.templateDesc')}
-          actionLabel={t('eke.actions.templateBtn')}
+
           onAction={() => setTplOpen(true)}
         />
         <ActionRow
           id="delete"
           danger
-          title={t('nav2.set.danger.delete')}
+          title={t('eke.del.title')}
           desc={t('eke.actions.deleteDesc')}
-          actionLabel={t('nav2.set.danger.delete')}
           onAction={() => setDelOpen(true)}
         />
       </ul>
@@ -141,7 +146,11 @@ export default function ProjectActionsTab({ project }) {
           }}
         />
       )}
-      <Modal open={tplOpen} onClose={() => setTplOpen(false)} title={t('eke.actions.template')}>
+      <Modal
+        open={tplOpen}
+        onClose={() => setTplOpen(false)}
+        title={windowTitle(t('eke.actions.template'))}
+      >
         <SaveAsTemplateCard projectId={project?.id} projectName={project?.name} />
       </Modal>
       <ProjectDeleteDialog
@@ -162,6 +171,6 @@ export default function ProjectActionsTab({ project }) {
         }}
       />
       {confirmDialog}
-    </section>
+    </ListCard>
   )
 }

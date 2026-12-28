@@ -18,6 +18,8 @@ import { usePrompt } from '../../hooks/useDialogs.jsx'
 import useUnsavedGuard from '../../hooks/useUnsavedGuard.jsx'
 import { useApp } from '../../context/AppContext.jsx'
 import { useLang } from '../../context/LanguageContext.jsx'
+import TextIdField from '../common/TextIdField.jsx'
+import { textIdChange } from '../../utils/textIdChange.js'
 import { errorText } from '../../utils/errors.js'
 import useDataModel from '../../hooks/useDataModel.js'
 import { IconPlus } from '../common/Icons.jsx'
@@ -27,6 +29,7 @@ import ChangeLinkField, { NO_CR, withCrBody } from '../changes/ChangeLinkField.j
 import useChangeRequired from '../changes/useChangeRequired.jsx'
 import ImpactPreviewPanel from '../impact/ImpactPreviewPanel.jsx'
 import { useSafeAuth } from '../../hooks/useSafeAuth.js'
+import CmsDocumentSuggest from './CmsDocumentSuggest.jsx'
 import { assigneeIdsOf } from '../../utils/assignees.js'
 import { hierarchyErrorKey } from '../../utils/hierarchyOps.js'
 import { descriptionForTextarea, stripHtml } from '../../utils/format.js'
@@ -94,6 +97,7 @@ export default function RequirementForm({
     let nextAttrs
     if (editing) {
       nextForm = {
+        text_id: editing.text_id,
         title: editing.title || '',
         description: descriptionForTextarea(editing.description),
         field: editing.field || '',
@@ -148,6 +152,7 @@ export default function RequirementForm({
   // Düzenleme gövdesi (not ve talep bağı hariç): kaydetme ve "Etkiyi göster" önizlemesi aynı gövdeyi kullanır.
   const buildEditBody = () => {
     const rest = {
+      ...textIdChange(editing?.text_id, form.text_id),
       title: form.title,
       description: form.description,
       field: form.field || null,
@@ -233,9 +238,6 @@ export default function RequirementForm({
       subtitle={isEdit ? editing?.text_id : t('form.fillAll')}
       footer={
         <>
-          <button type="button" onClick={requestClose} className="btn-secondary">
-            {t('form.cancel')}
-          </button>
           <button
             type="submit"
             form="req-form"
@@ -244,10 +246,14 @@ export default function RequirementForm({
           >
             {saving ? t('form.saving') : isEdit ? t('form.saveChanges') : t('form.create')}
           </button>
+          <button type="button" onClick={requestClose} className="btn-secondary">
+            {t('form.cancel')}
+          </button>
         </>
       }
     >
       <form id="req-form" onSubmit={handleSubmit} className="space-y-4">
+        <TextIdField original={editing?.text_id} value={form.text_id} onChange={set('text_id')} />
         {source && (
           <div className="rounded-lg border border-brand-200 bg-brand-50 px-3 py-2 text-xs dark:border-brand-900/60 dark:bg-brand-950/40">
             <div className="font-semibold text-brand-800 dark:text-brand-300">
@@ -319,6 +325,11 @@ export default function RequirementForm({
             placeholder={t('form.relatedDocsPh')}
           />
           <p className="mt-1 text-[11px] text-slate-400">{t('form.relatedDocsHint')}</p>
+          <CmsDocumentSuggest
+            projectId={projectId}
+            value={form.relatedDocuments}
+            onChange={(v) => setForm((f) => ({ ...f, relatedDocuments: v }))}
+          />
         </div>
 
         {/* Planlanan dogrulama yontemi: bir ya da birkac yontem (T, D, A, C, I) */}
@@ -376,6 +387,7 @@ export default function RequirementForm({
               personnel={personnel}
               value={form.assigneeIds}
               onChange={(ids) => setForm((f) => ({ ...f, assigneeIds: ids }))}
+              component={model.componentOf(editing?.type ?? type)}
             />
           </div>
         </div>

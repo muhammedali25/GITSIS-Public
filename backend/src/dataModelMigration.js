@@ -58,7 +58,7 @@ export async function migrateDataModel(client, { log = () => {} } = {}) {
             actor: null,
             clearanceLevel: 1,
             newValue: JSON.stringify({ itemTypes: r.itemTypes, linkTypes: r.linkTypes, rules: r.rules }).slice(0, 2000),
-            message: `Göç (data-model-v1): ${r.itemTypes.length} madde tipi, ${r.linkTypes.length} bağ tipi, ${r.rules} kural (ayrıştırma kuralları kapalı).`,
+            message: `Göç (data-model-v1): ${r.itemTypes.length} madde tipi, ${r.linkTypes.length} bağlantı tipi, ${r.rules} kural (ayrıştırma kuralları kapalı).`,
           },
         });
         await tx.systemAuditLog.create({ data: { userId: null, action: 'migration.data_model', metadata: entry } });

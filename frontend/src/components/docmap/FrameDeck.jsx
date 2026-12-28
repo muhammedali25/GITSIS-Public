@@ -9,8 +9,8 @@ const copy = {
     fold: 'Katla',
     expand: 'Aç',
     documents: (n) => `${n} Doküman`,
-    links: (n) => `${n} İç Bağ`,
-    warnings: (n) => `${n} Şüpheli Bağ`,
+    links: (n) => `${n} İç Bağlantı`,
+    warnings: (n) => `${n} Şüpheli Bağlantı`,
   },
   en: {
     fold: 'Collapse',
@@ -91,7 +91,16 @@ function startMove(root, group, closing, previewFold, onDirection, onEnd) {
   return { reverse: () => play(!closing), cancel, group }
 }
 
-function FrameDeck({ group, lang, fallback, disabled, onToggle, previewFold }) {
+function FrameDeck({
+  group,
+  lang,
+  fallback,
+  disabled,
+  receiving,
+  covering = false,
+  onToggle,
+  previewFold,
+}) {
   const { frame, folded, at } = group
   const [flight, setFlight] = useState(null)
   const { count, internal, warnings } = flight?.cover || group
@@ -140,9 +149,12 @@ function FrameDeck({ group, lang, fallback, disabled, onToggle, previewFold }) {
       ref={deck}
       className="dm-ann dm-deck"
       data-dm-overlay=""
+      data-deck-id={frame.id}
       data-color={frame.color || undefined}
       data-folded={folded || undefined}
       data-stacked={count > 1 || undefined}
+      data-receiving={receiving || undefined}
+      data-cover={covering ? 'true' : undefined}
       data-gathering={flight ? 'true' : undefined}
       data-tight={!folded && group.tight ? 'true' : undefined}
       style={{

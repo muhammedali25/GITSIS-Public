@@ -3,18 +3,31 @@
 //  • Belgelenmiş yedek komutu + BACKUP_DIR'deki son yedeklerin zamanı ve boyutu.
 //  • "Şimdi yedek al" yalnız sunucuda PG_DUMP_PATH tanımlıysa görünür; dizin ve
 //    dosya adı sunucuda belirlenir (istemci hiçbir yol göndermez). İlerleme yoklanır.
+//  • Yedek dizini yokken Admin, yedeklerin başka bir sistemle alındığını bildirebilir. Durum
+//    satırındaki uyarı bu beyanla kalkar.
 //  • Geri yükleme arayüzde YOK: çalışan sunucunun veritabanını değiştirir; komut
 //    ve gerekçesi gösterilir.
 // ============================================================================
 import { useCallback, useEffect, useRef, useState } from 'react'
+import FormCard from '../components/common/FormCard.jsx'
+import { FORM_GRID } from '../components/common/pageClasses.js'
+import { Button } from '../components/ui/index.js'
 import { useLang } from '../context/LanguageContext.jsx'
 import { useConfirm } from '../hooks/useDialogs.jsx'
 import { formatDateTime } from '../utils/format.js'
-import { getBackupInfo, runBackupNow, plusErrorText } from './adminPlusService.js'
+import {
+  getBackupInfo,
+  runBackupNow,
+  setExternalBackup,
+  plusErrorText,
+} from './adminPlusService.js'
+import { AdminCheck, AdminLoading, AdminNote } from './AdminParts.jsx'
 import { formatBytes } from './SystemStatusPage.jsx'
-import '../styles/admin-plus.css'
 
 const POLL_MS = 2000
+
+const CODE =
+  'block whitespace-pre-wrap rounded-md border border-ui-line bg-ui-surface-2 px-3 py-2 font-mono text-xs leading-5 text-ui-text [overflow-wrap:anywhere]'
 
 export default function BackupPage() {
   const { t } = useLang()
@@ -22,6 +35,7 @@ export default function BackupPage() {
   const [info, setInfo] = useState(null)
   const [error, setError] = useState('')
   const [starting, setStarting] = useState(false)
+  const [declaring, setDeclaring] = useState(false)
   const timer = useRef(null)
 
   const load = useCallback(async () => {
@@ -73,86 +87,120 @@ export default function BackupPage() {
     }
   }
 
-  if (!info && !error)
-    return (
-      <div className="card text-sm text-slate-500" role="status">
-        {t('admin.loading')}
-      </div>
-    )
+  const declare = async (external) => {
+    setDeclaring(true)
+    setError('')
+    try {
+      setInfo(await setExternalBackup(external))
+    } catch (e) {
+      setError(plusErrorText(e, t, t('form.saveError')))
+    } finally {
+      setDeclaring(false)
+    }
+  }
+
+  if (!info && !error) return <AdminLoading />
   const run = info?.run
+  const declared = info?.external
+  const declaredAt = declared && formatDateTime(declared.at)
   return (
-    <div className="space-y-4" data-testid="backup-page">
+    <div className="space-y-3" data-testid="backup-page">
       {error && (
-        <div role="alert" className="ap-note ap-note--error">
+        <AdminNote tone="err" role="alert">
           {error}
-        </div>
+        </AdminNote>
       )}
       {info && (
         <>
-          <section className="card space-y-3" aria-labelledby="ap-b-latest">
-            <h2 id="ap-b-latest" className="text-sm font-bold text-slate-800 dark:text-slate-100">
-              {t('adp.backup.latestTitle')}
-            </h2>
+          <FormCard
+            id="ap-b-latest"
+            title={t('adp.backup.latestTitle')}
+            help={info.canRunNow ? t('adp.backup.runHint') : null}
+            action={
+              info.canRunNow && (
+                <Button
+                  variant="soft"
+                  onClick={start}
+                  disabled={starting || run?.running}
+                  data-testid="backup-run"
+                >
+                  {run?.running ? t('adp.backup.running') : t('adp.backup.run')}
+                </Button>
+              )
+            }
+          >
             {!info.dirConfigured ? (
-              <div className="ap-note ap-note--warn" data-testid="backup-no-dir">
+              <AdminNote tone={declared ? 'info' : 'warn'} inline data-testid="backup-no-dir">
                 {t('adp.backup.noDir')}
-              </div>
+              </AdminNote>
             ) : !info.dirReady ? (
-              <div className="ap-note ap-note--warn">{t('adp.backup.dirMissing')}</div>
+              <AdminNote inline>{t('adp.backup.dirMissing')}</AdminNote>
             ) : info.files.length === 0 ? (
-              <div className="ap-note ap-note--warn">{t('adp.backup.none')}</div>
+              <AdminNote inline>{t('adp.backup.none')}</AdminNote>
             ) : (
-              <table className="w-full text-sm" data-testid="backup-files">
+              <table
+                className="w-full text-left text-[13px] text-ui-text-2"
+                data-testid="backup-files"
+              >
                 <caption className="sr-only">{t('adp.backup.latestTitle')}</caption>
-                <thead className="text-left text-xs uppercase tracking-wide text-slate-500 dark:text-slate-400">
-                  <tr>
-                    <th scope="col" className="py-2 pr-4">
+                <thead>
+                  <tr className="h-9 border-b border-ui-line">
+                    <th scope="col" className="pr-6 font-semibold">
                       {t('adp.backup.file')}
                     </th>
-                    <th scope="col" className="py-2 pr-4">
+                    <th scope="col" className="w-44 pr-6 font-semibold">
                       {t('admin.date')}
                     </th>
-                    <th scope="col" className="py-2 text-right">
+                    <th scope="col" className="w-24 text-right font-semibold">
                       {t('adp.backup.size')}
                     </th>
                   </tr>
                 </thead>
                 <tbody>
                   {info.files.map((f) => (
-                    <tr key={f.name} className="border-t border-slate-100 dark:border-slate-800">
-                      <td className="py-2 pr-4 font-mono text-xs">{f.name}</td>
-                      <td className="py-2 pr-4">{formatDateTime(f.modifiedAt)}</td>
-                      <td className="py-2 text-right tabular-nums">{formatBytes(f.size)}</td>
+                    <tr key={f.name} className="h-11 border-t border-ui-line first:border-t-0">
+                      <td className="pr-6 text-ui-text [overflow-wrap:anywhere]">{f.name}</td>
+                      <td className="whitespace-nowrap pr-6 tabular-nums">
+                        {formatDateTime(f.modifiedAt)}
+                      </td>
+                      <td className="whitespace-nowrap text-right tabular-nums">
+                        {formatBytes(f.size)}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             )}
-            {info.canRunNow ? (
-              <div className="flex flex-wrap items-center gap-3">
-                <button
-                  type="button"
-                  className="btn-primary"
-                  onClick={start}
-                  disabled={starting || run?.running}
-                  data-testid="backup-run"
+            {!info.dirConfigured && (
+              <div className="flex flex-wrap items-center gap-x-6">
+                <AdminCheck
+                  data-testid="backup-external"
+                  checked={Boolean(declared)}
+                  aria-disabled={declaring}
+                  aria-describedby={declared ? 'ap-b-external-by' : undefined}
+                  onChange={(e) => !declaring && declare(e.target.checked)}
                 >
-                  {run?.running ? t('adp.backup.running') : t('adp.backup.run')}
-                </button>
-                <span className="text-xs text-slate-500 dark:text-slate-400">
-                  {t('adp.backup.runHint')}
-                </span>
+                  {t('adp.backup.external')}
+                </AdminCheck>
+                {declared && (
+                  <p id="ap-b-external-by" className="text-[13px] text-ui-text-3">
+                    {declared.byName
+                      ? t('adp.backup.externalBy', { name: declared.byName, at: declaredAt })
+                      : t('adp.backup.externalAt', { at: declaredAt })}
+                  </p>
+                )}
               </div>
-            ) : (
-              info.dirConfigured && (
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  {t('adp.backup.noPgDump')}
-                </p>
-              )
+            )}
+            {!info.canRunNow && info.dirConfigured && (
+              <p className="text-[13px] text-ui-text-2">{t('adp.backup.noPgDump')}</p>
             )}
             {run?.startedAt && (
               <div className="space-y-2" aria-live="polite">
-                <p className="text-sm" data-testid="backup-run-state">
+                <AdminNote
+                  tone={run.running ? 'info' : run.ok ? 'ok' : 'err'}
+                  inline
+                  data-testid="backup-run-state"
+                >
                   {run.running
                     ? t('adp.backup.stateRunning', {
                         file: run.file,
@@ -161,34 +209,28 @@ export default function BackupPage() {
                     : run.ok
                       ? t('adp.backup.stateOk', { file: run.file, size: formatBytes(run.size) })
                       : t('adp.backup.stateFailed', { file: run.file })}
-                </p>
+                </AdminNote>
                 {run.lines?.length > 0 && (
-                  <pre className="ap-code ap-progress">{run.lines.join('\n')}</pre>
+                  <pre className={`${CODE} max-h-48 overflow-auto`}>{run.lines.join('\n')}</pre>
                 )}
               </div>
             )}
-          </section>
+          </FormCard>
 
-          <section className="card space-y-2" aria-labelledby="ap-b-cmd">
-            <h2 id="ap-b-cmd" className="text-sm font-bold text-slate-800 dark:text-slate-100">
-              {t('adp.backup.cmdTitle')}
-            </h2>
-            <p className="text-sm text-slate-600 dark:text-slate-300">{t('adp.backup.cmdIntro')}</p>
-            <code className="ap-code">{info.commands.backup}</code>
-          </section>
-
-          <section className="card space-y-2" aria-labelledby="ap-b-restore">
-            <h2 id="ap-b-restore" className="text-sm font-bold text-slate-800 dark:text-slate-100">
-              {t('adp.backup.restoreTitle')}
-            </h2>
-            <p className="text-sm text-slate-600 dark:text-slate-300">
-              {t('adp.backup.restoreWhy')}
-            </p>
-            <code className="ap-code">{info.commands.restore}</code>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              {t('adp.backup.docs', { doc: info.commands.docs })}
-            </p>
-          </section>
+          <div className={FORM_GRID}>
+            {[
+              ['cmd', 'cmdIntro', info.commands.backup],
+              ['restore', 'restoreWhy', info.commands.restore],
+            ].map(([key, text, command]) => (
+              <FormCard key={key} id={`ap-b-${key}`} title={t(`adp.backup.${key}Title`)}>
+                <p className="flex-1 text-[13px] text-ui-text-2">
+                  {t(`adp.backup.${text}`)}
+                  {key === 'restore' && ` ${t('adp.backup.docs', { doc: info.commands.docs })}`}
+                </p>
+                <code className={CODE}>{command}</code>
+              </FormCard>
+            ))}
+          </div>
         </>
       )}
       {dialog}

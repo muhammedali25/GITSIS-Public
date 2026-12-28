@@ -16,6 +16,7 @@ import { errorText } from '../../utils/errors.js'
 import { projectPath } from '../../utils/routes.js'
 import { itemLocation } from './impactNav.js'
 import { impactSearch, nodeTypeText, redactedTotal } from './impactUtils.js'
+import { ImpactDirections } from './ImpactSummary.jsx'
 
 const EMPTY_PREVIEW = { busy: false, data: null, error: '' }
 // Önizleme listesi için yeterli; tamamı "Tam etki görünümü"nde.
@@ -45,7 +46,7 @@ export function summaryParts(d, t) {
   const totals = d?.totals || {}
   const sp = d?.suspectPreview || {}
   const visible = (d?.nodes || []).filter((n) => n.id && !n.redacted).length
-  const items = totals.nodes ?? d?.total ?? visible
+  const items = d?.visibleItemCount ?? totals.nodes ?? d?.total ?? visible
   const reset =
     totals.approvalsToReset ??
     (d?.origins || []).reduce((sum, origin) => sum + (origin.approvals?.wouldReset || 0), 0)
@@ -109,6 +110,11 @@ function AffectedList({ data, getItemHref }) {
               data-testid="impact-preview-item"
               className="min-w-0 truncate"
             >
+              {['up', 'down', 'side'].includes(node.direction) && (
+                <span className="mr-1.5 text-xs text-ui-text-3">
+                  {t(`ie.dir.${node.direction}`)}
+                </span>
+              )}
               {href ? (
                 <a
                   href={href}
@@ -151,10 +157,14 @@ export default function ImpactPreviewPanel({
   entityType,
   entityId,
   getChanges,
+  // Maddenin açıldığı sürüm: arada otomatik kaydedilen değişiklikler de sorulur.
+  sinceVersion,
   cosmetic = false,
   onCosmetic,
   canCosmetic = false,
   beforeNavigate,
+  // Düğme çağıranın esnek satırına katılır (order 2), sonuç o satırın üstünde durur.
+  inline = false,
   className = '',
 }) {
   const { t } = useLang()
@@ -162,7 +172,14 @@ export default function ImpactPreviewPanel({
   const [state, setState] = useState(EMPTY_PREVIEW)
   const seq = useRef(0)
   // Değişiklik ya da kutu değişince eski sonuç bayatlar.
-  const stamp = JSON.stringify([projectId, entityType, entityId, getChanges?.() ?? null, cosmetic])
+  const stamp = JSON.stringify([
+    projectId,
+    entityType,
+    entityId,
+    getChanges?.() ?? null,
+    cosmetic,
+    sinceVersion ?? null,
+  ])
   const last = useRef(stamp)
   useEffect(() => {
     if (last.current !== stamp) {
@@ -179,6 +196,7 @@ export default function ImpactPreviewPanel({
       const data = await previewImpact(projectId, entityType, entityId, {
         changes: getChanges?.() || {},
         cosmetic: Boolean(cosmetic),
+        ...(Number.isInteger(sinceVersion) ? { sinceVersion } : {}),
         limit: PREVIEW_LIMIT,
         include: ['baselines', 'reviews', 'proposals', 'findings', 'approvals', 'runs'],
       })
@@ -200,9 +218,9 @@ export default function ImpactPreviewPanel({
     <section
       data-testid="impact-preview"
       aria-label={t('ie.preview.title')}
-      className={`space-y-1 ${className}`}
+      className={inline ? 'contents' : `space-y-1 ${className}`}
     >
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <div className={`flex flex-wrap items-center gap-x-3 gap-y-1 ${inline ? 'order-2' : ''}`}>
         <Button
           size="sm"
           variant="ghost"
@@ -230,17 +248,17 @@ export default function ImpactPreviewPanel({
         )}
       </div>
       {current.error && (
-        <p role="alert" className="text-[13px] font-medium text-ui-err">
+        <p role="alert" className="basis-full text-[13px] font-medium text-ui-err">
           {current.error}
         </p>
       )}
       {d && d.impact === 'none' && (
-        <p data-testid="impact-preview-none" className="text-[13px] text-ui-text-2">
+        <p data-testid="impact-preview-none" className="basis-full text-[13px] text-ui-text-2">
           {t(`ie.preview.none.${d.reason || 'NO_CHANGE'}`)}
         </p>
       )}
       {d && d.impact === 'some' && (
-        <div data-testid="impact-preview-result" className="space-y-1">
+        <div data-testid="impact-preview-result" className="basis-full space-y-1">
           <p data-testid="impact-preview-summary" className="text-[13px] text-ui-text">
             {parts.length ? t('ie.sum.lead', { parts: parts.join('; ') }) : t('ie.sum.nothing')}{' '}
             {inRouter && (
@@ -252,6 +270,7 @@ export default function ImpactPreviewPanel({
               />
             )}
           </p>
+          <ImpactDirections data={d} />
           {d.proposed?.locked && <p className="text-xs text-ui-warn">{t('ie.preview.locked')}</p>}
           <AffectedList data={d} getItemHref={getItemHref} />
         </div>

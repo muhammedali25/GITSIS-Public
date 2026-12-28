@@ -20,10 +20,10 @@ export const DOC_TYPE_STRINGS = {
     'dtf.place.generic': 'Diğer doküman',
 
     'dtf.contents': 'İçerebileceği maddeler',
-    'dtf.contents.hint': 'Seçim yapmazsanız bu tipteki dokümana her tür madde eklenebilir.',
+    'dtf.contents.hint': 'Seçim yapmazsanız bu türdeki dokümana her çeşit madde eklenebilir.',
     'dtf.contents.kinds': 'Madde türleri',
-    'dtf.contents.reqTypes': 'Gereksinim tipleri',
-    'dtf.contents.testTypes': 'Test tipleri',
+    'dtf.contents.reqTypes': 'Gereksinim türleri',
+    'dtf.contents.testTypes': 'Test türleri',
 
     'dtf.behaviour': 'Dokümanın davranışı',
     'dtf.behaviour.hint':
@@ -32,16 +32,16 @@ export const DOC_TYPE_STRINGS = {
     'dtf.reset': 'Varsayılanlara dön',
     'dtf.f.complianceTracked': 'Uyum izlenir',
     'dtf.f.complianceTracked.hint':
-      'Maddelerine uyum durumu, gerekçe, açıklama ve sorumlu yazılır (Tablo ve Bağ matrisinde).',
-    'dtf.f.acceptsIngestion': 'Kaynak dosyadan içe aktarım',
+      'Maddelerine uyum durumu, gerekçe, açıklama ve sorumlu yazılır (Tablo görünümünde ve Bağlantı Tablosu’nda).',
+    'dtf.f.acceptsIngestion': 'Word dosyasından içe aktarılabilir',
     'dtf.f.acceptsIngestion.hint':
-      'Müşterinin Word veya PDF dosyasındaki maddeler ve sonraki revizyonlar bu tipteki dokümana aktarılabilir.',
+      'Word veya PDF dosyasındaki bölümler ve maddeler bu türdeki dokümana aktarılabilir.',
     'dtf.f.wordTable': 'Word çıktısında yöntem tablosu',
     'dtf.f.wordTable.hint':
       'Word çıktısına projedeki gereksinimlerin doğrulama yöntemi tablosu eklenir.',
     'dtf.f.listed': 'Listelerde ve seçicilerde görünür',
     'dtf.f.listed.hint':
-      'Kapatılırsa bu tip yeni doküman, aktarma ve türetme seçeneklerinde gösterilmez.',
+      'Kapatılırsa bu tür yeni doküman, aktarma ve türetme seçeneklerinde gösterilmez.',
     'dtf.f.tableView': 'Tablo görünümü',
     'dtf.f.tableView.hint': 'Dokümanın Tablo sekmesi bu hazır görünümle açılır.',
     'dtf.f.tableScope': 'Tablonun kapsamı',
@@ -50,15 +50,13 @@ export const DOC_TYPE_STRINGS = {
 
     'dtf.flags': 'Diğer',
     'dtf.badge.complianceTracked': 'Uyum izlenir',
-    'dtf.badge.acceptsIngestion': 'İçe alınır',
+    'dtf.badge.acceptsIngestion': 'İçe aktarılabilir',
     'dtf.badge.wordTable': 'Word: yöntem tablosu',
     'dtf.badge.unlisted': 'Listelerde gizli',
     'dtf.badge.tableView': 'Tablo: {preset}',
 
     'dtf.err.INVALID_FEATURES':
-      'Doküman tipi seçeneklerinden biri geçersiz. Sayfayı yenileyip yeniden deneyin.',
-    'dtf.err.noIngestType':
-      'İçe aktarıma açık doküman tipi yok. Ayarlar › Doküman tipleri bölümünde bir tip için “Kaynak dosyadan içe aktarım”ı açın veya profil uygulayın.',
+      'Doküman türü seçeneklerinden biri geçersiz. Sayfayı yenileyip yeniden deneyin.',
   },
   en: {
     'dtf.place': 'Role of the document',
@@ -88,10 +86,10 @@ export const DOC_TYPE_STRINGS = {
     'dtf.reset': 'Back to defaults',
     'dtf.f.complianceTracked': 'Compliance is tracked',
     'dtf.f.complianceTracked.hint':
-      'Its items carry compliance status, justification, remark and owner (in Table and the link matrix).',
-    'dtf.f.acceptsIngestion': 'Source document is imported',
+      'Its items carry compliance status, justification, remark and owner (in Table and the Link Table).',
+    'dtf.f.acceptsIngestion': 'Can be imported from a Word file',
     'dtf.f.acceptsIngestion.hint':
-      'The clauses of a Word / PDF document from the customer can be taken into a document of this type; a new revision comes here too.',
+      'Sections and items of a Word or PDF file can be imported into documents of this type.',
     'dtf.f.wordTable': 'Method table in the Word output',
     'dtf.f.wordTable.hint':
       'The Word output gets a table of the verification methods of the project requirements.',
@@ -106,14 +104,12 @@ export const DOC_TYPE_STRINGS = {
 
     'dtf.flags': 'Other',
     'dtf.badge.complianceTracked': 'Compliance tracked',
-    'dtf.badge.acceptsIngestion': 'Imported',
+    'dtf.badge.acceptsIngestion': 'Can be imported',
     'dtf.badge.wordTable': 'Word: method table',
     'dtf.badge.unlisted': 'Hidden from lists',
     'dtf.badge.tableView': 'Table: {preset}',
 
     'dtf.err.INVALID_FEATURES':
       'One of the document type options is invalid. Reload the page and try again.',
-    'dtf.err.noIngestType':
-      'The project has no active document type that imports a source document. In Settings › Document types, turn on “Source document is imported” for a type, or apply a profile.',
   },
 }

@@ -1,21 +1,29 @@
+import Mark from '../components/common/Mark.jsx'
+import HeadingHelp from '../components/common/HeadingHelp.jsx'
+import LoadError from '../components/common/LoadError.jsx'
+import { canExportStructured } from '../utils/documentOwnership.js'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import {
   IconAlert,
   IconArrowRight,
   IconCheckCircle,
-  IconReview,
+  IconDownload,
   IconLink,
   IconLock,
   IconRefresh,
-  IconSearch,
 } from '../components/common/Icons.jsx'
 import { stageText } from '../components/spec/docStage.js'
+import WordCoverDialog from '../components/spec/WordCoverDialog.jsx'
+import { useExportAccess } from '../components/templates/ExportChoices.jsx'
+import { downloadBoundWord } from '../components/templates/compatibilityWord.js'
 import NoReadAccess from '../components/common/NoReadAccess.jsx'
 import {
   Badge,
   Button,
   EmptyState,
   Field,
+  Input,
   SearchInput,
   Select,
   SkeletonRows,
@@ -30,13 +38,20 @@ import {
   previewDocumentCompatibility,
 } from '../services/documentCompatibilityService.js'
 import { withdrawRound } from '../services/documentApprovalService.js'
+import { TDK_FORMATS } from '../services/wordCoverService.js'
 import { runSignedVote } from '../utils/signedVote.js'
 import { specDocumentPath } from '../utils/routes.js'
+import { foldLoose } from '../utils/search.js'
 import DocumentCompatibilityRehearsal from './DocumentCompatibilityRehearsal.jsx'
 import './documentCompatibility.css'
 
 // The API currently returns Turkish messages. Keep unknown messages intact and
 // translate only exact server text, never document titles or heading content.
+// A { tr, en } entry also rewords the message on the Turkish screen.
+const ownerSelects = {
+  tr: 'Şablonu doküman sahibi seçer.',
+  en: 'The document owner selects the template.',
+}
 const messages = {
   'Açık onay turu var. Şablonu uygulamak için önce turu geri çekin.':
     'An approval round is open. Withdraw the round before applying a template.',
@@ -45,7 +60,8 @@ const messages = {
   'Doküman işlemde veya kilitli. Süreci dokümandan inceleyin ve düzenlenebilir taslakla devam edin.':
     'This document is in progress or locked. Review its workflow and continue with an editable draft.',
   'Dokümanın amacı zaten belirlenmiş.': 'This document already has a purpose.',
-  'Serbest metin özgün Word dosyasıyla kullanılır.': 'Free text uses the original Word file.',
+  'Serbest dokümanlara burada şablon uygulanmaz. İçeriği Doküman Haritası’ndan açabilirsiniz.':
+    'Templates do not apply to free-form documents here. Open the content from the document map.',
   'Arşivdeki proje değiştirilemez.': 'Archived projects are read-only.',
   'Yalnızca süreç dışında kalan açık bir taslak dönüştürülebilir.':
     'Only an open draft outside the approval process can be converted.',
@@ -57,7 +73,7 @@ const messages = {
   'Bu içerik için uygun bir şablon belirlenemedi.':
     'No suitable template was found for this content.',
   'Önce bir doküman sahibi atanmalı.': 'Assign a document owner first.',
-  'Yalnızca doküman sahibi onaylayabilir.': 'Only the document owner can confirm.',
+  'Yalnızca doküman sahibi onaylayabilir.': ownerSelects,
   'Önceki şablona ait dolu alanlar var. Mevcut şablonu seçin veya Kapak Bilgileri’nde alanları inceleyin.':
     'Fields from the previous template have values. Select that template or review the fields in Cover details.',
   'Önce Kapak Bilgileri’nde TDK 38 rapor dönemini belirleyin.':
@@ -99,6 +115,10 @@ const messages = {
   'Birden fazla karşılığı olan başlıklar için eşleştirmeyi elle yapın.':
     'Map headings with multiple matches manually.',
   'Sözleşme adı': 'Contract name',
+  'Proje adı': 'Project name',
+  'Doküman başlığı': 'Document title',
+  'Kalite şablonu': 'Quality template',
+  'Şablon dili': 'Template language',
   'Sözleşme numarası': 'Contract number',
   'SDİL / Çıktı numarası': 'CDRL / Deliverable number',
   Sürüm: 'Version',
@@ -119,20 +139,35 @@ const countMessages = {
     'Test codes outside TDK 28 (kept unchanged)',
   'gereksinimin başka bir gereksinimle bağı yok.':
     'Requirements without links to other requirements',
+  'gereksinimin başka bir gereksinimle bağlantısı yok.':
+    'Requirements without links to other requirements',
   'gereksinim için doğrulayan test bağı yok.': 'Requirements without a verifying test link',
+  'gereksinim için doğrulayan test bağlantısı yok.': 'Requirements without a verifying test link',
   'testin gereksinim bağı yok.': 'Tests without a requirement link',
+  'testin gereksinim bağlantısı yok.': 'Tests without a requirement link',
 }
 
+// Selection and mapping advice only helps the person who can act on it.
+const ownerAdvice = new Set([
+  'Dokümandaki bilgiler farklı şablonlara işaret ediyor. Uygun şablonu elle seçin.',
+  'Test planının yazılım için mi, sistem veya donanım için mi hazırlandığını belirtin.',
+  'Tek bir uygun şablon önerilemedi. Şablonu elle seçin.',
+  'Birden fazla karşılığı olan başlıklar için eşleştirmeyi elle yapın.',
+])
+
 function message(text, en) {
+  const known = Object.hasOwn(messages, text) ? messages[text] : null
+  if (known?.tr) return known[en ? 'en' : 'tr']
   if (!en) return text
-  if (Object.hasOwn(messages, text)) return messages[text]
+  if (known) return known
   const match = /^(\d+) (.+)$/.exec(text)
   return match && Object.hasOwn(countMessages, match[2])
     ? `${countMessages[match[2]]} · ${match[1]}`
     : text
 }
 
-const freeText = (doc) => doc.blockedReason === 'Serbest metin özgün Word dosyasıyla kullanılır.'
+const freeText = (doc) =>
+  doc.freeDocument ?? doc.blockedReason === 'Serbest metin özgün Word dosyasıyla kullanılır.'
 const preparing = (doc) =>
   Boolean(
     doc.prepareRoundId &&
@@ -143,10 +178,22 @@ const preparing = (doc) =>
   )
 const categories = {
   review: { tr: 'Açık Onay Turu', en: 'Open approval', tone: 'warn' },
-  text: { tr: 'Özgün Word', en: 'Original Word', tone: 'neutral' },
-  ready: { tr: 'Uygun', en: 'Eligible', tone: 'ok' },
-  bound: { tr: 'Bağlı', en: 'Bound', tone: 'accent' },
-  blocked: { tr: 'Uygun değil', en: 'Blocked', tone: 'warn' },
+  text: { tr: 'Şablon gerekmiyor', en: 'No template needed', tone: 'neutral' },
+  ready: { tr: 'Şablon bağlamaya uygun', en: 'Eligible for template binding', tone: 'neutral' },
+  bound: { tr: 'Bağlı', en: 'Bound', tone: 'neutral' },
+  blocked: { tr: 'Şablon uygulanamaz', en: 'Template cannot be applied', tone: 'neutral' },
+  missing: { tr: 'Şablon seçilmedi', en: 'No template selected', tone: 'neutral' },
+  cover: { tr: 'Kapak alanı eksik', en: 'Missing cover fields', tone: 'warn' },
+  output: { tr: 'Çıktı hazır', en: 'Output ready', tone: 'ok' },
+}
+
+// Eligibility is an action for the current owner. Output status describes the saved document.
+function outputStatus(doc) {
+  if (freeText(doc)) return null
+  if (!doc.purposeKey || doc.format !== doc.purposeKey || !TDK_FORMATS.includes(doc.format))
+    return 'missing'
+  if (!Array.isArray(doc.missingCover)) return null
+  return doc.missingCover.length ? 'cover' : 'output'
 }
 
 function category(doc) {
@@ -165,8 +212,7 @@ function category(doc) {
 function blocker(doc, en) {
   if (doc.blockedReason) return message(doc.blockedReason, en)
   if (doc.purposeKey) return en ? 'Already bound to a template.' : 'Bir şablona zaten bağlı.'
-  if (!doc.isOwner)
-    return en ? 'Only the document owner can apply.' : 'Yalnızca doküman sahibi uygulayabilir.'
+  if (!doc.isOwner) return ownerSelects[en ? 'en' : 'tr']
   if (doc.status !== 'draft')
     return en ? 'Only editable drafts are eligible.' : 'Yalnızca düzenlenebilir taslaklar uygundur.'
   if (!doc.choices.length) return en ? 'No compatible Word format.' : 'Uyumlu Word biçimi yok.'
@@ -209,7 +255,10 @@ function DocumentLink({ projectId, documentId, node, children }) {
       target="_blank"
       rel="noopener noreferrer"
     >
-      {children} <span aria-hidden="true">↗</span>
+      {children}{' '}
+      <span aria-hidden="true">
+        <Mark>↗</Mark>
+      </span>
     </a>
   )
 }
@@ -231,32 +280,34 @@ function DocumentList({
     all: en ? 'All documents' : 'Tüm dokümanlar',
     mine: en ? 'My documents' : 'Dokümanlarım',
     ready: categories.ready[lang],
+    missing: categories.missing[lang],
+    cover: categories.cover[lang],
+    output: categories.output[lang],
     review: categories.review[lang],
     text: categories.text[lang],
     blocked: categories.blocked[lang],
     bound: categories.bound[lang],
   }
-  const counts = { all: rows.length, mine: 0, ready: 0, review: 0, text: 0, blocked: 0, bound: 0 }
+  const counts = Object.fromEntries(Object.keys(filters).map((key) => [key, 0]))
+  counts.all = rows.length
   for (const doc of rows) {
     counts[category(doc)]++
+    const output = outputStatus(doc)
+    if (output) counts[output]++
     if (doc.isOwner) counts.mine++
   }
   return (
-    <aside className="dc-panel dc-browser" aria-label={en ? 'Documents' : 'Dokümanlar'}>
+    <aside className="card dc-browser" aria-label={en ? 'Documents' : 'Dokümanlar'}>
       <div className="dc-filters">
-        <div className="relative min-w-0">
-          <IconSearch size={16} className="absolute left-2 top-2 text-ui-text-3" />
-          <SearchInput
-            value={query}
-            className="pl-8"
-            disabled={saving}
-            aria-label={en ? 'Search documents' : 'Doküman ara'}
-            placeholder={en ? 'Code, title or owner' : 'Kod, başlık veya sahip'}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-        </div>
+        <SearchInput
+          value={query}
+          disabled={saving}
+          aria-label={en ? 'Search documents' : 'Doküman ara'}
+          placeholder={en ? 'Code, title or owner' : 'Kod, başlık veya sahip'}
+          onChange={(e) => setQuery(e.target.value)}
+        />
         <Select
-          aria-label={en ? 'Filter documents' : 'Dokümanları filtrele'}
+          aria-label={en ? 'Filter documents' : 'Dokümanları süz'}
           value={filter}
           disabled={saving}
           onChange={(e) => setFilter(e.target.value)}
@@ -270,7 +321,9 @@ function DocumentList({
       </div>
       <div className="dc-list">
         {visible.map((doc) => {
-          const state = categories[category(doc)]
+          // Satırda tek durum: çıktının eksiği ya da hazır oluşu, yoksa sıradaki iş.
+          const output = outputStatus(doc)
+          const state = categories[output && output !== 'missing' ? output : category(doc)]
           return (
             <button
               key={doc.id}
@@ -282,11 +335,11 @@ function DocumentList({
               onClick={() => onSelect(doc.id)}
             >
               <span className="dc-between">
-                <span className="font-mono text-xs font-semibold text-ui-text-2">{doc.code}</span>
+                <span className="font-mono text-xs text-ui-text-2">{doc.code}</span>
                 <Badge tone={state.tone}>{state[lang]}</Badge>
               </span>
               <span className="font-semibold">{doc.title}</span>
-              <span className="text-xs text-ui-text-3">
+              <span className="text-xs text-ui-text-2">
                 {doc.ownerName || '—'}
                 {doc.isOwner && (en ? ' · You' : ' · Siz')}
               </span>
@@ -294,7 +347,7 @@ function DocumentList({
           )
         })}
       </div>
-      <p className="dc-count" role="status">
+      <p className={visible.length < rows.length ? 'dc-count' : 'sr-only'} role="status">
         {en ? 'Showing' : 'Gösterilen'} {visible.length} / {rows.length}
       </p>
     </aside>
@@ -305,12 +358,17 @@ function Warnings({ doc, preview }) {
   const { lang } = useLang()
   const en = lang === 'en'
   const groups = [
-    [en ? 'Missing cover fields' : 'Eksik kapak alanları', preview?.missingCover],
+    [
+      en ? 'Missing cover fields' : 'Eksik kapak alanları',
+      preview?.missingCover ?? doc.missingCover,
+    ],
     [en ? 'Numbering' : 'Numaralandırma', preview?.numberingWarnings],
     [en ? 'Links' : 'Bağlantılar', preview?.linkWarnings],
     [
       en ? 'Warnings' : 'Uyarılar',
-      [...new Set([...(doc.warnings || []), ...(preview?.warnings || [])])],
+      [...new Set([...(doc.warnings || []), ...(preview?.warnings || [])])].filter(
+        (item) => doc.isOwner || !ownerAdvice.has(item),
+      ),
     ],
   ].filter(([, items]) => items?.length)
   if (!groups.length) return null
@@ -345,26 +403,27 @@ function DocumentSummary({ projectId, doc }) {
   return (
     <header className="dc-summary">
       <div className="dc-between">
-        <span className="font-mono font-semibold text-ui-accent-soft-fg">{doc.code}</span>
+        <h2 className="text-[15px] font-semibold">{doc.title}</h2>
         <DocumentLink projectId={projectId} documentId={doc.id}>
           {en ? 'Open original' : 'Dokümanı aç'}
         </DocumentLink>
       </div>
-      <h2 className="text-base font-bold">{doc.title}</h2>
-      <p className="text-ui-text-3">
+      <p className="text-ui-text-2">
+        <span className="font-mono">{doc.code}</span>
         {[
           doc.ownerName,
           status === `spec.status.${doc.status}` ? doc.status : status,
           doc.versionLabel,
         ]
           .filter(Boolean)
-          .join(' · ')}
+          .map((x) => ` · ${x}`)
+          .join('')}
       </p>
-      <dl className="dc-facts">
+      <dl className="dc-facts text-ui-text-2">
         {facts.map(([label, count]) => (
-          <div key={label}>
+          <div key={label} className="flex gap-1">
             <dt>{label}</dt>
-            <dd>{count ?? '—'}</dd>
+            <dd className="tabular-nums text-ui-text">{count ?? '—'}</dd>
           </div>
         ))}
       </dl>
@@ -372,20 +431,30 @@ function DocumentSummary({ projectId, doc }) {
   )
 }
 
-function MappingPreview({ projectId, preview, mapping, onChange, disabled, dirty }) {
-  const { t, lang } = useLang()
+function StepTitle({ number, focusRef, children }) {
+  return (
+    <h3 className="dc-step ui-focus" ref={focusRef} tabIndex={focusRef ? -1 : undefined}>
+      <span aria-hidden="true">{number}</span>
+      {children}
+    </h3>
+  )
+}
+
+function HeadingMapping({ projectId, preview, mapping, onChange, disabled, focusRef }) {
+  const { lang } = useLang()
   const en = lang === 'en'
-  const { document: doc, sections, headings, format, language } = preview
+  const { document: doc, sections, headings } = preview
   const [search, setSearch] = useState('')
+  const [showAll, setShowAll] = useState(false)
   // Limit repeated native options on long outlines. List positions disambiguate
   // duplicate titles and allow searching for a heading by its exact position.
   const byId = useMemo(
     () => new Map(headings.map(({ id, title }, i) => [id, { id, label: `${i + 1} · ${title}` }])),
     [headings],
   )
-  const needle = search.trim().toLocaleLowerCase(lang)
+  const needle = foldLoose(search).trim()
   const matches = Array.from(byId.values()).filter(
-    ({ label }) => !needle || label.toLocaleLowerCase(lang).includes(needle),
+    ({ label }) => !needle || foldLoose(label).includes(needle),
   )
   const options = matches.slice(0, 50)
   const exact = /^[1-9]\d*$/.test(needle) && byId.get(headings[Number(needle) - 1]?.id)
@@ -393,36 +462,17 @@ function MappingPreview({ projectId, preview, mapping, onChange, disabled, dirty
   const used = new Set(Object.values(mapping).filter(Boolean))
   const unlinked = sections.length - used.size
   const templateOnly = en ? 'Template only' : 'Yalnızca şablonda'
+  // Keep a row in place while the user changes it. Recompute the short list
+  // from the server's reviewed links only after refreshing the preview.
+  const pending = sections.filter((section) => !section.nodeId)
+  const canShorten = sections.length > 6 && pending.length > 0 && pending.length < sections.length
+  const visible = canShorten && !showAll ? pending : sections
   return (
     <section className="dc-review">
-      <h3 className="font-bold">{en ? 'Before and after' : 'Önce ve sonra'}</h3>
-      <div className="dc-comparison">
-        <div>
-          <span>{en ? 'Before · Unbound' : 'Önce · Bağlı değil'}</span>
-          <strong>
-            {doc.format
-              ? formatName(doc, doc.format, t, lang)
-              : en
-                ? 'No Word format'
-                : 'Word biçimi yok'}
-          </strong>
-          {languageName(doc.language)}
-        </div>
-        <IconArrowRight size={18} />
-        <div>
-          <span>{en ? 'After · Bound' : 'Sonra · Bağlı'}</span>
-          <strong>{formatName(doc, format, t, lang)}</strong>
-          {languageName(language)}
-        </div>
-      </div>
-      <p className="text-ui-text-2">
-        {en
-          ? 'Only the Word cover purpose, format, language and approved heading links change. Document and item content and numbering stay the same. Unmatched sections appear only in the template. No records or headings are created.'
-          : 'Yalnızca Word kapağındaki amaç, biçim, dil ve onayladığınız başlık bağlantıları değişir. Doküman ve madde içerikleri ile numaralar korunur. Eşleşmeyen bölümler yalnızca şablonda görünür. Yeni kayıt veya başlık oluşturulmaz.'}
-      </p>
-      {!dirty && <DocumentCompatibilityRehearsal preview={preview} />}
       <div className="dc-between">
-        <h3 className="font-bold">{en ? 'Heading mapping' : 'Başlık eşleştirme'}</h3>
+        <StepTitle number={2} focusRef={focusRef}>
+          {en ? 'Heading mapping' : 'Başlık eşleştirme'}
+        </StepTitle>
         <span className="inline-flex items-center gap-1 text-xs text-ui-text-2" role="status">
           <IconLink size={14} />
           {en
@@ -430,9 +480,27 @@ function MappingPreview({ projectId, preview, mapping, onChange, disabled, dirty
             : `${used.size} bağlı · ${unlinked} yalnızca şablonda`}
         </span>
       </div>
-      {sections.length > 0 && headings.length > 25 && (
+      <div className="dc-between">
+        <p className="text-xs text-ui-text-2">
+          {en
+            ? 'Check the suggested links. Leave a section blank to keep it in Word only.'
+            : 'Önerilen eşleşmeleri kontrol edin. Boş bıraktığınız bölümler yalnızca Word’de görünür.'}
+        </p>
+        {canShorten && (
+          <Button size="sm" aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>
+            {showAll
+              ? en
+                ? 'Show unmatched sections'
+                : 'Eşleşmeyenleri göster'
+              : en
+                ? `Show all sections (${sections.length})`
+                : `Tüm bölümleri göster (${sections.length})`}
+          </Button>
+        )}
+      </div>
+      {headings.length > 25 && (
         <Field
-          label={en ? 'Filter existing headings' : 'Mevcut başlıkları filtrele'}
+          label={en ? 'Filter existing headings' : 'Mevcut başlıkları süz'}
           help={
             en
               ? `Showing ${options.length} of ${matches.length} matches plus your selections.`
@@ -447,13 +515,13 @@ function MappingPreview({ projectId, preview, mapping, onChange, disabled, dirty
           />
         </Field>
       )}
-      {sections.length > 0 && (
+      {visible.length > 0 && (
         <div className="dc-mappings">
           <div className="dc-mapping dc-mapping-header" aria-hidden="true">
             <span>{en ? 'Template section' : 'Şablon bölümü'}</span>
             <span>{en ? 'Existing heading' : 'Mevcut başlık'}</span>
           </div>
-          {sections.map(({ key, title, depth }) => {
+          {visible.map(({ key, title, depth }) => {
             const id = mapping[key]
             const selected = byId.get(id)
             const choices =
@@ -497,15 +565,72 @@ function MappingPreview({ projectId, preview, mapping, onChange, disabled, dirty
           })}
         </div>
       )}
-      {dirty ? (
-        <p className="font-medium text-ui-warn" role="status">
-          {en
-            ? 'Mapping changed. Update the preview to review warnings and confirm.'
-            : 'Eşleştirme değişti. Uyarıları inceleyip onaylamak için önizlemeyi güncelleyin.'}
-        </p>
-      ) : (
-        <Warnings doc={doc} preview={preview} />
+    </section>
+  )
+}
+
+function OutputPreview({ preview, hasMapping, focusRef }) {
+  const { t, lang } = useLang()
+  const en = lang === 'en'
+  const { document: doc, format, language, headings, sections } = preview
+  const sources = useMemo(
+    () => new Map(headings.map((h, i) => [h.id, `${i + 1} · ${h.title}`])),
+    [headings],
+  )
+  return (
+    <section className="dc-review">
+      <div className="dc-between">
+        <StepTitle number={hasMapping ? 3 : 2} focusRef={focusRef}>
+          {en ? 'Preview' : 'Önizleme'}
+        </StepTitle>
+        <span className="text-xs text-ui-text-2">{en ? 'Before and after' : 'Önce ve sonra'}</span>
+      </div>
+      <div className="dc-comparison">
+        <div>
+          <span>{en ? 'Before · Unbound' : 'Önce · Bağlı değil'}</span>
+          <strong>
+            {doc.format
+              ? formatName(doc, doc.format, t, lang)
+              : en
+                ? 'No Word format'
+                : 'Word biçimi yok'}
+          </strong>
+          {languageName(doc.language)}
+        </div>
+        <IconArrowRight size={18} />
+        <div>
+          <span>{en ? 'After · Bound' : 'Sonra · Bağlı'}</span>
+          <strong>{formatName(doc, format, t, lang)}</strong>
+          {languageName(language)}
+        </div>
+      </div>
+      <p className="text-ui-text-2">
+        {!hasMapping && (en ? 'No headings to map. ' : 'Eşleştirilecek başlık yok. ')}
+        {en
+          ? 'The cover and heading links will change. Content and numbering stay the same. Check the page layout in the downloaded Word draft.'
+          : 'Kapak ve başlık bağlantıları güncellenir. İçerik ve numaralar korunur. Sayfa düzenini indirdiğiniz Word taslağında kontrol edin.'}
+      </p>
+      {sections.length > 0 && (
+        <details className="dc-outline" open={!hasMapping}>
+          <summary className="ui-focus cursor-pointer font-semibold">
+            {en ? 'Template section order' : 'Şablondaki bölüm sırası'} · {sections.length}
+          </summary>
+          <ol className="dc-mappings mt-2" data-testid="dc-outline">
+            {sections.map(({ key, title, depth, nodeId }) => (
+              <li key={key} className="dc-mapping">
+                <span style={{ paddingInlineStart: Math.min(4, Math.max(0, depth - 1)) * 12 }}>
+                  {title}
+                </span>
+                <span className="text-ui-text-2">
+                  {sources.get(nodeId) || (en ? 'Template only' : 'Yalnızca şablonda')}
+                </span>
+              </li>
+            ))}
+          </ol>
+        </details>
       )}
+      <DocumentCompatibilityRehearsal preview={preview} />
+      <Warnings doc={doc} preview={preview} />
     </section>
   )
 }
@@ -514,7 +639,10 @@ function validPreview(result, id, selection) {
   if (
     result?.document?.id !== id ||
     result.format !== selection.format ||
-    result.language !== selection.language
+    result.language !== selection.language ||
+    !Array.isArray(result.sections) ||
+    !Array.isArray(result.headings) ||
+    !Array.isArray(result.document.choices)
   )
     return false
   if (
@@ -524,8 +652,15 @@ function validPreview(result, id, selection) {
       !result.document.choices.some(({ key }) => key === selection.format))
   )
     return false
-  if (new Set(result.sections.map(({ key }) => key)).size !== result.sections.length) return false
-  const ids = new Set(result.headings.map((heading) => heading.id))
+  const keys = new Set(result.sections.map((section) => section?.key))
+  if (
+    keys.size !== result.sections.length ||
+    [...keys].some((key) => typeof key !== 'string' || !key)
+  )
+    return false
+  const ids = new Set(result.headings.map((heading) => heading?.id))
+  if (ids.size !== result.headings.length || [...ids].some((id) => typeof id !== 'string' || !id))
+    return false
   const linked = result.sections.map((section) => section.nodeId).filter((node) => node !== null)
   if (new Set(linked).size !== linked.length || !linked.every((node) => ids.has(node))) return false
   // A refreshed preview must not silently reassign a heading the owner removed.
@@ -560,6 +695,20 @@ function requestError(error, en) {
   )
 }
 
+function downloadMessage(code, en) {
+  if (code === 'WORD_COVER_PERIOD')
+    return en
+      ? 'Set a valid reporting period in Cover details before downloading.'
+      : 'İndirmeden önce kapak bilgilerine geçerli bir rapor dönemi girin.'
+  if (code === 'TDK_SOURCE')
+    return en
+      ? 'Could not verify the saved template or Word file. Refresh the list and check the cover.'
+      : 'Kayıtlı şablon veya Word dosyası doğrulanamadı. Listeyi yenileyip kapağı kontrol edin.'
+  return en
+    ? 'Could not download Word. Check your access and retry using the saved template.'
+    : 'Word dosyası indirilemedi. Erişiminizi kontrol edip kayıtlı şablonla tekrar deneyin.'
+}
+
 function DocumentReview({
   projectId,
   actor,
@@ -569,13 +718,15 @@ function DocumentReview({
   setSaving,
   onApplied,
   onReload,
+  downloadIssue,
+  onDownloadIssue,
 }) {
   const { lang, t } = useLang()
   const en = lang === 'en'
   const [withdrawal, setWithdrawal] = useState('')
   const [format, setFormat] = useState(
     () =>
-      [returned?.format, doc.recommendation?.key, doc.format].find((value) =>
+      [returned?.format, doc.format, doc.recommendation?.key].find((value) =>
         doc.choices.some(({ key }) => key === value),
       ) || '',
   )
@@ -585,11 +736,24 @@ function DocumentReview({
   const [confirmed, setConfirmed] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState(null)
+  const [coverOpen, setCoverOpen] = useState(false)
+  const [downloading, setDownloading] = useState(false)
+  const { denied, testsDenied } = useExportAccess()
   const active = useRef(null)
+  const mappingTitle = useRef(null)
+  const previewTitle = useRef(null)
   useLayoutEffect(() => () => active.current?.abort(), [])
 
   const preview = review?.result
+  useLayoutEffect(() => {
+    if (!review) return
+    const title = review.selection.mapping ? previewTitle : mappingTitle
+    const target = title.current || previewTitle.current
+    target?.focus({ preventScroll: true })
+    target?.scrollIntoView?.({ block: 'nearest' })
+  }, [review])
   const current = preview?.document || doc
+  const output = outputStatus(current)
   const available = (key) => current.choices.some((choice) => choice.key === key)
   const recommended = available(current.recommendation?.key) ? current.recommendation : null
   const canPrepare =
@@ -602,6 +766,22 @@ function DocumentReview({
       ? message(preview.blockedReason, en) || blocker(current, en)
       : null
   const canConfirm = eligible && preview && !reason && !edits && !loading && !saving && !error
+  const hasMapping = Boolean(preview?.sections.length && preview.headings.length)
+  const template = doc.purposeKey || format
+  const auth = useAuth()
+  // Compatibility rows expose isOwner for the scoped actor, without an owner ID.
+  const exportDoc = current.isOwner ? { ...current, ownerId: actor } : current
+  const downloadBlock = !canExportStructured(exportDoc, projectId, auth)
+    ? en
+      ? 'Only the owner, project lead, configuration manager or a manager with access to all projects can export.'
+      : 'Çıktıyı doküman sahibi, Proje Yürütücüsü, Konfigürasyon Sorumlusu veya Yönetici alabilir.'
+    : denied
+      ? t('exportUx.denied')
+      : testsDenied && (current.tests > 0 || ['tdk21', 'tdk22'].includes(template))
+        ? t('exportUx.testsDenied')
+        : !TDK_FORMATS.includes(template) || (doc.purposeKey && doc.format !== template)
+          ? t('tpl.err.TDK_SOURCE')
+          : null
   const mapping =
     edits ||
     (preview && Object.fromEntries(preview.sections.map(({ key, nodeId }) => [key, nodeId])))
@@ -616,11 +796,11 @@ function DocumentReview({
     setError(null)
   }
 
-  async function loadPreview() {
+  async function loadPreview(links = edits) {
     if (!canPreview || !available(format) || active.current) return
     const controller = new AbortController()
     active.current = controller
-    const selection = { format, language, ...(edits && { mapping: edits }) }
+    const selection = { format, language, ...(links && { mapping: links }) }
     setLoading(true)
     setConfirmed(false)
     setError(null)
@@ -651,6 +831,27 @@ function DocumentReview({
         active.current = null
         setLoading(false)
       }
+    }
+  }
+
+  function coverSaved(saved) {
+    onDownloadIssue(null)
+    if (doc.purposeKey) {
+      onReload({ id: doc.id })
+      return
+    }
+    // A cover write invalidates the token. Keep explicit links (including
+    // nulls) only for the same template and request a new owner decision.
+    reset()
+    if (saved.format && saved.format !== format) {
+      setFormat(available(saved.format) ? saved.format : '')
+      setLanguage(saved.language)
+    } else if (saved.language !== language) {
+      setLanguage(saved.language)
+    } else if (preview) {
+      const links = edits || review.selection.mapping || null
+      setEdits(links)
+      loadPreview(links)
     }
   }
 
@@ -690,11 +891,41 @@ function DocumentReview({
     }
   }
 
-  async function apply() {
-    if (!canConfirm || !confirmed || active.current) return
+  async function download(controller) {
+    try {
+      await downloadBoundWord(
+        projectId,
+        doc.id,
+        template,
+        doc.purposeKey ? doc.language : language,
+        { signal: controller.signal, expectedActorId: actor },
+        t,
+      )
+      return null
+    } catch (err) {
+      return err?.code || 'DOWNLOAD_FAILED'
+    }
+  }
+
+  async function downloadAgain() {
+    if (!doc.purposeKey || downloadBlock || active.current) return
+    const controller = new AbortController()
+    active.current = controller
+    setDownloading(true)
+    onDownloadIssue(null)
+    const issue = await download(controller)
+    if (controller.signal.aborted) return
+    active.current = null
+    setDownloading(false)
+    onDownloadIssue(issue)
+  }
+
+  async function apply(withDownload) {
+    if (!canConfirm || !confirmed || active.current || (withDownload && downloadBlock)) return
     const controller = new AbortController()
     active.current = controller
     setSaving(true)
+    setDownloading(withDownload)
     try {
       const result = await applyDocumentCompatibility(
         projectId,
@@ -708,8 +939,15 @@ function DocumentReview({
         },
       )
       if (controller.signal.aborted) return
-      if (result.documentId !== doc.id || result.purposeKey !== format) throw new Error()
-      onApplied(result)
+      if (
+        result.documentId !== doc.id ||
+        result.purposeKey !== format ||
+        result.linkedHeadings !== preview.sections.filter((s) => s.nodeId).length
+      )
+        throw new Error()
+      // A failed download never retries a completed, audited binding.
+      const issue = withDownload ? await download(controller) : null
+      if (!controller.signal.aborted) onApplied(result, issue)
     } catch (err) {
       if (!controller.signal.aborted) {
         setReview(null)
@@ -725,26 +963,61 @@ function DocumentReview({
       if (!controller.signal.aborted) {
         active.current = null
         setSaving(false)
+        setDownloading(false)
       }
     }
   }
 
   const needsRefresh = error?.applying || requiresRefresh(error)
+  const coverButton = (
+    <Button
+      variant="ghost"
+      className="-mr-[13px]"
+      disabled={saving || loading || downloading}
+      onClick={() => {
+        setConfirmed(false)
+        setCoverOpen(true)
+      }}
+    >
+      {en ? 'Cover details' : 'Kapak bilgileri'}
+    </Button>
+  )
   const previewButton = (
     <Button
-      variant="primary"
+      variant="soft"
       data-testid="dc-preview"
       loading={loading}
       disabled={!format || saving}
-      onClick={loadPreview}
+      onClick={() => loadPreview()}
     >
       {edits ? (en ? 'Update preview' : 'Önizlemeyi güncelle') : en ? 'Preview' : 'Önizle'}
     </Button>
   )
   return (
-    <article className="dc-panel dc-detail">
+    <article className="card dc-detail">
       <DocumentSummary projectId={projectId} doc={current} />
       <div className="dc-body">
+        {output && (
+          <div
+            className="flex flex-wrap items-center gap-x-3 gap-y-1"
+            data-testid="dc-output-status"
+          >
+            <Badge tone={categories[output].tone}>{categories[output][lang]}</Badge>
+            <p className="text-ui-text-2">
+              {output === 'missing'
+                ? en
+                  ? 'No matching template is bound. A preview does not bind a template.'
+                  : 'Eşleşen bir şablon bağlı değil. Önizleme şablonu bağlamaz.'
+                : output === 'cover'
+                  ? en
+                    ? 'Complete the cover details. The Word draft may contain blank fields.'
+                    : 'Kapak bilgilerini tamamlayın. Word taslağında boş alanlar olabilir.'
+                  : en
+                    ? 'The template and cover are complete for a Word draft. Export permissions still apply.'
+                    : 'Word taslağı için şablon ve kapak tamam. İndirme yetkileri ayrıca kontrol edilir.'}
+            </p>
+          </div>
+        )}
         {reason && (
           <div className="dc-message bg-ui-surface-2 text-ui-text-2" role="status">
             {current.purposeKey || freeText(current) ? (
@@ -759,37 +1032,61 @@ function DocumentReview({
                     ' · ' +
                     languageName(current.language)
                   : freeText(current)
-                    ? en
-                      ? 'Original Word document'
-                      : 'Serbest Doküman'
+                    ? categories.text[lang]
                     : canPrepare
                       ? en
                         ? 'Open approval round'
                         : 'Açık Onay Turu'
-                      : en
-                        ? 'Template unavailable'
-                        : 'Şablon Şu Anda Uygulanamıyor'}
+                      : categories.blocked[lang]}
               </strong>
-              <p>
-                {current.purposeKey
-                  ? en
-                    ? 'Word export uses this template. No migration is needed.'
-                    : 'Word çıktısı bu şablonla hazırlanır. Bu doküman için geçiş işlemi gerekmiyor.'
-                  : canPrepare
+              {!current.purposeKey && (
+                <p>
+                  {canPrepare
                     ? en
                       ? 'Preview a template below. Withdrawing the round is a separate action.'
                       : 'Şablon seçip önizleyebilirsiniz. Önizleme açık turu değiştirmez.'
                     : reason}
-              </p>
+                </p>
+              )}
             </div>
           </div>
+        )}
+        {doc.purposeKey && (
+          <>
+            <Warnings doc={doc} />
+            <div className="dc-between">
+              {coverButton}
+              <Button
+                variant="soft"
+                data-testid="dc-download"
+                loading={downloading}
+                disabled={!!downloadBlock}
+                onClick={downloadAgain}
+              >
+                <IconDownload size={16} />
+                {en ? 'Download Word draft' : 'Word taslağını indir'}
+              </Button>
+            </div>
+            {downloadBlock && <p className="text-ui-warn">{downloadBlock}</p>}
+            {downloadIssue && (
+              <p role="alert" className="text-ui-err">
+                {downloadMessage(downloadIssue, en)}
+              </p>
+            )}
+          </>
         )}
         {!current.purposeKey && !freeText(current) && (!preview || !canPreview) && (
           <Warnings doc={current} preview={preview} />
         )}
-        {!current.purposeKey && recommended && (
+        {canPreview && !needsRefresh && (
+          <div className="dc-between">
+            <StepTitle number={1}>{en ? 'Choose a template' : 'Şablon seçimi'}</StepTitle>
+            {eligible && coverButton}
+          </div>
+        )}
+        {!current.purposeKey && recommended && !preview && !needsRefresh && (
           <div className="dc-recommendation">
-            <p className="font-semibold text-ui-accent-soft-fg">
+            <p className="font-semibold">
               {en ? 'Recommended' : 'Önerilen'} · {formatName(current, recommended.key, t, lang)}
             </p>
             <ul className="list-disc pl-4 text-ui-text-2">
@@ -850,18 +1147,41 @@ function DocumentReview({
         )}
         {preview && canPreview && (
           <>
-            <MappingPreview
-              projectId={projectId}
-              preview={preview}
-              mapping={mapping}
-              dirty={!!edits}
-              disabled={saving || loading || !!reason}
-              onChange={(next) => {
-                setEdits(next)
-                setConfirmed(false)
-              }}
-            />
-            {edits && <div className="flex justify-end">{previewButton}</div>}
+            {hasMapping && (
+              <HeadingMapping
+                focusRef={mappingTitle}
+                projectId={projectId}
+                preview={preview}
+                mapping={mapping}
+                disabled={saving || loading || !!reason}
+                onChange={(next) => {
+                  setEdits(next)
+                  setConfirmed(false)
+                }}
+              />
+            )}
+            {edits ? (
+              <div className="dc-between">
+                <p className="font-medium text-ui-warn" role="status">
+                  {en
+                    ? 'Update the preview to check your changes.'
+                    : 'Değişiklikleri görmek için önizlemeyi güncelleyin.'}
+                </p>
+                <Button
+                  variant="ghost"
+                  disabled={loading || saving}
+                  onClick={() => {
+                    setEdits(null)
+                    setError(null)
+                  }}
+                >
+                  {en ? 'Undo edits' : 'Değişiklikleri geri al'}
+                </Button>
+                {previewButton}
+              </div>
+            ) : (
+              <OutputPreview preview={preview} hasMapping={hasMapping} focusRef={previewTitle} />
+            )}
             {canPrepare && !preview.canWithdraw && (
               <p role="alert" className="text-ui-err">
                 {message(preview.blockedReason, en) || reason}
@@ -878,10 +1198,9 @@ function DocumentReview({
                     : 'Geri çekme işlemi açık turu kapatır ve katılımcılara bildirim gönderir. Tur geçmişte kalır. Şablonu uygulamadan önce güncel taslağı yeniden kontrol edersiniz.'}
                 </p>
                 <Field label={en ? 'Reason for withdrawal' : 'Geri Çekme Gerekçesi'}>
-                  <input
+                  <Input
                     value={withdrawal}
                     onChange={(e) => setWithdrawal(e.target.value)}
-                    className="input w-full"
                     maxLength={1000}
                     disabled={saving}
                   />
@@ -890,12 +1209,15 @@ function DocumentReview({
                   disabled={saving || loading || withdrawal.trim().length < 3}
                   onClick={returnToDraft}
                 >
-                  {en ? 'Withdraw round and return to draft' : 'Turu Geri Çek Ve Taslağa Dön'}
+                  {en ? 'Withdraw round and return to draft' : 'Turu geri çek ve taslağa dön'}
                 </Button>
               </div>
             )}
             {!edits && eligible && !reason && (
-              <div className="dc-confirm">
+              <section className="dc-confirm">
+                <StepTitle number={hasMapping ? 4 : 3}>
+                  {en ? 'Confirm and export' : 'Onay ve dışa aktarım'}
+                </StepTitle>
                 <label className="ui-check-hit">
                   <input
                     type="checkbox"
@@ -908,20 +1230,48 @@ function DocumentReview({
                     ? 'As the document owner, I confirm the Word format, language and heading links shown above.'
                     : 'Doküman sahibi olarak yukarıdaki Word biçimini, dili ve başlık eşleştirmelerini onaylıyorum.'}
                 </label>
-                <Button
-                  variant="primary"
-                  data-testid="dc-apply"
-                  loading={saving}
-                  disabled={!confirmed || !canConfirm}
-                  onClick={apply}
-                >
-                  {en ? 'Apply to document' : 'Dokümana uygula'}
-                </Button>
-              </div>
+                {downloadBlock && <p className="text-ui-warn">{downloadBlock}</p>}
+                <div className="dc-between">
+                  <Button
+                    variant={downloadBlock ? 'soft' : 'secondary'}
+                    data-testid="dc-apply"
+                    loading={saving && !downloading}
+                    disabled={!confirmed || !canConfirm}
+                    onClick={() => apply(false)}
+                  >
+                    {en ? 'Apply to document' : 'Dokümana uygula'}
+                  </Button>
+                  {!downloadBlock && (
+                    <Button
+                      variant="soft"
+                      data-testid="dc-apply-download"
+                      loading={downloading}
+                      disabled={!confirmed || !canConfirm}
+                      onClick={() => apply(true)}
+                    >
+                      <IconDownload size={16} />
+                      {en ? 'Apply and download Word draft' : 'Uygula ve Word taslağını indir'}
+                    </Button>
+                  )}
+                </div>
+              </section>
             )}
           </>
         )}
       </div>
+      {coverOpen &&
+        createPortal(
+          <WordCoverDialog
+            projectId={projectId}
+            doc={current}
+            actor={actor}
+            suggestedFormat={doc.purposeKey ? undefined : format}
+            suggestedLanguage={language}
+            onClose={() => setCoverOpen(false)}
+            onSaved={coverSaved}
+          />,
+          document.body,
+        )}
     </article>
   )
 }
@@ -930,13 +1280,14 @@ function CompatibilityCenter({ projectId, actor }) {
   const { lang, t } = useLang()
   const en = lang === 'en'
   const [rows, setRows] = useState(null)
-  const [failed, setFailed] = useState(false)
+  const [failed, setFailed] = useState(null)
   const [round, setRound] = useState(0)
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState('all')
   const [selectedId, setSelectedId] = useState(null)
   const [saving, setSaving] = useState(false)
   const [receipt, setReceipt] = useState(null)
+  const [downloadFailure, setDownloadFailure] = useState(null)
   const [returned, setReturned] = useState(null)
   const refreshProject = useRefreshAfterImport(projectId)
 
@@ -946,42 +1297,46 @@ function CompatibilityCenter({ projectId, actor }) {
       .then(({ documents }) => {
         if (!controller.signal.aborted) setRows(documents)
       })
-      .catch(() => {
-        if (!controller.signal.aborted) setFailed(true)
+      .catch((error) => {
+        if (!controller.signal.aborted) setFailed(error)
       })
     return () => controller.abort()
   }, [projectId, actor, round])
 
   function reload(resume) {
-    setReturned(resume?.id ? resume : null)
+    setReturned(resume?.id && resume.code ? resume : null)
     if (resume?.id) {
       setSelectedId(resume.id)
       setFilter('all')
       refreshProject()
     }
-    setFailed(false)
+    setFailed(null)
     setRows(null)
     setReceipt(null)
+    setDownloadFailure(null)
     setRound((value) => value + 1)
   }
 
-  const needle = query.trim().toLocaleLowerCase(lang)
+  const needle = foldLoose(query).trim()
   const visible = rows?.filter(
     (doc) =>
-      (filter === 'all' || (filter === 'mine' ? doc.isOwner : category(doc) === filter)) &&
+      (filter === 'all' ||
+        (filter === 'mine'
+          ? doc.isOwner
+          : category(doc) === filter || outputStatus(doc) === filter)) &&
       (!needle ||
-        [doc.code, doc.title, doc.ownerName].some((value) =>
-          value?.toLocaleLowerCase(lang).includes(needle),
-        )),
+        [doc.code, doc.title, doc.ownerName].some((value) => foldLoose(value).includes(needle))),
   )
   const firstReady = visible?.find((doc) => category(doc) === 'ready') || visible?.find(preparing)
   const selected = visible?.find((doc) => doc.id === selectedId) || firstReady || visible?.[0]
   const available = rows?.filter((doc) => category(doc) === 'ready').length || 0
   const rounds = rows?.filter(preparing).length || 0
+  const first = rows?.find((doc) => category(doc) === 'ready') || rows?.find(preparing)
   const loading = !rows && !failed
 
-  function onApplied(result) {
+  function onApplied(result, issue) {
     reload()
+    if (issue) setDownloadFailure({ id: result.documentId, issue })
     setReceipt({ code: selected.code, count: result.linkedHeadings })
     setSelectedId(result.documentId)
     setFilter('all')
@@ -990,59 +1345,41 @@ function CompatibilityCenter({ projectId, actor }) {
 
   return (
     <div className="dc-center" data-testid="document-compatibility">
-      <header className="dc-between dc-header">
-        <div className="flex items-start gap-3">
-          <span className="dc-icon">
-            <IconReview size={22} />
+      <header className="gx-page-bar">
+        <HeadingHelp title={t('shell.nav.wordTemplates')} help={t('dc.purpose')}>
+          <h1 className="text-base font-bold tracking-tight text-ui-text">
+            {t('shell.nav.wordTemplates')}
+          </h1>
+        </HeadingHelp>
+        {rows?.length > 0 && (
+          <span className="text-[13px] text-ui-text-2 max-sm:order-last max-sm:basis-full">
+            {[
+              (available > 0 || !rounds) &&
+                `${available} ${en ? 'eligible for template binding' : 'şablon bağlamaya uygun'}`,
+              rounds > 0 && `${rounds} ${en ? 'with open approval' : 'açık onay turu'}`,
+            ]
+              .filter(Boolean)
+              .join(' · ')}
           </span>
-          <div>
-            <h1 className="text-base font-bold">{t('page.documentCompatibility.title')}</h1>
-            <p className="text-ui-text-3">
-              {en
-                ? 'Connect older documents to a Word template. Only the owner can apply the preview.'
-                : 'Eski dokümanları Word şablonuna bağlayın. Önizlemeyi yalnızca doküman sahibi onaylayabilir.'}
-            </p>
-          </div>
-        </div>
-        <Button onClick={reload} disabled={saving || loading}>
-          <IconRefresh size={15} />
+        )}
+        {first && first.id !== selected?.id && (
+          <Button
+            variant="ghost"
+            onClick={() => {
+              setFilter('all')
+              setQuery('')
+              setSelectedId(first.id)
+            }}
+            disabled={saving}
+          >
+            {en ? 'Open first draft' : 'İlk taslağı aç'}
+          </Button>
+        )}
+        <Button className="ml-auto" onClick={reload} disabled={saving || loading} data-icon-only="">
+          <IconRefresh size={16} />
           {en ? 'Refresh' : 'Yenile'}
         </Button>
       </header>
-      {rows?.length > 0 && (
-        <div className="dc-queue">
-          <strong>
-            {available || rounds
-              ? en
-                ? `${available} ready · ${rounds} with open approval`
-                : `${available} hazır taslak · ${rounds} açık onay turu`
-              : en
-                ? 'No drafts awaiting your action'
-                : 'Sizin İşlem Yapabileceğiniz Taslak Yok'}
-          </strong>
-          <span>
-            {en ? 'Linked' : 'Şablona bağlı'} · {rows.filter((doc) => doc.purposeKey).length}
-          </span>
-          <span>
-            {en ? 'Original Word' : 'Serbest doküman'} · {rows.filter(freeText).length}
-          </span>
-          {available + rounds > 0 && (
-            <Button
-              size="sm"
-              onClick={() => {
-                setFilter('all')
-                setQuery('')
-                setSelectedId(
-                  (rows.find((doc) => category(doc) === 'ready') || rows.find(preparing))?.id,
-                )
-              }}
-              disabled={saving}
-            >
-              {en ? 'Open first draft' : 'İlk Taslağı Aç'} <IconArrowRight size={14} />
-            </Button>
-          )}
-        </div>
-      )}
       {returned && (
         <p role="status" className="dc-message bg-ui-ok-bg text-ui-ok">
           {returned.code} ·{' '}
@@ -1059,17 +1396,23 @@ function CompatibilityCenter({ projectId, actor }) {
             : `${receipt.code} şablona bağlandı. Bağlanan başlık sayısı · ${receipt.count}`}
         </div>
       )}
-      {loading && <SkeletonRows label={en ? 'Loading documents' : 'Dokümanlar yükleniyor'} />}
+      {loading && (
+        <div className="card">
+          <SkeletonRows label={en ? 'Loading documents' : 'Dokümanlar yükleniyor'} />
+        </div>
+      )}
       {failed && (
-        <p className="dc-panel p-4 text-ui-err" role="alert">
-          {en
-            ? 'Could not load documents. Refresh to try again.'
-            : 'Dokümanlar yüklenemedi. Listeyi yenileyip tekrar deneyin.'}
-        </p>
+        <div className="card">
+          <LoadError
+            error={failed}
+            title={en ? 'Could not load documents.' : 'Dokümanlar yüklenemedi.'}
+            onRetry={reload}
+          />
+        </div>
       )}
       {rows?.length === 0 && (
         <EmptyState
-          className="dc-panel"
+          className="card"
           illustration="doc"
           title={en ? 'No documents to show' : 'Gösterilecek doküman yok'}
         />
@@ -1098,10 +1441,12 @@ function CompatibilityCenter({ projectId, actor }) {
               setSaving={setSaving}
               onApplied={onApplied}
               onReload={reload}
+              downloadIssue={downloadFailure?.id === selected.id ? downloadFailure.issue : null}
+              onDownloadIssue={(issue) => setDownloadFailure(issue && { id: selected.id, issue })}
             />
           ) : (
             <EmptyState
-              className="dc-panel"
+              className="card"
               illustration="search"
               title={en ? 'No matching documents' : 'Eşleşen doküman yok'}
               action={
@@ -1111,7 +1456,7 @@ function CompatibilityCenter({ projectId, actor }) {
                     setFilter('all')
                   }}
                 >
-                  {en ? 'Clear filters' : 'Filtreleri temizle'}
+                  {en ? 'Clear filters' : 'Süzgeçleri temizle'}
                 </Button>
               }
             />

@@ -52,8 +52,13 @@ import { skipReasonOf } from './bulkEdit.js';
 import { assertClearance } from './access.js';
 import { withDocxWriteScope } from './docxWriteScope.js';
 import { loadMapItemLinks } from './mapItemLinks.js';
+import { assertItemReviewReasonTx } from './placementHistory.js';
+import { scopeReason } from './reason.js';
 
 export const DUPLICATE_MAX = 100;
+const needsReason = (e) => e?.code === 'CHANGE_NOTE_REQUIRED';
+/** Deneme yazimini geri alir. */
+class ProbeRollback extends Error {}
 const ENTITY = ['requirement', 'testcase'];
 // Kimlik niteligindeki oznitelikler kopyalanmaz (musteri maddesine ozgu).
 const NOT_COPIED_ATTRS = new Set(['external_id', 'section_no', 'clause_no']);
@@ -87,7 +92,7 @@ async function linkTx(tx, req, pid, from, to, type, actor) {
   for (const end of [from, to]) {
     if (!(await hasPerm(req, 'read', component(end)))) return { ok: false, code: 'NOT_FOUND', error: 'Uç okunamıyor.' };
     if (end.node.locked && !isProjectLead(req))
-      return { ok: false, code: 'LOCKED_ENDPOINT', error: 'Bağ ucu kilitli.' };
+      return { ok: false, code: 'LOCKED_ENDPOINT', error: 'Bağlantı ucu kilitli.' };
   }
   const check = validateLink(from.node, to.node, type, to.kind, currentModel(), {
     fromKind: from.kind,
@@ -101,6 +106,7 @@ async function linkTx(tx, req, pid, from, to, type, actor) {
     where: { projectId: pid, fromId: from.node.id, toId: to.node.id, type },
   });
   if (dup) return { ok: true, link: dup, existed: true };
+  await assertItemReviewReasonTx(tx, [from.node.id, to.node.id]);
   const link = await tx.traceabilityLink.create({
     data: { projectId: pid, fromId: from.node.id, toId: to.node.id, type, createdBy: actor },
   });
@@ -110,7 +116,7 @@ async function linkTx(tx, req, pid, from, to, type, actor) {
     entityId: link.id,
     textId: `${from.node.text_id} -> ${to.node.text_id}`,
     actor,
-    message: `Bağ kuruldu: ${from.node.text_id} «${type}» ${to.node.text_id}.${
+    message: `Bağlantı kuruldu: ${from.node.text_id} «${type}» ${to.node.text_id}.${
       bulkBatchStore.getStore() ? ` ${batchTag(bulkBatchStore.getStore().batchId)}` : ''
     }`,
   });
@@ -160,7 +166,7 @@ async function assertCopyAccess(tx, req, pid, entityType, source, parent) {
     throw bad('Geçersiz üst gereksinim.', 400, 'INVALID_PARENT_TYPE');
 }
 
-async function duplicateOne(req, pid, entityType, id, options, { dryRun }) {
+async function duplicateOne(req, pid, entityType, id, options, { dryRun, probe }) {
   const actor = actorOf(req);
   const isReq = entityType === 'requirement';
   const copyLinks = options.copyLinks || 'none';
@@ -336,6 +342,7 @@ async function duplicateOne(req, pid, entityType, id, options, { dryRun }) {
         }
       }
     }
+    if (probe) throw new ProbeRollback();
     return { copy, placement };
   };
   const created = await projectTx(pid, (tx) => withDocxWriteScope(tx, req, pid, (fresh) => write(tx, fresh)));
@@ -392,7 +399,7 @@ async function collectSubtree(pid, root, maxDepth) {
   return nodes;
 }
 
-async function duplicateSubtree(req, pid, id, options, { dryRun, batchId }) {
+async function duplicateSubtree(req, pid, id, options, { dryRun, probe, batchId }) {
   const actor = actorOf(req);
   const keepParent = options.keepParent !== false;
   const placeInDocument = options.placeInDocument !== false;
@@ -546,6 +553,7 @@ async function duplicateSubtree(req, pid, id, options, { dryRun, batchId }) {
       newValue: JSON.stringify({ items: nodes.length, links: counts }),
       message: `Alt ağaçla çoğaltıldı: ${root.text_id} -> ${rootCopy.text_id} (${nodes.length} öğe). ${batchTag(batchId)}`,
     });
+    if (probe) throw new ProbeRollback();
     return { map, placements };
   };
   const out = await projectTx(pid, (tx) => withDocxWriteScope(tx, req, pid, (fresh) => write(tx, fresh)));
@@ -567,6 +575,31 @@ async function duplicateSubtree(req, pid, id, options, { dryRun, batchId }) {
       depth,
     })),
   };
+}
+
+/** Secim gonderilmis bir dokumana dokunabilir mi? Kaba bakistir, kesin yaniti deneme yazimi verir. */
+function mayNeedReason(pid, ids) {
+  return projectTx(pid, async (tx) => {
+    const rows = await tx.requirement.findMany({
+      where: { projectId: pid, id: { in: ids } },
+      select: { parentId: true },
+    });
+    const links = await tx.traceabilityLink.findMany({
+      where: { projectId: pid, OR: [{ fromId: { in: ids } }, { toId: { in: ids } }] },
+      select: { fromId: true, toId: true },
+    });
+    try {
+      await assertItemReviewReasonTx(tx, [
+        ...ids,
+        ...rows.map((r) => r.parentId),
+        ...links.flatMap((l) => [l.fromId, l.toId]),
+      ]);
+      return false;
+    } catch (e) {
+      if (needsReason(e)) return true;
+      throw e;
+    }
+  });
 }
 
 export function itemOpsRouter() {
@@ -614,6 +647,21 @@ export function itemOpsRouter() {
           }
         }
       }
+      const duplicate = (id, probe = false) =>
+        bulkBatchStore.run({ batchId }, () =>
+          subtree
+            ? duplicateSubtree(req, pid, id, o, { dryRun, probe, batchId })
+            : duplicateOne(req, pid, b.entityType, id, o, { dryRun, probe }),
+        );
+      // Her oge ayri islemde yazilir. Gerekce gerekiyorsa ilk oge yazilmadan once sorulur; yetki, kilit
+      // ya da gizlilik nedeniyle zaten atlanacak oge gerekce istetmez.
+      if (!dryRun && ids.length > 1 && !scopeReason() && (subtree || (await mayNeedReason(pid, ids))))
+        for (const id of ids) {
+          if (covered.has(id)) continue;
+          await duplicate(id, true).catch((e) => {
+            if (needsReason(e)) throw e;
+          });
+        }
       for (const id of ids) {
         if (covered.has(id)) {
           results.push({
@@ -625,13 +673,9 @@ export function itemOpsRouter() {
           continue;
         }
         try {
-          const out = await bulkBatchStore.run({ batchId }, () =>
-            subtree
-              ? duplicateSubtree(req, pid, id, o, { dryRun, batchId })
-              : duplicateOne(req, pid, b.entityType, id, o, { dryRun }),
-          );
-          results.push(out);
+          results.push(await duplicate(id));
         } catch (e) {
+          if (needsReason(e)) throw e;
           const why = skipReasonOf(e);
           const row = await (b.entityType === 'requirement' ? prisma.requirement : prisma.testCase)
             .findFirst({ where: { id, projectId: pid }, select: { text_id: true } })
@@ -665,7 +709,7 @@ export function itemOpsRouter() {
       const model = currentModel();
       const defaultType = verifyingTestTypeFor(requirement.type, model);
       if (!defaultType)
-        throw bad(`"${requirement.type}" için doğrulayan test tipi yok.`, 400, 'NO_VERIFYING_TEST_TYPE');
+        throw bad(`"${requirement.type}" için doğrulayan test türü yok.`, 400, 'NO_VERIFYING_TEST_TYPE');
       // 1b: birden fazla test tipi bu gereksinimi dogrulayabiliyorsa istemci secebilir.
       const type =
         b.type !== undefined &&
@@ -677,7 +721,7 @@ export function itemOpsRouter() {
         throw bad(`“${requirement.type}” yalnızca “${type}” ile doğrulanabilir.`, 400, 'INVALID_TYPE');
       if (requirement.locked && !isProjectLead(req))
         throw bad(
-          'Onaylanarak kilitlenen gereksinime yalnızca Proje Yürütücüsü bağ ekleyebilir.',
+          'Onaylanarak kilitlenen gereksinime yalnızca Proje Yürütücüsü bağlantı ekleyebilir.',
           403,
           'APPROVAL_LOCKED',
         );
@@ -725,6 +769,7 @@ export function itemOpsRouter() {
         const current = await tx.requirement.findFirst({ where: { id: requirement.id, projectId: pid } });
         if (!current) throw bad('Gereksinim bulunamadı.', 404, 'NOT_FOUND');
         await loadDocumentForWrite(pid, doc.id, req, tx);
+        await assertItemReviewReasonTx(tx, [current.id]);
         const test = await createTestCaseTx(tx, pid, {
           ...spec,
           textId: (await nextTdk28Ids(tx, pid, doc, { test: true }))?.[0],

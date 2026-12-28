@@ -152,12 +152,9 @@ export default function AuditPackagesPage({
   const scopeKey = JSON.stringify([access.key, canCreate])
 
   return (
-    <section
-      className="mx-auto min-w-0 w-full max-w-7xl space-y-4 p-4 text-ui-text"
-      data-testid="audit-packages-page"
-    >
+    <section className="min-w-0 space-y-3 text-ui-text" data-testid="audit-packages-page">
       <header className="gx-page-bar justify-between">
-        <h1 className="text-base font-bold">
+        <h1 className="text-base font-bold tracking-tight">
           {text(mode === 'create' ? 'new' : mode === 'catalog' ? 'catalog' : 'title')}
         </h1>
         {mode !== 'list' && (

@@ -1,4 +1,6 @@
 import { collectTdkData, referenceAccess, wantsData } from './tdkData.js';
+import { linkedDocuments } from './documentReferences.js';
+import { appendixRows } from './appendixExport.js';
 import { Prisma } from '@prisma/client';
 import { assertClearance, withAccessScope } from './access.js';
 import { bad } from './chainCommon.js';
@@ -7,7 +9,9 @@ import { sha256, stable } from './docBaselineCapture.js';
 import { allowedTypes } from './permissions.js';
 import { collectRichRefs } from './richRefs.js';
 import { captureReviewContent } from './reviewContent.js';
+import { itemRichHtml } from './tadRich.js';
 import { readWordCover, wordCoverFormats } from './wordCover.js';
+import { assertWordPublication } from './wordPublicationValidation.js';
 
 const changed = () => bad('Onaylanan Word kaynağı değişti.', 409, 'QDMS_SOURCE_CHANGED');
 const incomplete = () => bad('Resmî Word dosyası oluşturulamadı.', 409, 'QDMS_INCOMPLETE');
@@ -15,17 +19,19 @@ const incomplete = () => bad('Resmî Word dosyası oluşturulamadı.', 409, 'QDM
 // Ordinary documents keep their pre-TDK review and source fingerprints.
 export async function publicationCover(db, doc) {
   const cover = await readWordCover(db, doc.id);
-  if (!cover.format) return null;
-  // The cover can inherit the project name. Bind that value before review as well.
-  if (cover.language !== 'en' || !cover.projectName) {
+  // A bound purpose without its selected format is an incomplete quality
+  // cover. Only ordinary documents can proceed without a Word publication.
+  if (!cover.format && !cover.purposeKey) return null;
+  // Turkish uses the live project name. Never substitute it for a missing translation.
+  if (cover.language === 'tr') {
     const project = await db.project.findUniqueOrThrow({ where: { id: doc.projectId }, select: { name: true } });
     return { ...cover, projectName: project.name };
   }
   return cover;
 }
 
-export async function captureLocalReviewContent(db, ctx, cover) {
-  const content = await captureReviewContent(db, ctx);
+export async function captureLocalReviewContent(db, ctx, cover, inspectNodes) {
+  const content = await captureReviewContent(db, ctx, inspectNodes);
   if (cover === undefined) cover = await publicationCover(db, ctx.doc);
   if (!cover) return content;
   const root = content.rows.find((row) => row.id === 'document');
@@ -81,29 +87,15 @@ export async function wordReviewReaders(db, ctx) {
   return readable;
 }
 
-async function approvedReferences(db, flow, clearance, perms) {
-  const { projectId: pid, documentId } = flow;
-  const access = referenceAccess(
-    pid,
-    clearance,
-    allowedTypes(perms, 'read', 'requirement'),
-    allowedTypes(perms, 'read', 'testcase'),
-  );
-  // Distinct targets, in a stable order, regardless of direction or number of links.
-  return db.$queryRaw`
-    SELECT d.id, d.code, d."documentNumber", d.title, placement.requirements, placement.tests
-      FROM "Document" d LEFT JOIN "QdmsProcess" p ON p."documentId" = d.id
-      ${access}
-      AND d.id <> ${documentId} AND d.status <> 'obsolete'
-      AND d.id IN (
-        SELECT "toDocumentId" FROM "DocumentLink" WHERE "projectId" = ${pid} AND "fromDocumentId" = ${documentId}
-        UNION
-        SELECT "fromDocumentId" FROM "DocumentLink" WHERE "projectId" = ${pid} AND "toDocumentId" = ${documentId}
-      )
-      AND ((p."documentId" IS NULL AND (d.status = 'approved' OR d."approvalCompletedAt" IS NOT NULL))
-        OR (p."projectId" = ${pid} AND p."localReview" IS NOT NULL AND p.stage IN ('approved', 'published')
-            AND p."approvedBy" = p."approverId" AND p."approvedAt" IS NOT NULL AND p."clearanceLevel" <= ${clearance}))
-    ORDER BY d.code COLLATE "C", d.id`;
+function approvedReferences(db, flow, level, perms) {
+  return linkedDocuments(db, {
+    projectId: flow.projectId,
+    documentId: flow.documentId,
+    level,
+    perms,
+    approved: true,
+    withRelations: true,
+  });
 }
 
 // Bind the ordered roster and the names captured on submission to the same
@@ -111,6 +103,7 @@ async function approvedReferences(db, flow, clearance, perms) {
 export async function bindWordSource(db, cap, evidence, { cover, flow, members }, perms) {
   const root = cap.items.find((it) => it.entityType === 'document' && it.data.root)?.data;
   if (!root || root.id !== flow.documentId || root.euroOfficeHash) throw incomplete();
+  assertWordPublication(root, cover, cap);
   // Only a placement in the root outline determines whether this is a test
   // document. Requirements traced from its tests are not placed requirements.
   const items = [];
@@ -122,6 +115,9 @@ export async function bindWordSource(db, cap, evidence, { cover, flow, members }
   if (!wordCoverFormats(items).includes(cover.format)) throw incomplete();
   const { reviewerIds, controllerIds, approverId } = flow;
   if (members) {
+    // Only new submissions commit to the appendix placement. Rechecking an
+    // older source hash must not silently add a section to the signed scope.
+    evidence.wordAppendixSnapshot = true;
     const name = (id) => {
       const person = members.get(id);
       if (!person) throw changed();
@@ -139,7 +135,21 @@ export async function bindWordSource(db, cap, evidence, { cover, flow, members }
   root.wordCoverHash = sha256(stable(cover));
   root.wordParticipantsHash = sha256(stable([reviewerIds, controllerIds, approverId, evidence.wordParticipants]));
   const refs = await approvedReferences(db, flow, cap.clearance, perms);
-  root.wordReferences = refs.map(({ code, documentNumber, title }) => ({ code, documentNumber, title }));
+  const appendices = evidence.wordAppendixSnapshot ? appendixRows(refs) : [];
+  if (appendices.length) {
+    root.wordAppendices = appendices.map(({ code, documentNumber, title, versionLabel }) => ({
+      code,
+      documentNumber,
+      title,
+      versionLabel,
+    }));
+  }
+  root.wordReferences = refs.map(({ code, documentNumber, title, versionLabel }) => ({
+    code,
+    documentNumber,
+    title,
+    versionLabel,
+  }));
   const scope = refs.map(({ id, requirements, tests }) => ({ id, requirements, tests }));
   if (wantsData(cover.format, cover)) {
     const material = await collectTdkData(db, {
@@ -173,7 +183,7 @@ function publicationScope(cap, pid) {
       if (data.evidenceDocumentId) ids.add(data.evidenceDocumentId);
     }
     if (['documentNode', 'requirement', 'testcase'].includes(entityType)) {
-      for (const id of collectRichRefs(entityType === 'documentNode' ? data.body : data.description).fileIds)
+      for (const id of collectRichRefs(entityType === 'documentNode' ? data.body : itemRichHtml(data)).fileIds)
         ids.add(id);
     }
   }
@@ -221,8 +231,7 @@ export async function freezeWordPublication(tx, source, flow, snap, cover) {
             ${JSON.stringify(source.referenceScope)}::jsonb, ${JSON.stringify(cap.contextScope || [])}::jsonb, ${fileName}, ${sha256(bytes)}, ${bytes})`;
 }
 
-// Both projections use the same access predicate. Never fetch the blob for
-// a panel refresh. The original publisher must still hold publication rights.
+// Never fetch the blob for a panel refresh. The original publisher must still hold publication rights.
 export async function readableWordPublications(db, ctx, baselineId = null) {
   const { pid, doc, actor, user, flow, clearance, approvalMemberIds } = ctx;
   if (
@@ -233,9 +242,37 @@ export async function readableWordPublications(db, ctx, baselineId = null) {
   )
     return [];
   const publisher = user.roleKey === 'configuration_manager' && user.canPublish;
-  const reqTypes = allowedTypes(user.permissions, 'read', 'requirement');
-  const testTypes = allowedTypes(user.permissions, 'read', 'testcase');
-  const file = baselineId ? Prisma.sql`, w.bytes, w."fileHash"` : Prisma.empty;
+  const recipient = Prisma.sql`((w."ownerId" = ${actor} AND w."ownerId" = ${doc.ownerId})
+         OR w."approverId" = ${actor} OR (${publisher} AND s."createdBy" = ${actor}))`;
+  const { permissions } = user;
+  return publicationRows(db, { pid, documentId: doc.id, permissions, clearance, recipient, baselineId });
+}
+
+/**
+ * The issued Word file of a version as the source of its marked PDF, or null when this reader cannot
+ * see everything in it. The caller has already checked that the version itself is open to the reader.
+ * The Word file itself is not handed out through this path.
+ */
+export async function publishedWordSource(db, { pid, documentId, permissions, clearance }, baselineId) {
+  if (!baselineId || !isValidClearanceLevel(clearance)) return null;
+  const recipient = Prisma.sql`TRUE`;
+  const [row] = await publicationRows(db, { pid, documentId, permissions, clearance, recipient, baselineId });
+  if (!row) return null;
+  const { bytes } = checkedFile(row);
+  return { bytes, clearanceLevel: row.clearanceLevel };
+}
+
+function checkedFile(row) {
+  if (!row.bytes?.length || sha256(row.bytes) !== row.fileHash)
+    throw bad('Yayımlanmış dosya doğrulanamadı.', 409, 'QDMS_FILE_MISMATCH');
+  return { bytes: Buffer.from(row.bytes), fileName: row.fileName };
+}
+
+// Both projections use the same content predicate. `recipient` says who may have the Word file itself.
+async function publicationRows(db, { pid, documentId, permissions, clearance, recipient, baselineId }) {
+  const reqTypes = allowedTypes(permissions, 'read', 'requirement');
+  const testTypes = allowedTypes(permissions, 'read', 'testcase');
+  const file = baselineId ? Prisma.sql`, w.bytes, w."fileHash", w."clearanceLevel"` : Prisma.empty;
   const selected = baselineId ? Prisma.sql`AND s.id = ${baselineId}` : Prisma.empty;
   // Runs inherit read access from their test case, as on GET /testcases/:id/runs.
   // Check both the frozen and current type, including any removed trace endpoints.
@@ -245,11 +282,10 @@ export async function readableWordPublications(db, ctx, baselineId = null) {
                  WHERE x.kind = 'interface') AS "interfaceIds",
            s."documentVersionLabel" AS "versionLabel" ${file}
       FROM "ProjectSnapshot" s JOIN "DocumentWordPublication" w ON w."baselineId" = s.id
-     WHERE s."projectId" = ${pid} AND s."documentId" = ${doc.id} AND s.scope = 'document'
+     WHERE s."projectId" = ${pid} AND s."documentId" = ${documentId} AND s.scope = 'document'
        AND s."isBaseline" AND s.kind = 'baseline' AND s."documentVersionLabel" IS NOT NULL
        AND s."clearanceLevel" <= ${clearance} AND w."clearanceLevel" <= ${clearance}
-       AND ((w."ownerId" = ${actor} AND w."ownerId" = ${doc.ownerId})
-         OR w."approverId" = ${actor} OR (${publisher} AND s."createdBy" = ${actor}))
+       AND ${recipient}
        ${selected}
        AND NOT EXISTS (
          SELECT 1 FROM jsonb_to_recordset(w."referenceScope") AS ref(id text, requirements text[], tests text[])
@@ -335,7 +371,7 @@ export async function readableWordPublications(db, ctx, baselineId = null) {
   let allowed = new Set();
   if (ids.length) {
     const { readableInterfaceScope } = await import('./interfacesAccess.js');
-    allowed = new Set(await readableInterfaceScope(db, pid, ids, clearance, user.permissions));
+    allowed = new Set(await readableInterfaceScope(db, pid, ids, clearance, permissions));
   }
   return visible
     .filter(({ interfaceIds }) => interfaceIds.every((id) => allowed.has(id)))
@@ -345,7 +381,5 @@ export async function readableWordPublications(db, ctx, baselineId = null) {
 export async function downloadWordPublication(tx, ctx, baselineId) {
   const [row] = await readableWordPublications(tx, ctx, baselineId);
   if (!row) throw bad('Bu sürüme erişim yetkiniz yok.', 403, 'QDMS_FORBIDDEN');
-  if (!row.bytes?.length || sha256(row.bytes) !== row.fileHash)
-    throw bad('Yayımlanmış dosya doğrulanamadı.', 409, 'QDMS_FILE_MISMATCH');
-  return { bytes: Buffer.from(row.bytes), fileName: row.fileName };
+  return checkedFile(row);
 }

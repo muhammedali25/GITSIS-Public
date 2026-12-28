@@ -1,47 +1,75 @@
 import { lazy, Suspense, useId, useState } from 'react'
 import { useLang } from '../../context/LanguageContext.jsx'
-import { IconHistory, IconTarget } from '../common/Icons.jsx'
+import { IconChevron, IconHistory } from '../common/Icons.jsx'
+import { IconButton } from '../ui/Button.jsx'
+import { CARD_LINE, foldArrow } from './overviewClasses.js'
 import './overview-explore.css'
 
 const OverviewDateSlider = lazy(() => import('./OverviewDateSlider.jsx'))
 const ProjectConstellation = lazy(() => import('./ProjectConstellation.jsx'))
 
-export default function OverviewExplore({ data, onNavigate }) {
+// Tarih sürgüsü Genel Bakış'ta kart başlığındaki simgeden, bütün bağlantılar ayrıntılı analizde
+// kendi kartından açılır. `heading` ve `action` simgenin satırını paylaşır.
+export default function OverviewExplore({
+  data,
+  onNavigate,
+  analysis = false,
+  heading,
+  action,
+  children,
+}) {
   const { lang, t } = useLang()
-  const [view, setView] = useState(null)
+  const [open, setOpen] = useState(false)
   const region = useId()
-  const modes = [
-    ['history', lang === 'en' ? 'Date Slider' : 'Tarih Sürgüsü', IconHistory, OverviewDateSlider],
-    [
-      'stars',
-      lang === 'en' ? 'Project Constellation' : 'Proje Takımyıldızı',
-      IconTarget,
-      ProjectConstellation,
-    ],
-  ]
-  const selected = modes.find(([key]) => key === view)
-  const Panel = selected?.[3]
+  const [key, title, Content] = analysis
+    ? ['stars', t('ov50.explore.links'), ProjectConstellation]
+    : ['history', lang === 'en' ? 'Date slider' : 'Tarih sürgüsü', OverviewDateSlider]
+  const toggle = {
+    'aria-expanded': open,
+    'aria-controls': region,
+    'data-ov-export-exclude': '',
+    onClick: () => setOpen(!open),
+  }
   return (
-    <div className="ov-explore mt-3" data-ov-export-exclude="">
-      <div className="flex flex-wrap gap-2">
-        {modes.map(([key, title, Icon]) => (
-          <button
-            type="button"
-            key={key}
-            className="ui-focus ov-explore-toggle"
-            aria-expanded={view === key}
-            aria-controls={region}
-            onClick={() => setView(view === key ? null : key)}
+    <div className={`ov-explore ${analysis ? 'card' : ''}`}>
+      {analysis ? (
+        <button type="button" className={`${CARD_LINE} rounded-xl`} {...toggle}>
+          {title}
+          <IconChevron size={14} className={foldArrow(open)} aria-hidden="true" />
+        </button>
+      ) : (
+        <div className="flex min-h-5 items-center gap-1">
+          {heading}
+          <IconButton
+            label={title}
+            size="sm"
+            className="-my-1 ml-auto aria-expanded:text-ui-accent-soft-fg"
+            {...toggle}
           >
-            <Icon size={15} /> {title}
-          </button>
-        ))}
-      </div>
-      <div id={region} hidden={!Panel}>
-        {Panel && (
-          <div className="mt-3" data-view={view}>
-            <Suspense fallback={<p role="status">{t('ov50.workspace.loading')}</p>}>
-              <Panel data={data} title={selected[1]} onNavigate={onNavigate} />
+            <IconHistory size={16} />
+          </IconButton>
+          {action}
+        </div>
+      )}
+      {children}
+      <div id={region} hidden={!open} data-ov-export-exclude="">
+        {open && (
+          <div
+            className={
+              analysis
+                ? 'px-[var(--ov-pad)] pb-[var(--ov-pad)] pt-1'
+                : 'mt-3 border-t border-ui-line pt-2'
+            }
+            data-view={key}
+          >
+            <Suspense
+              fallback={
+                <p role="status" className="gx-wait text-[13px] text-ui-text-2">
+                  {t('ov50.workspace.loading')}
+                </p>
+              }
+            >
+              <Content data={data} title={title} onNavigate={onNavigate} />
             </Suspense>
           </div>
         )}

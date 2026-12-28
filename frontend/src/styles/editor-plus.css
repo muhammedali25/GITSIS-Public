@@ -27,6 +27,16 @@ html.ep-focus [data-testid='topbar'] {
   pointer-events: auto;
 }
 
+.ep-selection-tools {
+  width: min(9.625rem, 100%);
+  user-select: none;
+}
+@media print {
+  .ep-selection-tools {
+    display: none;
+  }
+}
+
 /* ---- Boş belgede ilk adım: sakin bir beliriş ---- */
 .ep-first {
   animation: ep-fade-in 240ms ease-out both;
@@ -150,6 +160,17 @@ html.ep-focus [data-testid='topbar'] {
   .ep-print table:not(.ep-print-frame) th {
     border: 1px solid #777;
     padding: 2pt 4pt;
+  }
+  /* Proje raporu: sütun başlıkları her sayfada yinelenir, satır bölünmez. */
+  .ep-print-report table {
+    width: 100%;
+    font-size: 10pt;
+  }
+  .ep-print-report table:not(.ep-print-frame) tr {
+    break-inside: avoid;
+  }
+  .ep-print-report thead {
+    display: table-header-group;
   }
   .ep-print img {
     max-width: 100%;

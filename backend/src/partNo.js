@@ -224,19 +224,27 @@ export function assertValidBlock(block, format) {
   return clean;
 }
 
-/** Parca No bu projede hic kullanilmis mi (canli ya da silinmis, gizlilikten bagimsiz)? */
-export async function isPartNoUsed(prisma, projectId, partNo) {
-  const v = String(partNo ?? '').trim();
-  if (!v) return false;
-  await ensureIdentifierBackfill(prisma, projectId);
-  const r = await prisma.$queryRawUnsafe(
-    'SELECT 1 AS x FROM "UsedIdentifier" WHERE "projectId" = $1 AND "kind" = \'partNo\' AND "value" = $2 UNION ALL ' +
-      'SELECT 1 FROM "Requirement" WHERE "projectId" = $1 AND "partNo" = $2 UNION ALL ' +
-      'SELECT 1 FROM "Component" WHERE "projectId" = $1 AND "partNo" = $2 LIMIT 1',
+/**
+ * Numarayi SU AN tutan kayit (gizlilikten bagimsiz): 'live', cop kutusundaki gereksinim icin 'trash', yoksa null.
+ * Numaralari ERP yonetir. Elle yazilan numara daha once kullanilmis olsa da verilir, yalniz iki kayitta duramaz.
+ */
+export async function partNoHolder(prisma, projectId, partNo) {
+  const [row] = await prisma.$queryRawUnsafe(
+    'SELECT "deletedAt" IS NOT NULL AS trashed FROM "Requirement" WHERE "projectId" = $1 AND "partNo" = $2 UNION ALL ' +
+      'SELECT false FROM "Component" WHERE "projectId" = $1 AND "partNo" = $2 ORDER BY trashed LIMIT 1',
     projectId,
-    v,
+    String(partNo ?? '').trim(),
   );
-  return r.length > 0;
+  return row ? (row.trashed ? 'trash' : 'live') : null;
+}
+
+/** Elle yazilan numara baska kayitta duruyorsa firlatilacak hata, bossa null. */
+export async function partNoConflict(prisma, projectId, partNo) {
+  const holder = await partNoHolder(prisma, projectId, partNo);
+  if (!holder) return null;
+  return holder === 'live'
+    ? bad('DUPLICATE_PART_NO', `Parça numarası zaten kullanımda: ${partNo}.`, 409)
+    : bad('PART_NO_RETIRED', `Parça numarası çöp kutusundaki bir maddede duruyor: ${partNo}.`, 409);
 }
 
 /**

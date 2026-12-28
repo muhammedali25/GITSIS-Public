@@ -16,9 +16,15 @@
 import express from 'express';
 import { Prisma } from '@prisma/client';
 import { prisma, bad, wrap, assertPerm } from './chainCommon.js';
-import { currentClearance } from './access.js';
+import { assertClearance, currentClearance, withAccessScope } from './access.js';
 import { userPermissions, allowedTypes } from './permissions.js';
+import { historyNames, uiDocumentHistory } from './documentHistory.js';
+import { assertDocumentExport } from './documentExportAccess.js';
+import { streamDocumentHistoryXlsx, tooLarge } from './auditExport.js';
+import { logger } from './logger.js';
+import { inSpans, placementSpans } from './placementHistory.js';
 import { currentModel } from './dataModel.js';
+import { localDay } from './localTime.js';
 import { buildOutline } from './specDocuments.js';
 import { signatureRolesOf, signatureSummary } from './docBaselines.js';
 import {
@@ -29,14 +35,26 @@ import {
   documentWorkflowApprovalStatus,
 } from './workflowRoutes.js';
 import { effectiveState, transitionsFrom } from './workflow.js';
-import { wordDiff } from './wordDiff.js';
+import { htmlToText, wordDiff } from './wordDiff.js';
 import { parallelPage } from './parallelVersions.js';
+import { isNativeOffice } from './euroOfficeArtifact.js';
+import { officeLines, officeNode, pairOffice, structuralSide } from './officeText.js';
 import { sqlFold } from './queryLang.js';
 
 const S = Prisma.sql;
 const arr = (list) => (list.length ? S`ARRAY[${Prisma.join(list)}]::text[]` : S`ARRAY[]::text[]`);
 const TBD_SQL = `'(^|[^[:alnum:]_])(tbd|tbc|tbr|tba|belirlenecek(tir)?|netlestirilecek(tir)?|kararlastirilacak(tir)?)([^[:alnum:]_]|$)'`;
 const FOLD_SQL = sqlFold;
+const tbdMatch = (text) => S`${FOLD_SQL(S`regexp_replace(${text}, '<[^>]*>', ' ', 'g')`)} ~ ${Prisma.raw(TBD_SQL)}`;
+
+/** Başlığında ya da metninde açık ifade (TBD, "belirlenecek") geçen gereksinim ve testler. */
+export async function tbdItemIds(db, pid, reqIds, testIds) {
+  const part = (table, ids) =>
+    S`SELECT id FROM ${Prisma.raw(`"${table}"`)} WHERE "projectId" = ${pid} AND id = ANY(${ids}::text[])
+        AND ${tbdMatch(S`COALESCE(title, '') || ' ' || COALESCE(description, '')`)}`;
+  const rows = await db.$queryRaw(S`${part('Requirement', reqIds)} UNION ALL ${part('TestCase', testIds)}`);
+  return new Set(rows.map((r) => r.id));
+}
 const MAX_LIMIT = 500;
 const SOURCE_CHUNK_MAX = 50000;
 
@@ -355,7 +373,7 @@ async function readerConditions(ctx, row, items, conds, memo) {
           kind: c.kind,
           code: 'OPEN_SUSPECTS',
           count: memo.suspects,
-          message: `Belgedeki öğelere dokunan ${memo.suspects} şüpheli bağ var.`,
+          message: `Belgedeki öğelere dokunan ${memo.suspects} şüpheli bağlantı var.`,
         });
     } else if (c.kind === 'noOpenTbd') {
       if (memo.tbd === undefined) {
@@ -458,7 +476,7 @@ async function readiness(req) {
          ORDER BY l."createdAt", l.id`)
     : [];
   add('SUSPECT_LINKS', {
-    label: { tr: 'Şüpheli bağlar', en: 'Suspect links' },
+    label: { tr: 'Şüpheli bağlantılar', en: 'Suspect links' },
     entries: suspectLinks.map((l) => {
       const it = byId.get(l.fromId) || byId.get(l.toId);
       return {
@@ -577,6 +595,7 @@ async function readiness(req) {
   });
 
   const want = req.query.check ? String(req.query.check).split(',') : null;
+  const empty = !items.length && !doc.cloudUrl && !doc.euroOfficeHash && !(await hasNarrative(ctx, doc.id));
   const list = want ? issues.filter((i) => want.includes(i.check)) : issues;
   const limit = Math.min(MAX_LIMIT, Math.max(1, Number.parseInt(req.query.limit, 10) || 100));
   const offset = Math.max(0, Number.parseInt(req.query.offset, 10) || 0);
@@ -587,6 +606,7 @@ async function readiness(req) {
     policy: { baselineRequiresApproved: blocking, approvalRequiresQuality: Boolean(project?.approvalRequiresQuality) },
     ready: blockers.length === 0,
     clean: checks.every((c) => c.count === 0),
+    empty,
     checks,
     issues: list.slice(offset, offset + limit),
     total: list.length,
@@ -597,32 +617,160 @@ async function readiness(req) {
   };
 }
 
+/** Okuyanın görebildiği dolu bir başlık, metin, görsel veya tablo var mı? */
+async function hasNarrative(ctx, docId) {
+  const [row] = await prisma.$queryRaw`
+    SELECT EXISTS (SELECT 1 FROM "DocumentNode"
+      WHERE "projectId" = ${ctx.pid} AND "documentId" = ${docId} AND "clearanceLevel" <= ${ctx.level}
+        AND "requirementId" IS NULL AND "testCaseId" IS NULL
+        AND (btrim(COALESCE(heading, '')) <> '' OR body ~* '<(img|table|hr)'
+          OR btrim(regexp_replace(COALESCE(body, ''), '<[^>]*>|&nbsp;', '', 'g')) <> '')) AS filled`;
+  return row.filled;
+}
+
 // ---------------------------------------------------------------------------
 //  Zaman noktalari ve "o andaki belge"
 // ---------------------------------------------------------------------------
+const spansFor = (ctx, doc) => placementSpans(prisma, { projectId: ctx.pid, doc, level: ctx.level, perms: ctx.perms });
+
+const SESSION_GAP = 10 * 60 * 1000;
+const SESSION_MAX = 200;
+
+/**
+ * Düzenleme oturumları: 10 dakikadan uzun ara yeni nokta açar. En yeni 200 nokta ayrı döner, eskiler
+ * gün başına birleşir. Yalnız okuyanın görebildiği içeriğin sürümleri ve yer değişiklikleri sayılır.
+ */
+async function editSessions(ctx, doc) {
+  const spans = await spansFor(ctx, doc);
+  const owner = new Map();
+  for (const p of spans.values())
+    for (const id of [p.nodeId, p.itemId]) if (id) owner.set(id, [...(owner.get(id) ?? []), p]);
+  const versions = owner.size
+    ? await prisma.$queryRaw`
+        SELECT "itemId", "changedAt" AS at FROM "ItemVersion"
+         WHERE "projectId" = ${ctx.pid} AND "clearanceLevel" <= ${ctx.level}
+           AND "itemId" = ANY(${arr([...owner.keys()])})`
+    : [];
+  const events = versions.filter((v) => owner.get(v.itemId).some((p) => inSpans(p.spans, v.at)));
+  // Okuyana kapalı bir bölüme taşımanın zamanı da söylenmez.
+  const open = (id) => id === null || spans.has(id);
+  for (const p of spans.values()) {
+    const itemId = p.itemId ?? p.nodeId;
+    for (const s of p.spans) for (const at of [s.from, s.to]) if (at) events.push({ itemId, at });
+    for (const x of p.positions) if (open(x.parentNodeId) && open(x.toParentId)) events.push({ itemId, at: x.at });
+  }
+  events.sort((a, b) => a.at - b.at);
+  const sessions = [];
+  const seen = new Set();
+  for (const { itemId, at } of events) {
+    // Bir içerik eklenince sürüm satırı ile aralığın başı aynı ana düşer, tek değişikliktir.
+    if (seen.has(`${itemId}:${+at}`)) continue;
+    seen.add(`${itemId}:${+at}`);
+    const tail = sessions.at(-1);
+    if (tail && at - tail.last <= SESSION_GAP) {
+      tail.last = at;
+      tail.changes += 1;
+      tail.items.add(itemId);
+    } else sessions.push({ last: at, changes: 1, items: new Set([itemId]) });
+  }
+  const older = sessions.splice(0, Math.max(0, sessions.length - SESSION_MAX));
+  const days = new Map();
+  for (const s of older) {
+    const day = localDay(s.last);
+    const d = days.get(day);
+    if (!d) days.set(day, s);
+    else {
+      d.last = s.last;
+      d.changes += s.changes;
+      for (const id of s.items) d.items.add(id);
+    }
+  }
+  return [...days.values(), ...sessions];
+}
+
+/**
+ * Serbest dokümanın kayıtları, eskiden yeniye: [{ saveId, at, actorId, hash, level }].
+ * YALNIZ sunucu içindir: okuyana kapalı kayıtlar da listededir, `hash` ve `level` yanıta yazılmaz.
+ * Derece kayıt anındaki derecedir. Aynı dosya farklı derecelerde kaydedildiyse yüksek olanı geçerlidir.
+ */
+export async function officeSaves(db, doc) {
+  const [rows, files, [highest]] = await Promise.all([
+    db.$queryRaw`
+      SELECT id, "createdAt", actor, "newValue", "clearanceLevel" FROM "AuditLog"
+       WHERE "projectId" = ${doc.projectId} AND "entityType" = 'spec-document' AND "entityId" = ${doc.id}
+         AND field = 'euroOfficeHash' AND "newValue" IS NOT NULL
+       ORDER BY "createdAt", id`,
+    db.$queryRaw`
+      SELECT hash, "createdAt" FROM "EuroOfficeFile"
+       WHERE "projectId" = ${doc.projectId} AND "documentId" = ${doc.id} ORDER BY "createdAt", hash`,
+    db.$queryRaw`
+      SELECT max("clearanceLevel")::int AS level FROM "AuditLog"
+       WHERE "projectId" = ${doc.projectId} AND "entityType" = 'spec-document' AND "entityId" = ${doc.id}`,
+  ]);
+  const known = Math.max(doc.clearanceLevel ?? 1, highest?.level ?? 1);
+  const saves = rows.map((r) => ({
+    saveId: r.id,
+    at: r.createdAt,
+    actorId: r.actor,
+    hash: r.newValue,
+    level: r.clearanceLevel,
+  }));
+  // Kaydı olmayan ilk dosya (kopya) en eski kaydın derecesini alır. Hiç kayıt yoksa bilinen en yüksek derece geçer.
+  const logged = new Set(saves.map((s) => s.hash));
+  const bare = rows.length ? files.slice(0, 1).filter((f) => !logged.has(f.hash)) : files;
+  const first = bare.map((f, i) => ({
+    saveId: i ? `file-${i}` : 'first',
+    at: f.createdAt,
+    actorId: null,
+    hash: f.hash,
+    level: rows[0]?.clearanceLevel ?? known,
+  }));
+  const all = [...first, ...saves].sort((a, b) => a.at - b.at);
+  const levels = new Map();
+  for (const s of all) levels.set(s.hash, Math.max(levels.get(s.hash) ?? 1, s.level));
+  return all.map((s) => ({ ...s, level: levels.get(s.hash) }));
+}
+
+async function savePoints(ctx, doc) {
+  const saves = (await officeSaves(prisma, doc)).filter((s) => s.level <= ctx.level);
+  const names = await historyNames(
+    prisma,
+    saves.map((s) => s.actorId),
+  );
+  return saves.map((s) => ({
+    kind: 'save',
+    at: s.at,
+    saveId: s.saveId,
+    actor: names.get(s.actorId) ?? null,
+    ref: s.at.toISOString(),
+  }));
+}
+
+/** Yürürlükteki sürümün kaydı: yayımlanan sürüm, yeni taslak açıksa son yayımlanan. */
+async function inForceBaseline(documentId) {
+  const flow = await prisma.qdmsProcess.findUnique({
+    where: { documentId },
+    select: { stage: true, baselineId: true, localReview: true },
+  });
+  const history = Array.isArray(flow?.localReview?.history) ? flow.localReview.history : [];
+  const last = history.findLast((e) => e?.action === 'publish' && e.baselineId);
+  return last?.baselineId ?? (flow?.stage === 'published' ? flow.baselineId : null);
+}
+
 async function timepoints(req) {
   const ctx = await ctxOf(req);
   const pid = ctx.pid;
   const doc = await loadDoc(pid, req.params.docId);
-  const items = await documentItems(ctx, doc.id);
-  const ids = items.map((i) => i.id);
-  const nodeIds = (await prisma.documentNode.findMany({ where: { documentId: doc.id }, select: { id: true } })).map(
-    (n) => n.id,
-  );
-  const [baselines, days] = await Promise.all([
+  const native = isNativeOffice(doc);
+  const [baselines, sessions, saves] = await Promise.all([
     prisma.projectSnapshot.findMany({
       where: { projectId: pid, documentId: doc.id, isBaseline: true, scope: 'document' },
       select: { id: true, name: true, documentVersionLabel: true, version: true, createdAt: true, kind: true },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: 500,
     }),
-    prisma.$queryRaw`
-      SELECT date_trunc('day', v."changedAt") AS day, count(*)::int AS changes, count(DISTINCT v."itemId")::int AS items,
-             max(v."changedAt") AS last
-        FROM "ItemVersion" v
-       WHERE v."projectId" = ${pid} AND v."clearanceLevel" <= ${ctx.level}
-         AND (v."itemId" = ANY(${arr(ids)}) OR (v."itemKind" = 'documentNode' AND v."itemId" = ANY(${arr(nodeIds)})))
-       GROUP BY 1 ORDER BY 1`,
+    native ? [] : editSessions(ctx, doc),
+    native ? savePoints(ctx, doc) : [],
   ]);
   const sIds = baselines.map((b) => b.id);
   const project = await prisma.project.findUnique({ where: { id: pid }, select: { baselineSignatureRoles: true } });
@@ -633,6 +781,7 @@ async function timepoints(req) {
       ])
     : [[], []];
   const roles = signatureRolesOf(project);
+  const inForce = await inForceBaseline(doc.id);
   const points = [
     ...baselines.map((b) => ({
       kind: 'baseline',
@@ -647,15 +796,18 @@ async function timepoints(req) {
         signatures.filter((x) => x.snapshotId === b.id),
       ).status,
       ref: b.id,
+      ...(b.id === inForce && { inForce: true }),
     })),
-    ...days.map((d) => ({
+    // Ad 'day' kaldı: istemci iki içerik kaydını bu türle karşılaştırıyor.
+    ...sessions.map((s) => ({
       kind: 'day',
-      at: d.last,
-      day: d.day,
-      changes: d.changes,
-      items: d.items,
-      ref: new Date(d.last).toISOString(),
+      at: s.last,
+      day: `${localDay(s.last)}T00:00:00.000Z`,
+      changes: s.changes,
+      items: s.items.size,
+      ref: s.last.toISOString(),
     })),
+    ...saves,
   ].sort((a, b) => new Date(a.at) - new Date(b.at) || a.ref.localeCompare(b.ref));
   points.push({ kind: 'live', at: new Date(), ref: 'live' });
   return {
@@ -671,61 +823,109 @@ async function timepoints(req) {
   };
 }
 
+/** Son konum olayından önceki yer. Aktarma ve eski geri dönme kayıtları konum taşımaz, o zaman bilinen son yer kalır. */
+function positionAt(placement, time) {
+  const next = placement.positions.find((x) => x.at > time);
+  return next ?? placement.last;
+}
+
 /**
- * Belgenin `time` anindaki hali (ItemVersion'dan). SINIR: yapi gecmisi (dugum sirasi /
- * tasima / silme zamani) tutulmaz; yapi = BUGUNKU anahat, yalniz `time`'da var olan
- * (ilk surumu o andan once yazilmis) dugum ve ogeler; icerik o anki surumden.
+ * Dokümanın `time` anındaki hali. Hangi içeriğin durduğu ve nerede durduğu kayıtlardan
+ * (placementHistory.js), metni o anki sürümden okunur. Kaydı olmayan yer değişikliği bugünkü sırayla görünür.
  */
-async function documentAt(ctx, doc, time) {
-  const outline = await outlineOf(doc.id);
-  const items = await documentItems(ctx, doc.id);
-  const byNode = new Map(items.map((i) => [i.nodeId, i]));
-  const ids = items.map((i) => i.id);
-  const nodeIds = outline.map((n) => n.id);
-  const versions = await prisma.$queryRaw`
+async function documentAt(ctx, doc, time, spans) {
+  const placed = [...spans.values()].filter((p) =>
+    p.spans.some((s) => s.from <= time && (s.to === null || time < s.to)),
+  );
+  if (!placed.length) return [];
+  const nodeIds = placed.map((p) => p.nodeId);
+  const read = (ids) => prisma.$queryRaw`
     SELECT DISTINCT ON (v."itemKind", v."itemId") v."itemKind", v."itemId", v.version, v.data, v."changedAt"
       FROM "ItemVersion" v
      WHERE v."projectId" = ${ctx.pid} AND v."clearanceLevel" <= ${ctx.level} AND v."changedAt" <= ${time}
-       AND (v."itemId" = ANY(${arr(ids)}) OR (v."itemKind" = 'documentNode' AND v."itemId" = ANY(${arr(nodeIds)})))
+       AND v."itemId" = ANY(${arr(ids)})
      ORDER BY v."itemKind", v."itemId", v.version DESC`;
-  const vOf = new Map(versions.map((v) => [`${v.itemKind}:${v.itemId}`, v]));
-  const out = [];
-  for (const n of outline) {
-    const it = byNode.get(n.id);
-    const nv = vOf.get(`documentNode:${n.id}`);
-    if (it) {
-      const v = vOf.get(`${it.entityType}:${it.id}`);
-      if (!v) continue; // o anda yoktu
-      out.push({
-        nodeId: n.id,
-        kind: n.kind,
-        depth: n.depth,
-        entityType: it.entityType,
-        id: it.id,
-        code: it.code,
+  const nodeVersions = new Map((await read(nodeIds)).map((v) => [v.itemId, v]));
+  // Düğüm o anda başka türdeydi (metin, sonradan gereksinim olmuş) ya da başka maddeyi taşıyordu.
+  const rows = placed.map((p) => {
+    const nv = nodeVersions.get(p.nodeId) ?? null;
+    const now = { requirement: null, testcase: null, [p.itemKind]: p.itemId };
+    const requirementId = nv ? (nv.data?.requirementId ?? null) : now.requirement;
+    const testCaseId = nv ? (nv.data?.testCaseId ?? null) : now.testcase;
+    return { p, nv, itemId: requirementId ?? testCaseId, requirementId, testCaseId, kind: nv?.data?.kind ?? p.kind };
+  });
+  const itemIds = [...new Set(rows.map((r) => r.itemId).filter(Boolean))];
+  const [itemVersions, items] = itemIds.length
+    ? await Promise.all([read(itemIds), readableItems(ctx, itemIds)])
+    : [[], []];
+  const vOf = new Map(itemVersions.map((v) => [v.itemId, v]));
+  const currentOf = new Map(items.map((i) => [i.id, i]));
+  const present = rows.filter((r) =>
+    r.itemId ? vOf.has(r.itemId) && (r.itemId === r.p.itemId || currentOf.get(r.itemId)?.neverHigher) : r.nv !== null,
+  );
+  const outline = buildOutline(
+    present.map((r) => {
+      const { parentNodeId, sortKey } = positionAt(r.p, time);
+      return {
+        id: r.p.nodeId,
+        parentNodeId,
+        sortKey: sortKey ?? '',
+        kind: r.kind,
+        heading: r.nv?.data?.heading ?? null,
+        row: r,
+      };
+    }),
+  );
+  const shown = new Set(outline.map((n) => n.id));
+  return outline.map((n) => {
+    const { p, nv, itemId } = n.row;
+    const place = {
+      nodeId: n.id,
+      kind: n.kind,
+      depth: n.depth,
+      parentNodeId: shown.has(n.parentNodeId) ? n.parentNodeId : null,
+      sortKey: n.sortKey,
+      ...(p.live ? {} : { gone: true }),
+    };
+    if (itemId) {
+      const v = vOf.get(itemId);
+      const current = currentOf.get(itemId);
+      return {
+        ...place,
+        entityType: v.itemKind,
+        id: itemId,
+        code: v.data?.text_id ?? current?.code ?? p.last.code,
         version: v.version,
-        currentVersion: it.version,
-        changedSince: v.version !== it.version,
+        currentVersion: current?.version ?? null,
+        changedSince: v.version !== current?.version,
         title: v.data?.title ?? '',
         description: v.data?.description ?? '',
         approvalStatus: v.data?.approvalStatus ?? null,
         changedAt: v.changedAt,
-      });
-    } else if (!n.requirementId && !n.testCaseId) {
-      if (!nv) continue;
-      out.push({
-        nodeId: n.id,
-        kind: n.kind,
-        depth: n.depth,
-        version: nv.version,
-        heading: nv.data?.heading ?? n.heading ?? null,
-        body: nv.data?.body ?? null,
-        changedAt: nv.changedAt,
-      });
+      };
     }
-  }
-  return out;
+    return {
+      ...place,
+      version: nv.version,
+      number: n.number ?? null,
+      clauseNo: nv.data?.clauseNo ?? null,
+      heading: nv.data?.heading ?? null,
+      body: nv.data?.body ?? null,
+      changedAt: nv.changedAt,
+    };
+  });
 }
+
+/** Okunabilen maddeler, çöptekiler dahil. neverHigher: hiçbir sürümü okuyanın düzeyini aşmamış. */
+const readableItems = (ctx, ids) => prisma.$queryRaw`
+  SELECT x.*, NOT EXISTS (SELECT 1 FROM "ItemVersion" v WHERE v."projectId" = ${ctx.pid} AND v."itemId" = x.id
+           AND v."clearanceLevel" > ${ctx.level}) AS "neverHigher"
+    FROM (SELECT id, text_id AS code, version FROM "Requirement"
+           WHERE "projectId" = ${ctx.pid} AND id = ANY(${arr(ids)}) AND "clearanceLevel" <= ${ctx.level}
+             AND type = ANY(${arr(ctx.reqTypes)})
+          UNION ALL SELECT id, text_id, version FROM "TestCase"
+           WHERE "projectId" = ${ctx.pid} AND id = ANY(${arr(ids)}) AND "clearanceLevel" <= ${ctx.level}
+             AND type = ANY(${arr(ctx.testTypes)})) x`;
 
 function parseTime(v, label = 'time') {
   if (v === 'live') return new Date();
@@ -736,15 +936,44 @@ function parseTime(v, label = 'time') {
 }
 
 const AT_LIMITATION = {
-  tr: 'Yapı geçmişi tutulmaz: bölüm sırası ve taşınmalar bugünkü anahattan gelir; o andan sonra silinen düğümler görünmez. Öğe içeriği o anki sürümdür.',
-  en: 'Structure history is not kept: order and moves come from the current outline; nodes deleted since are not shown. Item content is the version at that time.',
+  tr: 'Bölümlerin ve maddelerin o andaki yeri kayıtlardan kurulur. Kaydı olmayan eski yer değişiklikleri bugünkü sırayla gösterilir.',
+  en: 'The position of sections and items is rebuilt from the records. Older moves without a record use the current order.',
 };
+
+const lineNode = (n) => ({
+  nodeId: n.id,
+  kind: n.kind,
+  depth: n.depth,
+  version: null,
+  number: n.number,
+  heading: n.heading,
+  body: n.body,
+});
+
+/** The Word file in force at a time, or null while the document was still structured. */
+async function officeAt(ctx, doc, value, time) {
+  if (!isNativeOffice(doc)) return null;
+  let revision = doc;
+  if (value !== 'live') {
+    // Saves, not stored files, decide: returning to an earlier file stores no new copy.
+    const file = (await officeSaves(prisma, doc)).findLast((s) => s.at <= time);
+    if (!file) return null;
+    // Kaydedildiği derece okuyanı aşıyorsa dosya açılmaz. Null dönseydi dönüşümden önceki metin gösterilirdi.
+    if (file.level > ctx.level) return { hash: null, status: 'unavailable', lines: [] };
+    // Only the size of the current revision is known.
+    if (file.hash !== doc.euroOfficeHash) revision = { ...doc, euroOfficeHash: file.hash, euroOfficeSize: null };
+  }
+  return { hash: revision.euroOfficeHash, ...(await officeLines(prisma, ctx.pid, revision)) };
+}
 
 async function atRoute(req) {
   const ctx = await ctxOf(req);
   const doc = await loadDoc(ctx.pid, req.params.docId);
   const time = parseTime(req.query.time);
-  const nodes = await documentAt(ctx, doc, time);
+  const office = await officeAt(ctx, doc, req.query.time, time);
+  const nodes = office
+    ? office.lines.map((line, i) => lineNode(officeNode(doc, i, line)))
+    : await documentAt(ctx, doc, time, await spansFor(ctx, doc));
   const limit = Math.min(MAX_LIMIT, Math.max(1, Number.parseInt(req.query.limit, 10) || 200));
   const offset = Math.max(0, Number.parseInt(req.query.offset, 10) || 0);
   return {
@@ -753,6 +982,7 @@ async function atRoute(req) {
     time,
     reconstructed: true,
     limitation: AT_LIMITATION,
+    ...(office && { officeContent: office.status }),
     nodes: nodes.slice(offset, offset + limit),
     total: nodes.length,
     offset,
@@ -765,7 +995,39 @@ async function atDiffRoute(req) {
   const doc = await loadDoc(ctx.pid, req.params.docId);
   const from = parseTime(req.query.from, 'from');
   const to = parseTime(req.query.to ?? 'live', 'to');
-  const [A, B] = await Promise.all([documentAt(ctx, doc, from), documentAt(ctx, doc, to)]);
+  const [officeA, officeB] = await Promise.all([
+    officeAt(ctx, doc, req.query.from, from),
+    officeAt(ctx, doc, req.query.to ?? 'live', to),
+  ]);
+  const spans = officeA && officeB ? null : await spansFor(ctx, doc);
+  let [A, B] = await Promise.all([
+    officeA ? [] : documentAt(ctx, doc, from, spans),
+    officeB ? [] : documentAt(ctx, doc, to, spans),
+  ]);
+  // Word dosyasında satırın kimliği yoktur, taşınan satır kaldırılıp eklenmiş görünür.
+  const moves = !(officeA || officeB);
+  let officeContent = null;
+  if (officeA || officeB) {
+    const structured = (nodes, office) =>
+      structuralSide(
+        prisma,
+        ctx.pid,
+        nodes.filter((n) => !n.entityType),
+        office,
+        ctx.perms,
+      );
+    const left = officeA ?? (await structured(A, officeB));
+    const right = officeB ?? (await structured(B, officeA));
+    // This view has no moves. A moved line reads as removed and added.
+    const pair = pairOffice(doc, left, right, { moves: false });
+    officeContent = pair.status;
+    const side = (lines, nodes) => [
+      ...lines.map((n) => ({ ...lineNode(n), section: n.number })),
+      ...nodes.filter((n) => n.entityType),
+    ];
+    A = side(pair.left, A);
+    B = side(pair.right, B);
+  }
   const key = (n) => n.id || n.nodeId;
   const mapA = new Map(A.map((n) => [key(n), n]));
   const mapB = new Map(B.map((n) => [key(n), n]));
@@ -776,13 +1038,26 @@ async function atDiffRoute(req) {
       changes.push({ change: 'added', ...pick(b) });
       continue;
     }
-    if (a.version === b.version) continue;
+    const moved = moves && (a.parentNodeId !== b.parentNodeId || a.sortKey !== b.sortKey);
+    if (a.version != null && a.version === b.version) {
+      if (moved) changes.push({ change: 'moved', ...pick(b) });
+      continue;
+    }
     const fields = {};
     for (const f of ['title', 'description', 'heading', 'body']) {
       if ((a[f] ?? null) !== (b[f] ?? null))
         fields[f] = wordDiff(a[f] ?? '', b[f] ?? '', { html: f === 'description' || f === 'body' });
     }
-    changes.push({ change: 'changed', ...pick(b), fromVersion: a.version, toVersion: b.version, fields });
+    // A line of a Word file has no version of its own.
+    if (a.version == null && !Object.keys(fields).length) continue;
+    changes.push({
+      change: 'changed',
+      ...(moved && { moved: true }),
+      ...pick(b),
+      fromVersion: a.version,
+      toVersion: b.version,
+      fields,
+    });
   }
   for (const [k, a] of mapA) if (!mapB.has(k)) changes.push({ change: 'removed', ...pick(a) });
   const limit = Math.min(MAX_LIMIT, Math.max(1, Number.parseInt(req.query.limit, 10) || 100));
@@ -792,10 +1067,15 @@ async function atDiffRoute(req) {
     from,
     to,
     limitation: AT_LIMITATION,
-    ...(req.query.parallel === '1' && { parallel: parallelPage(A, B, changes, req.query) }),
+    ...(officeContent && { officeContent }),
+    ...(req.query.parallel === '1' &&
+      (A.length || B.length || !(officeA || officeB)) && {
+        parallel: parallelPage(A, B, changes, req.query, { moves }),
+      }),
     summary: {
       added: changes.filter((c) => c.change === 'added').length,
       changed: changes.filter((c) => c.change === 'changed').length,
+      moved: moves ? changes.filter((c) => c.change === 'moved' || c.moved).length : null,
       removed: changes.filter((c) => c.change === 'removed').length,
     },
     changes: changes.slice(offset, offset + limit),
@@ -810,6 +1090,7 @@ const pick = (n) => ({
   code: n.code ?? null,
   kind: n.kind,
   version: n.version,
+  ...(n.version == null && { label: (n.heading ?? htmlToText(n.body)).slice(0, 80) }),
 });
 
 // ---------------------------------------------------------------------------
@@ -923,12 +1204,75 @@ async function sourceRange(req) {
   };
 }
 
+const historyError = (status) =>
+  ({
+    400: () => bad('Geçersiz geçmiş süzgeci.', 400, 'INVALID_REQUEST'),
+    403: () => bad('Geçmişi okuma yetkiniz yok.', 403, 'FORBIDDEN'),
+    404: () => bad('Doküman bulunamadı.', 404, 'NOT_FOUND'),
+    413: tooLarge,
+  })[status]?.();
+
+/** Zaman çizelgesinin Excel dökümü. Satırlar ekrandaki süzgeçle ve okuyanın yetkisiyle aynıdır. */
+async function historyExport(req, res) {
+  const { pid, docId } = req.params;
+  const lang = req.query.lang === 'en' ? 'en' : 'tr';
+  const filters = Object.fromEntries(
+    ['category', 'q'].map((k) => [k, req.query[k]]).filter(([, v]) => v !== undefined && v !== ''),
+  );
+  const result = await uiDocumentHistory(prisma, req, { query: filters, all: true });
+  if (result.status) throw historyError(result.status);
+  await assertDocumentExport(prisma, req, docId);
+  const doc = await loadDoc(pid, docId);
+  const marking = result.level;
+  assertClearance(marking);
+  const names = await historyNames(prisma, [req.auth.userId]);
+  // Prisma sorgusu beklendiği anda çalışır. Kapsamın içinde beklenmezse satır isteğin derecesini alır.
+  await withAccessScope(marking, async () => {
+    await prisma.auditLog.create({
+      data: {
+        projectId: pid,
+        action: 'EXPORT',
+        entityType: 'document',
+        entityId: docId,
+        textId: doc.code,
+        actor: req.auth.userId,
+        field: 'history-xlsx',
+        clearanceLevel: marking,
+        newValue: JSON.stringify({ format: 'xlsx', history: true, rows: result.data.items.length, marking, lang }),
+        message: `Doküman geçmişi dışa aktarıldı (xlsx): ${doc.code}.`,
+      },
+    });
+  });
+  try {
+    await streamDocumentHistoryXlsx(res, {
+      doc,
+      items: result.data.items,
+      marking,
+      lang,
+      by: names.get(req.auth.userId) ?? '',
+      filters,
+    });
+  } catch (e) {
+    logger.error('history.export_failed', { requestId: req.id, err: e });
+    res.destroy(e);
+  }
+}
+
 export function docInsightsRouter() {
   const r = express.Router({ mergeParams: true });
   const json = (fn) => wrap(async (req, res) => res.set('Cache-Control', 'no-store').json(await fn(req)));
   r.get('/spec-documents/:docId/health', json(health));
   r.get('/spec-documents/:docId/readiness', json(readiness));
   r.get('/spec-documents/:docId/timepoints', json(timepoints));
+  r.get(
+    '/spec-documents/:docId/history',
+    json(async (req) => {
+      const result = await uiDocumentHistory(prisma, req);
+      if (result.status) throw historyError(result.status);
+      return result.data;
+    }),
+  );
+  r.get('/spec-documents/:docId/history/export', wrap(historyExport));
   r.get('/spec-documents/:docId/at', json(atRoute));
   r.get('/spec-documents/:docId/at-diff', json(atDiffRoute));
   r.get('/spec-documents/:docId/source-map', json(sourceMap));

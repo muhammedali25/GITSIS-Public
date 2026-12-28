@@ -403,7 +403,7 @@ export default function LifecycleTab() {
                     {!editing && (
                       <>
                         <Button
-                          variant="primary"
+                          variant="soft"
                           size="sm"
                           onClick={() => startEdit(current)}
                           data-testid="wf-customize"
@@ -426,21 +426,21 @@ export default function LifecycleTab() {
                       <>
                         <Button
                           size="sm"
-                          onClick={cancel}
-                          disabled={saving}
-                          data-testid="wf-cancel"
-                        >
-                          {t('form.cancel')}
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="primary"
+                          variant="soft"
                           onClick={() => save()}
                           loading={saving}
                           disabled={!dirty && mode !== 'new'}
                           data-testid="wf-save"
                         >
                           {t('wf.edit.save')}
+                        </Button>
+                        <Button
+                          size="sm"
+                          onClick={cancel}
+                          disabled={saving}
+                          data-testid="wf-cancel"
+                        >
+                          {t('form.cancel')}
                         </Button>
                       </>
                     )}

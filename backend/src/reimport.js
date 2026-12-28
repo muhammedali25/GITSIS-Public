@@ -183,6 +183,7 @@ async function spreadsheetRows(file, b, defs, matchBy) {
     rows,
     columns: table.headers.map((h, i) => ({ column: i, header: h, target: targets[i] })),
     sheetName: table.sheetName,
+    ...(table.structure && { structure: table.structure }),
     warnings: [...warnings],
   };
 }
@@ -598,6 +599,7 @@ export async function analyseRows(req, pid, kind, src, b, { matchBy = 'text_id',
     missingBlocked: noMatch || (count('error') > 0 && kind !== 'doors'),
     columns: src.columns,
     sheetName: src.sheetName || null,
+    ...(src.structure && { structure: src.structure }),
     counts: {
       new: count('new'),
       changed: count('changed'),
@@ -702,7 +704,7 @@ export async function applyReimport(req, pid, a, b, hooks = {}) {
   const type = b.type ? String(b.type) : null;
   if (created.length) {
     if (!type || !currentModel().isCreatableType('requirement', type))
-      throw bad('Yeni satırlar için geçerli bir gereksinim tipi (type) seçin.', 400, 'INVALID_TYPE');
+      throw bad('Yeni satırlar için geçerli bir gereksinim türü (type) seçin.', 400, 'INVALID_TYPE');
     await assertPerm(req, 'add_requirement', componentKeyOf('requirement', type));
   }
   // Yeni satirlarin istenen gizlilik seviyesi (vars. 1; okuyanin seviyesini asamaz). Yalniz
@@ -767,7 +769,7 @@ export async function applyReimport(req, pid, a, b, hooks = {}) {
     const body = { ...r.set, expectedVersion: r.version };
     if (b.changeNote) body.changeNote = b.changeNote;
     if (changeRequestId) Object.assign(body, { changeRequestId, extendScope });
-    const updated = await itemUpdater('requirement')(scoped, pid, r.id, body, { tx });
+    const updated = await itemUpdater('requirement')(scoped, pid, r.id, body, { tx, autoLink: false });
     return updated.changed ? 'applied' : 'unchanged';
   };
 
@@ -847,6 +849,7 @@ export async function applyReimport(req, pid, a, b, hooks = {}) {
             kind: a.kind === 'reqif' ? 'reqif' : 'spreadsheet',
             documentId: target?.id ?? null,
             createdIds: rows.map((row) => row.id),
+            sourceName: req.file?.originalname,
           })
         : null;
     return { rows, rules, receiptId };

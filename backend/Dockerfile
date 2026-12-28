@@ -31,6 +31,8 @@ RUN if [ -n "$SOURCE_MANIFEST_SHA256" ]; then \
       node scripts/verify-build-source.mjs --expected "$SOURCE_MANIFEST_SHA256"; \
     else node scripts/verify-build-source.mjs; fi
 RUN node scripts/check-linux-paths.mjs --git off
+# Dosya izinleri kaynak klasörünün umask değerine bağlı kalmaz.
+RUN chmod -R a+rX,go-w backend/src backend/prisma backend/scripts backend/healthcheck.js backend/package.json
 RUN --mount=type=secret,id=build_ca,target=/run/secrets/build_ca,required=false \
     if [ -f /run/secrets/build_ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/build_ca; fi \
     && pnpm --filter gitsis-backend exec prisma generate
@@ -73,15 +75,20 @@ RUN --mount=type=secret,id=build_ca,target=/run/secrets/build_ca,required=false 
     if [ -f /run/secrets/build_ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/build_ca; fi \
     && cd /app/backend && pnpm exec prisma generate
 COPY --from=builder /app/backend/src /app/backend/src
-COPY --from=builder /app/backend/healthcheck.js /app/backend/healthcheck.js
+COPY --from=builder /app/backend/healthcheck.js /app/backend/package.json /app/backend/
 # OPS-01: uretim imajinda da `node scripts/db-migrate.mjs` (migrate deploy) calistirilabilsin.
 COPY --from=builder /app/backend/scripts /app/backend/scripts
-COPY backend/scripts/docker-entrypoint.sh /usr/local/bin/gitsis-entrypoint.sh
+COPY --from=builder /app/backend/scripts/docker-entrypoint.sh /usr/local/bin/gitsis-entrypoint.sh
 WORKDIR /app/backend
 
 # Kod root'a ait ve salt-okunur kalir (calisan surec node kullanicisi, /app'e YAZAMAZ:
 # ele gecirilen surec kodu degistiremez; compose'ta read_only + tmpfs /tmp ile uyumludur).
 USER node
+# node kullanıcısı bütün çalışma dosyalarını okuyabilmeli. Okuyamadığı dosya varsa imaj üretilmez.
+RUN closed="$(find /app/backend/src /app/backend/prisma /app/backend/scripts /app/backend/healthcheck.js \
+      /app/backend/package.json /usr/local/bin/gitsis-entrypoint.sh \
+      \( ! -readable -o -type d ! -executable \) -print 2>&1)"; \
+    test -z "$closed" || { echo "node kullanıcısı okuyamıyor:" >&2; echo "$closed" | head -20 >&2; exit 1; }
 
 EXPOSE 4001
 ENV NODE_ENV=production

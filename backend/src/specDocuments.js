@@ -33,7 +33,9 @@ import { readWordCover, saveWordCover, wordCoverState } from './wordCover.js';
 import { mountCompatibilityRoutes } from './documentCompatibility.js';
 import { purposeSummary, purposeView, requestedPurpose } from './documentPurpose.js';
 import { officeSettings } from './euroOfficeProtocol.js';
-import { MAX_OFFICE_BYTES } from './euroOfficeStorage.js';
+import { MAX_OFFICE_BYTES, officeHash, readOfficeBytes, validateOfficeBytes } from './euroOfficeStorage.js';
+import { replaceCoverTitle } from './officeCoverTitle.js';
+import { recordImportTx } from './importUndoRecord.js';
 import { prepareFreeSpreadsheet } from './freeSpreadsheet.js';
 import { prepareFreeWord } from './freeWordImport.js';
 import { withDocxWriteScope } from './docxWriteScope.js';
@@ -56,7 +58,6 @@ import {
   isProjectLead,
   authorNameOf,
   optString,
-  reasonOf,
   createRequirementTx,
   normalizePlannedMethod,
   labelOf,
@@ -75,24 +76,39 @@ import { keyAfter, keyBefore, keyBetween, sequentialKeys, compareKeys } from './
 import { storedFeatures, normalizeFeatures, roleDefaults, sameFeatures } from './docTypeFeatures.js';
 import { isValidClearanceLevel } from './constants.js';
 import { componentKeyOf, currentModel } from './dataModel.js';
-import { decodeEntities } from './richText.js';
+import { decodeEntities, richPlainText } from './richText.js';
 import { cleanRichText } from './sanitize.js';
 import { prepareRichText } from './richRefs.js';
-import { assertChangeNoteTx } from './changeNotePolicy.js';
+import {
+  assertChangeNoteTx,
+  assertReviewReasonTx,
+  documentSubmittedTx,
+  removalReasonRequiredTx,
+} from './changeNotePolicy.js';
+import { lastDocuments } from './placementHistory.js';
 import { validateParentType } from './logic.js';
 import { listDefs, validateAndMergeAttributes, extractAttributeInput } from './attributes.js';
-import { assertClearance } from './access.js';
-import { userPermissions, allowedTypes, canClassify } from './permissions.js';
+import { assertClearance, withAccessScope } from './access.js';
+import { userPermissions, allowedTypes, canClassify, permits } from './permissions.js';
 import { lockMap, assertEditable, assertEditableMany, releaseEditLock } from './editLocks.js';
 import { buildDocumentOrder } from './docExport.js';
 import { registerItemUpdater } from './itemUpdaters.js';
 import { setVersionMeta, versionSourceOf } from './versionMeta.js';
-import { optionalChangeNote, normalizeReason, isMeaningfulReason } from './reason.js';
+import { optionalChangeNote, normalizeReason, isMeaningfulReason, requireReason, scopeReason } from './reason.js';
 import { afterItemChangeTx } from './proposals.js';
 import { prepareNewTestCase, createTestCaseTx } from './itemCreate.js';
+import { tadValues } from './tadFields.js';
+import { createTadCategoryTx, nextTadId, tadParentTx } from './tadCategories.js';
+import { tadCategoryPairs } from './tadCategoryPairs.js';
+import { syncTadLinksTx } from './tadLinks.js';
+import { mountAbbreviations } from './documentAbbreviations.js';
+import { mountDocumentQualityChecks } from './documentQualityChecks.js';
+import { documentReferenceView } from './documentReferences.js';
+import { mountDocumentStandards } from './documentStandards.js';
 import { documentRequirementIds, nextTdk28Ids, readDeletedRequirements, rememberRequirement } from './tdk28.js';
 import { assertMayUnlistTx } from './approverLists.js';
 import { moveToTrash } from './trashPlus.js';
+import { archiveNodesTx } from './trashNodes.js';
 import { recomputeProjectApprovals } from './approvals.js';
 import { softDeleteTx } from './softDelete.js';
 import {
@@ -108,6 +124,7 @@ import { ensureRulesForDocumentTx } from './documentLinkRules.js';
 import {
   rightsForDocs,
   rightsFrom,
+  canTransferOwnership,
   assertDocumentEdit,
   isDocumentManager,
   isDocumentCompleted,
@@ -118,7 +135,7 @@ import {
   openRoundOf,
 } from './documentRounds.js';
 import { assertQdmsEdit, qdmsContentLocked, qdmsDisplayStatus, qdmsGuardOf, qdmsGuardsFor } from './qdmsGuard.js';
-import { documentMilestones } from './documentMilestones.js';
+import { documentMilestones, effectiveVersion, lastPublicationSql } from './documentMilestones.js';
 import { cmsNumberRouter, consumeCmsNumber, prepareCmsNumber } from './cmsNumbers.js';
 import { applyOutlineTx, applyPurposeTx, mountOutlineRoutes, prepareOutline } from './outlineStart.js';
 import { invalidPlan, limitError as outlineLimit } from './outlinePlan.js';
@@ -147,7 +164,7 @@ export function documentTypeNameFields(b) {
   const out = {};
   const name = optString(b?.name, 'name', 200);
   if (name !== undefined) {
-    if (!name) throw bad('Doküman tipi adı (name) boş olamaz.', 400, 'INVALID_FIELD');
+    if (!name) throw bad('Doküman türü adı (name) boş olamaz.', 400, 'INVALID_FIELD');
     out.name = name;
   }
   const shortCode = optString(b?.shortCode, 'shortCode', 20);
@@ -168,7 +185,7 @@ export function normalizeDocumentTypeNames(input) {
   if (input === undefined || input === null) return [];
   if (typeof input !== 'object' || Array.isArray(input))
     throw bad(
-      'documentTypeNames { "<doküman tipi>": { "name": "…", "shortCode": "…" } } biçiminde olmalıdır.',
+      'documentTypeNames { "<doküman türü>": { "name": "…", "shortCode": "…" } } biçiminde olmalıdır.',
       400,
       'INVALID_DOCUMENT_TYPE_NAMES',
     );
@@ -201,7 +218,7 @@ export async function applyDocumentTypeNamesTx(tx, projectId, pairs) {
   const byKey = new Map(types.map((t) => [t.key, t]));
   for (const [key] of pairs)
     if (!byKey.has(key))
-      throw bad(`"${String(key).slice(0, 48)}" doküman tipi bu projede yok.`, 400, 'UNKNOWN_DOCUMENT_TYPE');
+      throw bad(`"${String(key).slice(0, 48)}" doküman türü bu projede yok.`, 400, 'UNKNOWN_DOCUMENT_TYPE');
   const next = new Map(types.map((t) => [t.key, t.shortCode]));
   for (const [key, f] of pairs) if (f.shortCode !== undefined) next.set(key, f.shortCode);
   const touched = new Set(pairs.filter(([, f]) => f.shortCode !== undefined).map(([key]) => key));
@@ -212,7 +229,7 @@ export async function applyDocumentTypeNamesTx(tx, projectId, pairs) {
     // Yalnız bu istekte verilen bir kısaltmanın yol açtığı çakışma reddedilir.
     if (other !== undefined && (touched.has(key) || touched.has(other)))
       throw bad(
-        `"${code}" kısaltması birden fazla doküman tipinde kullanılamaz (${other}, ${key}).`,
+        `"${code}" kısaltması birden fazla doküman türünde kullanılamaz (${other}, ${key}).`,
         409,
         'DUPLICATE_SHORT_CODE',
       );
@@ -243,8 +260,25 @@ export const CUSTOM_CONTENT_NODE_KINDS = Object.freeze({
   test: ['heading', 'text', 'testItem'],
   mixed: ['heading', 'text', 'requirement', 'clause', 'testItem'],
   text: ['heading', 'text'],
+  cloud: [],
 });
 export const CUSTOM_CONTENTS = Object.keys(CUSTOM_CONTENT_NODE_KINDS);
+
+// Preserve Nextcloud file IDs, query and fragment. No request is sent to the URL.
+function cloudAddress(value) {
+  const raw = typeof value === 'string' ? value.trim() : '';
+  const invalid = () => bad('Geçerli bir HTTPS bulut bağlantısı girin.', 400, 'INVALID_CLOUD_URL');
+  if (!/^https:\/\/[^/?#\\]/i.test(raw) || /[\s\\\p{Cc}]/u.test(raw) || raw.length > 4096) throw invalid();
+  let url;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw invalid();
+  }
+  if (url.protocol !== 'https:' || !url.hostname || url.username || url.password || url.href.length > 4096)
+    throw invalid();
+  return url.href;
+}
 
 /**
  * POST /spec-documents `custom` gövdesini doğrular: ad 1–120 karakter, kısaltma mevcut kural
@@ -285,7 +319,7 @@ async function freshDedicatedKey(tx, pid, base) {
       return key;
     }
   }
-  throw bad('Doküman tipi anahtarı üretilemedi. Yeniden deneyin.', 409, 'DOCUMENT_TYPE_EXISTS');
+  throw bad('Doküman türü anahtarı üretilemedi. Yeniden deneyin.', 409, 'DOCUMENT_TYPE_EXISTS');
 }
 
 /** Kısa koddan belge tipi anahtarı gövdesi (ASCII, küçük harf, tire). */
@@ -302,11 +336,17 @@ function customKeyBase(shortCode) {
   return `ozel-${slug || 'belge'}`;
 }
 
+/** Sırası verilmeyen tip sona eklenir: listede öne geçen uygun tip içe aktarmanın varsayılanı olur. */
+async function lastSortIndex(tx, projectId) {
+  const { _max } = await tx.documentType.aggregate({ where: { projectId }, _max: { sortIndex: true } });
+  return (_max.sortIndex ?? 0) + 10;
+}
+
 /**
  * Belgeye ÖZEL belge tipi (rol 'generic', tekil anahtar, içeriğe göre düğüm türleri) — çağıranın transaction'ında.
  * Gereksinim / test tipi listeleri BOŞ bırakılır: boş = projenin veri modelindeki her tip serbest (arayüz ve
- * sunucu aynı kuralı okur), böylece belgede madde oluşturmak hazır tip gerektirmez. Dosyadan içe alma yalnız
- * metin olmayan içerikte açıktır. `dedicated` sütunu belge silinince tipin temizlenmesini ve tipin yalnız
+ * sunucu aynı kuralı okur), böylece belgede madde oluşturmak hazır tip gerektirmez. Dosyadan içe alma serbest
+ * metin ve bulut bağlantısı dışında açıktır. `dedicated` sütunu belge silinince tipin temizlenmesini ve tipin yalnız
  * belgesini okuyabilen üyelere listelenmesini sağlar (documentTypeAccess.js).
  * `role`: varsayılan 'generic'; tipsiz projede müşteri belgesi içe alma 'customer' verir (uyum takibi,
  * müşteri kapsamı rol varsayılanlarından gelir — eski müşteri tipiyle aynı davranış).
@@ -318,9 +358,7 @@ export async function createCustomDocumentTypeTx(
   actor = null,
 ) {
   const key = await freshDedicatedKey(tx, pid, customKeyBase(shortCode));
-  const sortIndex =
-    ((await tx.documentType.aggregate({ where: { projectId: pid }, _max: { sortIndex: true } }))._max.sortIndex ?? 0) +
-    10;
+  const sortIndex = await lastSortIndex(tx, pid);
   const t = await tx.documentType.create({
     data: {
       projectId: pid,
@@ -334,7 +372,10 @@ export async function createCustomDocumentTypeTx(
       reqTypes: [],
       testTypes: [],
       repeatable: true,
-      features: normalizeFeatures({ acceptsIngestion: ['requirement', 'test', 'mixed'].includes(content) }, bad),
+      features: normalizeFeatures(
+        { acceptsIngestion: ['requirement', 'test', 'mixed', 'structured'].includes(content) },
+        bad,
+      ),
       dedicated: true,
       sortIndex,
     },
@@ -461,6 +502,7 @@ export async function redactHiddenParents(db, pid, docs) {
 
 export function documentView(d, extra = {}) {
   return {
+    ...(d.cloudUrl ? { cloudUrl: d.cloudUrl } : {}),
     ...(d.euroOfficeFormat === 'xlsx'
       ? { officeFormat: 'xlsx', nativeSpreadsheet: true, officeBytes: d.euroOfficeSize }
       : d.euroOfficeHash
@@ -589,7 +631,7 @@ export function withDocumentWriter(tx, req, pid, write) {
     const key = fresh.projectAccess.roleKey;
     const role =
       key && key !== 'admin' ? await tx.systemRole.findUnique({ where: { key }, select: { isActive: true } }) : null;
-    if (!role?.isActive) throw bad('Etkin proje rolü gerekiyor.', 403, 'PROJECT_ACCESS_DENIED');
+    if (!role?.isActive) throw bad('Etkin rol gerekiyor.', 403, 'PROJECT_ACCESS_DENIED');
     const project = await tx.project.findUnique({
       where: { id: pid },
       select: { id: true, codePrefix: true, archivedAt: true },
@@ -610,7 +652,7 @@ async function assertDocumentManagerOrPermission(req, doc, body) {
   const manager = isDocumentManager(req, doc);
   if (body.ownerId !== undefined && (body.ownerId ?? null) !== (doc.ownerId ?? null) && !manager)
     throw bad(
-      'Doküman sahipliğini yalnız doküman sahibi, Proje Yürütücüsü, Proje Teknik Yürütücüsü ve Yönetici devredebilir.',
+      'Doküman sahipliğini yalnız doküman sahibi, Proje Yürütücüsü, Teknik Yürütücü ve Yönetici devredebilir.',
       403,
       'DOCUMENT_PERMISSIONS_FORBIDDEN',
     );
@@ -667,7 +709,7 @@ export async function loadDocumentForWrite(pid, docId, req, db = prisma) {
 }
 async function loadType(db, pid, key) {
   const t = await db.documentType.findUnique({ where: { projectId_key: { projectId: pid, key: String(key) } } });
-  if (!t) throw bad('Doküman tipi bulunamadı.', 404, 'DOCUMENT_TYPE_NOT_FOUND');
+  if (!t) throw bad('Doküman türü bulunamadı.', 404, 'DOCUMENT_TYPE_NOT_FOUND');
   return t;
 }
 /**
@@ -686,7 +728,7 @@ export function ensureRulesAfterPlacementTx(tx, req, pid, documentId) {
 async function loadVisibleType(db, pid, key) {
   const t = await loadType(db, pid, key);
   if (!(await filterReadableTypes(db, pid, [t])).length)
-    throw bad('Doküman tipi bulunamadı.', 404, 'DOCUMENT_TYPE_NOT_FOUND');
+    throw bad('Doküman türü bulunamadı.', 404, 'DOCUMENT_TYPE_NOT_FOUND');
   return t;
 }
 async function loadNode(db, docId, nodeId) {
@@ -694,12 +736,64 @@ async function loadNode(db, docId, nodeId) {
   if (!n) throw bad('Doküman düğümü bulunamadı.', 404, 'NODE_NOT_FOUND');
   return n;
 }
-const nodeLabel = (n, item) =>
-  n.kind === 'heading'
-    ? `baslik "${(n.heading || '').slice(0, 60)}"`
-    : item?.text_id
-      ? `${n.kind} ${item.text_id}`
-      : `${n.kind}${n.clauseNo ? ` ${n.clauseNo}` : ''}`;
+const shortText = (html) => {
+  const text = richPlainText(String(html ?? '').replace(/<img\b[^>]*>/gi, ''))
+    .replace(/[\s|]+/g, ' ')
+    .trim();
+  return text.length > 80 ? `${text.slice(0, 80)}…` : text;
+};
+/** Görsel, tablo ve çizgi de içeriktir. */
+const blankBody = (html) =>
+  !/<(img|table|hr)\b/i.test(html || '') && !(html || '').replace(/<[^>]*>|&nbsp;/g, '').trim();
+
+/**
+ * İçeriğin denetim iletisindeki adı. `level` iletinin okunacağı gizlilik düzeyidir, onu aşan
+ * içeriğin kodu ve metni yazılmaz.
+ */
+export function nodePhrase(n, item = null, level = null) {
+  const isItem = n.kind === 'requirement' || n.kind === 'testItem';
+  if (level != null && Math.max(n.clearanceLevel ?? 1, item?.clearanceLevel ?? 1) > level)
+    return isItem ? 'bir madde' : 'bir içerik';
+  if (isItem)
+    return [item?.text_id, item?.title && String(item.title).slice(0, 120)].filter(Boolean).join(' · ') || 'bir madde';
+  if (n.kind === 'heading') return `“${(n.heading || '').slice(0, 120)}” başlığı`;
+  if (n.clauseNo) return `kaynak madde ${n.clauseNo}`;
+  if (blankBody(n.body)) return 'boş bir paragraf';
+  const text = shortText(n.body);
+  return text ? `“${text}” paragrafı` : 'bir görsel veya tablo';
+}
+const startUpper = (text) => text.charAt(0).toLocaleUpperCase('tr') + text.slice(1);
+
+/** Maddenin ileti için gereken alanları. */
+const phraseItemTx = (tx, n) => {
+  const select = { text_id: true, title: true, clearanceLevel: true };
+  if (n.requirementId) return tx.requirement.findFirst({ where: { id: n.requirementId }, select });
+  if (n.testCaseId) return tx.testCase.findFirst({ where: { id: n.testCaseId }, select });
+  return null;
+};
+
+/** Kaldırılan içeriğin iletisi. Kök, dokümanın düzeyini aşıyorsa adı yazılmaz. */
+function removalMessage(doc, n, root, count, items) {
+  const closed = (root?.clearanceLevel ?? n.clearanceLevel ?? 1) > (doc.clearanceLevel ?? 1);
+  const item = root?.code ? { text_id: root.code, title: root.title } : null;
+  const parts = [];
+  if (closed) parts.push(`${doc.code} dokümanından içerik kaldırıldı.`);
+  else if (n.kind === 'requirement' || n.kind === 'testItem')
+    parts.push(`${startUpper(nodePhrase(n, item))}, ${doc.code} dokümanından kaldırıldı.`);
+  else if (n.kind === 'heading') parts.push(`${nodePhrase(n)} ${doc.code} dokümanından kaldırıldı.`);
+  else if (blankBody(n.body)) parts.push(`${doc.code} dokümanından boş bir paragraf kaldırıldı.`);
+  else {
+    const text = shortText(n.body);
+    parts.push(
+      text
+        ? `${doc.code} dokümanından bir paragraf kaldırıldı: “${text}”`
+        : `${doc.code} dokümanından bir görsel veya tablo kaldırıldı.`,
+    );
+  }
+  if (count > 1) parts.push(`Altındaki ${count - 1} içerik de kaldırıldı.`);
+  if (items) parts.push(`${items} madde “Dokümansız maddeler” bölümüne taşındı.`);
+  return parts.join(' ');
+}
 
 /**
  * 2b-2: var olan bir gereksinim / testi belgeye tek dugum olarak yerlestirir (cagiranin
@@ -710,13 +804,16 @@ export async function placeItemNodeTx(tx, pid, doc, { kind, item, place = {}, ac
   const current = await loadDocument(pid, doc.id, tx);
   await assertQdmsEdit(tx, current, actor);
   assertDocumentOpen(current);
-  const parent = await assertParent(tx, doc, place.parentNodeId || null, kind);
+  const parentId =
+    kind === 'testItem' ? await tadParentTx(tx, null, current, place.parentNodeId || null) : place.parentNodeId || null;
+  const parent = await assertParent(tx, doc, parentId, kind);
   const field = kind === 'testItem' ? 'testCaseId' : 'requirementId';
   const raw =
     kind === 'testItem'
       ? await tx.$queryRaw`SELECT 1 FROM "DocumentNode" WHERE "testCaseId" = ${item.id} LIMIT 1`
       : await tx.$queryRaw`SELECT 1 FROM "DocumentNode" WHERE "requirementId" = ${item.id} LIMIT 1`;
   if (raw.length) throw await placedError(tx, field, item.id);
+  await assertReviewReasonTx(tx, doc.id);
   const sortKey = await keyFor(tx, doc.id, parent?.id ?? null, place);
   const n = await tx.documentNode.create({
     data: {
@@ -735,7 +832,7 @@ export async function placeItemNodeTx(tx, pid, doc, { kind, item, place = {}, ac
     entityId: n.id,
     textId: item.text_id,
     actor,
-    message: `Dokümana eklendi (${doc.code}): ${nodeLabel(n, item)}.`,
+    message: `Dokümana eklendi (${doc.code}): ${nodePhrase(n, item, current.clearanceLevel)}.`,
   });
   return n;
 }
@@ -752,6 +849,7 @@ export async function appendRequirementNodesTx(tx, pid, doc, items, actor) {
   const current = await loadDocument(pid, doc.id, tx);
   await assertQdmsEdit(tx, current, actor);
   assertDocumentOpen(current);
+  await assertReviewReasonTx(tx, doc.id);
   const last = (await siblings(tx, doc.id, null)).at(-1);
   // Anahtarlar sabit genislikli ve sirali: ardisik keyAfter zinciri uzun listede sinsi uzar.
   const base = last ? keyAfter(last.sortKey) : '';
@@ -857,7 +955,7 @@ const cleanBody = (v) => (v == null ? null : cleanRichText(String(v)));
  * var olan bir madde belgeye alinamaz: maddenin bileseninde `write` gerekir (aksi halde belge hakki,
  * yazma izni olmayan maddeyi duzenlemeye acardi). Yeni madde olusturmak belge hakkiyla serbesttir.
  */
-async function assertMayAdoptItems(req, entity, types, roleEdit) {
+export async function assertMayAdoptItems(req, entity, types, roleEdit) {
   if (roleEdit) return;
   for (const t of new Set(types)) {
     if (!(await hasPerm(req, 'write', componentKeyOf(entity, t))))
@@ -967,6 +1065,7 @@ const PLACE_KINDS = {
   },
 };
 const TEST_NODE_SELECT = {
+  attributes: true,
   id: true,
   text_id: true,
   title: true,
@@ -995,17 +1094,19 @@ export async function loadDocumentNodes(req, docId, { withItems = true, db = pri
   const total = await db.documentNode.count({ where });
   if (total > DOC_NODE_MAX)
     throw bad(`Dokümanda ${total} düğüm var. En fazla ${DOC_NODE_MAX} düğüm okunabilir.`, 413, 'DOCUMENT_TOO_LARGE');
-  return db.documentNode.findMany({
+  const result = await db.documentNode.findMany({
     where,
     ...(withItems
       ? {
           include: {
             requirement: { select: forCopy ? { ...REQ_NODE_SELECT, field: true } : REQ_NODE_SELECT },
-            testCase: { select: forCopy ? { ...TEST_NODE_SELECT, field: true, attributes: true } : TEST_NODE_SELECT },
+            testCase: { select: forCopy ? { ...TEST_NODE_SELECT, field: true } : TEST_NODE_SELECT },
           },
         }
       : {}),
   });
+  if (!forCopy) for (const n of result) if (n.testCase) n.testCase.attributes = tadValues(n.testCase.attributes);
+  return result;
 }
 
 // Canli guncelleme ozeti: yalniz DEGISTI Mi sorusunu yanitlar, icerik tasimaz.
@@ -1165,6 +1266,16 @@ async function locksFor(pid, nodes) {
   return out;
 }
 
+// Creation and opening must agree. Never send editor URLs or credentials to the form.
+function officeAvailable() {
+  try {
+    return Boolean(officeSettings());
+  } catch {
+    // An incomplete installation must not block ordinary document editing.
+    return false;
+  }
+}
+
 /** Belge kodu: verilmisse dogrulanir; yoksa tip kisa kodundan tekil uretilir. Kara liste UsedIdentifier. */
 export async function resolveCode(db, pid, given, type, componentName) {
   const used = async (code) =>
@@ -1253,10 +1364,11 @@ const listOf = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string')
  * icin gecerlidir: var olan dugumler, yukseltme (promote), turetme ve ice alma bu kurala bagli degildir.
  */
 export function assertNodeKindAllowed(docType, kind) {
+  if (docType?.authoringPurpose === 'cloud') throw bad('Bulut bağlantısına içerik eklenemez.', 409, 'CLOUD_LINK_ONLY');
   const allowed = listOf(docType?.nodeKinds);
   if (!allowed.length || allowed.includes(kind)) return;
   throw bad(
-    `Bu dokümana ${NODE_KIND_LABELS[kind] || kind} eklenemez. Bu doküman tipinde eklenebilenler: ${allowed
+    `Bu dokümana ${NODE_KIND_LABELS[kind] || kind} eklenemez. Bu doküman türünde eklenebilenler: ${allowed
       .map((k) => NODE_KIND_LABELS[k] || k)
       .join(', ')}.`,
     409,
@@ -1275,7 +1387,7 @@ export function assertItemTypeAllowed(docType, entity, type) {
   if (!allowed.length || allowed.includes(type)) return;
   const what = entity === 'test' ? 'testi' : 'gereksinimi';
   throw bad(
-    `Bu dokümana “${type}” ${what} eklenemez. Bu doküman tipinde eklenebilen tipler: ${allowed.join(', ')}.`,
+    `Bu dokümana “${type}” ${what} eklenemez. Bu doküman türünde eklenebilen türler: ${allowed.join(', ')}.`,
     409,
     'ITEM_TYPE_NOT_ALLOWED',
     { allowed },
@@ -1292,7 +1404,7 @@ export function assertItemTypeAllowed(docType, entity, type) {
 export async function prepareNewRequirement(req, pid, doc, docType, input) {
   const b = input && typeof input === 'object' ? input : {};
   const type = b.type || docType?.reqTypes?.[0] || currentModel().requirementTypes({ active: true })[0];
-  if (!currentModel().isCreatableType('requirement', type)) throw bad('Geçersiz gereksinim tipi.', 400, 'INVALID_TYPE');
+  if (!currentModel().isCreatableType('requirement', type)) throw bad('Geçersiz gereksinim türü.', 400, 'INVALID_TYPE');
   await assertPerm(req, 'add_requirement', componentKeyOf('requirement', type));
   for (const k of ['title', 'description', 'field']) {
     if (b[k] != null && typeof b[k] !== 'string') throw bad(`${k} metin olmalı.`, 400, 'INVALID_FIELD');
@@ -1633,7 +1745,7 @@ export async function deactivateGeneratedDocumentTypes(client, { log = () => {} 
             clearanceLevel: 1,
             oldValue: auditValue(list.map((t) => ({ key: t.key, isActive: true }))),
             newValue: auditValue(list.map((t) => ({ key: t.key, isActive: false }))),
-            message: `Üretilen rapor doküman tipleri pasifleştirildi (Bağ matrisi hazır sütun setlerine taşındı): ${list
+            message: `Üretilen rapor doküman tipleri pasifleştirildi (Bağlantı matrisi hazır sütun setlerine taşındı): ${list
               .map((t) => `${t.name} (${t.key})`)
               .join(', ')}.`,
           },
@@ -1685,6 +1797,8 @@ const parseCreation = promisify(
   multer({
     storage: multer.memoryStorage(),
     limits: { files: 1, fields: 1, parts: 3, fileSize: MAX_OFFICE_BYTES + 1, fieldSize: 1024 * 1024 },
+    // Tarayıcı dosya adını UTF-8 gönderir. Ad içe aktarma geçmişinde görünür.
+    defParamCharset: 'utf8',
   }).single('file'),
 );
 async function readCreationUpload(req, res) {
@@ -1782,6 +1896,189 @@ async function assertNativeCreation(req, body, upload) {
     );
 }
 
+const REPORT_REPEAT_MS = 10 * 60 * 1000;
+
+async function transferCandidates(db, req, doc) {
+  const { readableMembers } = await import('./qdmsWorkflow.js');
+  const { documentItemRows, documentLevel } = await import('./documentRounds.js');
+  const { getApprovalPolicy } = await import('./approvals.js');
+  const pid = doc.projectId;
+  await assertPerm(req, 'read');
+  assertClearance(await documentLevel(db, doc));
+  const items = await documentItemRows(db, doc);
+  const people = await readableMembers(db, pid, items);
+  if (isProjectLead(req) && !people.has(actorOf(req)))
+    throw bad('Dokümanın tamamı için okuma yetkisi gerekiyor.', 403, 'PERMISSION_DENIED');
+  const policy = await getApprovalPolicy(db, pid);
+  const round = policy.requireFourEyes ? await openRoundOf(db, doc.id) : null;
+  const approvers = new Set([...(doc.approverIds || []), ...(round?.approverIds || [])]);
+  const process = await db.qdmsProcess.findUnique({
+    where: { documentId: doc.id },
+    select: { reviewerIds: true, controllerIds: true, approverId: true, stage: true },
+  });
+  const active = process && process.stage !== 'draft' && !qdmsContentLocked(process);
+  return [...people.values()]
+    .map(({ id, name, permissions }) => ({
+      id,
+      name,
+      // Sahiplik düzenleme hakkını da verir. Ekran bunu devretmeden önce söyler.
+      reader: !permits(permissions, 'write') && !permits(permissions, 'manage_documents'),
+      conflict:
+        active && (process.reviewerIds.includes(id) || process.controllerIds.includes(id))
+          ? 'QDMS_PARTICIPANTS'
+          : policy.requireFourEyes && ((active && process.approverId === id) || approvers.has(id))
+            ? 'FOUR_EYES'
+            : null,
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name, 'tr'));
+}
+
+async function assertLeadTransfer(tx, req, doc, process) {
+  assertDocumentOpen(doc);
+  if (!canTransferOwnership(req, doc, process))
+    throw bad('Bu dokümanın sahipliğini devredemezsiniz.', 403, 'DOCUMENT_PERMISSIONS_FORBIDDEN');
+  if (doc.workflowState) {
+    const { assertDocumentWorkflowAllowsEdit } = await import('./workflowRoutes.js');
+    await assertDocumentWorkflowAllowsEdit(tx, doc.projectId, doc, req);
+  }
+}
+
+/** Dokümanı devralan kişi bunu bildirimlerinde görür. Kendisi üstlendiyse bildirim gitmez. */
+export async function notifyNewOwner(tx, doc, actorId, actorName) {
+  const { notify } = await import('./notifications.js');
+  const title = `${doc.code} · ${actorName} dokümanı size devretti`;
+  return notify(tx, {
+    type: 'document_owner_assigned',
+    projectId: doc.projectId,
+    recipients: [doc.ownerId],
+    actorId,
+    actorName,
+    item: { clearanceLevel: doc.clearanceLevel, component: null },
+    title,
+    body: doc.title,
+    mailLine: title,
+    target: { page: 'document', projectId: doc.projectId, documentId: doc.id },
+  });
+}
+
+/** Sahip değişince eski sahibin kaydedilmemiş taslağına kimse ulaşamaz. */
+export async function assertNoOpenDraft(tx, doc) {
+  if (
+    doc.ownerId &&
+    (await tx.euroOfficeSession.findFirst({
+      where: {
+        documentId: doc.id,
+        userId: doc.ownerId,
+        editable: true,
+        expiresAt: { gt: new Date() },
+        state: { in: ['editing', 'ready', 'failed'] },
+      },
+      select: { id: true },
+    }))
+  )
+    throw bad('Devirden önce açık düzenleme oturumunu kaydedip kapatın.', 409, 'EURO_DRAFT_EXISTS');
+}
+
+async function checkedOwnerId(tx, req, doc, ownerId) {
+  if (ownerId === doc.ownerId) return ownerId;
+  const owner = doc.ownerId === actorOf(req);
+  // assertQdmsEdit has already excluded non-owners of managed documents under this lock.
+  // Keep the existing participant-management route for other authorised managers.
+  if (!owner && isProjectLead(req)) await assertLeadTransfer(tx, req, doc);
+  // Yürütücü yalnızca uygun bir üyeye devredebilir. Mevcut sahibin eski
+  // sahipliği kaldırma işlemi de açık düzenleme oturumunu atlayamaz.
+  if (ownerId !== null || !owner) {
+    const invalid = () => bad('Dokümanı okuyabilen etkin bir proje üyesi seçin.', 400, 'INVALID_OWNER');
+    if (typeof ownerId !== 'string' || !ownerId.trim()) throw invalid();
+    const candidate = (await transferCandidates(tx, req, doc)).find((c) => c.id === ownerId);
+    if (!candidate) throw invalid();
+    if (candidate.conflict === 'QDMS_PARTICIPANTS')
+      throw bad('Aktif gözden geçiren veya kontrol eden kişiye devir yapılamaz.', 409, candidate.conflict);
+    if (candidate.conflict === 'FOUR_EYES')
+      throw bad('Onaylayan kişi dokümanı devralamaz.', 409, 'FOUR_EYES', { userId: ownerId });
+  }
+  await assertNoOpenDraft(tx, doc);
+  return ownerId;
+}
+
+// Yeni taslak açıkken yürürlükte kalan yayımlanmış sürüm. Elle alınan sürüm sayılmaz, silinen sürüm dönmez.
+async function effectiveOf(pid, documentId) {
+  const [flow] = await prisma.$queryRaw`
+    SELECT stage, ${lastPublicationSql} AS publication FROM "QdmsProcess"
+     WHERE "projectId" = ${pid} AND "documentId" = ${documentId}`;
+  const effective = flow && effectiveVersion(flow.stage, flow.publication);
+  if (!effective) return null;
+  const saved = await prisma.projectSnapshot.findFirst({
+    where: { id: effective.baselineId, projectId: pid, documentId, scope: 'document', isBaseline: true },
+    select: { id: true },
+  });
+  return saved && effective;
+}
+
+// Şablonsuz dokümanın kendi türü dokümanın adını taşır. Türün adı elle değiştirildiyse dokunulmaz.
+async function renameOwnTypeTx(tx, pid, doc, title, actor) {
+  const type = await tx.documentType.findUnique({ where: { projectId_key: { projectId: pid, key: doc.typeKey } } });
+  const name = title.slice(0, 120);
+  if (!type?.dedicated || type.name !== doc.title.slice(0, 120) || type.name === name) return;
+  const [{ n }] = await tx.$queryRaw`
+    SELECT COUNT(*)::int AS n FROM "Document" WHERE "projectId" = ${pid} AND "typeKey" = ${type.key}`;
+  if (n !== 1) return;
+  await tx.documentType.update({ where: { id: type.id }, data: { name } });
+  await audit(tx, pid, {
+    action: 'DOCTYPE_UPDATE',
+    entityType: 'document-type',
+    entityId: type.id,
+    actor,
+    field: 'name',
+    oldValue: type.name,
+    newValue: name,
+    message: `Doküman türü dokümanla birlikte yeniden adlandırıldı: ${name} (${type.key}).`,
+  });
+}
+
+const hasWordCover = (doc) => Boolean(doc.euroOfficeHash) && doc.euroOfficeFormat !== 'xlsx';
+
+// Kapağında eski ad yazan dosyanın yeni kopyası. Okuma ve denetim proje kilidi dışında yapılır.
+async function prepareCoverTitle(req, doc, title) {
+  if (doc.ownerId !== actorOf(req)) return null;
+  try {
+    const source = await readOfficeBytes(prisma, doc.projectId, doc.id, doc.euroOfficeHash);
+    const content = replaceCoverTitle(source, doc.title, title);
+    if (!content) return null;
+    await validateOfficeBytes(content, 'docx');
+    return { content, hash: officeHash(content), from: doc.euroOfficeHash, title: doc.title };
+  } catch {
+    // Kapak yazılamasa da ad değişir, sahibi kapağı editörde düzeltir.
+    return null;
+  }
+}
+
+/** Dosya içeriğini değiştirme koşulları editör kaydıyla aynıdır. Biri tutmazsa dosyaya dokunulmaz. */
+async function coverTitleAllowed(tx, req, doc, cover) {
+  if (!cover || doc.ownerId !== actorOf(req) || doc.euroOfficeHash !== cover.from || doc.title !== cover.title)
+    return false;
+  const type = await tx.documentType.findUnique({
+    where: { projectId_key: { projectId: doc.projectId, key: doc.typeKey } },
+  });
+  const { isOfficeType } = await import('./euroOffice.js');
+  if (!isOfficeType(type)) return false;
+  try {
+    await assertNarrativeEditable(tx, doc.projectId, doc);
+  } catch (error) {
+    if (error?.status === 409) return false;
+    throw error;
+  }
+  return !(await tx.euroOfficeSession.findFirst({
+    where: {
+      documentId: doc.id,
+      editable: true,
+      expiresAt: { gt: new Date() },
+      state: { in: ['editing', 'ready', 'failed'] },
+    },
+    select: { id: true },
+  }));
+}
+
 export function specDocumentRouter() {
   const r = express.Router({ mergeParams: true });
   r.use('/cms/document-numbers', cmsNumberRouter());
@@ -1794,6 +2091,55 @@ export function specDocumentRouter() {
     maxNodes: DOC_NODE_MAX,
   });
   mountOutlineRoutes(r);
+  mountDocumentQualityChecks(r, { loadDocument, loadDocumentNodes, buildOutline, readableTypes });
+  mountDocumentStandards(r, {
+    loadDocument,
+    loadDocumentForWrite,
+    withDocumentWriter,
+    assertNarrativeEditable,
+    createDocumentLinkTx,
+  });
+  mountAbbreviations(r, {
+    loadDocument,
+    loadDocumentForWrite,
+    loadDocumentNodes,
+    readableTypes,
+    assertNarrativeEditable,
+    withDocumentWriter,
+    updateDocumentNode,
+    maxNodes: DOC_NODE_MAX,
+  });
+  r.get(
+    '/spec-documents/:docId/owner-candidates',
+    wrap(async (req, res) => {
+      const { pid, docId } = req.params;
+      const candidates = await projectTx(pid, (tx) =>
+        withDocumentWriter(tx, req, pid, async (db, fresh) => {
+          const doc = await loadDocument(pid, docId, db);
+          if (doc.ownerId === actorOf(fresh)) await assertQdmsEdit(db, doc, actorOf(fresh));
+          else {
+            if (!isProjectLead(fresh))
+              throw bad('Bu işlemi doküman sahibi veya Proje Yürütücüsü yapabilir.', 403, 'DOCUMENT_OWNER_ONLY');
+            await assertLeadTransfer(db, fresh, doc, await qdmsGuardOf(db, doc.id));
+          }
+          const people = await transferCandidates(db, fresh, doc);
+          const others = people.filter((c) => c.id !== doc.ownerId);
+          if (req.query.detail !== '1') return others;
+          // Dokümanın tamamını okuyamayan üyelerin adı yazılmaz, yalnız sayısı döner.
+          const listed = people.map((c) => c.id);
+          const unavailable = await db.projectMember.count({
+            where: {
+              projectId: pid,
+              userId: { notIn: [...listed, doc.ownerId].filter(Boolean) },
+              user: { isActive: true, NOT: { roleKey: 'admin' } },
+            },
+          });
+          return { candidates: others, unavailable };
+        }),
+      );
+      res.set('Cache-Control', 'no-store').json(candidates);
+    }),
+  );
 
   // ---- Belge tipleri -------------------------------------------------------
   r.get(
@@ -1867,8 +2213,9 @@ export function specDocumentRouter() {
       const data = typeInput(b, false);
       const row = await projectTx(pid, async (tx) => {
         if (await tx.documentType.findUnique({ where: { projectId_key: { projectId: pid, key } } }))
-          throw bad('Bu anahtarla bir doküman tipi zaten var.', 409, 'DOCUMENT_TYPE_EXISTS');
-        const t = await tx.documentType.create({ data: { projectId: pid, key, ...data } });
+          throw bad('Bu anahtarla bir doküman türü zaten var.', 409, 'DOCUMENT_TYPE_EXISTS');
+        const sortIndex = data.sortIndex ?? (await lastSortIndex(tx, pid));
+        const t = await tx.documentType.create({ data: { projectId: pid, key, ...data, sortIndex } });
         await audit(tx, pid, {
           action: 'DOCTYPE_CREATE',
           entityType: 'document-type',
@@ -2026,8 +2373,17 @@ export function specDocumentRouter() {
           pid,
           list.map((d) => d.id),
           req,
+          { waiting: true },
         ),
       ]);
+      const owners = new Map(
+        (
+          await prisma.user.findMany({
+            where: { id: { in: [...new Set(list.map((d) => d.ownerId).filter(Boolean))] } },
+            select: { id: true, name: true, username: true },
+          })
+        ).map((u) => [u.id, u.name || u.username]),
+      );
       const guards = await qdmsGuardsFor(
         prisma,
         list.map((d) => d.id),
@@ -2036,6 +2392,7 @@ export function specDocumentRouter() {
       const locks = await narrativeLocks(prisma, pid, list, guards);
       const rights = await rightsForDocs(req, list, guards);
       res.json({
+        officeAvailable: officeAvailable(),
         data: list.map((d) =>
           documentView(d, {
             ...revisionFields(revisions.get(d.id), d),
@@ -2045,6 +2402,7 @@ export function specDocumentRouter() {
             rights: rights.get(d.id),
             type: types.has(d.typeKey) ? typeView(types.get(d.typeKey)) : null,
             componentName: componentNames.get(d.componentId) ?? null,
+            ownerName: owners.get(d.ownerId) ?? null,
             counts: countOf(d.id),
           }),
         ),
@@ -2074,11 +2432,29 @@ export function specDocumentRouter() {
       if (hasCustom && b.typeKey !== undefined && b.typeKey !== null && b.typeKey !== '')
         throw bad('typeKey ve custom birlikte verilemez.', 400, 'TYPEKEY_AND_CUSTOM');
       const custom = hasCustom ? normalizeCustomDocument(b.custom) : null;
+      const cloudUrl = custom?.content === 'cloud' ? cloudAddress(b.cloudUrl) : null;
+      if (
+        (!cloudUrl && b.cloudUrl !== undefined) ||
+        (cloudUrl &&
+          (upload ||
+            spreadsheet ||
+            b.outline !== undefined ||
+            b.sourceDocumentId ||
+            b.documentNumber ||
+            b.cmsRequestId ||
+            (b.status !== undefined && b.status !== 'draft')))
+      )
+        throw bad('Bulut bağlantısı yalnızca harita kaydı olarak eklenebilir.', 400, 'CLOUD_LINK_ONLY');
       const purpose = requestedPurpose(b, custom);
+      // Blank categorized TADs acquire 4.1 only when the author creates it.
+      // Import still uses the full source outline, including the first group.
+      if (purpose?.cover.tadNumbering === 'categorized')
+        purpose.plan = purpose.plan.filter((row) => row.key !== 'durumlar');
       const loadCreationType = async (db) => {
         const type = await loadVisibleType(db, pid, b.typeKey);
+        if (type.authoringPurpose === 'cloud') throw bad('Yeni bir bulut bağlantısı girin.', 400, 'INVALID_CLOUD_URL');
         if (type.generated) throw bad('Üretilen rapor tipleri için doküman oluşturulamaz.', 400, 'GENERATED_TYPE');
-        if (!type.isActive) throw bad('Doküman tipi pasif.', 400, 'DOCUMENT_TYPE_INACTIVE');
+        if (!type.isActive) throw bad('Doküman türü pasif.', 400, 'DOCUMENT_TYPE_INACTIVE');
         await assertTypeRepeatable(db, pid, type, b.allowDuplicateType);
         return type;
       };
@@ -2091,7 +2467,7 @@ export function specDocumentRouter() {
           throw bad(`linkTo.kind ${DOCUMENT_LINK_KINDS.join(' | ')} olmalıdır.`, 400, 'INVALID_FIELD');
         linkCustomName(b.linkTo.kind, b.linkTo.customName);
         if (b.linkTo.reverse !== undefined && typeof b.linkTo.reverse !== 'boolean')
-          throw bad('Bağ yönü geçersiz.', 400, 'INVALID_FIELD');
+          throw bad('Bağlantı yönü geçersiz.', 400, 'INVALID_FIELD');
         await loadDocument(pid, b.linkTo.documentId);
       }
       const title = optString(b.title, 'title', 300) || (custom ? custom.name : '');
@@ -2108,7 +2484,7 @@ export function specDocumentRouter() {
           : null;
       const outline = office ? null : await prepareOutline(req);
       if (outline && !custom) throw bad('Başlangıç için dokümana özel tip gereklidir.', 400, 'OUTLINE_SELECTION');
-      const cmsProof = await prepareCmsNumber(req, level);
+      const cmsProof = cloudUrl ? null : await prepareCmsNumber(req, level);
       const create = async (tx, fresh, project) => {
         await assertPerm(fresh, 'manage_documents');
         if (office) await assertNativeCreation(fresh, b, upload);
@@ -2181,6 +2557,7 @@ export function specDocumentRouter() {
               status: b.status || 'draft',
               description: optString(b.description, 'description', 5000) || '',
               clearanceLevel: level,
+              ...(cloudUrl ? { cloudUrl } : {}),
               ...(spreadsheet ? { euroOfficeFormat: 'xlsx' } : {}),
               ...(office ? { euroOfficeHash: office.hash, euroOfficeSize: office.content.length } : {}),
               ownerId: ownerId ?? actorOf(req),
@@ -2197,6 +2574,14 @@ export function specDocumentRouter() {
             select: { hash: true },
           });
         await registerCode(tx, pid, code);
+        if (office && upload)
+          await recordImportTx(tx, pid, actorOf(fresh), {
+            kind: 'office',
+            documentId: d.id,
+            nodeIds: [],
+            protectedChanges: true,
+            sourceName: upload.originalname,
+          });
         if (outline) await applyOutlineTx(tx, fresh, d, type, outline, true);
         if (purpose) await applyPurposeTx(tx, fresh, d, type, purpose);
         // Urun agaci: birincil kalem her zaman bir bagdir (ComponentDocument).
@@ -2304,7 +2689,18 @@ export function specDocumentRouter() {
       ]);
       const next =
         offset + rows.length < total ? Buffer.from(String(offset + rows.length)).toString('base64url') : null;
-      res.json({ data: rows, total, nextCursor: next, totals: { requirements, testCases } });
+      // Kapalı dokümanın adı da kodu da dönmez, o satırda alan null kalır.
+      const last = await lastDocuments(prisma, {
+        projectId: pid,
+        itemIds: rows.map((row) => row.id),
+        level: req.auth?.clearanceLevel ?? 1,
+      });
+      res.json({
+        data: rows.map((row) => ({ ...row, lastDocument: last.get(row.id) ?? null })),
+        total,
+        nextCursor: next,
+        totals: { requirements, testCases },
+      });
     }),
   );
 
@@ -2328,6 +2724,7 @@ export function specDocumentRouter() {
       const native = doc.euroOfficeFormat === 'xlsx' || Boolean(doc.euroOfficeHash);
       const nodes = native ? [] : buildOutline(await loadDocumentNodes(req, doc.id));
       const purpose = native ? {} : purposeView(await readWordCover(prisma, doc.id), nodes);
+      const references = native || doc.cloudUrl ? {} : await documentReferenceView(prisma, req, doc, nodes);
       const deletedRequirements = native
         ? []
         : await readDeletedRequirements(prisma, doc, (await readableTypes(req)).req, req.auth.clearanceLevel, nodes);
@@ -2345,21 +2742,20 @@ export function specDocumentRouter() {
       const narrativeLocked = (await narrativeLocks(prisma, pid, [doc], guards)).get(doc.id) ?? false;
       // 07-belge-onayi: belge haklari; blok basina bekleyen degisiklik ve (acik turda) turdan beri degisti.
       const { flags, round } = await nodeFlags(pid, doc);
-      const rights = rightsFrom(req, doc, round, guards.get(doc.id));
-      let officeAvailable = false;
-      if (type?.authoringPurpose === 'text') {
-        // A missing secret must not prevent the rest of the application from opening.
-        try {
-          officeAvailable = Boolean(officeSettings());
-        } catch {
-          officeAvailable = false;
-        }
-      }
+      // Kural sunucudadır, ekran yalnız gerekçe alanını buna göre açar.
+      const reasonRequired = await documentSubmittedTx(prisma, doc.id);
+      const rights = {
+        ...rightsFrom(req, doc, round, guards.get(doc.id)),
+        reasonRequired,
+        removalReasonRequired: reasonRequired || doc.ownerId !== req.auth?.userId,
+      };
+      const editorEnabled = type?.authoringPurpose === 'text' && officeAvailable();
       await redactHiddenParents(prisma, pid, [doc]);
       res.json({
         document: documentView(doc, {
           ...purpose,
-          ...(officeAvailable ? { officeAvailable } : {}),
+          ...references,
+          ...(editorEnabled ? { officeAvailable: true } : {}),
           ...revisionFields(rev, doc),
           displayStatus: shown.get(doc.id),
           narrativeLocked: narrativeLocked || Boolean(rights.qdmsManaged && !rights.canEditContent),
@@ -2368,6 +2764,7 @@ export function specDocumentRouter() {
           type: type ? typeView(type) : null,
           componentName: component?.name ?? null,
           ownerName: owner?.name ?? null,
+          effective: await effectiveOf(pid, doc.id),
           nodeCount: nodes.length,
           lastBaseline: baseline.last,
           changedSinceBaseline: baseline.changedSinceBaseline,
@@ -2426,7 +2823,7 @@ export function specDocumentRouter() {
     '/spec-documents/:docId/tdk14b-matrix.xlsx',
     wrap(async (req, res) => {
       const { pid, docId } = req.params;
-      const [{ documentLevel }, { collectTdkData }, { planWorkbook }] = await Promise.all([
+      const [{ documentLevel }, { collectTdkData, readablePreconditions }, { planWorkbook }] = await Promise.all([
         import('./documentRounds.js'),
         import('./tdkData.js'),
         import('./tdk14Excel.js'),
@@ -2435,6 +2832,8 @@ export function specDocumentRouter() {
       const { data, language } = await prisma.$transaction(
         async (db) => {
           const doc = await loadDocument(pid, docId, db);
+          const { assertDocumentExport } = await import('./documentExportAccess.js');
+          await assertDocumentExport(db, req, docId);
           const perms = await userPermissions(db, req);
           const { view } = await wordCoverState(db, req, doc, {
             req: allowedTypes(perms, 'read', 'requirement'),
@@ -2455,7 +2854,9 @@ export function specDocumentRouter() {
             perms,
             cover: cover.language === 'en' ? cover : { ...cover, projectName: '' },
           });
-          return { data, language: cover.language };
+          const scope = { projectId: pid, perms, lang: cover.language };
+          const { tests } = await withAccessScope(level, () => readablePreconditions(db, scope, data.tests));
+          return { data: { ...data, tests }, language: cover.language };
         },
         { isolationLevel: 'RepeatableRead', timeout: 30000 },
       );
@@ -2476,7 +2877,12 @@ export function specDocumentRouter() {
         withDocumentWriter(tx, req, pid, async (db, fresh) => {
           const doc = await loadDocument(pid, docId, db);
           const state = await wordCoverState(db, fresh, doc, await readableTypes(fresh, db));
-          return saveWordCover(db, fresh, doc, state, req.body);
+          const saved = await saveWordCover(db, fresh, doc, state, req.body);
+          // Değişmeyen kapak yazılmaz ve gerekçe istemez. Hata işlemi geri alır.
+          const [cover] = await db.$queryRaw`
+            SELECT revision FROM "DocumentWordCover" WHERE "documentId" = ${doc.id}`;
+          if ((cover?.revision ?? 0) !== state.row.revision) await assertReviewReasonTx(db, doc.id);
+          return saved;
         }),
       );
       res.json(result);
@@ -2499,6 +2905,7 @@ export function specDocumentRouter() {
       // Adim 10: yalniz sahip / gizlilik degisikligi kilitli durumda da yapilabilir.
       const contentKeys = [
         'title',
+        'cloudUrl',
         'documentNumber',
         'stockNumber',
         'versionLabel',
@@ -2510,6 +2917,13 @@ export function specDocumentRouter() {
       const before = contentKeys.some((k) => b[k] !== undefined)
         ? await loadDocumentForWrite(pid, req.params.docId, req)
         : await loadDocument(pid, req.params.docId);
+      if (b.cloudUrl !== undefined && !before.cloudUrl)
+        throw bad('Yalnızca bulut bağlantısı güncellenebilir.', 400, 'CLOUD_LINK_ONLY');
+      if (
+        before.cloudUrl &&
+        (b.documentNumber || b.cmsRequestId || (b.status !== undefined && b.status !== before.status))
+      )
+        throw bad('Bulut bağlantısına yerel doküman numarası veya onay durumu atanamaz.', 409, 'CLOUD_LINK_ONLY');
       if (b.status !== undefined && b.status !== before.status) {
         const { documentHasWorkflow } = await import('./workflowRoutes.js');
         if (await documentHasWorkflow(prisma, pid, before.typeKey))
@@ -2544,6 +2958,7 @@ export function specDocumentRouter() {
       }
       const data = {};
       let classifyReason = null;
+      if (b.cloudUrl !== undefined) data.cloudUrl = cloudAddress(b.cloudUrl);
       for (const field of ['documentNumber', 'stockNumber']) {
         const value = optString(b[field], field, 120);
         if (value !== undefined) data[field] = value ?? '';
@@ -2556,7 +2971,7 @@ export function specDocumentRouter() {
       const v = optString(b.versionLabel, 'versionLabel', 40);
       const { documentRevision: effectiveRevision } = await import('./docBaselines.js');
       if (v !== undefined && v !== before.versionLabel && v !== (await effectiveRevision(pid, before))?.versionLabel)
-        throw bad('Doküman versiyonu otomatik belirlenir.', 409, 'VERSION_MANAGED');
+        throw bad('Doküman sürümü otomatik belirlenir.', 409, 'VERSION_MANAGED');
       const desc = optString(b.description, 'description', 5000);
       if (desc !== undefined) data.description = desc ?? '';
       if (b.status !== undefined) {
@@ -2590,6 +3005,8 @@ export function specDocumentRouter() {
         }
       }
       const cmsProof = await prepareCmsNumber(req, data.clearanceLevel ?? before.clearanceLevel, before);
+      const renamed = data.title !== undefined && data.title !== before.title;
+      const cover = renamed && hasWordCover(before) ? await prepareCoverTitle(req, before, data.title) : null;
       const update = async (tx, fresh, project) => {
         const current = contentKeys.some((k) => b[k] !== undefined)
           ? await loadDocumentForWrite(pid, before.id, fresh, tx)
@@ -2619,31 +3036,26 @@ export function specDocumentRouter() {
             data.parentDocumentId = p.id;
           }
         }
-        if (b.ownerId !== undefined) {
-          if (b.ownerId === null) data.ownerId = null;
-          else {
-            const m = await tx.projectMember.findFirst({ where: { projectId: pid, userId: String(b.ownerId) } });
-            if (!m) throw bad('Doküman sahibi projenin üyesi olmalı.', 400, 'INVALID_OWNER');
-            data.ownerId = m.userId;
-            // Tur 3 (4): dort goz acikken onaylayan (belge listesi ya da acik tur) belgenin sahibi olamaz.
-            if (data.ownerId !== current.ownerId) {
-              const { getApprovalPolicy } = await import('./approvals.js');
-              if ((await getApprovalPolicy(tx, pid)).requireFourEyes) {
-                const round = await openRoundOf(tx, current.id);
-                if ([...(current.approverIds || []), ...(round?.approverIds || [])].includes(data.ownerId))
-                  throw bad(
-                    'Dört göz ilkesi gereği onaylayanlardan biri doküman sahibi olamaz. Önce bu kişiyi onaylayanlar arasından çıkarın.',
-                    409,
-                    'FOUR_EYES',
-                    { userId: data.ownerId },
-                  );
-              }
-            }
-          }
-        }
+        if (b.ownerId !== undefined) data.ownerId = await checkedOwnerId(tx, fresh, current, b.ownerId);
         if (data.documentNumber !== undefined && !cmsProof) delete data.documentNumber;
         Object.assign(data, await consumeCmsNumber(tx, fresh, cmsProof, current));
-        const d = await tx.document.update({ where: { id: current.id }, data });
+        // Sahiplik devri içerik değildir, kendi akışında izlenir.
+        if (
+          Object.keys(data).some(
+            (k) => k !== 'ownerId' && JSON.stringify(current[k] ?? null) !== JSON.stringify(data[k] ?? null),
+          )
+        )
+          await assertReviewReasonTx(tx, current.id);
+        const retitled = data.title !== undefined && data.title !== current.title;
+        const newCover = retitled && (await coverTitleAllowed(tx, fresh, current, cover)) ? cover : null;
+        const d = await tx.document.update({
+          where: { id: current.id, projectId: pid },
+          data: {
+            ...data,
+            ...(newCover ? { euroOfficeHash: newCover.hash, euroOfficeSize: newCover.content.length } : {}),
+          },
+        });
+        if (retitled) await renameOwnTypeTx(tx, pid, current, d.title, actorOf(fresh));
         // Urun agaci: yeni birincil kalemin bag satiri garanti edilir (eski baglar korunur).
         if (data.componentId) await ensureComponentLink(tx, pid, current.id, data.componentId, actorOf(fresh));
         // Belge haritasi: ust belge degisikligi bag olarak yazilir; parentDocumentId baglardan esitlenir.
@@ -2655,6 +3067,8 @@ export function specDocumentRouter() {
             parentId: data.parentDocumentId,
             actor: actorOf(fresh),
           });
+        if (d.ownerId && d.ownerId !== current.ownerId)
+          await notifyNewOwner(tx, d, actorOf(fresh), await authorNameOf(fresh, tx));
         // Gizli ust belge kimligi ne denetim kaydina ne yanita yazilir.
         await redactHiddenParents(tx, pid, [current, d]);
         const changed = Object.keys(data).filter((k) => JSON.stringify(current[k]) !== JSON.stringify(d[k]));
@@ -2666,21 +3080,141 @@ export function specDocumentRouter() {
             textId: d.code,
             actor: actorOf(fresh),
             field: changed.join(','),
-            oldValue: auditValue(Object.fromEntries(changed.map((k) => [k, current[k]]))),
-            newValue: auditValue(Object.fromEntries(changed.map((k) => [k, d[k]]))),
+            // Share URLs may contain access tokens. Record the field change without copying the URL.
+            oldValue: auditValue(
+              Object.fromEntries(changed.filter((k) => k !== 'cloudUrl').map((k) => [k, current[k]])),
+            ),
+            newValue: auditValue(Object.fromEntries(changed.filter((k) => k !== 'cloudUrl').map((k) => [k, d[k]]))),
             ...(classifyReason && changed.includes('clearanceLevel') ? { reason: classifyReason } : {}),
             message: `Doküman güncellendi (${changed.join(', ')}): ${d.code}.`,
           });
-        return { doc: d, fresh };
+        if (newCover) {
+          const ref = { projectId: pid, documentId: d.id, hash: newCover.hash };
+          await tx.euroOfficeFile.upsert({
+            where: { projectId_documentId_hash: ref },
+            create: { ...ref, content: newCover.content },
+            update: {},
+            select: { hash: true },
+          });
+          // Dosyanın kayıtları bu alandan okunur (docInsights.js officeSaves). Değişiklik talebi uygulanmış sayılmaz.
+          await audit(tx, pid, {
+            action: 'DOCUMENT_UPDATE',
+            entityType: 'spec-document',
+            entityId: d.id,
+            textId: d.code,
+            actor: actorOf(fresh),
+            field: 'euroOfficeHash',
+            oldValue: current.euroOfficeHash,
+            newValue: newCover.hash,
+            clearanceLevel: d.clearanceLevel,
+            message: `Kapaktaki doküman adı güncellendi: ${d.code}.`,
+          });
+        }
+        const coverTitle = retitled && hasWordCover(current) ? (newCover ? 'updated' : 'stale') : null;
+        return { doc: d, fresh, coverTitle };
       };
-      const { doc, fresh } = await projectTx(pid, (tx) => withDocumentWriter(tx, req, pid, update));
+      const { doc, fresh, coverTitle } = await projectTx(pid, (tx) => withDocumentWriter(tx, req, pid, update));
       const process = await qdmsGuardOf(prisma, doc.id);
       res.json(
         documentView(doc, {
+          ...(coverTitle ? { coverTitle } : {}),
           ...revisionFields(await effectiveRevision(pid, doc), doc),
           ...(process ? { rights: rightsFrom(fresh, doc, null, process) } : {}),
         }),
       );
+    }),
+  );
+
+  // Onaylı doküman değişmez ve yorum almaz. Okuyan, gördüğü hatayı sahibine buradan bildirir.
+  r.post(
+    '/spec-documents/:docId/report',
+    wrap(async (req, res) => {
+      const { pid, docId } = req.params;
+      const { nodeId = null } = req.body ?? {};
+      const text = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
+      if (!text || text.length > 300) throw bad('Hatayı en çok 300 karakterle yazın.', 400, 'REPORT_TEXT');
+      const [{ loadItem, assertItemReadable }, { notify }] = await Promise.all([
+        import('./reviewCommon.js'),
+        import('./notifications.js'),
+      ]);
+      await projectTx(pid, (tx) =>
+        withDocumentWriter(tx, req, pid, async (_, fresh) => {
+          await assertPerm(fresh, 'read');
+          const doc = await loadDocument(pid, docId, tx);
+          assertClearance(doc.clearanceLevel);
+          if (!rightsFrom(fresh, doc, null, await qdmsGuardOf(tx, doc.id)).completed)
+            throw bad(
+              'Bu doküman henüz onaylanmadı. Yorumunuzu gözden geçirme sırasında yazın.',
+              409,
+              'REPORT_NOT_APPROVED',
+            );
+          const actor = actorOf(fresh);
+          if (!doc.ownerId)
+            throw bad('Bu dokümanın etkin sahibi yok. Proje Yürütücüsüne başvurun.', 409, 'REPORT_NO_OWNER');
+          if (doc.ownerId === actor)
+            throw bad('Bu dokümanın sahibi sizsiniz. Düzeltmek için yeni sürüm açın.', 409, 'REPORT_OWN');
+          let node = null;
+          if (nodeId !== null) {
+            node = await loadItem(tx, pid, 'documentNode', nodeId);
+            if (node.documentId !== doc.id) throw bad('Bölüm bulunamadı.', 404, 'NODE_NOT_FOUND');
+            await assertItemReadable(fresh, node, tx);
+          }
+          // Bildirimin metni proje geçmişinde herkese açık durmaz, yalnız özeti tutulur.
+          const textHash = createHash('sha256').update(text).digest('hex');
+          // Aynı bölüm için üst üste gönderilen aynı metin sahibine bir kez gider. Proje kilidi eş zamanlı istekleri sıralar.
+          const recent = await tx.auditLog.findMany({
+            where: {
+              projectId: pid,
+              entityId: doc.id,
+              action: 'DOCUMENT_ERROR_REPORT',
+              actor,
+              createdAt: { gte: new Date(Date.now() - REPORT_REPEAT_MS) },
+            },
+            select: { newValue: true },
+          });
+          const section = node?.entityId ?? null;
+          const repeated = recent.some((row) => {
+            const sent = JSON.parse(row.newValue);
+            return sent.textHash === textHash && sent.nodeId === section;
+          });
+          if (repeated) return;
+          // Bölümün etiketi, bağlı maddenin derecesinden aşağı inmez (veritabanı tetikleyicisi).
+          const clearanceLevel = Math.max(doc.clearanceLevel, node?.clearanceLevel ?? 1);
+          const actorName = await authorNameOf(fresh, tx);
+          const title = `${doc.code} · ${actorName} hata bildirdi`;
+          const sent = await notify(tx, {
+            type: 'document_error_reported',
+            projectId: pid,
+            recipients: [doc.ownerId],
+            actorId: actor,
+            actorName,
+            item: { clearanceLevel, component: node?.component ?? null },
+            title,
+            body: text,
+            mailLine: title,
+            target: {
+              page: 'document',
+              projectId: pid,
+              documentId: doc.id,
+              ...(node ? { nodeId: node.entityId } : {}),
+            },
+          });
+          // Üyeliği biten veya hesabı kapanan sahibe bildirim yazılmaz. "Gönderildi" demek yanlış olur.
+          if (!sent.recipients.length)
+            throw bad('Bu dokümanın etkin sahibi yok. Proje Yürütücüsüne başvurun.', 409, 'REPORT_NO_OWNER');
+          await audit(tx, pid, {
+            action: 'DOCUMENT_ERROR_REPORT',
+            entityType: 'spec-document',
+            entityId: doc.id,
+            textId: doc.code,
+            actor,
+            clearanceLevel,
+            newValue: auditValue({ nodeId: section, textHash }),
+            message: `Dokümanda hata bildirildi: ${doc.code}.`,
+          });
+        }),
+      );
+      res.status(201).json({ ok: true });
     }),
   );
 
@@ -2692,6 +3226,32 @@ export function specDocumentRouter() {
   );
 
   // ---- Dugumler --------------------------------------------------------------
+  r.post(
+    '/spec-documents/:docId/tad-categories',
+    wrap(async (req, res) => {
+      const { pid, docId } = req.params;
+      const result = await projectTx(pid, (tx) =>
+        withDocumentWriter(tx, req, pid, async (_, fresh) => {
+          const doc = await loadDocumentForWrite(pid, docId, fresh, tx);
+          await assertDocumentEdit(fresh, pid, doc, { db: tx });
+          await assertNarrativeEditable(tx, pid, doc);
+          const { changeRequestBlockedIds } = await import('./changeRequests.js');
+          if ((await changeRequestBlockedIds(tx, pid, 'document', [docId])).has(docId))
+            throw bad(
+              'İmzalı sürüme kategori eklemek için değişiklik talebi gerekiyor.',
+              409,
+              'CHANGE_REQUEST_REQUIRED',
+            );
+          await assertReviewReasonTx(tx, doc.id);
+          const group = await createTadCategoryTx(tx, fresh, doc, { title: req.body?.title, append: true });
+          if (group.nodeIds.length && (await tx.documentNode.count({ where: { documentId: doc.id } })) > DOC_NODE_MAX)
+            throw outlineLimit();
+          return group;
+        }),
+      );
+      res.status(201).json(result);
+    }),
+  );
   r.post(
     '/spec-documents/:docId/nodes',
     wrap(async (req, res) => {
@@ -2757,7 +3317,11 @@ export function specDocumentRouter() {
           : null;
       const node = await projectTx(pid, async (tx) => {
         await loadDocumentForWrite(pid, doc.id, req, tx);
-        const parent = await assertParent(tx, doc, b.parentNodeId || null, kind);
+        const parentId =
+          kind === 'testItem'
+            ? await tadParentTx(tx, req, doc, b.parentNodeId || null, { create: true })
+            : b.parentNodeId || null;
+        const parent = await assertParent(tx, doc, parentId, kind);
         const sortKey = await keyFor(tx, doc.id, parent?.id ?? null, b);
         let created = null;
         // Tekillik gizlilikten bagimsiz denetlenir (ham SQL yalniz varlik sorar).
@@ -2770,11 +3334,12 @@ export function specDocumentRouter() {
           const raw = await tx.$queryRaw`SELECT 1 FROM "DocumentNode" WHERE "testCaseId" = ${existingTest.id} LIMIT 1`;
           if (raw.length) throw await placedError(tx, 'testCaseId', existingTest.id);
         }
+        await assertReviewReasonTx(tx, doc.id);
         let createdTest = null;
         if (testSpec) {
           createdTest = await createTestCaseTx(tx, pid, {
             ...testSpec,
-            textId: (await nextTdk28Ids(tx, pid, doc, { test: true }))?.[0],
+            textId: (await nextTadId(tx, doc, parent?.id)) ?? (await nextTdk28Ids(tx, pid, doc, { test: true }))?.[0],
             author,
             actor,
             message: `Yeni test senaryosu: "${labelOf(testSpec)}" (${testSpec.type}) — doküman ${doc.code}.`,
@@ -2832,10 +3397,16 @@ export function specDocumentRouter() {
           entityId: n.id,
           textId: item?.text_id ?? doc.code,
           actor,
-          message: `Dokümana eklendi (${doc.code}): ${nodeLabel(n, item)}.`,
+          message: `Dokümana eklendi (${doc.code}): ${nodePhrase(n, item, doc.clearanceLevel)}.`,
         });
         // Belge haritasi: belgeye yeni tipte madde girmis olabilir; belge baglarinin madde kurallari.
         if (n.requirementId || n.testCaseId) await ensureRulesAfterPlacementTx(tx, req, pid, doc.id);
+        if (createdTest)
+          await syncTadLinksTx(tx, req, pid, {
+            testCaseId: createdTest.id,
+            tadLinks: b.testCase.tadLinks,
+            attributes: createdTest.attributes,
+          });
         return n;
       });
       res.status(201).json(await nodeResponse(req, doc, node.id));
@@ -2872,13 +3443,18 @@ export function specDocumentRouter() {
       const byId = new Map(rows.map((r) => [r.id, r]));
       const out = await projectTx(pid, async (tx) => {
         await loadDocumentForWrite(pid, doc.id, req, tx);
-        const parent = await assertParent(tx, doc, b.parentNodeId || null, spec.nodeKind);
+        const parentId =
+          spec.nodeKind === 'testItem'
+            ? await tadParentTx(tx, req, doc, b.parentNodeId || null, { create: true })
+            : b.parentNodeId || null;
+        const parent = await assertParent(tx, doc, parentId, spec.nodeKind);
         // Tekillik gizlilikten bagimsiz denetlenir (ham SQL yalniz varlik sorar).
         const taken = await spec.taken(tx, ids);
         if (taken.length)
           throw bad(`${taken.length} ${spec.noun} zaten bir dokümanda.`, 409, 'ALREADY_PLACED', {
             [spec.idsKey]: taken.map((t) => t.id),
           });
+        await assertReviewReasonTx(tx, doc.id);
         let key = await keyFor(tx, doc.id, parent?.id ?? null, b);
         const list = (await siblings(tx, doc.id, parent?.id ?? null)).map((s) => s.sortKey);
         const upper = list.find((k) => k > key) ?? null;
@@ -2935,8 +3511,19 @@ export function specDocumentRouter() {
       // Onayli belgede anlati dugumunun yeri (yapi) degismez; gereksinim / test bloklari madde kilitlerine tabi.
       if (NARRATIVE_NODE_KINDS.includes(n.kind)) await assertNarrativeEditable(tx, pid, doc);
       const target = await compute(tx, doc, n);
+      if (n.attributes?.tadCategory)
+        throw bad(
+          'Hazırlık ve test kategorileri birlikte sıralanır. Kategorinin içindeki testleri taşıyabilirsiniz.',
+          409,
+          'TAD_CATEGORY',
+        );
+      if (n.kind === 'testItem') {
+        const id = await tadParentTx(tx, req, doc, target.parentNodeId ?? null);
+        if (id !== (target.parentNodeId ?? null)) throw bad('Testi bir kategoriye taşıyın.', 409, 'TAD_CATEGORY');
+      }
       const parent = await assertParent(tx, doc, target.parentNodeId ?? null, n.kind, n.id);
       const sortKey = await keyFor(tx, doc.id, parent?.id ?? null, target.place || {}, n.id);
+      await assertReviewReasonTx(tx, doc.id);
       const u = await tx.documentNode.update({
         where: { id: n.id },
         data: { parentNodeId: parent?.id ?? null, sortKey },
@@ -2950,7 +3537,7 @@ export function specDocumentRouter() {
         field: 'parentNodeId,sortKey',
         oldValue: JSON.stringify({ parentNodeId: n.parentNodeId, sortKey: n.sortKey }),
         newValue: JSON.stringify({ parentNodeId: u.parentNodeId, sortKey: u.sortKey }),
-        message: `Doküman düğümü taşındı (${doc.code}, ${target.op}): ${nodeLabel(n)}.`,
+        message: `${startUpper(nodePhrase(n, await phraseItemTx(tx, n), doc.clearanceLevel))}, ${doc.code} dokümanında taşındı.`,
       });
       return u;
     });
@@ -2994,7 +3581,7 @@ export function specDocumentRouter() {
     ),
   );
 
-  // Ogeyi baska belgeye tasima (acik ve denetimli): eski dugum silinir, hedefte yenisi.
+  // Belge değişse de düğüm kimliği ve metin sürümü, yorumların ve alıntıların dayanağıdır.
   r.post(
     '/spec-documents/:docId/nodes/:nodeId/transfer',
     wrap(async (req, res) => {
@@ -3010,7 +3597,7 @@ export function specDocumentRouter() {
       // tamamlanmamis belgede yalniz belge yoneticisi aktarir.
       if (!isDocumentManager(req, doc) && !isDocumentCompleted(doc))
         throw bad(
-          'Bloğu başka bir dokümana yalnızca doküman sahibi, Proje Yürütücüsü, Proje Teknik Yürütücüsü ve Yönetici aktarabilir. Bloğun silinmesini önerebilirsiniz.',
+          'İçeriği başka bir dokümana yalnızca doküman sahibi, Proje Yürütücüsü, Teknik Yürütücü ve Yönetici aktarabilir. Kaldırılmasını önerebilirsiniz.',
           403,
           'DOCUMENT_MANAGER_REQUIRED',
         );
@@ -3045,27 +3632,22 @@ export function specDocumentRouter() {
         }
         await assertNodesFree(tx, [n], req.auth.userId);
         await assertMayUnlistTx(tx, doc.id, { nodeIds: [n.id], actor: actorOf(req), lead: isProjectLead(req) });
-        const parent = await assertParent(tx, target, b.parentNodeId || null, n.kind);
+        const parentId =
+          n.kind === 'testItem'
+            ? await tadParentTx(tx, req, target, b.parentNodeId || null, { create: true })
+            : b.parentNodeId || null;
+        const parent = await assertParent(tx, target, parentId, n.kind);
+        await assertReviewReasonTx(tx, doc.id);
+        await assertReviewReasonTx(tx, target.id);
         const sortKey = await keyFor(tx, target.id, parent?.id ?? null, b);
-        await tx.documentNode.delete({ where: { id: n.id } });
-        const fresh = await tx.documentNode.create({
+        const fresh = await tx.documentNode.update({
+          where: { id: n.id, projectId: pid, documentId: doc.id },
           data: {
-            projectId: pid,
             documentId: target.id,
             parentNodeId: parent?.id ?? null,
             sortKey,
-            kind: n.kind,
-            requirementId: n.requirementId,
-            testCaseId: n.testCaseId,
-            body: n.body,
-            clauseNo: n.clauseNo,
-            sourcePage: n.sourcePage,
-            sourceStart: n.sourceStart,
-            sourceEnd: n.sourceEnd,
-            attributes: n.attributes || {},
-            // Tasima gizliligi dusurmez (kopya yolu gibi): tetik hedef belge/oge etiketiyle yukseltir.
+            // UPDATE OF clearanceLevel tetikleyicileri gerekirse yorumları da yükseltir.
             clearanceLevel: n.clearanceLevel,
-            createdBy: actorOf(req),
           },
         });
         const item = n.requirementId
@@ -3083,7 +3665,7 @@ export function specDocumentRouter() {
           field: 'document',
           oldValue: doc.code,
           newValue: target.code,
-          message: `Öğe dokümanlar arasında taşındı: ${item?.text_id ?? n.clauseNo ?? n.kind} ${doc.code} -> ${target.code}.`,
+          message: `Öğe dokümanlar arasında taşındı: ${item?.text_id ?? n.clauseNo ?? 'kaynak madde'} ${doc.code} -> ${target.code}.`,
         });
         if (fresh.requirementId || fresh.testCaseId) await ensureRulesAfterPlacementTx(tx, req, pid, target.id);
         return fresh;
@@ -3125,6 +3707,7 @@ export function specDocumentRouter() {
         const n = await loadNode(tx, doc.id, n0.id);
         await assertParent(tx, doc, n.parentNodeId, 'requirement', n.id);
         await assertEditable(tx, 'documentNode', n.id, req.auth.userId);
+        await assertReviewReasonTx(tx, doc.id);
         // Donusturme bekleyen degisiklik olarak izlenmez (tur degisikligi geri yuklenemez); onaylar duser.
         await tx.$executeRaw`SELECT set_config('gitsis.pending_skip', 'on', true)`;
         const file = doc.sourceDocumentId
@@ -3179,7 +3762,8 @@ export function specDocumentRouter() {
     }),
   );
 
-  // Gereksinim dugumunu geri cevir: to = 'text' (bilgi) | 'heading' (baslik) | 'purge' (maddeyi sil, dugum de gider).
+  // Gereksinim dugumunu geri cevir: to = 'text' (bilgi) | 'heading' (baslik) | 'purge' (madde cop kutusuna gider,
+  // yerlesimi durur, geri yuklenince ayni yere doner).
   // Gereksinim cop kutusuna gider (baglari kalkar); onayli / kilitli / alt maddesi olan / alt blogu olan reddedilir.
   r.post(
     '/spec-documents/:docId/nodes/:nodeId/convert',
@@ -3191,10 +3775,10 @@ export function specDocumentRouter() {
         throw bad('to text | heading | purge olmalı.', 400, 'INVALID_FIELD');
       const doc = await loadDocumentForWrite(pid, req.params.docId, req);
       await assertDocumentEdit(req, pid, doc);
-      const reason = reasonOf(req, 'Dönüştürme gerekçesi');
+      const onlyUnused = to === 'purge' && b.onlyUnused === true;
       const n0 = await loadNode(prisma, doc.id, req.params.nodeId);
       if (n0.kind !== 'requirement' || !n0.requirementId)
-        throw bad('Yalnızca gereksinim bloğu dönüştürülür.', 400, 'INVALID_KIND');
+        throw bad('Yalnızca gereksinim dönüştürülür.', 400, 'INVALID_KIND');
       // Metin / baslik olarak donusturme yeni anlati dugumu yaratir (purge: madde kilitlerine tabi).
       if (to !== 'purge') await assertNarrativeEditable(prisma, pid, doc);
       const row0 = await prisma.requirement.findFirst({
@@ -3206,15 +3790,16 @@ export function specDocumentRouter() {
         await loadDocumentForWrite(pid, doc.id, req, tx);
         const n = await loadNode(tx, doc.id, n0.id);
         await assertEditable(tx, 'documentNode', n.id, req.auth.userId);
-        await tx.$executeRaw`SELECT set_config('gitsis.pending_skip', 'on', true)`;
         const row = await tx.requirement.findFirst({ where: { id: n.requirementId, projectId: pid, deletedAt: null } });
         if (!row) throw bad('Gereksinim bulunamadı.', 404, 'NOT_FOUND');
         if (row.locked) throw bad('Bu gereksinim onaylandı ve kilitli. Dönüştürülemez.', 403, 'APPROVAL_LOCKED');
         await assertEditable(tx, 'requirement', row.id, req.auth.userId);
         if ((req.auth?.clearanceLevel ?? 1) < Math.max(n.clearanceLevel, row.clearanceLevel))
           throw bad('Bu içeriğe erişiminiz yok.', 403, 'HIDDEN_NODES');
+        if (onlyUnused && !(await unusedRequirementTx(tx, pid, n, row, actorOf(req))))
+          throw bad('Bölüm bu arada değişti.', 409, 'NODE_NOT_UNUSED');
         const kids = await tx.documentNode.count({ where: { parentNodeId: n.id } });
-        if (kids) throw bad('Önce bloğun alt bloklarını taşıyın ya da çıkarın.', 409, 'NODE_HAS_CHILDREN');
+        if (kids) throw bad('Önce altındaki içerikleri taşıyın ya da kaldırın.', 409, 'NODE_HAS_CHILDREN');
         const reqKids = await tx.requirement.count({ where: { projectId: pid, parentId: row.id, deletedAt: null } });
         if (reqKids)
           throw bad('Bu gereksinimin alt gereksinimleri var. Önce onları taşıyın ya da silin.', 409, 'HAS_CHILDREN');
@@ -3225,11 +3810,27 @@ export function specDocumentRouter() {
             .trim();
         const headingText = (row.title || plain(row.description)).slice(0, 500);
         if (to === 'heading' && !headingText) throw bad('Boş gereksinim başlığa dönüştürülemez.', 400, 'INVALID_FIELD');
+        const reason =
+          scopeReason() ??
+          requireReason(req, {
+            label: to === 'purge' ? 'Silme gerekçesi' : 'Dönüştürme gerekçesi',
+            required: to === 'purge' && (await removalReasonRequiredTx(tx, doc.id, req.auth.userId)),
+          });
+        if (to === 'purge') {
+          // Tablodan silmeyle aynı yol: yerleşim durur, madde çöp kutusundan aynı yere döner.
+          await softDeleteTx(tx, pid, 'requirement', [row], {
+            reason,
+            actor: actorOf(req),
+            documentGate: { userId: req.auth.userId },
+            messageOf: () => `${row.text_id} çöp kutusuna taşındı (${doc.code}).`,
+          });
+          return n.id;
+        }
+        await assertReviewReasonTx(tx, doc.id, reason);
+        await tx.$executeRaw`SELECT set_config('gitsis.pending_skip', 'on', true)`;
         // Conversion detaches the placement before the soft-delete trigger can see it.
         await rememberRequirement(tx, row.id);
-        if (to === 'purge') {
-          await tx.documentNode.delete({ where: { id: n.id } });
-        } else if (to === 'heading') {
+        if (to === 'heading') {
           await tx.documentNode.update({
             where: { id: n.id },
             data: { kind: 'heading', heading: headingText, requirementId: null, body: null, version: { increment: 1 } },
@@ -3242,10 +3843,11 @@ export function specDocumentRouter() {
             data: { kind: 'text', requirementId: null, body, version: { increment: 1 } },
           });
         }
+        const converted = `${row.text_id} ${to === 'heading' ? 'başlığa' : 'metne'} dönüştürüldü (${doc.code}).`;
         await softDeleteTx(tx, pid, 'requirement', [row], {
           reason,
           actor: actorOf(req),
-          messageOf: () => `Gereksinim dönüştürüldü / silindi (${doc.code}): ${row.text_id}.`,
+          messageOf: () => converted,
         });
         await audit(tx, pid, {
           action: 'NODE_CONVERT',
@@ -3254,7 +3856,7 @@ export function specDocumentRouter() {
           textId: row.text_id,
           actor: actorOf(req),
           reason,
-          message: `Gereksinim bloğu dönüştürüldü (${doc.code}): ${row.text_id} -> ${to}.`,
+          message: converted,
         });
         return n.id;
       });
@@ -3276,6 +3878,16 @@ export function specDocumentRouter() {
         // 07-belge-onayi 5.1: yonetici olmayanin silmesi "silinmesi onerildi" olur; blok kalir.
         if (!isDocumentManager(req, doc) && !isDocumentCompleted(doc)) {
           await assertEditable(tx, 'documentNode', n.id, req.auth.userId);
+          // Vazgeçilen boş içerik öneriye dönüşmez. Yalnız kişinin kendi bekleyen eklemesi kaldırılır.
+          if (
+            req.body?.onlyUnused === true &&
+            !(await tx.documentPendingChange.findFirst({
+              where: { documentId: doc.id, nodeId: n.id, kind: 'added', status: 'pending' },
+              select: { id: true },
+            }))
+          )
+            throw bad('Bölüm bu arada değişti.', 409, 'NODE_NOT_UNUSED');
+          await assertReviewReasonTx(tx, doc.id);
           const changeId = await proposeRemovalTx(tx, req, pid, doc, n);
           if (changeId) return { pending: true, changeId, removed: 0, unfiledItems: 0 };
         }
@@ -3288,6 +3900,25 @@ export function specDocumentRouter() {
 
   return r;
 }
+
+/** Hiç yazılmamış yeni gereksinim: ilk sürüm, boş ad ve metin, ekleyen aynı kişi, başka hiçbir kayda bağlı değil. */
+async function unusedRequirementTx(tx, pid, n, row, actor) {
+  if (row.version !== 1 || n.version !== 1 || n.createdBy !== actor) return false;
+  if ((row.title || '').trim() || !blankBody(row.description)) return false;
+  // Ham SQL gizlilikten bağımsızdır, görünmeyen bir kayıt da silmeyi durdurur.
+  const [used] = await tx.$queryRaw`
+    SELECT EXISTS (SELECT 1 FROM "DocumentNode" WHERE "parentNodeId" = ${n.id})
+        OR EXISTS (SELECT 1 FROM "Requirement" WHERE "projectId" = ${pid} AND "parentId" = ${row.id})
+        OR EXISTS (SELECT 1 FROM "TraceabilityLink"
+                    WHERE "projectId" = ${pid} AND (${row.id} IN ("fromId", "toId")))
+        OR EXISTS (SELECT 1 FROM "CommentThread" WHERE "projectId" = ${pid} AND "entityId" IN (${row.id}, ${n.id}))
+        OR EXISTS (SELECT 1 FROM "Comment" WHERE "projectId" = ${pid} AND "entityId" IN (${row.id}, ${n.id}))
+        OR EXISTS (SELECT 1 FROM "ChangeProposal" WHERE "projectId" = ${pid} AND "entityId" IN (${row.id}, ${n.id}))
+        OR EXISTS (SELECT 1 FROM "Attachment" WHERE "projectId" = ${pid} AND "entityId" = ${row.id}) AS "used"`;
+  return !used.used;
+}
+
+const EMPTY_HEADINGS = new Set(['Yeni bölüm', 'New section']);
 
 /**
  * Blogu alt agaciyla siler (cagiranin transaction'inda). system: bekleyen degisiklik karari (kilit /
@@ -3306,26 +3937,51 @@ export async function deleteNodeSubtreeTx(
   if (NARRATIVE_NODE_KINDS.includes(n.kind)) await assertNarrativeEditable(tx, pid, doc);
   const sub = await tx.$queryRaw`
     WITH RECURSIVE t AS (
-      SELECT id, kind, heading, body, "clearanceLevel", "requirementId", "testCaseId", "parentNodeId", "sortKey", 0 AS d
+      SELECT id, kind, heading, body, "clearanceLevel", "requirementId", "testCaseId", "parentNodeId", "sortKey",
+             attributes->'tadCategory'->>'role' AS "categoryRole", 0 AS d
       FROM "DocumentNode" WHERE id = ${n.id}
       UNION ALL SELECT c.id, c.kind, c.heading, c.body, c."clearanceLevel", c."requirementId", c."testCaseId",
-             c."parentNodeId", c."sortKey", t.d + 1
+             c."parentNodeId", c."sortKey", c.attributes->'tadCategory'->>'role', t.d + 1
       FROM "DocumentNode" c JOIN t ON c."parentNodeId" = t.id WHERE t.d < 60)
-    SELECT t.id, t.kind, t.heading, t.body,
+    SELECT t.id, t.kind, t.heading, t.body, t."categoryRole",
            GREATEST(t."clearanceLevel", COALESCE(r."clearanceLevel", tc."clearanceLevel", 1))::int AS "clearanceLevel",
-           t."requirementId", t."testCaseId", t."parentNodeId",
+           t."requirementId", t."testCaseId", t."parentNodeId", COALESCE(r.type, tc.type) AS type,
            t."sortKey", COALESCE(r.text_id, tc.text_id) AS code, COALESCE(r.title, tc.title) AS title
       FROM t LEFT JOIN "Requirement" r ON r.id = t."requirementId" LEFT JOIN "TestCase" tc ON tc.id = t."testCaseId"`;
   const level = req.auth?.clearanceLevel ?? 1;
-  if (sub.some((x) => x.clearanceLevel > level))
-    throw bad('Alt ağaçta erişemediğiniz düğümler var.', 403, 'HIDDEN_NODES');
+  // Okuyanin goremedigi turde madde varsa bolum cop kutusunda da gorunmez ve geri alinamaz (trashPlus.visible).
+  const types = await readableTypes(req, tx);
+  const hidden = (x) =>
+    x.clearanceLevel > level ||
+    (x.requirementId && !types.req.includes(x.type)) ||
+    (x.testCaseId && !types.test.includes(x.type));
+  if (sub.some(hidden)) throw bad('Alt ağaçta erişemediğiniz düğümler var.', 403, 'HIDDEN_NODES');
+  if (!system && sub.some((x) => x.categoryRole === 'prep' || x.categoryRole === 'cases'))
+    throw bad('Birbirine bağlı test ve hazırlık başlıkları ayrı ayrı silinemez.', 409, 'TAD_CATEGORY');
   // Anlati olmayan dugumun alt agacindaki baslik / metin de onayli belgede silinmez.
   if (!NARRATIVE_NODE_KINDS.includes(n.kind) && sub.some((x) => NARRATIVE_NODE_KINDS.includes(x.kind)))
     await assertNarrativeEditable(tx, pid, doc);
   if (!system || checkLocks) await assertNodesFree(tx, sub, req.auth.userId);
-  // Bos tek metin dugumu gerekcesiz silinir; digerleri icerik/yapi tasidigi icin gerekce ister.
-  const trivial = sub.length === 1 && n.kind === 'text' && !(n.body || '').replace(/<[^>]*>/g, '').trim();
-  const reason = givenReason ?? (trivial ? null : reasonOf(req, 'Düğüm silme gerekçesi'));
+  // Boş paragraf ile kişinin yeni ekleyip el sürmediği başlık ve kaynak madde içerik taşımaz.
+  const untouched = n.version === 1 && n.createdBy === actorOf(req);
+  const trivial =
+    sub.length === 1 &&
+    ((n.kind === 'text' && blankBody(n.body)) ||
+      (n.kind === 'clause' && untouched && blankBody(n.body) && !n.clauseNo) ||
+      (n.kind === 'heading' && untouched && EMPTY_HEADINGS.has(n.heading)));
+  if (req.body?.onlyUnused === true && !trivial) throw bad('Bölüm bu arada değişti.', 409, 'NODE_NOT_UNUSED');
+  // Gönderilmiş dokümanda boş içerik de gerekçe ister. Gönderilmemişse yalnız başkasının dokümanı ister.
+  let reason = givenReason;
+  if (givenReason === undefined || givenReason === null)
+    reason =
+      scopeReason() ??
+      requireReason(req, {
+        label: 'Kaldırma gerekçesi',
+        required: trivial
+          ? await documentSubmittedTx(tx, doc.id)
+          : await removalReasonRequiredTx(tx, doc.id, req.auth?.userId),
+      });
+  else if (!system) await assertReviewReasonTx(tx, doc.id, givenReason);
   const items = sub.filter((x) => ['requirement', 'testItem'].includes(x.kind)).length;
   if (!system)
     await assertMayUnlistTx(tx, doc.id, {
@@ -3333,11 +3989,10 @@ export async function deleteNodeSubtreeTx(
       actor: actorOf(req),
       lead: isProjectLead(req),
     });
+  const archiveId = trivial ? null : await archiveNodesTx(tx, req, pid, doc, n, sub, reason);
   await tx.documentNode.delete({ where: { id: n.id } });
   // 07-belge-onayi: degisiklik izleme kaldirilan blogu kimligi, yeri ve maddesiyle okur. Tur 3 (5): belgenin
   // seviyesini asan bloklarin ayrintisi belge satirinda yer almaz (documentRounds.writeRemovalAuditTx).
-  const docLevel = doc.clearanceLevel ?? 1;
-  const rootLevel = sub.find((x) => x.id === n.id)?.clearanceLevel ?? n.clearanceLevel ?? 1;
   await writeRemovalAuditTx(
     tx,
     pid,
@@ -3359,22 +4014,28 @@ export async function deleteNodeSubtreeTx(
       action: 'NODE_DELETE',
       actor: actorOf(req),
       reason,
-      message: `Doküman düğümü silindi (${doc.code})${rootLevel > docLevel ? '' : `: ${nodeLabel(n)}`}. Alt ağaçta ${sub.length} düğüm, ${items} öğe dokümansız kaldı.`,
+      message: removalMessage(
+        doc,
+        n,
+        sub.find((x) => x.id === n.id),
+        sub.length,
+        items,
+      ),
     },
   );
-  return { removed: sub.length, unfiledItems: items };
+  return { removed: sub.length, unfiledItems: items, ...(archiveId ? { archiveId } : {}) };
 }
 
 // Headings store literal text; text blocks store sanitized HTML. Only convert
 // a single unformatted paragraph (or plain text) that fits the heading field.
 async function narrativeKindData(tx, doc, n, kind) {
   if ((kind === 'text' && n.body) || (kind === 'heading' && n.heading))
-    throw bad('Dönüşüm mevcut blok içeriğinin üzerine yazamaz.', 400, 'INVALID_FIELD');
+    throw bad('Dönüşüm mevcut içeriğin üzerine yazamaz.', 400, 'INVALID_FIELD');
   await assertParent(tx, doc, n.parentNodeId, kind, n.id);
   if (kind === 'text') {
     // Check the whole outline, including children above the caller's clearance.
     const children = await tx.$queryRaw`SELECT 1 FROM "DocumentNode" WHERE "parentNodeId" = ${n.id} LIMIT 1`;
-    if (children.length) throw bad('Önce bloğun alt bloklarını taşıyın ya da çıkarın.', 409, 'NODE_HAS_CHILDREN');
+    if (children.length) throw bad('Önce altındaki içerikleri taşıyın ya da kaldırın.', 409, 'NODE_HAS_CHILDREN');
   }
   // A field proposal must remain rejectable, and a rejected move can restore
   // a former child even when the heading is currently empty.
@@ -3428,6 +4089,8 @@ export async function updateDocumentNode(req, pid, nodeId, b, opts = {}) {
       });
     const narrativeConversion =
       (n.kind === 'heading' && b.kind === 'text') || (n.kind === 'text' && b.kind === 'heading');
+    if (narrativeConversion && n.attributes?.tadCategory)
+      throw bad('Test kategorisi metne dönüştürülemez.', 409, 'TAD_CATEGORY');
     if (narrativeConversion && ['body', 'heading', 'clauseNo'].some((key) => b[key] !== undefined))
       throw bad('Blok türü içerikten ayrı değiştirilmelidir.', 400, 'INVALID_FIELD');
     const data = narrativeConversion ? await narrativeKindData(tx, doc, n, b.kind) : {};
@@ -3453,18 +4116,29 @@ export async function updateDocumentNode(req, pid, nodeId, b, opts = {}) {
     if (b.clauseNo !== undefined) data.clauseNo = optString(b.clauseNo, 'clauseNo', 60);
     if (!narrativeConversion && b.kind !== undefined && b.kind !== n.kind) {
       const ok = (n.kind === 'clause' && b.kind === 'text') || (n.kind === 'text' && b.kind === 'clause');
-      if (!ok) throw bad('Bu blok türleri arasında doğrudan dönüşüm desteklenmiyor.', 400, 'INVALID_KIND');
+      if (!ok) throw bad('Bu içerik türleri arasında doğrudan dönüşüm desteklenmiyor.', 400, 'INVALID_KIND');
       data.kind = b.kind;
     }
     if (!Object.keys(data).length) return n;
     // Asama 6 kalanlari: changeNoteRequired politikasi (baslik / govde icerik degisikligi).
     if (['heading', 'body'].some((k) => k in data && data[k] !== n[k]))
       await assertChangeNoteTx(tx, pid, 'documentNode', n.id, changeNote, opts);
+    // Tür ve madde numarası proje politikasına girmez ama gönderilmiş dokümanda gerekçe ister.
+    else if (['kind', 'clauseNo'].some((k) => k in data && (data[k] ?? null) !== (n[k] ?? null)))
+      await assertReviewReasonTx(tx, doc.id, changeNote);
     // Faz 3 (IP-3.5): degisiklik talebi kapisi (changeRequestId / changeRequiresRequest).
     const { changeRequestGateTx, markTargetImplementedTx } = await import('./changeRequests.js');
+    // Yalniz metin degisikligi hedefi tamamlar: tur donusumu, madde no, geri alma ve red tamamlamaz.
+    const autoLink =
+      opts.autoLink ??
+      (!narrativeConversion &&
+        ['heading', 'body'].some((k) => k in data && data[k] !== n[k]) &&
+        !opts.versionSource &&
+        opts.revertedFromVersion == null);
     const crGate = await changeRequestGateTx(tx, req, pid, 'documentNode', n.id, {
       changeRequestId: opts.changeRequestId ?? b.changeRequestId,
       extendScope: b.extendScope === true || opts.extendScope === true,
+      autoLink,
     });
     await setVersionMeta(tx, {
       itemId: n.id,
@@ -3484,6 +4158,34 @@ export async function updateDocumentNode(req, pid, nodeId, b, opts = {}) {
       await tx.$executeRaw`SELECT set_config('gitsis.pending_skip', 'on', true)`;
     }
     const u = await tx.documentNode.update({ where: { id: n.id }, data: { ...data, version: { increment: 1 } } });
+    if (n.attributes?.tadCategory?.role === 'cases' && data.heading && data.heading !== n.heading) {
+      const { number } = n.attributes.tadCategory;
+      const headings = await tx.documentNode.findMany({
+        where: {
+          projectId: pid,
+          documentId: doc.id,
+          kind: 'heading',
+          attributes: { path: ['tadCategory', 'number'], equals: number },
+        },
+        take: 3,
+      });
+      const pair = tadCategoryPairs(headings)?.get(number);
+      if (pair?.cases.id !== n.id) throw bad('Test kategorisi ile hazırlık başlığı eşleşmiyor.', 409, 'TAD_CATEGORY');
+      const other = pair.prep;
+      // Follow a rename only while the preparation title still has its generated text.
+      const suffix = [' için Hazırlıklar', ' – Hazırlıklar', ' – Preparations'].find(
+        (s) => other?.heading === n.heading + s,
+      );
+      // Uretilen baslik, hazirlik basligini hedefleyen talebin istedigi degisiklik sayilmaz.
+      if (suffix)
+        await updateDocumentNode(
+          req,
+          pid,
+          other.id,
+          { heading: data.heading + suffix, changeNote, changeRequestId: b.changeRequestId },
+          { tx, documentId: doc.id, autoLink: false },
+        );
+    }
     if (narrativeConversion) await tx.$executeRaw`SELECT set_config('gitsis.pending_skip', ${previousSkip}, true)`;
     await markTargetImplementedTx(tx, req, crGate, { version: u.version });
     changed = true;
@@ -3498,7 +4200,7 @@ export async function updateDocumentNode(req, pid, nodeId, b, opts = {}) {
       field: changed_.join(','),
       oldValue: auditValue(Object.fromEntries(changed_.map((k) => [k, n[k]]))),
       newValue: auditValue(Object.fromEntries(changed_.map((k) => [k, u[k]]))),
-      message: `Doküman düğümü güncellendi (${doc.code}): ${nodeLabel(u)}.${opts.proposalLabel ? ` (${opts.proposalLabel})` : ''}`,
+      message: `${doc.code} dokümanında ${nodePhrase(u, null, doc.clearanceLevel)} değiştirildi.${opts.proposalLabel ? ` (${opts.proposalLabel})` : ''}`,
       ...(changeNote ? { reason: changeNote } : {}),
     });
     // Faz 2: baska yoldan degisen alanin acik onerileri gecersizlesir; izleyenlere bildirim.

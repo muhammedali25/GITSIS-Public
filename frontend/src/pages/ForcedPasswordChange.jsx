@@ -8,15 +8,21 @@
 import { useState } from 'react'
 import { useAuth } from '../context/AuthContext.jsx'
 import { useLang } from '../context/LanguageContext.jsx'
+import { AdminNote } from '../admin/AdminParts.jsx'
+import BrandName from '../components/common/BrandName.jsx'
 import Logo from '../components/common/Logo.jsx'
+import { Button, Input } from '../components/ui/index.js'
 import {
   minPasswordLength,
   passwordErrorText,
   policyViolation,
   validateNewPassword,
+  violationText,
 } from '../utils/passwordPolicy.js'
 import usePasswordPolicy from '../hooks/usePasswordPolicy.js'
 import PasswordRules from '../components/common/PasswordRules.jsx'
+import { emitNotice } from '../utils/notify.js'
+import '../styles/motion-shell.css'
 
 export default function ForcedPasswordChange() {
   const { currentUser, changePassword, logout } = useAuth()
@@ -38,19 +44,14 @@ export default function ForcedPasswordChange() {
     }
     const v = policyViolation(newPassword, policy, currentUser)
     if (v) {
-      setError(
-        v.key === 'missing'
-          ? t('s10.pw.err.missing', {
-              list: v.params.list.map((k) => t(`s10.pw.rule.${k}`)).join(', '),
-            })
-          : t(`s10.pw.err.${v.key}`, v.params),
-      )
+      setError(violationText(v, t))
       return
     }
     setError('')
     setBusy(true)
     try {
       await changePassword(currentPassword, newPassword)
+      emitNotice('pwChange.done', 'success')
     } catch (err) {
       setError(passwordErrorText(err, t, t('pwChange.err.failed')))
       setBusy(false)
@@ -58,97 +59,98 @@ export default function ForcedPasswordChange() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-slate-100 p-4 dark:bg-slate-950">
+    <div className="gx-login flex min-h-screen items-center justify-center bg-slate-100 p-4 dark:bg-slate-950">
       <div className="w-full max-w-sm">
-        <div className="mb-6 text-center">
-          <div className="mx-auto mb-3 flex items-center justify-center">
-            <Logo size={56} className="drop-shadow-lg" />
-          </div>
-          <h1
-            data-testid="pw-change-title"
-            className="text-xl font-extrabold tracking-tight text-slate-900 dark:text-white"
-          >
-            {t('pwChange.title')}
-          </h1>
-          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{t('pwChange.intro')}</p>
+        <div className="mb-6 flex items-center justify-center gap-3">
+          <Logo size={48} className="shrink-0" />
+          <BrandName nameClassName="text-lg font-bold tracking-tight text-ui-text" />
         </div>
 
-        <form onSubmit={submit} className="card space-y-4" data-testid="pw-change-form">
-          {error && (
-            <div
-              role="alert"
-              data-testid="pw-change-error"
-              className="rounded-lg border border-rose-300 bg-rose-50 px-3 py-2 text-sm font-medium text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300"
-            >
-              {error}
-            </div>
-          )}
-          <div>
-            <label className="label" htmlFor="pw-current">
-              {t('pwChange.current')}
-            </label>
-            <input
-              id="pw-current"
-              className="input"
-              type="password"
-              autoComplete="current-password"
-              value={currentPassword}
-              onChange={(e) => setCurrentPassword(e.target.value)}
-              autoFocus
-              required
-            />
+        <form
+          onSubmit={submit}
+          className="card ui-glass-float sx-login-in space-y-4 p-6 shadow-e3"
+          data-testid="pw-change-form"
+        >
+          <div className="space-y-1">
+            <h1 data-testid="pw-change-title" className="text-[15px] font-semibold text-ui-text">
+              {t('pwChange.title')}
+            </h1>
+            <p className="text-[13px] text-ui-text-2">{t('pwChange.intro')}</p>
           </div>
-          <div>
-            <label className="label" htmlFor="pw-new">
-              {t('pwChange.new')}
-            </label>
-            <input
-              id="pw-new"
-              className="input"
-              type="password"
-              autoComplete="new-password"
-              value={newPassword}
-              onChange={(e) => setNewPassword(e.target.value)}
-              required
-            />
+          {error && (
+            <AdminNote tone="err" inline role="alert" data-testid="pw-change-error">
+              {error}
+            </AdminNote>
+          )}
+          <PasswordField
+            id="pw-current"
+            label={t('pwChange.current')}
+            autoComplete="current-password"
+            value={currentPassword}
+            onChange={setCurrentPassword}
+            autoFocus
+          />
+          <PasswordField
+            id="pw-new"
+            label={t('pwChange.new')}
+            value={newPassword}
+            onChange={setNewPassword}
+          >
             <PasswordRules
               policy={policy}
               user={currentUser}
               fallbackMin={min}
               value={newPassword}
             />
-          </div>
-          <div>
-            <label className="label" htmlFor="pw-confirm">
-              {t('pwChange.confirm')}
-            </label>
-            <input
-              id="pw-confirm"
-              className="input"
-              type="password"
-              autoComplete="new-password"
-              value={confirm}
-              onChange={(e) => setConfirm(e.target.value)}
-              required
-            />
-          </div>
-          <button
-            type="submit"
-            disabled={busy}
-            className="btn-primary w-full justify-center disabled:opacity-60"
-          >
+          </PasswordField>
+          <PasswordField
+            id="pw-confirm"
+            label={t('pwChange.confirm')}
+            value={confirm}
+            onChange={setConfirm}
+          />
+          <Button type="submit" variant="primary" size="lg" disabled={busy} className="w-full">
             {busy ? t('pwChange.saving') : t('pwChange.submit')}
-          </button>
-          <button
-            type="button"
+          </Button>
+          <Button
+            variant="ghost"
             onClick={logout}
             data-testid="pw-change-logout"
-            className="btn-secondary w-full justify-center"
+            className="w-full"
           >
             {t('pwChange.logout')}
-          </button>
+          </Button>
         </form>
       </div>
+    </div>
+  )
+}
+
+function PasswordField({
+  id,
+  label,
+  value,
+  onChange,
+  autoComplete = 'new-password',
+  autoFocus,
+  children,
+}) {
+  return (
+    <div>
+      <label className="mb-1 block text-xs font-semibold text-ui-text-2" htmlFor={id}>
+        {label}
+      </label>
+      <Input
+        id={id}
+        className="!h-10"
+        type="password"
+        autoComplete={autoComplete}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        autoFocus={autoFocus}
+        required
+      />
+      {children}
     </div>
   )
 }

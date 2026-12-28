@@ -14,6 +14,7 @@ import { Button, SearchInput, Tooltip } from '../ui/index.js'
 import { InlineForm } from './DocumentApprovalExtras.jsx'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { roleDisplayName } from '../../utils/roles.js'
+import { foldLoose } from '../../utils/search.js'
 import { documentApprovalErrorText } from '../../utils/errors.js'
 import {
   getParticipants,
@@ -141,10 +142,8 @@ export default function DocumentPermissions({
   const removed = people
     .filter((p) => base[p.id]?.approve && !sel[p.id]?.approve)
     .map((p) => p.name)
-  const q = query.trim().toLocaleLowerCase('tr')
-  const shown = q
-    ? people.filter((p) => String(p.name).toLocaleLowerCase('tr').includes(q))
-    : people
+  const q = foldLoose(query).trim()
+  const shown = q ? people.filter((p) => foldLoose(p.name).includes(q)) : people
   const choices = ownerChoices(people, { ownerId, fourEyes, base, sel })
 
   const set = (id, key, value) =>
@@ -193,9 +192,7 @@ export default function DocumentPermissions({
 
   const headTip = (label, tip) => (
     <Tooltip label={tip}>
-      <span className="cursor-help text-center underline decoration-dotted underline-offset-2">
-        {label}
-      </span>
+      <span className="cursor-help text-center">{label}</span>
     </Tooltip>
   )
 

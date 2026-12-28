@@ -154,6 +154,11 @@ function palette(doc, spreadsheet) {
       write(key, value)
     }
   }
+  // Rem tabanlı yarıçap belirteci yoksa (öbür temalar) editörün bugünkü ölçüsü kalır.
+  const radius = (name, fallback) => {
+    const rem = /^([\d.]+)rem$/.exec(source.getPropertyValue('--ui-r-' + name).trim())
+    return rem ? rem[1] * 16 + 'px' : fallback
+  }
   const font = getComputedStyle(document.body).fontFamily
   if (font) write('font-family-base-custom', font)
   for (const key of [
@@ -163,9 +168,9 @@ function palette(doc, spreadsheet) {
     'form-control',
     'dataview-item',
   ])
-    write('border-radius-' + key, '6px')
-  write('border-radius-dropdown-menu', '9px')
-  write('border-radius-window', '12px')
+    write('border-radius-' + key, radius('md', '6px'))
+  write('border-radius-dropdown-menu', radius('lg', '9px'))
+  write('border-radius-window', radius('2xl', '12px'))
   return colours
 }
 
@@ -224,18 +229,53 @@ export function applyOfficePalette(frame, { spreadsheet = false } = {}) {
   return restore
 }
 
-export function bindOfficeTheme(frame, { loading = false, spreadsheet = false } = {}) {
+/** Ctrl+P in the editor frame. The editor's own printout has no marking and leaves no record. */
+export const isPrintKey = (event) =>
+  (event.ctrlKey || event.metaKey) &&
+  !event.altKey &&
+  (event.code === 'KeyP' || event.key?.toLowerCase() === 'p')
+
+/** Ctrl+S. Only the letter counts, because its key sits elsewhere on a Turkish F keyboard. */
+export const isSaveKey = (event) =>
+  (event.ctrlKey || event.metaKey) &&
+  !event.altKey &&
+  !event.shiftKey &&
+  event.key?.toLowerCase() === 's'
+
+function captureKeys(view, { onPrint, onSave }) {
+  const key = (event) => {
+    const run = isPrintKey(event) ? onPrint : isSaveKey(event) ? onSave : null
+    if (!run) return
+    event.preventDefault()
+    event.stopImmediatePropagation()
+    if (!event.repeat) run()
+  }
+  view.addEventListener('keydown', key, true)
+  return () => view.removeEventListener('keydown', key, true)
+}
+
+export function bindOfficeTheme(
+  frame,
+  { loading = false, spreadsheet = false, onPrint, onSave } = {},
+) {
   const doc = officeDocument(frame)
   if (!doc) return
   spreadsheet ||= doc.location.pathname.includes('/spreadsheeteditor/')
   doc.body?.classList.add('gitsis-office')
   // Context-menu events in the embedded editor never bubble to the app window.
   const releaseMenu = doc.defaultView && suppressBrowserMenu(doc.defaultView)
+  const releaseKeys = doc.defaultView && captureKeys(doc.defaultView, { onPrint, onSave })
   // The injected styles and icons target the text editor's toolbar and style gallery.
   const sheet = !spreadsheet && doc.createElement?.('style')
   if (sheet) {
     sheet.textContent = chromeStyles + '\n' + officeIconStyles
     doc.head?.appendChild(sheet)
+  }
+  // The editor calls a copy it sent to the server "saved". GİTSİS shows the real state below it.
+  const status = doc.createElement?.('style')
+  if (status) {
+    status.textContent = '.statusbar #label-action { display: none !important }'
+    doc.body?.appendChild?.(status)
   }
   let restore
   let pending = false
@@ -263,15 +303,17 @@ export function bindOfficeTheme(frame, { loading = false, spreadsheet = false } 
   const observer = new MutationObserver(schedule)
   observer.observe(document.documentElement, {
     attributes: true,
-    attributeFilter: ['class', 'style'],
+    attributeFilter: ['class', 'style', 'data-palette'],
   })
   // A delayed SDK skin reload can replace the toolbar after onDocumentReady.
   if (doc.body) observer.observe(doc.body, { attributes: true, attributeFilter: ['class'] })
   return () => {
     closed = true
     releaseMenu?.()
+    releaseKeys?.()
     observer.disconnect()
     if (sheet) sheet.remove()
+    status?.remove?.()
     doc.body?.classList.remove('gitsis-office')
     restore?.()
   }

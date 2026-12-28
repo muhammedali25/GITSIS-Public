@@ -15,6 +15,8 @@ const actionErrors = {
   REVIEW_INCOMPLETE: 'outstanding',
   REVIEW_NOTE_REQUIRED: 'localNoteRequired',
   REVIEW_TEXT_SELECTION: 'officeSelectHint',
+  REVIEW_SUGGESTION: 'localSuggestInvalid',
+  DOCUMENT_EMPTY: 'localEmptyError',
   BASELINE_PRECONDITIONS: 'baselineBlocked',
   DOCUMENT_REVIEW_REQUIRED: 'reviewAction',
   QDMS_RETRY_REQUIRED: 'retryHint',
@@ -24,6 +26,7 @@ const actionErrors = {
   QDMS_REVISION_CONFLICT: 'conflict',
   QDMS_SOURCE_CHANGED: 'sourceChanged',
   QDMS_NOT_READY: 'missing',
+  REVIEW_GUARDS_MISSING: 'guardsMissing',
   QDMS_PARTICIPANTS: 'incompatible',
   QDMS_COMMENT_CLOSED: 'forbidden',
   FOUR_EYES: 'incompatible',
@@ -99,7 +102,10 @@ export default function useQdmsWorkflow(projectId, docId, userId, paused = false
     async (manual = false) => {
       const session = current.current
       if (!path || session?.scope !== scope || session.writing) return
+      // Arka plan okuması, pencere açılırken başlayan okumanın yerini alamaz.
+      if (!manual && session.reading) return
       const request = ++session.sequence
+      if (manual) session.reading = request
       if (manual) setState((s) => ({ ...s, refreshing: true, handoff: null }))
       try {
         const dto = await api.get(path)
@@ -114,12 +120,14 @@ export default function useQdmsWorkflow(projectId, docId, userId, paused = false
           data: dto,
           refreshing: false,
           unavailable: false,
-          error: manual ? null : s.error,
+          error: manual ? null : s?.error,
         }))
         return dto
       } catch {
         if (current.current === session && request === session.sequence)
           setState((s) => ({ ...s, refreshing: false, unavailable: true }))
+      } finally {
+        if (session.reading === request) session.reading = 0
       }
     },
     [path, scope],
@@ -165,8 +173,10 @@ export default function useQdmsWorkflow(projectId, docId, userId, paused = false
     return () => clearTimeout(timer)
   }, [data, refresh, paused])
 
-  async function run(action, payload = {}) {
+  // `basis`: aynı işlemin içinde az önce okunan güncel yanıt. Verilmezse ekrandaki kopya geçerlidir.
+  async function run(action, payload = {}, basis = null) {
     const session = current.current
+    const data = basis || view?.data
     if (!data || session?.scope !== scope || session.writing || view.busy || view.unavailable)
       return false
     if (!data.local && (data.enabled !== true || data.ready !== true)) return false
@@ -176,6 +186,8 @@ export default function useQdmsWorkflow(projectId, docId, userId, paused = false
       data.wordPublications?.find((row) => row.baselineId === payload.baselineId)
     if (action === 'wordPublication' && !publication) return false
     session.writing = true
+    session.reading = 0
+    session.failure = null
     session.sequence++
     setState((s) => ({ ...s, busy: action, refreshing: false, error: null, handoff: null }))
     try {
@@ -223,6 +235,7 @@ export default function useQdmsWorkflow(projectId, docId, userId, paused = false
     } catch (err) {
       if (current.current === session) {
         session.writing = false
+        session.failure = err?.code || 'FAILED'
         const error =
           data.local && err?.code === 'QDMS_PARTICIPANTS'
             ? 'localPeople'
@@ -249,5 +262,8 @@ export default function useQdmsWorkflow(projectId, docId, userId, paused = false
     }
   }
 
-  return { ...view, scope, data, userId, refresh, run }
+  // Son yazmanın sunucu hata kodu. Durumun yeniden çizilmesi beklenmeden okunur.
+  const lastError = useCallback(() => current.current?.failure ?? null, [])
+
+  return { ...view, scope, data, userId, refresh, run, lastError }
 }

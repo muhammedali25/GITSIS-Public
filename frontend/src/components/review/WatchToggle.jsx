@@ -3,11 +3,11 @@
 //  okunur, POST/DELETE ile değiştirilir. Öğe/belge değişince ve yeni tartışma olunca
 //  uygulama içi bildirim (isteğe bağlı e-posta) gelir; tercihler bildirim sayfasındadır.
 // ============================================================================
+import { TOOL_ICONS } from '../common/actionIcons.js'
 import { useEffect, useState } from 'react'
 import { useApp } from '../../context/AppContext.jsx'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { Button, IconButton } from '../ui/index.js'
-import { IconEye } from '../common/Icons.jsx'
 import { listWatches, unwatch, watch } from '../../services/discussionService.js'
 import { emitApiError, emitNotice } from '../../utils/notify.js'
 
@@ -50,7 +50,7 @@ export default function WatchToggle({ entityType, entityId, size = 'sm', variant
         aria-pressed={on}
         data-testid="watch-toggle"
       >
-        <IconEye size={14} />
+        <TOOL_ICONS.watch size={14} />
         {on ? t('review.watch.off') : t('review.watch.on')}
       </Button>
     )
@@ -64,7 +64,7 @@ export default function WatchToggle({ entityType, entityId, size = 'sm', variant
       data-testid="watch-toggle"
       className={on ? '!bg-ui-accent-soft !text-ui-accent-soft-fg' : ''}
     >
-      <IconEye size={14} />
+      <TOOL_ICONS.watch size={14} />
     </IconButton>
   )
 }

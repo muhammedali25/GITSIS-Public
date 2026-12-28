@@ -8,7 +8,7 @@
 //  cagirir (korumayi atlar). Kirliyken tarayici kapatma/yenileme (beforeunload)
 //  ve proje/sayfa degisimi (confirmLeave) de uyarilir.
 // ============================================================================
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { ConfirmModal } from '../components/common/ConfirmModal.jsx'
 import { useLang } from '../context/LanguageContext.jsx'
 import { useDocumentWindow } from '../context/DocumentWindow.jsx'
@@ -39,10 +39,18 @@ export default function useUnsavedGuard({ open, dirty, onClose }) {
     if (!open) setConfirming(false)
   }, [open])
 
-  const requestClose = useCallback(() => {
-    if (active) setConfirming(true)
-    else onClose?.()
-  }, [active, onClose])
+  // `guarded`: Modal dışarı tıklamada ikinci kez sormaz.
+  const requestClose = useMemo(
+    () =>
+      Object.assign(
+        () => {
+          if (active) setConfirming(true)
+          else onClose?.()
+        },
+        { guarded: true },
+      ),
+    [active, onClose],
+  )
 
   const dialog = (
     <ConfirmModal

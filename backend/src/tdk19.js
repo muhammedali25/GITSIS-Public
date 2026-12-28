@@ -1,5 +1,5 @@
 // EH-TDK-19 Ek A. The shared renderer writes the complete source once, in document order.
-import { plannedMethodsLabel } from './chainCommon.js';
+import { plannedMethodsLabel } from './plannedMethods.js';
 import { repeatForm } from './tdkForms.js';
 
 export const fields = [

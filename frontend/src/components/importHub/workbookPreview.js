@@ -5,6 +5,8 @@ const REL_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationsh
 const STRICT_REL_NS = 'http://purl.oclc.org/ooxml/officeDocument/relationships'
 const SHEET_NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main'
 const STRICT_SHEET_NS = 'http://purl.oclc.org/ooxml/spreadsheetml/main'
+const WORD_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
+const STRICT_WORD_NS = 'http://purl.oclc.org/ooxml/wordprocessingml/main'
 const sheets = [SHEET_NS, STRICT_SHEET_NS]
 const PACKAGE_REL_NS = 'http://schemas.openxmlformats.org/package/2006/relationships'
 const decoder = new TextDecoder('utf-8', { fatal: true })
@@ -127,10 +129,52 @@ function xmlReader(file, { entries, offset }, signal) {
     check(
       tag === 'Relationships'
         ? root.namespaceURI === PACKAGE_REL_NS
-        : sheets.includes(root.namespaceURI),
+        : tag === 'document'
+          ? [WORD_NS, STRICT_WORD_NS].includes(root.namespaceURI)
+          : sheets.includes(root.namespaceURI),
     )
     return root
   }
+}
+
+// Inspect only a bounded sample of visible paragraph headings and table
+// headers. Never resolve links, load images or retain the document body.
+export async function wordOutline(file, signal) {
+  const read = xmlReader(file, await directory(file, signal), signal)
+  const root = await read('word/document.xml', 'document', 2 * MiB)
+  const ns = root.namespaceURI
+  const body = first(root, 'body')
+  const headings = []
+  const tables = []
+  const visibleText = (node) => {
+    const words = []
+    for (const run of node.getElementsByTagNameNS(ns, 'r')) {
+      if (
+        run.getElementsByTagNameNS(ns, 'vanish').length ||
+        run.getElementsByTagNameNS(ns, 'webHidden').length
+      )
+        continue
+      for (const word of children(run, 't')) words.push(word.textContent)
+    }
+    return words.join('').trim().slice(0, 160)
+  }
+  for (const node of Array.from(body.children).slice(0, 750)) {
+    if (node.namespaceURI !== ns) continue
+    if (node.localName === 'p' && headings.length < 120) {
+      const style = node.getElementsByTagNameNS(ns, 'pStyle')[0]?.getAttributeNS(ns, 'val') || ''
+      if (
+        /^(?:Heading|Ba[şs]l[ıi]k|Balk|Title|Başlık)\s*\d?$/i.test(style) ||
+        node.getElementsByTagNameNS(ns, 'outlineLvl').length
+      )
+        headings.push(visibleText(node))
+    }
+    if (node.localName === 'tbl' && tables.length < 48) {
+      for (const row of children(node, 'tr').slice(0, 3)) {
+        tables.push(children(row, 'tc').slice(0, 32).map(visibleText))
+      }
+    }
+  }
+  return { headings, tables }
 }
 
 const children = (node, tag) =>
@@ -175,10 +219,12 @@ function richText(node) {
 }
 
 function sampleRows(sheet, strings) {
+  check(!['true', '1'].includes(first(sheet, 'sheetFormatPr')?.getAttribute('zeroHeight')))
   const excluded = new Uint8Array(16385)
   for (const group of children(sheet, 'cols')) {
     for (const col of children(group, 'col')) {
-      if (visible(col) && col.getAttribute('width') !== '0') continue
+      if (visible(col) && (!col.hasAttribute('width') || Number(col.getAttribute('width')) > 0))
+        continue
       const start = Number(col.getAttribute('min'))
       const end = Number(col.getAttribute('max'))
       check(start >= 1 && start <= end && end <= 16384)
@@ -190,7 +236,7 @@ function sampleRows(sheet, strings) {
   const valuesById = new Map()
   const clip = (text) => text.trim().slice(0, 160)
   for (const row of children(first(sheet, 'sheetData'), 'row').slice(0, 200)) {
-    if (!visible(row) || row.getAttribute('ht') === '0') continue
+    if (!visible(row) || (row.hasAttribute('ht') && !(Number(row.getAttribute('ht')) > 0))) continue
     const cells = new Map()
     for (const cell of children(row, 'c').slice(0, 64)) {
       const label = /^([A-Z]{1,3})[1-9]\d{0,6}$/.exec(cell.getAttribute('r'))?.[1]
@@ -198,7 +244,10 @@ function sampleRows(sheet, strings) {
       let index = 0
       for (const char of label) index = index * 26 + char.charCodeAt(0) - 64
       if (index > 16384 || excluded[index] || (columns.size === 3 && !columns.has(label))) continue
-      // Cached values only. Never expose or execute formula text or follow a hyperlink.
+      // A three-column preview cannot verify dependencies in other cells
+      // or sheets. Only retain cached arithmetic on numeric literals.
+      const formula = first(cell, 'f')
+      if (formula && !/^(?:SUM\()?[-+*/().,\d\s]+$/i.test(formula.textContent.trim())) continue
       const type = cell.getAttribute('t')
       const raw = first(cell, 'v')?.textContent ?? ''
       let value
@@ -241,7 +290,24 @@ export async function openWorkbook(file, signal) {
       check(sheetName && sheetName.length <= 128)
       const worksheet = await read(link.target, 'worksheet', 2 * MiB)
       const shared = strings ? children(await read(strings.target, 'sst', MiB), 'si') : []
-      return { sheetName, ...sampleRows(worksheet, shared) }
+      const count = (tag) => worksheet.getElementsByTagNameNS(worksheet.namespaceURI, tag).length
+      const result = { sheetName, ...sampleRows(worksheet, shared) }
+      if (
+        !count('sheetProtection') &&
+        !worksheet.querySelector(
+          '[hidden="1"],[hidden="true"],[zeroHeight="1"],[zeroHeight="true"]',
+        )
+      ) {
+        const structure = {
+          mergedRanges: count('mergeCell'),
+          drawings: count('drawing'),
+          formulas: count('f'),
+          hyperlinks: count('hyperlink'),
+        }
+        if (Object.values(structure).some(Boolean))
+          result.structure = { ...structure, sample: true }
+      }
+      return result
     }
     return null
   }

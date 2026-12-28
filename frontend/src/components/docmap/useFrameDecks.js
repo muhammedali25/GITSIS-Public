@@ -99,12 +99,28 @@ export function deckPositions(positions, owners) {
   return result
 }
 
-export function useFrameDecks({ userId, projectId, frames, positions, byId, links, edgeCache }) {
-  const pref = `dmFoldedFrames:${projectId}`
-  const [folded, setFolded] = useState(() => {
-    const saved = userId && projectId ? readPref(userId, pref, []) : []
+const prefOf = (projectId) => `dmFoldedFrames:${projectId}`
+
+/** Kullanıcının katladığı çerçeveler. Kart yerleşimi de bunu okur (`settleOutside`). */
+export function useFoldedFrames(userId, projectId) {
+  return useState(() => {
+    const saved = userId && projectId ? readPref(userId, prefOf(projectId), []) : []
     return new Set(Array.isArray(saved) ? saved.slice(0, ANN_LIMIT) : [])
   })
+}
+
+export function useFrameDecks({
+  userId,
+  projectId,
+  folded,
+  setFolded,
+  frames,
+  positions,
+  byId,
+  links,
+  edgeCache,
+}) {
+  const pref = prefOf(projectId)
   const preferred = useRef(folded)
   const measured = useMemo(() => measureFrames(frames, positions, byId), [frames, positions, byId])
   const projection = useMemo(
@@ -171,7 +187,7 @@ export function useFrameDecks({ userId, projectId, frames, positions, byId, link
       preferred.current = update(preferred.current)
       if (userId && projectId) writePref(userId, pref, [...preferred.current])
     },
-    [frames, userId, projectId, pref, measured, links, projection, edgeCache],
+    [frames, userId, projectId, pref, setFolded, measured, links, projection, edgeCache],
   )
 
   // Search, arrival and impact may need a hidden card. Reveal every overlapping
@@ -196,7 +212,7 @@ export function useFrameDecks({ userId, projectId, frames, positions, byId, link
       })
       return true
     },
-    [projection],
+    [projection, setFolded],
   )
   return { ...projection, toggle, revealMembers, previewFold }
 }

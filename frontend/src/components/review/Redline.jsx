@@ -119,10 +119,16 @@ export default function Redline({
       {t('p7.formattingOnly')}
     </span>
   )
+  const structureNote = diff?.structureChanged && (
+    <p className="text-xs text-ui-text-2" data-testid="structure-changed">
+      {t('review.redline.structureChanged')}
+    </p>
+  )
   if (!wordChanges?.ops) {
     return (
       <div className="grid gap-1 text-[13px]" data-testid="redline-plain">
         {formatBadge && <div>{formatBadge}</div>}
+        {structureNote}
         <p className="rounded-md bg-ui-err-bg px-2 py-1 text-ui-err">
           <span className="font-semibold">{t('review.redline.before')}: </span>
           <del className={version ? 'gs-diff-piece' : undefined}>
@@ -175,6 +181,7 @@ export default function Redline({
           </span>
         )}
       </div>
+      {structureNote}
       {mode === 'side' && !compact ? (
         <SideBySide ops={ops} t={t} />
       ) : (

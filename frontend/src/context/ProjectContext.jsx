@@ -12,12 +12,10 @@
 //  Roller PROJE bazlidir: bir proje acilinca GET /projects/:pid/access ile
 //  kullanicinin O PROJEDEKI rolu/izinleri cekilir ve AuthContext'e yazilir
 //  (can / isProjectLead buradan beslenir). Proje degisince ve
-//  `gitsis:permissions-changed` olayinda yeniden cekilir. Tek projesi olan
-//  kullanici, girisinden sonra o projeye dogrudan alinir (proje secimine geri
-//  donus Topbar'daki "Projeler" dugmesiyle her zaman acik).
+//  `gitsis:permissions-changed` olayinda yeniden cekilir. Katalog, tek üyelikte de gösterilir.
 // ============================================================================
 import { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react'
-import { useLocation, useMatch, useNavigate } from 'react-router-dom'
+import { useMatch, useNavigate } from 'react-router-dom'
 import { useAuth } from './AuthContext.jsx'
 import {
   listProjects,
@@ -27,8 +25,10 @@ import {
   getProjectAccess,
 } from '../services/dataService.js'
 
-import { ACTIVE_PROJECT_KEY as ACTIVE_KEY, KEEP_PICKER_KEY } from '../utils/workspaceStorage.js'
-import { projectsPath } from '../utils/routes.js'
+import { ACTIVE_PROJECT_KEY as ACTIVE_KEY } from '../utils/workspaceStorage.js'
+import { projectPath, projectsPath } from '../utils/routes.js'
+import { emitNotice } from '../utils/notify.js'
+import { confirmLeave, hasUnsavedChanges } from '../utils/unsavedChanges.js'
 import { landingPath } from '../utils/landingPage.js'
 import { ClassificationProject } from './documentClassification.js'
 import { resolveProject } from '../utils/readableAddress.js'
@@ -38,8 +38,9 @@ const ProjectContext = createContext(null)
 
 export function ProjectProvider({ children }) {
   const { currentUser, setProjectAccess } = useAuth()
-  const { pathname } = useLocation()
   const userId = currentUser?.id ?? null
+  // Parola değişmeden sunucu her isteği reddeder: liste ve izinler o zamana kadar istenmez.
+  const passwordPending = Boolean(currentUser?.mustChangePassword)
   const [projects, setProjects] = useState([])
   const navigate = useNavigate()
   // react-router'da `navigate` kimligi HER gezinmede degisir; efektlerin bagimliligina
@@ -68,6 +69,21 @@ export function ProjectProvider({ children }) {
   const [loading, setLoading] = useState(Boolean(userId))
   const [error, setError] = useState(null)
   const fetchEpoch = useRef(0)
+  // Bu oturumda listede görülen projelerin adları. Listeden düşen projenin adı yalnız buradan
+  // okunur. Hiç görülmemiş proje için ad ya da varlık bilgisi verilmez.
+  const listedNames = useRef(new Map())
+  const [accessRemoved, setAccessRemoved] = useState(null) // { id, name }
+  const noteRemoved = useCallback((pid) => {
+    const name = listedNames.current.get(pid)
+    // Hiç görülmemiş proje: olmayan adresle aynı cümle.
+    if (!name) {
+      if (activeProjectRef.current === pid) emitNotice('address.unavailable')
+      return
+    }
+    listedNames.current.delete(pid)
+    setAccessRemoved({ id: pid, name })
+  }, [])
+  const dismissAccessRemoved = useCallback(() => setAccessRemoved(null), [])
 
   // --- Proje listesini backend'den tazele -----------------------------------
   //  Oturum yokken istek ATILMAZ (401 -> "Kimlik dogrulama gerekli" olmasin).
@@ -77,6 +93,14 @@ export function ProjectProvider({ children }) {
       setProjects([])
       setError(null)
       setLoading(false)
+      return []
+    }
+    if (passwordPending) {
+      // `loading` açık kalır: parola değişince "Henüz proje yok" bir an bile görünmez.
+      setProjects([])
+      setError(null)
+      setLoadedUserId(null)
+      setLoading(true)
       return []
     }
     setLoading(true)
@@ -94,7 +118,11 @@ export function ProjectProvider({ children }) {
       })
       if (epoch === fetchEpoch.current) {
         // A fresh authoritative listing may restore membership without opening the project.
-        for (const row of rows) deniedProjects.current.delete(row.id)
+        for (const row of rows) {
+          deniedProjects.current.delete(row.id)
+          listedNames.current.set(row.id, row.name)
+        }
+        setAccessRemoved((gone) => (rows.some((row) => row.id === gone?.id) ? null : gone))
         setProjects(rows)
         setLoadedUserId(userId)
       }
@@ -109,21 +137,17 @@ export function ProjectProvider({ children }) {
     } finally {
       if (epoch === fetchEpoch.current) setLoading(false)
     }
-  }, [userId])
+  }, [userId, passwordPending])
   const revokeProject = useCallback(
     (pid) => {
       if (!pid || !userId || actorRef.current !== userId || deniedProjects.current.has(pid)) return
       deniedProjects.current.add(pid)
+      noteRemoved(pid)
       // Cancel the old listing before clearing cards/counts; a late response must not restore them.
       fetchEpoch.current += 1
       setProjects([])
       setLoadedUserId(null)
       setError(null)
-      try {
-        sessionStorage.setItem(KEEP_PICKER_KEY, userId)
-      } catch {
-        /* picker still opens */
-      }
       if (activeProjectRef.current === pid) {
         accessEpoch.current += 1
         setProjectAccess?.('failed')
@@ -131,7 +155,7 @@ export function ProjectProvider({ children }) {
       }
       refreshProjects()
     },
-    [userId, setProjectAccess, refreshProjects],
+    [userId, setProjectAccess, refreshProjects, noteRemoved],
   )
   useEffect(() => {
     const onDenied = (event) => {
@@ -149,6 +173,8 @@ export function ProjectProvider({ children }) {
     const prev = prevUserId.current
     if (prev !== userId) {
       deniedProjects.current.clear()
+      listedNames.current.clear()
+      setAccessRemoved(null)
       prevUserId.current = userId
       setProjects([])
       setError(null)
@@ -187,8 +213,10 @@ export function ProjectProvider({ children }) {
   // proje secimine yonlendir.
   useEffect(() => {
     if (!activeProjectId || loadedUserId !== userId || loading) return
-    if (!projects.some((p) => p.id === activeProjectId)) navigate(projectsPath(), { replace: true })
-  }, [activeProjectId, loadedUserId, userId, loading, projects, navigate])
+    if (projects.some((p) => p.id === activeProjectId)) return
+    noteRemoved(activeProjectId)
+    navigate(projectsPath(), { replace: true })
+  }, [activeProjectId, loadedUserId, userId, loading, projects, navigate, noteRemoved])
 
   // --- Aktif projedeki rol / izinler -------------------------------------------
   const loadAccess = useCallback(
@@ -218,65 +246,57 @@ export function ProjectProvider({ children }) {
     [setProjectAccess, revokeProject],
   )
   useEffect(() => {
-    loadAccess(activeProjectId)
-  }, [activeProjectId, userId, loadAccess])
+    loadAccess(passwordPending ? null : activeProjectId)
+  }, [activeProjectId, userId, passwordPending, loadAccess])
   useEffect(() => {
     const onChanged = () => {
-      if (!userId) return
+      if (!userId || passwordPending) return
       // Picker metadata includes roles and counts; discard it before rechecking permissions.
       fetchEpoch.current += 1
       setProjects([])
       setLoadedUserId(null)
-      if (!activeProjectId) {
-        try {
-          sessionStorage.setItem(KEEP_PICKER_KEY, userId)
-        } catch {
-          /* preserve the picker when storage is unavailable */
-        }
-      }
       refreshProjects()
       loadAccess(activeProjectId, { quiet: true })
     }
     window.addEventListener('gitsis:permissions-changed', onChanged)
     return () => window.removeEventListener('gitsis:permissions-changed', onChanged)
-  }, [activeProjectId, loadAccess, userId, refreshProjects])
-
-  // Tek projesi olan kullanici: giristen sonra dogrudan o projeye (yalniz bir
-  // kez; kullanici bilincli olarak proje secimine donerse tekrar atilmaz).
-  const autoOpenedFor = useRef(null)
-  useEffect(() => {
-    if (!userId || activeProjectId || loadedUserId !== userId || loading) return
-    if (autoOpenedFor.current === userId) return
-    try {
-      // Kullanici proje secimine bilincli olarak dondu (yenilemede de kalir).
-      if (sessionStorage.getItem(KEEP_PICKER_KEY) === userId) return
-    } catch {
-      /* yoksay */
-    }
-    if (pathname !== projectsPath()) return
-    if (projects.length === 1) {
-      autoOpenedFor.current = userId
-      navigate(landingPath(projects[0].id, userId), { replace: true })
-    }
-  }, [userId, activeProjectId, loadedUserId, loading, projects, pathname, navigate])
-  useEffect(() => {
-    if (!userId) autoOpenedFor.current = null
-  }, [userId])
+  }, [activeProjectId, loadAccess, userId, passwordPending, refreshProjects])
 
   // --- Aksiyonlar -----------------------------------------------------------
   // Açılış sayfası kullanıcı tercihidir (V diyagramı | Genel Bakış); derin bağlar buradan geçmez.
-  const openProject = useCallback((pid) => navigate(landingPath(pid, userId)), [navigate, userId])
-  const closeProject = useCallback(() => {
-    try {
-      if (userId) sessionStorage.setItem(KEEP_PICKER_KEY, userId)
-    } catch {
-      /* yoksay */
-    }
-    navigate(projectsPath())
-  }, [navigate, userId])
+  // Every user-initiated project switch discards the entire window scope,
+  // including editors hidden behind other pages. Revocation bypasses this.
+  const switchProject = useCallback(
+    (path) => {
+      if (!activeProjectId || !hasUnsavedChanges()) return navigate(path)
+      return confirmLeave().then((ok) => {
+        if (ok && activeProjectRef.current === activeProjectId && actorRef.current === userId)
+          navigate(path)
+      })
+    },
+    [activeProjectId, navigate, userId],
+  )
+  const openProject = useCallback(
+    // Sayfa verilmezse kişinin açılış sayfası.
+    (pid, page) => {
+      setAccessRemoved(null)
+      return switchProject(page ? projectPath(pid, page) : landingPath(pid, userId))
+    },
+    [switchProject, userId],
+  )
+  const closeProject = useCallback(() => switchProject(projectsPath()), [switchProject])
 
   const createProject = useCallback(
-    async (name, description, codePrefix, profile, templateId, typePrefixes, documentTypeNames) => {
+    async (
+      name,
+      description,
+      codePrefix,
+      profile,
+      templateId,
+      typePrefixes,
+      documentTypeNames,
+      expertModules,
+    ) => {
       const p = await apiCreateProject(
         name,
         description,
@@ -285,6 +305,7 @@ export function ProjectProvider({ children }) {
         templateId,
         typePrefixes,
         documentTypeNames,
+        expertModules,
       )
       await refreshProjects()
       return p
@@ -304,6 +325,7 @@ export function ProjectProvider({ children }) {
   const removeProject = useCallback(
     async (pid, reason) => {
       await apiDeleteProject(pid, reason)
+      listedNames.current.delete(pid) // kendi sildiği proje için bildirim çıkmaz
       if (pid === activeProjectId) navigate(projectsPath(), { replace: true })
       await refreshProjects()
     },
@@ -318,6 +340,8 @@ export function ProjectProvider({ children }) {
     activeProject,
     loading,
     error,
+    accessRemoved,
+    dismissAccessRemoved,
     refreshProjects,
     retryProjectAccess: () => loadAccess(activeProjectId),
     openProject,
@@ -333,7 +357,7 @@ export function ProjectProvider({ children }) {
         <ProjectAddress
           project={activeProject}
           actor={userId}
-          external={Boolean(external)}
+          external={Boolean(external) && !passwordPending}
           onRetryProjects={error ? refreshProjects : undefined}
           ready={!loading && (Boolean(error) || loadedUserId === userId)}
         >

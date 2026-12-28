@@ -3,7 +3,7 @@
 //  kod, başlık, neden, yol ve bayraklar. Yön rozeti her satırdadır (yukarı / aşağı / yanal).
 // ============================================================================
 import { useLang } from '../../context/LanguageContext.jsx'
-import { Badge, Button } from '../ui/index.js'
+import { Badge } from '../ui/index.js'
 import ImpactFlags from './ImpactFlags.jsx'
 import { groupByDocument, nodeTypeText, pathText, reasonSentence } from './impactUtils.js'
 import { FollowButton, FollowPanel, followable, useFollow } from './VerificationFollow.jsx'
@@ -11,7 +11,7 @@ import { FollowButton, FollowPanel, followable, useFollow } from './Verification
 const DIR_TONE = { up: 'violet', down: 'info', side: 'neutral' }
 const DIR_GLYPH = { up: '↑', down: '↓', side: '↔' }
 
-function Row({ n, onOpen, projectId }) {
+function Row({ n, onOpen, projectId, renderCode }) {
   const { t, lang } = useLang()
   const hidden = t('ie.hiddenStep')
   const follow = useFollow(n)
@@ -30,13 +30,17 @@ function Row({ n, onOpen, projectId }) {
         </td>
         <td className="px-2 py-1.5 text-ui-text-2">{nodeTypeText(n, t)}</td>
         <td className="px-2 py-1.5">
-          <button
-            type="button"
-            onClick={() => onOpen?.(n)}
-            className="whitespace-nowrap ui-focus rounded font-mono font-bold text-ui-accent-soft-fg hover:underline"
-          >
-            {n.code}
-          </button>
+          {renderCode ? (
+            renderCode(n)
+          ) : (
+            <button
+              type="button"
+              onClick={() => onOpen?.(n)}
+              className="whitespace-nowrap ui-focus rounded font-mono font-bold text-ui-accent-soft-fg hover:underline"
+            >
+              {n.code}
+            </button>
+          )}
           {n.customerClause && (
             <Badge tone="violet" glyph="§" className="ml-1">
               {n.customerClause.clauseNo || t('ie.customerClause')}
@@ -82,10 +86,9 @@ function Row({ n, onOpen, projectId }) {
   )
 }
 
-export default function ImpactTable({ data, onOpen, onMore, loadingMore = false, projectId }) {
+export default function ImpactTable({ data, onOpen, projectId, renderCode }) {
   const { t } = useLang()
   const groups = groupByDocument(data)
-  const loaded = (data?.nodes || []).length
   const th = 'px-2 py-1.5 font-semibold'
   return (
     <div data-testid="impact-table" className="space-y-4">
@@ -103,7 +106,7 @@ export default function ImpactTable({ data, onOpen, onMore, loadingMore = false,
             </span>
             {g.title && <span className="text-[13px] font-semibold text-ui-text">{g.title}</span>}
             <span className="ml-auto text-[11px] tabular-nums text-ui-text-3">
-              {t('ie.table.groupCount', { n: g.rows.length })}
+              {t('ie.table.groupCount', { n: new Set(g.rows.map((n) => n.id)).size })}
             </span>
           </header>
           <div className="overflow-x-auto">
@@ -138,23 +141,19 @@ export default function ImpactTable({ data, onOpen, onMore, loadingMore = false,
               </thead>
               <tbody className="divide-y divide-ui-line">
                 {g.rows.map((n) => (
-                  <Row key={n.key} n={n} onOpen={onOpen} projectId={projectId} />
+                  <Row
+                    key={n.key}
+                    n={n}
+                    onOpen={onOpen}
+                    projectId={projectId}
+                    renderCode={renderCode}
+                  />
                 ))}
               </tbody>
             </table>
           </div>
         </section>
       ))}
-      {data?.nextOffset != null && onMore && (
-        <div className="flex items-center gap-3">
-          <span className="text-[12px] text-ui-text-3">
-            {t('ie.table.loaded', { n: loaded, total: data.total })}
-          </span>
-          <Button size="sm" loading={loadingMore} onClick={onMore} data-testid="impact-more">
-            {t('ie.table.more')}
-          </Button>
-        </div>
-      )}
     </div>
   )
 }

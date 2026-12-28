@@ -5,7 +5,7 @@
 //  eski kosumlar "eski (stale)" isaretlenir; dogrulama sonucunu belirleyen
 //  son GECERLI kosum ayrica isaretlenir. Tum metinler duz metindir.
 // ============================================================================
-import { useCallback, useEffect, useId, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { useApp } from '../../context/AppContext.jsx'
 import { useLang } from '../../context/LanguageContext.jsx'
 import * as data from '../../services/dataService.js'
@@ -28,6 +28,7 @@ const MARK =
 
 export default function TestRunsTab({
   row,
+  targetRunId,
   canRecord = false,
   // Yan panelde "Koştur" Madde sekmesindedir: burada ikinci bir düğme çizilmez.
   showRecordButton = true,
@@ -64,6 +65,16 @@ export default function TestRunsTab({
 
   const { payload } = state
   const runs = payload?.runs || []
+  const linkedRun =
+    targetRunId && payload?.testCaseId === row.id
+      ? runs.find((run) => run.id === targetRunId)
+      : null
+  const linkedRow = useRef(null)
+  useEffect(() => {
+    if (!linkedRun?.id || !linkedRow.current) return
+    linkedRow.current.focus({ preventScroll: true })
+    linkedRow.current.scrollIntoView?.({ block: 'nearest' })
+  }, [linkedRun?.id])
   const latestId = payload?.latestValidRunId ?? null
   // Baslik rozetleri: sunucunun guncel yaniti varsa o, yoksa satirin kendisi.
   const verificationValue = payload?.verificationStatus || row.verificationStatus
@@ -71,7 +82,7 @@ export default function TestRunsTab({
   const recordAction = canRecord &&
     showRecordButton && {
       key: 'record',
-      label: en ? 'Record New Run' : 'Yeni Koşum Kaydet',
+      label: en ? 'Record new run' : 'Yeni koşum kaydet',
       onSelect: () => setModalOpen(true),
     }
 
@@ -94,11 +105,11 @@ export default function TestRunsTab({
                 key: 'definition',
                 label: showDefinition
                   ? en
-                    ? 'Hide Test Definition'
-                    : 'Test Tanımını Gizle'
+                    ? 'Hide test definition'
+                    : 'Test tanımını gizle'
                   : en
-                    ? 'Show Test Definition'
-                    : 'Test Tanımını Aç',
+                    ? 'Show test definition'
+                    : 'Test tanımını aç',
                 onSelect: () => setShowDefinition((open) => !open),
               },
               recordAction,
@@ -118,6 +129,11 @@ export default function TestRunsTab({
       </div>
 
       {showDefinition && <TestDefinition row={row} />}
+      {targetRunId && payload && !linkedRun && (
+        <p role="status" className="text-sm text-ui-text-2">
+          {t('s10.def.runUnavailable')}
+        </p>
+      )}
       {state.loading ? (
         <p className="text-sm text-slate-500">{t('tv.runs.loading')}</p>
       ) : state.error ? (
@@ -145,9 +161,12 @@ export default function TestRunsTab({
                 key={run.id}
                 {...actionTarget}
                 data-testid="run-item"
+                ref={run === linkedRun ? linkedRow : null}
+                tabIndex={run === linkedRun ? -1 : undefined}
+                aria-current={run === linkedRun ? 'true' : undefined}
                 data-stale={run.stale ? 'true' : 'false'}
                 data-latest={isLatest ? 'true' : 'false'}
-                className={`rounded-lg border px-3 py-2 ${
+                className={`rounded-lg border px-3 py-2 aria-[current=true]:ring-2 aria-[current=true]:ring-ui-accent ${
                   isLatest
                     ? 'border-emerald-300 bg-emerald-50/40 dark:border-emerald-800 dark:bg-emerald-950/20'
                     : 'border-slate-200 dark:border-slate-700'
@@ -155,7 +174,18 @@ export default function TestRunsTab({
               >
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-mono text-xs font-bold text-slate-500">#{run.seq}</span>
-                  <TestVerificationBadge value={run.result} t={t} />
+                  <TestVerificationBadge
+                    value={run.provisional ? 'Provisional' : run.result}
+                    t={t}
+                  />
+                  {run.provisional && (
+                    <span className="text-xs text-ui-text-2">
+                      {t('tv.passed')} · {t('tv.provisional.hint')}
+                    </span>
+                  )}
+                  {run.acceptanceRule === null && run.result === 'Passed' && (
+                    <span className="text-xs text-ui-text-2">{t('tv.run.legacy')}</span>
+                  )}
                   <ContextActions
                     label={`${en ? 'Test Run' : 'Test Koşumu'} #${run.seq}`}
                     items={[
@@ -166,13 +196,13 @@ export default function TestRunsTab({
                             ? 'Hide Attachments'
                             : 'Ekleri Gizle'
                           : en
-                            ? 'Show Attachments'
-                            : 'Ekleri Göster',
+                            ? 'Show attachments'
+                            : 'Ekleri göster',
                         onSelect: toggleAttachments,
                       },
                       (run.evidence || run.evidenceDocumentId) && {
                         key: 'evidence',
-                        label: en ? 'View Evidence' : 'Kanıtları Gör',
+                        label: en ? 'View evidence' : 'Kanıtları gör',
                         onSelect: () =>
                           document.getElementById(`${uid}-evidence-${run.id}`)?.focus(),
                       },
@@ -180,14 +210,14 @@ export default function TestRunsTab({
                       canRecord &&
                         reportable && {
                           key: 'defect',
-                          label: en ? 'Report Defect' : 'Hata Kaydı Aç',
+                          label: en ? 'Report defect' : 'Hata kaydı aç',
                           onSelect: () => setDefectRun(run),
                         },
                       canRaise &&
                         navigate &&
                         reportable && {
                           key: 'cr',
-                          label: en ? 'Raise Change Request' : 'Değişiklik Talebi Aç',
+                          label: en ? 'Raise change request' : 'Değişiklik talebi aç',
                           onSelect: raiseChange,
                         },
                     ]}

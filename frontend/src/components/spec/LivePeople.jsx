@@ -42,30 +42,20 @@ function ActivityIcon({ mode, paused }) {
   return (
     <svg
       aria-hidden="true"
-      width="21"
-      height="21"
+      width="18"
+      height="18"
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth="1.85"
+      strokeWidth="1.6"
       strokeLinecap="round"
       strokeLinejoin="round"
     >
       <circle cx="7.5" cy="8.3" r="4" />
-      <path
-        d="M1.4 21v-2c0-3.3 2.9-4.9 6.5-4.9 4 0 6.5 1.9 6.5 5.1V21H1.4Z"
-        fill="currentColor"
-        stroke="none"
-      />
+      <path d="M1.4 21v-1.6c0-3.3 2.9-5 6.3-5s6.3 1.7 6.3 5V21" />
       <g ref={mark} transform="translate(12.7 1.6) scale(.9)">
         {mode === 'edit' ? (
-          <path
-            className="gs-pencil"
-            fill="currentColor"
-            stroke="none"
-            fillRule="evenodd"
-            d="M.6 11.6l.9-4.3L8 .8a2 2 0 0 1 2.8 0l.5.5a2 2 0 0 1 0 2.8l-6.5 6.5ZM7 2.6l2.5 2.5.9-.9-2.5-2.5Z"
-          />
+          <path className="gs-pencil" d="M1 11.4l.8-3.4L8.2 1.6a1.8 1.8 0 0 1 2.6 2.6l-6.4 6.4Z" />
         ) : mode === 'comment' ? (
           <>
             <path
@@ -190,6 +180,8 @@ function PeopleByActivity({ groups, kind, lock, mine, onJump }) {
       document.removeEventListener('keydown', escape, true)
     }
   }, [active])
+  // Maddeyi yazan başkasıysa adı simgenin yanında durur.
+  const named = Boolean(lock) && !mine && kind === 'item'
   return (
     <span
       ref={root}
@@ -214,7 +206,9 @@ function PeopleByActivity({ groups, kind, lock, mine, onJump }) {
           aria-describedby={mode === active ? id : undefined}
           data-dm-overlay=""
           className={
-            'ui-focus inline-grid h-6 w-6 place-items-center rounded-md hover:bg-ui-surface-2 ' +
+            (named && mode === 'edit'
+              ? 'ui-focus inline-flex h-6 items-center rounded-md px-1 hover:bg-ui-surface-2 '
+              : 'ui-focus inline-grid h-6 w-6 place-items-center rounded-md hover:bg-ui-surface-2 ') +
             tone[mode]
           }
           onPointerEnter={(e) => {
@@ -229,7 +223,7 @@ function PeopleByActivity({ groups, kind, lock, mine, onJump }) {
           <ActivityIcon key={JSON.stringify([...names.keys()])} mode={mode} paused={paused} />
           {mode === 'edit' && lock && (
             <span
-              className="sr-only"
+              className={named ? 'ml-1 text-xs font-medium max-sm:sr-only' : 'sr-only'}
               data-testid="edit-lock-badge"
               data-mine={mine ? 'true' : 'false'}
             >

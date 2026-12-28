@@ -12,10 +12,9 @@
 //      kaldirir ve LINK / UNLINK / MOVE audit satirlari yazar.
 //    - Kök ve çocuk aynı madde türüdür. Yeni birincil bağ ve üst seçimi
 //      doğrudan belge bağı gerektirir. İkinci üst ağacı değiştirmez.
-//    - Birincil bag silinmek istenirse: cocuga tip kuralina uyan BASKA tek bir
-//      Satisfies ustu varsa o bag birincil olur (agac ona tasinir, MOVE
-//      audit'i); aday yoksa / birden fazlaysa 409 PRIMARY_LINK_REQUIRED —
-//      kullanici dugumu once tasimali (move) ya da silmeli.
+//    - Birincil bağ silinirse kalan geçerli Satisfies bağlarının en eskisi
+//      birincil olur ve ağaç ona taşınır. Aday yoksa madde üstsüz kalır.
+//      İkisinde de MOVE denetim satırı yazılır.
 //  Bilesenler (Component, #138) bagimsiz, kullanici tanimli ucuncu bir
 //  gruplamadir ve bu kuralin DISINDADIR.
 //
@@ -27,6 +26,9 @@ import { currentClearance } from './access.js';
 import { getModel, currentModel, TREE_LINK_TYPE } from './dataModel.js';
 import { assertMapItemLink, loadMapItemLinks } from './mapItemLinks.js';
 import { batchTag, bulkBatchStore } from './batchContext.js';
+import { assertItemReviewReasonTx } from './placementHistory.js';
+import { linkParentWriteTx } from './linkStage.js';
+import { scopeReason } from './reason.js';
 
 export const CHILD_POLICIES = ['reject', 'reparent', 'cascade'];
 const MAX_DEPTH = 50;
@@ -51,8 +53,12 @@ async function auditTx(tx, pid, actor, entry) {
   const batch = bulkBatchStore.getStore();
   const tag = batch?.batchId ? batchTag(batch.batchId) : null;
   const message = tag && entry.message && !entry.message.includes(tag) ? `${entry.message} ${tag}` : entry.message;
-  return tx.auditLog.create({ data: { projectId: pid, actor: actor ?? null, ...entry, message } });
+  const reason = entry.reason || scopeReason();
+  return tx.auditLog.create({ data: { projectId: pid, actor: actor ?? null, ...entry, message, reason } });
 }
+
+const derivedParentMessage = (child, parent) =>
+  `“${child.text_id}” maddesinin üst maddesi, Karşılar bağlantısından ${parent.text_id} olarak belirlendi.`;
 
 const liveReq = (tx, pid, id) =>
   typeof id === 'string' && id ? tx.requirement.findFirst({ where: { id, projectId: pid } }) : null;
@@ -76,6 +82,25 @@ export async function wouldCreateCycle(tx, pid, reqId, newParentId) {
   return rows.length > 0;
 }
 
+/**
+ * wouldCreateCycle'ın toplu biçimi: "üst|alt" bağını kurmak döngü oluşturacaksa anahtar kümededir.
+ * Yani `alt`, `üst`ün kendisi ya da üst zincirindeki bir maddedir.
+ */
+export async function ancestorPairs(db, pid, ids) {
+  if (!ids.length) return new Set();
+  const level = currentClearance() ?? 5;
+  const rows = await db.$queryRaw`
+    WITH RECURSIVE up AS (
+      SELECT id AS root, id, "parentId" FROM "Requirement"
+      WHERE id = ANY(${ids}::text[]) AND "projectId" = ${pid}::text AND "clearanceLevel" <= ${level}::int
+      UNION
+      SELECT u.root, r.id, r."parentId" FROM "Requirement" r INNER JOIN up u ON r.id = u."parentId"
+      WHERE r."projectId" = ${pid}::text AND r."clearanceLevel" <= ${level}::int
+    )
+    SELECT root, id FROM up WHERE id = ANY(${ids}::text[])`;
+  return new Set(rows.map((r) => `${r.root}|${r.id}`));
+}
+
 async function createLinkTx(tx, pid, parent, child, actor, why) {
   const existing = await tx.traceabilityLink.findFirst({
     where: { projectId: pid, fromId: parent.id, toId: child.id, type: SAT },
@@ -84,6 +109,7 @@ async function createLinkTx(tx, pid, parent, child, actor, why) {
   // birincil yapmak ise yeni bir üst seçimi olduğundan yeniden denetlenir.
   if (!existing || child.parentId !== parent.id) await assertMapItemLink(tx, pid, parent.id, child.id, SAT);
   if (existing) return { link: existing, created: false };
+  await assertItemReviewReasonTx(tx, [parent.id, child.id]);
   const link = await tx.traceabilityLink.create({
     data: { projectId: pid, fromId: parent.id, toId: child.id, type: SAT, createdBy: actor ?? null },
   });
@@ -92,7 +118,7 @@ async function createLinkTx(tx, pid, parent, child, actor, why) {
     entityType: 'link',
     entityId: link.id,
     textId: `${parent.text_id} -> ${child.text_id}`,
-    message: `Bağ kuruldu (ağaç üstü / birincil Satisfies${why ? `, ${why}` : ''}): ${parent.text_id} «${SAT}» ${child.text_id}.`,
+    message: `Bağlantı kuruldu (ağaç üstü / birincil Satisfies${why ? `, ${why}` : ''}): ${parent.text_id} «${SAT}» ${child.text_id}.`,
   });
   return { link, created: true };
 }
@@ -131,7 +157,7 @@ async function removeLinkTx(tx, pid, parentId, child, actor, { reason = null, pa
     entityId: link.id,
     textId: `${fromText} -> ${child.text_id}`,
     reason,
-    message: `Bağ koparıldı (ağaç üstü değişti / birincil Satisfies): ${fromText} «${SAT}» ${child.text_id}.`,
+    message: `Bağlantı koparıldı (ağaç üstü değişti / birincil Satisfies): ${fromText} «${SAT}» ${child.text_id}.`,
   });
   return true;
 }
@@ -189,7 +215,7 @@ export async function setParentTx(
   const oldParentId = child.parentId ?? null;
   if (oldParentId === target) {
     // Agac degismedi; yine de birincil bag eksikse (eski veri) tamamlanir.
-    const linkCreated = await ensurePrimaryLinkTx(tx, pid, child, { actor, parent, why: 'eksik bağ tamamlandı' });
+    const linkCreated = await ensurePrimaryLinkTx(tx, pid, child, { actor, parent, why: 'eksik bağlantı tamamlandı' });
     return { row: child, changed: false, oldParentId, newParentId: target, linkCreated, linkRemoved: false };
   }
   // Eski ust cop kutusunda olabilir (yalniz text_id icin okunur): `deletedAt`
@@ -207,6 +233,9 @@ export async function setParentTx(
       403,
       { code: 'LOCKED_PARENT' },
     );
+  // Üst madde, maddenin içeriğidir: gönderilmiş dokümanda değişmesi gerekçe ister. `reason` çağıranın
+  // kendi açıklaması olabilir, bu yüzden yalnız isteğin gerekçesi sayılır.
+  await assertItemReviewReasonTx(tx, [child.id, oldParentId]);
   // Bazı çağıranlar geçersiz taşıma hatasını yakalayıp aynı işlemde devam
   // eder. Üst değişmeden ve eski bağ kaldırılmadan önce yeni bağı doğrula.
   const linkCreated = parent ? (await createLinkTx(tx, pid, parent, child, actor)).created : false;
@@ -252,11 +281,12 @@ export async function adoptParentFromLinkTx(tx, pid, from, to, { actor = null } 
   if (!child || !parent) return { adopted: false, reason: 'not_requirement' };
   await assertMapItemLink(tx, pid, parent.id, child.id, SAT);
   if (await wouldCreateCycle(tx, pid, child.id, parent.id))
-    throw bad('Bu bağ gereksinim ağacında döngü oluşturur.', 400, { code: 'HIERARCHY_CYCLE' });
+    throw bad('Bu bağlantı gereksinim ağacında döngü oluşturur.', 400, { code: 'HIERARCHY_CYCLE' });
   if (child.parentId)
     return { adopted: false, reason: child.parentId === parent.id ? 'already_primary' : 'has_parent' };
   if (!isPrimaryParentType(parent, child, await getModel(tx, pid))) return { adopted: false, reason: 'secondary_type' };
   if ((parent.clearanceLevel ?? 1) > (child.clearanceLevel ?? 1)) return { adopted: false, reason: 'clearance' };
+  await assertItemReviewReasonTx(tx, [child.id]);
   await tx.requirement.update({ where: { id: child.id }, data: { parentId: parent.id } });
   await auditTx(tx, pid, actor, {
     action: 'MOVE',
@@ -266,7 +296,7 @@ export async function adoptParentFromLinkTx(tx, pid, from, to, { actor = null } 
     field: 'parentId',
     oldValue: JSON.stringify({ parentId: null, text_id: null }),
     newValue: JSON.stringify({ parentId: parent.id, text_id: parent.text_id }),
-    message: `Ağaç üstü Satisfies bağından belirlendi: "${child.text_id}" -> ${parent.text_id}.`,
+    message: derivedParentMessage(child, parent),
   });
   return { adopted: true };
 }
@@ -286,14 +316,17 @@ export async function undoAdoptedParentTx(
   const child = preparedChild || (await liveReq(tx, pid, link.toId));
   if (!child || child.parentId !== link.fromId || child.version !== expectedVersion || child.locked)
     throw bad('Toplu işlemden sonra ağaç üstü değişmiş; işlem geri alınamadı.', 409, { code: 'BULK_UNDO_CHANGED' });
-  const moved = await tx.requirement.updateMany({
-    where: { id: child.id, projectId: pid, parentId: link.fromId, version: expectedVersion, locked: false },
-    data: { parentId: null },
-  });
+  await assertItemReviewReasonTx(tx, [child.id, link.fromId]);
+  const moved = await linkParentWriteTx(tx, pid, child.id, () =>
+    tx.requirement.updateMany({
+      where: { id: child.id, projectId: pid, parentId: link.fromId, version: expectedVersion, locked: false },
+      data: { parentId: null },
+    }),
+  );
   if (moved.count !== 1)
     throw bad('Ağaç üstü eşzamanlı değişmiş; işlem geri alınamadı.', 409, { code: 'BULK_UNDO_CHANGED' });
   const removed = await removeLinkTx(tx, pid, link.fromId, child, actor, { reason, expectedLink: link });
-  if (!removed) throw bad('Toplu işlem bağı değişmiş.', 409, { code: 'BULK_UNDO_CHANGED' });
+  if (!removed) throw bad('Toplu işlem bağlantısı değişmiş.', 409, { code: 'BULK_UNDO_CHANGED' });
   await auditTx(tx, pid, actor, {
     action: 'MOVE',
     entityType: 'requirement',
@@ -303,11 +336,11 @@ export async function undoAdoptedParentTx(
     oldValue: JSON.stringify({ parentId: link.fromId }),
     newValue: JSON.stringify({ parentId: null }),
     reason,
-    message: 'Toplu bağ işleminin benimsediği ağaç üstü geri alındı.',
+    message: 'Toplu bağlantı işleminin benimsediği ağaç üstü geri alındı.',
   });
 }
 
-/** Bir cocugun birincil (agac) ustu olabilecek DIGER Satisfies kaynaklari. */
+/** Bir çocuğun birincil (ağaç) üstü olabilecek DİĞER Satisfies kaynakları, en eski bağ önce. */
 async function primaryCandidates(tx, pid, child, excludeParentId) {
   const links = await tx.traceabilityLink.findMany({
     where: {
@@ -317,6 +350,7 @@ async function primaryCandidates(tx, pid, child, excludeParentId) {
       ...(excludeParentId ? { fromId: { not: excludeParentId } } : {}),
     },
     select: { fromId: true },
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
   });
   if (links.length === 0) return [];
   const parents = await tx.requirement.findMany({
@@ -327,38 +361,34 @@ async function primaryCandidates(tx, pid, child, excludeParentId) {
     },
   });
   const checkMap = await loadMapItemLinks(tx, pid, [child.id, ...parents.map((p) => p.id)]);
-  return parents.filter(
-    (p) => (p.clearanceLevel ?? 1) <= (child.clearanceLevel ?? 1) && checkMap(p.id, child.id, SAT).ok,
-  );
+  const byId = new Map(parents.map((p) => [p.id, p]));
+  return links
+    .map((l) => byId.get(l.fromId))
+    .filter((p) => p && (p.clearanceLevel ?? 1) <= (child.clearanceLevel ?? 1) && checkMap(p.id, child.id, SAT).ok);
 }
 
 /**
- * Bir Satisfies bagi silinmeden ONCE (ayni tx) cagrilir. Bag birincil degilse
- * hicbir sey yapmaz. Birincilse: tek aday varsa agac ona tasinir (promotion);
- * yoksa 409 PRIMARY_LINK_REQUIRED.
- * @returns {Promise<{primary: boolean, promotedTo?: {id,text_id}}>}
+ * Bir Satisfies bağı silinmeden ÖNCE (aynı tx) çağrılır. Bağ birincil değilse hiçbir şey yapmaz.
+ * Birincilse kalan bağların döngü kurmayan en eskisi üst olur. Aday yoksa madde üstsüz kalır,
+ * bundan önce `onDetach(child)` çağrılır (yazma yetkisi, taze satırla).
+ * @returns {Promise<{primary: boolean, promotedTo?: {id,text_id}, detached?: true}>}
  */
-export async function beforePrimaryLinkRemovalTx(tx, pid, link, { actor = null, reason = null } = {}) {
+export async function beforePrimaryLinkRemovalTx(tx, pid, link, { actor = null, reason = null, onDetach = null } = {}) {
   if (!link || link.type !== SAT) return { primary: false };
   const child = await liveReq(tx, pid, link.toId);
   if (!child || child.parentId !== link.fromId) return { primary: false };
-  const candidates = await primaryCandidates(tx, pid, child, link.fromId);
-  if (candidates.length !== 1) {
-    throw bad(
-      candidates.length === 0
-        ? `Bu bağ "${child.text_id}" gereksiniminin ağaç üstünü belirlediği için silinemez. Önce gereksinimi başka bir üstün altına taşıyın ya da gereksinimi silin.`
-        : `Bu bağ "${child.text_id}" gereksiniminin ağaç üstünü belirliyor. Birden fazla aday üst var (${candidates
-            .map((c) => c.text_id)
-            .join(', ')}). Önce gereksinimi istediğiniz üstün altına taşıyın.`,
-      409,
-      { code: 'PRIMARY_LINK_REQUIRED', details: { child: brief(child), candidates: candidates.map(brief) } },
-    );
-  }
-  const next = candidates[0];
-  if (await wouldCreateCycle(tx, pid, child.id, next.id))
-    throw bad('Yeni üst gereksinim ağacında döngü oluşturur.', 409, { code: 'HIERARCHY_CYCLE' });
+  let next = null;
+  for (const candidate of await primaryCandidates(tx, pid, child, link.fromId))
+    if (!(await wouldCreateCycle(tx, pid, child.id, candidate.id))) {
+      next = candidate;
+      break;
+    }
+  if (!next) await onDetach?.(child);
   const old = await liveReq(tx, pid, link.fromId);
-  await tx.requirement.update({ where: { id: child.id }, data: { parentId: next.id } });
+  await assertItemReviewReasonTx(tx, [child.id]);
+  await linkParentWriteTx(tx, pid, child.id, () =>
+    tx.requirement.update({ where: { id: child.id }, data: { parentId: next?.id ?? null } }),
+  );
   await auditTx(tx, pid, actor, {
     action: 'MOVE',
     entityType: 'requirement',
@@ -366,11 +396,15 @@ export async function beforePrimaryLinkRemovalTx(tx, pid, link, { actor = null, 
     textId: child.text_id,
     field: 'parentId',
     oldValue: JSON.stringify({ parentId: link.fromId, text_id: old?.text_id ?? null }),
-    newValue: JSON.stringify({ parentId: next.id, text_id: next.text_id }),
+    newValue: JSON.stringify({ parentId: next?.id ?? null, text_id: next?.text_id ?? null }),
     reason,
-    message: `Birincil Satisfies bağı silindi. Gereksinim kalan tek Satisfies üstünün altına taşındı: "${child.text_id}" -> ${next.text_id}.`,
+    message: next
+      ? `Üst bağlantısı kaldırıldı. Gereksinim, kalan en eski üst bağlantısının altına taşındı: "${child.text_id}" -> ${next.text_id}.`
+      : `Son üst bağlantısı kaldırıldı. Gereksinim ağaçta üstsüz kaldı: "${child.text_id}".`,
   });
-  return { primary: true, promotedTo: { id: next.id, text_id: next.text_id } };
+  return next
+    ? { primary: true, promotedTo: { id: next.id, text_id: next.text_id } }
+    : { primary: true, detached: true };
 }
 
 /**
@@ -469,7 +503,7 @@ export async function applyChildPolicyTx(
       });
       reparented.push({ id: kid.id, text_id: kid.text_id, parentId: r.newParentId });
     } catch (e) {
-      if (e.status === 400 || e.status === 404)
+      if ((e.status === 400 || e.status === 404) && e.code !== 'CHANGE_NOTE_REQUIRED')
         throw bad(
           `"${kid.text_id}" yeni üste bağlanamadı. ${e.message} childPolicy=reparent için uygun bir newParentId verin.`,
           400,
@@ -642,6 +676,7 @@ export async function reconcileHierarchyTx(tx, pid, { actor = null, childIds = n
       if (!parent || (await wouldCreateCycle(tx, pid, child.id, parent.id))) continue;
       await assertMapItemLink(tx, pid, parent.id, child.id, SAT);
       if (beforeRepair) await beforeRepair(child.id);
+      await assertItemReviewReasonTx(tx, [child.id]);
       await tx.requirement.update({ where: { id: child.id }, data: { parentId: parent.id } });
       await auditTx(tx, pid, actor, {
         action: 'MOVE',
@@ -651,7 +686,7 @@ export async function reconcileHierarchyTx(tx, pid, { actor = null, childIds = n
         field: 'parentId',
         oldValue: JSON.stringify({ parentId: child.parentId ?? null }),
         newValue: JSON.stringify({ parentId: parent.id, text_id: parent.text_id }),
-        message: `Hiyerarşi uzlaştırma: ağaç üstü birincil Satisfies bağından türetildi: "${child.text_id}" -> ${parent.text_id}.`,
+        message: derivedParentMessage(child, parent),
       });
       parentsSet += 1;
     }

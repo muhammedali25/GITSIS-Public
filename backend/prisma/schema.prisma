@@ -69,6 +69,7 @@ model User {
   // Issue #103: proje uyeligi User.projectId yerine coktan-coga ProjectMember
   // uzerinden modellenir. PM'ler uyelik kaydi OLMADAN tum projelere erisir.
   memberships        ProjectMember[]
+  accessRequests     ProjectAccessRequest[]
 
   // --- Sorumlu kullanici (is atama) ---------------------------------------
   //  #114/#115'in coklu atama ozelligi Personel yerine USER tabanlidir
@@ -94,6 +95,7 @@ model User {
   favorites               UserFavorite[]
   // Adim 10: parola gecmisi (politika `historyCount` > 0 iken yeniden kullanim reddi).
   passwordHistory         PasswordHistory[]
+  roleRows                UserRole[]
 }
 
 // --- Proje uyeligi (Issue #103, coktan-coga) --------------------------------
@@ -140,6 +142,26 @@ model SystemRole {
   isActive    Boolean  @default(true)
   createdAt   DateTime @default(now())
   updatedAt   DateTime @default(now()) @updatedAt
+
+  userRows UserRole[]
+}
+
+/// Kisiye verilmis roller. User.roleKey bu satirlardan birinin (isPrimary) aynasidir; tabloyu yalniz
+/// src/userRoles.js ve LDAP ilk kaydi yazar. Projedeki etkin rol ProjectMember.roleKey'dir.
+model UserRole {
+  userId    String
+  roleKey   String
+  isPrimary Boolean  @default(false)
+  // Yalniz projeden tasindi: projede secilir, sistem yetkisi (proje acma) vermez.
+  carried   Boolean  @default(false)
+  createdAt DateTime @default(now())
+  createdBy String?
+
+  user User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role SystemRole @relation(fields: [roleKey], references: [key], onDelete: Cascade, onUpdate: Cascade)
+
+  @@id([userId, roleKey])
+  @@index([roleKey])
 }
 
 // --- Refresh tokenlari (Issue #85) -----------------------------------------
@@ -223,7 +245,28 @@ model SystemSetting {
 }
 
 // --- Projeler ---------------------------------------------------------------
+// Keep past decisions. The partial unique index in the migration covers only pending requests.
+model ProjectAccessRequest {
+  id          String   @id @default(uuid())
+  projectId   String
+  requesterId String
+  reason      String   @default("")
+  status      String   @default("pending")
+  note        String?
+  decidedBy   String?
+  decidedAt   DateTime?
+  roleKey     String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  requester   User     @relation(fields: [requesterId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, status, createdAt])
+  @@index([requesterId, projectId, createdAt])
+}
+
 model Project {
+  systemInfo                         Json     @default("{}")
   euroOfficeFiles EuroOfficeFile[]
   addressKey String? @unique
   whatIfPublications WhatIfPublication[]
@@ -348,6 +391,7 @@ model Project {
   importUndoBatches    ImportUndoBatch[]
   testResultImports    TestResultImportBatch[]
   members              ProjectMember[]
+  accessRequests       ProjectAccessRequest[]
   approvals            Approval[]
   snapshots            ProjectSnapshot[]
   baselineSets         BaselineSet[]
@@ -793,11 +837,16 @@ model Component {
   specDocuments Document[]
   // Urun agaci: kalem <-> belge bagi (cok-cok). Document.componentId "birincil" kalemdir.
   documentLinks ComponentDocument[]
+  // CMS köprüsü: CMS'ten aktarılan kalemin CMS parça numarası / ağacı / revizyonu (partNo'dan ayrı).
+  cmsPartNo     String?
+  cmsBomId      String?
+  cmsRevision   String?
   outgoingInterfaces ProjectInterface[] @relation("InterfaceSource")
   incomingInterfaces ProjectInterface[] @relation("InterfaceTarget")
 
   @@unique([projectId, id], map: "Component_projectId_id_interfaces_key")
   @@unique([projectId, partNo])
+  @@unique([projectId, cmsPartNo])
   @@index([projectId, parentId])
   @@index([projectId, clearanceLevel])
 }
@@ -1125,6 +1174,7 @@ model TestRun {
   testCaseId         String
   testVersion        Int // TestCase.version (kosum aninda)
   contentHash        String // test icerik parmak izi (kosum aninda)
+  contentKey         String? // biçimi yok sayan parmak izi; eski koşularda boş olabilir
   result             String // 'Passed' | 'Failed' | 'Blocked'
   executedById       String // User.id — DAIMA oturum kullanicisi
   executedByName     String
@@ -1503,6 +1553,9 @@ model EuroOfficeSession {
 //  `code` proje icinde tekildir ve DEGISMEZ; silinen belgenin kodu bir daha
 //  kullanilmaz (UsedIdentifier kind='documentCode').
 model Document {
+  standardEntry DocumentStandard?
+  // A remote document is a map reference. GİTSİS never fetches its contents.
+  cloudUrl String?
   coverMetadata DocumentWordCover?
   retiredNumbers Tdk28DeletedRequirement[]
   euroOfficeHash String?
@@ -1573,6 +1626,14 @@ model Document {
   @@index([projectId, clearanceLevel])
 }
 
+// Catalog membership only. Read the current metadata and permissions from the document.
+model DocumentStandard {
+  documentId String   @id
+  document   Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  category   String
+  createdAt  DateTime @default(now())
+}
+
 // Keep a removed number with its document. Deleting the original requirement
 // must not release its identifier, so requirementId intentionally has no FK.
 model Tdk28DeletedRequirement {
@@ -1633,6 +1694,84 @@ model CmsNumberRequest {
   @@index([projectId, createdBy, status])
 }
 
+// CMS köprüsü: CMS'e gidecek olaylar (ör. gereksinim değişti → belge güncellenmeli). İş işlemiyle
+// aynı transaction'da yazılır, cmsBridge.js çalışanı yeniden denemeli gönderir. idempotencyKey = CMS requestId.
+model CmsOutbox {
+  id             String   @id @default(uuid())
+  projectId      String
+  kind           String
+  idempotencyKey String   @unique
+  payload        Json
+  status         String   @default("pending")
+  attempts       Int      @default(0)
+  nextAttemptAt  DateTime @default(now())
+  lastError      String?
+  result         Json?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @default(now()) @updatedAt
+
+  @@index([status, nextAttemptAt])
+  @@index([projectId, createdAt])
+}
+
+// CMS köprüsü 2: ürün ağacı aktarım kaydı, belge durum bildirimi, CMS'ten gelen olaylar.
+model CmsTreeImport {
+  id           String   @id @default(uuid())
+  projectId    String
+  bomId        String
+  revisionId   String
+  startPartNo  String?
+  levels       Int
+  summary      Json     @default("{}")
+  importedById String?
+  importedAt   DateTime @default(now())
+
+  @@index([projectId, importedAt])
+}
+
+model CmsDocumentState {
+  documentId String   @id
+  documentNo String
+  stateKey   String
+  updatedAt  DateTime @default(now())
+}
+
+model CmsEventAck {
+  projectId String
+  eventId String
+  event CmsInboundEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  ackById String
+  ackAt DateTime @default(now())
+  ackNote String?
+  @@id([projectId,eventId])
+}
+
+model CmsInboundEvent {
+  acknowledgements CmsEventAck[]
+  id              String    @id @default(uuid())
+  eventId         String    @unique
+  documentNo      String
+  event           String
+  title           String?
+  version         String?
+  previousVersion String?
+  summary         String?
+  url             String?
+  occurredAt      DateTime?
+  receivedAt      DateTime  @default(now())
+  status          String    @default("open")
+  ackById         String?
+  ackAt           DateTime?
+  ackNote         String?
+  // Ürün ağacı olayı (event = 'bom_revision'): documentNo = parça no
+  bomId              String?
+  revisionId         String?
+  previousRevisionId String?
+
+  @@index([documentNo, status])
+  @@index([bomId, status])
+}
+
 // QDMS is opt-in per document. Pending commands survive a lost response or process restart.
 model QdmsProcess {
   documentId    String   @id
@@ -1647,6 +1786,8 @@ model QdmsProcess {
   localReview   Json?
   reviewNotes   DocumentReviewNote[]
   deadlineAt    DateTime?
+  // İlk kez gözden geçirmeye gönderildiği an. Geri çekme ve yeni sürüm silmez. Okuyan: documentSubmittedTx.
+  submittedAt   DateTime?
   taskId        String?
   pending       Json?
   sourceHash    String?
@@ -1748,6 +1889,8 @@ model DocumentMapPosition {
   y          Float
   // Blok rengi: '' | blue | green | amber | rose | violet | slate
   color      String   @default("")
+  // Kart bu cercevelerin alaninda dursa da icinde degildir (katliyken gizli alana birakildi).
+  outsideFrames String[] @default([])
   updatedAt  DateTime @default(now()) @updatedAt
   document   Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
   project    Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)

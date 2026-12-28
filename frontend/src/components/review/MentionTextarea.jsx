@@ -42,6 +42,7 @@ export default function MentionTextarea({
   ariaLabel,
   onSubmit,
   actionScope,
+  audience,
 }) {
   const { t } = useLang()
   const ref = useRef(null)
@@ -136,6 +137,7 @@ export default function MentionTextarea({
     <div className="relative">
       <LiveCommentInput
         data-presence-comment={entityId}
+        audience={audience}
         ref={ref}
         value={value}
         rows={rows}
@@ -190,7 +192,7 @@ export default function MentionTextarea({
               <span className="text-xs text-ui-text-3">@{u.username}</span>
               {u.roleName && (
                 <span className="ml-auto text-[11px] text-ui-text-3">
-                  {roleDisplayName(null, u.roleName, t)}
+                  {roleDisplayName(u.roleKey, u.roleName, t)}
                 </span>
               )}
             </li>

@@ -124,7 +124,6 @@ export default function DeriveDialog({
       footer={
         result ? (
           <>
-            <Button onClick={onClose}>{t('common.close')}</Button>
             {result.targetDocumentId && onOpenTarget && (
               <Button
                 variant="primary"
@@ -134,12 +133,10 @@ export default function DeriveDialog({
                 {t('spec.derive.openTarget')}
               </Button>
             )}
+            <Button onClick={onClose}>{t('common.close')}</Button>
           </>
         ) : (
           <>
-            <Button onClick={onClose} disabled={busy}>
-              {t('common.cancel')}
-            </Button>
             <Button
               variant="primary"
               onClick={submit}
@@ -148,6 +145,9 @@ export default function DeriveDialog({
               data-testid="derive-submit"
             >
               {t('spec.derive.run')}
+            </Button>
+            <Button onClick={onClose} disabled={busy}>
+              {t('common.cancel')}
             </Button>
           </>
         )

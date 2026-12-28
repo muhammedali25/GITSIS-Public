@@ -165,7 +165,9 @@ export function normalizeFeatures(raw, bad) {
   const out = {};
   for (const k of Object.keys(raw)) {
     if (!FEATURE_KEYS.includes(k))
-      fail(`Bilinmeyen belge tipi özelliği: "${String(k).slice(0, 48)}". İzin verilenler: ${FEATURE_KEYS.join(', ')}.`);
+      fail(
+        `Bilinmeyen doküman türü özelliği: "${String(k).slice(0, 48)}". İzin verilenler: ${FEATURE_KEYS.join(', ')}.`,
+      );
     const v = cleanValue(k, raw[k]);
     if (v === undefined) fail(`"${k}" özelliğinin değeri geçersiz. ${FEATURE_HINTS[k]}`);
     out[k] = v;

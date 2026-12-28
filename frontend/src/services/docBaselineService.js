@@ -24,7 +24,8 @@ export const getBaselinePreflight = (pid, docId, { includeDescendants = false } 
   })
 export const createDocBaseline = (pid, docId, body) =>
   api.post(`${docPath(pid, docId)}/baselines`, body)
-export const getDocBaseline = (pid, docId, id) => api.get(blPath(pid, docId, id))
+// `{ text: 0 }`: Word dosyasının metni gerekmediğinde sunucu dosyayı okumaz.
+export const getDocBaseline = (pid, docId, id, params) => api.get(blPath(pid, docId, id), params)
 export const getBaselineConsistency = (pid, docId, id) =>
   api.get(`${blPath(pid, docId, id)}/consistency`)
 

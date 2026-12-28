@@ -12,8 +12,7 @@ const tr = {
   // --- Hata kodları (utils/errors.js -> bo.err.<KOD>) ---
   'bo.err.DOCUMENT_PERMISSIONS_FORBIDDEN':
     'Doküman yetkilerini yalnız doküman sahibi, Proje Yürütücüsü, Proje Teknik Yürütücüsü ve Yönetici değiştirebilir.',
-  'bo.err.APPROVER_IS_OWNER':
-    'Dört göz ilkesi: doküman sahibi kendi dokümanının onaylayanı olamaz.',
+  'bo.err.APPROVER_IS_OWNER': 'Doküman sahibi kendi dokümanının onaylayanı olamaz.',
   'bo.err.NOTHING_TO_APPROVE': 'Dokümanda onaylanacak madde yok.',
   'bo.err.APPROVAL_ALREADY_OPEN': 'Doküman zaten onayda.',
   'bo.err.DOCUMENT_APPROVED': 'Doküman onaylandı; değiştirmek için önce yeniden açın.',
@@ -21,7 +20,7 @@ const tr = {
   'bo.err.APPROVAL_NOT_OPEN': 'Doküman şu anda onayda değil.',
   'bo.err.NOT_AN_APPROVER': 'Bu dokümanın onaylayanları arasında değilsiniz.',
   'bo.err.APPROVAL_ROUND_CHANGED': 'Onay turu bu arada değişti; güncel hâli yüklendi.',
-  'bo.err.DECISION_NOT_FOUND': 'Geri alınacak bir kararınız yok.',
+  'bo.err.DECISION_NOT_FOUND': 'Geri çekilecek bir kararınız yok.',
   'bo.err.NOTHING_TO_RESUBMIT': 'Yanıt bekleyen düzeltme isteği yok.',
   'bo.err.ROUND_NOT_FOUND': 'Onay turu bulunamadı.',
   'bo.err.APPROVAL_NOT_SENT': 'Doküman onaya gönderilmemiş.',
@@ -47,9 +46,9 @@ const tr = {
     'Madde onay sürecindeki bir dokümanda; bloğu dokümanda silin (silme önerisi açılır).',
   'bo.err.PENDING_CHANGES': 'Bekleyen değişiklikler sonuçlanmadan doküman onaylanamaz.',
   'bo.err.FOUR_EYES_OWNER':
-    'Dört göz ilkesi: onaylayanlardan biri doküman sahibi olamaz; önce onaylayanlardan çıkarın.',
+    'Onaylayanlardan biri doküman sahibi olamaz. Önce onaylayanlardan çıkarın.',
   // --- Onay paneli ---
-  'bo.err.FOUR_EYES_DOCUMENT': 'Dört göz ilkesi: doküman sahibi kendi dokümanını onaylayamaz.',
+  'bo.err.FOUR_EYES_DOCUMENT': 'Doküman sahibi kendi dokümanını onaylayamaz.',
   'bo.chip.draft': 'Onaya gönder',
   'bo.chip.open': 'Onayda {ok}/{n}',
   'bo.chip.waitingMe': 'Onayınız bekleniyor',
@@ -84,7 +83,7 @@ const tr = {
   'bo.dec.noteRequired': 'Düzeltme isterken ne yapılması gerektiğini yazın.',
   'bo.dec.approve': 'Onayla',
   'bo.dec.changes': 'Düzeltme iste',
-  'bo.dec.undo': 'Kararımı geri al',
+  'bo.dec.undo': 'Kararımı geri çek',
   'bo.dec.youApproved': 'Onayladınız · {date}',
   'bo.dec.youAsked': 'Düzeltme istediniz · {date}',
   'bo.dec.invalidated': 'Onayınızdan sonra doküman değişti; yeniden karar verin.',
@@ -92,12 +91,12 @@ const tr = {
   'bo.dec.sinceChanges': 'Düzeltme isteğinizden beri {n} değişiklik',
   'bo.dec.saved': 'Kararınız kaydedildi.',
   'bo.dec.blockedFourEyes':
-    'Kararınız kaydedildi; doküman sahibi onaylayanlar arasında olduğu için tur tamamlanamaz (dört göz ilkesi).',
+    'Kararınız kaydedildi. Doküman sahibi onaylayanlar arasında olduğu için tur tamamlanamaz.',
   'bo.dec.completed': 'Doküman onaylandı.',
-  'bo.dec.withdrawn': 'Kararınız geri alındı.',
+  'bo.dec.withdrawn': 'Kararınız geri çekildi.',
   'bo.send.block.none': 'Onaylayan seçilmedi; doküman yetkilerinden ekleyin.',
   'bo.send.block.min': 'En az {n} onaylayan gerekir.',
-  'bo.send.block.owner': 'Dört göz ilkesi: doküman sahibi onaylayanlar arasında olamaz.',
+  'bo.send.block.owner': 'Doküman sahibi onaylayanlar arasında olamaz.',
   'bo.send.block.empty': 'Dokümanda onaylanacak madde yok.',
   'bo.send.note': 'Onaylayanlara not (isteğe bağlı)',
   'bo.send.extras': 'Not / son tarih ekle',
@@ -140,7 +139,7 @@ const tr = {
   'bo.perm.nobody': 'Eşleşen üye yok.',
   'bo.perm.countLow': 'En az {min} onaylayan gerekir; şu an {n}.',
   'bo.perm.tip.approves': 'Dokümanı onaylar; açık turda kararı beklenir.',
-  'bo.perm.tip.ownerFourEyes': 'Dört göz ilkesi: doküman sahibi kendi dokümanını onaylayamaz.',
+  'bo.perm.tip.ownerFourEyes': 'Doküman sahibi kendi dokümanını onaylayamaz.',
   'bo.perm.tip.ineligible':
     'Bu kişi projenin etkin üyesi değil. Yalnızca listeden çıkarabilirsiniz.',
   'bo.perm.impact.removed': 'Kararı silinecek: {names}',
@@ -151,13 +150,32 @@ const tr = {
   'bo.map.open': 'Onayda {ok}/{n}',
   'bo.map.waitingMe': 'Sizi bekliyor',
   'bo.map.completed': 'Onaylandı',
+  'bo.notice.someone': 'Doküman sahibi',
+  'bo.notice.roundDone': 'Herkes görüş verdi',
+  'bo.notice.roundDone.body': 'Sıra sizde. Sonraki adıma gönderebilirsiniz.',
+  'bo.notice.roundDone.comments': '{count} açık yorumu çözün, sonra sonraki adıma gönderin.',
+  'bo.notice.returned': '{name} düzeltme istedi',
+  'bo.notice.approved': 'Doküman onaylandı',
+  'bo.notice.approved.body': '{name} onayladı. Yayımlanınca yürürlüğe girer.',
+  'bo.notice.published': 'Sürüm {version} yayımlandı',
+  'bo.notice.resubmitted': 'Düzeltildi, yeniden bakmanız isteniyor',
+  'bo.notice.withdrawn': '{name} dokümanı geri çekti',
+  'bo.notice.replied': '{name} yorumunuza yanıt verdi',
+  'bo.notice.resolved': 'Yorumunuz çözüldü',
+  'bo.notice.soon': 'Son tarih yaklaşıyor',
+  'bo.notice.soon.body': 'Son tarih: {date}',
+  'bo.notice.overdue': 'Süre doldu',
+  'bo.notice.overdue.body': 'Görüşünüz alınmadı. Süreyi {name} uzatabilir.',
+  'bo.notice.overdue.owner':
+    'Görüş bildirmeyenler: {names}. Süreyi uzatın veya katılımcıyı değiştirin.',
+  'bo.notice.assigned': '{code} size atandı',
+  'bo.notice.assignedMany': 'Size {n} madde atandı',
 }
 
 const en = {
   'bo.err.DOCUMENT_PERMISSIONS_FORBIDDEN':
     'Only the document owner, the project manager, the project technical lead and the Administrator can change document permissions.',
-  'bo.err.APPROVER_IS_OWNER':
-    'Four-eyes principle: the document owner cannot approve their own document.',
+  'bo.err.APPROVER_IS_OWNER': 'The document owner cannot approve their own document.',
   'bo.err.NOTHING_TO_APPROVE': 'The document has no items to approve.',
   'bo.err.APPROVAL_ALREADY_OPEN': 'The document is already in approval.',
   'bo.err.DOCUMENT_APPROVED': 'The document is approved; reopen it before changing it.',
@@ -193,9 +211,8 @@ const en = {
   'bo.err.PENDING_CHANGES':
     'The document cannot be approved until the pending changes are resolved.',
   'bo.err.FOUR_EYES_OWNER':
-    'Four-eyes principle: an approver cannot become the document owner; remove them from the approvers first.',
-  'bo.err.FOUR_EYES_DOCUMENT':
-    'Four-eyes principle: the document owner cannot approve their own document.',
+    'An approver cannot become the document owner. Remove them from the approvers first.',
+  'bo.err.FOUR_EYES_DOCUMENT': 'The document owner cannot approve their own document.',
   'bo.chip.draft': 'Send for approval',
   'bo.chip.open': 'In approval {ok}/{n}',
   'bo.chip.waitingMe': 'Your approval is needed',
@@ -238,12 +255,12 @@ const en = {
   'bo.dec.sinceChanges': '{n} changes since your change request',
   'bo.dec.saved': 'Your decision is saved.',
   'bo.dec.blockedFourEyes':
-    'Your decision is saved; the round cannot complete because the document owner is an approver (four-eyes principle).',
+    'Your decision is saved. The round cannot complete because the document owner is an approver.',
   'bo.dec.completed': 'The document is approved.',
   'bo.dec.withdrawn': 'Your decision is withdrawn.',
   'bo.send.block.none': 'No approver chosen; add them in document permissions.',
   'bo.send.block.min': 'At least {n} approvers are required.',
-  'bo.send.block.owner': 'Four-eyes principle: the document owner cannot be an approver.',
+  'bo.send.block.owner': 'The document owner cannot be an approver.',
   'bo.send.block.empty': 'The document has no items to approve.',
   'bo.send.note': 'Note to approvers (optional)',
   'bo.send.extras': 'Add note / due date',
@@ -285,8 +302,7 @@ const en = {
   'bo.perm.nobody': 'No matching member.',
   'bo.perm.countLow': 'At least {min} approvers are required; now {n}.',
   'bo.perm.tip.approves': 'Approves the document; their decision is awaited in an open round.',
-  'bo.perm.tip.ownerFourEyes':
-    'Four-eyes principle: the document owner cannot approve their own document.',
+  'bo.perm.tip.ownerFourEyes': 'The document owner cannot approve their own document.',
   'bo.perm.tip.ineligible':
     'This person is not an active project member. You can only remove them from the list.',
   'bo.perm.impact.removed': 'Decision will be dropped: {names}',
@@ -296,6 +312,26 @@ const en = {
   'bo.map.open': 'In approval {ok}/{n}',
   'bo.map.waitingMe': 'Waiting for you',
   'bo.map.completed': 'Approved',
+  'bo.notice.someone': 'The document owner',
+  'bo.notice.roundDone': 'Everyone has responded',
+  'bo.notice.roundDone.body': 'It is your turn. You can send it to the next step.',
+  'bo.notice.roundDone.comments':
+    'Resolve the open comments ({count}), then send it to the next step.',
+  'bo.notice.returned': '{name} requested changes',
+  'bo.notice.approved': 'Document approved',
+  'bo.notice.approved.body': 'Approved by {name}. It takes effect when published.',
+  'bo.notice.published': 'Version {version} published',
+  'bo.notice.resubmitted': 'Corrected, please review again',
+  'bo.notice.withdrawn': '{name} withdrew the document',
+  'bo.notice.replied': '{name} replied to your comment',
+  'bo.notice.resolved': 'Your comment was resolved',
+  'bo.notice.soon': 'Deadline approaching',
+  'bo.notice.soon.body': 'Deadline: {date}',
+  'bo.notice.overdue': 'Deadline passed',
+  'bo.notice.overdue.body': 'We did not get your review. {name} can extend the deadline.',
+  'bo.notice.overdue.owner': 'Waiting for: {names}. Extend the deadline or change the participant.',
+  'bo.notice.assigned': '{code} was assigned to you',
+  'bo.notice.assignedMany': '{n} items were assigned to you',
 }
 
 export const BELGE_ONAYI_STRINGS = {

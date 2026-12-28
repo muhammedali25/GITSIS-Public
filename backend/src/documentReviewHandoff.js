@@ -16,6 +16,13 @@ export function roundComplete(roster, hash, done, open) {
   );
 }
 
+// Display only. Completing a round does not advance the approval workflow.
+export function reviewMilestone(stage, ready, open) {
+  if (!ready || !['review', 'control'].includes(stage)) return stage;
+  if (open) return stage + '_comments';
+  return stage === 'review' ? 'reviewed' : 'checked';
+}
+
 export function externalHandoff(flow, hash, evidence) {
   if (!flow || !evidence || !['review', 'control'].includes(flow.stage)) return false;
   const roster = flow.stage === 'review' ? flow.reviewerIds : flow.controllerIds;

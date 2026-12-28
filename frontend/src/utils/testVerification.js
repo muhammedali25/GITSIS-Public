@@ -21,6 +21,7 @@ export const TEST_VERIFICATION = {
   FAILED: 'Failed',
   BLOCKED: 'Blocked',
   STALE: 'Stale',
+  PROVISIONAL: 'Provisional',
 }
 
 /** Filtre / dagilim siralamasi. */
@@ -29,10 +30,13 @@ export const TEST_VERIFICATION_ORDER = [
   TEST_VERIFICATION.FAILED,
   TEST_VERIFICATION.BLOCKED,
   TEST_VERIFICATION.STALE,
+  TEST_VERIFICATION.PROVISIONAL,
   TEST_VERIFICATION.NOT_RUN,
 ]
 
 export const TEST_VERIFICATION_STYLES = {
+  [TEST_VERIFICATION.PROVISIONAL]:
+    'bg-amber-100 text-amber-900 ring-amber-300 dark:bg-amber-950/50 dark:text-amber-200 dark:ring-amber-800/60',
   [TEST_VERIFICATION.NOT_RUN]:
     'bg-slate-100 text-slate-600 ring-slate-300 dark:bg-slate-800 dark:text-slate-400 dark:ring-slate-700',
   [TEST_VERIFICATION.PASSED]:
@@ -46,6 +50,7 @@ export const TEST_VERIFICATION_STYLES = {
 }
 
 export const TEST_VERIFICATION_BAR = {
+  [TEST_VERIFICATION.PROVISIONAL]: 'bg-amber-500',
   [TEST_VERIFICATION.NOT_RUN]: 'bg-slate-400',
   [TEST_VERIFICATION.PASSED]: 'bg-emerald-500',
   [TEST_VERIFICATION.FAILED]: 'bg-rose-500',
@@ -59,6 +64,7 @@ export const TEST_VERIFICATION_LABEL_KEY = {
   [TEST_VERIFICATION.FAILED]: 'tv.failed',
   [TEST_VERIFICATION.BLOCKED]: 'tv.blocked',
   [TEST_VERIFICATION.STALE]: 'tv.stale',
+  [TEST_VERIFICATION.PROVISIONAL]: 'tv.provisional',
 }
 export const TEST_VERIFICATION_HINT_KEY = {
   [TEST_VERIFICATION.NOT_RUN]: 'tv.notRun.hint',
@@ -66,6 +72,7 @@ export const TEST_VERIFICATION_HINT_KEY = {
   [TEST_VERIFICATION.FAILED]: 'tv.failed.hint',
   [TEST_VERIFICATION.BLOCKED]: 'tv.blocked.hint',
   [TEST_VERIFICATION.STALE]: 'tv.stale.hint',
+  [TEST_VERIFICATION.PROVISIONAL]: 'tv.provisional.hint',
 }
 
 const KNOWN = new Set(Object.values(TEST_VERIFICATION))
@@ -133,7 +140,7 @@ export function stepsFromForm(rows) {
     n += 1
     const action = String(r.action || '').trim()
     const expected = String(r.expected || '').trim()
-    if (!action && !expected) continue
+    if (!action && !expected && !r.tad_steprefs && !r.tad_groups) continue
     if (!action || !expected) return { steps: [], error: { key: 'tv.step.incomplete', n } }
     if (action.length > MAX_STEP_TEXT || expected.length > MAX_STEP_TEXT)
       return { steps: [], error: { key: 'tv.step.tooLong', n } }

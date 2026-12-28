@@ -72,7 +72,7 @@ export function readLdapConfig(env = process.env) {
     nameAttribute: attr('LDAP_NAME_ATTRIBUTE', 'displayName'),
     groupAttribute: attr('LDAP_GROUP_ATTRIBUTE', 'memberOf'),
     roleMap,
-    defaultRole: env.LDAP_DEFAULT_ROLE || 'developer',
+    defaultRole: env.LDAP_DEFAULT_ROLE || 'reader',
     localUsers: (env.LDAP_LOCAL_USERS || '')
       .split(',')
       .map((x) => x.trim())

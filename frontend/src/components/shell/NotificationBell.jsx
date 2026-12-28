@@ -1,6 +1,6 @@
 // ============================================================================
 //  NotificationBell.jsx — İşlerim zili: okunmamış sayı rozeti (yoklama; sekme gizliyken
-//  durur), açılır liste (kategoriye göre gruplu), okundu / tümü okundu, derin bağa gitme.
+//  durur), açılır liste (en yenisi üstte), okundu / tümü okundu, derin bağa gitme.
 //  Yeni bildirim geldiğinde görünmez canlı bölge (aria-live) duyurur.
 // ============================================================================
 import { useEffect, useId, useRef, useState } from 'react'
@@ -12,17 +12,27 @@ import { useNotifications } from '../../hooks/useNotifications.js'
 import useViewportPopup from '../../hooks/useViewportPopup.js'
 import { Button, EmptyState, Tooltip } from '../ui/index.js'
 import { IconBell, IconCheckCircle } from '../common/Icons.jsx'
-import NotificationList from '../review/NotificationList.jsx'
+import NotificationList, { NotificationSkeleton } from '../review/NotificationList.jsx'
 import LoadError from '../common/LoadError.jsx'
 import { openNotification } from '../review/notificationNav.js'
+import HeadingHelp from '../common/HeadingHelp.jsx'
 import '../../styles/motion-approval.css'
 
-export default function NotificationBell({ onNavigate, inline = false, refresh = 0 }) {
+// `help`: başlığın yanındaki kısa açıklama. `hide(n)`: bu listede çizilmeyecek bildirim (tam liste ve
+// okunmamış sayısı değişmez).
+export default function NotificationBell({
+  onNavigate,
+  inline = false,
+  refresh = 0,
+  help = null,
+  hide,
+}) {
   const { t } = useLang()
   const app = useApp()
   const { activeProject } = useProject()
   const routerNavigate = useNavigate()
   const nt = useNotifications({ enabled: !inline })
+  const items = hide ? nt.items.filter((n) => !hide(n)) : nt.items
   const readingAll = nt.readAllStatus === 'pending'
   const readMessage = {
     pending: t('ux262.e.readPending'),
@@ -30,6 +40,9 @@ export default function NotificationBell({ onNavigate, inline = false, refresh =
     failed: t('ux262.e.readFailed'),
   }[nt.readAllStatus]
   const [popup, setOpen] = useState(false)
+  // İlk istek gitmeden "bildirim yok" yazmasın.
+  const [asked, setAsked] = useState(false)
+  const waiting = !nt.error && items.length === 0 && (nt.loading || !asked)
   const open = inline || popup
   const id = useId()
   const root = useRef(null)
@@ -39,6 +52,7 @@ export default function NotificationBell({ onNavigate, inline = false, refresh =
   useEffect(() => {
     if (!open) return undefined
     nt.load({})
+    setAsked(true)
     if (inline) return undefined
     // Satır menüsü portalda açılır. Menüye tıklamak bildirimi kapatmamalı.
     const onDown = (e) => {
@@ -170,15 +184,19 @@ export default function NotificationBell({ onNavigate, inline = false, refresh =
           style={inline ? undefined : { top: 0, left: 0, visibility: 'hidden' }}
           className={
             inline
-              ? 'flex min-w-0 flex-col overflow-hidden rounded-xl border border-ui-line bg-ui-surface text-ui-text'
-              : 'fixed z-50 flex w-[380px] flex-col overflow-y-auto rounded-lg border border-ui-line bg-ui-surface text-ui-text shadow-e2'
+              ? 'flex min-w-0 flex-col overflow-hidden rounded-xl border border-ui-line bg-ui-surface text-ui-text shadow-e1 [container-type:inline-size] xl:max-h-[calc(100dvh-7.5rem)]'
+              : 'fixed z-50 flex w-[380px] flex-col overflow-y-auto rounded-lg border border-ui-line bg-ui-surface text-ui-text shadow-e2 [container-type:inline-size]'
           }
         >
-          <header className="flex shrink-0 flex-wrap items-center gap-2 border-b border-ui-line px-3 py-2">
-            <h2 className="text-[13px] font-bold">{t('shell.notifications')}</h2>
+          <header className="flex shrink-0 flex-wrap items-center gap-2 border-b border-ui-line px-4 py-2">
+            <IconBell size={16} className="shrink-0 text-ui-text-3" />
+            <HeadingHelp title={t('shell.notifications')} help={help}>
+              <h2 className="text-[13px] font-semibold">{t('shell.notifications')}</h2>
+            </HeadingHelp>
             <Button
               size="sm"
-              className="ml-auto"
+              variant="ghost"
+              className="-mr-2 ml-auto"
               onClick={() => nt.readAll()}
               actionIcon={<IconCheckCircle size={15} />}
               actionState={{ done: 'success', failed: 'error' }[nt.readAllStatus]}
@@ -196,7 +214,13 @@ export default function NotificationBell({ onNavigate, inline = false, refresh =
               </p>
             )}
           </header>
-          <div className="min-h-0 max-h-[60vh] overflow-y-auto">
+          {/* Son satır alttaki bağlantıya doğru solar: arada ikinci bir çizgi kalmaz. Satırların
+              genişliği panelden gelir, kaydırma çubuğu açılınca üç nokta yerinden oynamaz. */}
+          <div
+            className={`min-h-0 overflow-x-hidden pb-4 [mask-image:linear-gradient(to_bottom,#000_calc(100%-1rem),transparent)] [&::-webkit-scrollbar]:w-2 ${
+              inline ? 'max-h-[60vh] xl:max-h-none' : 'max-h-[60vh]'
+            } ${waiting ? 'overflow-y-hidden' : 'overflow-y-auto'}`}
+          >
             {nt.error ? (
               <LoadError
                 error={nt.error}
@@ -204,35 +228,34 @@ export default function NotificationBell({ onNavigate, inline = false, refresh =
                 onRetry={() => nt.load({})}
                 testId="bell-error"
               />
-            ) : nt.items.length === 0 ? (
-              nt.loading ? (
-                <p role="status" className="p-4 text-center text-[13px] text-ui-text-3">
-                  {t('eksikD.loading.notifications')}
-                </p>
-              ) : (
-                <div data-testid="notifications-empty">
-                  <EmptyState
-                    title={t('shell.notifications.empty')}
-                    hint={t('shell.notifications.hint')}
-                  />
-                </div>
-              )
+            ) : waiting ? (
+              <NotificationSkeleton />
+            ) : items.length === 0 ? (
+              <div data-testid="notifications-empty">
+                <EmptyState
+                  icon={<IconBell size={32} />}
+                  title={t('shell.notifications.empty')}
+                  hint={t('shell.notifications.hint')}
+                />
+              </div>
             ) : (
-              <NotificationList
-                items={nt.items}
-                toggleDisabled={readingAll}
-                onOpen={go}
-                onUnread={onNavigate && (() => openList('unread=1'))}
-                onPreferences={onNavigate && (() => openList('tab=prefs'))}
-                onToggleRead={(n) => nt.read(n.id, !n.read)}
-              />
+              <div className="w-[100cqw]">
+                <NotificationList
+                  items={items}
+                  toggleDisabled={readingAll}
+                  onOpen={go}
+                  onUnread={onNavigate && (() => openList('unread=1'))}
+                  onPreferences={onNavigate && (() => openList('tab=prefs'))}
+                  onToggleRead={(n) => nt.read(n.id, !n.read)}
+                />
+              </div>
             )}
           </div>
-          <footer className="shrink-0 border-t border-ui-line px-3 py-2 text-right">
+          <footer className="flex shrink-0 justify-end px-4 pb-2">
             <button
               type="button"
               data-testid="bell-all"
-              className="ui-focus rounded px-1 text-xs font-semibold text-ui-accent-soft-fg hover:underline"
+              className="ui-focus rounded py-1 text-xs font-semibold text-ui-accent-soft-fg hover:underline"
               onClick={() => {
                 setOpen(false)
                 onNavigate?.('notifications')

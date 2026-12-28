@@ -1,3 +1,5 @@
+import { useSafeAuth } from '../../hooks/useSafeAuth.js'
+import { canExportStructured } from '../../utils/documentOwnership.js'
 import { useMemo, useState } from 'react'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { useConfirm } from '../../hooks/useDialogs.jsx'
@@ -102,6 +104,8 @@ function Status({ data, policy, q }) {
   )
 }
 
+const movesStage = new Set(['review', 'control', 'submit', 'approve', 'publish'])
+
 function WorkflowBody({
   workflow,
   projectId,
@@ -110,10 +114,14 @@ function WorkflowBody({
   selectedId,
   editing,
   onChanged,
+  office,
+  officeChanged,
   q,
   close,
 }) {
   const { data, userId, busy, refreshing, unavailable, error, refresh } = workflow
+  const [held, setHeld] = useState(false)
+  const auth = useSafeAuth()
   const policy = qdmsPolicy(data, userId, doc.ownerId)
   const [body, setBody] = useState('')
   const [target, setTarget] = useState('')
@@ -130,6 +138,12 @@ function WorkflowBody({
   async function run(action, payload) {
     if (disabled) return false
     setDone(false)
+    setHeld(false)
+    // Değişikliği olmayan dosya düzenleyicisi, aşama değişmeden önce kapatılır.
+    if (office && !officeChanged && movesStage.has(action) && (await office.release()) === false) {
+      setHeld(true)
+      return false
+    }
     const ok = await workflow.run(action, payload)
     if (ok) {
       setDone(true)
@@ -143,6 +157,7 @@ function WorkflowBody({
     <Modal
       open
       persistent
+      guarded
       dirty={dirty}
       maxWidth="max-w-3xl"
       title={q('title')}
@@ -166,7 +181,7 @@ function WorkflowBody({
             <IconRefresh size={14} />
             {q('refresh')}
           </Button>
-          {data?.rights?.canDownload && (
+          {data?.rights?.canDownload && canExportStructured(doc, projectId, auth) && (
             <Button size="sm" disabled={disabled} onClick={() => run('file')}>
               <IconDownload size={14} />
               {q('file')}
@@ -174,6 +189,11 @@ function WorkflowBody({
           )}
         </div>
         <div aria-live="polite">
+          {held && (
+            <p role="alert" className="rounded-lg bg-ui-err-bg p-3 text-ui-err">
+              {q('localEditorActive')}
+            </p>
+          )}
           {unavailable || (error && !(error === 'retryHint' && data?.pendingAction)) ? (
             <p role="alert" className="rounded-lg bg-ui-err-bg p-3 text-ui-err">
               {q(unavailable ? 'unavailable' : error)}
@@ -194,6 +214,9 @@ function WorkflowBody({
                 )}
                 {...{ data, policy, projectId, doc, q, run }}
                 editing={editing || Boolean(draft && !data.pendingAction)}
+                onSave={
+                  office && officeChanged ? () => office.save().then(() => refresh(true)) : null
+                }
                 disabled={disabled || !data.ready}
               />
             )}
@@ -319,6 +342,19 @@ export default function QdmsPanel(props) {
     (data?.stage === 'inactive' && !data.enabled && !unavailable)
   )
     return null
+  // Süreç bilgisi hiç alınamadıysa dış bağlantı düğmesi değil, yeniden deneme gösterilir.
+  if (unavailable && !data)
+    return (
+      <Button
+        size="sm"
+        variant="ghost"
+        title={q('processUnavailable')}
+        data-testid="process-retry"
+        onClick={() => void refresh(true)}
+      >
+        <IconRefresh size={14} /> {q('processRetry')}
+      </Button>
+    )
   // Existing processes retain access to local history and the lock even if the connection is off.
   if (!connected && !data?.managed && opened !== scope) {
     return (

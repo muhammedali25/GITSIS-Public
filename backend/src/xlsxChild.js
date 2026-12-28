@@ -1,4 +1,8 @@
 import { readZipEntries } from './zipUtil.js';
+import { excelJsInput } from './xlsxNamespace.js';
+import { isCoverSheet } from './importCover.js';
+import { requirementXlsxStructure, xlsxStructure } from './xlsxStructure.js';
+import { appendixImages, hidden, restrictedBook, visibleValue, workbookProjection } from './xlsxIngestionRich.js';
 
 const MAX_PREVIEW_SHEETS = 12;
 const MAX_PREVIEW_ROWS = 300;
@@ -23,15 +27,17 @@ function cellText(value) {
 
 function preview(workbook, _maxTextChars, maxResultBytes) {
   let bytes = 0;
-  const all = workbook.worksheets;
-  const sheets = all.slice(0, MAX_PREVIEW_SHEETS).map((ws) => {
+  const all = workbook.worksheets.filter((ws) => ws.state === 'visible');
+  const restricted = restrictedBook(workbook);
+  const previewSheets = all.slice(0, MAX_PREVIEW_SHEETS);
+  const sheets = previewSheets.map((ws) => {
     const totalRows = ws.rowCount;
     const rows = [];
     let widest = 0;
     for (let rowNumber = 1; rowNumber <= Math.min(totalRows, MAX_PREVIEW_ROWS); rowNumber++) {
       const row = ws.findRow(rowNumber);
       const width = Math.min(row?.cellCount ?? 0, MAX_PREVIEW_COLS);
-      const cells = Array.from({ length: width }, (_, index) => cellText(row.findCell(index + 1)?.value));
+      const cells = Array.from({ length: width }, (_, index) => cellText(visibleValue(ws, row, index + 1, restricted)));
       for (const cell of cells) bytes += Buffer.byteLength(cell);
       if (bytes > maxResultBytes) throw limitError();
       widest = Math.max(widest, width);
@@ -46,10 +52,15 @@ function preview(workbook, _maxTextChars, maxResultBytes) {
       truncatedCols: ws.columnCount > MAX_PREVIEW_COLS,
     };
   });
-  return { sheets, truncatedSheets: all.length > MAX_PREVIEW_SHEETS, totalSheets: all.length };
+  return {
+    sheets,
+    truncatedSheets: all.length > MAX_PREVIEW_SHEETS,
+    totalSheets: all.length,
+    structure: xlsxStructure(previewSheets),
+  };
 }
 
-function text(workbook, maxTextChars, _maxResultBytes, sheets) {
+function text(workbook, maxTextChars, _maxResultBytes, sheets, report, revision, projection) {
   const parts = [];
   let size = 0;
   const append = (line) => {
@@ -57,24 +68,52 @@ function text(workbook, maxTextChars, _maxResultBytes, sheets) {
     if (size > maxTextChars) throw limitError();
     if (!sheets) parts.push(line);
   };
-  for (const ws of workbook.worksheets) {
-    append(`# ${sheets ? ws.name.replace(/\r\n/g, '\n') : ws.name}`);
+  const restricted = restrictedBook(workbook);
+  const worksheets = workbook.worksheets.filter((ws) => ws.state === 'visible');
+  if (report) report.hidden = workbook.worksheets.length - worksheets.length;
+  const imported = [];
+  for (const ws of worksheets) {
+    const start = size ? size + 1 : 0;
+    append('# ' + ws.name.replace(/\r\n/g, '\n'));
     const rows = [];
+    const drawings = appendixImages(ws);
+    const numbers = new Set(drawings.keys());
     ws.eachRow((row) => {
-      const cells = Array.from({ length: row.cellCount }, (_, index) => {
-        const value = cellText(row.findCell(index + 1)?.value);
-        return sheets ? value.replace(/\r\n/g, '\n') : value;
-      });
+      if (!hidden(row)) numbers.add(row.number);
+    });
+    for (const number of [...numbers].sort((a, b) => a - b)) {
+      const row = ws.findRow(number);
+      const pictures = drawings.get(number) || [];
+      const cells = Array.from({ length: row?.cellCount || 0 }, (_, index) =>
+        cellText(visibleValue(ws, row, index + 1, restricted)).replace(/\r\n/g, '\n'),
+      );
       const length = cells.reduce((n, v) => n + v.length, Math.max(0, cells.length - 1));
       if (size + length > maxTextChars) throw limitError();
       // Keep real cell boundaries for test revisions. An instruction may itself
       // contain tabs or newlines. Do not use the truncated file-preview grid.
-      if (sheets) rows.push({ start: size + 1, cells });
-      append(cells.join('\t'));
-    });
-    if (sheets) sheets.push(rows);
+      const line = cells.join('\t');
+      const offset = size + 1;
+      if (sheets && row?.hasValues) rows.push({ start: offset, cells });
+      append(pictures.length && !line.trim() ? '[Görsel]' : line);
+      if (projection && rows.length <= 1000) rows.push({ number, start: offset, end: size, cells, pictures });
+    }
+    // Retain absolute text positions even when the cover sheet is omitted.
+    const cover = worksheets.length > 1 && isCoverSheet(ws.name);
+    if (projection && !cover) projection.add(ws, start, size, rows);
+    if (sheets && !cover) sheets.push(rows);
+    if (revision && !cover) imported.push(ws);
+    if (report) {
+      if (cover) report.covers++;
+      else {
+        report.names.push(ws.name);
+        imported.push(ws);
+      }
+    }
     append('');
   }
+  if (report) report.structure = xlsxStructure(imported);
+  if (revision) return { tables: sheets, structure: xlsxStructure(imported) };
+  if (projection) return projection.finish(parts.join('\n'));
   return sheets ?? parts.join('\n');
 }
 
@@ -153,11 +192,14 @@ async function run(mode, [maxInputBytes, maxExpandedBytes, maxEntries, maxResult
     );
     const { parseRequirementTable } = await import('./requirementTable.js');
     try {
-      const value = parseRequirementTable(
-        { originalname: 'table' + ext, buffer: input.subarray(split + 1) },
-        sheetName,
-        { headerRow, encoding, delimiter, ...(reimport === true ? { maxRows: 5000, maxBytes: maxResultBytes } : {}) },
-      );
+      const buffer = input.subarray(split + 1);
+      const value = parseRequirementTable({ originalname: 'table' + ext, buffer }, sheetName, {
+        headerRow,
+        encoding,
+        delimiter,
+        ...(reimport === true ? { maxRows: 5000, maxBytes: maxResultBytes } : {}),
+      });
+      if (ext.toLowerCase() === '.xlsx') value.structure = requirementXlsxStructure(buffer, value.sheets.length);
       const response = JSON.stringify({ ok: true, value });
       return Buffer.byteLength(response) > maxResultBytes ? { error: 'limit' } : response;
     } catch (error) {
@@ -167,12 +209,27 @@ async function run(mode, [maxInputBytes, maxExpandedBytes, maxEntries, maxResult
   }
   const { default: ExcelJS } = await import('exceljs');
   const workbook = new ExcelJS.Workbook();
+  let blockPictures = false;
   try {
     const buffer = await readInput(maxInputBytes);
     const entries = readZipEntries(buffer, { maxEntries, maxTotalBytes: maxExpandedBytes });
     // Verify actual expansion and integrity one entry at a time before ExcelJS loads the ZIP.
-    for (const entry of entries) entry.read(Math.max(1, entry.size));
-    await workbook.xlsx.load(buffer);
+    for (const entry of entries) {
+      const data = entry.read(Math.max(1, entry.size));
+      // ExcelJS drops non-visual drawing flags. Do not guess which media
+      // part a hidden object refers to, or unhide default-hidden rows.
+      if (
+        /^xl\/drawings\/[^/]+\.xml$/.test(entry.name) &&
+        /(?:\shidden\s*=\s*["'](?:1|true)["']|<(?:[\w.-]+:)?srcRect\b[^>]*\s[tlbr]\s*=)/i.test(data.toString())
+      )
+        blockPictures = true;
+      if (
+        /^xl\/worksheets\/[^/]+\.xml$/.test(entry.name) &&
+        /\szeroHeight\s*=\s*["'](?:1|true)["']/i.test(data.toString())
+      )
+        throw new Error('Unavailable row visibility');
+    }
+    await workbook.xlsx.load(excelJsInput(buffer, entries));
   } catch (error) {
     return { error: error?.status === 413 ? 'limit' : 'invalid' };
   }
@@ -180,10 +237,18 @@ async function run(mode, [maxInputBytes, maxExpandedBytes, maxEntries, maxResult
   try {
     const handlers = {
       preview,
+      structure: (book) => xlsxStructure(book.worksheets),
+      'rich-source': (...args) => text(...args, null, null, false, workbookProjection(workbook, false, blockPictures)),
+      'rich-material': (...args) => text(...args, null, null, false, workbookProjection(workbook, true, blockPictures)),
       text,
       trace,
       'trace-import': (...args) => trace(...args, true),
       'test-revision': (...args) => text(...args, []),
+      'test-revision-preview': (...args) => text(...args, [], null, true),
+      'test-import': (...args) => {
+        const report = { names: [], hidden: 0, covers: 0 };
+        return { report, tables: text(...args, [], report) };
+      },
     };
     const response = JSON.stringify({ ok: true, value: handlers[mode](workbook, maxTextChars, maxResultBytes) });
     if (Buffer.byteLength(response) > maxResultBytes) throw limitError();

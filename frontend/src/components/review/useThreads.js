@@ -36,7 +36,12 @@ export function isUnread(thread, userId, seen) {
   return !at || new Date(thread.lastActivityAt).getTime() > new Date(at).getTime()
 }
 
-export function useThreads(projectId, entityType, entityId, { enabled = true, actionScope } = {}) {
+export function useThreads(
+  projectId,
+  entityType,
+  entityId,
+  { enabled = true, actionScope, onMutated } = {},
+) {
   const [state, setState] = useState({ threads: [], loading: true, error: null })
   const seq = useRef(0)
   const load = useCallback(async () => {
@@ -69,10 +74,15 @@ export function useThreads(projectId, entityType, entityId, { enabled = true, ac
     async (fn) => {
       const scope = actionScope?.()
       const out = await fn(scope ? [scope] : [])
-      if (!scope?.signal.aborted) await load()
+      if (!scope?.signal.aborted) {
+        // Invalidate the row counters after a committed write, never on a read
+        // or a tab switch. The panel and the document have separate queries.
+        void onMutated?.()
+        await load()
+      }
       return out
     },
-    [load, actionScope],
+    [load, actionScope, onMutated],
   )
 
   return {

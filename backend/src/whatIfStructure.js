@@ -27,6 +27,8 @@ function stateOf({
   allowLockedParent = false,
   allowLockedEndpoints = false,
   linkAllowed,
+  linkClosed,
+  canDetach,
   canDelete,
 }) {
   const state = {
@@ -36,6 +38,8 @@ function stateOf({
     allowLockedParent,
     allowLockedEndpoints,
     linkAllowed,
+    linkClosed,
+    canDetach,
     canDelete,
   };
   for (const source of nodes) {
@@ -64,6 +68,8 @@ const copyState = (s) => ({
   allowLockedParent: s.allowLockedParent,
   allowLockedEndpoints: s.allowLockedEndpoints,
   linkAllowed: s.linkAllowed,
+  linkClosed: s.linkClosed,
+  canDetach: s.canDetach,
   canDelete: s.canDelete,
   nodes: new Map([...s.nodes].map(([k, v]) => [k, clone(v)])),
   links: new Map([...s.links].map(([k, v]) => [k, clone(v)])),
@@ -130,6 +136,8 @@ function validateLink(s, from, to, type) {
   );
   if (!result?.ok) fail(result?.code || 'LINK_RULE_FORBIDDEN');
 }
+// Senaryoda eklenen bağın tarihi yoktur, en yeni sayılır.
+const linkAge = (e) => (e.createdAt ? new Date(e.createdAt).getTime() : Number.MAX_SAFE_INTEGER);
 const edgeIsPrimary = (s, e) =>
   e.type === s.model.treeLinkType &&
   s.nodes.get(e.to)?.entityType === 'requirement' &&
@@ -264,7 +272,13 @@ function apply(s, op, blocked, reserved, options) {
       to = resolve(s, op.to, blocked);
     if (s.linkAllowed) {
       if (!s.linkAllowed(op.type, from, to)) fail('PERMISSION_DENIED');
-      if ((from.locked || to.locked) && !s.allowLockedEndpoints) fail('LOCKED_ENDPOINT');
+      // Ekleme ve kaldırma kuralı ayrıdır (linkStage.js).
+      if (
+        op.kind === 'link_remove' && s.linkClosed
+          ? s.linkClosed(from) || s.linkClosed(to)
+          : (from.locked || to.locked) && !s.allowLockedEndpoints
+      )
+        fail('LOCKED_ENDPOINT');
     } else {
       mutable(from);
       mutable(to);
@@ -298,13 +312,18 @@ function apply(s, op, blocked, reserved, options) {
               node.entityType === 'requirement' &&
               s.model.primaryParentTypesOf(to.type).includes(node.type) &&
               (node.clearanceLevel ?? 1) <= (to.clearanceLevel ?? 1),
-          );
-        if (candidates.length !== 1) fail('PRIMARY_LINK_REQUIRED');
-        if (candidates[0].edge.readable !== true) fail('TARGET_UNAVAILABLE');
-        validateParent(s, to, candidates[0].node);
-        to.parentId = candidates[0].node.localKey
-          ? `local:${candidates[0].node.localKey}`
-          : candidates[0].node.entityId;
+          )
+          .sort((a, b) => linkAge(a.edge) - linkAge(b.edge) || (a.edge.id < b.edge.id ? -1 : 1));
+        // hierarchy.js beforePrimaryLinkRemovalTx ile aynı: döngü kurmayan en eski bağ, yoksa üstsüz.
+        const next = candidates.find(({ node }) => ![node, ...ancestors(s, node)].some((n) => keyOf(n) === keyOf(to)));
+        if (!next) {
+          if (!(s.canDetach ? s.canDetach(to) : to.editable === true)) fail('PERMISSION_DENIED');
+          to.parentId = null;
+        } else {
+          if (next.edge.readable !== true) fail('TARGET_UNAVAILABLE');
+          validateParent(s, to, next.node);
+          to.parentId = next.node.localKey ? `local:${next.node.localKey}` : next.node.entityId;
+        }
       }
       s.links.delete(existing[0].id);
     }

@@ -5,6 +5,40 @@ import { getModel, REQUIREMENT_TYPE_KEY, TEST_TYPE_KEY, TREE_LINK_TYPE, VERIFICA
 
 const traceKinds = ['satisfies', 'derived', 'verifies'];
 
+// The map runs from test document to requirements document. Only exclusive
+// node kinds are conclusive. Never infer a direction from counts or labels.
+function onlyItemKind(type, purpose, kind, other) {
+  const kinds = type?.nodeKinds;
+  return (
+    (type?.authoringPurpose == null || type.authoringPurpose === purpose) &&
+    Array.isArray(kinds) &&
+    kinds.includes(kind) &&
+    !kinds.includes(other)
+  );
+}
+
+export async function reversedVerificationTx(tx, pid, from, to) {
+  if (!from.typeKey || !to.typeKey || from.typeKey === to.typeKey || from.cloudUrl || to.cloudUrl) return false;
+  const types = await tx.documentType.findMany({
+    where: { projectId: pid, key: { in: [from.typeKey, to.typeKey] } },
+    select: { key: true, nodeKinds: true, authoringPurpose: true },
+  });
+  return (
+    onlyItemKind(
+      types.find((t) => t.key === from.typeKey),
+      'requirement',
+      'requirement',
+      'testItem',
+    ) &&
+    onlyItemKind(
+      types.find((t) => t.key === to.typeKey),
+      'test',
+      'testItem',
+      'requirement',
+    )
+  );
+}
+
 export function itemLinkTypeFor(model, kind) {
   if (kind === 'satisfies' || kind === 'derived')
     return model.linkType(TREE_LINK_TYPE)?.isActive && model.treeLinkType === TREE_LINK_TYPE ? TREE_LINK_TYPE : null;

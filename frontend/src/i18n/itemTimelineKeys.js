@@ -22,8 +22,8 @@ const rows = [
   ['kind.testRun', 'Test koşumu', 'Test run'],
   ['kind.defect', 'Kusur', 'Defect'],
   ['kind.baseline', 'Baseline', 'Baseline'],
-  ['kind.suspect', 'Şüpheli bağ', 'Suspect link'],
-  ['kind.thread', 'Tartışma', 'Discussion'],
+  ['kind.suspect', 'Şüpheli bağlantı', 'Suspect link'],
+  ['kind.thread', 'Yorum', 'Comment'],
   ['kind.structure', 'Yapı değişikliği', 'Structural change'],
   ['version.created', 'Sürüm {n} oluşturuldu', 'Version {n} created'],
   ['version.changed', 'Sürüm {n} kaydedildi', 'Version {n} recorded'],
@@ -46,10 +46,12 @@ const rows = [
   ['proposal.superseded', 'Önerinin yerini yeni bir öneri aldı', 'Proposal superseded'],
   ['changeRequest.targeted', 'Talep kapsamına alındı', 'Added to request scope'],
   ['changeRequest.implemented', 'Talep uygulandı', 'Request implemented'],
-  ['suspect.marked', 'Bağ şüpheli olarak işaretlendi', 'Link marked as suspect'],
-  ['suspect.cleared', 'Şüpheli bağ temizlendi', 'Suspect link cleared'],
-  ['thread.opened', 'Tartışma açıldı', 'Discussion opened'],
-  ['thread.resolved', 'Tartışma çözüldü', 'Discussion resolved'],
+  ['suspect.marked', 'Bağlantı şüpheli olarak işaretlendi', 'Link marked as suspect'],
+  ['suspect.cleared', 'Şüpheli bağlantı temizlendi', 'Suspect link cleared'],
+  ['thread.opened', 'Yorum eklendi', 'Comment added'],
+  ['thread.resolved', 'Yorum çözüldü', 'Comment resolved'],
+  ['thread.reply', 'Yoruma yanıt eklendi', 'Reply added to comment'],
+  ['thread.reviewReply', 'Gözden geçirme notuna yanıt eklendi', 'Reply added to review note'],
 ]
 
 export const ITEM_TIMELINE_STRINGS = {

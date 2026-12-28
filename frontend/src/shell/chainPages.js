@@ -43,6 +43,16 @@ export const CHAIN_PAGES = [
   ...METRICS_ENTRIES,
   ...HAZARD_ENTRIES,
   ...LINK_WORKBENCH_ENTRIES,
+  // Ürün ağacından önce durur: ikisi de Doküman haritasının ardına yerleşir, sonra gelen öne geçer.
+  {
+    key: 'document-compatibility',
+    workspace: 'docs',
+    labelKey: 'shell.nav.wordTemplates',
+    Component: lazy(() => import('../pages/DocumentCompatibility.jsx')),
+    permission: { key: 'read' },
+    ownTitle: true,
+    navAfter: 'spec-documents',
+  },
   ...PRODUCT_TREE_ENTRIES,
   {
     key: 'interface-management',
@@ -51,16 +61,8 @@ export const CHAIN_PAGES = [
     subKey: 'ifm.help',
     Component: lazy(() => import('../pages/InterfaceManagement.jsx')),
     permission: { key: 'read' },
+    feature: 'engineering',
     ownTitle: true,
     navAfter: 'product-tree',
-  },
-  {
-    key: 'document-compatibility',
-    workspace: 'docs',
-    labelKey: 'page.documentCompatibility.title',
-    Component: lazy(() => import('../pages/DocumentCompatibility.jsx')),
-    permission: { key: 'read' },
-    ownTitle: true,
-    navAfter: 'interface-management',
   },
 ]

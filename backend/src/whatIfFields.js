@@ -4,6 +4,7 @@ import { bad } from './chainCommon.js';
 import { FIELD_DEFS, fieldDef, fieldValue, normalizeProposedValue } from './reviewCommon.js';
 import { cleanRichText } from './sanitize.js';
 import { collectRichRefs } from './richRefs.js';
+import { itemRichHtml, tadHtml } from './tadRich.js';
 
 export const whatIfEditFields = Object.fromEntries(
   Object.entries(FIELD_DEFS).map(([entity, defs]) => [entity, Object.keys(defs)]),
@@ -16,6 +17,29 @@ export const supportedField = (entity, field) =>
     typeof field === 'string' &&
     /^attributes\.[a-z0-9_]{1,64}$/i.test(field) &&
     !['__proto__', 'prototype', 'constructor'].includes(field.slice(11)));
+
+// Scenario drafts are shared, and only descriptions and clauses have their sources
+// checked. Formatted test text may keep its links and pictures but not gain new ones.
+export function assertNoNewRefs(value, row) {
+  const html = tadHtml(value);
+  if (html === null) return;
+  const known = collectRichRefs(itemRichHtml(row));
+  const next = collectRichRefs(html);
+  if (Object.keys(next).some((set) => [...next[set]].some((id) => !known[set].has(id))))
+    throw bad(
+      'Bu alana senaryoda yeni bağlantı veya görsel eklenemez. Testin kendisinde ekleyin.',
+      400,
+      'INVALID_FIELD',
+    );
+}
+
+// Checked only for operations that are new or changed. A saved plan stays editable
+// when the test has since lost a link that an untouched operation still carries.
+export function assertOperationRefs(op, target, stored) {
+  if (op.target.entityType !== 'testcase') return;
+  const def = fieldDef({ entityType: 'testcase', kind: target.kind, row: target }, op.field);
+  assertNoNewRefs(def.kind === 'json' ? JSON.parse(stored) : def.kind === 'text' ? stored : null, target);
+}
 
 // Keep structured proposal values native on the wire, canonical proposal storage as text in the DB.
 export function prepareValue(op, target) {

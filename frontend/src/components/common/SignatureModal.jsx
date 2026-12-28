@@ -3,7 +3,7 @@
 //  Kim imzaliyor, hangi kayit/kod ve imzanin anlami (onay/red) gosterilir.
 //  Parola yalnizca bu bilesenin yerel state'indedir; modal kapaninca silinir.
 // ============================================================================
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import Modal from './Modal.jsx'
 import { explicitSubmit } from '../ui/explicitSubmit.js'
 import { useLang } from '../../context/LanguageContext.jsx'
@@ -25,6 +25,7 @@ export default function SignatureModal({
   maxWidth = 'max-w-md',
 }) {
   const { t } = useLang()
+  const formId = useId()
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -62,8 +63,35 @@ export default function SignatureModal({
       onClose={busy ? () => {} : onCancel}
       title={title || t('signature.title')}
       maxWidth={maxWidth}
+      footer={
+        <>
+          <button
+            type="submit"
+            form={formId}
+            disabled={busy || !password || submitDisabled}
+            className="btn-primary"
+            data-testid="signature-submit"
+          >
+            {t('signature.sign')}
+          </button>
+          <button
+            type="button"
+            onClick={onCancel}
+            disabled={busy}
+            className="btn-secondary"
+            data-testid="signature-cancel"
+          >
+            {t('form.cancel')}
+          </button>
+        </>
+      }
     >
-      <form {...explicitSubmit(submit)} className="space-y-3" data-testid="signature-form">
+      <form
+        id={formId}
+        {...explicitSubmit(submit)}
+        className="space-y-3"
+        data-testid="signature-form"
+      >
         <p className="text-sm text-slate-600 dark:text-slate-300">{t('signature.intro')}</p>
         <dl className="space-y-1 rounded-lg bg-slate-50 px-3 py-2 text-sm dark:bg-slate-800/60">
           <div className="flex gap-2">
@@ -103,25 +131,6 @@ export default function SignatureModal({
             {error}
           </p>
         )}
-        <div className="ui-dialog-actions pt-1">
-          <button
-            type="submit"
-            disabled={busy || !password || submitDisabled}
-            className="btn-primary"
-            data-testid="signature-submit"
-          >
-            {t('signature.sign')}
-          </button>
-          <button
-            type="button"
-            onClick={onCancel}
-            disabled={busy}
-            className="btn-secondary"
-            data-testid="signature-cancel"
-          >
-            {t('form.cancel')}
-          </button>
-        </div>
       </form>
     </Modal>
   )

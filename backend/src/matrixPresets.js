@@ -295,6 +295,12 @@ export function effectiveSpec(preset, body = {}) {
   if (!['item', 'chain'].includes(rows))
     throw bad("rows 'item' ya da 'chain' olmalıdır.", 400, 'MATRIX_BAD_SCOPE', { rows });
   const scope = { ...(preset?.scope || {}), ...(body.scope || {}) };
+  // TİDM'de müşteri kapsamı yalnız proje varsayılanıdır. Belge tablosu test
+  // satırlarını da isteyebilir, ancak uyumun çapası her zaman gereksinimdir.
+  if (preset?.key === 'tidm' && rows === 'item' && scope.documentIds?.length) {
+    scope.customer = false;
+    scope.includeTests = false;
+  }
   return {
     preset: preset?.key ?? null,
     rows,

@@ -1,4 +1,6 @@
 import { availableVersion } from './documentVersion.js';
+import { appendixRows } from './appendixExport.js';
+import { linkedDocuments, publicReference } from './documentReferences.js';
 // QDMS dosyası ve resmi belge baseline'ı aynı tam yakalamadan türetilir.
 // Proje kilidi ve işlem sınırı çağıranda. Bu modül dosya veya süreç kaydı yazmaz.
 import { createHash } from 'node:crypto';
@@ -9,8 +11,9 @@ import { allowedTypes, permits, userPermissions } from './permissions.js';
 import { captureDocumentItems, sha256, stable } from './docBaselineCapture.js';
 import { assertOfficeExport, readOfficeArtifact } from './euroOfficeArtifact.js';
 import { computeItemsHash } from './baselines.js';
-import { cmsConfig, validNumber } from './cmsAdapter.js';
+import { bridgeProjects, cmsConfig, validNumber } from './cmsAdapter.js';
 import { collectRichRefs } from './richRefs.js';
+import { itemRichHtml } from './tadRich.js';
 import { bindWordSource, freezeWordPublication, publicationCover } from './wordPublication.js';
 import {
   assertBaselineManager,
@@ -21,7 +24,7 @@ import {
 } from './docBaselines.js';
 
 const changed = () => bad('Onaya gönderilen doküman değişti.', 409, 'QDMS_SOURCE_CHANGED');
-const hidden = () => bad('Belgenin tamamına okuma erişimi gerekiyor.', 403, 'HIDDEN_CONTENT');
+const hidden = () => bad('Dokümanın tamamına okuma erişimi gerekiyor.', 403, 'HIDDEN_CONTENT');
 const incomplete = () => bad('Onay dosyası eksik. İçeriği ve şablonu inceleyin.', 409, 'QDMS_INCOMPLETE');
 const mismatch = () => bad('Kayıtlı QDMS onayı doğrulanamadı.', 409, 'QDMS_APPROVAL_MISMATCH');
 
@@ -34,7 +37,7 @@ function projectOf(req, doc) {
     (req.params?.pid && req.params.pid !== pid) ||
     (req.projectAccess?.projectId && req.projectAccess.projectId !== pid)
   )
-    throw bad('Belgeye erişim yetkiniz yok.', 403, 'PERMISSION_DENIED');
+    throw bad('Dokümana erişim yetkiniz yok.', 403, 'PERMISSION_DENIED');
   return pid;
 }
 
@@ -53,7 +56,7 @@ export async function availableLabel(db, pid, doc, numeric = false) {
     ? availableVersion(doc.versionLabel, used)
     : suggestVersionLabel(doc.versionLabel?.trim() || DEFAULT_VERSION_LABEL, used);
   if (used.has(candidate) || candidate.length > 40)
-    throw bad('Uygun doküman versiyonu belirlenemedi.', 409, 'VERSION_LABEL_USED');
+    throw bad('Uygun doküman sürümü belirlenemedi.', 409, 'VERSION_LABEL_USED');
   return candidate;
 }
 
@@ -120,8 +123,15 @@ async function cmsProof(db, doc, initial = false) {
       where: { id, projectId, number, claimKey: number, status: 'used' },
       select: { allocationId: true },
     }));
-  if (!receipt?.allocationId || !validNumber(number, config?.enabled ? config.projectCode : number.slice(3, 7)))
-    throw bad('Belge numarasının CMS tahsisini doğrulayın.', 409, 'CMS_ALLOCATION_REQUIRED');
+  if (
+    !receipt?.allocationId ||
+    !validNumber(
+      number,
+      config?.enabled ? config.projectCode : number.slice(3, 7),
+      bridgeProjects().includes(projectId),
+    )
+  )
+    throw bad('Doküman numarasının CMS tahsisini doğrulayın.', 409, 'CMS_ALLOCATION_REQUIRED');
   return sha256(stable([projectId, doc.id, number, id, receipt.allocationId]));
 }
 
@@ -154,7 +164,7 @@ async function wordInputs(db, doc, cap, templateId) {
   const ids = new Set();
   for (const { entityType, data } of cap.items) {
     if (!['documentNode', 'requirement', 'testcase'].includes(entityType)) continue;
-    for (const id of collectRichRefs(entityType === 'documentNode' ? data.body : data.description).fileIds) {
+    for (const id of collectRichRefs(entityType === 'documentNode' ? data.body : itemRichHtml(data)).fileIds) {
       ids.add(id);
       if (ids.size > DOC_LIMITS.maxImageCount) throw incomplete();
     }
@@ -185,6 +195,20 @@ async function wordInputs(db, doc, cap, templateId) {
   };
 }
 
+async function approvedAppendices(db, projectId, documentId, level, perms) {
+  const linked = await linkedDocuments(db, {
+    projectId,
+    documentId,
+    level,
+    perms,
+    approved: true,
+    withRelations: true,
+  });
+  const result = appendixRows(linked).map(publicReference);
+  if (result.length > 100) throw incomplete();
+  return result;
+}
+
 function readSource(db, req, doc, evidence, options) {
   const actorLevel = req.auth?.clearanceLevel;
   const level = isValidClearanceLevel(actorLevel)
@@ -198,7 +222,7 @@ function readSource(db, req, doc, evidence, options) {
 function capturedParticipants(cap, req, versionLabel, people) {
   const root = cap.items.find((it) => it.entityType === 'document' && it.data.root)?.data;
   if (!root || root.ownerId !== actorOf(req))
-    throw bad('Yalnız belge sahibi onaya gönderebilir.', 403, 'QDMS_OWNER_ONLY');
+    throw bad('Yalnız doküman sahibi onaya gönderebilir.', 403, 'QDMS_OWNER_ONLY');
   if (!versionLabel || root.versionLabel !== versionLabel) throw changed();
   return { ...people, preparedBy: root.ownerName?.trim() || null, revision: root.versionLabel };
 }
@@ -206,15 +230,15 @@ function capturedParticipants(cap, req, versionLabel, people) {
 async function captureInScope(db, req, doc, evidence, { submission, preparing, fixedLabel, localWord } = {}) {
   const pid = projectOf(req, doc);
   const perms = await userPermissions(db, req);
-  if (!permits(perms, 'read')) throw bad('Belge okuma izni gerekiyor.', 403, 'PERMISSION_DENIED');
+  if (!permits(perms, 'read')) throw bad('Doküman okuma izni gerekiyor.', 403, 'PERMISSION_DENIED');
   const fresh = await db.document.findFirst({ where: { id: doc.id, projectId: pid } });
-  if (!fresh) throw bad('Belge bulunamadı.', 404, 'DOCUMENT_NOT_FOUND');
+  if (!fresh) throw bad('Doküman bulunamadı.', 404, 'DOCUMENT_NOT_FOUND');
   assertClearance(fresh.clearanceLevel);
   const pending = await db.documentPendingChange.findFirst({
     where: { projectId: pid, documentId: fresh.id, status: 'pending' },
     select: { id: true },
   });
-  if (pending) throw bad('Önce bekleyen belge değişikliklerini sonuçlandırın.', 409, 'PENDING_CHANGES');
+  if (pending) throw bad('Önce bekleyen doküman değişikliklerini sonuçlandırın.', 409, 'PENDING_CHANGES');
 
   const { DOC_LIMITS } = await import('./docExport.js');
   // Match captureDocumentItems: conversion retains the original text outline
@@ -253,7 +277,7 @@ async function captureInScope(db, req, doc, evidence, { submission, preparing, f
     nodes.length !== cap.nodeIds.length ||
     cap.items.filter((it) => it.entityType === 'documentNode').length !== nodes.length
   )
-    throw bad('Belge ana hattı eksiksiz yakalanamadı.', 409, 'QDMS_INCOMPLETE');
+    throw bad('Dokümanın yapısı eksiksiz yakalanamadı.', 409, 'QDMS_INCOMPLETE');
   if (cap.items.filter((it) => it.entityType === 'link' || it.entityType === 'externalLink').length !== expectedLinks)
     throw incomplete();
   const readable = {
@@ -279,6 +303,7 @@ async function captureInScope(db, req, doc, evidence, { submission, preparing, f
     const inputs = await wordInputs(db, fresh, cap, selection.templateId);
     if (submission) {
       verificationEvidence.submission = { ...submission, wordParticipants, inputs, outside: [...outside.values()] };
+      verificationEvidence.submission.appendices = await approvedAppendices(db, pid, fresh.id, cap.clearance, perms);
     } else if (inputs.hash !== selection.inputs.hash || stable(wordParticipants) !== stable(selection.wordParticipants))
       throw changed();
   }
@@ -324,10 +349,10 @@ export async function renderQdmsDocx(req, doc, { versionLabel, templateId }) {
     },
   });
   if (state?.projectId !== pid || state.stage !== 'preparing' || state.fileHash)
-    throw bad('Belge dosya hazırlama aşamasında değil.', 409, 'QDMS_STAGE');
+    throw bad('Doküman dosya hazırlama aşamasında değil.', 409, 'QDMS_STAGE');
   const source = await readSource(prisma, req, doc, state.verificationEvidence, { preparing: true });
   if (source.fresh.ownerId !== actorOf(req))
-    throw bad('Yalnız belge sahibi onaya gönderebilir.', 403, 'QDMS_OWNER_ONLY');
+    throw bad('Yalnız doküman sahibi onaya gönderebilir.', 403, 'QDMS_OWNER_ONLY');
   if (
     source.versionLabel !== versionLabel ||
     (state.templateId || null) !== (templateId || null) ||
@@ -340,6 +365,7 @@ export async function renderQdmsDocx(req, doc, { versionLabel, templateId }) {
   const { renderCapturedDocx } = await import('./docExport.js');
   const submission = state.verificationEvidence?.submission;
   source.wordParticipants = submission?.wordParticipants ?? capturedParticipants(source.cap, req, versionLabel);
+  source.appendices = submission?.appendices;
   return withAccessScope(source.clearanceLevel, () =>
     renderCapturedDocx(pid, source, submission?.inputs.templateId ?? templateId),
   );
@@ -424,6 +450,13 @@ export async function assertQdmsAccess(db, req, doc, flow, readers) {
     return;
   }
   const { fileIds, templateId } = evidence.submission.inputs;
+  // Prior submissions carry no appendix snapshot. Never enrich them with today's links.
+  if (evidence.submission.appendices) {
+    for (const permissions of new Set(readers)) {
+      const now = await approvedAppendices(db, projectId, doc.id, clearanceLevel, permissions);
+      if (stable(now) !== stable(evidence.submission.appendices)) throw changed();
+    }
+  }
   if (evidence.cmsHash !== (await cmsProof(db, doc))) throw changed();
   const scope = { projectId, clearanceLevel: { lte: clearanceLevel } };
   if (
@@ -595,7 +628,7 @@ export async function publishLocalVersion(tx, req, doc, flow) {
   await tx.$queryRaw`SELECT set_config('gitsis.qdms_publish', ${doc.id}, true)`;
   const { snap } = await persistDocumentBaseline(tx, req, pid, [source.fresh], {
     name: `GİTSİS • ${doc.code} • ${flow.versionLabel}`,
-    reason: 'Onaylı dokümanın GİTSİS konfigürasyon kütüphanesine aktarımı',
+    reason: 'Onaylanan doküman yayımlandı',
     versionLabel: flow.versionLabel,
     capture: source.cap,
     blocking: policy.baselineRequiresApproved,
@@ -651,7 +684,7 @@ export async function createQdmsBaseline(tx, req, doc, flow) {
   const { versionLabel, sourceHash } = stored;
   const { snap } = await persistDocumentBaseline(tx, req, pid, [source.fresh], {
     name: `QDMS • ${source.fresh.code} • ${versionLabel} • ${sourceHash.slice(0, 12)}`,
-    reason: 'QDMS sürecinde onaylanan belgenin yayımlanması',
+    reason: 'QDMS sürecinde onaylanan dokümanın yayımlanması',
     versionLabel,
     capture: source.cap,
     qdms: approvalRecord(stored, stored.revision),

@@ -1,4 +1,6 @@
 import { useLayoutEffect } from 'react'
+import { setOrigin } from '../utils/glassMotion.js'
+import { themeTraits } from '../utils/themeTraits.js'
 
 const inset = 8
 const clamp = (value, min, max) => Math.max(min, Math.min(value, max))
@@ -39,7 +41,11 @@ export default function useViewportPopup(
       }
       popup.style.bottom = ''
       const anchor = point || trigger.getBoundingClientRect()
-      const panel = popup.getBoundingClientRect()
+      // Büyüyerek açılan katmanın ölçüsü dönüşümden etkilenmesin.
+      const { glass } = themeTraits()
+      const panel = glass
+        ? { width: popup.offsetWidth, height: popup.offsetHeight }
+        : popup.getBoundingClientRect()
       const left =
         align === 'center'
           ? anchor.left + (anchor.width - panel.width) / 2
@@ -55,8 +61,11 @@ export default function useViewportPopup(
       // İpucu tetikleyiciyi örtse bile tıklamayı engellemez. Taşarsa kaydırılabilir.
       if (passThrough)
         popup.style.pointerEvents = popup.scrollHeight > popup.clientHeight ? 'auto' : 'none'
-      popup.style.left = `${clamp(left, startX, endX - panel.width)}px`
-      popup.style.top = `${clamp(top, startY, endY - panel.height)}px`
+      const x = clamp(left, startX, endX - panel.width)
+      const y = clamp(top, startY, endY - panel.height)
+      popup.style.left = `${x}px`
+      popup.style.top = `${y}px`
+      if (glass) setOrigin(popup, anchor, x, y)
       popup.style.visibility = 'visible'
     }
 

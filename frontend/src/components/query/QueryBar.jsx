@@ -5,6 +5,7 @@
 //  (şema bir kez, değer için `suggest`); Enter çalıştırır. Tablo besleme `useQueryTable` ile sayfada yapılır; bu bileşen
 //  yalnız yazma / gösterim yüzeyidir. Klavye: ↑ ↓ öneri, Enter / Tab uygular, Esc kapatır; combobox / listbox aria.
 // ============================================================================
+import { BAR_ICONS } from '../common/actionIcons.js'
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useAuth } from '../../context/AuthContext.jsx'
 import { useLang } from '../../context/LanguageContext.jsx'
@@ -96,6 +97,7 @@ function QueryBarInner({
   const helpId = `${uid}-help`
   const inputRef = useRef(null)
   const hlRef = useRef(null)
+  const blurTimer = useRef(null)
   const [draft, setDraft] = useState(value || '')
   const [caret, setCaret] = useState((value || '').length)
   const [open, setOpen] = useState(false)
@@ -153,6 +155,12 @@ function QueryBarInner({
   )
 
   // --- Öneriler ----------------------------------------------------------------
+  const cancelBlur = useCallback(() => {
+    clearTimeout(blurTimer.current)
+    blurTimer.current = null
+  }, [])
+  useEffect(() => cancelBlur, [cancelBlur])
+
   const ctx = useMemo(
     () => (schema ? completionContext(draft, caret, schema) : null),
     [draft, caret, schema],
@@ -388,8 +396,17 @@ function QueryBarInner({
                 onClick={track}
                 onSelect={track}
                 onScroll={syncScroll}
-                onFocus={() => setOpen(true)}
-                onBlur={() => setTimeout(() => setOpen(false), 120)}
+                onFocus={() => {
+                  cancelBlur()
+                  setOpen(true)
+                }}
+                onBlur={() => {
+                  cancelBlur()
+                  blurTimer.current = setTimeout(() => {
+                    blurTimer.current = null
+                    setOpen(false)
+                  }, 120)
+                }}
                 className={`${MONO} relative h-full w-full min-w-0 bg-transparent pr-2.5 text-transparent caret-ui-text outline-none selection:bg-ui-accent/30 placeholder:text-ui-text-3`}
               />
             </div>
@@ -496,9 +513,11 @@ function QueryBarInner({
           aria-expanded={helpOpen}
           aria-controls={helpId}
           data-testid="query-help-toggle"
+          data-icon-only=""
           onClick={() => setHelpOpen((v) => !v)}
           className="ui-focus inline-flex h-9 items-center rounded-md border border-ui-field bg-ui-surface px-2.5 text-[13px] font-semibold text-ui-text hover:bg-ui-surface-2"
         >
+          <BAR_ICONS.help size={16} />
           {t('qry.help')}
         </button>
       </div>

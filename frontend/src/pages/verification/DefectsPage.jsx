@@ -31,7 +31,7 @@ import { paginate, sortRows } from '../../utils/viewConfig.js'
 const FIELD =
   'ui-focus h-8 rounded-md border border-ui-field bg-ui-surface px-2 text-[13px] text-ui-text'
 
-export default function DefectsPage() {
+export default function DefectsPage({ onNavigate }) {
   const { t } = useLang()
   const { projectId, testCases, requirements } = useApp()
   const { can, isProjectLead } = useAuth()
@@ -149,9 +149,9 @@ export default function DefectsPage() {
   }
 
   return (
-    <div className="mx-auto w-full max-w-7xl p-4" data-testid="defects-page">
+    <div data-testid="defects-page">
       <div className="gx-page-bar">
-        <h1 className="text-base font-bold text-ui-text">{t('s10.def.title')}</h1>
+        <h1 className="text-base font-bold tracking-tight text-ui-text">{t('s10.def.title')}</h1>
         <ListViewBar view={vw} catalog={catalog} canShare={isProjectLead} />
       </div>
       <div className="mb-3 mt-3">
@@ -315,8 +315,9 @@ export default function DefectsPage() {
         >
           {selected ? (
             <DefectPanel
-              key={selected}
+              key={JSON.stringify([projectId, selected])}
               defectId={selected}
+              onNavigate={onNavigate}
               canExecute={canExecute}
               onChanged={() => (qb.active ? qb.refetch() : load())}
               onClose={() => open(null)}

@@ -9,7 +9,7 @@
 //  coklu atamada satiri sisirdigi icin tek yeri burasidir.
 // ============================================================================
 import { useEffect, useId, useMemo, useState } from 'react'
-import { useInRouterContext, useLocation } from 'react-router-dom'
+import { useItemAddress } from '../../hooks/useItemAddress.js'
 import Modal from './Modal.jsx'
 import RichTextEditor from './RichTextEditor.jsx'
 import RichContent from '../rich/RichContent.jsx'
@@ -23,6 +23,7 @@ import { isChangeNoteRequired } from '../../utils/errors.js'
 import { TabList, tabPanelProps } from './Tabs.jsx'
 import useUnsavedGuard from '../../hooks/useUnsavedGuard.jsx'
 import useDataModel from '../../hooks/useDataModel.js'
+import useEditability from '../../hooks/useEditability.js'
 import HistoryTab from './HistoryTab.jsx'
 import TimelineTab from '../timeline/TimelineTab.jsx'
 import BaselinesTab from './BaselinesTab.jsx'
@@ -39,6 +40,7 @@ import { resolveNotificationLocation } from '../review/notificationNav.js'
 import PanelSection from '../shell/PanelSection.jsx'
 import ItemActions from '../shell/ItemActions.jsx'
 import { readPref, writePref } from '../../utils/uiPrefs.js'
+import { documentBlock } from '../../utils/cellEdit.js'
 import ItemLifecycle from '../workflow/ItemLifecycle.jsx'
 import WorkflowBadge from '../workflow/WorkflowBadge.jsx'
 import useItemWorkflow from '../../hooks/useItemWorkflow.js'
@@ -54,6 +56,8 @@ import {
   RequirementStatusBadge,
 } from './Badge.jsx'
 import TestDefinition from '../tests/TestDefinition.jsx'
+import { TadText } from '../spec/TadText.jsx'
+import { isTadField, isTadRich } from '../spec/tadText.js'
 import TestRunsTab from '../tests/TestRunsTab.jsx'
 import TestRunModal from '../tests/TestRunModal.jsx'
 import ItemHazardsTab from '../hazards/ItemHazardsTab.jsx'
@@ -206,7 +210,10 @@ export function RecordView({
   readOnlyNote = null,
   // Görev tanımı 27: paneldeki tek "Düzenle" düğmesi (verilmezse satır içi düzenleyici).
   onEditRecord = null,
-  // Paneldeki "İşlemler" bölümü: { key, label, onSelect, disabled?, danger? } listesi ve ek düğme.
+  // Sayfa maddenin dokümanını tanıyorsa Düzenle'yi kapatan neden (docTable.js `ownerBlockOf`).
+  ownerBlock = null,
+  // Paneldeki "İşlemler" bölümü: { key, label, onSelect, disabled?, danger?, closedBy? } listesi ve ek
+  // düğme. `closedBy`: maddenin dokümanı bu işi kapatıyorsa hangi neden geçerli ('edit' | 'move').
   itemActions = null,
   actionsExtra = null,
 }) {
@@ -249,7 +256,19 @@ export function RecordView({
   const [selectedTab, setTab] = useState('detail')
   const [groupMemory, setGroupMemory] = useState({})
   const tabUid = useId()
-  const editable = canWrite && !row?.locked
+  const docEntity = ['requirement', 'testcase'].includes(commentEntityType)
+    ? commentEntityType
+    : null
+  const asked = useEditability({
+    projectId,
+    entity: docEntity,
+    rows: row ? [row] : [],
+    enabled: Boolean(
+      open && docEntity && canWrite && !row?.locked && !row?.deletedAt && !historical,
+    ),
+  })
+  const docBlock = documentBlock(asked.itemOf(row?.id), t, ownerBlock)
+  const editable = canWrite && !row?.locked && !docBlock.edit
   // FE-09: aciklama duzenlenmis ama kaydedilmemisse kapatmadan once sor.
   // contentEditable innerHTML'i normallestirir; karsilastirma da normallestirilir.
   const dirty = Boolean(open && editable && normalizeHtml(html) !== normalizeHtml(row?.description))
@@ -265,7 +284,9 @@ export function RecordView({
   const [openProposals, setOpenProposals] = useState(0)
   const discCtx = useDiscussionCtx()
   // Derin bağ ?item=<kayıt>&thread=<zincir> (arama sonucu, bildirim): Tartışmalar sekmesi açılır, zincir odaklanır.
-  const urlThread = useUrlThread(row?.id)
+  const address = useItemAddress(row?.id)
+  const urlThread = address?.get('thread') || null
+  const urlRun = showTestRuns && !historical && !urlThread ? address?.get('run') : null
   useEffect(() => {
     if (!open || !showProposals || !row?.id || !projectId) return undefined
     let alive = true
@@ -429,8 +450,11 @@ export function RecordView({
     if (open && urlThread) {
       setTab('comments')
       setRequested('comments')
+    } else if (open && urlRun) {
+      setTab('runs')
+      setRequested('runs')
     }
-  }, [open, urlThread, row?.id])
+  }, [open, urlThread, urlRun, row?.id])
 
   if (!row) return null
 
@@ -611,16 +635,6 @@ export function RecordView({
           />
         )}
         <div className={panel ? 'flex flex-col gap-2' : 'ui-dialog-actions'}>
-          {!panel && onImpact && (
-            <button
-              type="button"
-              onClick={() => onImpact(row)}
-              className="btn-secondary"
-              data-testid="view-impact"
-            >
-              {t('tbl.impact')}
-            </button>
-          )}
           {showSave && (
             <button
               type="button"
@@ -629,6 +643,16 @@ export function RecordView({
               className={`btn-primary disabled:opacity-60 ${panel ? 'w-full justify-center' : ''}`}
             >
               <IconCheck size={16} /> {saving ? t('view.saving') : t('view.save')}
+            </button>
+          )}
+          {!panel && onImpact && (
+            <button
+              type="button"
+              onClick={() => onImpact(row)}
+              className="btn-secondary"
+              data-testid="view-impact"
+            >
+              {t('tbl.impact')}
             </button>
           )}
           {!panel && (
@@ -719,15 +743,22 @@ export function RecordView({
           {normalizeField(row.field)}
         </span>
       )}
-      {customAttrEntries.map(([k, v]) => (
-        <span
-          key={k}
-          className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600 dark:bg-slate-700 dark:text-slate-300"
-          title={labelFor(k)}
-        >
-          {labelFor(k)}: {String(v)}
-        </span>
-      ))}
+      {customAttrEntries.map(([k, v]) =>
+        testRow && isTadField(k) && isTadRich(v) ? (
+          <div key={k} className="min-w-0 w-full text-sm">
+            <strong>{labelFor(k)}</strong>
+            <TadText value={v} />
+          </div>
+        ) : (
+          <span
+            key={k}
+            className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600 dark:bg-slate-700 dark:text-slate-300"
+            title={labelFor(k)}
+          >
+            {labelFor(k)}: {String(v)}
+          </span>
+        ),
+      )}
     </>
   )
   /* Atanan kisiler: coklu atama, ATAMA SIRASIYLA (ilk kisi birincil sorumlu). */
@@ -841,7 +872,9 @@ export function RecordView({
           {t('view.description')}
         </span>
         {!editable && (
-          <span className="text-[11px] text-slate-400">{readOnlyNote || t('view.readonly')}</span>
+          <span className="text-[11px] text-slate-400">
+            {readOnlyNote || (canWrite && !row.locked && docBlock.edit) || t('view.readonly')}
+          </span>
         )}
       </div>
       <RichTextEditor
@@ -929,11 +962,17 @@ export function RecordView({
             <Button
               className="mt-3 w-full"
               onClick={() => onEditRecord(row)}
+              disabled={Boolean(docBlock.edit)}
               data-testid="panel-edit"
             >
               <IconEdit size={14} />
               {t('ap.edit')}
             </Button>
+          )}
+          {onEditRecord && !row.locked && docBlock.edit && (
+            <p className="mt-1.5 text-xs text-ui-text-2" data-testid="panel-edit-reason">
+              {docBlock.edit}
+            </p>
           )}
         </>
       ) : (
@@ -1052,6 +1091,7 @@ export function RecordView({
       return (
         <TestRunsTab
           row={row}
+          targetRunId={urlRun}
           canRecord={canRecordRun}
           showRecordButton={!panel}
           reloadKey={runsKey}
@@ -1116,7 +1156,16 @@ export function RecordView({
     if (key === 'info') return infoSection
     if (key === 'verification') return verificationList
     if (key === 'actions')
-      return <ItemActions actions={itemActions || []}>{actionsExtra}</ItemActions>
+      return (
+        <ItemActions
+          actions={(itemActions || []).map((a) => {
+            const reason = !a.disabled && docBlock[a.closedBy]
+            return reason ? { ...a, disabled: true, reason } : a
+          })}
+        >
+          {actionsExtra}
+        </ItemActions>
+      )
     return textSection
   }
 
@@ -1226,16 +1275,6 @@ export function RecordView({
 }
 
 /** Klasik modal çerçevesi. */
-// Adresteki `thread` parametresi, yalnız `item` parametresi bu kayıtsa geçerlidir (router dışında yok sayılır).
-function useUrlThread(rowId) {
-  const inRouter = useInRouterContext()
-  // eslint-disable-next-line react-hooks/rules-of-hooks
-  const loc = inRouter ? useLocation() : null
-  if (!loc || !rowId) return null
-  const q = new URLSearchParams(loc.search)
-  return q.get('item') === rowId ? q.get('thread') || null : null
-}
-
 export default function ViewModal(props) {
   return (
     <RecordView

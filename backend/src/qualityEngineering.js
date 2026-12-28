@@ -3,6 +3,7 @@
 // https://github.com/easy-software-ufal/manual-test-sensei/blob/main/ManualTestSensei/matchers.py
 // https://github.com/gherkin-lint/gherkin-lint (only-one-when)
 import { fold } from './textFold.js';
+import { tadHtml, tadVisibleText } from './tadRich.js';
 
 export const engineeringRules = [
   {
@@ -44,7 +45,7 @@ export const engineeringRules = [
       en: 'The applicable standard or document may be unclear.',
     },
     suggestion: {
-      tr: 'Kısa kodu ve gerekiyorsa ilgili bölüm veya versiyonu belirtin.',
+      tr: 'Kısa kodu ve gerekiyorsa ilgili bölüm veya sürümü belirtin.',
       en: 'Give a reference code and, if needed, a section or version.',
     },
   },
@@ -144,9 +145,17 @@ export function stepIssues(steps) {
   const issues = [];
   let last = '';
   if (!Array.isArray(steps)) return issues;
-  steps.forEach((row, index) => {
-    const a = normal(row?.action),
-      e = normal(row?.expected);
+  // A picture is content the wording rules cannot judge. Two pictures are not
+  // evidence of a repeated step or of an outcome that restates the action.
+  const picture = '▧';
+  steps.forEach((step, index) => {
+    const row = {
+      action: tadVisibleText(step?.action, { image: picture }),
+      expected: tadVisibleText(step?.expected, { image: picture }),
+    };
+    const a = normal(row.action),
+      e = normal(row.expected);
+    const pictured = [step?.action, step?.expected].some((v) => /<img\b/i.test(tadHtml(v) ?? ''));
     const key = JSON.stringify([a, e]);
     const issue = (ruleId, field) =>
       issues.push({
@@ -154,7 +163,7 @@ export function stepIssues(steps) {
         step: index + 1,
         field,
         key,
-        excerpt: clean(row?.[field] || row?.action || row?.expected),
+        excerpt: clean(row[field] || row.action || row.expected),
       });
     if (!a && !e) {
       last = '';
@@ -164,8 +173,8 @@ export function stepIssues(steps) {
     else if (a.split(/\s*(?:;|\bve ardindan\b|\band then\b)\s*/).filter(isCommand).length >= 2)
       issue('QA-TEST-SPLIT', 'action');
     if (!e || placeholder.test(e)) issue('QA-TEST-EXPECTED', 'expected');
-    else if (e === a || vague.test(e)) issue('QA-TEST-OBSERVABLE', 'expected');
-    else if (key === last) issue('QA-TEST-REPEAT', 'action');
+    else if ((e === a && !pictured) || vague.test(e)) issue('QA-TEST-OBSERVABLE', 'expected');
+    else if (key === last && !pictured) issue('QA-TEST-REPEAT', 'action');
     last = key;
   });
   return issues;

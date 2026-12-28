@@ -34,6 +34,7 @@ import { prisma, bad, wrap, assertUuid } from './chainCommon.js';
 import { userPermissions, permits } from './permissions.js';
 import { currentModel } from './dataModel.js';
 import { cleanRichText, UUID_RE } from './sanitize.js';
+import { TAD_RICH, itemRichHtml, tadRichFields } from './tadRich.js';
 import { sniffImage, richPlainText, validPngHeader } from './richText.js';
 import { buildOutline } from './specDocuments.js';
 
@@ -69,7 +70,7 @@ export async function assertDiagramFileUnused(db, pid, id, raisedSourceLevel = n
   const [used] = await db.$queryRaw`
     SELECT 1 FROM (
       SELECT description AS html FROM "Requirement" WHERE "projectId" = ${pid}
-      UNION ALL SELECT concat_ws(' ', description, preconditions, steps::text) FROM "TestCase" WHERE "projectId" = ${pid}
+      UNION ALL SELECT concat_ws(' ', description, preconditions, steps::text, attributes::text) FROM "TestCase" WHERE "projectId" = ${pid}
       UNION ALL SELECT body FROM "DocumentNode" WHERE "projectId" = ${pid}
       UNION ALL SELECT description FROM "Hazard" WHERE "projectId" = ${pid}
       UNION ALL SELECT definition FROM "GlossaryTerm" WHERE "projectId" = ${pid}
@@ -255,6 +256,56 @@ export async function loadRichContext(db, pid, refs, perms = null, { withFiles =
 }
 
 /**
+ * Metindeki gorsel ve atif hedeflerinin en yuksek derecesi (cikti damgasi icin; hedef yoksa 0).
+ * Kosullar resolveItems / resolveDocs / resolveFiles ile ayni kalmali: basimda cozulmeyen hedef
+ * basliksiz "erisilemeyen oge" olur, damgayi yukseltmez. Hata yakalanmaz (dusuk damga cikmasin).
+ *   data-file-id          -> ProjectDocument (uzanti ve boyut suzgeci yok; fazlasi guvenli taraf)
+ *   data-item-id          -> Requirement / TestCase
+ *   data-doc-id           -> Document
+ *   data-node-id          -> DocumentNode ile Document'in yuksegi (dugum etiketi ogesininkini icerir)
+ *   data-gitsis-diagram   -> tasiyan kayit + ayni img'deki data-file-id
+ *   data-docx-grid / fill -> yalniz bicim
+ *   src="data:image/..."  -> oznitelik degil; tasiyan kaydin derecesi
+ */
+export async function richRefsClearance(db, pid, refs, perms = null, { files = true } = {}) {
+  const [items, docs, nodes, images] = [refs.itemIds, refs.docIds, refs.nodeIds, files ? refs.fileIds : []].map((ids) =>
+    [...ids].filter((id) => UUID_RE.test(id)),
+  );
+  if (!items.length && !docs.length && !nodes.length && !images.length) return { references: 0, images: 0 };
+  const L = level();
+  const types = readableTypeSets(perms);
+  const [row] = await db.$queryRaw`
+    SELECT GREATEST(
+      COALESCE((SELECT MAX("clearanceLevel") FROM "Requirement"
+        WHERE "projectId" = ${pid} AND id = ANY(${items}::text[]) AND "deletedAt" IS NULL AND "clearanceLevel" <= ${L}
+          AND type = ANY(${[...types.req]}::text[])), 0),
+      COALESCE((SELECT MAX("clearanceLevel") FROM "TestCase"
+        WHERE "projectId" = ${pid} AND id = ANY(${items}::text[]) AND "deletedAt" IS NULL AND "clearanceLevel" <= ${L}
+          AND type = ANY(${[...types.test]}::text[])), 0),
+      COALESCE((SELECT MAX("clearanceLevel") FROM "Document"
+        WHERE "projectId" = ${pid} AND id = ANY(${docs}::text[]) AND "clearanceLevel" <= ${L}
+          AND ${!perms || permits(perms, 'read')}), 0),
+      COALESCE((SELECT MAX(GREATEST(n."clearanceLevel", d."clearanceLevel"))
+        FROM "DocumentNode" n JOIN "Document" d ON d.id = n."documentId"
+        WHERE n.id = ANY(${nodes}::text[]) AND ${nodeVisible(pid, perms)}), 0)
+    )::int AS "references",
+    COALESCE((SELECT MAX("clearanceLevel") FROM "ProjectDocument"
+      WHERE "projectId" = ${pid} AND id = ANY(${images}::text[]) AND "clearanceLevel" <= ${L}), 0)::int AS images`;
+  return row;
+}
+
+// Quoted values are emptied first: an image caption may contain the word "data-".
+const TAG_RE = /<[a-z](?:"[^"]*"|'[^']*'|[^'">])*>/gi;
+const UNKNOWN_DATA_RE =
+  /<[a-z][^>]*[\s"'/]data-(?!(?:item-id|doc-id|node-id|file-id|gitsis-diagram|docx-grid|docx-fill)="")/i;
+
+/** Derece kaynagi bilinmeyen data-* ozniteligi var mi (varsa damga istek tavanina cikar). */
+export function hasUnknownRichData(html) {
+  const s = String(html ?? '');
+  return /data-/i.test(s) && UNKNOWN_DATA_RE.test(s.replace(TAG_RE, (tag) => tag.replace(/"[^"]*"/g, '""')));
+}
+
+/**
  * Yazma yolu: sanitize edilmis metni dogrular ve normallestirir.
  *  - previousHtml'de OLMAYAN (yeni) ic atif hedefi yazana gorunur olmali,
  *  - yeni gorsel kutuphanede, gorunur, PNG/JPEG ve boyut sinirinda olmali,
@@ -368,7 +419,9 @@ export async function textReferences(db, pid, target, perms) {
         CASE WHEN vis THEN title END AS title, CASE WHEN vis THEN type END AS type FROM sources`,
     db.$queryRaw`WITH sources AS (
       SELECT id, text_id, title, type, ("clearanceLevel" <= ${L} AND type = ANY(${[...types.test]}::text[])) AS vis
-      FROM "TestCase" WHERE "projectId" = ${pid} AND "deletedAt" IS NULL AND ("description" LIKE ${pat} OR "preconditions" LIKE ${pat})
+      FROM "TestCase" WHERE "projectId" = ${pid} AND "deletedAt" IS NULL AND ("description" LIKE ${pat} OR "preconditions" LIKE ${pat}
+        -- JSON text escapes the attribute quotes of formatted steps and notes.
+        OR replace(concat_ws(' ', steps::text, attributes::text), chr(92), '') LIKE ${pat})
         AND id <> ${target.id} LIMIT 2000
     ) SELECT vis, CASE WHEN vis THEN id END AS id, CASE WHEN vis THEN text_id END AS text_id,
         CASE WHEN vis THEN title END AS title, CASE WHEN vis THEN type END AS type FROM sources`,
@@ -451,6 +504,17 @@ export async function brokenReferences(db, pid, perms) {
     SELECT 'documentNode', n."id", d."code", NULL, 'body', n."body"
       FROM "DocumentNode" n JOIN "Document" d ON d."id" = n."documentId" AND d."projectId" = n."projectId"
       WHERE ${nodeVisible(pid, perms)} AND n."body" LIKE '%data-%-id=%'`;
+  // Formatted test fields live in JSON columns and carry a format marker. Literal
+  // text that only looks like a reference is never a source.
+  const tests = await db.$queryRaw`
+    SELECT "id", "text_id" AS code, "type", "preconditions", "steps", "attributes"
+      FROM "TestCase" t WHERE t."projectId" = ${pid} AND t."deletedAt" IS NULL AND t."clearanceLevel" <= ${L}
+        AND t.type = ANY(${[...types.test]}::text[])
+        AND concat_ws(' ', t."preconditions", t."steps"::text, t."attributes"::text) LIKE ${`%${TAD_RICH}%data-%-id=%`}`;
+  for (const { id, code, type, ...row } of tests) {
+    const html = Array.from(tadRichFields(row), (field) => field.html).join('');
+    if (html) sources.push({ sourceType: 'testcase', id, code, type, field: 'definition', html });
+  }
   const visibleSources = sources.filter(
     (s) =>
       s.sourceType === 'documentNode' ||
@@ -486,7 +550,7 @@ export async function brokenReferences(db, pid, perms) {
     for (const id of r.fileIds)
       if (!files.has(id)) issues.push({ ...base, targetKind: 'image', targetId: id, reason: 'unavailable' });
   }
-  return { issues, scanned: visibleSources.length };
+  return { issues, scanned: new Set(visibleSources.map((s) => s.id)).size };
 }
 
 // ---------------------------------------------------------------------------
@@ -635,12 +699,14 @@ export function richTextRouter() {
       if (kind === 'item') {
         const types = readableTypeSets(perms);
         const L = level();
-        const rows = await prisma.$queryRaw`
-          SELECT "description" AS html FROM "Requirement" WHERE "projectId" = ${pid} AND "id" = ${id}
+        const [row] = await prisma.$queryRaw`
+          SELECT "description", NULL::text AS "preconditions", NULL::jsonb AS "steps", NULL::jsonb AS "attributes"
+            FROM "Requirement" WHERE "projectId" = ${pid} AND "id" = ${id}
             AND "deletedAt" IS NULL AND "clearanceLevel" <= ${L} AND type = ANY(${[...types.req]}::text[])
-          UNION ALL SELECT "description" FROM "TestCase" WHERE "projectId" = ${pid} AND "id" = ${id}
+          UNION ALL SELECT "description", "preconditions", "steps"::jsonb, "attributes"::jsonb
+            FROM "TestCase" WHERE "projectId" = ${pid} AND "id" = ${id}
             AND "deletedAt" IS NULL AND "clearanceLevel" <= ${L} AND type = ANY(${[...types.test]}::text[])`;
-        outgoing = await outgoingReferences(prisma, pid, rows[0]?.html || '', perms);
+        outgoing = await outgoingReferences(prisma, pid, itemRichHtml(row), perms);
       }
       res.json({ entityType, id, incoming: incoming.references, redacted: incoming.redacted, outgoing });
     }),

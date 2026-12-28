@@ -8,6 +8,7 @@
 // ============================================================================
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useLang } from '../../context/LanguageContext.jsx'
+import WorkbookLossNotice from '../importHub/WorkbookLossNotice.jsx'
 import { Button, Select } from '../ui/index.js'
 import useDataModel from '../../hooks/useDataModel.js'
 import useRefreshAfterImport from '../../hooks/useRefreshAfterImport.js'
@@ -499,7 +500,7 @@ function ProjectReimport({ projectId, initialFile = null, canDelete = true }) {
               </p>
               <div className="md:col-span-2">
                 <Button
-                  variant="primary"
+                  variant="soft"
                   disabled={!matchOk}
                   loading={busy}
                   onClick={() => runPreview()}
@@ -528,6 +529,9 @@ function ProjectReimport({ projectId, initialFile = null, canDelete = true }) {
               {t('tpl.reimp.changeFile')}
             </Button>
           </div>
+          {kind === 'spreadsheet' && /\.xlsx$/i.test(file?.name || '') && (
+            <WorkbookLossNotice structure={preview.structure} en={lang === 'en'} />
+          )}
           {kind === 'spreadsheet' && preview.columns?.length > 0 && (
             <details
               className="rounded-lg border border-ui-line bg-ui-surface p-3"
@@ -604,6 +608,7 @@ function ProjectReimport({ projectId, initialFile = null, canDelete = true }) {
                 value={cr}
                 onChange={setCr}
                 bulk
+                autoLink={false}
               />
             </div>
             <label className="flex items-center gap-2 text-[13px]">
@@ -620,7 +625,7 @@ function ProjectReimport({ projectId, initialFile = null, canDelete = true }) {
                 {t('tpl.reimp.selected', { n: selectionCount(sel) })}
               </span>
               <Button
-                variant="primary"
+                variant="soft"
                 disabled={!applicable}
                 loading={busy}
                 onClick={doApply}

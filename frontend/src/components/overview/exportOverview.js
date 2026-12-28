@@ -1,3 +1,7 @@
+import { get } from '../../services/apiClient.js'
+import { isValidClearanceLevel } from '../../utils/clearance.js'
+import { formatDate, formatDateTime, localDay } from '../../utils/format.js'
+
 const SVG = 'http://www.w3.org/2000/svg'
 const HTML = 'http://www.w3.org/1999/xhtml'
 const svgTags = new Set(
@@ -26,6 +30,7 @@ const skip = new Set(
   'script style template link meta noscript iframe object embed source audio video'.split(' '),
 )
 const rasterData = /^data:image\/(?:png|jpeg|webp);base64,[a-z\d+/=\s]+$/i
+const STRIP = 28
 const flowProperties = new Set(['width', 'height', 'grid-template-columns', 'grid-template-rows'])
 
 // Measure only the sanitized, filtered tree. Its grid may have fewer rows and
@@ -47,10 +52,16 @@ function measureReport(doc, clone, width) {
   }
 }
 
+function themeColor(root, win, name) {
+  const channels = win.getComputedStyle(root).getPropertyValue(name).trim().split(/\s+/)
+  return channels.length === 3 && channels.every((s) => /^\d{1,3}$/.test(s) && Number(s) <= 255)
+    ? 'rgb(' + channels.join(', ') + ')'
+    : null
+}
+
 function opaqueBackground(root, win) {
-  const channels = win.getComputedStyle(root).getPropertyValue('--ui-bg').trim().split(/\s+/)
-  if (channels.length === 3 && channels.every((s) => /^\d{1,3}$/.test(s) && Number(s) <= 255))
-    return 'rgb(' + channels.join(', ') + ')'
+  const theme = themeColor(root, win, '--ui-bg')
+  if (theme) return theme
   for (let el = root; el; el = el.parentElement) {
     const bg = win.getComputedStyle(el).backgroundColor
     if (/^rgb\([\d.,\s]+\)$/.test(bg)) return bg
@@ -111,6 +122,32 @@ function raster(el, doc) {
   return canvas.toDataURL('image/png')
 }
 
+// SVG içinde ölçü çubuğu çizilmez. Aynı oranı iki düz kutu gösterir.
+function bar(el, css, model, root, win) {
+  const number = (name, fallback) => {
+    const value = Number.parseFloat(el.getAttribute(name))
+    return Number.isFinite(value) ? value : fallback
+  }
+  const min = number('min', 0)
+  const range = number('max', 1) - min
+  const share = range > 0 ? Math.min(1, Math.max(0, (number('value', 0) - min) / range)) : 0
+  const measured = el.getBoundingClientRect().width
+  const outer = model.createElementNS(HTML, 'div')
+  outer.style.cssText =
+    'display:block;box-sizing:border-box;height:8px;border-radius:4px;overflow:hidden;background-color:rgb(203,213,225)'
+  outer.style.width = measured > 0 ? measured + 'px' : '100%'
+  for (const key of ['margin', 'align-self', 'justify-self', 'flex-shrink', 'grid-column', 'order'])
+    if (css.getPropertyValue(key)) outer.style.setProperty(key, css.getPropertyValue(key))
+  const inner = model.createElementNS(HTML, 'div')
+  inner.style.height = '100%'
+  inner.style.width = Math.round(share * 10_000) / 100 + '%'
+  inner.style.backgroundColor = /^rgba?\(/.test(css.accentColor)
+    ? css.accentColor
+    : themeColor(root, win, '--ui-accent') || 'rgb(51, 65, 85)'
+  outer.appendChild(inner)
+  return outer
+}
+
 function snapshot(root, options) {
   const doc = root?.ownerDocument
   if (!doc || !root.isConnected || root.closest('[hidden],[inert]'))
@@ -128,6 +165,8 @@ function snapshot(root, options) {
     if (
       el.nodeType !== 1 ||
       skip.has(el.localName) ||
+      // Rakamlar gölge ağaçtadır. Görünen değer yanındaki metindir.
+      el.localName === 'number-flow-react' ||
       el.hasAttribute('hidden') ||
       el.hasAttribute('inert') ||
       el.hasAttribute('data-ov-export-exclude')
@@ -145,6 +184,15 @@ function snapshot(root, options) {
     const tag = el.localName,
       vector = el.namespaceURI === SVG
     if (vector && !svgTags.has(tag)) throw new Error('OV_EXPORT_UNSUPPORTED_SVG')
+    if (tag === 'meter' || tag === 'progress') {
+      const drawn = bar(el, css, model, root, win)
+      const label = el.getAttribute('aria-label')
+      if (label) {
+        drawn.setAttribute('aria-label', label)
+        labels.push(label)
+      }
+      return drawn
+    }
     if (tag === 'input' && ['hidden', 'password', 'file'].includes(el.type)) return null
     let out
     if (tag === 'img' || tag === 'canvas') {
@@ -213,6 +261,7 @@ function snapshot(root, options) {
       out.style.opacity = '1'
       out.style.transform = 'none'
     }
+    if (el.matches('.gx-flow-number[data-flow] > span')) out.style.opacity = '1'
     if (el.classList.contains('ov-line')) out.style.strokeDashoffset = '0'
     if (el.hasAttribute('aria-label')) {
       const label = el.getAttribute('aria-label')
@@ -235,14 +284,16 @@ function snapshot(root, options) {
   const meta = [
     (en ? 'Date range' : 'Tarih aralığı') +
       ' · ' +
-      (options.from || '—') +
-      ' – ' +
-      (options.to || '—'),
+      [options.from, options.to]
+        .map((day) => (day ? formatDate(day, { timeZone: 'UTC' }) : '—'))
+        .join(' – '),
     (en ? 'Scope' : 'Kapsam') + ' · ' + scope,
-    (en ? 'Data as of' : 'Veri zamanı') + ' · ' + (options.asOf || '—'),
+    (en ? 'Data as of' : 'Veri zamanı') +
+      ' · ' +
+      (options.asOf ? formatDateTime(options.asOf) : '—'),
   ]
-  const headingHeight = 108,
-    height = contentHeight + headingHeight
+  const headingHeight = 108 + STRIP,
+    height = contentHeight + headingHeight + STRIP
   if (width > 32767 || height > 32767 || height * width > 40_000_000)
     throw new Error('OV_EXPORT_TOO_LARGE')
   const svg = model.documentElement
@@ -257,7 +308,7 @@ function snapshot(root, options) {
   svg.appendChild(textNode(model, 'title', title, { id: 'ov-export-title' }))
   const accessibleText = (copyRoot.textContent || '').replace(/\s+/g, ' ').trim()
   svg.appendChild(
-    textNode(model, 'desc', [...meta, accessibleText, ...labels].join('\n'), {
+    textNode(model, 'desc', [options.marking, ...meta, accessibleText, ...labels].join('\n'), {
       id: 'ov-export-desc',
     }),
   )
@@ -271,19 +322,32 @@ function snapshot(root, options) {
     svg.appendChild(
       textNode(model, 'text', s, {
         x: 12,
-        y: 22 + 21 * i,
+        y: STRIP + 22 + 21 * i,
         fill: color,
         'font-family': 'sans-serif',
         'font-size': i ? 13 : 17,
       }),
     ),
   )
+  // Gizlilik işareti çıktının üstünde ve altında durur.
+  for (const y of [0, height - STRIP])
+    svg.appendChild(
+      textNode(model, 'text', options.marking, {
+        x: width / 2,
+        y: y + 19,
+        fill: color,
+        'text-anchor': 'middle',
+        'font-family': 'sans-serif',
+        'font-size': 13,
+        'font-weight': 700,
+      }),
+    )
   const foreign = model.createElementNS(SVG, 'foreignObject')
   for (const [k, v] of Object.entries({ x: 0, y: headingHeight, width, height: contentHeight }))
     foreign.setAttribute(k, v)
   foreign.appendChild(copyRoot)
   svg.appendChild(foreign)
-  return { xml: new win.XMLSerializer().serializeToString(svg), width, height, doc }
+  return { xml: new win.XMLSerializer().serializeToString(svg), width, height, doc, en }
 }
 
 async function png({ xml, width, height, doc }) {
@@ -310,9 +374,33 @@ async function png({ xml, width, height, doc }) {
   )
 }
 
+const fileName = (title) =>
+  String(title || 'GITSIS')
+    .replace(/[\\/:*?"<>|\p{Cc}]+/gu, ' ')
+    .trim()
+    .replace(/[\s.]+/g, '_')
+    .slice(0, 80) || 'GITSIS'
+
+/**
+ * Tarayıcıda üretilen çıktıdan önce çağrılır. Sunucu yetkiye bakar, çıktıyı denetim kaydına yazar
+ * ve aynı kayıtların özetini gizlilik derecesiyle döndürür. Derece yoksa çıktı üretilmez.
+ * `field`: report-pdf, overview-png veya overview-svg.
+ */
+export async function prepareOverviewExport(projectId, field, { from, to, scope, actorId }) {
+  const data = await get(
+    `/projects/${encodeURIComponent(projectId)}/overview/export`,
+    { field, from, to, scope },
+    { expectedActorId: actorId },
+  )
+  if (!isValidClearanceLevel(data?.marking)) throw new Error('OV_EXPORT_MARKING')
+  return data
+}
+
+/** `options.marking`: çizilecek gizlilik şeridinin metni. Zorunludur. */
 export async function exportOverview(element, options = {}) {
   const format = options.format || 'png'
   if (!['png', 'svg'].includes(format)) throw new Error('OV_EXPORT_FORMAT')
+  if (!options.marking) throw new Error('OV_EXPORT_MARKING')
   const scopeIdentity = () =>
     [
       element?.dataset.projectId,
@@ -324,8 +412,10 @@ export async function exportOverview(element, options = {}) {
       element?.ownerDocument.URL,
     ].join('|')
   const identity = scopeIdentity()
-  if (element?.dataset.scope && options.scope && element.dataset.scope !== options.scope)
-    throw new Error('OV_EXPORT_SCOPE_CHANGED')
+  // Derece sorulurken kapsam ya da tarih değişmiş olabilir.
+  for (const key of ['scope', 'from', 'to', 'asOf'])
+    if (element?.dataset[key] && options[key] && element.dataset[key] !== options[key])
+      throw new Error('OV_EXPORT_SCOPE_CHANGED')
   const captured = snapshot(element, options),
     { doc } = captured
   let blob
@@ -367,8 +457,9 @@ export async function exportOverview(element, options = {}) {
     const a = doc.createElement('a')
     a.href = url
     a.download =
-      'overview-' +
-      new Date().toISOString().slice(0, 10) +
+      fileName(options.title) +
+      (captured.en ? '_Detailed_Analysis_' : '_Ayrintili_Analiz_') +
+      localDay() +
       '.' +
       (format === 'svg' ? 'accessible.svg' : 'png')
     doc.body.appendChild(a)

@@ -7,6 +7,7 @@ import { decodeEntities, parseRichText, UNAVAILABLE_LABEL } from './richText.js'
 import { xmlEscape } from './xlsxStream.js';
 
 const notices = {
+  appendices: ['Dosyası eklenemeyen bağlantı (Ekler.txt)', 'Linked file not included (Ekler.txt)'],
   images: ['Eklenemeyen görsel', 'Images not embedded'],
   tables: ['Eksik tablo yapısı', 'Incomplete table structures'],
   flattened: ['Hücre sırasıyla gösterilen tablo', 'Tables shown by cell'],
@@ -23,7 +24,7 @@ const notices = {
 
 // ZIP tamamlanmadan kayıp sayıları bilinmez. Tek üretim, sınırlı bellek,
 // istek başına özel dizin. HTTP yanıtını denetim kaydından sonra çağıran kapatır.
-export async function sendReviewedWord(res, ctx, fileBase, render) {
+export async function sendReviewedWord(res, ctx, fileBase, render, plan) {
   const dir = await mkdtemp(join(tmpdir(), 'gitsis-word-'));
   const path = join(dir, 'output.docx');
   const out = createWriteStream(path, { flags: 'wx', mode: 0o600 });
@@ -38,9 +39,23 @@ export async function sendReviewedWord(res, ctx, fileBase, render) {
     const losses = ctx.losses || {};
     const prefix = Object.keys(losses).length ? (ctx.lang === 'en' ? 'INCOMPLETE_' : 'EKSIK_') : '';
     res.setHeader('Content-Disposition', `attachment; filename="${prefix}${fileBase}.docx"`);
-    res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition, X-Template-Source, X-Word-Losses');
+    // Use the same resolved template as the renderer and audit, even if the active version changed.
+    const version = plan?.source === 'uploaded' && plan.template?.version;
+    const exposed = ['Content-Disposition', 'X-Template-Source', 'X-Word-Losses'];
+    if (ctx.appendixBundle) {
+      exposed.push('X-Document-Bundle');
+      res.setHeader('X-Document-Bundle', 'appendices');
+    }
+    if (Number.isSafeInteger(version) && version > 0) {
+      res.setHeader('X-Template-Version', String(version));
+      exposed.push('X-Template-Version');
+    }
+    res.setHeader('Access-Control-Expose-Headers', exposed.join(', '));
     res.setHeader('X-Word-Losses', JSON.stringify(losses));
-    await pipeline(createReadStream(path), res, { end: false });
+    if (ctx.appendixBundle) {
+      const { writeAppendixBundle } = await import('./appendixExport.js');
+      await writeAppendixBundle(res, ctx.appendixBundle, path, prefix + fileBase);
+    } else await pipeline(createReadStream(path), res, { end: false });
   } finally {
     res.off('close', abort);
     out.destroy();

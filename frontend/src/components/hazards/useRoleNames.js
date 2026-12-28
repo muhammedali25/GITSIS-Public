@@ -1,5 +1,5 @@
 // ============================================================================
-//  useRoleNames.js — Proje rolü anahtarı -> görünen ad (GET /roles). Yüklenemezse anahtar gösterilir.
+//  useRoleNames.js — Rol anahtarı -> görünen ad (GET /roles). Yüklenemezse anahtar gösterilir.
 // ============================================================================
 import { useEffect, useMemo, useState } from 'react'
 import { listRoles } from '../../services/dataService.js'

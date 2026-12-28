@@ -1,3 +1,4 @@
+import Mark from '../../../components/common/Mark.jsx'
 import HeadingHelp from '../../../components/common/HeadingHelp.jsx'
 // ============================================================================
 //  HazardSettingsTab.jsx — Proje ayarları › "Tehlike / risk" (17 §2, §12.1). Kapalıyken açıklama + "Modülü aç"
@@ -16,6 +17,7 @@ import { Badge, Button, Input, Select } from '../../../components/ui/index.js'
 import ReasonModal from '../../../components/common/ReasonModal.jsx'
 import RiskGrid from '../../../components/hazards/RiskGrid.jsx'
 import useRoleNames from '../../../components/hazards/useRoleNames.js'
+import { selectableRoles } from '../../../utils/roles.js'
 import { hazardErrorText } from '../../../components/hazards/hazardErrors.js'
 import * as hs from '../../../services/hazardService.js'
 import {
@@ -69,7 +71,7 @@ function LevelList({ id, title, list, onChange, disabled }) {
               aria-label={t('hz.set.up')}
               onClick={() => onChange(moveItem(list, i, -1))}
             >
-              ↑
+              <Mark>↑</Mark>
             </Button>
             <Button
               size="sm"
@@ -78,7 +80,7 @@ function LevelList({ id, title, list, onChange, disabled }) {
               aria-label={t('hz.set.down')}
               onClick={() => onChange(moveItem(list, i, 1))}
             >
-              ↓
+              <Mark>↓</Mark>
             </Button>
             <Button
               size="sm"
@@ -88,7 +90,7 @@ function LevelList({ id, title, list, onChange, disabled }) {
               onClick={() => onChange(list.filter((_, j) => j !== i))}
               data-testid={`hz-level-${id}-remove-${i}`}
             >
-              ✕
+              <Mark>✕</Mark>
             </Button>
           </li>
         ))}
@@ -269,7 +271,7 @@ export default function HazardSettingsTab() {
                 {t('hz.set.disable')}
               </Button>
             ) : (
-              <Button variant="primary" onClick={enable} loading={busy} data-testid="hz-set-enable">
+              <Button variant="soft" onClick={enable} loading={busy} data-testid="hz-set-enable">
                 {t('hz.set.enable')}
               </Button>
             ))}
@@ -353,7 +355,7 @@ export default function HazardSettingsTab() {
                     aria-label={t('hz.set.up')}
                     onClick={() => setMatrix({ classes: moveItem(draft.matrix.classes, i, -1) })}
                   >
-                    ↑
+                    <Mark>↑</Mark>
                   </Button>
                   <Button
                     size="sm"
@@ -362,7 +364,7 @@ export default function HazardSettingsTab() {
                     aria-label={t('hz.set.down')}
                     onClick={() => setMatrix({ classes: moveItem(draft.matrix.classes, i, 1) })}
                   >
-                    ↓
+                    <Mark>↓</Mark>
                   </Button>
                   <Button
                     size="sm"
@@ -373,7 +375,7 @@ export default function HazardSettingsTab() {
                       withCells({ classes: draft.matrix.classes.filter((_, j) => j !== i) })
                     }
                   >
-                    ✕
+                    <Mark>✕</Mark>
                   </Button>
                 </div>
                 <fieldset
@@ -388,7 +390,8 @@ export default function HazardSettingsTab() {
                     <span className="text-[12px] text-ui-text-3">{t('hz.set.acceptRolesNA')}</span>
                   ) : (
                     <>
-                      {roles.map((r) => (
+                      {/* Gizlenen eski rol kayıtta kalır. */}
+                      {selectableRoles(roles).map((r) => (
                         <label
                           key={r.key}
                           className="flex items-center gap-1 text-[12px] text-ui-text"
@@ -499,7 +502,7 @@ export default function HazardSettingsTab() {
                 aria-label={t('hz.set.remove')}
                 onClick={() => set({ safetyLevels: draft.safetyLevels.filter((_, j) => j !== i) })}
               >
-                ✕
+                <Mark>✕</Mark>
               </Button>
             </li>
           ))}
@@ -656,7 +659,7 @@ export default function HazardSettingsTab() {
           </label>
           <div className="mt-3 flex flex-wrap items-center gap-3">
             <Button
-              variant="primary"
+              variant="soft"
               disabled={!dirty || errors.length > 0 || !reasonOk}
               loading={busy}
               onClick={() => save(false)}

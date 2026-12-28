@@ -53,6 +53,28 @@ export function resolveAnchorRange(text, anchor) {
   return null
 }
 
+/** İmleci çapanın sonuna koyar. Çapa metinde bulunamazsa false döner. */
+export function placeCaretAt(root, anchor) {
+  const range = resolveAnchorRange(root.textContent, anchor)
+  if (!range) return false
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+  let pos = 0
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    const len = n.nodeValue.length
+    if (range[1] <= pos + len) {
+      const r = document.createRange()
+      r.setStart(n, range[1] - pos)
+      r.collapse(true)
+      const sel = window.getSelection()
+      sel.removeAllRanges()
+      sel.addRange(r)
+      return true
+    }
+    pos += len
+  }
+  return false
+}
+
 /** Çapaları <mark> ile sarar (DOM değişir); önceki işaretler kaldırılır. */
 export function applyAnchorMarks(root, anchors, className = 'ui-anchor-mark') {
   if (!root) return

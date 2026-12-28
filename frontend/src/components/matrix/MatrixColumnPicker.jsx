@@ -9,15 +9,16 @@
 //      (`onManageAttributes`).
 //    * Seçili sütunlar tablodaki sırayla listelenir; sola / sağa taşınır ya da kaldırılır.
 //    * "Hazır görünüme dön" hazır görünümün sütunlarına geri döner.
-//    * "Görünümü kaydet" ad + (proje sorumlusu için) "Projeyle paylaş" ile kayıtlı görünüm oluşturur.
+//    * Uzun listede yalnız gövde kayar, alttaki düğmeler ve ileti yerinde kalır. Görünüm kaydetme burada
+//      değil, araç çubuğundaki Görünümler menüsündedir (common/ViewMenu.jsx).
 //  Seçilen satır biçiminde gösterilemeyen sütun kapalıdır (sunucu MATRIX_COLUMN_ROWS kuralı).
 // ============================================================================
+import Mark from '../common/Mark.jsx'
 import { useState } from 'react'
 import { RowsToggle } from './MatrixToolbar.jsx'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { Button } from '../ui/index.js'
 import { IconPlus } from '../common/Icons.jsx'
-import { chainErrorText } from '../chain/chainUtils.js'
 import {
   columnFitsRows,
   columnLabelOf,
@@ -27,7 +28,9 @@ import {
 } from './matrixModel.js'
 
 const SMALL_BTN =
-  'ui-focus inline-flex h-6 w-6 items-center justify-center rounded border border-ui-line bg-ui-surface text-[12px] text-ui-text-2 hover:bg-ui-surface-2 disabled:opacity-40'
+  'ui-focus inline-flex h-7 w-7 items-center justify-center rounded text-[12px] text-ui-text-3 hover:bg-ui-surface-3 hover:text-ui-text disabled:pointer-events-none disabled:opacity-40'
+
+const HEADING = 'mb-1 text-xs font-semibold text-ui-text-2'
 
 export default function MatrixColumnPicker({
   columns = [],
@@ -38,27 +41,30 @@ export default function MatrixColumnPicker({
   linkTypes = null,
   onChange,
   onReset,
-  onSaveView,
-  canShare = false,
   onManageAttributes,
   onClose,
+  emptyKeys = [],
+  emptyShown = false,
+  partial = false,
+  onToggleEmpty,
 }) {
   const { t, lang } = useLang()
-  const [name, setName] = useState('')
-  const [shared, setShared] = useState(false)
-  const [saving, setSaving] = useState(false)
-  const [message, setMessage] = useState({ tone: '', text: '' })
+  const [warning, setWarning] = useState('')
   const byKey = new Map(columns.map((c) => [c.key, c]))
   const split = splitColumns(columns)
   const groups = groupColumns(split.everyday)
   const moreGroups = groupColumns(split.more)
   const moreSelected = split.more.filter((c) => value.includes(c.key)).length
-  const labelOf = (key) => columnLabelOf(byKey.get(key) || { key }, lang, linkTypes)
+  const labelOf = (key) => {
+    const label = columnLabelOf(byKey.get(key) || { key }, lang, linkTypes)
+    if (emptyShown || !emptyKeys.includes(key)) return label
+    return t(partial ? 'matrix.emptyCols.hiddenLoaded' : 'matrix.emptyCols.hidden', { label })
+  }
 
   const toggle = (key, on) => {
-    if (on) onChange?.([...value, key])
-    else if (value.length > 1) onChange?.(value.filter((k) => k !== key))
-    else setMessage({ tone: 'warn', text: t('matrix.columns.atLeastOne') })
+    const last = !on && value.length <= 1
+    setWarning(last ? t('matrix.columns.atLeastOne') : '')
+    if (!last) onChange?.(on ? [...value, key] : value.filter((k) => k !== key))
   }
 
   const renderColumn = (c) => {
@@ -67,64 +73,41 @@ export default function MatrixColumnPicker({
     return (
       <li key={c.key}>
         <label
-          className={`flex items-start gap-1.5 text-[12px] ${
+          className={`flex min-h-7 items-start gap-2 py-1 text-[13px] leading-5 ${
             fits ? 'text-ui-text' : 'text-ui-text-3'
           }`}
           title={fits ? undefined : t('matrix.columns.notForRows')}
         >
           <input
             type="checkbox"
-            className="mt-0.5 h-3.5 w-3.5"
+            className="mt-0.5"
             checked={on}
             disabled={!fits && !on}
             onChange={(e) => toggle(c.key, e.target.checked)}
             data-testid={`picker-col-${c.key}`}
           />
-          <span>{columnLabelOf(c, lang, linkTypes)}</span>
+          <span>{labelOf(c.key)}</span>
         </label>
       </li>
     )
   }
 
   const renderGroups = (list, testPrefix) => (
-    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
       {list.map((g) => (
         <fieldset key={g.key} data-testid={`${testPrefix}-${g.key}`} className="min-w-0">
-          <legend className="mb-1 text-[12px] font-bold text-ui-text-2">
-            {t(`matrix.group.${g.key}`)}
-          </legend>
-          <ul className="space-y-0.5">{g.list.map(renderColumn)}</ul>
+          <legend className={HEADING}>{t(`matrix.group.${g.key}`)}</legend>
+          <ul>{g.list.map(renderColumn)}</ul>
         </fieldset>
       ))}
     </div>
   )
 
-  const save = async (e) => {
-    e.preventDefault()
-    const n = name.trim()
-    if (!n) {
-      setMessage({ tone: 'err', text: t('matrix.savedView.nameRequired') })
-      return
-    }
-    setSaving(true)
-    setMessage({ tone: '', text: '' })
-    try {
-      await onSaveView?.({ name: n, shared: canShare && shared })
-      setName('')
-      setShared(false)
-      setMessage({ tone: 'ok', text: t('matrix.savedView.saved', { name: n }) })
-    } catch (err) {
-      setMessage({ tone: 'err', text: chainErrorText(err, t, t('form.saveError')) })
-    } finally {
-      setSaving(false)
-    }
-  }
-
   return (
     <section
       aria-label={t('matrix.columns')}
       data-testid="column-picker"
-      className="mx-4 mb-2 rounded-md border border-ui-line bg-ui-surface p-3"
+      className="card mx-3 mb-3 flex max-h-[min(60vh,32rem)] shrink-0 flex-col overflow-hidden"
       onKeyDown={(e) => {
         if (e.key === 'Escape') {
           e.stopPropagation()
@@ -132,15 +115,19 @@ export default function MatrixColumnPicker({
         }
       }}
     >
-      <div className="grid gap-3 lg:grid-cols-[1fr_280px]">
-        <div className="min-w-0 space-y-3">
+      <div
+        role="group"
+        aria-label={t('matrix.columns')}
+        tabIndex={0}
+        data-testid="picker-body"
+        className="ui-focus grid min-h-0 flex-1 gap-4 overflow-y-auto overscroll-contain p-4 lg:grid-cols-[1fr_280px]"
+      >
+        <div className="min-w-0 space-y-4">
           {(split.attributes.length > 0 || onManageAttributes) && (
             <fieldset data-testid="picker-attributes" className="min-w-0">
-              <legend className="mb-1 text-[12px] font-bold text-ui-text-2">
-                {t('matrix.columns.attributes')}
-              </legend>
+              <legend className={HEADING}>{t('matrix.columns.attributes')}</legend>
               {split.attributes.length > 0 ? (
-                <ul className="grid gap-x-3 gap-y-0.5 sm:grid-cols-2 xl:grid-cols-3">
+                <ul className="grid gap-x-4 sm:grid-cols-2 xl:grid-cols-3">
                   {split.attributes.map(renderColumn)}
                 </ul>
               ) : (
@@ -149,7 +136,7 @@ export default function MatrixColumnPicker({
               {onManageAttributes && (
                 <Button
                   size="sm"
-                  className="mt-1.5"
+                  className="mt-2"
                   onClick={onManageAttributes}
                   data-testid="picker-new-attribute"
                 >
@@ -161,12 +148,9 @@ export default function MatrixColumnPicker({
           )}
           {renderGroups(groups, 'picker-group')}
           {(moreGroups.length > 0 || rowsInMore) && (
-            <details
-              data-testid="picker-more"
-              className="rounded-md border border-ui-line px-2 py-1.5"
-            >
+            <details data-testid="picker-more">
               <summary
-                className="ui-focus cursor-pointer text-[12px] font-bold text-ui-text-2"
+                className="ui-focus cursor-pointer rounded text-xs font-semibold text-ui-text-2"
                 data-testid="picker-more-summary"
               >
                 {t('matrix.columns.more')}
@@ -176,7 +160,7 @@ export default function MatrixColumnPicker({
                   </span>
                 )}
               </summary>
-              <div className="mt-2 space-y-3">
+              <div className="mt-3 space-y-4">
                 {rowsInMore && <RowsToggle rows={rows} onRows={onRows} />}
                 {renderGroups(moreGroups, 'picker-more-group')}
               </div>
@@ -185,17 +169,11 @@ export default function MatrixColumnPicker({
         </div>
 
         <div className="min-w-0">
-          <h3 className="mb-1 text-[12px] font-bold text-ui-text-2">
-            {t('matrix.columns.selected')}
-          </h3>
-          <ol className="space-y-1" data-testid="picker-order">
+          <h3 className={HEADING}>{t('matrix.columns.selected')}</h3>
+          <ol data-testid="picker-order">
             {value.map((key, i) => (
-              <li
-                key={key}
-                data-key={key}
-                className="flex items-center gap-1 rounded border border-ui-line px-1.5 py-0.5 text-[12px]"
-              >
-                <span className="w-5 shrink-0 tabular-nums text-ui-text-3">{i + 1}.</span>
+              <li key={key} data-key={key} className="flex items-center text-[13px] leading-5">
+                <span className="w-7 shrink-0 tabular-nums text-ui-text-3">{i + 1}.</span>
                 <span className="min-w-0 flex-1 truncate" title={labelOf(key)}>
                   {labelOf(key)}
                 </span>
@@ -207,7 +185,7 @@ export default function MatrixColumnPicker({
                   onClick={() => onChange?.(moveKey(value, key, -1))}
                   data-testid={`picker-up-${key}`}
                 >
-                  ↑
+                  <Mark>↑</Mark>
                 </button>
                 <button
                   type="button"
@@ -217,7 +195,7 @@ export default function MatrixColumnPicker({
                   onClick={() => onChange?.(moveKey(value, key, 1))}
                   data-testid={`picker-down-${key}`}
                 >
-                  ↓
+                  <Mark>↓</Mark>
                 </button>
                 <button
                   type="button"
@@ -227,7 +205,7 @@ export default function MatrixColumnPicker({
                   onClick={() => toggle(key, false)}
                   data-testid={`picker-remove-${key}`}
                 >
-                  ×
+                  <Mark>×</Mark>
                 </button>
               </li>
             ))}
@@ -235,66 +213,28 @@ export default function MatrixColumnPicker({
         </div>
       </div>
 
-      <div className="mt-3 flex flex-wrap items-end justify-between gap-3 border-t border-ui-line pt-2">
-        <div className="flex gap-2">
-          <Button size="sm" onClick={onReset} data-testid="picker-reset">
-            {t('matrix.columns.reset')}
+      <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-ui-line px-4 py-2">
+        <Button size="sm" onClick={onReset} data-testid="picker-reset">
+          {t('matrix.columns.reset')}
+        </Button>
+        {emptyKeys.length > 0 && (
+          <Button size="sm" variant="ghost" onClick={onToggleEmpty} data-testid="picker-empty">
+            {t(emptyShown ? 'matrix.emptyCols.hide' : 'matrix.emptyCols.show')}
           </Button>
-          <Button size="sm" variant="ghost" onClick={onClose} data-testid="picker-close">
-            {t('matrix.columns.close')}
-          </Button>
-        </div>
-        {onSaveView && (
-          <form className="flex flex-wrap items-end gap-2" onSubmit={save}>
-            <label className="text-[12px] font-semibold text-ui-text-2">
-              {t('matrix.savedView.name')}
-              <input
-                value={name}
-                maxLength={80}
-                onChange={(e) => setName(e.target.value)}
-                data-testid="picker-view-name"
-                className="ui-focus mt-0.5 block h-7 w-52 rounded border border-ui-field bg-ui-surface px-2 text-[12px] font-normal text-ui-text"
-              />
-            </label>
-            {canShare && (
-              <label className="flex items-center gap-1 text-[12px] text-ui-text-2">
-                <input
-                  type="checkbox"
-                  checked={shared}
-                  onChange={(e) => setShared(e.target.checked)}
-                  data-testid="picker-view-shared"
-                  className="h-3.5 w-3.5"
-                />
-                {t('matrix.savedView.shared')}
-              </label>
-            )}
-            <Button
-              size="sm"
-              variant="primary"
-              type="submit"
-              loading={saving}
-              data-testid="picker-view-save"
-            >
-              {t('matrix.savedView.save')}
-            </Button>
-          </form>
+        )}
+        <Button size="sm" variant="ghost" onClick={onClose} data-testid="picker-close">
+          {t('matrix.columns.close')}
+        </Button>
+        {warning && (
+          <p
+            role="status"
+            data-testid="picker-message"
+            className="text-[12px] font-medium text-ui-warn"
+          >
+            {warning}
+          </p>
         )}
       </div>
-      {message.text && (
-        <p
-          role={message.tone === 'err' ? 'alert' : 'status'}
-          data-testid="picker-message"
-          className={`mt-1 text-[12px] font-medium ${
-            message.tone === 'err'
-              ? 'text-ui-err'
-              : message.tone === 'ok'
-                ? 'text-ui-ok'
-                : 'text-ui-warn'
-          }`}
-        >
-          {message.text}
-        </p>
-      )}
     </section>
   )
 }

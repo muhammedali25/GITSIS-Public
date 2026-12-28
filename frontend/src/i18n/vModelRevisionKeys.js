@@ -30,17 +30,17 @@ export const V_MODEL_REVISION_STRINGS = {
     'docrev.baselined': '{v}',
     'docrev.plain': '{v}',
     'docrev.tag.draft': '(taslak)',
-    'docrev.hint.draft': 'Bu versiyon henüz kütüphaneye alınmadı.',
-    'docrev.hint.draftAfter': 'Yeni taslak. Önceki versiyon ({b}) korunuyor.',
+    'docrev.hint.draft': 'Bu sürüm henüz yayımlanmadı.',
+    'docrev.hint.draftAfter': 'Yeni taslak. Önceki sürüm ({b}) korunuyor.',
     'docrev.hint.baselined':
-      'Bu versiyon kayıtlıdır. Yeni versiyonda yapılan düzenlemeler bu kaydı değiştirmez.',
+      'Bu sürüm kayıtlıdır. Yeni sürümde yapılan düzenlemeler bu kaydı değiştirmez.',
 
     // --- Görevli listesi (karar 5) ---
     ...roleNames(1),
     'duty.pm': 'Proje Yürütücüsü',
     'member.roleGroup.duties': 'Proje görevleri',
     'member.roleGroup.other': 'Diğer roller',
-    'perm.manage_baselines.label': 'Baseline Yönetimi',
+    'perm.manage_baselines.label': "Doküman sürümünü ve proje Baseline'ını kaydeder",
     'perm.manage_baselines.desc':
       'Doküman Baseline’ı alabilir ve imzacı atayabilir. Baseline silme ve dokümanı Baseline’dan geri yükleme Proje Yürütücüsüne özeldir.',
 
@@ -87,11 +87,11 @@ export const V_MODEL_REVISION_STRINGS = {
     'planm.open': '{id} gereksinimini dokümanında aç',
 
     // --- Birden çok müşteri belgesi (karar 9) ---
-    'chain.ing.src.multi.title': 'Bu projede müşteri dokümanı var: {docs}',
+    'chain.ing.src.multi.title': 'Bu projede kaynak dosyadan alınmış dokümanlar var: {docs}',
     'chain.ing.src.multi.body':
       'Dosyayı ayrı bir müşteri dokümanı olarak veya mevcut dokümanın yeni sürümü olarak aktarın. Yeni sürümde maddeler önceki sürümle karşılaştırılır ve aynı doküman güncellenir.',
     'chain.ing.src.single.warn':
-      'Bu tipte yalnızca bir müşteri dokümanı oluşturabilirsiniz. Ayrı bir doküman aktarmak için önce Doküman tipleri ayarlarında tekrara izin verin.',
+      'Bu türde yalnızca bir müşteri dokümanı oluşturabilirsiniz. Ayrı bir doküman aktarmak için önce Doküman türleri ayarlarında tekrara izin verin.',
   },
   en: {
     'docrev.draft': '{v}',
@@ -99,15 +99,16 @@ export const V_MODEL_REVISION_STRINGS = {
     'docrev.baselined': '{v}',
     'docrev.plain': '{v}',
     'docrev.tag.draft': '(draft)',
-    'docrev.hint.draft': 'This version has not been published.',
+    'docrev.hint.draft': 'This version is not published yet.',
     'docrev.hint.draftAfter': 'New draft. The previous version ({b}) is preserved.',
-    'docrev.hint.baselined': 'This version is preserved when a new draft is opened.',
+    'docrev.hint.baselined':
+      'This version is saved. Edits made in a new version do not change this record.',
 
     ...roleNames(2),
     'duty.pm': 'Project Manager',
     'member.roleGroup.duties': 'Project duties',
     'member.roleGroup.other': 'Other roles',
-    'perm.manage_baselines.label': 'Manage Baselines',
+    'perm.manage_baselines.label': 'Saves document versions and project baselines',
     'perm.manage_baselines.desc':
       'May take document Baselines and assign signatories. Deleting a Baseline and restoring a document from one stay with the project manager.',
 
@@ -152,10 +153,10 @@ export const V_MODEL_REVISION_STRINGS = {
     'planm.none': 'not chosen',
     'planm.open': 'Open requirement {id} in its document',
 
-    'chain.ing.src.multi.title': 'This project has customer documents: {docs}',
+    'chain.ing.src.multi.title': 'This project already has documents from source files: {docs}',
     'chain.ing.src.multi.body':
       'You can take the new file as a separate customer document (additional requirements, a standard) or as a new revision of one of these documents. With a revision the clauses are compared with the previous version and the same document is updated.',
     'chain.ing.src.single.warn':
-      'In this project the customer document type allows a single document. To take the file as a separate document, first make the type repeatable in the document type settings; otherwise it is refused at the commit step.',
+      'You can create only one customer document of this type. To import a separate document, first allow repeats in the Document Types settings.',
   },
 }

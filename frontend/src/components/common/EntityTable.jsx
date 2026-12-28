@@ -55,6 +55,7 @@ import {
   cellFieldOf,
   cellValueOf,
   DESCRIPTION_FIELD,
+  documentBlock,
   editabilityVerdict,
   isInvalidCellValue,
   NUMBER_SEED,
@@ -63,9 +64,12 @@ import {
   sameCellValue,
 } from '../../utils/cellEdit.js'
 import useEditability from '../../hooks/useEditability.js'
+import { isTadRich } from '../spec/tadText.js'
 import DescriptionCellEditor from './DescriptionCellEditor.jsx'
+import SortMark from './SortMark.jsx'
 import { useWindowedRows } from '../../hooks/useWindowedRows.js'
 import useRowMotion from '../../hooks/useRowMotion.js'
+import { useUnderlap } from '../../utils/glassMotion.js'
 import { ESTIMATE_BY_DENSITY, WINDOW_THRESHOLD } from '../../utils/windowing.js'
 import { EntityRow, EMPTY, ALIGN, MIN_W, MIN_W_DENSE, stickyHead } from './EntityRow.jsx'
 
@@ -181,6 +185,8 @@ export default function EntityTable({
   canAddChildRow,
   onMove, // (row) => 'Tasi' (MoveParentModal)
   canMoveRow,
+  // (satır) => başkasının dokümanındaki maddenin kapanma nedeni (docTable.js `ownerBlockOf`), yoksa null.
+  ownerBlockFor,
   // UI-26: sutun basliginda siralama. `onSort(alan)` verilirse siralanabilir
   // basliklar dugme olur; `sortBy`/`sortDir` aria-sort'u surer.
   sortBy,
@@ -337,6 +343,7 @@ export default function EntityTable({
     bodyRef,
     scrollY,
   })
+  useUnderlap(wrapRef, scrollY)
   // Esik ustunde TUM liste sanaldir (parca parca yukleme gerekmez; yazdirirken hepsi cizilir).
   const listRows = windowing ? rows : rows.length > limit ? rows.slice(0, limit) : rows
   const hiddenCount = rows.length - listRows.length
@@ -538,13 +545,19 @@ export default function EntityTable({
     const i = indexOfRow(rowId)
     if (i >= 0) win2.revealIndex(i, 'nearest')
   }
+  const documentBlockFor = (r) => documentBlock(ed.itemOf(r.id), t, ownerBlockFor?.(r))
   const editVerdict = (r, f) => {
     if (!gridOn || !f) return { ok: false }
     if (r.locked) return { ok: false, reason: t('tbl2.cell.approved') }
     if (!(canEditRow ? canEditRow(r) : true)) return { ok: false, reason: t('tbl2.cell.noPerm') }
+    const closed = documentBlockFor(r).edit
+    if (closed) return { ok: false, reason: closed }
     // Sunucunun toplu önceden bilgisi (onaylı-kilitli, başkası düzenliyor, yaşam döngüsü, izin): neden ipucunda.
     const ev = editabilityVerdict(ed.itemOf(r.id), t, patchFieldName(f))
     if (ev && !ev.ok) return ev
+    // The one-line cell editor would replace formatting, tables and pictures with plain text.
+    if (f.kind === 'attr' && isTadRich(cellValueOf(r, f)))
+      return { ok: false, reason: t('tbl2.cell.formatted') }
     const base = cellEdit.canEditCell ? cellEdit.canEditCell(r, f) : { ok: true }
     return ev?.needsChangeRequest && base.ok ? { ...base, needsCr: true } : base
   }
@@ -950,6 +963,7 @@ export default function EntityTable({
         if (v.ok) editableSig += `${k}|`
         else if (!editNote && v.reason) editNote = v.reason
       }
+    const block = documentBlockFor(r)
     let relatedSig = ''
     if (relatedActions)
       relatedSig = relatedActions(r)
@@ -976,6 +990,8 @@ export default function EntityTable({
       canLinks: Boolean(canManageLinksRow ? canManageLinksRow(r) : canManageLinks),
       canAddChild: Boolean(canAddChildRow ? canAddChildRow(r) : true),
       canMove: Boolean(canMoveRow ? canMoveRow(r) : true),
+      editBlock: block.edit,
+      moveBlock: block.move,
       canDuplicate: Boolean(canDuplicateRow ? canDuplicateRow(r) : true),
       draggable: Boolean(treeMode && rowDraggable && rowDraggable(r)),
       lockedSelectable: Boolean(lockedSelectable?.(r)),
@@ -1070,6 +1086,7 @@ export default function EntityTable({
             ? 'relative min-h-0 flex-1 overflow-auto bg-ui-surface pb-12'
             : 'relative overflow-x-auto'
         }
+        data-entity-scroll=""
       >
         <table
           ref={tableRef}
@@ -1181,30 +1198,10 @@ export default function EntityTable({
                         type="button"
                         onClick={() => onSort(field)}
                         data-testid={`sort-${key}`}
-                        className="inline-flex items-center gap-1 rounded uppercase tracking-wide hover:text-slate-800 dark:hover:text-slate-100"
+                        className="group inline-flex items-center gap-1 rounded uppercase tracking-wide hover:text-slate-800 dark:hover:text-slate-100"
                       >
                         {label}
-                        <svg
-                          aria-hidden="true"
-                          width="9"
-                          height="12"
-                          viewBox="0 0 9 12"
-                          className={active ? '' : 'opacity-40'}
-                          fill="currentColor"
-                        >
-                          {active ? (
-                            <path
-                              d="M4.5 3 9 9H0z"
-                              className="ml-sort-arrow"
-                              data-dir={sortDir === 'desc' ? 'desc' : 'asc'}
-                            />
-                          ) : (
-                            <>
-                              <path d="M4.5 0 9 5H0z" />
-                              <path d="M4.5 12 0 7h9z" />
-                            </>
-                          )}
-                        </svg>
+                        <SortMark active={active} desc={sortDir === 'desc'} />
                       </button>
                     ) : (
                       label

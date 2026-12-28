@@ -104,6 +104,8 @@ export function useSpecDocuments(pid, enabled = true) {
   const docs = Array.isArray(r.data?.data) ? r.data.data : []
   return {
     documents: docs,
+    documentsLoaded: Array.isArray(r.data?.data),
+    officeAvailable: r.error ? undefined : r.data?.officeAvailable,
     truncated: Boolean(r.data?.truncated),
     loading: r.loading && !r.data,
     error: r.error,

@@ -151,7 +151,7 @@ export default function CandidateEditor({ cand, mode = 'edit', onSave, onSplit, 
         )}
         <Button
           size="sm"
-          variant="primary"
+          variant="soft"
           disabled={invalid}
           onClick={save}
           data-testid="editor-save"

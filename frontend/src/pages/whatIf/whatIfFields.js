@@ -1,3 +1,4 @@
+import { isTadRich, tadSummary } from '../../components/spec/tadText.js'
 import { cleanEditorHtml, plainOfHtml } from '../../utils/richDom.js'
 import {
   PLANNED_METHOD_KEYS,
@@ -93,6 +94,7 @@ export function proposedValue(field, draft) {
 
 export function displayField(field, value, t) {
   if (value === undefined) return '—'
+  if (isTadRich(value)) return tadSummary(value) || '—'
   const kind = fieldRule(field)?.format
   if (kind === 'html') return plainOfHtml(cleanEditorHtml(value || '')) || '—'
   if (kind === 'json') return JSON.stringify(value)

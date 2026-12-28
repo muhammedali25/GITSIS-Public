@@ -21,6 +21,15 @@ export function docName(doc) {
   return [doc?.code || doc?.shortCode, doc?.title].filter(Boolean).join(' · ')
 }
 
+export function relationDirection(kind, outgoing, lang) {
+  if (kind === 'references') {
+    if (lang === 'en') return outgoing ? 'Outgoing reference' : 'Incoming reference'
+    return outgoing ? 'Giden atıf' : 'Gelen atıf'
+  }
+  if (lang === 'en') return outgoing ? 'Outgoing' : 'Incoming'
+  return outgoing ? 'Giden' : 'Gelen'
+}
+
 export function relationLabel(t, link) {
   return link.kind === 'other' && link.customName ? link.customName : t(`dmap.kind.${link.kind}`)
 }

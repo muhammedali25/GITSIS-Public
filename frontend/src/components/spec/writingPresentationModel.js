@@ -7,11 +7,9 @@ const messages = {
     first: 'Birinci Alan',
     second: 'İkinci Alan',
     hidden: 'Gösterme',
-    swap: 'Sırayı Değiştir',
-    toc: 'Doküman Başında İçindekileri Göster',
-    printToc: 'Baskıya İçindekiler Ekle',
+    swap: 'Sırayı değiştir',
     contents: 'İçindekiler',
-    reset: 'Varsayılana Dön',
+    reset: 'Varsayılana dön',
     done: 'Kapat',
     labels: {
       priority: 'Öncelik',
@@ -29,11 +27,9 @@ const messages = {
     first: 'First Field',
     second: 'Second Field',
     hidden: 'Hide',
-    swap: 'Swap Fields',
-    toc: 'Show Contents at the Start of the Document',
-    printToc: 'Include Contents in Print',
+    swap: 'Swap fields',
     contents: 'Table of Contents',
-    reset: 'Restore Defaults',
+    reset: 'Restore defaults',
     done: 'Close',
     labels: {
       priority: 'Priority',
@@ -55,7 +51,5 @@ export function normalizePresentation(input) {
   return {
     compact: input?.compact !== false,
     fields: [...new Set(fields.filter((field) => allowed.includes(field)))].slice(0, 2),
-    toc: input?.toc === true,
-    printToc: input?.printToc === true,
   }
 }

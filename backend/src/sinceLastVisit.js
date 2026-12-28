@@ -9,6 +9,7 @@
 //  da saklanir; sonraki cagri "bekleyen isler farki"ni bu sayilara gore verir.
 //
 //  Icerik yine gizlilik + okuma izni suzgecli (HAM SQL, kendi kosullari):
+//   * yeni ve degisen dokumanlar: baskasinin actigi ya da degistirdigi (istek kapsamli Prisma)
 //   * degisen ogeler: sahibi (author) / izledigi (Watch) / atandigi ogeler, baskasinin
 //     yazdigi ItemVersion satirlari (since sonrasi), cop kutusu haric
 //   * yeni bulgular: bu ogelerde ya da moderatoru oldugum kampanyalarda, baskasinin
@@ -22,6 +23,9 @@ import { userPermissions, allowedTypes } from './permissions.js';
 import { computeWork } from './inbox.js';
 import { myProjectRows } from './reviewCommon.js';
 import { getModel, setCurrentModel } from './dataModel.js';
+import { resolveActorNames } from './actorNames.js';
+import { DOCUMENT_MANAGER_ROLES } from './documentRounds.js';
+import { activityActor, DOCUMENT_ACTIVITY_ACTIONS, processReadable } from './overview.js';
 import { activeRoleMap, projectRolePermissions } from './projectRoles.js';
 
 const S = Prisma.sql;
@@ -123,6 +127,65 @@ async function newBaselines(ctx, since, limit) {
     ORDER BY s."createdAt" DESC LIMIT ${limit}`;
 }
 
+/** Başkalarının açtığı ya da değiştirdiği dokümanlar. Doküman başına son olay döner. */
+async function documentChanges(ctx, since, limit) {
+  const { pid, level, userId } = ctx;
+  if (!ctx.readGeneral) return { rows: [], total: 0 };
+  const where = {
+    projectId: pid,
+    entityType: 'spec-document',
+    createdAt: { gt: since },
+    action: { in: DOCUMENT_ACTIVITY_ACTIONS },
+    clearanceLevel: { lte: level },
+    OR: [{ actor: null }, { actor: { not: userId } }],
+  };
+  const touched = await prisma.auditLog.groupBy({ by: ['entityId'], where });
+  const docs = await prisma.document.findMany({
+    where: {
+      projectId: pid,
+      id: { in: touched.map((row) => row.entityId).filter(Boolean) },
+      clearanceLevel: { lte: level },
+    },
+    select: { id: true, code: true, title: true, createdAt: true, ownerId: true },
+  });
+  if (!docs.length || !limit) return { rows: [], total: docs.length };
+  const byId = new Map(docs.map((doc) => [doc.id, doc]));
+  const last = await prisma.auditLog.findMany({
+    where: { ...where, entityId: { in: [...byId.keys()] } },
+    orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+    distinct: ['entityId'],
+    take: limit,
+    select: { entityId: true, action: true, actor: true, createdAt: true },
+  });
+  const [names, readable] = await Promise.all([
+    resolveActorNames(
+      prisma,
+      last.map((row) => row.actor),
+    ),
+    processReadable(
+      prisma,
+      pid,
+      last.map((row) => byId.get(row.entityId)),
+      { actor: userId, manager: DOCUMENT_MANAGER_ROLES.includes(ctx.roleKey), level },
+    ),
+  ]);
+  return {
+    total: docs.length,
+    rows: last.map((row) => {
+      const doc = byId.get(row.entityId);
+      return {
+        documentId: doc.id,
+        code: doc.code,
+        title: doc.title,
+        action: row.action,
+        actorName: activityActor(names, row, readable),
+        at: row.createdAt,
+        isNew: doc.createdAt > since,
+      };
+    }),
+  };
+}
+
 const num = (rows) => (rows.length ? Number(rows[0].total) : 0);
 const clean = (rows) =>
   rows.map(({ total: _t, ...r }) =>
@@ -130,7 +193,7 @@ const clean = (rows) =>
   );
 
 /** Tek proje ozeti. perms: proje rolunun izinleri; currentModel istek kapsamindaki model olmalidir. */
-async function summarize(pid, userId, perms, since, { limit = 50, withLists = true } = {}) {
+async function summarize(pid, userId, perms, since, { limit = 50, withLists = true, roleKey = null } = {}) {
   const level = currentClearance() ?? 1;
   // author alani ad (ya da kullanici adi) metni; karsilastirma kucuk harfle (fold degil: yazim korunur).
   const u = await prisma.user.findUnique({ where: { id: userId }, select: { name: true, username: true } });
@@ -142,31 +205,40 @@ async function summarize(pid, userId, perms, since, { limit = 50, withLists = tr
     level,
     userId,
     names,
+    roleKey,
     reqTypes: allowedTypes(perms, 'read', 'requirement'),
     testTypes: allowedTypes(perms, 'read', 'testcase'),
     readGeneral: Boolean(perms?.read?.enabled),
   };
   const take = withLists ? limit : 1;
-  const [reqs, tests, findings, baselines] = await Promise.all([
+  const [documents, reqs, tests, findings, baselines] = await Promise.all([
+    documentChanges(ctx, since, withLists ? limit : 0),
     changedItems(ctx, 'requirement', since, take),
     changedItems(ctx, 'testcase', since, take),
     newFindings(ctx, since, take),
     newBaselines(ctx, since, take),
   ]);
   const counts = {
+    changedDocuments: documents.total,
     changedRequirements: num(reqs),
     changedTests: num(tests),
     newFindings: num(findings),
     newBaselines: num(baselines),
   };
-  counts.total = counts.changedRequirements + counts.changedTests + counts.newFindings + counts.newBaselines;
+  counts.total = Object.values(counts).reduce((sum, n) => sum + n, 0);
   if (!withLists) return { counts };
   const items = [...clean(reqs), ...clean(tests)]
     .map((r) => ({ ...r, reasons: ['assigned', 'watching', 'owner'].filter((k) => r[k]) }))
     .map(({ assigned: _a, watching: _w, owner: _o, ...r }) => r)
     .sort((a, b) => b.changedAt - a.changedAt)
     .slice(0, limit);
-  return { counts, changedItems: items, newFindings: clean(findings), newBaselines: clean(baselines) };
+  return {
+    counts,
+    changedDocuments: documents.rows,
+    changedItems: items,
+    newFindings: clean(findings),
+    newBaselines: clean(baselines),
+  };
 }
 
 function workDelta(now, before) {
@@ -189,7 +261,7 @@ export function sinceLastVisitRouter() {
       const visit = await prisma.projectVisit.findUnique({ where: { userId_projectId: { userId, projectId: pid } } });
       const { since, source } = sinceOf(req.query || {}, visit);
       const perms = await userPermissions(prisma, req);
-      const out = await summarize(pid, userId, perms, since, { limit });
+      const out = await summarize(pid, userId, perms, since, { limit, roleKey: req.projectAccess?.roleKey });
       const work = await computeWork(userId, { onlyPid: pid, countsOnly: true });
       res.set('Cache-Control', 'no-store').json({
         projectId: pid,
@@ -244,7 +316,14 @@ export function meSinceLastVisitRouter() {
       ]);
       const visitOf = new Map(visits.map((v) => [v.projectId, v]));
       const projects = [];
-      const total = { changedRequirements: 0, changedTests: 0, newFindings: 0, newBaselines: 0, total: 0 };
+      const total = {
+        changedDocuments: 0,
+        changedRequirements: 0,
+        changedTests: 0,
+        newFindings: 0,
+        newBaselines: 0,
+        total: 0,
+      };
       for (const m of members) {
         const perms = projectRolePermissions(roleByKey, m.roleKey);
         setCurrentModel(await getModel(prisma, m.projectId));

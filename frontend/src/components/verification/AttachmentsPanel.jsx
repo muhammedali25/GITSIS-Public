@@ -15,10 +15,13 @@ import { downloadDocument, listDocuments, uploadDocument } from '../../services/
 import { saveBlob } from '../../utils/download.js'
 import { formatDateTime } from '../../utils/format.js'
 import { formatBytes } from '../../utils/formatBytes.js'
+import { libraryFile } from '../../utils/libraryFile.js'
 import { clearanceDisplay } from '../../utils/clearance.js'
+import { corruptText, isCorruptError, packageState } from '../../utils/corruptFile.js'
 
 /** Hata cümlesi: ATTACHMENT_CLEARANCE seviyeleri söyler, diğerleri hata kodu eşlemesiyle gelir. */
-export function attachmentErrorText(err, t) {
+export function attachmentErrorText(err, t, fileName) {
+  if (fileName && isCorruptError(err)) return corruptText(t, fileName)
   if (err?.code === 'ATTACHMENT_CLEARANCE')
     return t('s10.att.err.ATTACHMENT_CLEARANCE', {
       doc: clearanceDisplay(err.data?.documentLevel, t),
@@ -92,6 +95,11 @@ function RecordAttachments({ projectId, entityType, entityId, canWrite = false, 
     [state.rows],
   )
   const choices = (library || []).filter((d) => !attachedIds.has(d.id))
+  // Seçerken görünen ad, eklendikten sonra da aynı kalır.
+  const rows = state.rows.map((r) => {
+    const file = library?.find((d) => d.id === r.documentId)
+    return file ? { ...r, fileName: libraryFile(file, t).fileName } : r
+  })
 
   const attach = async (documentId) => {
     await vs.createAttachment(projectId, {
@@ -111,13 +119,17 @@ function RecordAttachments({ projectId, entityType, entityId, canWrite = false, 
     setBusy(true)
     setError('')
     try {
+      if ((await packageState(file)) === 'corrupt') {
+        setError(corruptText(t, file.name))
+        return
+      }
       // Dosya öğeden daha gizli olamaz: bilinen öğe seviyesine kadar etiketlenir.
       const doc = await uploadDocument(projectId, file, summary.trim(), undefined, itemLevel)
       await attach(doc.id)
       const r = await listDocuments(projectId)
       setLibrary(Array.isArray(r) ? r : r?.data || [])
     } catch (err) {
-      setError(attachmentErrorText(err, t))
+      setError(attachmentErrorText(err, t, file.name))
     } finally {
       setBusy(false)
       // Reset the native selection and FileField's displayed metadata together.
@@ -188,7 +200,7 @@ function RecordAttachments({ projectId, entityType, entityId, canWrite = false, 
               <option value="">{t('s10.att.fromLibrary')}</option>
               {choices.map((d) => (
                 <option key={d.id} value={d.id}>
-                  {d.fileName} ({formatBytes(d.size, lang)})
+                  {libraryFile(d, t).fileName} ({formatBytes(d.size, lang)})
                 </option>
               ))}
             </select>
@@ -239,7 +251,7 @@ function RecordAttachments({ projectId, entityType, entityId, canWrite = false, 
         </p>
       ) : (
         <ul className="space-y-1.5">
-          {state.rows.map((r) => (
+          {rows.map((r) => (
             <li
               key={r.id}
               data-testid="attachment-item"

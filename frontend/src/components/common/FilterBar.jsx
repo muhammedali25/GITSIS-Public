@@ -177,6 +177,7 @@ export default function FilterBar({
           aria-haspopup="true"
           aria-controls={open ? panelId : undefined}
           data-testid="filter-toggle"
+          data-icon-only=""
           className={`btn-secondary !py-1.5 text-sm ${open ? 'ring-2 ring-brand-400' : ''}`}
         >
           <IconFilter size={16} />

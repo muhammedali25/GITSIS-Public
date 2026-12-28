@@ -3,7 +3,8 @@ import { versionNumber } from '../../utils/docRevision.js'
 //  baselineUtils.js — Belge baseline'ı ekranlarının saf yardımcıları: hata metni, imza durumu,
 //  fark gruplama, alan etiketi ve değer biçimleme. Sözleşme: 11-belge-baseline-api-sozlesmesi.md.
 // ============================================================================
-import { stripHtml } from '../../utils/format.js'
+import { attributeName } from '../../utils/attributeLabels.js'
+import { formatDateTime, stripHtml } from '../../utils/format.js'
 import { plannedMethodsLabel } from '../../utils/plannedMethods.js'
 
 /** Sözleşme §8 hata kodları (i18n: bl.err.<KOD>). Bilinmeyen kodda sunucu metni gösterilir. */
@@ -67,6 +68,7 @@ export const SIGNATURE_STATUS_TONE = {
   partial: 'info',
   signed: 'ok',
   rejected: 'err',
+  approved: 'ok',
 }
 export const SIGNATURE_STATUS_GLYPH = {
   unsigned: '–',
@@ -74,6 +76,7 @@ export const SIGNATURE_STATUS_GLYPH = {
   partial: '◐',
   signed: '✓',
   rejected: '✕',
+  approved: '✓',
 }
 export const DECISION_TONE = {
   approved: 'ok',
@@ -82,6 +85,28 @@ export const DECISION_TONE = {
   reviewed: 'info',
 }
 export const DECISION_GLYPH = { approved: '✓', conditional: '!', rejected: '✕', reviewed: '○' }
+
+/** Yayımlanan sürümün onayı. Süreçteki adları görme hakkı olmayana yalnız tarih yazılır. */
+export function approvalText(approval, t) {
+  if (!approval.at) return t('bl.sig.status.approved')
+  const date = formatDateTime(approval.at)
+  return approval.by
+    ? t('docHistory.approvedBy', { name: approval.by, date })
+    : t('docHistory.approvedOn', { date })
+}
+
+/** İmzacısı eksik anlamların adları. Eski denetim paketinde ad yoksa imzacıdaki ad kullanılır. */
+export function missingMeaningNames(signature, lang, signatories) {
+  return (signature?.missingMeanings || []).map((key) => {
+    const known = signature.missingMeaningLabels?.find((m) => m.key === key)
+    return (
+      (lang === 'en' && known?.labelEn) ||
+      known?.label ||
+      signatories?.find((s) => s.meaning === key)?.meaningLabel ||
+      key
+    )
+  })
+}
 
 /** Giriş yapan kullanıcının bu baseline'da bekleyen imza satırları. */
 export const pendingSignaturesOf = (baseline, userId) =>
@@ -178,6 +203,9 @@ export function showValue(v, empty = '—', max = 240) {
 }
 
 const KNOWN_FIELDS = new Set([
+  'partNo',
+  'sourceDocumentId',
+  'sourceQuote',
   'title',
   'description',
   'field',
@@ -255,7 +283,108 @@ const KNOWN_FIELDS = new Set([
   'depth',
   'locked',
   'linkSuspect',
+  // Doküman bilgileri
+  'stockNumber',
+  'purposeKey',
+  'wordCover',
+  'cloudUrl',
+  'documents',
+  'editorIds',
+  'text',
+  // Proje kaydı karşılaştırması
+  'author',
+  'createdBy',
+  'rationale',
+  'sourceStart',
+  'sourceEnd',
+  'partNoBlock',
+  'fromId',
+  'toId',
+  'outsideTextId',
+  'outsideVersion',
+  'outsideModule',
+  'options',
+  'defaultValue',
+  'system',
+  'definesTree',
+  'countsAsVerification',
+  'suspectOnSourceChange',
+  'suspectOnTargetChange',
+  'fromItemType',
+  'toItemType',
+  'allowed',
+  'isPrimaryParentRule',
+  'isDefault',
+  // Değişiklik geçmişi
+  'archivedAt',
+  'copiedFrom',
+  'closeBlockers',
+  'externalStatus',
+  'hazardSettings',
+  'standardCatalog',
 ])
+
+/** Aynı şeyi anlatan alanlar tek adla yazılır. Kendi ekranında adı olan alan o adı kullanır. */
+const SHARED_LABELS = {
+  parentNodeId: 'bl.field.position',
+  sortKey: 'bl.field.position',
+  text_id: 'bl.field.code',
+  workflowState: 'bl.field.status',
+  assigneeIds: 'bl.field.assignees',
+  label: 'bl.field.name',
+  document: 'bl.field.documents',
+  revision: 'bl.field.version',
+  sourceDocumentName: 'bl.field.sourceDocumentId',
+  isSuspect: 'bl.field.linkSuspect',
+  fromTextId: 'bl.field.fromId',
+  toTextId: 'bl.field.toId',
+  isSystem: 'bl.field.system',
+  typeKey: 'creation.type',
+  documentNumber: 'spec.field.documentNumber',
+  documentClassification: 'docClass.label',
+  approverIds: 'ap.doc.approvers',
+  roleKey: 'member.role',
+  reviewer: 'review.col.reviewer',
+  dueAt: 'review.wizard.due',
+  editLock: 'spec.node.editLock',
+  abbreviations: 'exportUx.section.abbreviations',
+  ambiguityWords: 'qs.words',
+  componentLevels: 'pt.tb.levels',
+  expertModules: 'sn.set.tab.modules',
+  partNoConfig: 'nav2.set.general.partNo',
+  profile: 'chain.dt.profile',
+  targets: 'cr.tab.scope',
+  key: 'dm.item.key',
+  nameTr: 'dm.item.nameTr',
+  nameEn: 'dm.item.nameEn',
+  level: 'dm.item.level',
+  prefix: 'dm.item.prefix',
+  rank: 'dm.item.rank',
+  order: 'dm.item.rank',
+  sortIndex: 'dm.item.rank',
+  isActive: 'dm.item.active',
+  permissionComponent: 'dm.item.component',
+  permissionKey: 'dm.link.permission',
+  linkTypeKey: 'snapshot.thLinkType',
+  forwardNameTr: 'dm.link.forwardTr',
+  forwardNameEn: 'dm.link.forwardEn',
+  backwardNameTr: 'dm.link.backwardTr',
+  backwardNameEn: 'dm.link.backwardEn',
+  entityType: 'attr.entityType',
+  dataType: 'attr.dataType',
+  multiple: 'attr.multiple',
+  required: 'attr.required',
+  appliesTo: 'wf.edit.appliesTo',
+  states: 'wf.edit.states',
+  transitions: 'wf.edit.transitions',
+  resetState: 'wf.edit.resetState',
+  automations: 'wf.edit.automations',
+  fileLinksHash: 'fileIntent.linkDigest',
+  euroOfficeHash: 'exportUx.fileContent',
+  euroOfficeFormat: 'exportUx.fileFormat',
+  officeFormat: 'exportUx.fileFormat',
+}
+
 /** Alan değerinin okunur yazımı: planlanan doğrulama yöntemi dile göre kod + adla ("T — Test, G — Gösterim"). */
 export function showFieldValue(field, v, empty = '—', lang) {
   if (field === 'plannedVerificationMethod' && v != null && v !== '')
@@ -263,23 +392,42 @@ export function showFieldValue(field, v, empty = '—', lang) {
   return showValue(v, empty)
 }
 
-/** Alan adı -> i18n anahtarı (bilinmeyen alan ham adıyla gösterilir). Gereksinim ve testin
+/** Bileşenin adı. Silinen ya da kişinin göremediği bileşenin kimliği de yazılmaz. */
+export const componentName = (id, components, t) =>
+  components?.find((c) => c.id === id)?.name ?? t('bl.field.componentUnknown')
+
+/** Alan adı -> i18n anahtarı (bilinmeyen alanda null). Gereksinim ve testin
  *  `description` alanı "Metin"dir; belge açıklaması "Açıklama" kalır. */
 // Değişiklik önerisi yalnız gereksinim, test ya da bölüm alanı hedefler; bölümde `description` yok.
 const TEXT_ENTITIES = new Set(['requirement', 'testcase', 'change-proposal'])
 export const fieldLabelKey = (f, entityType) => {
-  if (f === 'fileLinksHash') return 'fileIntent.linkDigest'
   if (f === 'description' && TEXT_ENTITIES.has(entityType)) return 'bl.field.text'
+  if (Object.hasOwn(SHARED_LABELS, f)) return SHARED_LABELS[f]
   return KNOWN_FIELDS.has(f) ? `bl.field.${f}` : null
 }
-export function fieldLabel(f, t, entityType) {
-  if (f === 'euroOfficeHash') return t('exportUx.fileContent')
-  if (f === 'euroOfficeFormat' || f === 'officeFormat') return t('exportUx.fileFormat')
-  const attr = /^attributes.(.+)$/.exec(String(f))
-  if (attr) return t('bl.field.attributeOf', { key: attr[1] })
-  const k = fieldLabelKey(f, entityType)
-  return k ? t(k) : String(f)
+
+const ATTRIBUTE = /^attributes\.(.+)$/
+// Sunucunun bildirim başlıklarında alanın kendisi değil, Türkçe adı da gelebilir. O olduğu gibi kalır.
+const CODE_WORD = /^[a-z][\w.]*$/
+
+/** Alanın ekrandaki adı. `attributeDefs` verilirse özniteliğin projedeki adı yazılır. */
+export function fieldLabel(f, t, entityType, attributeDefs) {
+  const name = String(f)
+  const key = ATTRIBUTE.exec(name)?.[1]
+  if (key)
+    return t('bl.field.attributeOf', { key: attributeName(key, t, attributeDefs, entityType) })
+  const known = fieldLabelKey(name, entityType)
+  if (known) return t(known)
+  return CODE_WORD.test(name) ? t('bl.field.other') : name
 }
+
+/** Birden çok alanın adı. Aynı ada düşen alanlar (yer ve sıra gibi) bir kez yazılır. */
+export const fieldNames = (fields, t, entityType, attributeDefs) =>
+  [...new Set(fields.map((f) => fieldLabel(f, t, entityType, attributeDefs)))].join(', ')
+
+/** "Diğer alan" yazılan alanın ham adı, ipucu için. Adı bilinen alanda boş. */
+export const rawFieldName = (f, entityType) =>
+  ATTRIBUTE.test(f) || fieldLabelKey(f, entityType) || !CODE_WORD.test(f) ? undefined : f
 
 /** Sunucunun kelime farkını Redline bileşeninin beklediği şekle çevirir. */
 export const redlineOf = (fc) =>

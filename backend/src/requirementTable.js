@@ -3,6 +3,7 @@ import * as XLSX from 'xlsx';
 import { cleanHeader, detectHeaderRow, roleOfHeader } from './importColumns.js';
 import { createZip, readZipEntries } from './zipUtil.js';
 import { csvSheet } from './requirementCsv.js';
+import { isCoverSheet } from './importCover.js';
 
 const MAX_ROWS = 2000;
 const MAX_COLUMNS = 64;
@@ -138,11 +139,13 @@ export function parseRequirementTable(file, sheetName, options = {}) {
   });
   // Sayfa secimi: verilmediyse ILK anlamli sayfa (basligi taninan + veri satiri olan); hicbiri tanimiyorsa
   // en yuksek puanli sayfa. ("Kapak"/"Kilavuz" gibi veri olmayan sayfalar boylece atlanir.)
-  const firstUseful = sheetInfo.find((x) => x.recognized >= 1 && x.rows >= 1);
+  const dataSheets = sheetInfo.filter((x) => !isCoverSheet(x.name));
+  const choices = dataSheets.length ? dataSheets : sheetInfo;
+  const firstUseful = choices.find((x) => x.recognized >= 1 && x.rows >= 1);
   const chosen =
     sheetName ||
     firstUseful?.name ||
-    [...sheetInfo].sort(
+    [...choices].sort(
       (a, b) => b.score - a.score || workbook.SheetNames.indexOf(a.name) - workbook.SheetNames.indexOf(b.name),
     )[0]?.name ||
     workbook.SheetNames[0];

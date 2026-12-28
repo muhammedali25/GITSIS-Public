@@ -1,4 +1,5 @@
 import { extensionMarkers, extensionBlocks } from './tdkExtensions.js';
+import { createHash } from 'node:crypto';
 // ============================================================================
 //  docxTemplate.js — 7a (IP-7.2): KURUM WORD SABLONU motoru (saf; DB yok).
 //
@@ -96,7 +97,7 @@ export const PLACEHOLDERS = {
     tr: "Belge sürüm etiketi (baseline'dan dışa aktarımda baseline'ın etiketi)",
   },
   'belge.durum': { kind: 'inline', alias: 'doc.status', tr: 'Belge durumu (Taslak / İncelemede / Onaylı / Geçersiz)' },
-  'belge.tip': { kind: 'inline', alias: 'doc.type', tr: 'Belge tipi adı' },
+  'belge.tip': { kind: 'inline', alias: 'doc.type', tr: 'Doküman türü adı' },
   'belge.sahibi': { kind: 'inline', alias: 'doc.owner', tr: 'Belge sahibi (ad soyad)' },
   'belge.revize': { kind: 'inline', alias: 'doc.revision', tr: 'Kayıtlı revizyon numarası' },
   'belge.hazirlayan': { kind: 'inline', alias: 'doc.preparedBy', tr: 'Kayıtlı hazırlayan' },
@@ -108,12 +109,12 @@ export const PLACEHOLDERS = {
   'proje.kod': { kind: 'inline', alias: 'project.code', tr: 'Proje kod öneki' },
   tarih: { kind: 'inline', alias: 'date', tr: 'Dışa aktarım tarihi (gg.aa.yyyy)' },
   hazirlayan: { kind: 'inline', alias: 'author', tr: 'Dışa aktaran kullanıcı' },
-  gizlilik: { kind: 'inline', alias: 'classification', tr: 'Gizlilik seviyesi ve adı (ör. "3 – Gizli")' },
+  gizlilik: { kind: 'inline', alias: 'classification', tr: 'Gizlilik derecesinin adı (ör. "Gizli")' },
   'gizlilik.seviye': { kind: 'inline', alias: 'classification.level', tr: 'Gizlilik seviyesi (1–5)' },
   'gizlilik.bant': {
     kind: 'inline',
     alias: 'classification.banner',
-    tr: 'Gizlilik bandı metni (çıktı profilindeki seviye metni; yoksa "GİZLİLİK: 3 – GİZLİ")',
+    tr: 'Gizlilik bandı metni (çıktı profilindeki seviye metni; yoksa "GİZLİ")',
   },
   'baseline.ad': { kind: 'inline', alias: 'baseline.name', tr: 'Baseline adı (canlı veride boş)' },
   'baseline.etiket': { kind: 'inline', alias: 'baseline.label', tr: 'Baseline sürüm etiketi' },
@@ -124,6 +125,9 @@ export const PLACEHOLDERS = {
   'sayfa.toplam': { kind: 'field', alias: 'pages', instr: 'NUMPAGES', tr: 'Toplam sayfa (Word alanı)' },
   // blok
   icindekiler: { kind: 'block', alias: 'toc', tr: 'Gerçek Word içindekiler alanı (seviye=1..9, vars. 3)' },
+  basliklar: { kind: 'block', alias: 'list_of_headings', tr: 'Başlıklar listesi (seviye=1..9)' },
+  sekiller: { kind: 'block', alias: 'list_of_figures', tr: 'Şekiller listesi (Word alanı)' },
+  tablolar: { kind: 'block', alias: 'list_of_tables', tr: 'Tablolar listesi (Word alanı)' },
   icerik: { kind: 'block', alias: 'content', tr: 'Belgenin gövdesi, ana hat sırasıyla' },
   imzalar: { kind: 'block', alias: 'signatures', tr: "İmza tablosu (baseline'dan; canlı veride imza bekleniyor)" },
   degisiklik_gecmisi: {
@@ -131,7 +135,11 @@ export const PLACEHOLDERS = {
     alias: 'revision_history',
     tr: "Değişiklik geçmişi tablosu (belge baseline'larından)",
   },
-  izlenebilirlik: { kind: 'block', alias: 'traceability', tr: 'İzlenebilirlik özeti tablosu (üst/alt bağ, test)' },
+  izlenebilirlik: {
+    kind: 'block',
+    alias: 'traceability',
+    tr: 'İleri ve ters gereksinim izlenebilirliği (yalnız kimlikler)',
+  },
   dogrulama_matrisi: {
     kind: 'block',
     alias: 'verification_matrix',
@@ -167,10 +175,16 @@ export const OFFICE_FIELDS = {
   EXPORT_DATE: 'tarih',
   REVISION_HISTORY: 'degisiklik_gecmisi',
   TABLE_OF_CONTENTS: 'icindekiler',
+  LIST_OF_HEADINGS: 'basliklar',
+  LIST_OF_FIGURES: 'sekiller',
+  LIST_OF_TABLES: 'tablolar',
   DOCUMENT_CONTENT: 'icerik',
   TRACEABILITY_MATRIX: 'izlenebilirlik',
 };
 for (const [key, name] of Object.entries(OFFICE_FIELDS)) ALIAS.set(key.toLowerCase(), name);
+ALIAS.set('baslik_listesi', 'basliklar');
+ALIAS.set('sekil_listesi', 'sekiller');
+ALIAS.set('tablo_listesi', 'tablolar');
 export const placeholderNames = () => Object.keys(PLACEHOLDERS);
 
 /** "{{ belge.kod }}" icerigini { name, args } olarak cozer (bilinmeyen ad da doner). */
@@ -181,7 +195,8 @@ export function parsePlaceholder(inner) {
   const known = Object.hasOwn(PLACEHOLDERS, name);
   const valid =
     /^[\p{L}\d_.-]+$/u.test(raw) &&
-    (!parts.length || (name === 'icindekiler' && parts.length === 1 && /^(seviye|level)=[1-9]$/i.test(parts[0])));
+    (!parts.length ||
+      (['icindekiler', 'basliklar'].includes(name) && parts.length === 1 && /^(seviye|level)=[1-9]$/i.test(parts[0])));
   const args = {};
   for (const p of parts) {
     const m = /^([a-z_çğıöşü]+)=(.{1,40})$/i.exec(p);
@@ -251,6 +266,9 @@ function allParagraphs(xml) {
 }
 const MARK = '';
 const BLOCK_MARK = '';
+// Reserved by the package validator. Mapped content must not consume a real
+// {{belge_bilgisi}} placeholder or be parsed as template text a second time.
+export const PURPOSE_SLOT = `${BLOCK_MARK}purpose${BLOCK_MARK}`;
 
 /** Paragraf metni (w:t birlesimi, cozulmus). */
 export function paragraphText(pXml) {
@@ -457,18 +475,36 @@ const STYLE_ROLES = {
   footer: ['footer', 'alt bilgi'],
 };
 
+const styleName = (name) => name.trim().normalize('NFC').toLowerCase().replaceAll('i\u0307', 'i').replaceAll('ı', 'i');
+
 function parseStyles(xml) {
   const styles = [];
   for (const m of String(xml || '').matchAll(/<w:style\b[^>]*>[\s\S]*?<\/w:style>/g)) {
     const open = /^<w:style\b[^>]*>/.exec(m[0])[0];
+    const value = (tag) => attrOf(new RegExp(`<w:${tag}\\b[^>]*>`).exec(m[0])?.[0] || '', 'w:val');
+    const numId = value('numId');
     styles.push({
       id: attrOf(open, 'w:styleId'),
       type: attrOf(open, 'w:type'),
       isDefault: attrOf(open, 'w:default') === '1' || attrOf(open, 'w:default') === 'true',
-      name: (attrOf(/<w:name\b[^>]*\/>/.exec(m[0])?.[0] || '', 'w:val') || '').toLowerCase(),
-      numbered: /<w:numPr\b/.test(m[0]) && !/<w:numId\b[^>]*w:val="0"/.test(m[0]),
+      name: styleName(value('name') || ''),
+      aliases: (value('aliases') || '').split(',').map(styleName).filter(Boolean),
+      basedOn: value('basedOn'),
+      numbered: numId === null ? undefined : Number(numId) > 0,
       xml: m[0],
     });
+  }
+  // A derived heading can inherit its list. An explicit numId=0 cancels it.
+  // Memoize the chain and stop at cycles in edited templates.
+  const byId = new Map(styles.map((s) => [s.id, s]));
+  for (const style of styles) {
+    const path = new Set();
+    let parent = style;
+    while (parent && parent.numbered === undefined && !path.has(parent)) {
+      path.add(parent);
+      parent = parent.basedOn ? byId.get(parent.basedOn) : null;
+    }
+    for (const entry of path) entry.numbered = Boolean(parent?.numbered);
   }
   return styles;
 }
@@ -478,7 +514,12 @@ export function resolveStyles(stylesXml) {
   const list = parseStyles(stylesXml);
   const byName = new Map();
   for (const s of list) if (s.name && !byName.has(`${s.type}:${s.name}`)) byName.set(`${s.type}:${s.name}`, s);
-  const find = (type, names) => names.map((n) => byName.get(`${type}:${n}`)).find(Boolean) || null;
+  for (const s of list)
+    for (const alias of s.aliases) {
+      const key = `${s.type}:${alias}`;
+      if (!byName.has(key)) byName.set(key, s);
+    }
+  const find = (type, names) => names.map((n) => byName.get(`${type}:${styleName(n)}`)).find(Boolean) || null;
   const found = {};
   const missing = [];
   for (let n = 1; n <= 9; n++) {
@@ -496,15 +537,27 @@ export function resolveStyles(stylesXml) {
 }
 
 function pageSetupOf(docXml) {
-  const sect = [...String(docXml).matchAll(/<w:sectPr\b[\s\S]*?<\/w:sectPr>/g)].at(-1)?.[0] || '';
+  const xml = String(docXml);
+  const sections = [...xml.matchAll(/<w:sectPr\b[^>]*?(?:\/>|>[\s\S]*?<\/w:sectPr>)/g)];
+  let sect = sections.at(-1)?.[0] || '';
+  // Word stores each section's dimensions at its end. A landscape appendix
+  // must not enlarge tables or images in the preceding portrait body.
+  if (sections.length > 1) {
+    for (const paragraph of xml.matchAll(P_RE)) {
+      if (soleBlockPlaceholder(paragraph[0])?.name !== 'icerik') continue;
+      sect = sections.find((s) => s.index > paragraph.index)?.[0] ?? sect;
+      break;
+    }
+  }
   const pg = /<w:pgSz\b[^>]*\/>/.exec(sect)?.[0] || '';
   const mar = /<w:pgMar\b[^>]*\/>/.exec(sect)?.[0] || '';
-  const num = (tag, a, d) => {
-    const v = Number(attrOf(tag, a));
-    return Number.isFinite(v) && v > 0 ? v : d;
+  const num = (tag, a, d, min = 0) => {
+    const raw = attrOf(tag, a);
+    const v = Number(raw);
+    return raw && Number.isFinite(v) && v >= min ? v : d;
   };
-  const width = num(pg, 'w:w', 11906);
-  const height = num(pg, 'w:h', 16838);
+  const width = num(pg, 'w:w', 11906, 1);
+  const height = num(pg, 'w:h', 16838, 1);
   const left = num(mar, 'w:left', 1134);
   const right = num(mar, 'w:right', 1134);
   return {
@@ -512,7 +565,7 @@ function pageSetupOf(docXml) {
     height,
     orientation: attrOf(pg, 'w:orient') || (width > height ? 'landscape' : 'portrait'),
     margins: { top: num(mar, 'w:top', 1418), bottom: num(mar, 'w:bottom', 1418), left, right },
-    contentWidth: Math.max(3000, width - left - right),
+    contentWidth: Math.max(1, width - left - right - num(mar, 'w:gutter', 0)),
   };
 }
 
@@ -751,6 +804,21 @@ export function planFormat(pkg) {
   const st = resolveStyles(stylesXml);
   const used = new Set(st.ids);
   const inject = [];
+  if (pkg.report?.placeholders?.some((p) => p.name === TDK_MARKERS.tdk15)) {
+    for (const [id, base] of [
+      ['GitsisSgdClause', 'TDKBody'],
+      ['GitsisSgdTitle', 'TDKCell'],
+    ]) {
+      if (used.has(id)) continue;
+      const basedOn = st.list.some((s) => s.type === 'paragraph' && s.id === base) ? base : st.normal?.id;
+      inject.push(
+        `<w:style w:type="paragraph" w:styleId="${id}"><w:name w:val="${id}"/>` +
+          (basedOn ? `<w:basedOn w:val="${xmlEscape(basedOn)}"/>` : '') +
+          '</w:style>',
+      );
+      used.add(id);
+    }
+  }
   const pick = (role, preferredId, def, n) => {
     const s = st.found[role];
     if (s) return s.id;
@@ -776,6 +844,8 @@ export function planFormat(pkg) {
       caption: pick('caption', 'Caption', DEFAULT_STYLE_DEFS.caption),
       tocHeading: pick('tocHeading', 'TOCHeading', DEFAULT_STYLE_DEFS.tocHeading),
       table: pick('table', 'TableGrid', DEFAULT_STYLE_DEFS.table),
+      tdkBody: st.list.some((s) => s.type === 'paragraph' && s.id === 'TDKBody') ? 'TDKBody' : null,
+      tdkCell: st.list.some((s) => s.type === 'paragraph' && s.id === 'TDKCell') ? 'TDKCell' : null,
       listParagraph: st.found.listParagraph?.id || null,
       header: st.found.header?.id || null,
       footer: st.found.footer?.id || null,
@@ -841,8 +911,10 @@ function bulletDefinition(fmt) {
   );
 }
 function mergeNumbering(xml, fmt) {
-  const abs = bulletDefinition(fmt);
-  const num = `<w:num w:numId="${fmt.bulletNumId}"><w:abstractNumId w:val="${fmt.bulletAbstractId}"/></w:num>`;
+  const abs = bulletDefinition(fmt) + (fmt.orderedLists?.definitions() || '');
+  const num =
+    `<w:num w:numId="${fmt.bulletNumId}"><w:abstractNumId w:val="${fmt.bulletAbstractId}"/></w:num>` +
+    (fmt.orderedLists?.instances() || '');
   if (!xml)
     return `${XML_DECL}<w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">${abs}${num}</w:numbering>`;
   // Sema sirasi: abstractNum*, num*, numIdMacAtCleanup?
@@ -957,6 +1029,8 @@ function fillPart(xml, ctx, where, blocks, fields, stats) {
     if (where === 'body') {
       const sole = soleBlockPlaceholder(p);
       if (sole) {
+        const pageBreak = /<w:pageBreakBefore\b[^>]*>/.exec(p)?.[0];
+        if (pageBreak && !['0', 'off', 'false'].includes(attrOf(pageBreak, 'w:val'))) sole.pageBreak = true;
         blocks.push(sole);
         stats.used.add(sole.name);
         return `${BLOCK_MARK}${blocks.length - 1}${BLOCK_MARK}`;
@@ -1137,6 +1211,66 @@ export async function renderTemplate(pkg, zip, ctx) {
   const fields = [];
   main = fillPart(main, ctx, 'body', blocks, fields, stats);
   main = expandFieldMarkers(main, fields);
+  // Built-in forms reset numbering after the cover and again for the body.
+  // Writer otherwise prints the cached SECTIONPAGES placeholder ("–"). A
+  // PAGEREF to the last page uses the same physical layout as the PAGE field.
+  // Leave user templates, other section layouts and custom fields alone.
+  const totals = new Map();
+  const endPoint = (name, id) => `<w:bookmarkStart w:id="${id}" w:name="${name}"/><w:bookmarkEnd w:id="${id}"/>`;
+  const endBody = 'GitsisLastBodyPage';
+  const endFront = 'GitsisLastFrontPage';
+  if (ctx.qualityPageTotals && !main.includes(endBody) && !main.includes(endFront)) {
+    const parts = [...main.matchAll(/<w:sectPr\b[^>]*>[\s\S]*?<\/w:sectPr>/g)];
+    const last = parts.at(-1);
+    const front = parts.at(-2);
+    const restarts = (s) => /<w:pgNumType\b[^>]*w:start="1"/.test(s);
+    if (parts.length >= 3 && restarts(last[0]) && !last[0].includes('w:fmt="lowerRoman"')) {
+      const targets = (s) =>
+        [...s.matchAll(/<w:footerReference\b[^>]*\br:id="([^"]+)"/g)]
+          .map((m) => docRels.find((r) => r.id === m[1] && relType(r.type) === 'footer'))
+          .filter(Boolean)
+          .map((r) => resolveTarget('word/document.xml', r.target));
+      const names = parts.map((s) => targets(s[0]));
+      const bind = (indices, name) => {
+        for (const index of indices)
+          for (const part of names[index]) {
+            if (names.some((list, i) => !indices.includes(i) && list.includes(part))) continue;
+            if (pkg.has(part) && /<w:instrText\b[^>]*>\s*SECTIONPAGES\b/.test(pkg.text(part))) totals.set(part, name);
+          }
+      };
+      bind([parts.length - 1], endBody);
+      // A first-page-only body footer otherwise inherits the preface total
+      // on the remaining pages (TDK29). Reuse the existing body relationship.
+      const bodyFooter = last[0].match(/<w:footerReference\b[^>]*\bw:type="first"[^>]*\/>/)?.[0];
+      if (
+        bodyFooter &&
+        /<w:titlePg\b/.test(last[0]) &&
+        !/<w:footerReference\b[^>]*\bw:type="default"/.test(last[0]) &&
+        names.at(-1).length === 1 &&
+        totals.get(names.at(-1)[0]) === endBody
+      ) {
+        const at = last.index + last[0].indexOf(bodyFooter);
+        main = main.slice(0, at) + bodyFooter.replace('w:type="first"', 'w:type="default"') + main.slice(at);
+      }
+      const preface = parts.slice(1, -1);
+      if (
+        preface.every((p) => /<w:pgNumType\b[^>]*w:fmt="lowerRoman"/.test(p[0])) &&
+        restarts(preface[0][0]) &&
+        preface.slice(1).every((p) => !restarts(p[0]))
+      ) {
+        const at = main.indexOf('</w:p>', front.index + front[0].length);
+        if (at >= 0 && at < last.index) {
+          bind(
+            preface.map((_, i) => i + 1),
+            endFront,
+          );
+          if ([...totals.values()].includes(endFront))
+            main = main.slice(0, at) + endPoint(endFront, 2000000000) + main.slice(at);
+        }
+      }
+    }
+  }
+  let bodyPage = [...totals.values()].includes(endBody);
   if (blocks.filter((b) => b.name === 'icerik').length !== 1)
     throw bad('Şablonda tam bir gövde alanı bulunmalıdır.', 422, 'TEMPLATE_CONTENT');
   // Ust bilgi yoksa ve bant/filigran gerekiyorsa uretilmis ust bilgi eklenir.
@@ -1209,11 +1343,25 @@ export async function renderTemplate(pkg, zip, ctx) {
   const segments = main.split(BLOCK_MARK);
   await zip.addEntry('word/document.xml', async (write) => {
     let buf = '';
+    // Record offsets in the decoded XML, not compressed bytes. A single
+    // trailing XML comment keeps the printable form and streaming intact.
+    const digest = ctx.markSgdBody ? createHash('sha256') : null;
+    let offset = 0,
+      start = 0,
+      end = 0;
     const w = async (s) => {
+      if (digest) {
+        digest.update(s);
+        offset += s.length;
+      }
       buf += s;
       if (buf.length >= 65536) {
-        const c = buf;
-        buf = '';
+        // Retain only a small tail for the final paragraph, including when
+        // the last table or paragraph is streamed by a content producer.
+        const cut = bodyPage ? buf.length - 16384 : buf.length;
+        const end = /[\uD800-\uDBFF]/.test(buf[cut - 1]) ? cut - 1 : cut;
+        const c = buf.slice(0, end);
+        buf = buf.slice(end);
         await write(c);
       }
     };
@@ -1222,13 +1370,35 @@ export async function renderTemplate(pkg, zip, ctx) {
         await w(segments[i]);
         continue;
       }
-      const ph = blocks[Number(segments[i])];
+      const ph = segments[i] === 'purpose' ? { name: 'purpose' } : blocks[Number(segments[i])];
       const producer = ctx.blocks[ph.name];
       if (!producer) throw bad('Şablon bloğu üretilemedi.', 422, 'TEMPLATE_INVALID');
-      await producer(w, ph);
+      if (ph.name === 'icerik') start = offset;
+      // The placeholder paragraph is removed. Keep its page transition even
+      // when the first generated block is a table, but skip empty producers.
+      if (ph.pageBreak) {
+        let first = true;
+        await producer(async (part) => {
+          if (first && part) {
+            first = false;
+            await w('<w:p><w:pPr><w:pageBreakBefore/><w:spacing w:line="1" w:lineRule="exact"/></w:pPr></w:p>');
+          }
+          await w(part);
+        }, ph);
+      } else await producer(w, ph);
+      if (ph.name === 'icerik') end = offset;
       if (i === segments.length - 2 && ctx.closing) await w(ctx.closing());
     }
+    if (bodyPage) {
+      const end = buf.lastIndexOf('<w:sectPr');
+      const at = buf.lastIndexOf('</w:p>', end);
+      if (at >= 0 && end > at) buf = buf.slice(0, at) + endPoint(endBody, 2000000001) + buf.slice(at);
+      else bodyPage = false;
+    }
     if (buf) await write(buf);
+    if (digest && start && end > start) {
+      await write(`<!--gitsis-sgd-v1 ${start} ${end} ${digest.digest('hex')}-->`);
+    }
   });
   // rels (gorseller artik biliniyor)
   const mediaRels = (ctx.media?.list || []).map((m) => ({
@@ -1243,7 +1413,18 @@ export async function renderTemplate(pkg, zip, ctx) {
     written.add(name);
     await zip.addFile(name, data);
   };
-  await put(stylesPath, mergeStyles(pkg.text(stylesPath), fmt));
+  let styles = mergeStyles(pkg.text(stylesPath), fmt);
+  if (ctx.fitTdk38Index) {
+    // TDK38's page-number tab is at the text edge. The extra right indent
+    // clips its digits in Writer even after a full index refresh. Leave the
+    // tab, hierarchy, margins and every other style intact.
+    styles = styles.replace(/<w:style\b[^>]*>[\s\S]*?<\/w:style>/g, (style) =>
+      /<w:name\b[^>]*\bw:val="toc [1-3]"/i.test(style)
+        ? style.replace(/(<w:ind\b[^>]*\bw:right=)"1134"/g, '$1"0"')
+        : style,
+    );
+  }
+  await put(stylesPath, styles);
   await put(numberingPath, mergeNumbering(pkg.text(numberingPath), fmt));
   if (pkg.has('word/settings.xml')) await put('word/settings.xml', fixSettings(pkg.text('word/settings.xml')));
   const settingsRels = 'word/_rels/settings.xml.rels';
@@ -1267,6 +1448,9 @@ export async function renderTemplate(pkg, zip, ctx) {
     if (!pkg.has(ft) || written.has(ft)) continue;
     const f = [];
     let xml = fillPart(pkg.text(ft), ctx, 'footer', [], f, stats);
+    const target = totals.get(ft);
+    if (target && (target === endFront || bodyPage))
+      xml = xml.replace(/(<w:instrText\b[^>]*>\s*)SECTIONPAGES\b/g, '$1PAGEREF ' + target);
     if (wantFooterBanner && !bannerInPart(ft)) xml = addBanner(xml, 'footer', ctx.banner.text, fmt.st.footer);
     await put(ft, expandFieldMarkers(xml, f));
   }

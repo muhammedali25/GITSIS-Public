@@ -22,7 +22,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useInRouterContext, useSearchParams } from 'react-router-dom'
 import { applyFiltersToParams, paramsToFilters, serializeFilters } from '../utils/filterParams.js'
 import { assigneeIdsOf } from '../utils/assignees.js'
-import { rowSearchFields, searchMatches } from '../utils/search.js'
+import { foldLoose, rowSearchFields, searchMatches } from '../utils/search.js'
 import { NEEDS_REVIEW_STATUS, needsReview } from '../utils/reviewState.js'
 
 const STORAGE_PREFIX = 'gitsis_filters:'
@@ -88,7 +88,7 @@ export function countActive(filters) {
  *   select / boolean -> tam eslesme
  *   number           -> sayisal esitlik ("8" ile 8 eslesir)
  *   date             -> GUN eslesmesi (saat/dilim yok sayilir)
- *   text             -> icinde gecen (buyuk/kucuk harf duyarsiz)
+ *   text             -> icinde gecen (buyuk/kucuk harf ve Turkce harf duyarsiz)
  */
 export function attrMatches(def, cellValue, filterValue) {
   if (Array.isArray(filterValue))
@@ -108,7 +108,7 @@ export function attrMatches(def, cellValue, filterValue) {
     case 'boolean':
       return String(cellValue) === String(filterValue)
     default:
-      return String(cellValue).toLowerCase().includes(String(filterValue).trim().toLowerCase())
+      return foldLoose(cellValue).includes(foldLoose(filterValue).trim())
   }
 }
 

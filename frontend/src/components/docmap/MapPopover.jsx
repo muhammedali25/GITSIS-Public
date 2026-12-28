@@ -23,6 +23,7 @@ export default function MapPopover({
   label,
   onClose,
   testId,
+  className = 'p-3',
   children,
 }) {
   const ref = useRef(null)
@@ -108,7 +109,7 @@ export default function MapPopover({
         width,
         maxHeight: 'calc(100vh - 16px)',
       }}
-      className="dm-pop fixed z-40 max-w-[calc(100vw-1rem)] select-text overflow-y-auto rounded-xl border border-ui-line bg-ui-surface p-3 text-ui-text shadow-e3"
+      className={`dm-pop fixed z-40 max-w-[calc(100vw-1rem)] select-text overflow-y-auto rounded-xl border border-ui-line bg-ui-surface text-ui-text shadow-e3 ${className}`}
     >
       {children}
     </div>,

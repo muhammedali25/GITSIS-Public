@@ -19,6 +19,7 @@ import { getModel } from '../../utils/dataModelStore.js'
 import useDataModel from '../../hooks/useDataModel.js'
 import { deriveItemTitle, extractCandidates, findDuplicates } from '../../utils/documentItems.js'
 import { normalizeField } from '../../utils/valueLabels.js'
+import { foldLoose } from '../../utils/search.js'
 
 const PAGE = 150
 const newBatchId = () =>
@@ -59,11 +60,11 @@ export default function DocumentItemsPanel({ doc, text, onCreated }) {
 
   const done = outcome?.byRef || {}
   const view = useMemo(() => {
-    const q = query.trim().toLocaleLowerCase('tr')
+    const q = foldLoose(query).trim()
     return items.filter(
       (i) =>
         (!likelyOnly || i.likely) &&
-        (!q || `${i.number} ${i.text} ${i.section}`.toLocaleLowerCase('tr').includes(q)),
+        (!q || foldLoose(`${i.number} ${i.text} ${i.section}`).includes(q)),
     )
   }, [items, likelyOnly, query])
   const pageItems = view.slice(0, shown)

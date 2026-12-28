@@ -2,6 +2,7 @@
 //  PlaceholderHelp.jsx — Açılır başvuru: yer tutucu dili (13 §2). Dış bağlantı yoktur (kapalı ağ);
 //  tablo içeriği i18n'dir (tpl.ph.<ad>). Kural ve stil ipuçları kısa maddeler olarak altındadır.
 // ============================================================================
+import Mark from '../common/Mark.jsx'
 import { useState } from 'react'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { PLACEHOLDER_ROWS } from '../../utils/templateUtils.js'
@@ -24,7 +25,9 @@ export default function PlaceholderHelp({ defaultOpen = false }) {
           className="ui-focus flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-[13px] font-bold text-ui-text"
         >
           {t('tpl.help.title')}
-          <span aria-hidden="true">{open ? '▾' : '▸'}</span>
+          <span aria-hidden="true">
+            <Mark>{open ? '▾' : '▸'}</Mark>
+          </span>
         </button>
       </h3>
       {open && (

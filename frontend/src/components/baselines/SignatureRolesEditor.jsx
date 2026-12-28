@@ -4,11 +4,13 @@
 //  (gerekçe zorunlu; denetlenir); varsayılana dönme. Değişiklik mevcut imza satırlarını değiştirmez.
 //  Sözleşme: 11 §4.1 (PUT /baseline-signature-roles { roles, reason } | { reset: true, reason }).
 // ============================================================================
+import Mark from '../common/Mark.jsx'
 import { useCallback, useEffect, useState } from 'react'
 import { useAuth } from '../../context/AuthContext.jsx'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { useProject } from '../../context/ProjectContext.jsx'
 import { Button, Input } from '../ui/index.js'
+import HeadingHelp from '../common/HeadingHelp.jsx'
 import { getSignatureRoles, putSignatureRoles } from '../../services/docBaselineService.js'
 import { baselineErrorText } from './baselineUtils.js'
 
@@ -97,23 +99,25 @@ export default function SignatureRolesEditor() {
 
   if (loading)
     return (
-      <p role="status" className="p-4 text-sm text-ui-text-3">
+      <p role="status" className="gx-wait p-4 text-[13px] text-ui-text-3">
         {t('app.loading')}
       </p>
     )
   return (
     <section
       aria-labelledby="sigroles-h"
-      className="space-y-3 rounded-lg border border-ui-line bg-ui-surface p-4"
+      className="card space-y-3 p-4"
       data-testid="signature-roles"
     >
       <div>
-        <h3 id="sigroles-h" className="text-sm font-bold text-ui-text">
-          {t('bl.roles.title')}
-        </h3>
-        <p className="text-[13px] text-ui-text-3">
-          {ro ? t('bl.roles.readOnly') : t('bl.roles.desc')}
-        </p>
+        <HeadingHelp
+          title={t('bl.roles.title')}
+          help={ro ? t('bl.roles.readOnly') : t('bl.roles.desc')}
+        >
+          <h3 id="sigroles-h" className="text-sm font-bold text-ui-text">
+            {t('bl.roles.title')}
+          </h3>
+        </HeadingHelp>
         {isDefault && (
           <p className="text-xs text-ui-text-3" data-testid="roles-default">
             {t('bl.roles.isDefault')}
@@ -121,7 +125,7 @@ export default function SignatureRolesEditor() {
         )}
       </div>
       <div className="overflow-x-auto">
-        <table className="w-full text-[13px]">
+        <table className="w-full text-[13px] [&_:is(td,th):first-child]:pl-0 [&_:is(td,th):last-child]:pr-0">
           <caption className="sr-only">{t('bl.roles.title')}</caption>
           <thead className="text-xs text-ui-text-2">
             <tr>
@@ -196,32 +200,32 @@ export default function SignatureRolesEditor() {
                     {!ro && (
                       <>
                         <Button
-                          size="sm"
                           variant="ghost"
+                          className="w-8 !px-0"
                           onClick={() => move(i, -1)}
                           disabled={i === 0}
                           aria-label={t('bl.roles.up')}
                         >
-                          ↑
+                          <Mark>↑</Mark>
                         </Button>
                         <Button
-                          size="sm"
                           variant="ghost"
+                          className="w-8 !px-0"
                           onClick={() => move(i, 1)}
                           disabled={i === roles.length - 1}
                           aria-label={t('bl.roles.down')}
                         >
-                          ↓
+                          <Mark>↓</Mark>
                         </Button>
                         <Button
-                          size="sm"
                           variant="ghost"
+                          className="w-8 !px-0"
                           onClick={() => setRoles((rs) => rs.filter((_, j) => j !== i))}
                           disabled={roles.length <= 1}
                           aria-label={t('bl.roles.remove')}
                           data-testid={`role-remove-${i}`}
                         >
-                          ×
+                          <Mark>×</Mark>
                         </Button>
                       </>
                     )}
@@ -266,15 +270,16 @@ export default function SignatureRolesEditor() {
               className="mt-1"
             />
           </label>
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              variant="primary"
-              disabled={busy || !dirty || !valid || !reasonOk}
-              onClick={() => save({ roles: withOrder(roles) })}
-              data-testid="roles-save"
-            >
-              {t('policy.save')}
-            </Button>
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {notice && (
+              <span
+                role="status"
+                className="mr-auto text-[13px] text-ui-ok"
+                data-testid="roles-notice"
+              >
+                {notice}
+              </span>
+            )}
             <Button
               disabled={busy || isDefault || !reasonOk}
               onClick={() => save({ reset: true })}
@@ -282,16 +287,19 @@ export default function SignatureRolesEditor() {
             >
               {t('bl.roles.reset')}
             </Button>
-            {notice && (
-              <span role="status" className="text-sm text-ui-ok" data-testid="roles-notice">
-                {notice}
-              </span>
-            )}
+            <Button
+              variant="soft"
+              disabled={busy || !dirty || !valid || !reasonOk}
+              onClick={() => save({ roles: withOrder(roles) })}
+              data-testid="roles-save"
+            >
+              {t('policy.save')}
+            </Button>
           </div>
         </>
       )}
       {error && (
-        <p role="alert" className="text-sm text-ui-err" data-testid="roles-error">
+        <p role="alert" className="text-[13px] text-ui-err" data-testid="roles-error">
           {error}
         </p>
       )}

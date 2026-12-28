@@ -11,6 +11,7 @@ export {
   nodeRect,
   ports,
   edgePath,
+  bowPath,
   edgePathToPoint,
   hitNode,
   boundsOf,
@@ -19,5 +20,5 @@ export {
   screenToWorld,
   worldToScreen,
 } from './geometry.js'
-export { layoutDocuments, placeNew } from './autoLayout.js'
+export { layoutDocuments, overlapsAny, placeNew, separateOverlaps } from './autoLayout.js'
 export { wouldCycle, neighbours, linkKey, isStructuralKind, chainOf } from './graph.js'

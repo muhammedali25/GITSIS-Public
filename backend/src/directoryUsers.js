@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { grantedRoleKeys, ROLE_ROWS } from './userRoles.js';
 
 const rejected = () =>
   Object.assign(new Error('ldap_account_rejected'), { status: 403, code: 'ldap_account_rejected' });
@@ -7,17 +8,16 @@ const rejected = () =>
 // ProjectMember rows stay separate. Never auto-link by username or email.
 export async function syncDirectoryUser(prisma, profile, hashPassword, { create = true } = {}) {
   return prisma.$transaction(async (tx) => {
-    const existing = await tx.user.findUnique({ where: { ldapId: profile.ldapId } });
+    const existing = await tx.user.findUnique({ where: { ldapId: profile.ldapId }, include: { roleRows: ROLE_ROWS } });
     const named = await tx.user.findUnique({ where: { username: profile.username } });
     if (named && named.id !== existing?.id) throw rejected();
     if (existing && (existing.authProvider !== 'ldap' || !existing.isActive)) throw rejected();
     if (!existing && !create) throw rejected();
     // Directory mappings initialize the role once. Existing roles are managed
     // by the admin; login/refresh must never overwrite a concurrent assignment.
-    const roleKey = existing ? existing.roleKey : profile.roleKey;
-    if (!roleKey) throw rejected();
-    const role = await tx.systemRole.findUnique({ where: { key: roleKey } });
-    if (!role?.isActive) throw rejected();
+    const keys = existing ? grantedRoleKeys(existing) : [profile.roleKey].filter(Boolean);
+    const role = await tx.systemRole.findFirst({ where: { key: { in: keys }, isActive: true } });
+    if (!role) throw rejected();
     const data = {
       username: profile.username,
       name: profile.name,
@@ -41,6 +41,7 @@ export async function syncDirectoryUser(prisma, profile, hashPassword, { create 
         ...data,
         roleKey: role.key,
         role: role.name,
+        roleRows: { create: { roleKey: role.key, isPrimary: true } },
         authProvider: 'ldap',
         ldapId: profile.ldapId,
         // An unreachable random local secret, not the LDAP password. Local

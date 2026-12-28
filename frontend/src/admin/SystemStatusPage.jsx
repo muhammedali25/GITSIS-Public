@@ -6,9 +6,14 @@
 // ============================================================================
 import { useCallback, useEffect, useState } from 'react'
 import { useLang } from '../context/LanguageContext.jsx'
+import { BAR_ICONS, themed } from '../components/common/actionIcons.js'
+import { IconAlert, IconCheck } from '../components/common/Icons.jsx'
+import { Button } from '../components/ui/index.js'
 import { formatDateTime } from '../utils/format.js'
 import { getSystemStatus, plusErrorText } from './adminPlusService.js'
-import '../styles/admin-plus.css'
+import { AdminLoading, AdminNote } from './AdminParts.jsx'
+import { IconPlug } from './adminGlyphs.jsx'
+import AdminSlot from './AdminSlot.jsx'
 
 export function formatBytes(n) {
   if (n === null || n === undefined || Number.isNaN(Number(n))) return '—'
@@ -83,7 +88,8 @@ function valueText(line, t) {
     case 'locked':
       return t('adp.status.v.locked', { users: v.lockedAccounts, logins: v.lockedLogins })
     case 'backup':
-      if (!v.configured) return t('adp.status.v.notConfigured')
+      if (v.external) return t('adp.status.v.backupExternal')
+      if (!v.configured) return t('adp.status.v.backupOff')
       return v.lastBackupAt
         ? t('adp.status.v.backup', {
             at: formatDateTime(v.lastBackupAt),
@@ -95,6 +101,10 @@ function valueText(line, t) {
   }
 }
 
+const PlugIcon = themed(null, IconPlug)
+
+// Olağan durum sakindir, göze çarpması gereken farklı olandır.
+const LEVEL_COLOR = { ok: 'text-ui-text-3', warn: 'text-ui-warn', error: 'text-ui-err' }
 const LEVEL_KEY = { ok: 'adp.status.ok', warn: 'adp.status.warn', error: 'adp.status.error' }
 
 export default function SystemStatusPage({ onShowLocked }) {
@@ -126,78 +136,71 @@ export default function SystemStatusPage({ onShowLocked }) {
   }, [load])
 
   return (
-    <div className="space-y-4" data-testid="system-status">
-      <div className="flex flex-wrap items-center gap-2">
-        <p className="flex-1 text-sm text-slate-600 dark:text-slate-300">
-          {data
-            ? t('adp.status.generated', { at: formatDateTime(data.generatedAt) })
-            : t('adp.status.intro')}
-        </p>
-        <button
-          type="button"
-          className="btn-secondary btn-sm"
-          onClick={() => load(false)}
-          disabled={loading || probing}
-        >
-          {t('adp.status.refresh')}
-        </button>
-        <button
-          type="button"
-          className="btn-secondary btn-sm"
-          onClick={() => load(true)}
-          disabled={loading || probing}
-        >
+    <div className="space-y-3" data-testid="system-status">
+      <AdminSlot name="count">
+        <span className="gx-page-count whitespace-nowrap text-[13px] tabular-nums text-ui-text-2 max-sm:hidden">
+          {data ? t('adp.status.generated', { at: formatDateTime(data.generatedAt) }) : ''}
+        </span>
+      </AdminSlot>
+      <AdminSlot name="action">
+        <Button data-icon-only="" onClick={() => load(true)} disabled={loading} loading={probing}>
+          <PlugIcon size={17} />
           {probing ? t('adp.status.probing') : t('adp.status.probe')}
-        </button>
-      </div>
+        </Button>
+        <Button data-icon-only="" onClick={() => load(false)} disabled={loading || probing}>
+          <BAR_ICONS.refresh size={17} />
+          {t('adp.status.refresh')}
+        </Button>
+      </AdminSlot>
       {error && (
-        <div role="alert" className="ap-note ap-note--error">
+        <AdminNote tone="err" role="alert">
           {error}
-        </div>
+        </AdminNote>
       )}
       {loading && !data ? (
-        <div className="card text-sm text-slate-500" role="status">
-          {t('admin.loading')}
-        </div>
+        <AdminLoading />
       ) : data ? (
-        <ul className="card ap-status-list p-0" aria-label={t('adp.status.title')}>
-          {data.lines.map((l) => (
-            <li
-              key={l.key}
-              className="ap-status-row"
-              data-testid={`status-${l.key}`}
-              data-level={l.level}
-            >
-              <span
-                className={`ap-dot ap-dot--${l.level}`}
-                role="img"
-                aria-label={t(LEVEL_KEY[l.level] || 'adp.status.warn')}
-              />
-              <span className="ap-status-label text-slate-800 dark:text-slate-100">
-                {t(`adp.status.k.${l.key}`)}
-              </span>
-              <span className="ap-status-value text-slate-700 dark:text-slate-200">
-                {l.key === 'locked' && onShowLocked ? (
-                  <button
-                    type="button"
-                    className="text-left font-semibold text-brand-700 underline hover:no-underline dark:text-brand-300"
-                    aria-label={t('eke.status.showLocked')}
-                    onClick={onShowLocked}
-                    data-testid="status-locked-link"
-                  >
-                    {valueText(l, t)}
-                  </button>
-                ) : (
-                  valueText(l, t)
-                )}
-                <span className="ap-status-hint">
+        <ul className="card divide-y divide-ui-line px-4" aria-label={t('adp.status.title')}>
+          {data.lines.map((l) => {
+            const Icon = l.level === 'ok' ? IconCheck : IconAlert
+            return (
+              <li
+                key={l.key}
+                className="grid min-h-11 grid-cols-[1rem_minmax(0,1fr)] items-center gap-x-3 gap-y-1 py-2.5 text-[13px] leading-5 text-ui-text-2 lg:grid-cols-[1rem_9rem_minmax(0,1fr)_minmax(0,1fr)]"
+                data-testid={`status-${l.key}`}
+                data-level={l.level}
+              >
+                <span
+                  className={`flex h-5 items-center ${LEVEL_COLOR[l.level] || 'text-ui-warn'}`}
+                  role="img"
+                  aria-label={t(LEVEL_KEY[l.level] || 'adp.status.warn')}
+                >
+                  <Icon size={16} />
+                </span>
+                <span className="text-ui-text">{t(`adp.status.k.${l.key}`)}</span>
+                <span className="max-lg:col-start-2">
+                  {l.key === 'locked' && onShowLocked ? (
+                    <button
+                      type="button"
+                      className="ui-focus rounded text-left text-ui-accent hover:underline"
+                      aria-label={t('eke.status.showLocked')}
+                      onClick={onShowLocked}
+                      data-testid="status-locked-link"
+                    >
+                      {valueText(l, t)}
+                    </button>
+                  ) : (
+                    valueText(l, t)
+                  )}
+                </span>
+                <span className="max-lg:col-start-2">
                   {t(`adp.status.h.${l.key}.${l.hint}`, {
                     h: l.value?.staleAfterHours ?? '',
                   })}
                 </span>
-              </span>
-            </li>
-          ))}
+              </li>
+            )
+          })}
         </ul>
       ) : null}
     </div>

@@ -30,15 +30,16 @@ export const CHAIN_ENTRIES = [
   },
   {
     // V6: tek "Bağ matrisi" — Teknik İster Doğrulama Matrisi, Gereksinim İzlenebilirlik Matrisi ve
-    // Doğrulama Matrisi bu sayfanın hazır görünümleridir. Çıktılar sayfasından ve paletten açılır;
-    // alt gezinmede ayrı sekmesi yoktur. Eski sayfa adları (`compliance`, `trace-matrix-report`,
+    // Doğrulama Matrisi bu sayfanın hazır görünümleridir. Dokümanlar menüsünde Bağlantı merkezi'nin
+    // altındadır; Çıktılar sayfası ve palet hazır görünümleri açar. Eski sayfa adları (`compliance`, `trace-matrix-report`,
     // `verification-matrix`) ve `document-types` (Proje ayarları › Belge tipleri) App.jsx'te
     // utils/matrixUrl.MATRIX_PAGE_ALIASES ile buraya / ayarlara yönlendirilir; eski sayfa
     // bileşenleri diskte kalır ama yönlendirilmez (S16'da silinir).
     key: 'link-matrix',
-    workspace: 'outputs',
-    hidden: true,
+    workspace: 'docs',
+    navAfter: 'link-workbench',
     labelKey: 'matrix.title',
+    navLabelKey: 'shell.nav.linkTable',
     // Okuma izni sayfanın kendisinde (NoReadAccess) ve sunucudadır; eski matris girdileri gibi
     // kayıtta izin anahtarı yoktur.
     Component: lazy(() => import('../matrix/LinkMatrixPage.jsx')),

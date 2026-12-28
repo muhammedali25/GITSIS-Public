@@ -15,6 +15,9 @@ import { listDefs, validateAndMergeAttributes, extractAttributeInput } from './a
 import { assertClearance } from './access.js';
 import { nextTextIdBatch } from './idGen.js';
 import { normalizeTestDefinition } from './testRuns.js';
+import { withTadDefs } from './tadFields.js';
+import { prepareTadText } from './tadText.js';
+import { userPermissions } from './permissions.js';
 
 /** "Kopyalandigi madde" izi: tek metin oznitelik (yoksa tanim otomatik acilir). */
 export const COPIED_FROM_KEY = 'copied_from';
@@ -51,9 +54,9 @@ export async function ensureCopiedFromDef(tx, pid, actor) {
 export async function prepareNewTestCase(req, pid, docType, input, { defaultType } = {}) {
   const b = input && typeof input === 'object' ? input : {};
   const type = b.type || defaultType || docType?.testTypes?.[0];
-  if (!currentModel().isCreatableType('test', type)) throw bad('Geçersiz test tipi.', 400, 'INVALID_TYPE');
+  if (!currentModel().isCreatableType('test', type)) throw bad('Geçersiz test türü.', 400, 'INVALID_TYPE');
   if (docType?.testTypes?.length && !docType.testTypes.includes(type))
-    throw bad(`Bu belge tipinde “${type}” testi oluşturulamaz.`, 400, 'INVALID_TYPE');
+    throw bad(`Bu doküman türünde “${type}” testi oluşturulamaz.`, 400, 'INVALID_TYPE');
   await assertPerm(req, 'add_test', componentKeyOf('testcase', type));
   for (const k of ['title', 'description', 'field']) {
     if (b[k] != null && typeof b[k] !== 'string') throw bad(`${k} metin olmalı.`, 400, 'INVALID_FIELD');
@@ -65,15 +68,21 @@ export async function prepareNewTestCase(req, pid, docType, input, { defaultType
     throw bad('Gizlilik seviyesi (clearanceLevel) 1 ile 5 arasında olmalıdır.', 400, 'INVALID_CLEARANCE');
   assertClearance(clearanceLevel);
   const defs = (await listDefs(prisma, pid, 'testcase')).map((d) => ({ ...d, required: false }));
-  const attributes = validateAndMergeAttributes(defs, extractAttributeInput(b), {}, { isCreate: false });
+  const inputAttrs = extractAttributeInput(b);
+  const attributes = validateAndMergeAttributes(withTadDefs(defs, inputAttrs), inputAttrs, {}, { isCreate: false });
+  const definition = { ...normalizeTestDefinition(b), attributes };
+  await prepareTadText(prisma, req, pid, definition, clearanceLevel);
+  const description = cleanRichText((b.description || '').trim());
   return {
     type,
     title,
-    description: await prepareRichText(prisma, pid, cleanRichText((b.description || '').trim()), { clearanceLevel }),
+    description: await prepareRichText(prisma, pid, description, {
+      clearanceLevel,
+      perms: description.includes('data-') ? await userPermissions(prisma, req) : null,
+    }),
     field: b.field ? String(b.field).trim() || null : null,
-    attributes,
     clearanceLevel,
-    ...normalizeTestDefinition(b),
+    ...definition,
   };
 }
 

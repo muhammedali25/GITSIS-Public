@@ -5,8 +5,41 @@
 // ============================================================================
 export const ADMIN_PLUS_STRINGS = {
   tr: {
+    'admin.leads.created': 'Oluşturulma',
+    'admin.ldap.service': 'Servis hesabı ve arama kökü',
+    'adp.roles.description': 'Açıklama',
+    'adp.count.docs': '{n} doküman',
+    'adp.count.docs.one': '{n} doküman',
+    'adp.docs.pick': 'Proje seçin',
+    'adp.docs.pickHint': 'Dokümanları görmek için listeden bir proje seçin.',
+    'adp.docs.code': 'Kod',
+    'adp.docs.title': 'Başlık',
+    'adp.docs.round': 'Onay turu',
+    'adp.docs.roundOpen': 'Açık',
+    'adp.docs.noMatch': 'Süzgeçlerle eşleşen doküman yok.',
+    'adp.pol.numbers': 'Uzunluk ve süre',
+    'adp.smtp.connection': 'Bağlantı',
+    'adp.smtp.identity': 'Hesap ve gönderen',
+    'adp.smtp.outbox': 'Giden kutusu',
+    'adp.tpl.content': 'İçerik',
+    'adp.tpl.profile': 'Profil',
+    'adp.tpl.clearance': 'Gizlilik',
+    'adp.tpl.source': 'Kaynak proje',
+    // Başlığın yanındaki sayılar
+    'adp.count.users': '{n} kullanıcı',
+    'adp.count.users.one': '{n} kullanıcı',
+    'adp.count.projects': '{n} proje',
+    'adp.count.projects.one': '{n} proje',
+    'adp.count.roles': '{n} rol',
+    'adp.count.roles.one': '{n} rol',
+    'adp.count.records': '{n} kayıt',
+    'adp.count.records.one': '{n} kayıt',
+    'adp.count.templates': '{n} şablon',
+    'adp.count.templates.one': '{n} şablon',
+    'adp.count.links': '{n} bağlantı',
+    'adp.count.links.one': '{n} bağlantı',
     // 38 — şifremi unuttum
-    'adp.forgot.link': 'Şifremi unuttum',
+    'adp.forgot.link': 'Parolamı unuttum',
     'adp.forgot.title': 'Parola sıfırlama isteği',
     'adp.forgot.intro':
       'Kullanıcı adınızı yazın. İstek sistem yöneticisine iletilir; kayıtlı e-postanız ve e-posta sunucusu varsa ayrıca bir sıfırlama bağlantısı gönderilir.',
@@ -49,7 +82,9 @@ export const ADMIN_PLUS_STRINGS = {
     'adp.audit.filters': 'Denetim kaydı süzgeçleri',
     'adp.audit.from': 'Başlangıç',
     'adp.audit.to': 'Bitiş',
-    'adp.audit.all': 'Tümü',
+    'adp.audit.allActions': 'Tüm olaylar',
+    'adp.audit.allUsers': 'Tüm kullanıcılar',
+    'adp.audit.export': 'Dışa aktar',
     'adp.audit.text': 'Metin',
     'adp.audit.textPh': 'Eylem, kullanıcı adı, IP…',
     'adp.audit.clear': 'Süzgeçleri temizle',
@@ -96,6 +131,8 @@ export const ADMIN_PLUS_STRINGS = {
       'Son tur {at} · son 24 saatte {failed} başarısız · {stale} bekleyen eski iş',
     'adp.status.v.jobsNever': 'Bu oturumda henüz tur yok',
     'adp.status.v.locked': '{users} hesap kilidi · {logins} giriş kilidi',
+    'adp.status.v.backupOff': 'Yedek alınmıyor',
+    'adp.status.v.backupExternal': 'Başka bir sistemle alınıyor',
     'adp.status.h.database.reachable': 'Sorgular yanıt veriyor.',
     'adp.status.h.database.unreachable':
       'Veritabanı yanıt vermiyor; PostgreSQL hizmetini denetleyin.',
@@ -128,6 +165,8 @@ export const ADMIN_PLUS_STRINGS = {
     'adp.status.h.locked.none': 'Kilitli hesap yok.',
     'adp.status.h.locked.some':
       'Kullanıcılar sekmesinden kilidi açabilirsiniz; giriş kilitleri süre dolunca kalkar.',
+    'adp.status.h.backup.external':
+      'Yedeklerin başka bir sistemle alındığı bildirildi. Uygulama bunu denetleyemez.',
     // 41 — yedekleme
     'adp.backup.title': 'Yedekleme',
     'adp.backup.latestTitle': 'Son yedekler',
@@ -156,6 +195,10 @@ export const ADMIN_PLUS_STRINGS = {
     'adp.backup.restoreWhy':
       'Geri yükleme bu arayüzde yoktur: çalışan sunucunun veritabanını değiştirir ve geri alınamaz. Yedeği önce ayrı bir veritabanına açın, denetleyin; asıl veritabanına yalnız sunucu durdurulmuşken komut satırından yükleyin.',
     'adp.backup.docs': 'Ayrıntı: {doc}',
+    'adp.backup.external': 'Yedekler başka bir sistemle alınıyor',
+    'adp.backup.externalBy': '{name}, {at} tarihinde bildirdi.',
+    'adp.backup.externalAt': '{at} tarihinde bildirildi.',
+    'adp.backup.itNote': 'Bu adımları bilgi işlem ekibi sunucuda yapar.',
     // 42 — arşiv
     'adp.archive.archive': 'Arşivle',
     'adp.archive.unarchive': 'Arşivden çıkar',
@@ -181,7 +224,7 @@ export const ADMIN_PLUS_STRINGS = {
     'adp.clone.titleFor': '"{name}" projesini içeriğiyle kopyala',
     'adp.clone.defaultName': '{name} (kopya)',
     'adp.clone.intro':
-      'Dokümanlar, maddeler, bağlar, harita, sözlük ve veri modeli kopyalanır. Maddeler yeni kod önekini alır ve onaysız başlar. Yeni projenin tek üyesi ve Proje Yürütücüsü siz olursunuz.',
+      'Dokümanlar, maddeler, bağlantılar, harita, sözlük ve veri modeli kopyalanır. Maddeler yeni kod önekini alır ve onaysız başlar. Yeni projenin tek üyesi ve Proje Yürütücüsü siz olursunuz.',
     'adp.clone.notCopied':
       "Kopyalanmayanlar: onaylar, oylar, baseline'lar, geçmiş, yorumlar, bildirimler, diğer üyeler, kütüphane dosyaları.",
     'adp.clone.name': 'Yeni proje adı',
@@ -193,7 +236,7 @@ export const ADMIN_PLUS_STRINGS = {
     'adp.clone.working': 'Kopyalanıyor…',
     'adp.clone.doneTitle': 'Kopya hazır',
     'adp.clone.done':
-      '"{name}" oluşturuldu: {reqs} gereksinim, {tests} test, {links} bağ, {docs} doküman.',
+      '"{name}" oluşturuldu: {reqs} gereksinim, {tests} test, {links} bağlantı, {docs} doküman.',
     'adp.clone.hidden': 'Okuma izniniz olmayan türde {n} kayıt kopyalanmadı.',
     'adp.clone.open': 'Yeni projeyi aç',
     // 44 — çöp kutusu toplu
@@ -231,8 +274,43 @@ export const ADMIN_PLUS_STRINGS = {
     'adp.err.BACKUP_RUNNING': 'Bir yedek zaten alınıyor.',
     'adp.err.CONFIRM_COUNT_MISMATCH': 'Yazılan sayı seçilen kayıt sayısıyla aynı değil.',
     'adp.err.PROJECT_LEAD_REQUIRED': 'Bu işlemi yalnız Proje Yürütücüsü yapabilir.',
+    'adp.err.RESET_REQUEST_CLOSED':
+      'Bu istek artık beklemiyor, başka bir Admin kapatmış olabilir. Parola değişmedi.',
   },
   en: {
+    'admin.leads.created': 'Created',
+    'admin.ldap.service': 'Service account and search base',
+    'adp.roles.description': 'Description',
+    'adp.count.docs': '{n} documents',
+    'adp.count.docs.one': '{n} document',
+    'adp.docs.pick': 'Select a project',
+    'adp.docs.pickHint': 'Select a project from the list to see its documents.',
+    'adp.docs.code': 'Code',
+    'adp.docs.title': 'Title',
+    'adp.docs.round': 'Approval round',
+    'adp.docs.roundOpen': 'Open',
+    'adp.docs.noMatch': 'No documents match these filters.',
+    'adp.pol.numbers': 'Length and age',
+    'adp.smtp.connection': 'Connection',
+    'adp.smtp.identity': 'Account and sender',
+    'adp.smtp.outbox': 'Outbox',
+    'adp.tpl.content': 'Content',
+    'adp.tpl.profile': 'Profile',
+    'adp.tpl.clearance': 'Classification',
+    'adp.tpl.source': 'Source project',
+    // Başlığın yanındaki sayılar
+    'adp.count.users': '{n} users',
+    'adp.count.users.one': '{n} user',
+    'adp.count.projects': '{n} projects',
+    'adp.count.projects.one': '{n} project',
+    'adp.count.roles': '{n} roles',
+    'adp.count.roles.one': '{n} role',
+    'adp.count.records': '{n} records',
+    'adp.count.records.one': '{n} record',
+    'adp.count.templates': '{n} templates',
+    'adp.count.templates.one': '{n} template',
+    'adp.count.links': '{n} connections',
+    'adp.count.links.one': '{n} connection',
     // 38 — forgot password
     'adp.forgot.link': 'Forgot password',
     'adp.forgot.title': 'Password reset request',
@@ -277,7 +355,9 @@ export const ADMIN_PLUS_STRINGS = {
     'adp.audit.filters': 'Audit log filters',
     'adp.audit.from': 'From',
     'adp.audit.to': 'To',
-    'adp.audit.all': 'All',
+    'adp.audit.allActions': 'All events',
+    'adp.audit.allUsers': 'All users',
+    'adp.audit.export': 'Export',
     'adp.audit.text': 'Text',
     'adp.audit.textPh': 'Action, username, IP…',
     'adp.audit.clear': 'Clear filters',
@@ -323,6 +403,8 @@ export const ADMIN_PLUS_STRINGS = {
     'adp.status.v.jobs': 'Last run {at} · {failed} failed in 24 hours · {stale} old queued jobs',
     'adp.status.v.jobsNever': 'No run yet in this server session',
     'adp.status.v.locked': '{users} account locks · {logins} sign-in locks',
+    'adp.status.v.backupOff': 'No backups are being taken',
+    'adp.status.v.backupExternal': 'Taken by another system',
     'adp.status.h.database.reachable': 'Queries respond.',
     'adp.status.h.database.unreachable':
       'The database does not respond; check the PostgreSQL service.',
@@ -356,6 +438,8 @@ export const ADMIN_PLUS_STRINGS = {
     'adp.status.h.locked.none': 'No locked accounts.',
     'adp.status.h.locked.some':
       'Unlock accounts on the Users tab; sign-in locks lift when their time ends.',
+    'adp.status.h.backup.external':
+      'An admin confirmed that another system takes backups. The application cannot check this.',
     // 41 — backup
     'adp.backup.title': 'Backup',
     'adp.backup.latestTitle': 'Latest backups',
@@ -385,6 +469,10 @@ export const ADMIN_PLUS_STRINGS = {
     'adp.backup.restoreWhy':
       'Restore is not offered here: it replaces the running server’s database and cannot be undone. First restore the backup into a separate database and check it; load it into the live database only from the command line with the server stopped.',
     'adp.backup.docs': 'Details: {doc}',
+    'adp.backup.external': 'Backups are taken by another system',
+    'adp.backup.externalBy': 'Confirmed by {name} on {at}.',
+    'adp.backup.externalAt': 'Confirmed on {at}.',
+    'adp.backup.itNote': 'The IT team carries out these steps on the server.',
     // 42 — archive
     'adp.archive.archive': 'Archive',
     'adp.archive.unarchive': 'Restore from archive',
@@ -461,5 +549,7 @@ export const ADMIN_PLUS_STRINGS = {
     'adp.err.CONFIRM_COUNT_MISMATCH':
       'The number typed does not match the number of selected entries.',
     'adp.err.PROJECT_LEAD_REQUIRED': 'Only the project manager can do this.',
+    'adp.err.RESET_REQUEST_CLOSED':
+      'This request is no longer pending. Another admin may have closed it. The password was not changed.',
   },
 }

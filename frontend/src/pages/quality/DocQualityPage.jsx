@@ -1,5 +1,10 @@
+import { BAR_ICONS } from '../../components/common/actionIcons.js'
+import { IconDoc, IconPlay } from '../../components/common/Icons.jsx'
+import { useSafeAuth } from '../../hooks/useSafeAuth.js'
+import { canExportStructured } from '../../utils/documentOwnership.js'
 import { qualityCandidateHref } from '../../components/quality/candidates/qualityCandidateHref.js'
 import QualityCandidatePanel from '../../components/quality/candidates/QualityCandidatePanel.jsx'
+import DocumentChecks from '../../components/quality/DocumentChecks.jsx'
 import { useExpertModule } from '../../hooks/useExpertModules.js'
 // ============================================================================
 //  DocQualityPage.jsx — Belge kalite raporu (14 §4, §7, §13.2). Sayfa anahtarı: doc-quality (?doc=).
@@ -12,10 +17,10 @@ import { useInRouterContext, useNavigate, useSearchParams } from 'react-router-d
 import { useApp } from '../../context/AppContext.jsx'
 import { useLang } from '../../context/LanguageContext.jsx'
 import {
-  Badge,
   Button,
   EmptyState,
   Select,
+  SkeletonRows,
   Tabs,
   tabPanelProps,
 } from '../../components/ui/index.js'
@@ -46,27 +51,31 @@ import {
 } from '../../services/qualityService.js'
 import { wordDiff } from '../../components/review/wordDiff.js'
 import { plainOfHtml } from '../../utils/richDom.js'
-import { projectPath } from '../../utils/routes.js'
+import { projectPath, specDocumentPath } from '../../utils/routes.js'
 import { saveBlob } from '../../utils/download.js'
 import { errorText } from '../../utils/errors.js'
 import { formatPercent } from '../../utils/percent.js'
+import { ROWS, TABLE, TAB_STRIP, TD, TH } from '../../components/common/pageClasses.js'
 import EnTerm from '../../components/common/EnTerm.jsx'
 import ContextActions, { actionTarget } from '../../components/ui/ContextActions.jsx'
 import { visibleCodeAction } from '../../components/verification/visibleCodeAction.js'
+import { windowTitle } from '../../utils/uiHeading.js'
 
 const PAGE = 50
+const NO_FINDINGS = { total: null, findings: [], stale: 0 }
+// Liste gelmeden sekmede sayı yazılmaz.
+const counted = (label, n) => (n == null ? label : `${label} (${n})`)
 
 function Stat({ id, label, value, tone }) {
   return (
-    <div
-      className="rounded-lg border border-ui-line bg-ui-surface px-3 py-2"
-      data-testid={`qstat-${id}`}
-    >
-      <div className="text-[11px] font-bold uppercase tracking-wide text-ui-text-3">{label}</div>
+    <div className="min-w-0 text-center" data-testid={`qstat-${id}`}>
       <div
-        className={`text-xl font-bold tabular-nums ${tone ? `text-ui-${tone}` : 'text-ui-text'}`}
+        className={`text-2xl font-semibold tabular-nums ${tone ? `text-ui-${tone}` : 'text-ui-text'}`}
       >
         {value}
+      </div>
+      <div className="mt-1 truncate text-xs text-ui-text-2" title={label}>
+        {label}
       </div>
     </div>
   )
@@ -98,7 +107,7 @@ function DuplicateCompare({ pair, onClose }) {
     <Modal
       open
       onClose={onClose}
-      title={t('qa.dup.compare')}
+      title={windowTitle(t('qa.dup.compare'))}
       subtitle={`${pair.a.code} ↔ ${pair.b.code} · ${formatPercent(Math.round(pair.similarity * 100))}`}
       maxWidth="max-w-5xl"
     >
@@ -162,6 +171,8 @@ function ProjectQuality() {
   const docId = params.get('doc') || ''
   const { documents } = useSpecDocuments(projectId)
   const doc = documents.find((d) => d.id === docId) || null
+  const auth = useSafeAuth()
+  const canExport = !docId || (doc && canExportStructured(doc, projectId, auth))
   const hrefOf = useItemHref(projectId)
   const candidateHref = useCallback(
     (endpoint) => qualityCandidateHref(projectId, endpoint, app),
@@ -170,7 +181,7 @@ function ProjectQuality() {
 
   const [summary, setSummary] = useState(null)
   const [trend, setTrend] = useState(null)
-  const [findings, setFindings] = useState({ total: 0, findings: [], stale: 0 })
+  const [findings, setFindings] = useState(NO_FINDINGS)
   const [filters, setFilters] = useState({ ruleId: '', severity: '', status: 'open' })
   const [offset, setOffset] = useState(0)
   const filterFinding = (change) => {
@@ -291,50 +302,63 @@ function ProjectQuality() {
   const job = jobApi.job
 
   return (
-    <div className="mx-auto max-w-6xl space-y-4 p-4" data-testid="doc-quality-page">
+    <div className="space-y-3" data-testid="doc-quality-page">
       <div className="gx-page-bar">
         <h1 className="text-base font-bold tracking-tight text-ui-text">{t('qa.page.title')}</h1>
-        <p className="min-w-0 max-w-xs truncate text-[13px] text-ui-text-3">
-          {doc ? `${doc.code} — ${doc.title}` : t('qa.page.projectScope')}
-        </p>
-        <Select
-          aria-label={t('qa.page.scope')}
-          value={docId}
-          onChange={(e) => {
-            setOffset(0)
-            setDoc(e.target.value)
-          }}
-          className="!w-auto min-w-0 max-w-full sm:max-w-xs"
-          data-testid="quality-scope"
-        >
-          <option value="">{t('qa.page.projectScope')}</option>
-          {documents.map((d) => (
-            <option key={d.id} value={d.id}>
-              {d.code} — {d.title}
-            </option>
-          ))}
-        </Select>
-        <span className="flex-1" />
-        <label className="flex items-center gap-1.5 text-xs text-ui-text-2">
-          <input
-            type="checkbox"
-            checked={force}
-            onChange={(e) => setForce(e.target.checked)}
-            data-testid="quality-force"
-          />
-          {t('qa.job.force')}
-        </label>
-        <Button
-          variant="primary"
-          onClick={startJob}
-          loading={jobApi.running}
-          data-testid="quality-run"
-        >
-          {t('qa.job.run')}
-        </Button>
-        <Button onClick={downloadXlsx} loading={busyXlsx} data-testid="quality-xlsx">
-          {t('qa.page.xlsx')}
-        </Button>
+        <div className="flex min-w-0 flex-1 items-center gap-3 max-sm:order-last max-sm:basis-full">
+          <Select
+            aria-label={t('qa.page.scope')}
+            value={docId}
+            onChange={(e) => {
+              setOffset(0)
+              setDoc(e.target.value)
+            }}
+            className="min-w-0 sm:max-w-xs"
+            data-testid="quality-scope"
+          >
+            <option value="">{t('qa.page.projectScope')}</option>
+            {documents.map((d) => (
+              <option key={d.id} value={d.id}>
+                {d.code} — {d.title}
+              </option>
+            ))}
+          </Select>
+          <label className="ml-auto flex min-h-6 shrink-0 cursor-pointer items-center gap-2 text-[13px] text-ui-text-2">
+            <input
+              type="checkbox"
+              checked={force}
+              onChange={(e) => setForce(e.target.checked)}
+              data-testid="quality-force"
+            />
+            {t('qa.job.force')}
+          </label>
+        </div>
+        <div className="ml-auto flex items-center gap-2">
+          <Button
+            variant="soft"
+            onClick={startJob}
+            loading={jobApi.running}
+            data-testid="quality-run"
+            data-icon-only=""
+          >
+            <BAR_ICONS.run size={16} />
+            {/* Telefonda başlık, iş ve Excel aynı satıra sığsın diye yazı simgeye iner. */}
+            <span className="sm:hidden" aria-hidden="true">
+              <IconPlay size={16} />
+            </span>
+            <span className="max-sm:sr-only">{t('qa.job.run')}</span>
+          </Button>
+          {canExport && (
+            <Button
+              className="!h-[--ui-h-bar]"
+              onClick={downloadXlsx}
+              loading={busyXlsx}
+              data-testid="quality-xlsx"
+            >
+              {t('qa.page.xlsx')}
+            </Button>
+          )}
+        </div>
       </div>
 
       {job && (
@@ -342,7 +366,7 @@ function ProjectQuality() {
           aria-label={t('qa.job.title')}
           data-testid="quality-job"
           data-state={job.state}
-          className="rounded-lg border border-ui-line bg-ui-surface px-3 py-2"
+          className="card px-4 py-3"
         >
           <div className="flex flex-wrap items-center gap-2 text-[13px]">
             <span className="font-semibold">{t(`qa.job.state.${job.state}`)}</span>
@@ -394,10 +418,22 @@ function ProjectQuality() {
         </p>
       )}
 
+      {doc &&
+        !doc.commentOnly &&
+        !doc.cloudUrl &&
+        !doc.euroOfficeHash &&
+        doc.euroOfficeFormat !== 'xlsx' && (
+          <DocumentChecks
+            projectId={projectId}
+            documentId={doc.id}
+            refreshKey={job?.state}
+            onJump={(node) => navigate?.(specDocumentPath(projectId, doc.id, { node }))}
+          />
+        )}
       {summary && (
         <>
           <div
-            className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-8"
+            className="card grid grid-cols-2 gap-3 px-4 py-3 sm:grid-cols-4 lg:grid-cols-8"
             data-testid="quality-summary"
           >
             <Stat
@@ -420,22 +456,17 @@ function ProjectQuality() {
             <Stat id="waived" label={t('qa.sum.waived')} value={summary.waived} />
           </div>
           {(summary.stale > 0 || summary.notAnalyzed > 0) && (
-            <p className="text-xs text-ui-text-3" data-testid="quality-stale-note">
+            <p className="px-4 text-[13px] text-ui-text-2" data-testid="quality-stale-note">
               {t('qa.sum.staleNote', { s: summary.stale, n: summary.notAnalyzed })}
             </p>
           )}
-          <div className="grid gap-4 lg:grid-cols-2">
-            <section
-              className="rounded-lg border border-ui-line bg-ui-surface p-3"
-              aria-label={t('qa.sum.byRule')}
-            >
-              <h2 className="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-ui-text-3">
-                {t('qa.sum.byRule')}
-              </h2>
-              <div className="mb-2 flex flex-wrap gap-1.5">
+          <div className="grid gap-3 lg:grid-cols-2">
+            <section className="card flex flex-col p-4" aria-label={t('qa.sum.byRule')}>
+              <h2 className="text-sm font-bold text-ui-text">{t('qa.sum.byRule')}</h2>
+              <div className="mb-2 mt-1 flex flex-wrap gap-x-3 text-xs text-ui-text-2">
                 {SEVERITIES.map((s) => (
-                  <span key={s} className="flex items-center gap-1 text-xs">
-                    <SeverityBadge severity={s} />
+                  <span key={s}>
+                    {t(`qa.sev.${s}`)}{' '}
                     <span className="tabular-nums" data-testid={`bysev-${s}`}>
                       {summary.bySeverity?.[s] || 0}
                     </span>
@@ -443,7 +474,7 @@ function ProjectQuality() {
                 ))}
               </div>
               {ruleRows.length === 0 ? (
-                <p className="text-[13px] text-ui-text-3">{t('qa.sum.noFindings')}</p>
+                <p className="text-[13px] text-ui-text-2">{t('qa.sum.noFindings')}</p>
               ) : (
                 <table className="w-full text-[13px]" data-testid="quality-by-rule">
                   <tbody>
@@ -452,7 +483,7 @@ function ProjectQuality() {
                         <td className="py-1">
                           <button
                             type="button"
-                            className="ui-focus text-left hover:underline"
+                            className="ui-focus flex min-h-6 w-full items-center gap-3 text-left hover:underline"
                             onClick={() => {
                               setFilters((f) => ({ ...f, ruleId: id }))
                               setOffset(0)
@@ -460,30 +491,29 @@ function ProjectQuality() {
                             }}
                             data-testid={`rule-filter-${id}`}
                           >
-                            <span className="font-mono text-[11px] font-bold text-ui-text-3">
+                            <span className="w-32 shrink-0 font-mono text-xs text-ui-text-2">
                               {id}
-                            </span>{' '}
+                            </span>
                             {t(ruleKey(id)) === ruleKey(id) ? '' : t(ruleKey(id))}
                           </button>
                         </td>
-                        <td className="py-1 text-right font-bold tabular-nums">{byRule[id]}</td>
+                        <td className="py-1 text-right tabular-nums">{byRule[id]}</td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               )}
             </section>
-            <section
-              className="rounded-lg border border-ui-line bg-ui-surface p-3"
-              aria-label={t('qa.trend.title')}
-            >
-              <h2 className="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-ui-text-3">
+            <section className="card flex flex-col p-4" aria-label={t('qa.trend.title')}>
+              <h2 className="text-sm font-bold text-ui-text">
                 <EnTerm text={t('qa.trend.title')} />
               </h2>
               {docId ? (
                 <TrendChart points={trend?.points} current={trend?.current} />
               ) : (
-                <p className="text-[13px] text-ui-text-3">{t('qa.trend.needDoc')}</p>
+                <div className="grid flex-1 place-items-center">
+                  <EmptyState icon={<IconDoc size={32} />} title={t('qa.trend.needDoc')} />
+                </div>
               )}
             </section>
           </div>
@@ -491,16 +521,16 @@ function ProjectQuality() {
       )}
 
       <Tabs
-        className="max-w-full overflow-x-auto"
+        className={TAB_STRIP}
         idPrefix="qual"
         ariaLabel={t('qa.page.tabs')}
         value={tab}
         onChange={setTab}
         testIdPrefix="qtab-"
         tabs={[
-          { key: 'findings', label: `${t('qa.tab.findings')} (${findings.total})` },
-          { key: 'tbd', label: `${t('qa.tab.tbd')} (${tbd?.total ?? 0})` },
-          { key: 'dups', label: `${t('qa.tab.dups')} (${dups?.total ?? 0})` },
+          { key: 'findings', label: counted(t('qa.tab.findings'), findings.total) },
+          { key: 'tbd', label: counted(t('qa.tab.tbd'), tbd?.total) },
+          { key: 'dups', label: counted(t('qa.tab.dups'), dups?.total) },
           // Tutarlılık adayları uzman modüldür (varsayılan kapalı).
           ...(candidatesOn
             ? [
@@ -520,8 +550,8 @@ function ProjectQuality() {
           />
         )}
         {tab === 'findings' && (
-          <div className="space-y-2" data-testid="quality-findings-tab">
-            <div className="flex flex-wrap items-center gap-2">
+          <div className="card overflow-hidden" data-testid="quality-findings-tab">
+            <div className="flex min-h-11 flex-wrap items-center gap-2 border-b border-ui-line px-4 py-1.5">
               <Select
                 aria-label={t('qa.filter.rule')}
                 value={filters.ruleId}
@@ -574,31 +604,33 @@ function ProjectQuality() {
                 ))}
               </Select>
               {findings.stale > 0 && (
-                <Badge tone="warn" glyph="!" data-testid="quality-list-stale">
+                <span className="ml-auto text-[13px] text-ui-warn" data-testid="quality-list-stale">
                   {t('qa.list.stale', { n: findings.stale })}
-                </Badge>
+                </span>
               )}
             </div>
-            {findings.findings.length === 0 ? (
-              <EmptyState title={t('qa.list.empty')} />
+            {findings.total == null ? (
+              !error && <SkeletonRows label={t('app.loading')} />
+            ) : findings.findings.length === 0 ? (
+              <EmptyState icon={<IconDoc size={32} />} title={t('qa.list.empty')} />
             ) : (
-              <div className="overflow-x-auto rounded-lg border border-ui-line bg-ui-surface">
-                <table className="w-full text-[13px]" data-testid="quality-findings-table">
-                  <thead className="bg-ui-surface-2 text-xs text-ui-text-2">
-                    <tr>
-                      <th scope="col" className="px-3 py-2 text-left">
+              <div className="relative overflow-x-auto">
+                <table className={TABLE} data-testid="quality-findings-table">
+                  <thead className="border-b border-ui-line text-xs">
+                    <tr className="h-9">
+                      <th scope="col" className={TH}>
                         {t('qa.col.item')}
                       </th>
-                      <th scope="col" className="px-3 py-2 text-left">
+                      <th scope="col" className={TH}>
                         {t('qa.col.severity')}
                       </th>
-                      <th scope="col" className="px-3 py-2 text-left">
+                      <th scope="col" className={TH}>
                         {t('qa.col.rule')}
                       </th>
-                      <th scope="col" className="px-3 py-2 text-left">
+                      <th scope="col" className={TH}>
                         {t('qa.col.message')}
                       </th>
-                      <th scope="col" className="px-3 py-2 text-left">
+                      <th scope="col" className={TH}>
                         {t('qa.col.excerpt')}
                       </th>
                     </tr>
@@ -611,68 +643,70 @@ function ProjectQuality() {
                         data-testid="quality-row"
                         data-waived={f.waived ? 'true' : 'false'}
                       >
-                        <td className="px-3 py-1.5">
+                        <td className={TD}>
                           <button
                             type="button"
                             onClick={() => openItem(f)}
-                            className="whitespace-nowrap ui-focus font-mono text-xs font-bold text-ui-accent-soft-fg hover:underline"
+                            className="ui-focus whitespace-nowrap font-mono text-xs leading-5 text-ui-accent-soft-fg hover:underline"
                             data-testid="quality-open-item"
                           >
                             {f.code}
                           </button>
-                          <div className="max-w-[16rem] truncate text-xs text-ui-text-3">
-                            {f.title}
-                          </div>
+                          <div className="max-w-[16rem] truncate text-xs">{f.title}</div>
                         </td>
-                        <td className="px-3 py-1.5">
+                        <td className={TD}>
                           <SeverityBadge severity={f.severity} />
                         </td>
-                        <td className="px-3 py-1.5 font-mono text-[11px] text-ui-text-2">
-                          {f.ruleId}
-                        </td>
-                        <td className="px-3 py-1.5 text-ui-text">
+                        <td className={`whitespace-nowrap font-mono text-xs ${TD}`}>{f.ruleId}</td>
+                        <td className={`text-ui-text ${TD}`}>
                           {f.messages?.[lang] ?? f.message}
                           {f.ruleId === 'QA-TEST-CRITERIA' && (
                             <AcceptanceBars finding={f} lang={lang} animate={i < 3} />
                           )}
                         </td>
-                        <td className="px-3 py-1.5">
-                          <code className="rounded bg-ui-surface-3 px-1 text-xs">
-                            {clip(f.excerpt, 40)}
-                          </code>
-                          {f.waived && (
-                            <span className="ml-1 text-[11px] font-semibold text-ui-ok">
-                              {t('qa.finding.waived')}
+                        <td className={TD}>
+                          <div className="flex items-start gap-2">
+                            <code className="min-w-0 flex-1 text-xs leading-5">
+                              {clip(f.excerpt, 40)}
+                            </code>
+                            {f.waived && (
+                              <span className="text-xs leading-5 text-ui-ok">
+                                {t('qa.finding.waived')}
+                              </span>
+                            )}
+                            <span className="-my-1.5 -mr-[9px]">
+                              <ContextActions
+                                label={[f.code, f.ruleId].filter(Boolean).join(' · ')}
+                                items={[
+                                  navigate &&
+                                    hrefOf(f.entityType, f.entityId) && {
+                                      key: 'open',
+                                      label: lang === 'en' ? 'Open item' : 'Kaydı aç',
+                                      onSelect: () => openItem(f),
+                                    },
+                                  f.ruleId && {
+                                    key: 'rule',
+                                    label: lang === 'en' ? 'Filter by rule' : 'Kurala göre süz',
+                                    onSelect: () => filterFinding({ ruleId: f.ruleId }),
+                                  },
+                                  f.severity && {
+                                    key: 'severity',
+                                    label:
+                                      lang === 'en'
+                                        ? 'Filter by severity'
+                                        : 'Önem derecesine göre süz',
+                                    onSelect: () => filterFinding({ severity: f.severity }),
+                                  },
+                                  !doc?.commentOnly &&
+                                    visibleCodeAction(
+                                      f.ruleId,
+                                      lang,
+                                      lang === 'en' ? 'Copy Rule Code' : 'Kural Kodunu Kopyala',
+                                    ),
+                                ]}
+                              />
                             </span>
-                          )}
-                          <ContextActions
-                            label={[f.code, f.ruleId].filter(Boolean).join(' · ')}
-                            items={[
-                              navigate &&
-                                hrefOf(f.entityType, f.entityId) && {
-                                  key: 'open',
-                                  label: lang === 'en' ? 'Open Item' : 'Kaydı Aç',
-                                  onSelect: () => openItem(f),
-                                },
-                              f.ruleId && {
-                                key: 'rule',
-                                label: lang === 'en' ? 'Filter by Rule' : 'Kurala Göre Süz',
-                                onSelect: () => filterFinding({ ruleId: f.ruleId }),
-                              },
-                              f.severity && {
-                                key: 'severity',
-                                label:
-                                  lang === 'en' ? 'Filter by Severity' : 'Önem Derecesine Göre Süz',
-                                onSelect: () => filterFinding({ severity: f.severity }),
-                              },
-                              !doc?.commentOnly &&
-                                visibleCodeAction(
-                                  f.ruleId,
-                                  lang,
-                                  lang === 'en' ? 'Copy Rule Code' : 'Kural Kodunu Kopyala',
-                                ),
-                            ]}
-                          />
+                          </div>
                         </td>
                       </tr>
                     ))}
@@ -681,9 +715,8 @@ function ProjectQuality() {
               </div>
             )}
             {findings.total > PAGE && (
-              <div className="flex items-center gap-2 text-xs text-ui-text-2">
+              <div className="flex items-center gap-3 border-t border-ui-line px-4 py-1.5 text-[13px] text-ui-text-2">
                 <Button
-                  size="sm"
                   disabled={offset === 0}
                   onClick={() => setOffset(Math.max(0, offset - PAGE))}
                   data-testid="qpage-prev"
@@ -694,7 +727,6 @@ function ProjectQuality() {
                   {offset + 1}–{Math.min(offset + PAGE, findings.total)} / {findings.total}
                 </span>
                 <Button
-                  size="sm"
                   disabled={offset + PAGE >= findings.total}
                   onClick={() => setOffset(offset + PAGE)}
                   data-testid="qpage-next"
@@ -706,21 +738,21 @@ function ProjectQuality() {
           </div>
         )}
         {tab === 'tbd' && (
-          <div data-testid="quality-tbd-tab">
+          <div className="card overflow-hidden" data-testid="quality-tbd-tab">
             {!tbd || tbd.items.length === 0 ? (
-              <EmptyState title={t('qa.tbd.empty')} />
+              tbd && <EmptyState icon={<IconDoc size={32} />} title={t('qa.tbd.empty')} />
             ) : (
-              <ul className="divide-y divide-ui-line rounded-lg border border-ui-line bg-ui-surface">
+              <ul className={ROWS}>
                 {tbd.items.map((it) => (
                   <li
                     key={`${it.entityType}-${it.entityId}`}
-                    className="flex flex-wrap items-baseline gap-2 px-3 py-1.5 text-[13px]"
+                    className="flex min-h-11 flex-wrap items-center gap-x-3 px-4 py-1.5 text-[13px]"
                     data-testid="tbd-row"
                   >
                     <button
                       type="button"
                       onClick={() => openItem(it)}
-                      className="ui-focus font-mono text-xs font-bold text-ui-accent-soft-fg hover:underline"
+                      className="ui-focus font-mono text-xs text-ui-accent-soft-fg hover:underline"
                     >
                       {it.code}
                     </button>
@@ -728,7 +760,7 @@ function ProjectQuality() {
                     {it.tokens.map((tk, i) => (
                       <code
                         key={i}
-                        className={`rounded px-1 text-xs ${tk.waived ? 'bg-ui-ok-bg text-ui-ok' : 'bg-ui-warn-bg text-ui-warn'}`}
+                        className={`text-xs ${tk.waived ? 'text-ui-text-2' : 'text-ui-warn'}`}
                       >
                         {tk.text}
                       </code>
@@ -740,31 +772,33 @@ function ProjectQuality() {
           </div>
         )}
         {tab === 'dups' && (
-          <div data-testid="quality-dups-tab">
+          <div className="card overflow-hidden" data-testid="quality-dups-tab">
             {!dups || dups.pairs.length === 0 ? (
-              <EmptyState title={t('qa.dup.empty')} />
+              dups && <EmptyState icon={<IconDoc size={32} />} title={t('qa.dup.empty')} />
             ) : (
-              <ul className="divide-y divide-ui-line rounded-lg border border-ui-line bg-ui-surface">
+              <ul className={ROWS}>
                 {dups.pairs.map((p) => (
                   <li
                     key={`${p.a.id}-${p.b.id}`}
                     {...actionTarget}
-                    className="flex flex-wrap items-center gap-3 px-3 py-1.5 text-[13px]"
+                    className="flex min-h-11 flex-wrap items-center gap-x-3 px-4 py-1.5 text-[13px]"
                     data-testid="dup-row"
                   >
-                    <span className="font-mono text-xs font-bold">{p.a.code}</span>
+                    <span className="font-mono text-xs">{p.a.code}</span>
                     <span aria-hidden="true">↔</span>
-                    <span className="font-mono text-xs font-bold">{p.b.code}</span>
-                    <Badge tone={p.similarity >= 0.95 ? 'err' : 'warn'}>
+                    <span className="font-mono text-xs">{p.b.code}</span>
+                    <span className="tabular-nums text-ui-text-2">
                       {formatPercent(Math.round(p.similarity * 100))}
-                    </Badge>
+                    </span>
                     {p.waived && (
-                      <span className="text-[11px] font-semibold text-ui-ok">
-                        {t('qa.finding.waived')}
-                      </span>
+                      <span className="text-xs text-ui-ok">{t('qa.finding.waived')}</span>
                     )}
                     <span className="flex-1" />
-                    <Button size="sm" onClick={() => setPair(p)} data-testid="dup-compare-open">
+                    <Button
+                      variant="ghost"
+                      onClick={() => setPair(p)}
+                      data-testid="dup-compare-open"
+                    >
                       {t('qa.dup.compare')}
                     </Button>
                     <ContextActions

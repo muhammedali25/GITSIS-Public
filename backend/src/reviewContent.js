@@ -4,6 +4,7 @@ import { bad } from './chainCommon.js';
 import { sha256, stable } from './docBaselineCapture.js';
 import { readOfficeArtifact } from './euroOfficeArtifact.js';
 import { richContentForm, richPlainText } from './richText.js';
+import { tadRichFields } from './tadRich.js';
 import { buildOutline } from './specDocuments.js';
 
 const DOCUMENT = 'document';
@@ -189,7 +190,7 @@ async function relations(db, ctx, entries) {
   }
 }
 
-export async function captureReviewContent(db, ctx) {
+export async function captureReviewContent(db, ctx, inspectNodes) {
   const { pid, doc, level } = ctx;
   if (!pid || !doc?.id || doc.projectId !== pid || !level || doc.clearanceLevel > level || !Array.isArray(ctx.items))
     throw bad('Doküman erişimi gerekiyor.', 403, 'QDMS_FORBIDDEN');
@@ -201,8 +202,8 @@ export async function captureReviewContent(db, ctx) {
   function add(id, code, text, files, content) {
     entries.set(id, { id, code: code || '', text, files, content: digest(content), links: [] });
   }
-  // The document description is plain text. Only rich body/description fields
-  // on placed nodes can introduce library image dependencies.
+  // The document description is plain text. Only rich fields on placed nodes
+  // can introduce library image dependencies.
   add(DOCUMENT, doc.code, excerpt(doc.title, doc.description), new Set(), {
     pid,
     id: doc.id,
@@ -219,12 +220,14 @@ export async function captureReviewContent(db, ctx) {
     ...(doc.euroOfficeFormat === 'xlsx' ? { xlsx: doc.euroOfficeHash } : { word: doc.euroOfficeHash }),
   });
   const nodes = native ? [] : await readNodes(db, ctx);
+  inspectNodes?.(nodes);
   for (const node of nodes) {
     const { requirement: req, testCase: test, ...structure } = node;
     const item = req || test;
     const refs = new Set();
     structure.body = rich(node.body, refs);
     const body = rich(item?.description, refs);
+    if (test) for (const { html } of tadRichFields(test)) rich(html, refs);
     const steps = Array.isArray(test?.steps) ? test.steps.map((s) => [s?.action, s?.expected].join(' → ')) : [];
     const text = excerpt(node.heading, structure.body, item?.title, body, test?.preconditions, ...steps);
     add(node.id, item?.text_id || node.clauseNo, text, refs, {
@@ -239,8 +242,13 @@ export async function captureReviewContent(db, ctx) {
     text,
     hash: digest([content, links.sort()]),
   }));
-  return { hash: digest(rows.map((r) => [r.id, r.hash])), rows };
+  return { hash: digest(rows.map((r) => [r.id, r.hash])), rows, ...(native && { native: true }) };
 }
+
+// The document row holds only the title. A picture or a link counts as text, and
+// the lines of a native file are not read here (see officeText.js).
+export const emptyReviewContent = (content) =>
+  !content.native && content.rows.every((row) => row.id === DOCUMENT || !row.text.trim());
 
 // Internal history only. The caller must check current access before exposing
 // previous excerpts or codes (especially for removed or reclassified nodes).
@@ -252,7 +260,10 @@ export function diffReviewContent(before, after) {
   const old = index(before);
   const next = index(after);
   const changes = [];
-  for (const id of new Set([...next.keys(), ...old.keys()])) {
+  // A saved Word file replaces the outline as a whole. Its former nodes were not removed one by one.
+  const converted = Boolean(before?.native) !== Boolean(after?.native);
+  const ids = converted ? [DOCUMENT] : new Set([...next.keys(), ...old.keys()]);
+  for (const id of ids) {
     const a = old.get(id);
     const b = next.get(id);
     if (a?.hash === b?.hash) continue;

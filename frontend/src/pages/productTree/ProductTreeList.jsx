@@ -27,7 +27,7 @@ import '../../styles/motion-product-tree-panel.css'
 import './branchMotion.css'
 
 const ITEM_MIME = 'application/x-gitsis-product-item'
-const COLUMNS = '8rem minmax(12rem,1fr) 6.5rem minmax(0,14rem) 5rem 2.75rem'
+const COLUMNS = '8rem minmax(12rem,1fr) 6.5rem minmax(0,14rem) 5rem 2rem'
 const INDENT_PX = 16
 const MAX_VISIBLE_CHIPS = 2
 
@@ -55,7 +55,7 @@ function LeavingParts({ slots, levelName, onDone }) {
       {slots.map(({ row, top }) => (
         <div
           key={row.key}
-          className="absolute inset-x-0 grid min-h-[36px] origin-left items-center gap-x-2 border-b border-ui-line px-2 text-[13px] text-ui-text-2"
+          className="ptp-cells absolute inset-x-0 grid min-h-[36px] origin-left items-center gap-x-3 border-b border-ui-line text-[13px] text-ui-text-2"
           style={{ top, gridTemplateColumns: COLUMNS }}
         >
           <span className="truncate font-mono text-xs">{row.item.partNo || '—'}</span>
@@ -114,6 +114,7 @@ export default function ProductTreeList({
 }) {
   const { t } = useLang()
   const canEdit = Boolean(tree.canEdit)
+  const canMove = canEdit && tree.canArrange !== false
   const rows = useMemo(
     () => flatten(partTree, expandedIds),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -356,7 +357,7 @@ export default function ProductTreeList({
   const onRowKeyDown = (e, row, i) => {
     if (e.target !== e.currentTarget) return
     const { key } = e
-    if (e.altKey && canEdit && key.startsWith('Arrow')) {
+    if (e.altKey && canMove && key.startsWith('Arrow')) {
       const dir = { ArrowUp: 'up', ArrowDown: 'down', ArrowRight: 'indent', ArrowLeft: 'outdent' }[
         key
       ]
@@ -409,7 +410,7 @@ export default function ProductTreeList({
     setDocHover(null)
   }
   const onDragStart = (e, row) => {
-    if (!canEdit || renaming) {
+    if (!canMove || renaming) {
       e.preventDefault()
       return
     }
@@ -427,7 +428,7 @@ export default function ProductTreeList({
       setDocHover(row.id)
       return
     }
-    if (!dragId.current) return
+    if (!canMove || !dragId.current) return
     const zone = zoneOf(e.clientY, e.currentTarget.getBoundingClientRect())
     const r = resolveMove(tree, dragId.current, row.id, zone)
     if (r.valid) {
@@ -515,7 +516,7 @@ export default function ProductTreeList({
         data-doc-drop={docHover === row.id ? 'true' : undefined}
         data-dragging={draggingId === row.id ? 'true' : undefined}
         tabIndex={row.id === activeId ? 0 : -1}
-        draggable={canEdit && !rn}
+        draggable={canMove && !rn}
         onClick={(e) => {
           if (!e.currentTarget.contains(e.target) || e.target.closest('button,[role="menu"]'))
             return
@@ -532,7 +533,7 @@ export default function ProductTreeList({
         onDragLeave={(e) => onDragLeave(e, row)}
         onDrop={(e) => onDrop(e, row)}
         style={{ gridTemplateColumns: COLUMNS }}
-        className={`ptp-row ui-focus grid min-h-[36px] cursor-default items-center gap-x-2 border-b border-ui-line px-2 text-[13px] ${
+        className={`ptp-row ptp-cells ui-focus grid min-h-[36px] cursor-default items-center gap-x-3 border-b border-ui-line text-[13px] ${
           selected ? 'bg-ui-accent-soft' : 'hover:bg-ui-surface-2'
         } ${dim ? 'opacity-40' : ''}`}
       >
@@ -625,7 +626,7 @@ export default function ProductTreeList({
                 e.stopPropagation()
                 onOpenDoc?.(d.id)
               }}
-              className={`ui-focus inline-flex h-6 max-w-[6.5rem] shrink-0 items-center truncate rounded bg-ui-surface-3 px-1.5 font-mono text-xs text-ui-text-2 hover:bg-ui-surface-2 ${
+              className={`ui-focus relative inline-flex h-5 max-w-[6.5rem] shrink-0 items-center truncate rounded bg-ui-surface-3 px-1.5 font-mono text-xs text-ui-text-2 hover:bg-ui-surface-2 ${
                 linkedId === d.id ? 'ptp-chip-pop' : ''
               }`}
             >
@@ -635,7 +636,7 @@ export default function ProductTreeList({
           {rest.length > 0 && (
             <span
               title={t('ptp.l.moreDocs', { list: rest.map((d) => d.code).join(', ') })}
-              className={`inline-flex h-6 shrink-0 items-center rounded bg-ui-surface-3 px-1.5 text-xs font-semibold text-ui-text-2 ${
+              className={`inline-flex h-5 shrink-0 items-center rounded bg-ui-surface-3 px-1.5 text-xs font-semibold text-ui-text-2 ${
                 linkedId && rest.some((d) => d.id === linkedId) ? 'ptp-chip-pop' : ''
               }`}
             >
@@ -654,7 +655,7 @@ export default function ProductTreeList({
               { tree: partTree, expanded: expandedIds, onToggle, ...partCommands },
               t,
             )}
-            className="sticky right-0 bg-ui-surface"
+            className="sticky right-0 justify-self-end bg-ui-surface"
             testId={`pt-list-menu-${row.id}`}
           />
         )}
@@ -663,11 +664,15 @@ export default function ProductTreeList({
   }
 
   return (
-    <div ref={wrapperRef} className="relative h-full min-h-0 overflow-auto" data-testid="ptp-list">
+    <div
+      ref={wrapperRef}
+      className="ptp-list relative max-h-full min-h-0 overflow-auto"
+      data-testid="ptp-list"
+    >
       <div
         aria-hidden="true"
         style={{ gridTemplateColumns: COLUMNS }}
-        className="sticky top-0 z-10 grid items-center gap-x-2 border-b border-ui-line bg-ui-surface px-2 py-1.5 text-xs font-semibold text-ui-text-3"
+        className="ptp-cells sticky top-0 z-10 grid min-h-[36px] items-center gap-x-3 border-b border-ui-line bg-ui-surface text-xs font-semibold text-ui-text-3"
       >
         <span>{t('ptp.l.col.stock')}</span>
         <span>{t('ptp.l.col.name')}</span>

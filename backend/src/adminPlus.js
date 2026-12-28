@@ -35,15 +35,26 @@ import rateLimit from 'express-rate-limit';
 import { Prisma } from '@prisma/client';
 import { prisma, bad, wrap, actorOf, audit, auditValue, isProjectLead } from './chainCommon.js';
 import { logger } from './logger.js';
+import { resolveActorNames } from './actorNames.js';
 import { requireReason } from './reason.js';
-import { validatePassword, hashPassword, bumpTokenVersion, PgRateLimitStore, PASSWORD_MIN_LENGTH } from './auth.js';
+import {
+  validatePassword,
+  hashPassword,
+  bumpTokenVersion,
+  PgRateLimitStore,
+  PASSWORD_MIN_LENGTH,
+  foldUsername,
+  findAccountByUsername,
+} from './auth.js';
 import { isAdminRole, OVERSIGHT_ROLE } from './systemRoles.js';
 import { loadPasswordPolicy, assertPasswordPolicy, assertNotReused, recordPasswordChangeTx } from './passwordPolicy.js';
 import { smtpSettings } from './notifications.js';
 import { sendMail } from './smtp.js';
 import { XlsxStreamWriter, XLSX_STYLE } from './xlsxStream.js';
+import { localMinute, localStamp } from './localTime.js';
 import { lockProject } from './baselines.js';
 import { capabilitiesOf, PROJECT_LEAD_ROLE } from './projectRoles.js';
+import { addCarriedRole } from './userRoles.js';
 import { readTypeWhere } from './permissions.js';
 import { captureProjectStructure, applyProjectTemplateTx } from './projectTemplates.js';
 import { seedDefaultAttributeDefinitions } from './attributes.js';
@@ -52,6 +63,7 @@ import { seedDataModel } from './dataModelProfiles.js';
 import { STATUS } from './constants.js';
 import { withAccessScope, assertClearance } from './access.js';
 import { ACTIVE_PROJECT } from './activeProjects.js';
+import { publicProject } from './systemInfo.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const isTestLoopback = (req) =>
@@ -83,7 +95,7 @@ const RESET_INVALID = () =>
   bad('Sıfırlama bağlantısı geçersiz ya da süresi dolmuş. Yeni bir istek oluşturun.', 400, 'RESET_TOKEN_INVALID');
 const tokenHashOf = (raw) => createHash('sha256').update(String(raw), 'utf8').digest('hex');
 const usernameKeyOf = (raw) =>
-  typeof raw === 'string' ? raw.normalize('NFKC').trim().toLowerCase().split('\u0000').join('').slice(0, 128) : '';
+  typeof raw === 'string' ? foldUsername(raw.split('\u0000').join('')).slice(0, 128) : '';
 
 // Testler icin: SMTP yapilandirmasi ve gonderici degistirilebilir; arka plan isleri izlenir.
 const resetTransport = { current: () => smtpSettings.current(), send: sendMail };
@@ -154,7 +166,11 @@ async function processResetRequest(rawName, ip) {
     prisma.passwordResetRequest.count({ where: { usernameKey: key, ip, createdAt: { gt: userSince } } }),
     prisma.passwordResetRequest.count({ where: { usernameKey: key, createdAt: { gt: userSince } } }),
   ]);
-  const findUser = () => prisma.user.findFirst({ where: { username: { equals: key, mode: 'insensitive' } } });
+  // Girişle aynı eşleme: birebir yazım önce, yoksa tek eşleşen hesap.
+  const findUser = async () => {
+    const account = await findAccountByUsername(prisma, rawName);
+    return account.load(account.hit);
+  };
   if (byIp >= RESET_IP_MAX || byIpUser >= RESET_USER_MAX || byUser >= RESET_USER_CEILING) {
     await systemAudit('password_reset.rate_limited', {
       username: key,
@@ -255,6 +271,38 @@ async function processResetRequest(rawName, ip) {
       code: e?.code || null,
     });
   }
+}
+
+/**
+ * Yöneticinin geçici parola verdiği isteği aynı işlemde "çözüldü" yapar (server.js PATCH
+ * /admin/users/:id, `resetRequestId`). İstek o kişiye ait ve bekliyor olmalıdır. Değilse işlem geri alınır.
+ */
+export async function resolveResetRequestTx(tx, { id, user, adminId, note, ip }) {
+  if (typeof id !== 'string' || !id || id.length > 100)
+    throw bad('Parola isteği kimliği geçersiz.', 400, 'INVALID_FIELD');
+  const done = await tx.passwordResetRequest.updateMany({
+    where: { id, userId: user.id, status: 'pending' },
+    data: {
+      status: 'resolved',
+      resolvedAt: new Date(),
+      resolvedBy: adminId,
+      note: typeof note === 'string' ? note.trim().slice(0, 500) || null : null,
+      tokenExpiresAt: new Date(),
+    },
+  });
+  if (done.count !== 1)
+    throw bad(
+      'Bu parola isteği artık beklemiyor. Listeyi yenileyin, parola değiştirilmedi.',
+      409,
+      'RESET_REQUEST_CLOSED',
+    );
+  await tx.systemAuditLog.create({
+    data: {
+      userId: adminId,
+      action: 'admin.password_reset.resolved',
+      metadata: { targetUserId: user.id, targetUsername: user.username, requestId: id, ip },
+    },
+  });
 }
 
 const escapeHtml = (s) =>
@@ -688,11 +736,39 @@ async function listBackups(dir) {
   return out.sort((a, b) => (a.modifiedAt < b.modifiedAt ? 1 : -1)).slice(0, 10);
 }
 
+// Yedeklerin başka bir sistemle alındığı beyanı: {by, at}. Yalnız BACKUP_DIR yokken geçerlidir.
+const BACKUP_EXTERNAL_KEY = 'backup_external';
+export async function readExternalBackup() {
+  const row = await prisma.systemSetting.findUnique({ where: { key: BACKUP_EXTERNAL_KEY } });
+  try {
+    const { by, at } = JSON.parse(row?.value ?? 'null') ?? {};
+    return typeof by === 'string' && !Number.isNaN(Date.parse(at)) ? { by, at } : null;
+  } catch {
+    return null;
+  }
+}
+/** Beyanı yazar ya da kaldırır. Uyarıyı susturduğu için denetim kaydı aynı işlemde yazılır. */
+async function setExternalBackup(external, { userId, ip }) {
+  const value = JSON.stringify({ by: userId, at: new Date().toISOString() });
+  await prisma.$transaction(async (tx) => {
+    if (external)
+      await tx.systemSetting.upsert({
+        where: { key: BACKUP_EXTERNAL_KEY },
+        create: { key: BACKUP_EXTERNAL_KEY, value },
+        update: { value },
+      });
+    else await tx.systemSetting.deleteMany({ where: { key: BACKUP_EXTERNAL_KEY } });
+    await tx.systemAuditLog.create({
+      data: { action: 'admin.backup.external', userId, metadata: { external, ip } },
+    });
+  });
+}
+
 /** Son yedek bu kadar saatten eskiyse durum satiri uyari verir (gunluk yedek + pay). */
 export const BACKUP_STALE_HOURS = 48;
 
-/** Sistem durumu satiri: son yedegin zamani / yasi (BACKUP_DIR yoksa yapilandirilmamis). */
-export async function backupLine(now = Date.now()) {
+/** Sistem durumu satiri: son yedegin zamani / yasi (BACKUP_DIR yoksa uyari, baska sistem beyani varsa bilgi). */
+export async function backupLine(now = Date.now(), external = undefined) {
   const empty = {
     lastBackupAt: null,
     lastBackupName: null,
@@ -701,7 +777,15 @@ export async function backupLine(now = Date.now()) {
     staleAfterHours: BACKUP_STALE_HOURS,
   };
   const dir = backupDir();
-  if (!dir) return { key: 'backup', level: 'ok', hint: 'notConfigured', value: { configured: false, ...empty } };
+  if (!dir) {
+    const declared = external === undefined ? await readExternalBackup().catch(() => null) : external;
+    return {
+      key: 'backup',
+      level: declared ? 'ok' : 'warn',
+      hint: declared ? 'external' : 'notConfigured',
+      value: { configured: false, ...empty, ...(declared && { external: { at: declared.at } }) },
+    };
+  }
   let ready;
   let files = [];
   try {
@@ -742,6 +826,8 @@ export async function backupView() {
     }
   }
   const dumpReady = Boolean(pgDumpPath());
+  const declared = dir ? null : await readExternalBackup();
+  const declaredBy = declared && (await resolveActorNames(prisma, [declared.by])).get(declared.by);
   return {
     dirConfigured: Boolean(dir),
     dirReady,
@@ -749,6 +835,7 @@ export async function backupView() {
     canRunNow: Boolean(dir && dirReady && dumpReady),
     files,
     latest: files[0] || null,
+    external: declared && { at: declared.at, byName: declaredBy?.name ?? null },
     commands: BACKUP_COMMANDS,
     run: { ...backupRun, lines: backupRun.lines.slice(-60) },
   };
@@ -1377,6 +1464,8 @@ async function cloneProjectRun(req, { name, codePrefix, description }) {
             })),
           skipDuplicates: true,
         }));
+      // Kartlar cerceveleri kimligiyle anar: kopyada cercevelerin yeni kimligi yazilir.
+      const annotationIds = new Map(annotations.map((a) => [a.id, randomUUID()]));
       const keptPositions = positions.filter((x) => docMap.has(x.documentId));
       let positionCount = 0;
       if (keptPositions.length)
@@ -1387,6 +1476,7 @@ async function cloneProjectRun(req, { name, codePrefix, description }) {
             x: x.x,
             y: x.y,
             color: x.color,
+            outsideFrames: x.outsideFrames.map((id) => annotationIds.get(id)).filter(Boolean),
           })),
           skipDuplicates: true,
         }));
@@ -1394,6 +1484,7 @@ async function cloneProjectRun(req, { name, codePrefix, description }) {
       if (annotations.length)
         ({ count: annotationCount } = await tx.documentMapAnnotation.createMany({
           data: annotations.map((a) => ({
+            id: annotationIds.get(a.id),
             projectId: p.id,
             kind: a.kind,
             x: a.x,
@@ -1405,6 +1496,7 @@ async function cloneProjectRun(req, { name, codePrefix, description }) {
             createdBy: actor,
           })),
         }));
+      await addCarriedRole(tx, creator.id, PROJECT_LEAD_ROLE, { actorId: actor, projectId: p.id });
       const member = await tx.projectMember.create({
         data: { projectId: p.id, userId: creator.id, roleKey: PROJECT_LEAD_ROLE },
       });
@@ -1429,7 +1521,7 @@ async function cloneProjectRun(req, { name, codePrefix, description }) {
         entityId: p.id,
         actor,
         newValue: auditValue(summary),
-        message: `Proje "${source.name}" projesinden içeriğiyle kopyalandı (kod öneki ${p.codePrefix}; ${copied.requirements} gereksinim, ${copied.testCases} test, ${copied.links} bağ).`,
+        message: `Proje "${source.name}" projesinden içeriğiyle kopyalandı (kod öneki ${p.codePrefix}; ${copied.requirements} gereksinim, ${copied.testCases} test, ${copied.links} bağlantı).`,
       });
       await audit(tx, p.id, {
         action: 'MEMBER_ADD',
@@ -1681,7 +1773,7 @@ export function adminPlusRouter({ requireAdmin, activeAdmin, loginThrottle, ldap
       await prisma.systemAuditLog.create({
         data: { userId: admin.id, action: 'admin.audit.export', metadata: { format, filters, ip: req.ip } },
       });
-      const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+      const stamp = localStamp();
       res.status(200);
       res.set('Cache-Control', 'no-store');
       res.set('X-Content-Type-Options', 'nosniff');
@@ -1745,7 +1837,7 @@ export function adminPlusRouter({ requireAdmin, activeAdmin, loginThrottle, ldap
               for await (const batch of pages())
                 for (const v of batch)
                   await s.addRow([
-                    new Date(v.createdAt).toISOString(),
+                    localMinute(v.createdAt),
                     v.action,
                     v.userId || '',
                     v.actorName || '',
@@ -1794,6 +1886,19 @@ export function adminPlusRouter({ requireAdmin, activeAdmin, loginThrottle, ldap
       // Govde BILEREK okunmaz: yol / dosya adi istemciden alinmaz.
       const started = await startBackup(admin.id);
       res.status(202).set('Cache-Control', 'no-store').json(started);
+    }),
+  );
+
+  r.put(
+    '/admin/backup/external',
+    requireAdmin,
+    adminLimiter,
+    wrap(async (req, res) => {
+      const admin = await activeAdmin(req);
+      const external = req.body?.external;
+      if (typeof external !== 'boolean') throw bad('external alanı true ya da false olmalıdır.', 400, 'INVALID_FIELD');
+      await setExternalBackup(external, { userId: admin.id, ip: req.ip });
+      res.set('Cache-Control', 'no-store').json(await backupView());
     }),
   );
 
@@ -1871,7 +1976,7 @@ export function projectPlusRouter() {
       const b = req.body || {};
       const result = await cloneProject(req, { name: b.name, codePrefix: b.codePrefix, description: b.description });
       res.status(201).json({
-        project: { ...result.project, myRoleKey: PROJECT_LEAD_ROLE },
+        project: { ...publicProject(result.project), myRoleKey: PROJECT_LEAD_ROLE },
         copied: result.copied,
         skipped: result.skipped,
       });

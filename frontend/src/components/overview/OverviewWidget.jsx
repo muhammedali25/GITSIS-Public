@@ -1,3 +1,4 @@
+import Mark from '../common/Mark.jsx'
 import { useId, useLayoutEffect, useRef } from 'react'
 import { useLangOptional } from '../../context/LanguageContext.jsx'
 import { useOverviewLayoutMotion } from './OverviewMotion.jsx'
@@ -156,7 +157,7 @@ export default function OverviewWidget({
                 title={l.up}
                 onClick={(e) => move('up', e.currentTarget)}
               >
-                ↑
+                <Mark>↑</Mark>
               </button>
               <button
                 type="button"
@@ -166,7 +167,7 @@ export default function OverviewWidget({
                 title={l.down}
                 onClick={(e) => move('down', e.currentTarget)}
               >
-                ↓
+                <Mark>↓</Mark>
               </button>
             </>
           )}

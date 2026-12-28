@@ -1,27 +1,10 @@
-.dc-queue {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 0.55rem 1.25rem;
-  margin: 0 0 0.85rem;
-  padding: 0.65rem 0.9rem;
-  border: 1px solid rgb(var(--ui-line));
-  background: rgb(var(--ui-surface));
-  border-radius: 0.8rem;
-  font-size: 0.8rem;
-  color: rgb(var(--ui-text-2));
-}
-.dc-queue strong {
-  color: rgb(var(--ui-text));
-  margin-inline-end: auto;
-}
 .dc-return {
   display: grid;
-  gap: 0.65rem;
+  gap: 0.75rem;
   padding: 1rem;
   color: rgb(var(--ui-text-2));
   background: rgb(var(--ui-surface-2));
-  border-radius: 0.8rem;
+  border-radius: 0.75rem;
 }
 .dc-return button {
   justify-self: start;
@@ -34,15 +17,16 @@
 }
 .dc-center {
   container: compatibility / inline-size;
-  max-width: 90rem;
-  margin-inline: auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.75rem;
   color: rgb(var(--ui-text));
-  font-size: var(--ui-fs-md);
+  font-size: 13px;
+  line-height: 1.25rem;
   overflow-wrap: anywhere;
 }
 
-.dc-between,
-.dc-confirm {
+.dc-between {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -50,64 +34,34 @@
   gap: 0.5rem;
 }
 
-.dc-header {
-  margin-bottom: 1rem;
-}
-.dc-header > div {
-  flex: 1 1 22rem;
-}
-.dc-icon {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 2.65rem;
-  height: 2.65rem;
-  border-radius: 0.8rem;
-  background: rgb(var(--ui-accent-soft));
-  color: rgb(var(--ui-accent-soft-fg));
-}
-
 .dc-layout {
   display: grid;
-  grid-template-columns: clamp(16rem, 28%, 23rem) minmax(0, 1fr);
+  grid-template-columns: 20rem minmax(0, 1fr);
   align-items: start;
-  gap: 1rem;
-}
-
-.dc-panel {
-  min-width: 0;
-  background: rgb(var(--ui-surface));
-  border: 1px solid rgb(var(--ui-line));
-  border-radius: 0.85rem;
-  box-shadow: var(--ui-edge), var(--ui-e1);
+  gap: 0.75rem;
 }
 
 .dc-browser {
   position: sticky;
-  top: 0.5rem;
+  top: 0;
   overflow: hidden;
 }
 
 .dc-filters {
   display: grid;
   gap: 0.5rem;
-  padding: 0.85rem;
+  padding: 1rem;
 }
 
-.dc-filters input {
-  padding-inline-start: 2rem;
-}
 .dc-list {
-  max-height: clamp(12rem, 100dvh - 21rem, 45rem);
+  max-height: max(12rem, 100dvh - 15rem);
   overflow-y: auto;
-  scrollbar-width: thin;
 }
 
 .dc-row {
   display: grid;
   width: 100%;
-  gap: 0.25rem;
-  padding: 0.85rem 1rem;
+  padding: 0.75rem 1rem;
   text-align: start;
   border-top: 1px solid rgb(var(--ui-line));
 }
@@ -116,7 +70,6 @@
 }
 .dc-row[aria-pressed='true'] {
   background: rgb(var(--ui-accent-soft));
-  box-shadow: inset 3px 0 rgb(var(--ui-accent));
 }
 .dc-row:focus-visible {
   outline: 2px solid rgb(var(--ui-focus));
@@ -126,10 +79,10 @@
 .dc-mapping-header {
   background: rgb(var(--ui-surface-2));
   font-size: var(--ui-fs-min);
-  color: rgb(var(--ui-text-3));
+  color: rgb(var(--ui-text-2));
 }
 .dc-count {
-  padding: 0.55rem 1rem;
+  padding: 0.75rem 1rem;
   border-top: 1px solid rgb(var(--ui-line));
 }
 
@@ -138,7 +91,7 @@
 }
 .dc-summary,
 .dc-body {
-  padding: 1.15rem 1.35rem;
+  padding: 1rem;
 }
 .dc-summary {
   border-bottom: 1px solid rgb(var(--ui-line));
@@ -146,31 +99,16 @@
 .dc-facts {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem 1.5rem;
-  margin-top: 0.85rem;
-}
-.dc-facts > div {
-  display: flex;
-  flex-direction: row-reverse;
-  align-items: baseline;
-  gap: 0.4rem;
-}
-.dc-facts dt {
-  color: rgb(var(--ui-text-3));
-}
-.dc-facts dd {
-  font-size: var(--ui-fs-lg);
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
+  column-gap: 1rem;
 }
 .dc-link {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 0.2rem;
-  min-height: 1.75rem;
-  min-width: 1.75rem;
-  border-radius: 0.35rem;
+  gap: 0.25rem;
+  min-height: 1.5rem;
+  min-width: 1.5rem;
+  border-radius: 0.375rem;
   color: rgb(var(--ui-accent-soft-fg));
   font-weight: 600;
 }
@@ -178,14 +116,40 @@
   text-decoration: underline;
 }
 .dc-body,
-.dc-review {
+.dc-review,
+.dc-confirm {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 1rem;
+  gap: 0.75rem;
+}
+.dc-step {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  scroll-margin-block: 1rem 8rem;
+}
+.dc-outline summary {
+  padding-block: 0.25rem;
+  color: rgb(var(--ui-accent-soft-fg));
+}
+.dc-step > span {
+  display: grid;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  flex: none;
+  border-radius: 50%;
+  background: rgb(var(--ui-accent-soft));
+  color: rgb(var(--ui-accent-soft-fg));
+  font-size: var(--ui-fs-min);
+  font-variant-numeric: tabular-nums;
 }
 .dc-recommendation {
-  padding-inline-start: 0.875rem;
-  border-inline-start: 3px solid rgb(var(--ui-accent));
+  padding: 0.75rem 1rem;
+  border-radius: 0.75rem;
+  background: rgb(var(--ui-surface-2));
 }
 .dc-options {
   display: flex;
@@ -202,17 +166,14 @@
 }
 .dc-message {
   display: flex;
-  gap: 0.625rem;
+  gap: 0.75rem;
   align-items: flex-start;
-  padding: 0.85rem 1rem;
-  border-radius: 0.625rem;
+  padding: 0.75rem 1rem;
+  border-radius: 0.75rem;
 }
 .dc-message > svg {
   flex-shrink: 0;
-  margin-top: 1px;
-}
-.dc-center > .dc-message {
-  margin-bottom: 1rem;
+  margin-top: 2px;
 }
 .dc-review,
 .dc-confirm {
@@ -227,8 +188,8 @@
 }
 .dc-comparison > div {
   height: 100%;
-  padding: 0.85rem 1rem;
-  border-radius: 0.625rem;
+  padding: 0.75rem 1rem;
+  border-radius: 0.75rem;
   background: rgb(var(--ui-surface-2));
   color: rgb(var(--ui-text-2));
 }
@@ -246,7 +207,7 @@
 
 .dc-rehearsal {
   min-width: 0;
-  padding: 0.9rem;
+  padding: 1rem;
   border: 1px solid rgb(var(--ui-line));
   border-radius: 0.75rem;
   background: rgb(var(--ui-surface-2));
@@ -254,16 +215,16 @@
 .dc-rehearsal-rows {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 0.35rem;
+  gap: 0.25rem;
   overflow-anchor: none;
 }
 .dc-rehearsal-rows h4 {
   display: flex;
-  gap: 0.375rem;
+  gap: 0.5rem;
   align-items: center;
-  margin-top: 0.65rem;
+  margin-top: 0.75rem;
   font-size: var(--ui-fs-min);
-  font-weight: 700;
+  font-weight: 600;
   color: rgb(var(--ui-text-2));
 }
 .dc-rehearsal-rows h4 svg {
@@ -274,9 +235,9 @@
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 0.2rem 0.7rem;
-  margin-inline-end: 0.85rem;
-  padding: 0.55rem 0.75rem;
+  gap: 0.25rem 0.75rem;
+  margin-inline-end: 1rem;
+  padding: 0.5rem 0.75rem;
   background: rgb(var(--ui-surface));
   border: 1px solid rgb(var(--ui-line));
   border-radius: 0.5rem;
@@ -289,7 +250,7 @@
   color: rgb(var(--ui-accent-soft-fg));
 }
 .dc-rehearsal[data-layout='template'] .dc-rehearsal-item {
-  margin-inline: 0.85rem 0;
+  margin-inline: 1rem 0;
   border-color: rgb(var(--ui-accent) / 0.65);
 }
 .dc-rehearsal[data-layout='template'] .dc-rehearsal-item[data-unmatched='true'] {
@@ -303,15 +264,22 @@
 
 .dc-mappings {
   border: 1px solid rgb(var(--ui-line));
-  border-radius: 0.625rem;
-  overflow: hidden;
+  border-radius: 0.75rem;
+  max-height: clamp(14rem, 42dvh, 32rem);
+  overflow-y: auto;
+  scroll-padding-block: 3rem 0.5rem;
+}
+.dc-mapping-header {
+  position: sticky;
+  z-index: 1;
+  top: 0;
 }
 .dc-mapping {
   display: grid;
   grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
   align-items: center;
-  gap: 0.8rem;
-  padding: 0.55rem 0.85rem;
+  gap: 0.75rem;
+  padding: 0.5rem 1rem;
   font-weight: 500;
 }
 .dc-mapping + .dc-mapping {
@@ -330,10 +298,9 @@
 }
 .dc-confirm label {
   display: flex;
-  flex: 1 1 20rem;
   align-items: flex-start;
   justify-content: flex-start;
-  gap: 0.625rem;
+  gap: 0.75rem;
   width: auto;
   height: auto;
   cursor: pointer;
@@ -364,17 +331,8 @@
   .dc-filters {
     grid-template-columns: minmax(0, 1fr);
   }
-  .dc-header {
-    align-items: flex-start;
-  }
-  .dc-header > div {
-    flex-basis: 100%;
-  }
-  .dc-center :is(select, input[type='search'], button) {
+  .dc-layout :is(select, input[type='search'], button) {
     min-height: 2.5rem;
-  }
-  .dc-filters svg {
-    top: 0.75rem;
   }
   .dc-link {
     min-width: 2.5rem;
@@ -389,7 +347,7 @@
   .dc-mapping,
   .dc-comparison {
     grid-template-columns: minmax(0, 1fr);
-    gap: 0.35rem;
+    gap: 0.25rem;
   }
   .dc-comparison svg {
     justify-self: center;
@@ -398,13 +356,16 @@
   .dc-mapping-header {
     display: none;
   }
-  .dc-confirm,
+  .dc-confirm .dc-between,
   .dc-options {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 0.85rem;
+    gap: 0.75rem;
   }
-  .dc-body button {
+  .dc-body :is(.dc-options, .dc-confirm) button {
     width: 100%;
+    height: auto;
+    min-height: 2.5rem;
+    padding-block: 0.375rem;
   }
 }

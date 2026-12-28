@@ -12,7 +12,9 @@ import { ZipStreamWriter } from './zipUtil.js';
 import { XlsxStreamWriter, XLSX_STYLE, xmlEscape } from './xlsxStream.js';
 import { htmlToText } from './wordDiff.js';
 import { safeFileName } from './chainCommon.js';
+import { localDay, localMinute } from './localTime.js';
 import { lossParagraph, lossText, recordLoss, sendReviewedWord } from './wordExportQuality.js';
+import { MARKS, markText } from './markLabels.js';
 
 const L = {
   tr: {
@@ -41,7 +43,7 @@ const L = {
     changed: 'Değişti',
     noChanges: 'Fark yok.',
     approval: 'Onay durumu',
-    kinds: { node: 'Düğüm', item: 'Madde', link: 'Bağ', compliance: 'Uyum', document: 'Belge' },
+    kinds: { node: 'Düğüm', item: 'Madde', link: 'Bağlantı', compliance: 'Uyum', document: 'Belge' },
     metric: 'Ölçüt',
     value: 'Değer',
     legend: 'Altı çizili: eklenen · Üstü çizili: silinen',
@@ -84,7 +86,7 @@ const L = {
 const sideLabel = (m, t) =>
   m.live
     ? t.live
-    : `${m.versionLabel || ''}${m.name ? ` — ${m.name}` : ''}${m.createdAt ? ` (${new Date(m.createdAt).toISOString().slice(0, 10)})` : ''}`;
+    : `${m.versionLabel || ''}${m.name ? ` — ${m.name}` : ''}${m.createdAt ? ` (${localDay(m.createdAt)})` : ''}`;
 
 const plain = (v) => {
   if (v === null || v === undefined) return '';
@@ -380,7 +382,7 @@ async function writeDocx(res, ctx) {
         await write(c);
       }
     };
-    const mark = `${t.marking}: ${t.levels[marking] || marking}`;
+    const mark = markText(MARKS[ctx.lang === 'en' ? 'en' : 'tr'], marking);
     await w(`${XML}<w:document ${W_NS}><w:body>`);
     await w(wp(wruns(mark, '<w:b/><w:sz w:val="16"/>'), '<w:jc w:val="center"/>'));
     await w(wp(wruns(project?.name || '', '<w:sz w:val="28"/>')));
@@ -390,7 +392,7 @@ async function writeDocx(res, ctx) {
       tableXml([2600, 11000], null, [
         [t.from, sideLabel(diff.from.meta, t)],
         [t.to, sideLabel(diff.to.meta, t)],
-        [t.generated, new Date().toISOString().replace(/\.\d+Z$/, 'Z')],
+        [t.generated, localMinute(new Date())],
         [t.marking, t.levels[marking] || String(marking)],
       ]),
     );
@@ -481,7 +483,7 @@ async function writeHtml(res, ctx) {
       if (!res.write(c)) await new Promise((r) => res.once('drain', r));
     }
   };
-  const mark = `${t.marking}: ${t.levels[marking] || marking}`;
+  const mark = markText(MARKS[ctx.lang === 'en' ? 'en' : 'tr'], marking);
   await w(
     `<!doctype html><html lang="${ctx.lang}"><head><meta charset="utf-8"><title>${escHtml(`${doc.code} — ${t.title}`)}</title><style>${CSS}</style></head><body>`,
   );

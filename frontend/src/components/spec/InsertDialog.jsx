@@ -4,18 +4,24 @@
 //  `onSubmit(body)` düğüm gövdesini (kind, requirement/requirementId/testCaseId) alır ve
 //  oluşturmayı çağıranın yapmasını bekler; hata fırlatırsa burada gösterilir.
 // ============================================================================
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Modal from '../common/Modal.jsx'
 import QualityTextarea from '../quality/QualityTextarea.jsx'
+import RichTextEditor from '../common/RichTextEditor.jsx'
+import { isBlankHtml } from '../../utils/richDom.js'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { Button, Field, Input, SearchInput, Select } from '../ui/index.js'
 import { listUnfiled, specErrorText } from '../../services/specDocumentsService.js'
-import { getWordCover, numberingKind } from '../../services/wordCoverService.js'
+import { tdk28Groups } from '../../services/wordCoverService.js'
 import { getDisplayLabel } from '../../utils/format.js'
+import { foldLoose } from '../../utils/search.js'
 import { nativeDocumentFormat } from '../../utils/documentView.js'
 import useDataModel from '../../hooks/useDataModel.js'
 import useUnsavedGuard from '../../hooks/useUnsavedGuard.jsx'
 import StepsEditor from '../tests/StepsEditor.jsx'
+import { stepAttributes } from './tadSteps.js'
+import TadSections from './TadSections.jsx'
+import { tadLinkConflict, tadLinkError, tadRefreshMessage } from './tadRequirements.js'
 import PlannedMethodsField from './PlannedMethodsField.jsx'
 import { insertTypesFor } from './documentModel.js'
 import {
@@ -29,7 +35,12 @@ import DynamicAttributeFields, {
 } from '../common/DynamicAttributeFields.jsx'
 import { useApp } from '../../context/AppContext.jsx'
 
-const fold = (s) => String(s || '').toLocaleLowerCase('tr')
+const tadGroupLabel = (node) => {
+  const category = node.attributes?.tadCategory
+  return [node.number, category?.role === 'cases' && category.code, node.heading]
+    .filter(Boolean)
+    .join(' · ')
+}
 
 function PickList({ rows, value, onChange, render, empty }) {
   return rows.length === 0 ? (
@@ -70,6 +81,10 @@ export default function InsertDialog(props) {
 }
 
 function ItemInsertDialog({
+  tadNumber,
+  tadGroups = [],
+  tadParentId,
+  onTadGroupChange,
   open,
   mode,
   onClose,
@@ -84,12 +99,23 @@ function ItemInsertDialog({
   const app = useApp()
   const attributeDefs = app?.attributeDefs
   const { model } = useDataModel()
+  const isCategory = mode === 'tad-category'
   const isTest = mode === 'testItem-new' || mode === 'testItem'
+  const tadForm =
+    mode === 'testItem-new' &&
+    Boolean(tadNumber || doc?.purposeKey === 'tdk21' || doc?.type?.role === 'test-description')
+  const [uploads, setUploads] = useState(0)
+  const needsCategory =
+    isTest && tadGroups.length > 0 && !tadGroups.some((g) => g.id === tadParentId)
   const isNew = mode === 'requirement-new' || mode === 'testItem-new'
   const entity = isTest ? 'test' : 'requirement'
   const [type] = insertTypesFor(doc?.type, entity, { model, can: isNew ? can : null })
   const readable = Boolean(type && (!can || can('read', model.componentOf(type))))
   const [stepRows, setStepRows] = useState([])
+  const [preconditions, setPreconditions] = useState('')
+  const [tad, setTad] = useState({})
+  const [tadLinks, setTadLinks] = useState()
+  const [tadRefresh, setTadRefresh] = useState(0)
   const [vMethod, setVMethod] = useState(DEFAULT_VERIFICATION_METHOD)
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
@@ -105,12 +131,27 @@ function ItemInsertDialog({
   const [groupOptions, setGroupOptions] = useState(null)
   const [tdk28Group, setTdk28Group] = useState('')
   const draft = JSON.stringify([method, attrs, tdk28Group])
-  const dirty = isRequirement && Boolean(title || description || (pristine && draft !== pristine))
+  const dirty =
+    (isCategory && Boolean(title)) ||
+    (isRequirement && Boolean(title || description || (pristine && draft !== pristine))) ||
+    (mode === 'testItem-new' &&
+      Boolean(
+        uploads ||
+        title ||
+        description ||
+        preconditions ||
+        tadLinks ||
+        Object.values(tad).some(Boolean) ||
+        stepRows.some((s) => s.action || s.expected),
+      ))
   const { requestClose, dialog } = useUnsavedGuard({ open, dirty, onClose })
 
   useEffect(() => {
     if (!open) return
     setStepRows([])
+    setPreconditions('')
+    setTad({})
+    setTadLinks(undefined)
     setVMethod(DEFAULT_VERIFICATION_METHOD)
     setTitle('')
     setDescription('')
@@ -126,29 +167,20 @@ function ItemInsertDialog({
   }, [open, mode])
 
   const documentId = doc?.id
-  const purpose = doc?.type?.authoringPurpose
-  const office = doc?.nativeWord || (purpose === 'text' && doc?.officeAvailable)
+  const latestDoc = useRef(doc)
+  latestDoc.current = doc
   useEffect(() => {
     setGroupOptions(null)
     setTdk28Group('')
-    if (!open || !isRequirement || !readable || !projectId || !documentId || office) return
+    if (!open || !isRequirement || !readable) return
     let active = true
-    getWordCover(projectId, documentId).then(
-      (view) => {
-        const policy = view?.wordCover?.numbering
-        if (!active || policy?.mode !== 'tdk28' || numberingKind(view, purpose) !== 'requirement')
-          return
-        const groups = view.numberingGroups?.[policy.level]
-        if (groups?.length) setGroupOptions({ groups, defaultCode: policy.group })
-      },
-      () => {
-        // No access or older API. Omit the override and let the server number the item.
-      },
-    )
+    void tdk28Groups(projectId, latestDoc.current).then((options) => {
+      if (active) setGroupOptions(options)
+    })
     return () => {
       active = false
     }
-  }, [open, isRequirement, readable, projectId, documentId, purpose, office])
+  }, [open, isRequirement, readable, projectId, documentId])
 
   const loadUnfiled = async (cursor) => {
     setUnfiled((u) => ({ ...u, loading: true }))
@@ -172,15 +204,16 @@ function ItemInsertDialog({
 
   const rows = useMemo(() => {
     if (!readable) return []
-    const q = fold(query)
+    const q = foldLoose(query)
     const base = mode === 'testItem' ? testCases : unfiled.rows
     return base
       .filter((r) => !r.type || r.type === type)
-      .filter((r) => !q || fold(`${r.text_id} ${getDisplayLabel(r).text}`).includes(q))
+      .filter((r) => !q || foldLoose(`${r.text_id} ${getDisplayLabel(r).text}`).includes(q))
       .slice(0, 400)
   }, [mode, query, testCases, unfiled.rows, readable, type])
 
   const body = () => {
+    if (isCategory) return { title: title.trim() }
     if (mode === 'requirement-new')
       return {
         kind: 'requirement',
@@ -196,28 +229,71 @@ function ItemInsertDialog({
     if (mode === 'requirement-existing') return { kind: 'requirement', requirementId: picked }
     if (mode === 'testItem-new') {
       const { steps } = stepsFromForm(stepRows)
+      // Pasted library images inherit the document level. Keep the original
+      // creation default for cases without a document-scoped image.
+      const hasImage =
+        tadForm &&
+        doc?.clearanceLevel > 1 &&
+        [
+          description,
+          preconditions,
+          ...Object.values(tad),
+          ...steps.flatMap((s) => [s.action, s.expected]),
+        ].some((text) => /<img\b[^>]*\bdata-file-id=/i.test(text))
       return {
         kind: 'testItem',
         testCase: {
           type,
           title: title.trim(),
+          ...(hasImage ? { clearanceLevel: doc.clearanceLevel } : {}),
           ...(description.trim() ? { description: description.trim() } : {}),
           verificationMethod: vMethod,
+          ...(preconditions.trim() ? { preconditions: preconditions.trim() } : {}),
+          ...(tadNumber
+            ? {
+                attributes: Object.fromEntries(
+                  Object.entries(stepAttributes(tad, stepRows)).filter(([, v]) => v.trim()),
+                ),
+                ...(tadLinks?.add.length ? { tadLinks: { add: tadLinks.add } } : {}),
+              }
+            : {}),
           ...(steps.length ? { steps } : {}),
         },
       }
     }
     return { kind: 'testItem', testCaseId: picked }
   }
+  const asksDetails =
+    Boolean(groupOptions) ||
+    (attributeDefs || []).some(
+      (d) => d.required && d.defaultValue == null && ['requirement', 'both'].includes(d.entityType),
+    )
   const stepsError = mode === 'testItem-new' ? stepsFromForm(stepRows).error : null
-  const noTypes = !readable
+  const noTypes = !isCategory && !readable
   // Yeni kayıt: metin ya da başlık (testte en az bir adım da) yeter; tamamen boş kayıt olmaz.
   const hasContent =
-    Boolean(title.trim() || description.trim()) ||
+    Boolean(title.trim() || (tadForm ? !isBlankHtml(description) : description.trim())) ||
     (mode === 'testItem-new' && Boolean(stepsFromForm(stepRows).steps?.length))
-  const ready = !noTypes && (isNew ? hasContent && !stepsError : rows.some((r) => r.id === picked))
+  const ready = isCategory
+    ? Boolean(title.trim())
+    : !noTypes &&
+      !needsCategory &&
+      !uploads &&
+      (!tadForm ||
+        (preconditions.length <= 10000 && Object.values(tad).every((s) => s.length <= 20000))) &&
+      (isNew ? hasContent && !stepsError : rows.some((r) => r.id === picked))
 
   const textRef = useRef(null)
+  const titleRef = useRef(null)
+  const focusFirst = useCallback(() => {
+    const target = tadForm
+      ? textRef.current?.querySelector('[contenteditable="true"]')
+      : titleRef.current?.querySelector('input')
+    target?.focus({ preventScroll: true })
+  }, [tadForm])
+  useEffect(() => {
+    if (open && tadForm) focusFirst()
+  }, [open, tadForm, focusFirst])
   const submit = async ({ another = false } = {}) => {
     if (!ready || busy) return
     setBusy(true)
@@ -230,39 +306,67 @@ function ItemInsertDialog({
         setTitle('')
         setDescription('')
         setStepRows([])
+        setPreconditions('')
+        setTad({})
+        setTadLinks(undefined)
+        setTadRefresh((n) => n + 1)
         setBusy(false)
-        requestAnimationFrame(() => textRef.current?.focus())
+        requestAnimationFrame(focusFirst)
       }
     } catch (err) {
-      setError(specErrorText(err, t))
+      if (tadNumber && mode === 'testItem-new' && tadLinkConflict(err?.code)) {
+        setTadRefresh((n) => n + 1)
+        setError(tadRefreshMessage(lang))
+      } else setError((tadNumber && tadLinkError(err?.code, t)) || specErrorText(err, t))
       setBusy(false)
     }
   }
 
-  // Metin ana içeriktir: önce o (odak burada), sonra isteğe bağlı başlık.
-  const contentFields = (rows) => (
-    <>
-      <Field label={t('form.desc')}>
-        <QualityTextarea
-          ref={textRef}
-          entityType={mode === 'testItem-new' ? 'testcase' : 'requirement'}
-          itemType={type}
-          value={description}
-          onChange={(e) => setDescription(e.target.value)}
-          rows={rows}
-          autoFocus
-          className="ui-focus w-full rounded-md border border-ui-field bg-ui-surface px-2.5 py-1.5 text-[13px] text-ui-text"
-          data-testid="insert-description"
-        />
-      </Field>
+  // Satır içi kutuyla aynı sıra: Başlık (odak burada), Metin. TAD formunda önce metin gelir.
+  const titleField = (
+    <div ref={titleRef}>
       <Field label={t('form.titleLabel')}>
         <Input
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           maxLength={500}
+          autoFocus={!tadForm}
           data-testid="insert-title"
         />
       </Field>
+    </div>
+  )
+  const contentFields = (rows) => (
+    <>
+      {!tadForm && titleField}
+      {tadForm ? (
+        <div ref={textRef}>
+          <span className="mb-1 block text-xs font-semibold text-ui-text-2">{t('form.desc')}</span>
+          <RichTextEditor
+            value={description}
+            onChange={(html) => setDescription(isBlankHtml(html) ? '' : html)}
+            onUploadDelta={setUploads}
+            minHeight={96}
+            ariaLabel={t('form.desc')}
+            testId="insert-description"
+            quality={{ itemType: type, entityType: 'testcase' }}
+            selectionTools
+          />
+        </div>
+      ) : (
+        <Field label={t('form.desc')}>
+          <QualityTextarea
+            entityType={mode === 'testItem-new' ? 'testcase' : 'requirement'}
+            itemType={type}
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            rows={rows}
+            className="ui-focus w-full rounded-md border border-ui-field bg-ui-surface px-2.5 py-1.5 text-[13px] text-ui-text"
+            data-testid="insert-description"
+          />
+        </Field>
+      )}
+      {tadForm && titleField}
       {!hasContent && (
         <p className="text-xs text-ui-text-3" data-testid="insert-need-content">
           {t(mode === 'testItem-new' ? 'test.fill' : 'form.fillAll')}
@@ -277,17 +381,29 @@ function ItemInsertDialog({
     testItem: 'spec.insert.testItem',
     'testItem-new': 'spec.insert.newTest',
   }[mode]
+  let dialogTitle = t(titleKey || 'spec.insert.menu')
+  if (isCategory) dialogTitle = t('spec.s.addCategory')
+  if (tadNumber && isTest) {
+    if (isNew) dialogTitle = t('spec.s.newTestCase')
+    dialogTitle = tadNumber + ' · ' + dialogTitle
+  }
   const form = (
     <Modal
       open={open}
       onClose={busy ? () => {} : requestClose}
-      title={t(titleKey || 'spec.insert.menu')}
-      maxWidth="max-w-lg"
+      title={dialogTitle}
+      maxWidth={tadNumber && mode === 'testItem-new' ? 'max-w-3xl' : 'max-w-lg'}
       persistent
       footer={
         <>
-          <Button onClick={requestClose} disabled={busy}>
-            {t('common.cancel')}
+          <Button
+            variant="primary"
+            onClick={() => submit()}
+            loading={busy}
+            disabled={!ready}
+            data-testid="insert-submit"
+          >
+            {t('spec.insert.add')}
           </Button>
           {isNew && (
             <Button
@@ -298,14 +414,8 @@ function ItemInsertDialog({
               {t('spec.insert.addAnother')}
             </Button>
           )}
-          <Button
-            variant="primary"
-            onClick={() => submit()}
-            loading={busy}
-            disabled={!ready}
-            data-testid="insert-submit"
-          >
-            {t('spec.insert.add')}
+          <Button onClick={requestClose} disabled={busy}>
+            {t('common.cancel')}
           </Button>
         </>
       }
@@ -322,8 +432,59 @@ function ItemInsertDialog({
             {t('spec.insert.noTypes')}
           </p>
         )}
-        {mode === 'testItem-new' ? (
+        {isTest && (tadGroups.length > 1 || needsCategory) && (
+          <Field label={t('spec.s.testCategory')}>
+            <Select
+              value={needsCategory ? '' : tadParentId}
+              onChange={(e) => onTadGroupChange(e.target.value)}
+              disabled={busy}
+            >
+              {needsCategory && (
+                <option value="" disabled>
+                  {t('spec.s.chooseACategory')}
+                </option>
+              )}
+              {tadGroups.map((group) => (
+                <option key={group.id} value={group.id}>
+                  {tadGroupLabel(group)}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        )}
+        {isTest && !needsCategory && tadGroups.length === 1 && (
+          <p className="text-sm font-semibold text-ui-text [overflow-wrap:anywhere]">
+            {tadGroupLabel(tadGroups[0])}
+          </p>
+        )}
+        {isCategory ? (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault()
+              submit()
+            }}
+          >
+            <Field
+              label={t('spec.s.categoryTitleLabel')}
+              help={t('spec.s.addsANewCategoryUnderTest')}
+            >
+              <Input
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                maxLength={450}
+                autoFocus
+                required
+                data-testid="insert-title"
+              />
+            </Field>
+          </form>
+        ) : needsCategory ? null : mode === 'testItem-new' ? (
           <>
+            {doc?.purposeKey === 'tdk21' && (
+              <p className="text-sm text-ui-text-2">
+                {t('spec.s.allSevenSectionsAndTheProcedure')}
+              </p>
+            )}
             {contentFields(3)}
             <Field label={t('tbl2.f.verificationMethod')}>
               <Select
@@ -338,49 +499,88 @@ function ItemInsertDialog({
                 ))}
               </Select>
             </Field>
-            <div>
-              <span className="mb-1 block text-xs font-semibold text-ui-text-2">
-                {t('tbl2.test.steps')}
-              </span>
-              <StepsEditor projectId={projectId} rows={stepRows} onChange={setStepRows} />
-              {stepsError && (
-                <p role="alert" className="mt-1 text-xs text-ui-err">
-                  {t(stepsError.key, { n: stepsError.n })}
-                </p>
-              )}
-            </div>
+            <TadSections
+              number={tadNumber}
+              rich={tadForm}
+              language={doc?.purposeLanguage}
+              attributes={tad}
+              stepRows={stepRows}
+              preconditions={preconditions}
+              onUploadDelta={setUploads}
+              projectId={projectId}
+              documentId={documentId}
+              testType={type}
+              tadLinks={tadLinks}
+              onTadLinksChange={tadNumber ? setTadLinks : undefined}
+              tadRefresh={tadRefresh}
+              onChange={(key, value) =>
+                key === 'preconditions'
+                  ? setPreconditions(value)
+                  : setTad((current) => ({ ...current, [key]: value }))
+              }
+            >
+              <div>
+                <span className="mb-1 block text-xs font-semibold text-ui-text-2">
+                  {t('tbl2.test.steps')}
+                </span>
+                <StepsEditor
+                  projectId={projectId}
+                  rows={stepRows}
+                  onChange={setStepRows}
+                  rich={tadForm}
+                  onUploadDelta={setUploads}
+                />
+                {stepsError && (
+                  <p role="alert" className="mt-1 text-xs text-ui-err">
+                    {t(stepsError.key, { n: stepsError.n })}
+                  </p>
+                )}
+              </div>
+            </TadSections>
           </>
         ) : mode === 'requirement-new' ? (
           <>
             {contentFields(5)}
-            {groupOptions && (
-              <Field label={lang === 'en' ? 'TDK 28 requirement group' : 'TDK 28 gereksinim grubu'}>
-                <Select value={tdk28Group} onChange={(e) => setTdk28Group(e.target.value)}>
-                  <option value="">
-                    {lang === 'en' ? 'Document default' : 'Doküman varsayılanı'} ·{' '}
-                    {groupOptions.defaultCode}
-                  </option>
-                  {groupOptions.groups.map((g) => (
-                    <option key={g.code} value={g.code}>
-                      {g.code} · {g[lang]}
-                    </option>
-                  ))}
-                </Select>
-              </Field>
-            )}
-            <Field label={t('spec.method.label')}>
-              <PlannedMethodsField
-                value={method}
-                onChange={setMethod}
-                methods={methods}
-                testId="insert-method"
-              />
-            </Field>
-            <DynamicAttributeFields
-              entityType="requirement"
-              values={attrs}
-              onChange={(key, value) => setAttrs((a) => ({ ...a, [key]: value }))}
-            />
+            {/* Kapalıyken de bağlı kalır. Zorunlu alan ya da grup seçimi varsa açık gelir. */}
+            <details
+              key={asksDetails ? 'open' : 'closed'}
+              open={asksDetails}
+              className="rounded-md border border-ui-line px-3"
+              data-testid="insert-details"
+            >
+              <summary className="ui-focus cursor-pointer py-2 text-[13px] font-semibold text-ui-text">
+                {t('spec.insert.details')}
+              </summary>
+              <div className="space-y-3 pb-3">
+                {groupOptions && (
+                  <Field label={t('spec.s.tdk28RequirementGroup')}>
+                    <Select value={tdk28Group} onChange={(e) => setTdk28Group(e.target.value)}>
+                      <option value="">
+                        {t('spec.s.documentDefault')} · {groupOptions.defaultCode}
+                      </option>
+                      {groupOptions.groups.map((g) => (
+                        <option key={g.code} value={g.code}>
+                          {g.code} · {g[lang]}
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+                )}
+                <Field label={t('spec.method.label')}>
+                  <PlannedMethodsField
+                    value={method}
+                    onChange={setMethod}
+                    methods={methods}
+                    testId="insert-method"
+                  />
+                </Field>
+                <DynamicAttributeFields
+                  entityType="requirement"
+                  values={attrs}
+                  onChange={(key, value) => setAttrs((a) => ({ ...a, [key]: value }))}
+                />
+              </div>
+            </details>
           </>
         ) : (
           <>

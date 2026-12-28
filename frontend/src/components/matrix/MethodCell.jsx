@@ -40,6 +40,17 @@ export function methodErrorText(err, t) {
   return chainErrorText(err, t, t('form.saveError'))
 }
 
+/** Yöntemin tabloda yazımı: soluk kod, ardından ad. */
+export function MethodText({ value }) {
+  const { lang } = useLang()
+  return (
+    <>
+      <span className="font-mono text-ui-text-3">{plannedMethodCodes(value, lang)}</span>{' '}
+      <span>{plannedMethodNames(value, lang)}</span>
+    </>
+  )
+}
+
 export default function MethodCell({
   projectId,
   requirementId,
@@ -115,15 +126,18 @@ export default function MethodCell({
   return (
     <div data-testid={testId} data-value={shown || ''} aria-busy={busy || undefined}>
       {editable ? (
-        <MethodChipEdit
-          method={shown}
-          label={names}
-          methods={methods}
-          disabled={disabled || busy}
-          onSelect={save}
-          ariaLabel={label}
-          testId={`${testId}-edit`}
-        />
+        // Tabloda düğme kutusuz durur; yazısı sütun başlığıyla aynı çizgide başlar.
+        <span className="-my-[5px] -ml-[7px] flex h-7 items-center [&>button:hover]:!bg-ui-surface-3 [&>button]:!border-transparent [&>button]:!bg-none [&>button]:!text-xs [&>button]:!shadow-none [&_.font-mono]:!text-ui-text-3">
+          <MethodChipEdit
+            method={shown}
+            label={names}
+            methods={methods}
+            disabled={disabled || busy}
+            onSelect={save}
+            ariaLabel={label}
+            testId={`${testId}-edit`}
+          />
+        </span>
       ) : (
         <span
           data-testid={`${testId}-ro`}
@@ -132,12 +146,7 @@ export default function MethodCell({
           className="text-[12px]"
         >
           {keys.length ? (
-            <>
-              <span className="font-mono font-semibold text-ui-accent-soft-fg">
-                {plannedMethodCodes(keys, lang)}
-              </span>{' '}
-              <span className="text-ui-text-2">{names}</span>
-            </>
+            <MethodText value={keys} />
           ) : (
             <span className="text-ui-text-3">{t('spec.method.none')}</span>
           )}

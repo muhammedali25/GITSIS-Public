@@ -1,16 +1,22 @@
-// Solda çoklu, sağda tekli seçim. Sürükleme iki panelden de başlayabilir.
+// İki panelde de çoklu seçim, sürükleme iki panelden de başlayabilir. Sürüklerken satır yüksekliği
+// değişmez: hedef rozeti ve neden satırın üstüne biner. Satırın her yeri bırakma hedefidir.
 import { memo, useCallback, useEffect, useMemo, useRef, useState, useImperativeHandle } from 'react'
 import ContextActions, { actionTarget } from '../ui/ContextActions.jsx'
 import { useLang } from '../../context/LanguageContext.jsx'
 import useDataModel from '../../hooks/useDataModel.js'
 import { useWindowedRows } from '../../hooks/useWindowedRows.js'
-import { Input, Select } from '../ui/index.js'
+import { EmptyState, Input, Select, SkeletonRows } from '../ui/index.js'
+import { IconAlert, IconLink } from '../common/Icons.jsx'
 import { linkTypeLabel } from '../../utils/valueLabels.js'
-import { ROW_GAP_FILTERS, sourceValue } from '../../utils/linkWorkbench.js'
+import { edgeScrollStep, ROW_GAP_FILTERS, sourceValue } from '../../utils/linkWorkbench.js'
 import { DROP_GLOW_STYLE } from '../trace-visuals/traceVisualUtils.js'
 import '../../styles/motion-trace.css'
+import '../../styles/motion-changes.css'
 
 const WINDOW_AFTER = 150
+const FLASH_MS = 700
+// Kenarda bu kadar tutulmadan liste kaymaya başlamaz.
+const EDGE_HOLD_MS = 350
 
 function SourceSelect({ id, value, onChange, documents, label }) {
   const { t } = useLang()
@@ -45,12 +51,14 @@ const Row = memo(function Row({
   actions,
   linkActions,
   dragOn,
+  dragging,
+  flash,
   drop,
   over,
   draggable,
   onClick,
   onKeyDown,
-  onToggle,
+  onCheck,
   onOpenLink,
   onDragStart,
   onDragEnd,
@@ -62,13 +70,16 @@ const Row = memo(function Row({
   const { t } = useLang()
   const [expanded, setExpanded] = useState(false)
   const faded = dragOn && drop?.state === 'none'
-  const tone = selected
-    ? 'bg-ui-accent-soft'
-    : counterpart
-      ? 'bg-ui-warn-bg/50'
-      : over && dragOn && !faded
-        ? 'bg-ui-ok-bg'
-        : 'bg-ui-surface hover:bg-ui-surface-2'
+  const tone =
+    over && dragOn
+      ? faded
+        ? 'bg-ui-surface-3'
+        : 'bg-ui-ok-bg'
+      : selected
+        ? 'bg-ui-accent-soft'
+        : counterpart
+          ? 'bg-ui-warn-bg/50'
+          : 'bg-ui-surface hover:bg-ui-surface-2'
   const ring = dragOn
     ? drop?.state === 'ok'
       ? 'tm-target-glow shadow-[inset_3px_0_0_rgb(var(--ui-ok))]'
@@ -86,10 +97,14 @@ const Row = memo(function Row({
       tabIndex={tabbable ? 0 : -1}
       draggable={draggable}
       {...actionTarget}
-      aria-keyshortcuts="Shift+F10"
+      aria-keyshortcuts="Space Enter Control+A Shift+F10"
       onClick={(e) => {
         if (e.currentTarget.contains(e.target) && !e.target.closest('button,[role="menu"]'))
           onClick(e)
+      }}
+      onMouseDown={(e) => {
+        // Shift ile aralık seçerken tarayıcı metni işaretlemesin.
+        if (e.shiftKey) e.preventDefault()
       }}
       onKeyDown={(e) => {
         actionTarget.onKeyDown(e)
@@ -103,28 +118,28 @@ const Row = memo(function Row({
       style={dragOn && over && drop?.state === 'ok' ? DROP_GLOW_STYLE : undefined}
       aria-describedby={faded ? `lw-why-${row.id}` : undefined}
       title={faded ? drop?.text : undefined}
-      className={`${ROW_BASE} ${tone} ${ring} ${faded ? 'opacity-50' : ''} ${dragOn ? 'tm-target-fade' : ''} ${draggable ? 'cursor-grab' : 'cursor-pointer'}`}
+      className={`${ROW_BASE} ${tone} ${ring} ${(faded && !over) || dragging ? 'opacity-50' : ''} ${dragOn ? 'tm-target-fade' : ''} ${flash ? 'tc-flash relative' : ''} ${draggable ? 'cursor-grab' : 'cursor-pointer'}`}
     >
-      <td className="w-8 px-2 py-1.5 align-top">
+      <td className="py-1.5 pl-3 align-top">
         <label className="ui-check-hit" onClick={(e) => e.stopPropagation()}>
           <input
             type="checkbox"
             checked={selected}
-            onChange={() => onToggle(row.id)}
+            onChange={onCheck}
             onClick={(e) => e.stopPropagation()}
             tabIndex={-1}
             aria-label={t('lw.row.select', { code: row.code })}
-            className="h-3.5 w-3.5 accent-[rgb(var(--ui-accent))]"
+            className="h-4 w-4 accent-[rgb(var(--ui-accent))]"
             data-testid={`lw-check-${row.id}`}
           />
         </label>
       </td>
-      <td className="px-1 py-1.5 align-top">
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-          <span className="whitespace-nowrap font-mono text-xs font-bold text-ui-accent-soft-fg">
+      <td className="relative px-2 py-1.5 align-top">
+        <div className="flex min-h-6 flex-wrap items-center gap-x-2">
+          <span className="whitespace-nowrap font-mono text-xs text-ui-accent-soft-fg">
             {row.code}
           </span>
-          <span className="text-xs text-ui-text-3">
+          <span className="text-xs text-ui-text-2">
             {t(row.kind === 'test' ? 'lw.row.kindTest' : 'lw.row.kindReq')}
           </span>
           {row.locked && (
@@ -154,7 +169,11 @@ const Row = memo(function Row({
         {faded && (
           <div
             id={`lw-why-${row.id}`}
-            className="mt-0.5 text-xs italic text-ui-text-2"
+            className={
+              over
+                ? 'pointer-events-none absolute inset-x-1 bottom-0.5 z-10 truncate rounded border border-ui-line bg-ui-surface px-1.5 py-0.5 text-xs text-ui-text'
+                : 'sr-only'
+            }
             data-testid={`lw-why-${row.id}`}
           >
             <span aria-hidden="true">⊘ </span>
@@ -182,15 +201,28 @@ const Row = memo(function Row({
                     }}
                     title={t('lw.link.open')}
                     data-testid={`lw-link-chip-${c.linkId}`}
-                    className="ui-focus inline-flex items-center gap-1 rounded bg-ui-surface px-1.5 py-0.5 text-[11px] font-semibold text-ui-text hover:bg-ui-warn-bg"
+                    className="ui-focus inline-flex min-w-0 items-center gap-1 rounded bg-ui-surface px-1.5 py-0.5 text-[11px] font-semibold text-ui-text hover:bg-ui-warn-bg"
                   >
-                    <span aria-hidden="true">{c.outgoing ? '→' : '←'}</span>
-                    {typeName(c.type, c.outgoing)}
+                    {commands?.sentence ? (
+                      <span
+                        data-preserve-case=""
+                        className="whitespace-normal text-left [overflow-wrap:anywhere]"
+                      >
+                        {commands.sentence}
+                      </span>
+                    ) : (
+                      <>
+                        <span aria-hidden="true">{c.outgoing ? '→' : '←'}</span>
+                        {typeName(c.type, c.outgoing)}
+                      </>
+                    )}
                   </button>
                   {commands && (
                     <ContextActions
                       {...commands}
-                      label={commands.label + ' · ' + typeName(c.type, c.outgoing)}
+                      label={
+                        commands.sentence || commands.label + ' · ' + typeName(c.type, c.outgoing)
+                      }
                       testId={`lw-link-actions-${c.linkId}`}
                     />
                   )}
@@ -215,22 +247,24 @@ const Row = memo(function Row({
         )}
       </td>
       <td
-        className="w-[4.5rem] px-2 py-1.5 text-right align-top text-xs tabular-nums text-ui-text-2"
+        className="relative py-1.5 pr-[7px] align-top text-xs tabular-nums text-ui-text-2"
         title={t('lw.row.links.hint', { n: row.linkCount })}
       >
-        <span aria-hidden="true">⛓ </span>
-        <span data-testid={`lw-count-${row.id}`}>{row.linkCount}</span>
-        <span className="sr-only"> {t('lw.row.links.sr')}</span>
-        {actions && (
-          <ContextActions
-            label={row.code || row.title}
-            items={actions}
-            testId={`lw-actions-${row.id}`}
-          />
-        )}
+        <div className="flex h-6 items-center justify-end gap-1">
+          <IconLink size={14} />
+          <span data-testid={`lw-count-${row.id}`}>{row.linkCount}</span>
+          <span className="sr-only"> {t('lw.row.links.sr')}</span>
+          {actions && (
+            <ContextActions
+              label={row.code || row.title}
+              items={actions}
+              testId={`lw-actions-${row.id}`}
+            />
+          )}
+        </div>
         {dragOn && (drop?.state === 'ok' || drop?.state === 'partial') && (
           <div
-            className={`mt-0.5 whitespace-nowrap text-xs font-semibold ${
+            className={`pointer-events-none absolute right-full top-1.5 z-10 whitespace-nowrap rounded bg-ui-surface px-1 text-xs font-semibold ${
               drop.state === 'ok' ? 'text-ui-ok' : 'text-ui-warn'
             }`}
             data-testid={`lw-drop-${row.id}`}
@@ -271,7 +305,9 @@ export default function LinkPane({
   rowActions,
   linkActions,
   onOpenLink,
+  onEnter, // (side, row) → true: Enter bağlama penceresini açtı
   dragOn = false,
+  draggingIds, // Set<id>: bu panelden sürüklenen maddeler
   dropInfo, // (row) => { state, text } | null
   onDragStart, // (e, row) → sürüklenecek kimlikler üst bileşende belirlenir
   onDragEnd,
@@ -283,9 +319,52 @@ export default function LinkPane({
   const wrapRef = useRef(null)
   const bodyRef = useRef(null)
   const [cursor, setCursor] = useState(null) // roving odak satırı
+  const anchor = useRef(null) // Shift ile aralık seçiminin başladığı satır
   const [overId, setOverId] = useState(null)
+  const [flashId, setFlashId] = useState(null) // "Karşı Satırı Göster" ile gelinen satır
   useEffect(() => {
     if (!dragOn) setOverId(null)
+  }, [dragOn])
+  useEffect(() => {
+    if (!flashId) return undefined
+    const timer = setTimeout(() => setFlashId(null), FLASH_MS)
+    return () => clearTimeout(timer)
+  }, [flashId])
+  // Sürüklerken listenin üst ya da alt kenarında tutulan madde listeyi kaydırır.
+  useEffect(() => {
+    if (!dragOn) return undefined
+    let y = null
+    let frame = 0
+    let since = 0 // kenara girilen an: en alttaki satıra bırakmak isteyenin altından liste hemen kaçmaz
+    const step = (now) => {
+      frame = 0
+      const el = wrapRef.current
+      const box = el?.getBoundingClientRect()
+      const by = box && y !== null ? edgeScrollStep(y, box.top, box.bottom) : 0
+      if (!by) {
+        since = 0
+        return
+      }
+      since ||= now
+      if (now - since > EDGE_HOLD_MS) el.scrollTop += by
+      frame = requestAnimationFrame(step)
+    }
+    const onOver = (e) => {
+      const box = wrapRef.current?.getBoundingClientRect()
+      const inside = box && e.clientX >= box.left && e.clientX <= box.right
+      y = inside && e.clientY >= box.top && e.clientY <= box.bottom ? e.clientY : null
+      if (y !== null && !frame) frame = requestAnimationFrame(step)
+    }
+    const onLeave = (e) => {
+      if (!e.relatedTarget) y = null
+    }
+    window.addEventListener('dragover', onOver, true)
+    window.addEventListener('dragleave', onLeave, true)
+    return () => {
+      window.removeEventListener('dragover', onOver, true)
+      window.removeEventListener('dragleave', onLeave, true)
+      cancelAnimationFrame(frame)
+    }
   }, [dragOn])
   const windowing = rows.length > WINDOW_AFTER
   const win = useWindowedRows({
@@ -318,9 +397,13 @@ export default function LinkPane({
     )
   }
   useImperativeHandle(focusApi, () => ({
+    // Satır listede yoksa (süzgeçte gizli ya da başka dokümanda) false döner.
     focusRow(id) {
       const index = indexOf.get(id)
-      if (index != null) focusRow(index)
+      if (index == null) return false
+      focusRow(index)
+      setFlashId(id)
+      return true
     },
   }))
   const onRowKey = (e, row) => {
@@ -329,48 +412,74 @@ export default function LinkPane({
       e.preventDefault()
       const next = Math.max(0, Math.min(rows.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)))
       focusRow(next)
-      if (e.shiftKey && side === 'source' && rows[next]) onToggle(rows[next].id, true)
+      if (e.shiftKey && rows[next]) onToggle(rows[next].id, true)
     } else if (e.key === 'Home' || e.key === 'End') {
       e.preventDefault()
       focusRow(e.key === 'Home' ? 0 : rows.length - 1)
     } else if (e.key === ' ' || e.key === 'Enter') {
       e.preventDefault()
-      if (side === 'source') onToggle(row.id)
-      else onSelectOnly(row.id, true)
-    } else if ((e.ctrlKey || e.metaKey) && (e.key === 'a' || e.key === 'A') && side === 'source') {
+      if (e.key === 'Enter' && onEnter?.(side, row)) return
+      pick(row, { toggle: true })
+    } else if ((e.ctrlKey || e.metaKey) && (e.key === 'a' || e.key === 'A')) {
       e.preventDefault()
       onSelectAll(rows.map((r) => r.id))
     } else if (e.key === 'Escape') {
       onClear()
     }
   }
-  const onRowClick = (e, row) => {
+  const pick = (row, { shift = false, toggle = false }) => {
     setCursor(row.id)
-    if (side === 'source') {
-      if (e.ctrlKey || e.metaKey || e.shiftKey) onToggle(row.id)
-      else onSelectOnly(row.id)
-    } else onSelectOnly(row.id, true)
+    const start = shift ? indexOf.get(anchor.current) : undefined
+    if (start !== undefined) {
+      const end = indexOf.get(row.id)
+      for (const r of rows.slice(Math.min(start, end), Math.max(start, end) + 1))
+        onToggle(r.id, true)
+      return
+    }
+    anchor.current = row.id
+    if (toggle) onToggle(row.id)
+    else onSelectOnly(row.id)
+  }
+  const onRowClick = (e, row) =>
+    pick(row, { shift: e.shiftKey, toggle: e.shiftKey || e.ctrlKey || e.metaKey })
+
+  // İstek ATILMAZ: durum sürükleme başında tek toplu istekle alınmıştır. Uygun olmayan satır da
+  // bırakmayı kabul eder, nedeni üst bileşen söyler. Liste kayarken bırakınca tarayıcı `dragover`
+  // değil `dragenter` yanıtına bakar, ikisi de kabul edilir.
+  const acceptDrag = (e, row) => {
+    e.preventDefault()
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'link'
+    if (overId !== row.id) setOverId(row.id)
   }
 
-  const sourceCount = side === 'source' ? selected.size : 0
+  const hidden = [...selected].filter((rowId) => !indexOf.has(rowId)).length
+  const selectedText = t(hidden ? 'lw.pane.selectedHidden' : 'lw.pane.selected', {
+    n: selected.size,
+    k: hidden,
+  })
   return (
     <section
-      className="flex min-h-0 min-w-0 flex-1 flex-col rounded-lg border border-ui-line bg-ui-surface"
+      className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-ui-line bg-ui-surface"
       aria-label={title}
       data-testid={id}
       data-side={side}
     >
-      <header className="space-y-2 border-b border-ui-line px-3 py-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <h2 className="text-sm font-bold text-ui-text">{title}</h2>
-          <span className="text-xs text-ui-text-3" data-testid={`${id}-count`}>
-            {t('lw.pane.count', { n: rows.length, total: totalInSource })}
-          </span>
-          {side === 'source' && (
-            <span className="ml-auto text-xs font-semibold text-ui-accent-soft-fg" role="status">
-              {t('lw.pane.selected', { n: sourceCount })}
+      <header className="space-y-2 border-b border-ui-line px-4 py-3">
+        <div className="flex h-5 items-center gap-2 whitespace-nowrap">
+          <h2 className="shrink-0 text-sm font-bold text-ui-text">{title}</h2>
+          {srcValue && (
+            <span className="shrink-0 text-[13px] text-ui-text-2" data-testid={`${id}-count`}>
+              {t('lw.pane.count', { n: rows.length, total: totalInSource })}
             </span>
           )}
+          <span
+            className={`ml-auto min-w-0 truncate text-[13px] ${selected.size ? 'font-semibold text-ui-accent-soft-fg' : 'sr-only'}`}
+            role="status"
+            title={selectedText}
+            data-testid={`${id}-selected`}
+          >
+            {selectedText}
+          </span>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <SourceSelect
@@ -388,11 +497,11 @@ export default function LinkPane({
             className="min-w-[140px] flex-1"
             data-testid={`${id}-search`}
           />
-          <select
+          <Select
             value={gapFilter}
             onChange={(e) => onGapFilter(e.target.value)}
             aria-label={t('ec.lw.gapFilter', { pane: title })}
-            className="ui-focus h-8 rounded-md border border-ui-field bg-ui-surface px-2 text-xs text-ui-text"
+            className="!w-auto"
             data-testid={`${id}-gap`}
           >
             <option value="">{t('ec.lw.gapAll')}</option>
@@ -401,17 +510,7 @@ export default function LinkPane({
                 {t(g === 'none' ? 'lw.pane.unlinked' : `ec.lw.gap.${g}`)}
               </option>
             ))}
-          </select>
-          {side === 'source' && selected.size > 0 && (
-            <button
-              type="button"
-              onClick={onClear}
-              className="ui-focus rounded text-xs font-semibold text-ui-accent-soft-fg underline"
-              data-testid={`${id}-clear`}
-            >
-              {t('lw.pane.clear')}
-            </button>
-          )}
+          </Select>
         </div>
       </header>
       <div
@@ -424,23 +523,31 @@ export default function LinkPane({
         }}
       >
         {docState?.loading ? (
-          <p className="p-4 text-[13px] text-ui-text-3" role="status">
-            {t('app.loading')}
-          </p>
+          <SkeletonRows label={t('app.loading')} />
         ) : docState?.error ? (
-          <p className="p-4 text-[13px] text-ui-err" role="alert">
-            {docState.error}
-          </p>
+          <div role="alert" className="min-h-full content-center">
+            <EmptyState icon={<IconAlert size={32} />} title={docState.error} />
+          </div>
         ) : rows.length === 0 ? (
-          <p className="p-4 text-[13px] text-ui-text-3" data-testid={`${id}-empty`}>
-            {!srcValue
-              ? emptyPrompt || t(documents.length ? 'lw.src.start' : 'lw.src.none')
-              : t(totalInSource === 0 ? 'lw.pane.empty' : 'lw.pane.emptyFilter')}
-          </p>
+          <div className="grid min-h-full place-items-center" data-testid={`${id}-empty`}>
+            <EmptyState
+              icon={<IconLink size={32} />}
+              title={
+                !srcValue
+                  ? emptyPrompt || t(documents.length ? 'lw.src.start' : 'lw.src.none')
+                  : t(totalInSource === 0 ? 'lw.pane.empty' : 'lw.pane.emptyFilter')
+              }
+            />
+          </div>
         ) : (
-          <table className="w-full table-fixed border-collapse" role="grid" aria-label={title}>
+          <table
+            className="w-full table-fixed border-collapse"
+            role="grid"
+            aria-label={title}
+            aria-multiselectable="true"
+          >
             <colgroup>
-              <col className="w-8" />
+              <col className="w-9" />
               <col />
               <col className="w-[4.5rem]" />
             </colgroup>
@@ -462,27 +569,25 @@ export default function LinkPane({
                     actions={rowActions?.(side, row, counterparts?.get(row.id))}
                     linkActions={linkActions ? (c) => linkActions(side, c) : null}
                     dragOn={dragOn}
+                    dragging={Boolean(draggingIds?.has(row.id))}
+                    flash={flashId === row.id}
                     drop={drop}
                     over={overId === row.id}
                     draggable={Boolean(onDragStart)}
                     onClick={(e) => onRowClick(e, row)}
                     onKeyDown={(e) => onRowKey(e, row)}
-                    onToggle={(rid, add) => onToggle(rid, add)}
+                    onCheck={(e) =>
+                      pick(row, { shift: Boolean(e.nativeEvent.shiftKey), toggle: true })
+                    }
                     onOpenLink={onOpenLink}
                     onDragStart={(e) => onDragStart?.(e, row, side)}
                     onDragEnd={onDragEnd}
-                    onDragEnter={() => setOverId(row.id)}
-                    onDragOver={(e) => {
-                      // İstek ATILMAZ: durum sürükleme başında tek toplu istekle alınmıştır.
-                      if (dropInfo && drop?.state === 'none') return
-                      e.preventDefault()
-                      if (e.dataTransfer) e.dataTransfer.dropEffect = 'link'
-                      if (overId !== row.id) setOverId(row.id)
-                    }}
+                    onDragEnter={(e) => acceptDrag(e, row)}
+                    onDragOver={(e) => acceptDrag(e, row)}
                     onDrop={(e) => {
                       e.preventDefault()
                       setOverId(null)
-                      if (drop?.state !== 'none') onDropRow?.(e, row, side)
+                      onDropRow?.(e, row, side)
                     }}
                     typeName={typeName}
                   />

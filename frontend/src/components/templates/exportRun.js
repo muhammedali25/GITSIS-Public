@@ -1,5 +1,5 @@
 // ============================================================================
-//  exportRun.js — Belge çıktısını çalıştırır: şablon + profil (13 §3), HTML yeni sekmede, DOCX indirilir.
+//  exportRun.js — Belge çıktısını çalıştırır: şablon + profil (13 §3), HTML yeni sekmede, DOCX, XLSX ve PDF indirilir.
 //  Başarıda hangi şablonun kullanıldığı (`X-Template-Source`) bildirimle gösterilir; hata bildirimi
 //  kodludur (INVALID_PROFILE, ...). Sekme tıklama sırasında (await'ten ÖNCE) açılır.
 // ============================================================================
@@ -9,10 +9,17 @@ import { exportErrorKey, withNoScriptCsp } from '../../utils/documentView.js'
 import { exportDocumentWithProfile } from '../../services/templateService.js'
 import { TPL_ERROR_CODES } from '../../utils/templateUtils.js'
 import { reviewWord } from './wordReview.jsx'
+import { exportedTemplateLabel, exportedVersion } from './exportTemplate.js'
+
+const ERROR_KEYS = {
+  TDK_SOURCE: 'tpl.err.TDK_SOURCE',
+  EXPORT_SOURCE_CHANGED: 'exportUx.sourceChanged',
+  QDMS_FILE_MISMATCH: 'exportUx.fileMismatch',
+}
 
 /** Hata -> kısa kullanıcı metni (kodluysa şablon/profil metni, değilse çıktı hata anahtarı). */
 export function exportErrorText(err, t) {
-  if (err?.code === 'TDK_SOURCE') return t('tpl.err.TDK_SOURCE')
+  if (Object.hasOwn(ERROR_KEYS, err?.code ?? '')) return t(ERROR_KEYS[err.code])
   if (err?.code && TPL_ERROR_CODES.includes(err.code)) return t(`tpl.err.${err.code}`)
   if (err?.status === 400 && err?.message) return err.message
   return t(exportErrorKey(err))
@@ -20,9 +27,9 @@ export function exportErrorText(err, t) {
 
 /**
  * @param opts { projectId, documentId?, baselineId?, format, overrides?, template?, profile?, nativeSpreadsheet? }
- * @returns {Promise<{ filename, templateSource } | null>} Hata veya incelemede seçenekleri açık tutar.
+ * @returns {Promise<{ filename, templateSource, templateVersion } | null>} Hata veya incelemede seçenekleri açık tutar.
  */
-export async function runDocumentExport({ projectId, nativeSpreadsheet, ...rest }, t) {
+export async function runDocumentExport({ projectId, nativeSpreadsheet, ...rest }, t, review) {
   const html = rest.format === 'html'
   const win = html ? window.open('', '_blank') : null
   try {
@@ -38,6 +45,9 @@ export async function runDocumentExport({ projectId, nativeSpreadsheet, ...rest 
         saveBlob(out, r.filename)
         emitNotice('docView.export.popupBlocked', 'info')
       }
+    } else if (rest.format === 'pdf') {
+      saveBlob(r.blob, r.filename)
+      emitNotice('spec.export.pdfDone', 'success', { file: r.filename })
     } else if (rest.format === 'xlsx') {
       saveBlob(r.blob, r.filename)
       const key = nativeSpreadsheet
@@ -47,14 +57,18 @@ export async function runDocumentExport({ projectId, nativeSpreadsheet, ...rest 
           : 'spec.export.xlsxDone'
       emitNotice(key, 'success', { file: r.filename })
     } else {
-      if (!(await reviewWord(r, t))) return null
+      if (!(await reviewWord(r, t, undefined, review))) return null
       saveBlob(r.blob, r.filename)
       emitNotice('tpl.export.done', 'success', {
         file: r.filename,
-        template: r.templateSource ? t(`tpl.source.${r.templateSource}`) : t('tpl.source.legacy'),
+        template: exportedTemplateLabel(r, t),
       })
     }
-    return { filename: r.filename, templateSource: r.templateSource }
+    return {
+      filename: r.filename,
+      templateSource: r.templateSource,
+      templateVersion: exportedVersion(r),
+    }
   } catch (err) {
     win?.close()
     emitNotice('toast.raw', 'error', { text: exportErrorText(err, t) })

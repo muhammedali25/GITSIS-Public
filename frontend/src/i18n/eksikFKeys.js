@@ -4,9 +4,9 @@ export const EKSIK_F_STRINGS = {
     // Değişiklik geçmişi eylem adları
     'audit.action.DOCUMENT_APPROVAL_REMIND': 'Doküman onayı için hatırlatma gönderildi',
     'audit.action.DOCUMENT_REOPEN': 'Onaylı doküman yeniden açıldı',
-    'audit.action.LINK_UPDATE': 'Bağ gerekçesi değiştirildi',
+    'audit.action.LINK_UPDATE': 'Bağlantı gerekçesi değiştirildi',
     // Bildirim tür etiketi
-    'ekf.notif.type.link_suspect': 'Şüpheli bağ',
+    'ekf.notif.type.link_suspect': 'Şüpheli bağlantı',
     // L19: bekleyenlere hatırlat
     'ekf.remind.button': 'Bekleyenlere hatırlat',
     'ekf.remind.done': 'Hatırlatma gönderildi: {names}.',
@@ -42,7 +42,7 @@ export const EKSIK_F_STRINGS = {
     'ekf.mod.saveError': 'Ekip için varsayılan kaydedilemedi.',
     // D1: bağ gerekçesi
     'ekf.link.rationale': 'Gerekçe',
-    'ekf.link.rationaleHint': 'İsteğe bağlı: bağın neden kurulduğu (en çok {max} karakter).',
+    'ekf.link.rationaleHint': 'İsteğe bağlı: bağlantının neden kurulduğu (en çok {max} karakter).',
     'ekf.link.rationaleSave': 'Gerekçeyi kaydet',
     'ekf.link.rationaleSaved': 'Gerekçe kaydedildi.',
     'ekf.link.rationaleError': 'Gerekçe kaydedilemedi.',
@@ -53,7 +53,7 @@ export const EKSIK_F_STRINGS = {
     'adp.status.v.backupAgeH': '{n} saat önce',
     'adp.status.v.backupAgeD': '{n} gün önce',
     'adp.status.h.backup.notConfigured':
-      'Yedek klasörü (BACKUP_DIR) tanımlı değil; yedekleri sunucu dışında alıyorsanız sorun yok.',
+      'Yedek klasörü ayarlanmamış. Bir arıza olursa veriler geri getirilemez.',
     'adp.status.h.backup.dirMissing': 'Yedek klasörü bulunamadı; BACKUP_DIR yolunu denetleyin.',
     'adp.status.h.backup.none': 'Klasörde henüz yedek yok; ilk yedeği alın.',
     'adp.status.h.backup.recent': 'Son yedek güncel.',
@@ -112,8 +112,8 @@ export const EKSIK_F_STRINGS = {
     'wr.cancel.tip': 'İptal (Esc)',
     'ie.sum.lead': 'Bu değişiklikle {parts}.',
     'ie.sum.items': '{n} bağlı madde etkilenir',
-    'ie.sum.suspect': '{n} bağ şüpheli olur',
-    'ie.sum.hiddenSuspect': 'görme yetkiniz olmayan {n} bağ da şüpheli olur',
+    'ie.sum.suspect': '{n} bağlantı şüpheli olur',
+    'ie.sum.hiddenSuspect': 'görme yetkiniz olmayan {n} bağlantı da şüpheli olur',
     'ie.sum.noSuspect': 'şüpheli yayılımı yapılmaz',
     'ie.sum.rerun': '{n} test yeniden koşulmalı',
     'ie.sum.reset': '{n} onay düşer',
@@ -124,7 +124,7 @@ export const EKSIK_F_STRINGS = {
     'ie.list.all': 'Tümünü göster ({n})',
     'ie.list.less': 'Daha az göster',
     'ie.list.more': '{n} madde daha tam etki görünümünde',
-    'ie.why.suspect': 'bağ şüpheli olur',
+    'ie.why.suspect': 'bağlantı şüpheli olur',
     'ie.why.rerun': 'yeniden koşulmalı',
     'ie.why.reset': '{n} onay düşer',
     'ie.why.signed': 'imzalı baseline',
@@ -177,7 +177,7 @@ export const EKSIK_F_STRINGS = {
     'adp.status.v.backupAgeH': '{n} h ago',
     'adp.status.v.backupAgeD': '{n} days ago',
     'adp.status.h.backup.notConfigured':
-      'No backup folder (BACKUP_DIR) is set; this is fine if backups are taken outside the server.',
+      'No backup folder is set. Data cannot be recovered after a failure.',
     'adp.status.h.backup.dirMissing': 'The backup folder was not found; check the BACKUP_DIR path.',
     'adp.status.h.backup.none': 'There is no backup in the folder yet; take the first one.',
     'adp.status.h.backup.recent': 'The last backup is recent.',

@@ -229,8 +229,10 @@ export function useLiveComments({
 
 // Only the controlled value of a visibly labelled comment field can be previewed.
 // No keyboard listener, composition buffer, selection, or other form fields.
+// `audience`: gönderilen yorumu kim görür. 'item' maddeyi okuyabilenler, 'process' süreçtekiler.
+// null (yanıt ve düzeltme kutusu) cümleyi yalnız ekran okuyucuya bırakır.
 export const LiveCommentInput = forwardRef(function LiveCommentInput(
-  { review = false, onFocus, onBlur, ...props },
+  { review = false, audience = review ? 'process' : 'item', onFocus, onBlur, ...props },
   ref,
 ) {
   const notice = useId()
@@ -299,10 +301,14 @@ export const LiveCommentInput = forwardRef(function LiveCommentInput(
       {announce && (
         <span
           id={notice}
-          className="mt-1 flex items-center gap-1 text-xs font-normal leading-4 text-ui-text-2"
+          className={
+            audience
+              ? 'mt-1 flex items-start gap-1 text-xs font-normal leading-4 text-ui-text-2'
+              : 'sr-only'
+          }
         >
-          <IconComment aria-hidden="true" size={13} />
-          {t('docLive.previewNotice')}
+          <IconComment aria-hidden="true" size={13} className="mt-0.5 shrink-0" />
+          {t(`docLive.audience.${audience || (review ? 'process' : 'item')}`)}
         </span>
       )}
     </>

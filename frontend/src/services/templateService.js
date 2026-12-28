@@ -90,7 +90,9 @@ export function buildProfileExportPath(pid, opts = {}) {
   if (documentId) q.set('documentId', documentId)
   if (baselineId) q.set('baselineId', baselineId)
   // XLSX can be the saved file of a live document or snapshot, or a live table export.
-  q.set('format', format === 'html' || format === 'xlsx' ? format : 'docx')
+  q.set('format', ['html', 'xlsx', 'pdf'].includes(format) ? format : 'docx')
+  // The marked PDF for the print dialog. The server records it as a print.
+  if (format === 'pdf' && opts.print) q.set('print', '1')
   const quality = TDK_FORMATS.includes(template) && documentId && !baselineId && format === 'docx'
   if (template && template !== 'auto' && (TEMPLATE_MODES.includes(template) || quality))
     q.set('template', template)
@@ -116,10 +118,14 @@ export function buildProfileExportPath(pid, opts = {}) {
   if (Array.isArray(o.columns) && o.columns.length) q.set('columns', o.columns.join(','))
   if (Array.isArray(o.include)) q.set('include', o.include.join(','))
   q.set('download', '1')
-  return `${P(pid)}/export/document?${q.toString()}`
+  return `${P(enc(pid))}/export/document?${q.toString()}`
 }
 
+/** Aynı çıktı yolu için dosya üretmeden basılacak derece: { marking, documentLevel, cause }. */
+export const getExportMarking = (path) => api.get(`${path}&inspect=marking`)
+
 const lossKeys = new Set([
+  'appendices',
   'images',
   'tables',
   'flattened',
@@ -149,11 +155,12 @@ export function wordLosses(headers) {
   }
 }
 
-export async function exportDocumentWithProfile(pid, opts) {
+export async function exportDocumentWithProfile(pid, opts, config) {
   const path = buildProfileExportPath(pid, opts)
-  const extension = opts?.format === 'html' || opts?.format === 'xlsx' ? opts.format : 'docx'
+  const extension = ['html', 'xlsx', 'pdf'].includes(opts?.format) ? opts.format : 'docx'
   const filename = opts?.baselineId && extension === 'xlsx' ? 'Baseline' : 'Doküman'
   const r = await api.downloadFile(path, {
+    ...config,
     fallbackName: path.endsWith('/tdk14b-matrix.xlsx')
       ? 'TDK14B-matrix.xlsx'
       : `${filename}.${extension}`,

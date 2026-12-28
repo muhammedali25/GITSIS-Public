@@ -61,7 +61,7 @@ export default function ComplianceBulkBar({
   return (
     <div
       data-testid="bulk-bar"
-      className="mx-4 mb-2 flex flex-wrap items-center gap-2 rounded-md border border-ui-accent/40 bg-ui-accent-soft px-3 py-1.5"
+      className="mx-3 mb-2 flex flex-wrap items-center gap-2 rounded-md border border-ui-accent/40 bg-ui-accent-soft px-3 py-1.5"
     >
       <span className="text-[12px] font-bold text-ui-accent-soft-fg">
         {t('chain.cmp.bulk.selected', { n: ids.length })}

@@ -51,7 +51,7 @@ export async function bulkCreateRequirements(ctx, req, pid, body) {
   const types = [...new Set(items.map((i) => i?.type))];
   for (const type of types) {
     if (!currentModel().isCreatableType('requirement', type))
-      throw bad('Gereksinim tipi geçersiz.', 400, { code: 'INVALID_TYPE' });
+      throw bad('Gereksinim türü geçersiz.', 400, { code: 'INVALID_TYPE' });
     await ctx.canEntity(req, 'add_requirement', 'requirement', { type });
   }
   const defs = await listDefs(prisma, pid, 'requirement');

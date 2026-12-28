@@ -24,7 +24,7 @@ export const MAP_EXCHANGE_STRINGS = {
     'mapEx.csvHint':
       'CSV her bağlantı için bir satır içerir. Bağlantısız dokümanlar ve yerleşim için JSON seçin.',
     'mapEx.visualHint':
-      'Görsel çıktıda uzun metinler kısaltılır. Bağ notları SVG’de araç ipucundadır. Tam metinler için JSON seçin.',
+      'Görsel çıktıda uzun metinler kısaltılır. Bağlantı notları SVG’de araç ipucundadır. Tam metinler için JSON seçin.',
     'mapEx.download': 'Dosyayı indir',
     'mapEx.empty': 'Bu kapsamda doküman yok. Seçimi veya süzgeci değiştirin.',
     'mapEx.truncated':
@@ -48,7 +48,7 @@ export const MAP_EXCHANGE_STRINGS = {
     'mapEx.percent': 'Kapsama (%)',
     'mapEx.covered': 'Kapsanan',
     'mapEx.total': 'Toplam',
-    'mapEx.suspect': 'Şüpheli bağ sayısı',
+    'mapEx.suspect': 'Şüpheli bağlantı sayısı',
     'mapEx.note': 'Bağlantı notu',
     'mapEx.missingRules': 'Eksik kural uyarısı (1/0)',
   },

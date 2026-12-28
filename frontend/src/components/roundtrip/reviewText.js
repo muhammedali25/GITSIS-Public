@@ -10,7 +10,7 @@ const messages = {
     'This document does not accept requirements.',
   ],
   ITEM_TYPE_NOT_ALLOWED: [
-    'Dokümana uygun bir gereksinim tipi seçin.',
+    'Dokümana uygun bir gereksinim türü seçin.',
     'Select a requirement type allowed in this document.',
   ],
   ROUNDTRIP_IMAGE_MISSING: [

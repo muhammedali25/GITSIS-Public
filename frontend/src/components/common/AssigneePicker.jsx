@@ -12,6 +12,11 @@
 //
 //  Ekleme kutusu tek bir <select>'tir: zaten atanmis kisiler listede
 //  gorunmez, boylece ayni kisi iki kez eklenemez.
+//
+//  Kullanıcı kararı K2: yalnız okuyabilen kişiye madde atanamaz. Sunucu her kişide atanabildiği
+//  madde türlerini `assignable` alanında verir ('req-system' | 'test-system'). `component` verilirse
+//  o türe göre, verilmezse hiçbir türe atanamayan kişi süzülür. Alan yoksa kimse elenmez. Atanmış
+//  kişi listede kalır ve çıkarılabilir.
 // ============================================================================
 import { IconClose, IconChevron } from './Icons.jsx'
 import { useLang } from '../../context/LanguageContext.jsx'
@@ -23,6 +28,9 @@ export default function AssigneePicker({
   onChange,
   disabled = false,
   id,
+  component = null,
+  // Toplu kaldırmada yetkisi sonradan kısılmış kişi de seçilebilir.
+  anyone = false,
 }) {
   const { t } = useLang()
 
@@ -31,7 +39,11 @@ export default function AssigneePicker({
   // gostermeyiz ama sessizce de dusurmeyiz — kaydedilince backend zaten
   // gecersiz id'yi reddeder, bu yuzden gorunur bir uyari etiketi veririz.
   const selected = (value || []).map((id) => ({ id, person: byId.get(id) || null }))
-  const available = (personnel || []).filter((p) => !(value || []).includes(p.id))
+  const mayTake = ({ assignable }) =>
+    anyone ||
+    !Array.isArray(assignable) ||
+    (component ? assignable.includes(component) : assignable.length > 0)
+  const available = (personnel || []).filter((p) => !(value || []).includes(p.id) && mayTake(p))
 
   const add = (id) => {
     if (!id || (value || []).includes(id)) return

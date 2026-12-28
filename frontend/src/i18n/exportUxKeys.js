@@ -30,8 +30,13 @@ const ROWS = [
     'Items with details omitted by the layout',
   ],
   ['wordReview.history', 'Kısaltılan geçmiş listesi', 'Shortened history lists'],
-  ['wordReview.discussions', 'Özetlenen tartışma', 'Summarised discussions'],
+  ['wordReview.discussions', 'Özetlenen yorum', 'Summarised comments'],
   ['wordReview.missing', 'Kullanılamayan öğe', 'Unavailable items'],
+  [
+    'wordReview.appendices',
+    'Dosyası eklenemeyen bağlantı (Ekler.txt)',
+    'Linked file not included (Ekler.txt)',
+  ],
   [
     'wordReview.frozen',
     'Baseline’da bulunmayan ek bölüm',
@@ -59,8 +64,8 @@ const ROWS = [
     'An item could not be loaded. Printing stopped. Reopen the document and check your access.',
   ],
   ['exportUx.loading', 'Çıktı seçenekleri alınıyor…', 'Loading export options…'],
-  ['exportUx.action', 'Dışa Aktar', 'Export'],
-  ['exportUx.spreadsheet', 'Hesap Tablosunu İndir (.xlsx)', 'Download spreadsheet (.xlsx)'],
+  ['exportUx.action', 'Dışa aktar', 'Export'],
+  ['exportUx.spreadsheet', 'Hesap tablosunu indir (.xlsx)', 'Download spreadsheet (.xlsx)'],
   ['exportUx.spreadsheetLive', 'Kayıtlı Hesap Tablosu', 'Saved spreadsheet'],
   ['exportUx.spreadsheetSnapshot', 'Arşivlenmiş Hesap Tablosu', 'Archived spreadsheet'],
   ['exportUx.spreadsheetDone', '{file} indirildi.', '{file} downloaded.'],
@@ -71,31 +76,23 @@ const ROWS = [
   ],
   [
     'exportUx.spreadsheetDenied',
-    'Hesap tablosunu indirmek için en az bir gereksinim tipinde okuma yetkisi gerekiyor.',
+    'Hesap tablosunu indirmek için en az bir gereksinim türünde okuma yetkisi gerekiyor.',
     'Downloading the spreadsheet requires read access to at least one requirement type.',
   ],
   ['exportUx.fileContent', 'Dosya İçeriği', 'File content'],
   ['exportUx.fileFormat', 'Dosya Biçimi', 'File format'],
-  [
-    'exportUx.liveMenu',
-    'Word ve HTML, güncel dokümanın okunabilir içeriğini kullanır.',
-    'Word and HTML use readable content from the live document.',
-  ],
+  ['exportUx.liveMenu', 'Dokümanın bugünkü içeriği', 'Current content of the document'],
   [
     'exportUx.baselineMenu',
-    'Word ve HTML, seçili baseline içeriğini kullanır.',
-    'Word and HTML use the selected baseline.',
+    'Çıktı, seçili kayıtlı sürümden alınır.',
+    'The export uses the selected saved version.',
   ],
-  [
-    'exportUx.live',
-    'Güncel doküman · Tablo filtreleri Word ve HTML için geçerli değildir.',
-    'Live document · Table filters do not apply to Word or HTML.',
-  ],
-  ['exportUx.baseline', 'Seçili doküman baseline’ı', 'Selected document baseline'],
+  ['exportUx.live', 'Güncel doküman', 'Current document'],
+  ['exportUx.baseline', 'Seçili kayıtlı sürüm', 'Selected saved version'],
   [
     'exportUx.frozen',
-    'İçerik baseline’dan alınır. Canlı yorumlar, gözden geçirme durumu, sözlük ve kısaltmalar eklenmez. Güncel şablonla üretilen dosya onay arşivindeki dosyadan farklı olabilir.',
-    'Content comes from the baseline. Live discussions, review status, glossary and abbreviations are excluded. Regenerating with the current template may differ from the archived approval file.',
+    'İçerik kayıtlı sürümden alınır. Güncel yorumlar ve sözlük eklenmez. Onay arşivindeki dosyadan farklı görünebilir.',
+    'Content comes from the saved version. Current comments and glossary are not added. It may look different from the archived approval file.',
   ],
   [
     'exportUx.marking',
@@ -103,9 +100,47 @@ const ROWS = [
     'Classification marking is required. Only records you can read are included.',
   ],
   [
+    'exportUx.markingLevel',
+    'Çıktıya basılacak gizlilik derecesi: {level}',
+    'Classification printed on the output: {level}',
+  ],
+  [
+    'exportUx.markingRaised',
+    'Dokümanın derecesi {document}. Çıktının derecesini {cause} yükseltiyor.',
+    'The document is classified {document}. The output is raised by {cause}.',
+  ],
+  [
+    'exportUx.markingMenu',
+    'Word çıktısının derecesi: {level}',
+    'Word output classification: {level}',
+  ],
+  ['exportUx.markingCause.baseline', 'seçili baseline', 'the selected baseline'],
+  [
+    'exportUx.markingCause.items',
+    'dokümandaki bir madde veya bölüm',
+    'an item or section in the document',
+  ],
+  ['exportUx.markingCause.images', 'metindeki bir görsel', 'an image in the text'],
+  ['exportUx.markingCause.references', 'metindeki bir atıf', 'a reference in the text'],
+  ['exportUx.markingCause.links', 'bağlı bir madde veya test', 'a linked item or test'],
+  ['exportUx.markingCause.tests', 'çıktıdaki bir test', 'a test in the output'],
+  ['exportUx.markingCause.template', 'Word şablonu veya logo', 'the Word template or logo'],
+  ['exportUx.markingCause.methods', 'doğrulama yöntemi tablosu', 'the verification method table'],
+  [
+    'exportUx.markingCause.content',
+    'metindeki tanınmayan bir içerik',
+    'unrecognised content in the text',
+  ],
+  [
+    'exportUx.markingCause.appendices',
+    'birlikte indirilen bir ek',
+    'an appendix included in the download',
+  ],
+  ['exportUx.markingCause.projectTests', 'projedeki bir test', 'a test in the project'],
+  [
     'exportUx.denied',
-    'Word ve HTML için en az bir gereksinim tipinde okuma yetkisi gerekiyor.',
-    'Word and HTML require read access to at least one requirement type.',
+    'Bu dosyayı almak için en az bir gereksinim türünde okuma yetkisi gerekiyor.',
+    'This file requires read access to at least one requirement type.',
   ],
   [
     'exportUx.testsDenied',
@@ -124,7 +159,7 @@ const ROWS = [
   ],
   [
     'exportUx.whole',
-    'Bu çıktı için kök ve tür filtrelerini kaldır',
+    'Bu çıktı için kök ve tür süzgeçlerini kaldır',
     'Remove root and type filters for this export',
   ],
   [
@@ -139,13 +174,13 @@ const ROWS = [
   ],
   [
     'exportUx.pdf',
-    'PDF için tarayıcının yazdırma penceresinde varsa “PDF olarak kaydet”i seçin. Sayfa sonlarını ve gizlilik bantlarını önizlemede kontrol edin. Word düzeni farklı olabilir. PDF/A ve elektronik imza doğrulanmadı.',
-    'For a PDF, choose “Save as PDF” in the browser print dialog if available. Check page breaks and classification banners in print preview. Word layout may differ. PDF/A and electronic signatures are unverified.',
+    'Tarayıcıdan kaydedilen PDF okuma kopyasıdır. Resmî teslim için onaylı Word dosyasını kullanın. Yazdırmadan önce sayfa sonlarını ve gizlilik yazısını kontrol edin.',
+    'A PDF saved from the browser is a reading copy. Use the approved Word file for official delivery. Check page breaks and the classification mark before printing.',
   ],
   [
     'exportUx.limits',
-    'Gömülü görseller için üst sınır 500 görsel ve toplam 32 MiB. Paylaşmadan önce çıktıdaki görselleri, tabloları ve varsa kayıp uyarılarını inceleyin.',
-    'Embedded images are limited to 500 images and 32 MiB in total. Review images, tables and any loss warnings in the output before sharing.',
+    'En çok 500 görsel ve toplam 32 MB görsel eklenir.',
+    'Up to 500 images and 32 MB of images in total are included.',
   ],
   ['exportUx.expected', 'Beklenen şablon', 'Expected template'],
   ['exportUx.unknown', 'Doğrulanamadı', 'Unconfirmed'],
@@ -171,8 +206,8 @@ const ROWS = [
   ],
   [
     'exportUx.approximate',
-    'Şemalar yaklaşık önizlemedir. Sayfa boyutu ve yönünü değiştirmek için yerleşik şablonu seçin. Yüklenen şablon kendi sayfa düzenini kullanır.',
-    'Diagrams are approximate previews. Choose the built-in template to change paper size and orientation. Uploaded templates use their own page layout.',
+    'Çizimler yaklaşıktır. Sayfa boyutunu değiştirmek için yerleşik şablonu seçin.',
+    'The sketches are approximate. Choose the built-in template to change the page size.',
   ],
   ['exportUx.margin', 'Kenar boşluğu', 'Page margin'],
   ['exportUx.marginDefault', 'Şablon değeri', 'Template setting'],
@@ -184,8 +219,8 @@ const ROWS = [
   ['exportUx.section.glossary', 'Sözlük', 'Glossary'],
   [
     'exportUx.section.matrix',
-    'İzlenebilirlik veya doğrulama matrisi',
-    'Traceability or verification matrix',
+    'Gereksinim ve test bağlantı tablosu',
+    'Requirement and test link table',
   ],
   [
     'exportUx.history',
@@ -194,8 +229,8 @@ const ROWS = [
   ],
   [
     'exportUx.compact',
-    'Bu yerleşim bazı ayrıntıları dışarıda bırakabilir. Geçmiş, nitelik ve bağlantılar için ayrıntılı yerleşimi tercih edin.',
-    'This layout may omit details. Use the detailed layout for history, attributes and links.',
+    'Bu yerleşimde geçmiş ve bazı ayrıntılar yazılmaz.',
+    'This layout leaves out history and some details.',
   ],
   ['exportUx.pageSize', 'Sayfa boyutu', 'Paper size'],
   ['exportUx.orientation', 'Sayfa yönü', 'Orientation'],
@@ -206,13 +241,13 @@ const ROWS = [
   ],
   [
     'exportUx.columns',
-    'Tabloda kod, başlık veya metin sütunu eksik. Bu alanların tümü çıktıda görünmeyebilir.',
-    'The table omits code, title or text. Some of these fields may be missing in the output.',
+    'Tabloda kod, başlık veya metin sütunu yok. Bu bilgiler dosyada görünmez.',
+    'The table has no code, title or text column. They will not appear in the file.',
   ],
   [
     'exportUx.legacy',
-    'Şablonsuz Word çıktısında profil, şablon düzeni ve profil filigranı kullanılmaz.',
-    'Word without a template uses no export profile, template layout or profile watermark.',
+    'Sade çıktıda şablon, kapak ve TASLAK yazısı bulunmaz.',
+    'Plain output has no template, cover or DRAFT mark.',
   ],
   [
     'exportUx.preparing',
@@ -238,6 +273,103 @@ const ROWS = [
     'exportUx.printFailed',
     'Yazdırma penceresi açılamadı. Tarayıcı ayarlarınızı kontrol edin.',
     'Could not open the print dialog. Check your browser settings.',
+  ],
+  [
+    'exportUx.block.cloud',
+    'Doküman bulut bağlantısında duruyor. Bağlantıyı açıp oradan indirin.',
+    'This document is stored at a cloud link. Open the link to download it.',
+  ],
+  [
+    'exportUx.block.format',
+    'Bu doküman yalnızca {format} olarak indirilebilir.',
+    'This document can only be downloaded as {format}.',
+  ],
+  [
+    'exportUx.block.access',
+    'Bu doküman için okuma izniniz yok.',
+    'You do not have read access to this document.',
+  ],
+  [
+    'exportUx.block.noOwner',
+    'Bu dokümanın sahibi yok. Dosya için Proje Yürütücüsüne başvurun.',
+    'This document has no owner. Ask the project manager for a file.',
+  ],
+  [
+    'exportUx.block.owner',
+    'Yalnızca doküman sahibi indirebilir: {owner}.',
+    'Only the document owner can download it: {owner}.',
+  ],
+  [
+    'exportUx.block.ownerUnnamed',
+    'Yalnızca doküman sahibi indirebilir.',
+    'Only the document owner can download it.',
+  ],
+  [
+    'exportUx.block.role',
+    'Doküman sahibi, Proje Yürütücüsü, Konfigürasyon Sorumlusu veya Yönetici indirebilir. Sahibi: {owner}.',
+    'The document owner, project manager, configuration manager or a manager with access to all projects can download it. Owner: {owner}.',
+  ],
+  [
+    'exportUx.block.roleUnnamed',
+    'Doküman sahibi, Proje Yürütücüsü, Konfigürasyon Sorumlusu veya Yönetici indirebilir.',
+    'The document owner, project manager, configuration manager or a manager with access to all projects can download it.',
+  ],
+  [
+    'exportUx.block.notApproved',
+    'Bu sürüm onaylanmadı. PDF yalnızca onaylanan sürümden alınır.',
+    'This version is not approved. A PDF is available only for an approved version.',
+  ],
+  [
+    'exportUx.block.usePdf',
+    'Bu dokümanı PDF olarak indirebilirsiniz.',
+    'You can download this document as PDF.',
+  ],
+  [
+    'exportUx.pdfBusy',
+    'Önceki PDF istekleriniz sürüyor. Bitince yeniden deneyin.',
+    'Your earlier PDF requests are still running. Try again when they finish.',
+  ],
+  [
+    'exportUx.tableFilters',
+    'Tablodaki süzgeçler bu dosyaya uygulanmaz.',
+    'Table filters do not apply to this file.',
+  ],
+  ['exportUx.markingAsk', 'Gizlilik derecesi hesaplanıyor…', 'Working out the classification…'],
+  [
+    'exportUx.markingFailed',
+    'Gizlilik derecesi hesaplanamadı. Yazdırma durduruldu. Yeniden deneyin.',
+    'Could not determine the classification. Printing stopped. Try again.',
+  ],
+  [
+    'exportUx.printGuard',
+    'Bu sayfa tasnif işareti olmadan yazdırılamaz. Dokümanın “Dışa aktar” menüsündeki PDF seçeneğini kullanın.',
+    'This page cannot be printed without its classification mark. Use the PDF option in the document’s Export menu.',
+  ],
+  [
+    'exportUx.printGuardPage',
+    'Bu sayfa tasnif işareti olmadan yazdırılamaz. Sayfadaki Yazdır düğmesini kullanın.',
+    'This page cannot be printed without its classification mark. Use the Print button on the page.',
+  ],
+  ['exportUx.pdfSave', 'PDF olarak kaydet', 'Save as PDF'],
+  [
+    'exportUx.pdfOff',
+    'PDF hizmeti şu anda kapalı. Yöneticinize bildirin.',
+    'The PDF service is off. Tell your administrator.',
+  ],
+  [
+    'exportUx.coverFailed',
+    'Kapak doğrulanamadı. Kapak Bilgileri’ni kontrol edip yeniden deneyin.',
+    'Could not verify the cover. Check Cover details and try again.',
+  ],
+  [
+    'exportUx.sourceChanged',
+    'Çıktı hazırlanırken içerik değişti. Yeniden deneyin.',
+    'The content changed while the output was being prepared. Try again.',
+  ],
+  [
+    'exportUx.fileMismatch',
+    'Dosya onaylanan kopyayla eşleşmiyor. Konfigürasyon Sorumlusu’na bildirin.',
+    'The file differs from the approved copy. Contact the configuration manager.',
   ],
 ]
 

@@ -2,8 +2,9 @@
 export const APPROVAL_MOTION_STRINGS = {
   tr: {
     'apm.bulk.blocked':
-      '{n} kayıt dört göz kuralı nedeniyle atlanacak: bunları siz yazdınız ya da son değiştirdiniz.',
-    'apm.bulk.blockedRow': 'Dört göz kuralı: bu kaydı siz yazdınız ya da son değiştirdiniz',
+      '{n} kaydı siz yazdınız ya da son değiştirdiniz. Bunları başka biri onaylamalı, bu yüzden atlanacak.',
+    'apm.bulk.blockedRow':
+      'Yazdığınız ya da son değiştirdiğiniz kaydı siz onaylayamazsınız. Başka biri onaylamalı.',
     'apm.bulk.batch': 'Toplu işlem kimliği: {id}',
     'apm.fourEyes.lock': 'Dört göz kuralı kilidi',
     'apm.seal': 'İmza kabul edildi',
@@ -12,8 +13,9 @@ export const APPROVAL_MOTION_STRINGS = {
   },
   en: {
     'apm.bulk.blocked':
-      '{n} record(s) will be skipped because of the four-eyes rule: you wrote or last modified them.',
-    'apm.bulk.blockedRow': 'Four-eyes rule: you wrote or last modified this record',
+      'Records you wrote or last changed: {n}. Someone else must approve them, so they will be skipped.',
+    'apm.bulk.blockedRow':
+      'You cannot approve a record you wrote or last changed. Someone else must approve it.',
     'apm.bulk.batch': 'Bulk operation ID: {id}',
     'apm.fourEyes.lock': 'Four-eyes rule lock',
     'apm.seal': 'Signature accepted',

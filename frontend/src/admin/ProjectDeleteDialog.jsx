@@ -5,7 +5,7 @@
 //  `onDelete(reason)` asenkron silmeyi yapar (hata fırlatırsa kutu açık kalır);
 //  `onArchive()` arşivleme akışını başlatır.
 // ============================================================================
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import Modal from '../components/common/Modal.jsx'
 import { useLang } from '../context/LanguageContext.jsx'
 import { errorText } from '../utils/errors.js'
@@ -22,6 +22,12 @@ export default function ProjectDeleteDialog({ open, project, onClose, onDelete, 
   const [reason, setReason] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const errorRef = useRef(null)
+
+  // Düğme altlıkta, ileti kayan gövdenin sonunda: hata görünür alana getirilir.
+  useEffect(() => {
+    if (error) errorRef.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [error])
 
   useEffect(() => {
     if (!open) return
@@ -47,7 +53,34 @@ export default function ProjectDeleteDialog({ open, project, onClose, onDelete, 
   }
 
   return (
-    <Modal persistent open={open} onClose={busy ? () => {} : onClose} title={t('eke.del.title')}>
+    <Modal
+      persistent
+      open={open}
+      onClose={busy ? () => {} : onClose}
+      title={t('eke.del.title')}
+      footer={
+        <>
+          <button
+            type="button"
+            onClick={submit}
+            disabled={!ready}
+            className="btn-danger"
+            data-testid="reason-modal-confirm"
+          >
+            {t('delreason.confirm')}
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={busy}
+            className="btn-secondary"
+            data-testid="reason-modal-cancel"
+          >
+            {t('form.cancel')}
+          </button>
+        </>
+      }
+    >
       <div className="space-y-4">
         <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">{project?.name}</p>
         {onArchive && (
@@ -82,7 +115,7 @@ export default function ProjectDeleteDialog({ open, project, onClose, onDelete, 
           <div className="rounded-lg bg-amber-50 px-3 py-2 text-sm font-medium text-amber-800 dark:bg-amber-950/30 dark:text-amber-300">
             {t('proj.deleteWarning')}
           </div>
-          <label htmlFor="eke-del-name" className="label">
+          <label htmlFor="eke-del-name" className="label normal-case tracking-normal">
             {t('eke.del.typeName', { name: project?.name || '' })}
           </label>
           <input
@@ -111,6 +144,7 @@ export default function ProjectDeleteDialog({ open, project, onClose, onDelete, 
         </section>
         {error && (
           <div
+            ref={errorRef}
             role="alert"
             data-testid="reason-modal-error"
             className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700 dark:bg-rose-900/30 dark:text-rose-300"
@@ -118,26 +152,6 @@ export default function ProjectDeleteDialog({ open, project, onClose, onDelete, 
             {error}
           </div>
         )}
-        <div className="ui-dialog-actions pt-1">
-          <button
-            type="button"
-            onClick={submit}
-            disabled={!ready}
-            className="btn-danger"
-            data-testid="reason-modal-confirm"
-          >
-            {t('delreason.confirm')}
-          </button>
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={busy}
-            className="btn-secondary"
-            data-testid="reason-modal-cancel"
-          >
-            {t('form.cancel')}
-          </button>
-        </div>
       </div>
     </Modal>
   )

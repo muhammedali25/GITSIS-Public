@@ -5,6 +5,7 @@
 //  zorlama. Düzenli ifadeler satır içinde doğrulanır (≤300 karakter, `iu`). Kural kümesi kontrollüdür:
 //  `rules` + `onChange`. Sunucuya giden biçim `cleanRules(rules)`'tur.
 // ============================================================================
+import Mark from '../common/Mark.jsx'
 import { useId, useMemo, useState } from 'react'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { Badge, Button, Select } from '../ui/index.js'
@@ -81,7 +82,7 @@ function Section({ id, title, hint, count, children, defaultOpen = false }) {
           className="ui-focus flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left"
         >
           <span aria-hidden="true" className="w-3 text-ui-text-3">
-            {open ? '▾' : '▸'}
+            <Mark>{open ? '▾' : '▸'}</Mark>
           </span>
           <span className="text-[13px] font-bold text-ui-text">{title}</span>
           {count > 0 && (
@@ -109,7 +110,7 @@ function RowShell({ children, onRemove, disabled, label }) {
         aria-label={t('tpl.cap.remove', { name: label })}
         className="min-w-6 ui-focus rounded px-1.5 py-1 text-ui-err hover:bg-ui-err-bg disabled:opacity-40"
       >
-        ×
+        <Mark>×</Mark>
       </button>
     </li>
   )

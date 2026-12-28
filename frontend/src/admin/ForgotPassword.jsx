@@ -9,7 +9,8 @@
 import { useId, useRef, useState } from 'react'
 import { useLang } from '../context/LanguageContext.jsx'
 import { requestPasswordReset, completePasswordReset, plusErrorText } from './adminPlusService.js'
-import '../styles/admin-plus.css'
+import { AdminNote } from './AdminParts.jsx'
+import { Button, Input as Control } from '../components/ui/index.js'
 
 const TOKEN_RE = /^#reset-token=([A-Za-z0-9_-]{40,64})$/
 
@@ -32,21 +33,20 @@ function Input({ label, ...rest }) {
   const id = useId()
   return (
     <div>
-      <label className="label" htmlFor={id}>
+      <label className="mb-1 block text-xs font-semibold text-ui-text-2" htmlFor={id}>
         {label}
       </label>
-      <input id={id} className="input" required {...rest} />
+      <Control id={id} className="!h-10" required {...rest} />
     </div>
   )
 }
 
-function Note({ tone = 'info', children, ...rest }) {
-  return (
-    <div className={`ap-note ap-note--${tone}`} {...rest}>
-      {children}
-    </div>
-  )
-}
+const Title = ({ title, intro }) => (
+  <div className="space-y-1">
+    <h2 className="text-[15px] font-semibold text-ui-text">{title}</h2>
+    <p className="text-[13px] text-ui-text-2">{intro}</p>
+  </div>
+)
 
 export function ForgotPassword({ onBack }) {
   const { t } = useLang()
@@ -75,21 +75,22 @@ export function ForgotPassword({ onBack }) {
   if (sent)
     return (
       <div className="space-y-4" data-testid="forgot-sent">
-        <Note role="status">{t('adp.forgot.sent')}</Note>
-        <button type="button" className="btn-secondary w-full justify-center" onClick={onBack}>
+        <AdminNote tone="ok" inline role="status">
+          {t('adp.forgot.sent')}
+        </AdminNote>
+        <Button size="lg" className="w-full" onClick={onBack}>
           {t('adp.forgot.back')}
-        </button>
+        </Button>
       </div>
     )
 
   return (
     <form onSubmit={submit} className="space-y-4" data-testid="forgot-form">
-      <h2 className="text-base font-bold text-ui-text">{t('adp.forgot.title')}</h2>
-      <p className="text-sm text-ui-text-3">{t('adp.forgot.intro')}</p>
+      <Title title={t('adp.forgot.title')} intro={t('adp.forgot.intro')} />
       {error && (
-        <Note tone="error" role="alert">
+        <AdminNote tone="err" inline role="alert">
           {error}
-        </Note>
+        </AdminNote>
       )}
       <Input
         label={t('login.username')}
@@ -100,16 +101,12 @@ export function ForgotPassword({ onBack }) {
         maxLength={128}
         autoFocus
       />
-      <button
-        type="submit"
-        disabled={busy}
-        className="btn-primary w-full justify-center disabled:opacity-60"
-      >
+      <Button type="submit" variant="primary" size="lg" disabled={busy} className="w-full">
         {busy ? t('adp.forgot.sending') : t('adp.forgot.submit')}
-      </button>
-      <button type="button" className="ap-link w-full text-center text-sm" onClick={onBack}>
+      </Button>
+      <Button variant="ghost" className="w-full" onClick={onBack}>
         {t('adp.forgot.back')}
-      </button>
+      </Button>
     </form>
   )
 }
@@ -146,23 +143,22 @@ export function ResetWithToken({ onDone }) {
   if (done)
     return (
       <div className="space-y-4" data-testid="reset-done">
-        <Note tone="ok" role="status">
+        <AdminNote tone="ok" inline role="status">
           {t('adp.reset.done')}
-        </Note>
-        <button type="button" className="btn-primary w-full justify-center" onClick={onDone}>
+        </AdminNote>
+        <Button variant="primary" size="lg" className="w-full" onClick={onDone}>
           {t('adp.reset.toLogin')}
-        </button>
+        </Button>
       </div>
     )
 
   return (
     <form onSubmit={submit} className="space-y-4" data-testid="reset-form">
-      <h2 className="text-base font-bold text-ui-text">{t('adp.reset.title')}</h2>
-      <p className="text-sm text-ui-text-3">{t('adp.reset.intro')}</p>
+      <Title title={t('adp.reset.title')} intro={t('adp.reset.intro')} />
       {error && (
-        <Note tone="error" role="alert">
+        <AdminNote tone="err" inline role="alert">
           {error}
-        </Note>
+        </AdminNote>
       )}
       <Input
         label={t('adp.reset.new')}
@@ -179,16 +175,12 @@ export function ResetWithToken({ onDone }) {
         onChange={(e) => setPw2(e.target.value)}
         autoComplete="new-password"
       />
-      <button
-        type="submit"
-        disabled={busy}
-        className="btn-primary w-full justify-center disabled:opacity-60"
-      >
+      <Button type="submit" variant="primary" size="lg" disabled={busy} className="w-full">
         {busy ? t('adp.reset.saving') : t('adp.reset.submit')}
-      </button>
-      <button type="button" className="ap-link w-full text-center text-sm" onClick={onDone}>
+      </Button>
+      <Button variant="ghost" className="w-full" onClick={onDone}>
         {t('adp.forgot.back')}
-      </button>
+      </Button>
     </form>
   )
 }

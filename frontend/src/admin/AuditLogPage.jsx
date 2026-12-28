@@ -6,7 +6,11 @@
 //  ASLA içermez (backend #88 garantisi). Proje içi geçmiş burada DEĞİL, proje
 //  ekranlarındaki Denetim sayfasındadır.
 // ============================================================================
+import Mark from '../components/common/Mark.jsx'
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
+import { BAR_ICONS } from '../components/common/actionIcons.js'
+import { IconDownload } from '../components/common/Icons.jsx'
+import { Button, EmptyState, Input, Menu, SearchInput, Select } from '../components/ui/index.js'
 import { useLang } from '../context/LanguageContext.jsx'
 import { listUsers } from '../services/adminService.js'
 import { saveBlob } from '../utils/download.js'
@@ -16,8 +20,11 @@ import {
   exportAuditLogs,
   plusErrorText,
 } from './adminPlusService.js'
-import '../styles/admin-plus.css'
 import { formatDateTime } from '../utils/format.js'
+import { roleDisplayName } from '../utils/roles.js'
+import { clearanceDisplay } from '../utils/clearance.js'
+import { AdminCount, AdminList, AdminNote } from './AdminParts.jsx'
+import AdminSlot from './AdminSlot.jsx'
 
 const PAGE = 100
 const EMPTY = { from: '', to: '', action: '', userId: '', q: '' }
@@ -44,6 +51,7 @@ export const KNOWN_ACTIONS = [
   'admin.system_role.create',
   'admin.system_role.delete',
   'admin.system_role.update',
+  'admin.text_id_editors.update',
   'admin.user.create',
   'admin.user.delete',
   'admin.user.unlock',
@@ -83,6 +91,27 @@ export const KNOWN_ACTIONS = [
   'admin.smtp.settings.updated',
   'auth.default_credentials_flagged',
   'report_retention.updated',
+  'admin.backup.external',
+  'admin.backup.started',
+  'admin.backup.finished',
+  'admin.password_reset.resolved',
+  'admin.password_reset.rejected',
+  'admin.project.archive',
+  'admin.project.unarchive',
+  'password_reset.requested',
+  'password_reset.mail_sent',
+  'password_reset.mail_skipped',
+  'password_reset.mail_failed',
+  'password_reset.rate_limited',
+  'user.role.carried',
+  'migration.comment_threads',
+  'migration.data_model',
+  'migration.doctype_generated_inactive',
+  'migration.document_titles',
+  'migration.documents',
+  'migration.project_roles',
+  'migration.project_roles.summary',
+  'migration.user_roles',
 ]
 
 /** Eylem kodu -> okunur metin (eşleme yoksa ham kod). */
@@ -207,8 +236,139 @@ export function metadataRows(meta) {
   return rows
 }
 
+const ROLE_FIELDS = ['roles', 'roleKey', 'role']
+
+/** Hesap güncellemesinde değişen bilgiler. Rol alanları tek bilgidir, parola kararı parolayla gider. */
+function changedKinds(meta) {
+  const names = new Set([...Object.keys(meta?.changes ?? {}), ...(meta?.fields ?? [])])
+  if (ROLE_FIELDS.some((f) => names.has(f))) {
+    for (const f of ROLE_FIELDS) names.delete(f)
+    names.add('role')
+  }
+  if (names.has('password')) names.delete('mustChangePassword')
+  return [...names]
+}
+
+/** `admin.user.update` satırının adı: tek bilgi değiştiyse o iş, birden çoksa "Hesap güncellendi". */
+export function userUpdateTitle(meta, t) {
+  const kinds = changedKinds(meta)
+  const [kind] = kinds
+  if (kinds.length === 1) {
+    const to = meta.changes?.isActive?.to
+    if (kind === 'isActive' && typeof to === 'boolean')
+      return t(`eke.act.user.${to ? 'enabled' : 'disabled'}`)
+    if (kind === 'password') return t('eke.act.user.password')
+    if (['role', 'email', 'name'].includes(kind) && meta.changes) return t(`eke.act.user.${kind}`)
+  }
+  return t('eke.act.user.many')
+}
+
+const rowTitle = (l, t) =>
+  l.action === 'admin.user.update' ? userUpdateTitle(l.metadata, t) : actionText(l.action, t)
+
+function accountValue(field, value, t) {
+  if (value === null || value === undefined || value === '') return '—'
+  if (field === 'isActive') return t(`eke.audit.meta.isActive.${value ? 'on' : 'off'}`)
+  if (ROLE_FIELDS.includes(field))
+    return (
+      [value]
+        .flat()
+        .map((key) => roleDisplayName(key, null, t))
+        .join(', ') || '—'
+    )
+  if (field === 'clearanceLevel') return clearanceDisplay(value, t)
+  if (typeof value === 'boolean') return t(`eke.audit.meta.${value ? 'yes' : 'no'}`)
+  return show(redact(value))
+}
+
+/** Hesap güncellemesinin ayrıntısı: önce değişen bilgiler, en sonda kimlikler. */
+function accountRows(meta, t, lang) {
+  const { targetUsername, changes = {}, fields = [], sessionsRevoked, ip, ...rest } = meta
+  const label = (key) => {
+    const text = t(`eke.audit.meta.${key}`)
+    return text === `eke.audit.meta.${key}` ? key : text
+  }
+  const names = Object.keys(changes).filter(
+    (f) => !isSecretKey(f) && !(changes.roles && (f === 'roleKey' || f === 'role')),
+  )
+  const rows = [
+    targetUsername && { key: 'targetUsername', value: `@${targetUsername}` },
+    ...names.map((f) => ({
+      key: f,
+      label: label(f === 'role' ? 'roleKey' : f),
+      value: `${accountValue(f, changes[f]?.from, t)} → ${accountValue(f, changes[f]?.to, t)}`,
+    })),
+    fields.includes('password') && {
+      key: 'password',
+      label: t('eke.act.user.password'),
+      value: t('eke.audit.meta.yes'),
+    },
+    // Eski kayıtta yalnız alan adları vardır.
+    !meta.changes &&
+      fields.some((f) => f !== 'password') && {
+        key: 'changedFields',
+        label: fieldLabels.changedFields[lang === 'en' ? 1 : 0],
+        value: fields
+          .filter((f) => f !== 'password')
+          .map((f) => label(f === 'role' ? 'roleKey' : f))
+          .join(', '),
+      },
+    sessionsRevoked === true && { key: 'sessionsRevoked', value: t('eke.audit.meta.yes') },
+    ip && { key: 'ip', value: ip },
+  ].filter(Boolean)
+  return [
+    ...rows.map((row) => ({ label: label(row.key), ...row })),
+    ...metadataRows(rest).map((row) => ({ key: row.key, ...displayRow(row, t, lang) })),
+  ]
+}
+
+// Only format the already redacted display rows. Unknown fields and codes stay verbatim.
+const fieldLabels = {
+  userId: ['Kullanıcı kimliği', 'User ID'],
+  targetUserId: ['Hedef kullanıcı kimliği', 'Target user ID'],
+  userAgent: ['Tarayıcı bilgisi', 'Browser information'],
+  roleKey: ['Rol kodu', 'Role code'],
+  projectId: ['Proje kimliği', 'Project ID'],
+  templateId: ['Şablon kimliği', 'Template ID'],
+  changedFields: ['Değişen alanlar', 'Changed fields'],
+  format: ['Dosya biçimi', 'File format'],
+  count: ['Kayıt sayısı', 'Record count'],
+}
+
+function displayRow(row, t, lang) {
+  if (row.change) {
+    const label =
+      row.key === 'from/to'
+        ? `${t('eke.audit.from')} → ${t('eke.audit.to')}`
+        : t('eke.audit.meta.old/new')
+    return { label, value: `${row.oldV} → ${row.newV}` }
+  }
+  const { key, value } = row
+  if (key === 'provider' || key === 'authProvider') {
+    const code = value.toLowerCase()
+    return {
+      label: t('account.profile.provider'),
+      value: code === 'local' || code === 'ldap' ? t(`account.provider.${code}`) : value,
+    }
+  }
+  if (key === 'action') return { label: t('admin.action'), value: actionText(value, t) }
+  if (key === 'external')
+    return {
+      label: t('eke.audit.meta.external'),
+      value: t(`eke.audit.meta.${value === 'true' ? 'yes' : 'no'}`),
+    }
+  if (key === 'role' || key === 'status') return { label: t(`admin.${key}`), value }
+  const labelKey = `eke.audit.meta.${key}`
+  const label = t(labelKey)
+  if (label !== labelKey) return { label, value }
+  return {
+    label: Object.hasOwn(fieldLabels, key) ? fieldLabels[key][lang === 'en' ? 1 : 0] : key,
+    value,
+  }
+}
+
 export default function AuditLogPage() {
-  const { t } = useLang()
+  const { t, lang } = useLang()
   const [filters, setFilters] = useState(EMPTY)
   const [q, setQ] = useState('')
   const [rows, setRows] = useState([])
@@ -296,229 +456,216 @@ export default function AuditLogPage() {
       : l.actorUsername || (l.userId ? l.userId.slice(0, 8) : '—')
 
   return (
-    <div className="space-y-4">
+    <div className="gx-admin-page">
+      <AdminCount
+        unit="adp.count.records"
+        shown={rows.length}
+        total={total}
+        data-testid="audit-count"
+      />
+      <AdminSlot name="action">
+        <Menu
+          label={t('adp.audit.export')}
+          triggerClassName="btn-secondary"
+          buttonProps={{
+            'data-testid': 'audit-export',
+            'data-icon-only': '',
+            disabled: Boolean(exporting),
+          }}
+          trigger={
+            <>
+              <BAR_ICONS.export size={17} />
+              {exporting ? t('adp.audit.exporting') : t('adp.audit.export')}
+            </>
+          }
+          items={['csv', 'xlsx'].map((format) => ({
+            key: format,
+            label: format.toUpperCase(),
+            icon: <IconDownload size={14} />,
+            testId: `audit-export-${format}`,
+            onSelect: () => doExport(format),
+          }))}
+        />
+      </AdminSlot>
       <form
-        className="card ap-filters"
+        className="grid shrink-0 grid-cols-2 gap-2 xl:grid-cols-[minmax(12rem,1fr)_repeat(2,8.75rem)_repeat(2,12.5rem)]"
         onSubmit={(e) => e.preventDefault()}
         aria-label={t('adp.audit.filters')}
       >
-        <div className="ap-filter">
-          <label className="label" htmlFor="ap-a-from">
-            {t('adp.audit.from')}
-          </label>
-          <input
-            id="ap-a-from"
+        <SearchInput
+          id="ap-a-q"
+          className="col-span-2 xl:col-span-1"
+          aria-label={t('adp.audit.text')}
+          value={q}
+          maxLength={200}
+          placeholder={t('adp.audit.textPh')}
+          onChange={(e) => setQ(e.target.value)}
+        />
+        {['from', 'to'].map((k) => (
+          <Input
+            key={k}
+            id={`ap-a-${k}`}
             type="date"
-            className="input"
-            value={filters.from}
-            onChange={set('from')}
+            aria-label={t(`adp.audit.${k}`)}
+            title={t(`adp.audit.${k}`)}
+            value={filters[k]}
+            onChange={set(k)}
           />
-        </div>
-        <div className="ap-filter">
-          <label className="label" htmlFor="ap-a-to">
-            {t('adp.audit.to')}
-          </label>
-          <input
-            id="ap-a-to"
-            type="date"
-            className="input"
-            value={filters.to}
-            onChange={set('to')}
-          />
-        </div>
-        <div className="ap-filter">
-          <label className="label" htmlFor="ap-a-action">
-            {t('admin.action')}
-          </label>
-          <select
-            id="ap-a-action"
-            className="input"
-            value={filters.action}
-            onChange={set('action')}
-          >
-            <option value="">{t('adp.audit.all')}</option>
-            {actions.map((a) => (
-              <option key={a} value={a}>
-                {actionText(a, t)}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="ap-filter">
-          <label className="label" htmlFor="ap-a-user">
-            {t('admin.user')}
-          </label>
-          <select id="ap-a-user" className="input" value={filters.userId} onChange={set('userId')}>
-            <option value="">{t('adp.audit.all')}</option>
-            {users.map((u) => (
-              <option key={u.id} value={u.id}>
-                {u.name ? `${u.name} (@${u.username})` : `@${u.username}`}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="ap-filter ap-filter--wide">
-          <label className="label" htmlFor="ap-a-q">
-            {t('adp.audit.text')}
-          </label>
-          <input
-            id="ap-a-q"
-            type="search"
-            className="input"
-            value={q}
-            maxLength={200}
-            placeholder={t('adp.audit.textPh')}
-            onChange={(e) => setQ(e.target.value)}
-          />
-        </div>
-        <div className="ap-filter-actions">
-          {active && (
-            <button
-              type="button"
-              className="btn-ghost btn-sm"
-              onClick={() => {
-                setQ('')
-                setFilters(EMPTY)
-              }}
-            >
-              {t('adp.audit.clear')}
-            </button>
-          )}
-          <button
-            type="button"
-            className="btn-secondary btn-sm"
-            disabled={Boolean(exporting)}
-            onClick={() => doExport('csv')}
-            data-testid="audit-export-csv"
-          >
-            {exporting === 'csv' ? t('adp.audit.exporting') : 'CSV'}
-          </button>
-          <button
-            type="button"
-            className="btn-secondary btn-sm"
-            disabled={Boolean(exporting)}
-            onClick={() => doExport('xlsx')}
-            data-testid="audit-export-xlsx"
-          >
-            {exporting === 'xlsx' ? t('adp.audit.exporting') : 'XLSX'}
-          </button>
-        </div>
+        ))}
+        <Select
+          id="ap-a-action"
+          aria-label={t('admin.action')}
+          value={filters.action}
+          onChange={set('action')}
+        >
+          <option value="">{t('adp.audit.allActions')}</option>
+          {actions.map((a) => (
+            <option key={a} value={a}>
+              {actionText(a, t)}
+            </option>
+          ))}
+        </Select>
+        <Select
+          id="ap-a-user"
+          aria-label={t('admin.user')}
+          value={filters.userId}
+          onChange={set('userId')}
+        >
+          <option value="">{t('adp.audit.allUsers')}</option>
+          {users.map((u) => (
+            <option key={u.id} value={u.id}>
+              {u.name ? `${u.name} (@${u.username})` : `@${u.username}`}
+            </option>
+          ))}
+        </Select>
       </form>
 
       {error && (
-        <div
+        <AdminNote
+          tone="err"
           role="alert"
-          className="ap-note ap-note--error flex items-center justify-between gap-3"
+          action={
+            <Button size="sm" onClick={load}>
+              {t('app.retry')}
+            </Button>
+          }
         >
-          <span>{error}</span>
-          <button type="button" className="btn-secondary btn-sm" onClick={load}>
-            {t('app.retry')}
-          </button>
-        </div>
+          {error}
+        </AdminNote>
       )}
 
-      {loading ? (
-        <div className="card text-sm text-slate-500" role="status">
+      {loading && !rows.length ? (
+        <p className="gx-wait px-4 text-[13px] text-ui-text-3" role="status">
           {t('admin.loading')}
-        </div>
+        </p>
+      ) : rows.length === 0 ? (
+        !error && (
+          <div className="card">
+            <EmptyState
+              illustration="search"
+              title={active ? t('adp.audit.noMatch') : t('admin.noLogs')}
+              action={
+                active && (
+                  <Button
+                    onClick={() => {
+                      setQ('')
+                      setFilters(EMPTY)
+                    }}
+                  >
+                    {t('adp.audit.clear')}
+                  </Button>
+                )
+              }
+            />
+          </div>
+        )
       ) : (
-        <div className="card overflow-x-auto p-0">
-          {total !== null && (
-            <p
-              className="px-4 pt-3 text-xs text-slate-500 dark:text-slate-400"
-              data-testid="audit-count"
-              aria-live="polite"
-            >
-              {t('adp.audit.count', { shown: rows.length, total })}
-            </p>
-          )}
-          <table className="w-full text-sm">
+        <AdminList>
+          <table className="gx-admin-table" aria-busy={loading || undefined}>
             <caption className="sr-only">{t('admin.auditLogs')}</caption>
-            <thead className="border-b border-slate-200 text-left text-xs uppercase tracking-wide text-slate-500 dark:border-slate-800 dark:text-slate-400">
+            <thead>
               <tr>
-                <th scope="col" className="px-4 py-3">
+                <th scope="col" className="w-44">
                   {t('admin.date')}
                 </th>
-                <th scope="col" className="px-4 py-3">
-                  {t('admin.action')}
-                </th>
-                <th scope="col" className="px-4 py-3">
+                <th scope="col">{t('admin.action')}</th>
+                <th scope="col" className="w-[27%]">
                   {t('admin.actor')}
                 </th>
-                <th scope="col" className="px-4 py-3">
+                <th scope="col" className="w-[17%]">
                   {t('admin.user')}
                 </th>
-                <th scope="col" className="px-4 py-3">
+                <th scope="col" className="w-36">
                   {t('admin.ip')}
                 </th>
               </tr>
             </thead>
             <tbody>
-              {rows.length === 0 && (
-                <tr>
-                  <td className="px-4 py-4 text-slate-500" colSpan={5}>
-                    {active ? t('adp.audit.noMatch') : t('admin.noLogs')}
-                  </td>
-                </tr>
-              )}
               {rows.map((l) => {
-                const meta = metadataRows(l.metadata)
                 const isOpen = openRow === l.id
+                const meta = !isOpen
+                  ? []
+                  : l.action === 'admin.user.update' && l.metadata
+                    ? accountRows(l.metadata, t, lang)
+                    : metadataRows(l.metadata).map((m) => ({
+                        key: m.key,
+                        raw: m.value,
+                        ...displayRow(m, t, lang),
+                      }))
                 return (
                   <Fragment key={l.id}>
-                    <tr className="border-b border-slate-100 last:border-0 dark:border-slate-800/60">
-                      <td className="whitespace-nowrap px-4 py-2.5 text-slate-500">
+                    <tr>
+                      <td className="whitespace-nowrap tabular-nums text-ui-text-2">
                         {formatDateTime(l.createdAt)}
                       </td>
-                      <td className="px-4 py-2.5 text-slate-700 dark:text-slate-200">
+                      <td className="text-ui-text">
                         <button
                           type="button"
-                          className="flex items-center gap-1.5 text-left text-sm hover:underline"
+                          className="ui-focus flex items-center gap-2 rounded text-left hover:underline"
                           aria-expanded={isOpen}
-                          aria-label={t('eke.audit.details', { action: actionText(l.action, t) })}
+                          aria-label={t('eke.audit.details', { action: rowTitle(l, t) })}
                           title={l.action}
                           onClick={() => setOpenRow(isOpen ? null : l.id)}
                           data-testid="audit-row-toggle"
                         >
-                          <span aria-hidden="true">{isOpen ? '▾' : '▸'}</span>
-                          {actionText(l.action, t)}
+                          <span aria-hidden="true" className="shrink-0 text-ui-text-3">
+                            <Mark>{isOpen ? '▾' : '▸'}</Mark>
+                          </span>
+                          {rowTitle(l, t)}
                         </button>
                       </td>
-                      <td className="px-4 py-2.5 text-slate-600 dark:text-slate-300">
-                        {actorOf(l)}
-                      </td>
-                      <td className="px-4 py-2.5 text-slate-600 dark:text-slate-300">
+                      <td className="text-ui-text-2">{actorOf(l)}</td>
+                      <td className="text-ui-text-2">
                         {l.targetUsername || l.metadata?.username || '—'}
                       </td>
-                      <td className="whitespace-nowrap px-4 py-2.5 font-mono text-xs text-slate-500">
+                      <td className="whitespace-nowrap tabular-nums text-ui-text-2">
                         {l.ip || '—'}
                       </td>
                     </tr>
                     {isOpen && (
-                      <tr className="border-b border-slate-100 bg-slate-50 dark:border-slate-800/60 dark:bg-slate-800/30">
-                        <td
-                          colSpan={5}
-                          className="px-4 py-3 text-sm"
-                          data-testid="audit-row-detail"
-                        >
-                          <p className="mb-1 font-mono text-xs text-slate-500">{l.action}</p>
-                          {meta.length === 0 ? (
-                            <p className="text-slate-500">{t('eke.audit.noMeta')}</p>
-                          ) : (
-                            <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1">
-                              {meta.map((m) => (
-                                <Fragment key={m.key}>
-                                  <dt className="text-slate-500">
-                                    {t(`eke.audit.meta.${m.key}`) === `eke.audit.meta.${m.key}`
-                                      ? m.key
-                                      : t(`eke.audit.meta.${m.key}`)}
-                                  </dt>
-                                  <dd className="break-words text-slate-800 dark:text-slate-100">
-                                    {m.change ? `${m.oldV} → ${m.newV}` : m.value}
-                                  </dd>
-                                </Fragment>
-                              ))}
-                            </dl>
+                      <tr data-detail="">
+                        <td colSpan={5} data-testid="audit-row-detail">
+                          <dl className="grid grid-cols-[minmax(0,max-content)_minmax(0,1fr)] gap-x-6 gap-y-1 py-2">
+                            <dt className="text-ui-text-3">
+                              {lang === 'en' ? 'Event code' : 'Olay kodu'}
+                            </dt>
+                            <dd className="text-ui-text">{l.action}</dd>
+                            {meta.map(({ key, label, value, raw }) => (
+                              <Fragment key={key}>
+                                <dt className="text-ui-text-3" title={key}>
+                                  {label}
+                                </dt>
+                                <dd
+                                  className="break-words text-ui-text"
+                                  title={raw !== value ? raw : undefined}
+                                >
+                                  {value}
+                                </dd>
+                              </Fragment>
+                            ))}
+                          </dl>
+                          {meta.length === 0 && (
+                            <p className="pb-2 text-ui-text-3">{t('eke.audit.noMeta')}</p>
                           )}
                         </td>
                       </tr>
@@ -529,19 +676,19 @@ export default function AuditLogPage() {
             </tbody>
           </table>
           {cursor && (
-            <div className="flex justify-center p-3">
-              <button
-                type="button"
-                className="btn-secondary btn-sm"
+            <div className="flex h-11 items-center justify-center border-t border-ui-line">
+              <Button
+                variant="ghost"
                 onClick={loadMore}
-                disabled={more}
+                loading={more}
+                disabled={loading}
                 data-testid="audit-more"
               >
-                {more ? t('admin.loading') : t('adp.audit.more')}
-              </button>
+                {t('adp.audit.more')}
+              </Button>
             </div>
           )}
-        </div>
+        </AdminList>
       )}
     </div>
   )

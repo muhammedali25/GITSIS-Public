@@ -9,7 +9,10 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useLang } from '../context/LanguageContext.jsx'
 import { Button, Field, Input, Select } from '../components/ui/index.js'
+import FormCard from '../components/common/FormCard.jsx'
+import { FORM_GRID, TEXTAREA } from '../components/common/pageClasses.js'
 import ReasonModal from '../components/common/ReasonModal.jsx'
+import { AdminCheck, AdminFormBar, AdminLoading, AdminNote } from './AdminParts.jsx'
 import MailOutboxTable from './MailOutboxTable.jsx'
 import {
   deleteSmtpSettings,
@@ -80,17 +83,12 @@ export default function SmtpAdminPage() {
     load()
   }, [load])
 
-  if (st.loading)
-    return (
-      <div className="card text-sm text-slate-500" role="status">
-        {t('admin.loading')}
-      </div>
-    )
+  if (st.loading) return <AdminLoading />
   if (st.error)
     return (
-      <p role="alert" className="card text-sm text-rose-600">
+      <AdminNote tone="err" role="alert">
         {st.error.message}
-      </p>
+      </AdminNote>
     )
   const { data } = st
   const s = data.settings || {}
@@ -139,183 +137,200 @@ export default function SmtpAdminPage() {
   const out = data.outbox || {}
 
   return (
-    <div className="max-w-3xl space-y-4" data-testid="smtp-page">
-      <div className="card space-y-1.5 p-5 text-sm text-slate-600 dark:text-slate-300">
-        <p data-testid="smtp-explain">{t('review.smtp.explain')}</p>
-        <p className="text-xs text-slate-500">
-          {t('review.smtp.source', { src: t(`review.smtp.source.${data.source || 'settings'}`) })} ·{' '}
-          {data.enabled ? t('review.smtp.on') : t('review.smtp.off')}
-        </p>
-        <p className="text-xs text-slate-500" data-testid="smtp-outbox">
-          {t('eke.outbox.label')}{' '}
-          {['pending', 'sent', 'dead'].map((k, i) => (
-            <span key={k}>
-              {i > 0 && ' · '}
-              <button
-                type="button"
-                className="font-semibold text-brand-700 underline hover:no-underline dark:text-brand-300"
+    <div className="space-y-3" data-testid="smtp-page">
+      <form onSubmit={save} className="space-y-3" data-testid="smtp-form">
+        <div className={FORM_GRID}>
+          <FormCard id="smtp-server-title" title={t('adp.smtp.connection')}>
+            <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_9rem]">
+              <Field label={t('review.smtp.host')}>
+                <Input
+                  value={form.host}
+                  onChange={(e) => set('host', e.target.value)}
+                  placeholder="mail.example.invalid"
+                  data-testid="smtp-host"
+                />
+              </Field>
+              <Field label={t('review.smtp.port')}>
+                <Input
+                  type="number"
+                  value={form.port}
+                  onChange={(e) => set('port', e.target.value)}
+                  data-testid="smtp-port"
+                />
+              </Field>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label={t('review.smtp.security')}>
+                <Select
+                  value={form.security}
+                  onChange={(e) => set('security', e.target.value)}
+                  data-testid="smtp-security"
+                >
+                  {SECURITY.map((x) => (
+                    <option key={x} value={x}>
+                      {t(`review.smtp.security.${x}`)}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+              <Field label={t('review.smtp.helo')}>
+                <Input value={form.heloName} onChange={(e) => set('heloName', e.target.value)} />
+              </Field>
+            </div>
+            <Field label={t('review.smtp.ca')} help={t('review.smtp.caHelp')}>
+              <textarea
+                rows={3}
+                value={form.caPem}
+                onChange={(e) => set('caPem', e.target.value)}
+                data-testid="smtp-ca"
+                className={`${TEXTAREA} resize-none`}
+              />
+            </Field>
+          </FormCard>
+          <FormCard id="smtp-identity-title" title={t('adp.smtp.identity')}>
+            <Field label={t('review.smtp.from')}>
+              <Input
+                type="email"
+                value={form.from}
+                onChange={(e) => set('from', e.target.value)}
+                placeholder="app@example.invalid"
+                data-testid="smtp-from"
+              />
+            </Field>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label={t('review.smtp.username')}>
+                <Input
+                  value={form.username}
+                  onChange={(e) => set('username', e.target.value)}
+                  autoComplete="off"
+                  data-testid="smtp-username"
+                />
+              </Field>
+              <Field
+                label={t('review.smtp.password')}
+                help={
+                  s.hasPassword ? t('review.smtp.passwordSaved') : t('review.smtp.passwordNone')
+                }
+              >
+                <Input
+                  type="password"
+                  value={form.password}
+                  onChange={(e) => set('password', e.target.value)}
+                  autoComplete="new-password"
+                  data-testid="smtp-password"
+                />
+              </Field>
+            </div>
+            <div>
+              <AdminCheck
+                checked={form.rejectUnauthorized}
+                onChange={(e) => set('rejectUnauthorized', e.target.checked)}
+              >
+                {t('review.smtp.rejectUnauthorized')}
+              </AdminCheck>
+              <AdminCheck
+                checked={form.allowInsecureAuth}
+                onChange={(e) => set('allowInsecureAuth', e.target.checked)}
+              >
+                {t('review.smtp.allowInsecureAuth')}
+              </AdminCheck>
+            </div>
+          </FormCard>
+        </div>
+        <AdminFormBar
+          status={
+            <div className="flex flex-wrap items-center gap-x-6 gap-y-1">
+              <AdminCheck
+                checked={form.enabled}
+                onChange={(e) => set('enabled', e.target.checked)}
+                data-testid="smtp-enabled"
+              >
+                {t('review.smtp.enabled')}
+              </AdminCheck>
+              {msg ? (
+                <AdminNote
+                  tone={msg.kind}
+                  inline
+                  role={msg.kind === 'err' ? 'alert' : 'status'}
+                  data-testid={msg.kind === 'err' ? 'smtp-error' : 'smtp-ok'}
+                >
+                  {msg.text}
+                </AdminNote>
+              ) : (
+                !needPassword && (
+                  <span>
+                    {t('review.smtp.source', {
+                      src: t(`review.smtp.source.${data.source || 'settings'}`),
+                    })}{' '}
+                    · {data.enabled ? t('review.smtp.on') : t('review.smtp.off')}
+                  </span>
+                )
+              )}
+              {needPassword && (
+                <AdminNote inline role="status" data-testid="smtp-need-password">
+                  {t('review.smtp.needPassword')}
+                </AdminNote>
+              )}
+            </div>
+          }
+        >
+          {data.source === 'settings' && (
+            <Button
+              variant="ghost"
+              onClick={() => setResetOpen(true)}
+              disabled={busy}
+              data-testid="smtp-reset"
+            >
+              {t('review.smtp.reset')}
+            </Button>
+          )}
+          <Button type="submit" variant="soft" disabled={busy} data-testid="smtp-save">
+            {t('admin.save')}
+          </Button>
+        </AdminFormBar>
+      </form>
+      <div className={FORM_GRID}>
+        <FormCard
+          id="smtp-test-title"
+          title={t('review.smtp.test')}
+          help={t('review.smtp.testHelp')}
+          data-testid="smtp-test"
+        >
+          <div className="mt-auto flex flex-wrap items-end gap-2">
+            <Field label={t('review.smtp.testTo')} className="min-w-0 flex-1 basis-60">
+              <Input
+                type="email"
+                value={testTo}
+                onChange={(e) => setTestTo(e.target.value)}
+                data-testid="smtp-test-to"
+              />
+            </Field>
+            <Button onClick={test} disabled={busy} data-testid="smtp-test-send">
+              {t('review.smtp.testSend')}
+            </Button>
+          </div>
+        </FormCard>
+        <FormCard id="smtp-outbox-title" title={t('adp.smtp.outbox')} data-testid="smtp-outbox">
+          <div className="mt-auto grid grid-cols-3 gap-2">
+            {['pending', 'sent', 'dead'].map((k) => (
+              <Button
+                key={k}
                 aria-label={t('eke.outbox.open', { status: t(`eke.outbox.s.${k}`) })}
                 aria-expanded={outboxView === k}
                 onClick={() => setOutboxView(outboxView === k ? null : k)}
                 data-testid={`outbox-count-${k}`}
               >
-                {out[k] || 0}
-              </button>{' '}
-              {t(`eke.outbox.s.${k}`).toLocaleLowerCase('tr-TR')}
-            </span>
-          ))}
-        </p>
-        {outboxView !== null && (
-          <MailOutboxTable status={outboxView} onStatusChange={setOutboxView} />
-        )}
+                <span className="tabular-nums">
+                  {out[k] || 0} {t(`eke.outbox.s.${k}`).toLocaleLowerCase('tr-TR')}
+                </span>
+              </Button>
+            ))}
+          </div>
+        </FormCard>
       </div>
-      <form onSubmit={save} className="card space-y-3 p-5" data-testid="smtp-form">
-        <label className="flex items-center gap-2 text-sm font-semibold">
-          <input
-            type="checkbox"
-            checked={form.enabled}
-            onChange={(e) => set('enabled', e.target.checked)}
-            data-testid="smtp-enabled"
-          />
-          {t('review.smtp.enabled')}
-        </label>
-        <div className="grid gap-3 sm:grid-cols-3">
-          <Field label={t('review.smtp.host')} className="sm:col-span-2">
-            <Input
-              value={form.host}
-              onChange={(e) => set('host', e.target.value)}
-              placeholder="mail.example.invalid"
-              data-testid="smtp-host"
-            />
-          </Field>
-          <Field label={t('review.smtp.port')}>
-            <Input
-              type="number"
-              value={form.port}
-              onChange={(e) => set('port', e.target.value)}
-              data-testid="smtp-port"
-            />
-          </Field>
-          <Field label={t('review.smtp.security')}>
-            <Select
-              value={form.security}
-              onChange={(e) => set('security', e.target.value)}
-              data-testid="smtp-security"
-            >
-              {SECURITY.map((x) => (
-                <option key={x} value={x}>
-                  {t(`review.smtp.security.${x}`)}
-                </option>
-              ))}
-            </Select>
-          </Field>
-          <Field label={t('review.smtp.username')}>
-            <Input
-              value={form.username}
-              onChange={(e) => set('username', e.target.value)}
-              autoComplete="off"
-              data-testid="smtp-username"
-            />
-          </Field>
-          <Field
-            label={t('review.smtp.password')}
-            help={s.hasPassword ? t('review.smtp.passwordSaved') : t('review.smtp.passwordNone')}
-          >
-            <Input
-              type="password"
-              value={form.password}
-              onChange={(e) => set('password', e.target.value)}
-              autoComplete="new-password"
-              placeholder={s.hasPassword ? '••••••••' : ''}
-              data-testid="smtp-password"
-            />
-          </Field>
-          <Field label={t('review.smtp.from')} className="sm:col-span-2">
-            <Input
-              type="email"
-              value={form.from}
-              onChange={(e) => set('from', e.target.value)}
-              placeholder="app@example.invalid"
-              data-testid="smtp-from"
-            />
-          </Field>
-          <Field label={t('review.smtp.helo')}>
-            <Input value={form.heloName} onChange={(e) => set('heloName', e.target.value)} />
-          </Field>
-        </div>
-        <Field label={t('review.smtp.ca')} help={t('review.smtp.caHelp')}>
-          <textarea
-            rows={3}
-            value={form.caPem}
-            onChange={(e) => set('caPem', e.target.value)}
-            data-testid="smtp-ca"
-            className="ui-focus w-full rounded-md border border-ui-field bg-ui-surface p-2 font-mono text-xs"
-          />
-        </Field>
-        <div className="flex flex-wrap gap-4 text-sm">
-          <label className="flex items-center gap-2">
-            <input
-              type="checkbox"
-              checked={form.rejectUnauthorized}
-              onChange={(e) => set('rejectUnauthorized', e.target.checked)}
-            />
-            {t('review.smtp.rejectUnauthorized')}
-          </label>
-          <label className="flex items-center gap-2">
-            <input
-              type="checkbox"
-              checked={form.allowInsecureAuth}
-              onChange={(e) => set('allowInsecureAuth', e.target.checked)}
-            />
-            {t('review.smtp.allowInsecureAuth')}
-          </label>
-        </div>
-        {needPassword && (
-          <p
-            role="status"
-            data-testid="smtp-need-password"
-            className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-900/20 dark:text-amber-200"
-          >
-            {t('review.smtp.needPassword')}
-          </p>
-        )}
-        {msg && (
-          <p
-            role={msg.kind === 'err' ? 'alert' : 'status'}
-            data-testid={msg.kind === 'err' ? 'smtp-error' : 'smtp-ok'}
-            className={`rounded-md px-3 py-2 text-sm ${msg.kind === 'err' ? 'bg-rose-50 text-rose-700 dark:bg-rose-900/20 dark:text-rose-300' : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-900/20 dark:text-emerald-300'}`}
-          >
-            {msg.text}
-          </p>
-        )}
-        <div className="flex flex-wrap items-center gap-2">
-          <Button type="submit" variant="primary" disabled={busy} data-testid="smtp-save">
-            {t('admin.save')}
-          </Button>
-          {data.source === 'settings' && (
-            <Button onClick={() => setResetOpen(true)} disabled={busy} data-testid="smtp-reset">
-              {t('review.smtp.reset')}
-            </Button>
-          )}
-        </div>
-      </form>
-      <div className="card space-y-2 p-5" data-testid="smtp-test">
-        <h3 className="text-sm font-bold">{t('review.smtp.test')}</h3>
-        <p className="text-xs text-slate-500">{t('review.smtp.testHelp')}</p>
-        <div className="flex flex-wrap items-end gap-2">
-          <Field label={t('review.smtp.testTo')} className="w-72">
-            <Input
-              type="email"
-              value={testTo}
-              onChange={(e) => setTestTo(e.target.value)}
-              data-testid="smtp-test-to"
-            />
-          </Field>
-          <Button onClick={test} disabled={busy} data-testid="smtp-test-send">
-            {t('review.smtp.testSend')}
-          </Button>
-        </div>
-      </div>
+      {outboxView !== null && (
+        <MailOutboxTable status={outboxView} onStatusChange={setOutboxView} />
+      )}
       <ReasonModal
         open={resetOpen}
         onClose={() => setResetOpen(false)}

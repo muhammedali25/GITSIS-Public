@@ -71,7 +71,8 @@ export function targetLocation(n) {
         q.set('sign', '1')
         return { page: 'spec-baselines', search: q.toString() }
       }
-      const approval = tg.approval || DOCUMENT_APPROVAL_NOTIFICATION_TYPES.has(n?.type)
+      const approval =
+        !tg.localStage && (tg.approval || DOCUMENT_APPROVAL_NOTIFICATION_TYPES.has(n?.type))
       const changes = tg.changes || DOCUMENT_CHANGE_NOTIFICATION_TYPES.has(n?.type)
       if (approval || changes) {
         set('doc', tg.documentId)
@@ -83,6 +84,9 @@ export function targetLocation(n) {
       set('doc', tg.documentId)
       set('node', tg.nodeId)
       set('thread', tg.threadId)
+      set('comment', tg.commentId)
+      // İnceleme sürecinin sahibi: panel işin bölümünde açılır (sunucu seçer).
+      if (tg.localStage) set('review', tg.review)
       return { page: 'spec-document', search: q.toString() }
     }
     case 'change-request':

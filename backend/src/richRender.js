@@ -15,8 +15,10 @@
 //    (HTML'de ayni ciktidaysa #capa baglantisi); erisilemeyen hedef notr isaret.
 //  - Gorsel: medya iliskisiyle gomulu (PNG / JPEG / GIF).
 // ============================================================================
+import { orderedLabel } from './orderedLists.js';
 import { createHash } from 'node:crypto';
 import { xmlEscape } from './xlsxStream.js';
+import { validDocxFill, validDocxGrid } from './richText.js';
 
 const esc = xmlEscape;
 const wt = (s) => `<w:t xml:space="preserve">${esc(s)}</w:t>`;
@@ -85,13 +87,14 @@ export function docxRuns(runs, media, extra = {}, width) {
     } else if (r.text) {
       const link = r.link;
       if (!link) {
-        xml += wrun(r.text, rPrOf(r, extra));
+        const text = wrun(r.text, rPrOf(r, extra));
+        xml += r.wordRef && media.wordIndexes ? media.wordIndexes.reference(r, text) : text;
       } else if (link.kind === 'external') {
         xml += wrun(r.text, rPrOf(r, { ...extra, color: '1F4E79', underline: true }));
         if (r.text.trim() !== link.href) xml += wrun(` ⟨${link.href}⟩`, rPrOf({}, { ...extra, color: '595959' }));
       } else if (link.available) {
         const refXml = wrun(r.text, rPrOf(r, { ...extra, color: '1F4E79' }));
-        xml += media.wrapRichRun ? media.wrapRichRun(r, refXml) : refXml;
+        xml += media.wrapRichRun ? media.wrapRichRun(r, refXml) : (media.wordIndexes?.reference(r, refXml) ?? refXml);
       } else {
         xml += wrun(r.text, rPrOf({}, { ...extra, italic: true, color: '808080' }));
       }
@@ -112,10 +115,14 @@ function paraXml(b, media, style, runExtra = {}, width) {
   let inner = docxRuns(b.runs, media, extra, Math.max(1, width - inset));
   let ind = '';
   if (b.list) {
-    const lvl = Math.min(b.list.level, 8);
-    if (b.list.ordered) {
+    const lvl = Math.min(b.list.level, 9);
+    if (b.list.ordered && media?.orderedLists) {
+      const id = media.orderedLists.id(b.list);
+      pPr += `<w:numPr><w:ilvl w:val="${lvl - 1}"/><w:numId w:val="${id}"/></w:numPr>`;
+      if (b.quote) ind = `<w:ind w:left="${360 * (lvl + 1) + 567}" w:hanging="360"/>`;
+    } else if (b.list.ordered) {
       ind = `<w:ind w:left="${360 * (lvl + 1) + (b.quote ? 567 : 0)}" w:hanging="360"/>`;
-      inner = `${wrun(`${b.list.n}.`)}<w:r><w:tab/></w:r>${inner}`;
+      inner = `${wrun(orderedLabel(b.list))}<w:r><w:tab/></w:r>${inner}`;
     } else {
       pPr += `<w:numPr><w:ilvl w:val="${lvl - 1}"/><w:numId w:val="2"/></w:numPr>`;
     }
@@ -223,11 +230,13 @@ function docxTableBlock(tb, media, t, avail, depth) {
   let xml = '';
   if (tb.caption?.length)
     xml += wpara(docxRuns(tb.caption, media, { italic: true }, avail), pStyle('Body') + '<w:keepNext/>');
+  const [size, color] = (validDocxGrid(tb.docxGrid) ? tb.docxGrid : '4:808080').split(':');
+  const borders = ['top', 'left', 'bottom', 'right', 'insideH', 'insideV']
+    .map((side) => `<w:${side} w:val="single" w:sz="${size}" w:space="0" w:color="${color}"/>`)
+    .join('');
   xml +=
     `<w:tbl><w:tblPr><w:tblStyle w:val="TableGrid"/><w:tblW w:w="${grid.reduce((a, b) => a + b, 0)}" w:type="dxa"/>` +
-    '<w:tblBorders><w:top w:val="single" w:sz="4" w:space="0" w:color="808080"/><w:left w:val="single" w:sz="4" w:space="0" w:color="808080"/>' +
-    '<w:bottom w:val="single" w:sz="4" w:space="0" w:color="808080"/><w:right w:val="single" w:sz="4" w:space="0" w:color="808080"/>' +
-    '<w:insideH w:val="single" w:sz="4" w:space="0" w:color="808080"/><w:insideV w:val="single" w:sz="4" w:space="0" w:color="808080"/></w:tblBorders>' +
+    `<w:tblBorders>${borders}</w:tblBorders>` +
     '<w:tblLayout w:type="fixed"/></w:tblPr>' +
     `<w:tblGrid>${grid.map((w) => `<w:gridCol w:w="${w}"/>`).join('')}</w:tblGrid>`;
   tb.rows.forEach((row, ri) => {
@@ -239,7 +248,12 @@ function docxTableBlock(tb, media, t, avail, depth) {
       if (p.span > 1) tcPr += `<w:gridSpan w:val="${p.span}"/>`;
       if (p.cont) tcPr += '<w:vMerge/>';
       else if ((p.cell.rowspan || 1) > 1) tcPr += '<w:vMerge w:val="restart"/>';
-      if (!p.cont && (p.cell.header || head)) tcPr += '<w:shd w:val="clear" w:color="auto" w:fill="D9E2F3"/>';
+      const fill = validDocxFill(p.cell.docxFill)
+        ? p.cell.docxFill
+        : !p.cont && (p.cell.header || head)
+          ? 'D9E2F3'
+          : null;
+      if (fill) tcPr += `<w:shd w:val="clear" w:color="auto" w:fill="${fill}"/>`;
       if (!p.cont && p.cell.valign) tcPr += `<w:vAlign w:val="${VALIGN[p.cell.valign]}"/>`;
       let inner = '';
       if (!p.cont) {
@@ -270,18 +284,32 @@ export function docxBlocks(desc, media, t, opts = {}) {
   const style = opts.style || 'Body';
   const width = opts.width || 9638;
   const depth = opts.depth || 0;
+  const indexes = media?.wordIndexes;
+  const index = (depth === 0 || indexes?.inCells) && indexes?.plan(desc.blocks, opts.wordBody, style);
   let xml = '';
   for (const b of desc.blocks) {
+    const caption = index && index.captions.get(b);
+    if (caption) {
+      const align = JC[caption.align] ? `<w:jc w:val="${JC[caption.align]}"/>` : '';
+      xml += wpara(
+        caption.prefix + docxRuns(caption.title, media, {}, width),
+        pStyle('Caption') + (caption.keep ? '<w:keepNext/>' : '') + align,
+      );
+      if (b.kind !== 'table') continue;
+    }
     if (b.kind === 'hr') {
       xml += wpara(
         '',
         `${pStyle(style)}<w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="auto"/></w:pBdr>`,
       );
     } else if (b.kind === 'table') {
-      xml += docxTableBlock(b.table, media, t, width, depth);
+      xml += docxTableBlock(caption ? { ...b.table, caption: null } : b.table, media, t, width, depth);
       // Ardisik iki tablo Word'de birlesir; ayirici bos paragraf.
       xml += wpara('', pStyle(style));
-    } else xml += paraXml(b, media, style, opts.runExtra, width);
+    } else {
+      const runs = index ? index.references(b.runs) : b.runs;
+      xml += paraXml(runs === b.runs ? b : { ...b, runs }, media, style, opts.runExtra, width);
+    }
   }
   return xml;
 }
@@ -373,7 +401,7 @@ export function htmlBlocks(desc, opts = {}) {
       const st = b.align ? ` style="text-align:${b.align}"` : '';
       let p;
       if (b.list) {
-        const marker = b.list.ordered ? `${b.list.n}.` : ['•', '–', '▪'][(b.list.level - 1) % 3];
+        const marker = b.list.ordered ? orderedLabel(b.list) : ['•', '–', '▪'][(b.list.level - 1) % 3];
         p = `<p class="li" style="margin-left:${b.list.level * 1.4}em;text-indent:-1.1em">${escHtml(marker)}&nbsp;${htmlRuns(b.runs, opts)}</p>`;
       } else if (b.heading) p = `<h${b.heading} class="rt-h"${st}>${htmlRuns(b.runs, opts)}</h${b.heading}>`;
       else p = `<p${st}>${htmlRuns(b.runs, opts)}</p>`;

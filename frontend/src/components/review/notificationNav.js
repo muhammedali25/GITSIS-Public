@@ -19,6 +19,7 @@ export function resolveNotificationLocation(n, app) {
       const q = new URLSearchParams(loc.search)
       q.set('doc', tg.documentId)
       if (tg.entityId) q.set('node', tg.entityId)
+      if (tg.commentId) q.set('comment', tg.commentId)
       q.delete('item')
       q.delete('type')
       loc.search = q.toString()
@@ -49,6 +50,11 @@ const CATEGORY_OF = {
   watched_item_changed: 'discussion',
   watched_item_discussion: 'discussion',
   document_owner_comment: 'discussion',
+  local_document_task: 'review',
+  document_turn: 'review',
+  document_published: 'approval',
+  document_error_reported: 'discussion',
+  document_owner_assigned: 'review',
   proposal_created: 'proposal',
   proposal_accepted: 'proposal',
   proposal_rejected: 'proposal',
@@ -77,6 +83,7 @@ const CATEGORY_OF = {
   audit_package_ready: 'baseline',
   // Aşama 3: değişiklik talebi
   change_request_submitted: 'change',
+  change_request_returned: 'change',
   change_request_decided: 'change',
   change_request_assigned: 'change',
   change_request_implemented: 'change',
@@ -106,6 +113,97 @@ const REVIEW_TYPES = new Set([
   'review_reminder',
   'review_reviewer_removed',
 ])
+export function localTaskLabel(stage, lang) {
+  const en = lang === 'en'
+  return {
+    review: en ? 'Review document' : 'Dokümanı gözden geçir',
+    control: en ? 'Check document' : 'Dokümanı kontrol et',
+    approval: en ? 'Approve document' : 'Dokümanı onayla',
+    approved: en ? 'Publish document' : 'Dokümanı yayımla',
+  }[stage]
+}
+
+// Sunucunun `target.notice` kodları (localReview.js, localReviewReminders.js).
+const NOTICE_TEXT = new Set([
+  'roundDone',
+  'returned',
+  'approved',
+  'published',
+  'resubmitted',
+  'withdrawn',
+  'replied',
+  'resolved',
+  'soon',
+  'overdue',
+])
+// Gövdesi sabit olan bildirimler. Ötekilerde sunucunun gövdesi (yorum, gerekçe) olduğu gibi kalır.
+const NOTICE_BODY = {
+  roundDone: (p) => (p.count > 0 ? 'comments' : 'body'),
+  approved: () => 'body',
+  soon: (p) => p.date && 'body',
+  overdue: (p) => (p.names ? 'owner' : 'body'),
+}
+
+// Talepte sıranın kimde olduğunu söyleyen cümleler ve doğru kaldıkları durumlar. Metin anahtarı olan
+// tür burada çevrilir, ötekilerin kalıbı notificationTexts.js içindekiyle aynıdır.
+const REQUEST_TURN = {
+  change_request_submitted: [/^(\S+) analiz bekliyor: (.+)$/s, ['submitted']],
+  change_request_returned: [/^(\S+) size geri gönderildi: (.+)$/s, ['draft'], 'cr.notif.returned'],
+  change_request_assigned: [
+    /^(\S+): dokümanınızda uygulanacak değişiklik var$/,
+    ['approved', 'in_implementation'],
+  ],
+  change_request_implemented: [/^(\S+) uygulandı[.;] doğrulama bekliyor\.?$/i, ['implemented']],
+}
+
+/**
+ * Talep ilerlediği için eskiyen bildirim: "bekliyor" cümlesi yerine talebin kodu, adı ve bugünkü
+ * durumu. Sunucu durumu `requestStatus` ile verir; talebi artık göremeyen kişiye null gelir, o zaman
+ * durum yazılmaz. Cümle hâlâ doğruysa bildirim olduğu gibi kalır, yalnız başlığı çevrilir.
+ */
+function requestNotice(n, t) {
+  const [pattern, current, key] = REQUEST_TURN[n.type] || []
+  const m = pattern && pattern.exec(n.title || '')
+  if (!m) return null
+  if (n.requestStatus === undefined || current.includes(n.requestStatus))
+    return key ? { title: t(key, { code: m[1], title: m[2] }) } : null
+  const name = m[2] || n.body
+  return {
+    title: name ? `${m[1]}: ${name}` : m[1],
+    body: n.requestStatus
+      ? t('cr.notif.status', { status: t(`cr.status.${n.requestStatus}`) })
+      : '',
+  }
+}
+
+/**
+ * İnceleme sürecinin, madde atamasının ve eskiyen talep bildiriminin metni, arayüzün dilinde:
+ * { title, body }. `body` yalnız sabit metinse vardır. Kısıtlı ya da tanınmayan bildirimde null.
+ */
+export function noticeText(n, t, formatDate = String) {
+  if (!n || n.redacted) return null
+  const request = requestNotice(n, t)
+  if (request) return request
+  const { notice, params: given = {}, documentCode } = n.target || {}
+  if (n.type === 'item_assigned' && notice === 'assigned')
+    return {
+      title:
+        given.count === 1 && given.code
+          ? t('bo.notice.assigned', { code: given.code })
+          : t('bo.notice.assignedMany', { n: given.count }),
+    }
+  if (!NOTICE_TEXT.has(notice)) return null
+  const params = {
+    ...given,
+    name: given.name || t('bo.notice.someone'),
+    ...(Array.isArray(given.names) && { names: given.names.join(', ') }),
+    ...(given.dueAt && { date: formatDate(given.dueAt) }),
+  }
+  const title = [documentCode, t(`bo.notice.${notice}`, params)].filter(Boolean).join(' · ')
+  const part = NOTICE_BODY[notice]?.(params)
+  return { title, ...(part && { body: t(`bo.notice.${notice}.${part}`, params) }) }
+}
+
 const KIND_KEY = {
   approval: 'eksikD.notif.kind.approval',
   review: 'eksikD.notif.kind.review',
@@ -144,6 +242,7 @@ export const BASELINE_NOTIFICATION_TYPES = {
   audit_package_ready: { glyph: '▤', labelKey: 'auditPackage.notification' },
   // Aşama 3: değişiklik talebi türleri (simge + kısa etiket)
   change_request_submitted: { glyph: '⇄', labelKey: 'cr.notif.type.change_request_submitted' },
+  change_request_returned: { glyph: '↩', labelKey: 'cr.notif.type.change_request_returned' },
   change_request_decided: { glyph: '⚖', labelKey: 'cr.notif.type.change_request_decided' },
   change_request_assigned: { glyph: '→', labelKey: 'cr.notif.type.change_request_assigned' },
   change_request_implemented: { glyph: '✓', labelKey: 'cr.notif.type.change_request_implemented' },

@@ -18,17 +18,17 @@ export default function KpiLink({ label, onOpen, testId, children, explanation }
           aria-label={label}
           title={label}
           data-testid={testId}
-          className="ui-focus absolute inset-0 rounded-xl hover:bg-brand-500/5"
+          className="ui-focus absolute -inset-2 rounded-lg hover:bg-brand-500/5"
         />
       </div>
       {explanation && (
-        <div className="mt-2 text-xs text-ui-text-2">
+        <div className="mt-1 text-xs text-ui-text-2">
           <button
             type="button"
             aria-expanded={explained}
             aria-controls={explanationId}
             onClick={() => setExplained((value) => !value)}
-            className="ui-focus rounded text-start text-ui-accent underline underline-offset-2"
+            className="ui-focus relative rounded text-start text-ui-accent-soft-fg hover:underline"
           >
             {explanation.label}
           </button>
@@ -48,5 +48,5 @@ export const KPI_TARGETS = {
   links: ['link-matrix', 'preset=tidm'],
   coverage: ['link-matrix', 'preset=dm&gap=noTest'],
   verified: ['link-matrix', 'preset=dm'],
-  satisfy: ['link-matrix', 'preset=tidm&gap=noParent'],
+  satisfy: ['link-matrix', 'preset=rgim&gap=noParent'],
 }

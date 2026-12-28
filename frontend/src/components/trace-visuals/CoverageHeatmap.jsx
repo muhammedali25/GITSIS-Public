@@ -62,7 +62,9 @@ export default function CoverageHeatmap({
               const label = t('tv.heat.cell', { row: r.label, col: c.label, count: n })
               const style = {
                 '--tm-i': ri + ci, // 44: köşegen dalga (sol üstten sağ alta)
-                backgroundColor: lvl ? `rgb(var(--ui-${tone}) / ${ALPHA[lvl]})` : undefined,
+                backgroundColor: lvl
+                  ? `rgb(var(--ui-${tone}) / calc(${ALPHA[lvl]} * var(--ui-heat-a, 1)))`
+                  : undefined,
               }
               const cls =
                 'tm-cell-in block min-w-[44px] rounded px-2 py-1.5 text-center font-bold tabular-nums text-ui-text'

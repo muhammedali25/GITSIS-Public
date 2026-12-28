@@ -13,6 +13,8 @@ export default function KindPicker({
   fromName,
   toName,
   blocked = {},
+  // Yön çevrilemiyorsa nedeni.
+  reverseReason = '',
   anchor,
   containerRef,
   onPick,
@@ -37,12 +39,18 @@ export default function KindPicker({
         <button
           type="button"
           data-testid="dm-pick-reverse"
-          className="ui-focus shrink-0 rounded-md bg-ui-accent-soft px-2 py-1.5 text-sm font-semibold text-ui-accent-soft-fg"
+          disabled={Boolean(reverseReason)}
+          className="ui-focus shrink-0 rounded-md bg-ui-accent-soft px-2 py-1.5 text-sm font-semibold text-ui-accent-soft-fg disabled:cursor-not-allowed disabled:opacity-50"
           onClick={onReverse}
         >
           ⇄ {t('dmap.link.reverse')}
         </button>
       </div>
+      {reverseReason && (
+        <p className="mb-2 text-xs text-ui-text-2" data-testid="dm-pick-reverse-reason">
+          {reverseReason}
+        </p>
+      )}
       <p
         aria-live="polite"
         className="mb-2 rounded-lg bg-ui-surface-2 p-2 text-sm [overflow-wrap:anywhere]"
@@ -80,9 +88,11 @@ export default function KindPicker({
                   </svg>
                   <span className="text-ui-text">{t(`dmap.kind.${kind}`)}</span>
                 </span>
-                <span className="mt-0.5 block text-xs text-ui-text-2 [overflow-wrap:anywhere]">
-                  {relationSentence(t, { kind, customName: name }, fromName, toName)}
-                </span>
+                {reason !== 'verifyDirection' && (
+                  <span className="mt-0.5 block text-xs text-ui-text-2 [overflow-wrap:anywhere]">
+                    {relationSentence(t, { kind, customName: name }, fromName, toName)}
+                  </span>
+                )}
                 {reason && (
                   <span className="mt-0.5 block text-xs font-medium text-ui-err">
                     {t(`dmap.reason.${reason}`)}

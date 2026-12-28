@@ -85,6 +85,42 @@ export function placeNew(existingPositions, near) {
   return findFree(minX, maxY + Y_STEP, occupied)
 }
 
+// Kenarı değen ya da bir ızgara adımından az binen kartlar üst üste sayılmaz.
+const overlaps = (a, b) =>
+  Math.abs(a.x - b.x) < NODE_W - GRID && Math.abs(a.y - b.y) < NODE_H - GRID
+
+/** Nokta, verilen konumlardaki bir kartın üstüne biniyor mu? */
+export function overlapsAny(point, positions) {
+  return positionsList(positions).some((o) => overlaps(point, o))
+}
+
+/**
+ * Belge sırasında (eski önce) üst üste binen kartlardan yeniyi en yakın boş yere taşır.
+ * @param {Array<{id:string}>} documents
+ * @param {Map<string,{x:number,y:number}>} positions
+ * @param {{has(id:string):boolean}|null} [fixed] yerinden oynatılmayacak belgeler
+ * @returns {{positions: Map<string,{x:number,y:number}>, moved: string[]}}
+ */
+export function separateOverlaps(documents, positions, fixed = null) {
+  const next = new Map(positions)
+  const moved = []
+  const kept = [...next].filter(([id, p]) => fixed?.has(id) && finitePos(p)).map(([, p]) => p)
+  for (const d of documents || []) {
+    const p = next.get(d.id)
+    if (!finitePos(p) || fixed?.has(d.id)) continue
+    if (!kept.some((o) => overlaps(p, o))) {
+      kept.push(p)
+      continue
+    }
+    const others = [...next].filter(([id]) => id !== d.id).map(([, o]) => o)
+    const spot = placeNew(others, p)
+    next.set(d.id, spot)
+    moved.push(d.id)
+    kept.push(spot)
+  }
+  return { positions: next, moved }
+}
+
 /**
  * Belgeleri satisfies/verifies DAG'ında katmanlı yerleştirir: hedefler (TO) kaynakların üstünde.
  * Döngüler ve bilinmeyen id'ler güvenle yok sayılır. Bağsız belgeler en altta bir sıra oluşturur.

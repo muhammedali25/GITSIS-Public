@@ -4,8 +4,8 @@
 //       engellenen çiftler nedenleriyle (izin, onaylı-kilitli uç, görünmeyen uç, kural yok, zaten bağlı)
 //    2) tip + yön seçilir, "Bağ kur" → POST /links/bulk (tek transaction; engellenen çiftler raporlanır;
 //       "hiçbiri kurulmasın" seçeneği = abortOnError)
-//    3) sonuç özeti: kurulan / atlanan / engellenen (neden kodlarıyla), ağaç üstü (birincil Satisfies)
-//       olarak benimsenen bağlar; "Geri al" toplu işlemi sunucuda atomik olarak tersine çevirir.
+//    3) hepsi kurulduysa pencere kapanır, "Bağlandı · Geri al" bildirimi çıkar. Atlanan ya da engellenen
+//       varsa sonuç özeti pencerede kalır. "Geri al" toplu işlemi sunucuda atomik olarak tersine çevirir.
 //  Sunucu kuralları (veri modeli, izin, hiyerarşi) burada YENİDEN YAZILMAZ; yalnız sunucunun yanıtı gösterilir.
 // ============================================================================
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -23,15 +23,20 @@ import {
 import {
   bulkBody,
   exceedsBulkLimit,
+  groupByReason,
   optionsFromPairs,
   workbenchPairs,
-  treeParentCount,
   undoIds,
   unlinkablePairs,
 } from '../../utils/linkWorkbench.js'
 import LinkRelationPreview from './LinkRelationPreview.jsx'
 import { flowEnds } from './linkFlow.js'
 import { prefersReducedMotion } from '../../utils/motion.js'
+import { emitNotice } from '../../utils/notify.js'
+import { reasonOk } from '../suspect/suspectUtils.js'
+
+/** Bir neden altında kodu yazılan en çok çift (kalanı sayıyla söylenir). */
+const PAIRS_SHOWN = 12
 
 /** Neden kodu → çevrilmiş metin; bilinmeyen kodda sunucu metni (varsa), yoksa kodun kendisi. */
 export function reasonText(t, code, fallback = '') {
@@ -54,17 +59,55 @@ function PairLine({ s, t, rows, code, text }) {
   )
 }
 
-export default function LinkDropDialog(props) {
-  if (!props.open) return null
-  const { projectId, sourceIds, targetId } = props
-  return <DropSession key={JSON.stringify([projectId, sourceIds, targetId])} {...props} />
+/** Bağlanamayan çiftler, nedenine göre toplanmış: "12 çift · neden" ve maddelerin kodları. */
+function ReasonGroups({ list, t, rows }) {
+  // Okunamayan uçun kodu listede yoktur: yalnız sayısı ve nedeni yazılır.
+  const known = (u) => rows.has(u.sourceId) && rows.has(u.targetId)
+  return (
+    <ul className="space-y-1 rounded-md border border-ui-line bg-ui-surface-2 px-3 py-2">
+      {groupByReason(list).map(({ code, items }) => {
+        const shown = items.filter(known).slice(0, PAIRS_SHOWN)
+        return (
+          <li key={code} data-code={code} data-count={items.length} className="text-[13px]">
+            <span className="text-ui-text">
+              {items.length > 1 && <b className="tabular-nums">{items.length} · </b>}
+              {reasonText(t, code)}
+            </span>
+            <span className="block text-xs text-ui-text-2" data-preserve-case="">
+              {shown
+                .map((u) => `${rows.get(u.sourceId).code} · ${rows.get(u.targetId).code}`)
+                .join(', ')}
+              {items.length > shown.length && shown.length > 0
+                ? ' ' + t('lw.dlg.more', { n: items.length - shown.length })
+                : ''}
+            </span>
+          </li>
+        )
+      })}
+    </ul>
+  )
 }
+
+// Tek hedefle açan çağıranlar `targetId`, birden çok hedefle açanlar `targetIds` verir.
+export default function LinkDropDialog({ targetId, targetIds = [targetId], ...props }) {
+  if (!props.open) return null
+  const { projectId, sourceIds } = props
+  return (
+    <DropSession
+      key={JSON.stringify([projectId, sourceIds, targetIds])}
+      targetIds={targetIds}
+      {...props}
+    />
+  )
+}
+
+const pairKey = (sourceId, targetId) => sourceId + '|' + targetId
 
 function DropSession({
   open,
   projectId,
   sourceIds,
-  targetId,
+  targetIds,
   rowsById, // Map<id, { code, title, type }>
   onClose,
   onChanged, // oluşan / geri alınan bağlardan sonra çağrılır (liste yenilenir)
@@ -99,10 +142,12 @@ function DropSession({
     }
   }, [])
 
-  // Açılışta TEK denetim isteği (fare hareketiyle istek yok): kaynaklar × hedef.
-  const sourceKey = sourceIds?.join('|')
+  const pairCount = sourceIds.length * targetIds.length
+  // Açılışta TEK denetim isteği (fare hareketiyle istek yok): kaynaklar × hedefler.
+  const sourceKey = sourceIds.join('|')
+  const targetKey = targetIds.join('|')
   useEffect(() => {
-    if (!open || !targetId || !sourceIds?.length) return undefined
+    if (!open || !pairCount) return undefined
     let stop = false
     setPhase('checking')
     setPairs([])
@@ -111,14 +156,22 @@ function DropSession({
     setUndo(null)
     setAbortOnError(false)
     setRationale('')
-    checkLinksBulk(projectId, { sourceIds, targetIds: [targetId] })
+    // Sunucunun denetim sınırı: istek atmadan söyle.
+    if (pairCount > BULK_LINK_LIMITS.checkPairs) {
+      setError(t('lw.dlg.tooMany', { n: pairCount, max: BULK_LINK_LIMITS.create }))
+      setPhase('error')
+      return undefined
+    }
+    checkLinksBulk(projectId, { sourceIds, targetIds })
       .then((res) => {
         if (stop) return
-        const sources = new Set(sourceIds)
-        const ps = workbenchPairs(res?.pairs, directions).filter(
-          (p) => sources.has(p.sourceId) && p.targetId === targetId,
+        // İstenen her çift yanıtta tam bir kez bulunmalı; eksik yanıtla kısmi bağ kurulmaz.
+        const asked = new Set(sourceIds.flatMap((s) => targetIds.map((x) => pairKey(s, x))))
+        const ps = workbenchPairs(res?.pairs, directions).filter((p) =>
+          asked.has(pairKey(p.sourceId, p.targetId)),
         )
-        if (new Set(ps.map((p) => p.sourceId)).size !== sources.size || ps.length !== sources.size)
+        const seen = new Set(ps.map((p) => pairKey(p.sourceId, p.targetId)))
+        if (seen.size !== asked.size || ps.length !== asked.size)
           throw new Error(t('lw.dlg.checkError'))
         setPairs(ps)
         const opts = optionsFromPairs(
@@ -149,7 +202,7 @@ function DropSession({
     requireExplicitChoice,
     preferredType,
     preferredDirection,
-    targetId,
+    targetKey,
     sourceKey,
   ])
 
@@ -182,12 +235,16 @@ function DropSession({
       ),
     [pairs],
   )
-  const target = rowsById.get(targetId)
   const showChoices = options.length > 1
-  const singlePair = sourceIds.length === 1
+  const singlePair = pairCount === 1
 
   const tooMany = exceedsBulkLimit(pairs)
-  const cannotCreate = !option || tooMany || (abortOnError && unlinkable.length > 0)
+  const reasonRequired = Boolean(option?.reasonRequired)
+  const cannotCreate =
+    !option ||
+    tooMany ||
+    (abortOnError && unlinkable.length > 0) ||
+    (reasonRequired && !reasonOk(rationale))
   const create = async () => {
     if (cannotCreate) return
     setPhase('creating')
@@ -208,11 +265,21 @@ function DropSession({
         bulkBody(option, pairs, { abortOnError, rationale }),
       )
       if (!alive.current) return
+      onChanged?.(res)
+      if (res.created?.length && !res.blocked?.length && !res.skipped?.length) {
+        announce(res)
+        onClose?.()
+        return
+      }
       setResult(res)
       setPhase('result')
-      onChanged?.(res)
     } catch (err) {
       if (!alive.current) return
+      // Gerekçe penceresinden vazgeçildi: seçim durur, hata gösterilmez.
+      if (err?.cancelled) {
+        setPhase('choose')
+        return
+      }
       const d = err?.data || {}
       // 409 NO_LINKS_CREATED / BULK_LINK_BLOCKED: gövde engellenen ve atlanan çiftleri taşır.
       if (d.blocked || d.skipped) {
@@ -232,6 +299,29 @@ function DropSession({
     }
   }
 
+  // Pencere kapandıktan sonra tek yerde "Bağlandı · Geri al". Geri alınınca yerini yeni durum alır.
+  const announce = (res) => {
+    const n = res.created.length
+    const undoFromNotice = async () => {
+      try {
+        await undoLinksBulk(projectId, res.batchId)
+        emitNotice('lw.undo.done', 'info', { n })
+        onChanged?.()
+      } catch (err) {
+        // Gerekçeden vazgeçildi: hata yok, geri alma seçeneği yeniden sunulur.
+        if (err?.cancelled) {
+          announce(res)
+          return
+        }
+        emitNotice('toast.raw', 'error', { text: reasonText(t, err?.code, err?.message) })
+      }
+    }
+    emitNotice(n > 1 ? 'lw.doneMany' : 'lw.done', 'success', n > 1 ? { n } : undefined, {
+      check: true,
+      ...(res.batchId ? { action: { labelKey: 'lw.undo.button', onClick: undoFromNotice } } : {}),
+    })
+  }
+
   const doUndo = async () => {
     const ids = undo?.remaining || undoIds(result)
     if (!ids.length || !result?.batchId) return
@@ -243,6 +333,10 @@ function DropSession({
       onChanged?.()
     } catch (err) {
       if (!alive.current) return
+      if (err?.cancelled) {
+        setUndo(null)
+        return
+      }
       // Atomik ret: hiçbir bağı yerelde kaldırma; aynı işlemi yeniden dene.
       setUndo({
         running: false,
@@ -262,10 +356,16 @@ function DropSession({
       ? flowEnds(result.created[0]).map((id) => rowsMap.get(id)?.code)
       : []
 
-  const title =
-    target && !singlePair
-      ? t('lw.dlg.title', { n: sourceIds?.length || 0, target: target.code })
-      : t('lw.dlg.titleNoTarget')
+  // Bir uçta tek madde varsa kodu yazılır, ikisi de çoksa sayılar.
+  const single =
+    !singlePair && rowsById.get(targetIds.length === 1 ? targetIds[0] : sourceIds[0])?.code
+  const title = singlePair
+    ? t('lw.dlg.titleNoTarget')
+    : sourceIds.length > 1 && targetIds.length > 1
+      ? t('lw.dlg.titleMany', { n: sourceIds.length, m: targetIds.length })
+      : single
+        ? t('lw.dlg.title', { n: pairCount, target: single })
+        : t('lw.dlg.titleNoTarget')
 
   const footer =
     phase === 'result' ? (
@@ -414,20 +514,7 @@ function DropSession({
                 <p className="mb-1 text-xs font-semibold text-ui-text-2">
                   {t('lw.dlg.blocked', { n: unlinkable.length })}
                 </p>
-                <ul className="space-y-0.5 rounded-md border border-ui-line bg-ui-surface-2 px-3 py-2">
-                  {unlinkable.slice(0, 40).map((u) => (
-                    <PairLine
-                      key={`${u.sourceId}|${u.targetId}`}
-                      s={u}
-                      t={t}
-                      rows={rowsMap}
-                      code={u.code}
-                    />
-                  ))}
-                  {unlinkable.length > 40 && (
-                    <li className="text-xs text-ui-text-3">…{unlinkable.length - 40}</li>
-                  )}
-                </ul>
+                <ReasonGroups list={unlinkable} t={t} rows={rowsMap} />
               </div>
             )}
             {alreadyLinkedPairs.length > 0 && (
@@ -435,20 +522,7 @@ function DropSession({
                 <p className="mb-1 text-xs font-semibold text-ui-text-2">
                   {t('lw.dlg.skipped', { n: alreadyLinkedPairs.length })}
                 </p>
-                <ul className="space-y-0.5 rounded-md border border-ui-line bg-ui-surface-2 px-3 py-2">
-                  {alreadyLinkedPairs.slice(0, 40).map((u) => (
-                    <PairLine
-                      key={`${u.sourceId}|${u.targetId}`}
-                      s={u}
-                      t={t}
-                      rows={rowsMap}
-                      code={u.code}
-                    />
-                  ))}
-                  {alreadyLinkedPairs.length > 40 && (
-                    <li className="text-xs text-ui-text-3">…{alreadyLinkedPairs.length - 40}</li>
-                  )}
-                </ul>
+                <ReasonGroups list={alreadyLinkedPairs} t={t} rows={rowsMap} />
               </div>
             )}
             {options.length === 0 && existing.length > 0 && (
@@ -483,6 +557,8 @@ function DropSession({
               <LinkRationaleField
                 value={rationale}
                 onChange={setRationale}
+                required={reasonRequired}
+                disabled={phase === 'creating'}
                 testId="lw-dlg-rationale"
               />
             )}
@@ -495,7 +571,7 @@ function DropSession({
             data-testid="lw-result"
             data-failed={result.failed ? 'true' : 'false'}
           >
-            {result.failed ? (
+            {undo?.done > 0 ? null : result.failed ? (
               <p
                 role="alert"
                 className="rounded-md border border-ui-err/40 bg-ui-err-bg px-3 py-2 text-ui-err"
@@ -522,15 +598,6 @@ function DropSession({
                     <span>{end}</span>
                   </span>
                 )}
-              </p>
-            )}
-            {treeParentCount(result) > 0 && (
-              <p
-                className="rounded-md border border-ui-warn/40 bg-ui-warn-bg px-3 py-2 text-ui-text"
-                data-testid="lw-result-tree"
-              >
-                <span aria-hidden="true">⚑ </span>
-                {t('lw.result.tree', { n: treeParentCount(result) })}
               </p>
             )}
             {(result.skipped?.length || 0) > 0 && (
@@ -604,9 +671,6 @@ function DropSession({
                   </>
                 )}
               </div>
-            )}
-            {!result.failed && !undo && (
-              <p className="text-xs text-ui-text-3">{t('lw.undo.hint')}</p>
             )}
           </div>
         )}

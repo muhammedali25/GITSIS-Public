@@ -5,6 +5,9 @@ import { createHash } from 'node:crypto';
 import { actorOf, assertPerm, audit, auditValue, bad, isProjectLead } from './chainCommon.js';
 import { assertClearance } from './access.js';
 import { documentItemRows, documentLevel, openRoundOf } from './documentRounds.js';
+import { documentStatusOf } from './documentStatus.js';
+import { commonBodyFields } from './systemInfo.js';
+import { savedCoverCounts, summaryForVersion, updateSummary } from './coverSummary.js';
 
 const limits = {
   contractName: 300,
@@ -45,10 +48,15 @@ export function wordCoverFormats(items) {
 
 // Keep the immutable purpose and internal node mapping out of the editable
 // PATCH payload. Only the server can assign section IDs.
-function editableCover(cover) {
+function editableCover(cover, versionLabel) {
   const result = { ...cover };
+  delete result.revisionNote;
+  const summary = summaryForVersion(cover, versionLabel);
+  if (summary) result.changeSummary = summary;
   delete result.purposeNodes;
   delete result.purposeKey;
+  delete result.tadNumbering;
+  delete result.officeAbbreviations;
   return result;
 }
 
@@ -77,7 +85,7 @@ function mergeCover(current, patch, { formats, projectCode, numberingKind }) {
   if (!isObject(patch) || !Object.keys(patch).length) throw invalid();
   const next = { ...current };
   for (const [key, value] of Object.entries(patch)) {
-    if (key === 'details' || key === 'numbering') continue;
+    if (key === 'details' || key === 'numbering' || key === 'changeSummary') continue;
     if (!Object.hasOwn(defaults, key) || typeof value !== 'string') throw invalid();
     if (key === 'language' || key === 'format') next[key] = value;
     else {
@@ -107,6 +115,15 @@ function mergeCover(current, patch, { formats, projectCode, numberingKind }) {
     }
   }
   return next;
+}
+
+// New imports may supply only confirmed contract fields. Keep the same value
+// limits, control-character checks and trimming as an edit in the cover form.
+export function importCoverFields(input) {
+  const keys = ['contractName', 'contractNumber', 'cdrl'];
+  if (!isObject(input) || Object.keys(input).some((key) => !keys.includes(key))) throw invalid();
+  const next = mergeCover(defaults, input, { formats: [] });
+  return Object.fromEntries(Object.keys(input).map((key) => [key, next[key]]));
 }
 
 // Both reads and writes use this gate. The writer reloads every input after taking the project lock.
@@ -145,6 +162,8 @@ export async function wordCoverState(db, req, doc, types) {
   if ((flow && flow.projectId !== pid) || items.some((item) => !readable[item.entityType]?.has(item.type)))
     throw forbidden();
 
+  const commonFields = await commonBodyFields(db, doc, row.wordCover);
+  const counts = doc.euroOfficeHash || doc.cloudUrl ? null : await savedCoverCounts(db, doc, items);
   const actor = actorOf(req);
   const isLead = req.projectAccess?.projectId === pid && req.projectAccess.memberId && isProjectLead(req);
   const allowed = actor && (actor === doc.ownerId || isLead);
@@ -221,20 +240,28 @@ export async function wordCoverState(db, req, doc, types) {
     flow?.updatedAt,
     row.revision,
     formats,
+    commonFields,
+    counts,
+    doc.versionLabel,
+    doc.status,
     items.map(({ nodeId, id, version }) => [nodeId, id, version]).sort(),
   ];
   const revision = createHash('sha256').update(JSON.stringify(stamp)).digest('base64url');
   return {
     blocked,
     row,
+    commonFields,
     view: {
       ...(purposeKey && { purposeKey }),
-      wordCover: { details: {}, numbering: normalizeNumbering(), ...editableCover(row.wordCover) },
+      wordCover: { details: {}, numbering: normalizeNumbering(), ...editableCover(row.wordCover, doc.versionLabel) },
+      ...(counts && { savedContent: { counts, status: documentStatusOf(doc, flow), versionLabel: doc.versionLabel } }),
       projectCode: project.codePrefix,
-      numberingKind,
+      numberingKind: purposeKey === 'tdk21' ? null : numberingKind,
       canDownloadPlanMatrix: formats.includes('tdk14b') && doc.status === 'draft' && !doc.approvalCompletedAt,
       numberingGroups,
-      fieldsByFormat: Object.fromEntries(formats.map((f) => [f, fieldsByFormat[f] || []])),
+      fieldsByFormat: Object.fromEntries(
+        formats.map((f) => [f, (fieldsByFormat[f] || []).filter(({ key }) => !commonFields.includes(key))]),
+      ),
       revision,
       formats,
       canEdit: !blocked,
@@ -251,13 +278,18 @@ export async function saveWordCover(tx, req, doc, state, body) {
   if (state.blocked) throw state.blocked;
   if (!isObject(body) || Object.keys(body).some((key) => !['expectedRevision', 'wordCover'].includes(key)))
     throw invalid();
-  const { row, view } = state;
+  const { row, view, commonFields } = state;
   if (body.expectedRevision !== view.revision) throw stale();
+  if (commonFields.some((key) => Object.hasOwn(body.wordCover?.details ?? {}, key))) throw invalid();
   const next = mergeCover(row.wordCover, body.wordCover, view);
-  const changed = [...Object.keys(defaults), 'details', 'numbering'].filter(
+  if (Object.hasOwn(body.wordCover, 'changeSummary')) {
+    if (!view.savedContent) throw invalid();
+    updateSummary(next, body.wordCover.changeSummary, doc.versionLabel);
+  }
+  const changed = [...Object.keys(defaults), 'details', 'numbering', 'revisionNote'].filter(
     (k) => !isDeepStrictEqual(row.wordCover[k], next[k]),
   );
-  if (!changed.length) return { wordCover: editableCover(row.wordCover) };
+  if (!changed.length) return { wordCover: editableCover(row.wordCover, doc.versionLabel) };
 
   await writeCoverRevision(tx, doc.id, row.revision, next);
   const values = (cover) => auditValue(Object.fromEntries(changed.map((key) => [key, cover[key]])));
@@ -272,7 +304,7 @@ export async function saveWordCover(tx, req, doc, state, body) {
     newValue: values(next),
     message: `Kapak bilgileri güncellendi (${changed.join(', ')}).`,
   });
-  return { wordCover: editableCover(next) };
+  return { wordCover: editableCover(next, doc.versionLabel) };
 }
 
 // Creating revision 1 and updating an existing one are deliberately distinct.

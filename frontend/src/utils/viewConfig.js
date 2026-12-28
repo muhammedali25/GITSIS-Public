@@ -18,7 +18,20 @@
 // ============================================================================
 
 // Siralama olcutleri (ana kolonlar). Ayrica 'attr:<key>' de gecerlidir.
-export const SORT_KEYS = ['text_id', 'title', 'type', 'field', 'status', 'createdAt', 'updatedAt']
+// Son dördü yalnız doküman listesinin sütunlarıdır.
+export const SORT_KEYS = [
+  'text_id',
+  'title',
+  'type',
+  'field',
+  'status',
+  'createdAt',
+  'updatedAt',
+  'ownerName',
+  'componentName',
+  'clearanceLevel',
+  'versionLabel',
+]
 
 // Sayfa boyutu secenekleri; 0 => tumu (sayfalama kapali).
 export const PAGE_SIZES = [10, 25, 50, 100, 200, 0]
@@ -139,10 +152,12 @@ export function mergeColumnLayout(catalog, saved) {
     const locked = Boolean(known.get(key).locked)
     out.push({ key, visible: locked ? true : item?.visible !== false })
   }
-  for (const c of catalog) {
-    if (seen.has(c.key)) continue
-    out.push({ key: c.key, visible: !HIDDEN_BY_DEFAULT.has(c.key) })
-  }
+  const added = catalog
+    .filter((c) => !seen.has(c.key))
+    .map((c) => ({ key: c.key, visible: !HIDDEN_BY_DEFAULT.has(c.key) }))
+  // Sondaki eylemler sütunu yerinde kalır, yeni sütun onun önüne gelir.
+  if (out.at(-1)?.key === 'actions') out.splice(-1, 0, ...added)
+  else out.push(...added)
   return out
 }
 
@@ -195,7 +210,10 @@ function cellValue(row, sortBy) {
   return row[sortBy]
 }
 
-function compareValues(a, b) {
+// 1.10 sürümü 1.9'dan sonradır, ondalık sayı gibi karşılaştırılmaz.
+const TEXT_SORT = new Set(['versionLabel'])
+
+function compareValues(a, b, asText = false) {
   const aEmpty = a === null || a === undefined || a === ''
   const bEmpty = b === null || b === undefined || b === ''
   if (aEmpty || bEmpty) return aEmpty && bEmpty ? 0 : aEmpty ? 1 : -1
@@ -203,6 +221,7 @@ function compareValues(a, b) {
   const na = Number(a)
   const nb = Number(b)
   if (
+    !asText &&
     Number.isFinite(na) &&
     Number.isFinite(nb) &&
     String(a).trim() !== '' &&
@@ -227,7 +246,7 @@ export function sortRows(rows, rowLayout) {
     const bEmpty = vb === null || vb === undefined || vb === ''
     // Bos degerler yonden bagimsiz olarak sonda kalir.
     if (aEmpty !== bEmpty) return aEmpty ? 1 : -1
-    const cmp = compareValues(va, vb)
+    const cmp = compareValues(va, vb, TEXT_SORT.has(sortBy))
     if (cmp !== 0) return cmp * dir
     return collator.compare(String(a.text_id || ''), String(b.text_id || '')) * dir
   })
@@ -266,6 +285,10 @@ const SORT_FIELD_OF_COLUMN = {
   type: 'type',
   field: 'field',
   status: 'status',
+  owner: 'ownerName',
+  docComponent: 'componentName',
+  clearance: 'clearanceLevel',
+  version: 'versionLabel',
 }
 
 /** Sutun siralanabilir mi? Evetse siralama alani (rowLayout.sortBy degeri), degilse null. */
@@ -287,11 +310,10 @@ export function nextSortLayout(rowLayout, field) {
 export function sortOptionsFromCatalog(catalog, t) {
   // Bag sutunlari (linksUp / linksDown) bir LISTE gosterir; tek bir
   // karsilastirilabilir degeri olmadigi icin siralama olcutu olamaz.
-  const map = { code: 'text_id', title: 'title', type: 'type', field: 'field', status: 'status' }
   const out = []
   for (const c of catalog || []) {
-    if (map[c.key]) out.push({ value: map[c.key], label: c.label })
-    else if (attrKeyOf(c.key)) out.push({ value: c.key, label: c.label })
+    const value = sortFieldOfColumn(c.key)
+    if (value) out.push({ value, label: c.label })
   }
   out.push({ value: 'createdAt', label: t('sv.sortCreatedAt') })
   out.push({ value: 'updatedAt', label: t('sv.sortUpdatedAt') })

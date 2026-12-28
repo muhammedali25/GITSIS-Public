@@ -143,7 +143,7 @@ export function normalizeHazardSettings(input, base = defaultHazardSettings()) {
     types.length > HAZARD_LIMITS.types ||
     types.some((t) => typeof t !== 'string' || !t.trim() || t.length > 100)
   )
-    fail('safetyRequirementTypes madde tipi anahtarı dizisi olmalı.', 'safetyRequirementTypes');
+    fail('safetyRequirementTypes madde türü anahtarı dizisi olmalı.', 'safetyRequirementTypes');
   const attr = merged.safetyRequirementAttribute ?? null;
   if (attr !== null && (typeof attr !== 'string' || !/^[\p{L}\p{N}_-]{1,100}$/u.test(attr)))
     fail('safetyRequirementAttribute öznitelik anahtarı ya da null olmalı.', 'safetyRequirementAttribute');

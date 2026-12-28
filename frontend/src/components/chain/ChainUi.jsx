@@ -1,3 +1,4 @@
+import Mark from '../common/Mark.jsx'
 import HeadingHelp from '../common/HeadingHelp.jsx'
 // ============================================================================
 //  ChainUi.jsx — Belge zinciri ekranlarının ortak parçaları: sayfa başlığı,
@@ -18,30 +19,44 @@ import {
   specLink,
 } from './chainUtils.js'
 
-export function ChainPageHeader({ title, sub = null, actions = null }) {
+export function ChainPageHeader({ title, sub = null, actions = null, headingAs: Heading = 'h1' }) {
   return (
-    <div className="flex flex-wrap items-end justify-between gap-3 px-4 pb-2 pt-3">
-      <div className="min-w-0">
-        <HeadingHelp title={title} help={sub}>
-          <h1 className="text-lg font-bold leading-tight text-ui-text">{title}</h1>
-        </HeadingHelp>
-      </div>
-      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+    <div className="gx-page-bar mb-3">
+      <HeadingHelp title={title} help={sub}>
+        <Heading className="text-base font-bold tracking-tight text-ui-text">{title}</Heading>
+      </HeadingHelp>
+      {actions && <div className="ml-auto flex flex-wrap items-center gap-2">{actions}</div>}
     </div>
   )
 }
 
-export function ErrorBanner({ children, onDismiss = null }) {
+/** Destek için istek kimliği, iletinin altında kapalı durur. */
+export function RequestDetails({ id }) {
+  const { t } = useLang()
+  if (!id) return null
+  return (
+    <details className="mt-1 text-xs font-normal">
+      <summary className="ui-focus cursor-pointer">{t('file.details')}</summary>
+      <p className="break-all">{t('importUx.request', { ref: id })}</p>
+    </details>
+  )
+}
+
+/** `details` alanı istek kimliğidir (chainUtils.requestRef). */
+export function ErrorBanner({ children, details = '', onDismiss = null, className = 'mx-4 mb-2' }) {
   if (!children) return null
   return (
     <div
       role="alert"
-      className="mx-4 mb-2 flex items-start justify-between gap-3 rounded-md border border-ui-err/40 bg-ui-err-bg px-3 py-2 text-[13px] font-medium text-ui-err"
+      className={`flex items-start justify-between gap-3 rounded-md border border-ui-err/40 bg-ui-err-bg px-3 py-2 text-[13px] font-medium text-ui-err ${className}`}
     >
-      <span>{children}</span>
+      <div className="min-w-0">
+        <span>{children}</span>
+        {details && <RequestDetails id={details} />}
+      </div>
       {onDismiss && (
         <button type="button" onClick={onDismiss} className="min-w-6 ui-focus rounded px-1 text-xs">
-          ×
+          <Mark>×</Mark>
         </button>
       )}
     </div>

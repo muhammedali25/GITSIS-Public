@@ -26,7 +26,7 @@ const ROWS = [
   ['rte.link', 'Dış bağlantı', 'External link'],
   ['rte.ref.item', 'Öğeye atıf (#KOD)', 'Reference an item (#CODE)'],
   ['rte.ref.doc', 'Doküman / bölüm atfı', 'Document / section reference'],
-  ['rte.image', 'Dosya kütüphanesinden görsel ekle', 'Insert image (from the file library)'],
+  ['rte.image', 'Dosya Kütüphanesi’nden görsel ekle', 'Insert image (from the file library)'],
   // --- Düzenleyici: tablo ---------------------------------------------------------------------------
   ['rte.table.insert', 'Tablo ekle', 'Insert table'],
   ['rte.table.rows', 'Satır', 'Rows'],
@@ -51,6 +51,7 @@ const ROWS = [
   ['rte.table.width', 'Sütun genişliği', 'Column width'],
   ['rte.table.caption', 'Tablo başlığı', 'Caption'],
   ['rte.table.delete', 'Tabloyu sil', 'Delete table'],
+  ['rte.table.selected', 'Seçili', 'Selected'],
   // --- Düzenleyici: atıf seçici -----------------------------------------------------------------------
   ['rte.ref.item.title', 'Öğeye atıf', 'Reference an item'],
   [
@@ -97,8 +98,8 @@ const ROWS = [
   ['rte.img.title', 'Görsel ekle', 'Insert image'],
   [
     'rte.img.sub',
-    'Görsel dosya kütüphanesinde saklanır. Metne yalnızca görselin kimliği eklenir.',
-    'Images come from the file library; only the library id is stored in the text.',
+    'Kütüphaneden bir görsel seçin veya bilgisayarınızdan yükleyin.',
+    'Choose an image from the library or upload one.',
   ],
   ['rte.img.library', 'Kütüphanedeki görseller', 'Images in the library'],
   [
@@ -129,6 +130,11 @@ const ROWS = [
   ['rte.img.alt', 'Alternatif metin', 'Alternative text'],
   ['rte.img.width', 'Genişlik (px)', 'Width (px)'],
   ['rte.img.insert', 'Ekle', 'Insert'],
+  [
+    'rte.img.widthHint',
+    'Boş bırakırsanız özgün boyutunda eklenir.',
+    'Leave empty to keep the original size.',
+  ],
   // --- Düzenleyici: canlı kalite ipuçları -------------------------------------------------------------
   ['rte.hints', 'Yazım ipuçları', 'Writing hints'],
   ['rte.hints.title', 'Yazım ipuçları', 'Writing hints'],
@@ -138,12 +144,9 @@ const ROWS = [
   ['rte.hints.all', 'Tümü', 'All'],
   ['rte.hints.filter', 'Önem düzeyine göre süz', 'Filter by severity'],
   ['rte.hints.clean', 'İpucu yok', 'No hints'],
-  [
-    'rte.hints.count',
-    '{n} ipucu ({b} engelleyici, {m} önemli)',
-    '{n} hints ({b} blocking, {m} major)',
-  ],
+  ['rte.hints.count', '{n} yazım önerisi', '{n} writing suggestions'],
   ['rte.hints.nonBlocking', 'Kaydetmeyi engellemez', 'Never blocks saving'],
+  ['rte.hints.detail', '{b} engelleyici, {m} önemli.', '{b} blocking, {m} major.'],
   // --- Okuma çizimi ---------------------------------------------------------------------------------
   ['rich.ref.unavailable', 'erişilemeyen öğe', 'unavailable item'],
   ['rich.image.unavailable', 'görsel gösterilemiyor', 'image unavailable'],
@@ -177,7 +180,7 @@ const ROWS = [
   ['rich.refs.error', 'Atıflar okunamadı.', 'References could not be read.'],
   [
     'rich.refs.note',
-    'Metin içi atıf bir izlenebilirlik bağı değildir; şüpheli işaretlemeye ve matrislere girmez.',
+    'Metin içi atıf bir izlenebilirlik bağlantısı değildir; şüpheli işaretlemeye ve matrislere girmez.',
     'A reference in the text is not a trace link; it takes no part in suspect marking or matrices.',
   ],
   ['rich.refs.source.requirement', 'Gereksinim', 'Requirement'],
@@ -209,8 +212,8 @@ const ROWS = [
   ['qa.units.required', 'Gereksinim', 'Requirement'],
   ['qa.units.expected', 'Beklenen Sonuç', 'Expected result'],
   ['qa.units.step', '{step}. Adım', 'Step {step}'],
-  ['qa.units.convertButton', 'Aynı Birime Çevir', 'Convert Units'],
-  ['qa.units.resetButton', 'İlk Değerler', 'Original Values'],
+  ['qa.units.convertButton', 'Aynı birime çevir', 'Convert units'],
+  ['qa.units.resetButton', 'İlk değerler', 'Original values'],
   ['qa.units.difference', 'Fark', 'Difference'],
   ['qa.units.above', 'Üst sınırın üzerinde', 'Above the upper limit'],
   ['qa.units.below', 'Alt sınırın altında', 'Below the lower limit'],
@@ -235,17 +238,21 @@ const ROWS = [
   ['qa.rule.QA-EMPTY', 'Boş ya da çok kısa metin', 'Empty or too short text'],
   ['qa.rule.QA-AMBIGUOUS', 'Belirsiz ifade', 'Ambiguous term'],
   ['qa.rule.QA-TBD', 'Açık değer (TBD)', 'Open value (TBD)'],
-  ['qa.rule.QA-NO-OBLIGATION', 'Zorunluluk kipi yok', 'No obligation form'],
-  ['qa.rule.QA-MIXED-OBLIGATION', 'Karışık zorunluluk kipi', 'Mixed obligation forms'],
-  ['qa.rule.QA-CONVENTION', 'Proje kipine aykırı', 'Against project convention'],
+  ['qa.rule.QA-NO-OBLIGATION', 'Kural olduğu belli değil', 'Not clearly a rule'],
+  ['qa.rule.QA-MIXED-OBLIGATION', 'Kural dili karışık', 'Mixed rule wording'],
+  [
+    'qa.rule.QA-CONVENTION',
+    'Projenin yazım biçiminden farklı',
+    'Different from the project wording',
+  ],
   [
     'qa.rule.QA-MULTIPLE',
     'Tek cümlede birden çok zorunluluk',
     'Several obligations in one sentence',
   ],
   ['qa.rule.QA-AND-OR', '"ve/veya"', '"and/or"'],
-  ['qa.rule.QA-PASSIVE', 'Eylemi yapan açık mı?', 'Passive without actor'],
-  ['qa.rule.QA-ABSOLUTE', 'Mutlak ifade', 'Absolute term'],
+  ['qa.rule.QA-PASSIVE', 'Kim yapacak?', 'Who does it?'],
+  ['qa.rule.QA-ABSOLUTE', 'Sınırı belli değil', 'No stated limit'],
   ['qa.rule.QA-NUMBER-UNIT', 'Birim kontrolü', 'Check unit'],
   ['qa.rule.QA-TOLERANCE', 'Toleranssız değer', 'Value without tolerance'],
   ['qa.rule.QA-NEGATIVE', 'Olumsuz gereksinim', 'Negative requirement'],
@@ -257,7 +264,7 @@ const ROWS = [
   ['qa.rule.QA-DUPLICATE', 'Yakın kopya', 'Near-duplicate'],
   ['qa.rule.QA-NO-METHOD', 'Planlanan doğrulama yöntemi yok', 'No planned verification method'],
   ['qa.rule.QA-NO-RATIONALE', 'Gerekçe yok', 'No rationale'],
-  ['qa.rule.QA-EARS', 'EARS kalıbına uymuyor', 'Not an EARS pattern'],
+  ['qa.rule.QA-EARS', 'Cümle kalıbı uymuyor', 'Sentence pattern does not match'],
   // --- Kalite: öğe paneli -------------------------------------------------------------------------------
   ['qa.tab', 'Kalite', 'Quality'],
   ['qa.panel.title', 'Yazım kalitesi', 'Writing quality'],
@@ -324,15 +331,15 @@ const ROWS = [
   ['qa.sum.score', 'Skor', 'Score'],
   ['qa.sum.items', 'Öğe', 'Items'],
   ['qa.sum.analyzed', 'Çözümlenen', 'Analysed'],
-  ['qa.sum.stale', 'Bayat', 'Stale'],
+  ['qa.sum.stale', 'Güncel değil', 'Out of date'],
   ['qa.sum.notAnalyzed', 'Çözümlenmemiş', 'Not analysed'],
   ['qa.sum.open', 'Açık bulgu', 'Open findings'],
   ['qa.sum.blocking', 'Engelleyici', 'Blocking'],
   ['qa.sum.waived', 'Muaf', 'Waived'],
   [
     'qa.sum.staleNote',
-    '{s} öğenin sonucu bayat, {n} öğe hiç çözümlenmedi; skora yalnız taze sonuçlar girer.',
-    '{s} items have stale results and {n} were never analysed; only fresh results count towards the score.',
+    '{s} öğenin sonucu güncel değil, {n} öğe hiç çözümlenmedi. Skora yalnız güncel sonuçlar girer.',
+    '{s} items have out-of-date results and {n} were never analysed. Only up-to-date results count towards the score.',
   ],
   ['qa.sum.byRule', 'Kural bazında', 'By rule'],
   ['qa.sum.noFindings', 'Açık bulgu yok.', 'No open findings.'],
@@ -356,7 +363,7 @@ const ROWS = [
   ['qa.filter.status.open', 'Açık', 'Open'],
   ['qa.filter.status.waived', 'Muaf', 'Waived'],
   ['qa.filter.status.all', 'Tümü', 'All'],
-  ['qa.list.stale', '{n} bayat sonuç atlandı', '{n} stale results skipped'],
+  ['qa.list.stale', '{n} güncel olmayan sonuç atlandı', '{n} out-of-date results skipped'],
   ['qa.list.empty', 'Bu süzgeçle bulgu yok.', 'No findings for this filter.'],
   ['qa.list.prev', 'Önceki', 'Previous'],
   ['qa.list.next', 'Sonraki', 'Next'],
@@ -375,7 +382,7 @@ const ROWS = [
   ['qa.dup.diff', 'Kelime farkı', 'Word difference'],
   ['qa.campaign.title', 'Yazım kalitesi', 'Writing quality'],
   ['qa.campaign.coverage', '{a} / {n} öğe çözümlendi', '{a} of {n} items analysed'],
-  ['qa.campaign.stale', '{n} bayat', '{n} stale'],
+  ['qa.campaign.stale', '{n} güncel değil', '{n} out of date'],
   ['qa.campaign.notAnalyzed', '{n} çözümlenmemiş', '{n} not analysed'],
   ['qa.campaign.blocking', '{n} engelleyici', '{n} blocking'],
   ['qa.campaign.major', '{n} önemli', '{n} major'],
@@ -472,8 +479,8 @@ const ROWS = [
   ['qs.save', 'Ayarları kaydet', 'Save settings'],
   [
     'qs.saved',
-    'Kalite ayarları kaydedildi. Kayıtlı sonuçlar bayat sayılır ve okunurken yenilenir.',
-    'Quality settings saved. Stored results count as stale and are refreshed when read.',
+    'Kalite ayarları kaydedildi. Önceki sonuçlar açıldıklarında yeniden hesaplanır.',
+    'Quality settings saved. Earlier results are recalculated when they are opened.',
   ],
   // --- Onay politikası ---------------------------------------------------------------------------------
   ['policy.requiresQuality', 'Onay için kalite şartı', 'Quality required for approval'],
@@ -670,7 +677,7 @@ const ROWS = [
   ],
   [
     'p6.impact.textRefs.note',
-    'İz bağı değildir; şüpheli işaretlemeye girmez.',
+    'İz bağlantısı değildir; şüpheli işaretlemeye girmez.',
     'Not a trace link; takes no part in suspect marking.',
   ],
   // --- Yerel model önerisi ----------------------------------------------------------------------------
@@ -735,6 +742,8 @@ const ROWS = [
   ['glx.usedIn.title', 'Terimin kullanıldığı yerler', 'Where the term is used'],
   ['glx.usedIn.total', 'Toplam {n} öğede geçiyor.', 'Appears in {n} items.'],
   ['glx.usedIn.empty', 'Hiçbir öğenin metninde geçmiyor.', 'It appears in no item text.'],
+  ['glx.usedIn.count', '{n} yerde geçiyor', 'Used in {n} places'],
+  ['glx.usedIn.count.one', '{n} yerde geçiyor', 'Used in {n} place'],
   [
     'glx.unused.desc',
     'Hiçbir gereksinim ya da test metninde geçmeyen terimler ({n} öğe tarandı).',
@@ -771,7 +780,8 @@ const ROWS = [
     'No glossary term occurs in this document.',
   ],
   // --- Yazarken ve onaydan önce uyarı -------------------------------------------------------------
-  ['qa.warn.count', '{n} yazım uyarısı', 'Writing warnings: {n}'],
+  ['qa.warn.count', '{n} yazım önerisi', '{n} writing suggestions'],
+  ['qa.warn.one', '1 yazım önerisi', '1 writing suggestion'],
   ['qa.open.checking', 'Yazım denetimi yapılıyor…', 'Checking the writing…'],
   ['qa.open.failed', 'Yazım denetimi alınamadı', 'The writing check is unavailable'],
   [
@@ -787,6 +797,39 @@ const ROWS = [
   ['qa.open.more', '+{n} bulgu daha', '+{n} more'],
   ['qa.open.moreItems', '+{n} madde daha', 'More items: +{n}'],
   ['qa.open.link', 'Kalite bölümünde aç', 'Open in the Quality section'],
+  ['qa.fixed.one', 'Düzeltildi: {rule}.', 'Fixed: {rule}.'],
+  ['qa.fixed.many', '{n} yazım önerisi tamamlandı.', '{n} writing suggestions resolved.'],
+  [
+    'qa.fixed.QA-NO-OBLIGATION',
+    'Cümlenin kural olduğu artık belli.',
+    'The sentence now reads as a rule.',
+  ],
+  [
+    'qa.fixed.QA-EMPTY',
+    'Metin tamamlandı, sorun giderildi.',
+    'The text is complete and the issue is fixed.',
+  ],
+  [
+    'qa.fixed.QA-TBD',
+    'Açık değer dolduruldu, sorun giderildi.',
+    'The open value was filled in and the issue is fixed.',
+  ],
+  [
+    'qa.fixed.QA-NUMBER-UNIT',
+    'Birim eklendi, sorun giderildi.',
+    'A unit was added and the issue is fixed.',
+  ],
+  [
+    'qa.fixed.QA-LENGTH',
+    'Cümle kısaltıldı, sorun giderildi.',
+    'The sentence was shortened and the issue is fixed.',
+  ],
+  ['qa.fixed.QA-PASSIVE', 'İşi kimin yapacağı artık belli.', 'It is now clear who does it.'],
+  [
+    'qa.fixed.QA-TEST-OBSERVABLE',
+    'Beklenen sonuç artık doğrulanabilir.',
+    'The expected result can now be verified.',
+  ],
 ]
 
 export const QUALITY_STRINGS = {

@@ -97,10 +97,18 @@ const boundary =
 const rangeSeparator = /^\s*(?:[-−–—…]|\.{2,3}|ile|ila|to|through|±|\+\s*\/\s*[-−]|x|×)\s*$/u;
 const around = (s) => s.split(/(?:[;!?\n]|[.,](?!\d)|\s+(?:ama|ancak|but|whereas)\s+)/u);
 
+// A dotted decimal is a time only in a clock context. Keep bare measurements like 12.30 visible.
+const clockPrefix =
+  /(?:^|[^\p{L}\p{N}_])(?:saat(?:leri)?|sabah|ogleyin|ogle(?:den\s+(?:once|sonra))?|ikindi|aksam|gece|mesai(?:\s+(?:saati|baslangici|bitimi))?|en\s+(?:gec|erken))(?:\s*:\s*|\s+)$/u;
+const clockSuffix = /^\s*[’'ʼ]?[dt][ae]n\s+(?:sonra|once|itibaren)(?!\p{L})/u;
+const clockValue = /^(?:[01]?\d|2[0-3])\.[0-5]\d$/u;
+const clockRange = /^\s*(?:[-–—]|ile|ila)\s*$/u;
+
 export function measurementHints(plain, folded) {
   const out = [],
     spans = [],
     tokens = [];
+  let clockEnd = null;
   for (const match of folded.matchAll(number)) {
     const i = match.index,
       end = i + match[0].length;
@@ -108,6 +116,18 @@ export function measurementHints(plain, folded) {
       tail = folded.slice(end, end + 64);
     const unit = unitAt(plain, end);
     const percentage = /%\s*$/u.test(prefix) || /(?:^|\s)yuzde\s+$/u.test(prefix);
+    const followsClock = clockEnd !== null && clockRange.test(folded.slice(clockEnd, i));
+    clockEnd = null;
+    if (
+      !unit &&
+      !percentage &&
+      (clockPrefix.test(prefix) || followsClock || clockSuffix.test(tail)) &&
+      clockValue.test(match[0]) &&
+      !/^[\p{L}\p{N}_]/u.test(tail)
+    ) {
+      clockEnd = end;
+      continue;
+    }
     if (unit) spans.push(unit);
     if (
       !unit &&

@@ -1,0 +1,893 @@
+/* ============================================================================
+   theme-modern.css — "Modern" tema. Kurallar: depo kökündeki DESIGN_SYSTEM.md.
+   Yalnız <html data-palette="modern"> iken ve yalnız ekranda geçerlidir; yazdırma
+   ve öbür temalar etkilenmez. Renk değerleri şartnamedeki blokla aynıdır
+   (modernTheme.test.js). Sayfaya özel kural buraya yazılmaz: önce belirteç, sonra
+   ortak bileşen.
+   ========================================================================== */
+@media screen {
+  :root:where([data-palette='modern']) {
+    --ui-bg: 226 239 250;
+    --ui-shell: 240 244 252;
+    --ui-surface: 245 250 254;
+    --ui-surface-2: 233 242 250;
+    --ui-surface-3: 221 232 243;
+    --ui-line: 200 214 228;
+    --ui-hairline: 60 60 67;
+    --ui-field: 134 142 156;
+    --ui-field-2: 92 100 116;
+    --ui-control: 198 198 204;
+    --ui-text: 29 29 31;
+    --ui-text-2: 66 66 70;
+    --ui-text-3: 76 78 88;
+    --ui-muted-legacy: 76 78 88;
+    --ui-muted-400: 76 78 88;
+    --ui-accent: 0 78 190;
+    --ui-accent-2: 0 66 166;
+    --ui-accent-press: 0 54 136;
+    --ui-accent-fg: 255 255 255;
+    --ui-accent-soft: 224 236 255;
+    --ui-accent-soft-fg: 0 66 160;
+    --ui-focus: 0 78 190;
+    --ui-ok: 16 98 44;
+    --ui-ok-bg: 224 245 230;
+    --ui-warn: 128 70 0;
+    --ui-warn-bg: 255 240 216;
+    --ui-err: 176 18 40;
+    --ui-err-bg: 255 231 233;
+    /* Okunmamış satırı noktası ve kalın başlığı anlatır; satır boyanmaz. */
+    --ui-unread: transparent;
+    /* Bilgi ve kilit tonu renk taşımaz: renk dikkat, hata ve tamam içindir. */
+    --ui-info: 66 66 70;
+    --ui-info-bg: 232 232 237;
+    --ui-violet: 66 66 70;
+    --ui-violet-bg: 232 232 237;
+    --ui-neutral: 66 66 70;
+    --ui-neutral-bg: 232 232 237;
+    --ui-cat-1: 30 110 244;
+    --ui-cat-2: 0 137 50;
+    --ui-cat-3: 197 83 0;
+    --ui-cat-4: 84 98 118;
+    --ui-cat-5: 0 129 152;
+    --ui-cat-6: 231 18 77;
+    --ui-cat-7: 20 62 136;
+    --ui-cat-8: 149 109 81;
+    --ui-hairline-a: 0.16;
+    --ui-font: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', system-ui, sans-serif;
+    /* Yükselti */
+    --ui-e1: 0 1px 2px rgb(0 0 0 / 0.05);
+    --ui-e2: 0 8px 24px -8px rgb(0 0 0 / 0.2), 0 1px 3px rgb(0 0 0 / 0.08);
+    --ui-e3: 0 24px 64px -16px rgb(0 0 0 / 0.3), 0 4px 12px -4px rgb(0 0 0 / 0.1);
+    /* Yarıçap */
+    --ui-r-sm: 0.5rem;
+    --ui-r-base: 0.625rem;
+    --ui-r-md: 0.75rem;
+    --ui-r-lg: 1rem;
+    --ui-r-xl: 1.125rem;
+    --ui-r-2xl: 1.625rem;
+    --ui-r-pill: 1.25rem;
+    /* Hareket */
+    --ui-d-1: 100ms;
+    --ui-d-2: 150ms;
+    --ui-d-3: 200ms;
+    --ui-d-4: 250ms;
+    --ui-ease: cubic-bezier(0.2, 0, 0, 1);
+    --ui-ease-in: cubic-bezier(0, 0, 0, 1);
+    --ui-ease-out: cubic-bezier(0.3, 0, 1, 1);
+    --ui-press: 1.045 0.94;
+    --ui-theme-fade: 200;
+    /* Ortak denetimler (index.css .btn / .input bu değişkenleri okur) */
+    --ui-btn-py: 0.25rem;
+    --ui-btn-px: 0.75rem;
+    --ui-btn-sm-py: 0.0625rem;
+    --ui-btn-sm-px: 0.5rem;
+    --ui-btn-fs: 0.8125rem;
+    --ui-btn-fw: 500;
+    --ui-input-py: 0.3125rem;
+    --ui-field-a: 1;
+    --ui-heat-a: 0.6;
+    /* Form alanı; menü, açılır kutu ve pencere yüzeyi. */
+    --ui-well: 250 253 255;
+    --ui-pop: 236 243 250;
+    /* Akıştaki kart ve iç kutu: zemin içinden görünür. Tablo taşıyan kart dolu kalır. */
+    --ui-glass-flow: 0.54;
+    --ui-glass-flow2: 0.5;
+    --ui-scrim-filter: none;
+    --ui-edge: 0 0 #0000;
+    --ui-canvas-base: rgb(var(--ui-bg));
+    --ui-canvas: none;
+    /* Eski renk sınıfları */
+    --pal-slate-50: 245 247 252;
+    --pal-slate-100: 239 243 251;
+    --pal-slate-200: 226 231 242;
+    --pal-slate-300: 206 212 226;
+    --pal-slate-400: 150 158 170;
+    --pal-slate-500: 76 78 88;
+    --pal-slate-600: 58 60 70;
+    --pal-slate-700: 64 71 82;
+    --pal-slate-800: 53 59 69;
+    --pal-slate-900: 29 33 40;
+    --pal-slate-950: 17 20 25;
+    --pal-rose-50: 255 240 241;
+    --pal-red-50: var(--pal-rose-50);
+    --pal-rose-100: 255 226 228;
+    --pal-red-100: var(--pal-rose-100);
+    --pal-rose-200: 255 201 204;
+    --pal-red-200: var(--pal-rose-200);
+    --pal-rose-300: 255 163 168;
+    --pal-red-300: var(--pal-rose-300);
+    --pal-rose-400: 255 110 118;
+    --pal-red-400: var(--pal-rose-400);
+    --pal-rose-500: 229 38 60;
+    --pal-red-500: var(--pal-rose-500);
+    --pal-rose-600: 198 24 46;
+    --pal-red-600: var(--pal-rose-600);
+    --pal-rose-700: 168 18 38;
+    --pal-red-700: var(--pal-rose-700);
+    --pal-rose-800: 136 18 33;
+    --pal-red-800: var(--pal-rose-800);
+    --pal-rose-900: 102 20 30;
+    --pal-red-900: var(--pal-rose-900);
+    --pal-rose-950: 66 14 20;
+    --pal-red-950: var(--pal-rose-950);
+    --pal-amber-50: 255 247 232;
+    --pal-yellow-50: var(--pal-amber-50);
+    --pal-amber-100: 255 236 204;
+    --pal-yellow-100: var(--pal-amber-100);
+    --pal-amber-200: 255 216 153;
+    --pal-yellow-200: var(--pal-amber-200);
+    --pal-amber-300: 255 196 107;
+    --pal-yellow-300: var(--pal-amber-300);
+    --pal-amber-400: 240 160 32;
+    --pal-yellow-400: var(--pal-amber-400);
+    --pal-amber-500: 196 112 0;
+    --pal-yellow-500: var(--pal-amber-500);
+    --pal-amber-600: 152 82 0;
+    --pal-yellow-600: var(--pal-amber-600);
+    --pal-amber-700: 132 70 0;
+    --pal-yellow-700: var(--pal-amber-700);
+    --pal-amber-800: 108 58 4;
+    --pal-yellow-800: var(--pal-amber-800);
+    --pal-amber-900: 82 44 8;
+    --pal-yellow-900: var(--pal-amber-900);
+    --pal-amber-950: 50 28 6;
+    --pal-yellow-950: var(--pal-amber-950);
+    --pal-emerald-50: 236 249 239;
+    --pal-green-50: var(--pal-emerald-50);
+    --pal-emerald-100: 214 243 221;
+    --pal-green-100: var(--pal-emerald-100);
+    --pal-emerald-200: 173 230 185;
+    --pal-green-200: var(--pal-emerald-200);
+    --pal-emerald-300: 122 214 142;
+    --pal-green-300: var(--pal-emerald-300);
+    --pal-emerald-400: 64 190 90;
+    --pal-green-400: var(--pal-emerald-400);
+    --pal-emerald-500: 26 144 58;
+    --pal-green-500: var(--pal-emerald-500);
+    --pal-emerald-600: 18 118 48;
+    --pal-green-600: var(--pal-emerald-600);
+    --pal-emerald-700: 16 100 42;
+    --pal-green-700: var(--pal-emerald-700);
+    --pal-emerald-800: 16 82 36;
+    --pal-green-800: var(--pal-emerald-800);
+    --pal-emerald-900: 16 62 30;
+    --pal-green-900: var(--pal-emerald-900);
+    --pal-emerald-950: 10 40 20;
+    --pal-green-950: var(--pal-emerald-950);
+    --brand-50: 238 245 255;
+    --pal-sky-50: var(--brand-50);
+    --pal-blue-50: var(--brand-50);
+    --brand-100: 224 236 255;
+    --pal-sky-100: var(--brand-100);
+    --pal-blue-100: var(--brand-100);
+    --brand-200: 190 216 255;
+    --pal-sky-200: var(--brand-200);
+    --pal-blue-200: var(--brand-200);
+    --brand-300: 140 200 255;
+    --pal-sky-300: var(--brand-300);
+    --pal-blue-300: var(--brand-300);
+    --brand-400: 92 168 255;
+    --pal-sky-400: var(--brand-400);
+    --pal-blue-400: var(--brand-400);
+    --brand-500: 16 112 236;
+    --pal-sky-500: var(--brand-500);
+    --pal-blue-500: var(--brand-500);
+    --brand-600: 0 88 208;
+    --pal-sky-600: var(--brand-600);
+    --pal-blue-600: var(--brand-600);
+    --brand-700: 0 72 176;
+    --pal-sky-700: var(--brand-700);
+    --pal-blue-700: var(--brand-700);
+    --brand-800: 0 58 140;
+    --pal-sky-800: var(--brand-800);
+    --pal-blue-800: var(--brand-800);
+    --brand-900: 6 46 104;
+    --pal-sky-900: var(--brand-900);
+    --pal-blue-900: var(--brand-900);
+    --brand-950: 8 28 62;
+    --pal-sky-950: var(--brand-950);
+    --pal-blue-950: var(--brand-950);
+    --pal-violet-50: 240 246 250;
+    --pal-purple-50: var(--pal-violet-50);
+    --pal-fuchsia-50: var(--pal-violet-50);
+    --pal-indigo-50: var(--brand-50);
+    --pal-violet-100: 226 236 244;
+    --pal-purple-100: var(--pal-violet-100);
+    --pal-fuchsia-100: var(--pal-violet-100);
+    --pal-indigo-100: var(--brand-100);
+    --pal-violet-200: 198 215 228;
+    --pal-purple-200: var(--pal-violet-200);
+    --pal-fuchsia-200: var(--pal-violet-200);
+    --pal-indigo-200: var(--brand-200);
+    --pal-violet-300: 160 188 208;
+    --pal-purple-300: var(--pal-violet-300);
+    --pal-fuchsia-300: var(--pal-violet-300);
+    --pal-indigo-300: var(--brand-300);
+    --pal-violet-400: 126 162 188;
+    --pal-purple-400: var(--pal-violet-400);
+    --pal-fuchsia-400: var(--pal-violet-400);
+    --pal-indigo-400: var(--brand-400);
+    --pal-violet-500: 72 112 142;
+    --pal-purple-500: var(--pal-violet-500);
+    --pal-fuchsia-500: var(--pal-violet-500);
+    --pal-indigo-500: var(--brand-500);
+    --pal-violet-600: 50 90 122;
+    --pal-purple-600: var(--pal-violet-600);
+    --pal-fuchsia-600: var(--pal-violet-600);
+    --pal-indigo-600: var(--brand-600);
+    --pal-violet-700: 40 78 110;
+    --pal-purple-700: var(--pal-violet-700);
+    --pal-fuchsia-700: var(--pal-violet-700);
+    --pal-indigo-700: var(--brand-700);
+    --pal-violet-800: 32 62 88;
+    --pal-purple-800: var(--pal-violet-800);
+    --pal-fuchsia-800: var(--pal-violet-800);
+    --pal-indigo-800: var(--brand-800);
+    --pal-violet-900: 24 46 66;
+    --pal-purple-900: var(--pal-violet-900);
+    --pal-fuchsia-900: var(--pal-violet-900);
+    --pal-indigo-900: var(--brand-900);
+    --pal-violet-950: 14 28 42;
+    --pal-purple-950: var(--pal-violet-950);
+    --pal-fuchsia-950: var(--pal-violet-950);
+    --pal-indigo-950: var(--brand-950);
+  }
+  :root.dark:where([data-palette='modern']) {
+    --ui-bg: 25 29 36;
+    --ui-shell: 28 33 40;
+    --ui-surface: 44 50 59;
+    --ui-surface-2: 52 59 69;
+    --ui-surface-3: 60 68 80;
+    --ui-line: 66 74 87;
+    --ui-hairline: 200 210 224;
+    --ui-field: 104 114 129;
+    --ui-field-2: 152 164 182;
+    --ui-control: 96 106 121;
+    --ui-text: 229 233 239;
+    --ui-text-2: 212 219 229;
+    --ui-text-3: 190 199 211;
+    --ui-muted-legacy: 190 199 211;
+    --ui-muted-400: 190 199 211;
+    --ui-accent: 128 182 245;
+    --ui-accent-2: 156 200 250;
+    --ui-accent-press: 180 214 252;
+    --ui-accent-fg: 10 26 48;
+    /* Seçili satır, menüdeki seçili hapla aynı tondadır. */
+    --ui-accent-soft: 50 62 82;
+    --ui-accent-soft-fg: 186 212 246;
+    --ui-focus: 128 182 245;
+    --ui-ok: 126 206 148;
+    --ui-ok-bg: 32 60 46;
+    --ui-warn: 232 190 126;
+    --ui-warn-bg: 68 54 32;
+    --ui-err: 242 162 164;
+    --ui-err-bg: 76 40 46;
+    --ui-info: 201 208 218;
+    --ui-info-bg: 60 68 80;
+    --ui-violet: 201 208 218;
+    --ui-violet-bg: 60 68 80;
+    --ui-neutral: 201 208 218;
+    --ui-neutral-bg: 60 68 80;
+    --ui-cat-1: 128 182 245;
+    --ui-cat-2: 104 200 128;
+    --ui-cat-3: 240 166 108;
+    --ui-cat-4: 172 183 198;
+    --ui-cat-5: 104 200 212;
+    --ui-cat-6: 244 144 154;
+    --ui-cat-7: 134 158 206;
+    --ui-cat-8: 210 168 130;
+    --ui-hairline-a: 0.18;
+    --ui-e1: 0 1px 2px rgb(0 0 0 / 0.2);
+    --ui-e2: 0 8px 24px -8px rgb(0 0 0 / 0.5), 0 1px 3px rgb(0 0 0 / 0.3);
+    --ui-e3: 0 24px 64px -16px rgb(0 0 0 / 0.65), 0 4px 12px -4px rgb(0 0 0 / 0.35);
+    /* Form alanı karttan koyudur. Açılır yüzey ve pencere karttan bir basamak açıktır. */
+    --ui-well: 33 38 46;
+    --ui-pop: 48 55 65;
+    /* Akıştaki kart dolu renk değil, zeminin üstüne serilen ışık katıdır: her yerde aynı fark. */
+    --ui-lift: 200 214 232;
+    --ui-lift-a: 0.11;
+    --ui-lift-in: 0.05;
+    /* Eski açık yazı sınıfları üç yazı tonuna, iki açık mavi tek bağlantı mavisine iner. */
+    --pal-slate-50: 229 233 239;
+    --pal-slate-100: 229 233 239;
+    --pal-slate-200: 229 233 239;
+    --pal-slate-300: 201 208 218;
+    --pal-slate-400: 174 183 196;
+    --brand-300: 186 212 246;
+    --brand-400: 186 212 246;
+    /* Ortak koyu blok bu değerleri kendisi verdiği için burada yinelenir. */
+    --ui-glass-flow: 0;
+    --ui-glass-flow2: 1;
+    --ui-scrim-filter: none;
+    --ui-edge: 0 0 #0000;
+    --ui-canvas-base: rgb(var(--ui-bg));
+    --ui-canvas: none;
+  }
+
+  /* Eski gölge sınıfları üç basamağa iner */
+  [data-palette='modern'] .shadow-sm {
+    --tw-shadow: var(--ui-e1);
+  }
+  [data-palette='modern'] :is(.shadow, .shadow-md, .shadow-lg, .hover\:shadow-lg:hover) {
+    --tw-shadow: var(--ui-e2);
+  }
+  [data-palette='modern'] :is(.shadow-xl, .shadow-2xl) {
+    --tw-shadow: var(--ui-e3);
+  }
+
+  /* ---- 1. Yazı: sistem yazısı, 400/500/600, büyük harfli etiket yok ---- */
+  [data-palette='modern'] body {
+    font-family: var(--ui-font);
+  }
+  [data-palette='modern'] :is(.font-bold, .font-extrabold, .font-black) {
+    font-weight: 600;
+  }
+  [data-palette='modern'] :is(.uppercase, .label) {
+    text-transform: none;
+  }
+  [data-palette='modern']
+    :is(.uppercase, .label, .tracking-wide, .tracking-wider, .tracking-widest) {
+    letter-spacing: normal;
+  }
+  [data-palette='modern'] :is(.label, .btn, .gx-press, [role='tab']) {
+    font-weight: 500;
+  }
+
+  /* ---- 2. Denetimler ---- */
+  [data-palette='modern'] :is(.btn, .btn-primary, .btn-secondary, .btn-danger, .btn-ghost) {
+    border-radius: var(--ui-r-md);
+  }
+  [data-palette='modern'] .input {
+    min-height: 2rem;
+    border-radius: var(--ui-r-md);
+  }
+  /* Alan sınırı en az 3:1: saydam ve eski gri kenarlıklar tam tona çıkar. */
+  [data-palette='modern'] [class*='border-ui-field/'],
+  [data-palette='modern'] :is(input, select, textarea):is(.border-slate-200, .border-slate-300) {
+    border-color: rgb(var(--ui-field));
+  }
+  /* Düğmeyi yazısı tanıtır: sınırı alan sınırından sakindir. */
+  [data-palette='modern'] button:is(.border-ui-field, [class*='border-ui-field/']) {
+    border-color: rgb(var(--ui-control));
+  }
+  /* Elle boyanmış dolu mavi öğe de vurgu rengini ve onun yazı rengini alır. */
+  [data-palette='modern'] :is(.bg-brand-600, .bg-blue-600).text-white {
+    background-color: rgb(var(--ui-accent));
+    color: rgb(var(--ui-accent-fg));
+  }
+  [data-palette='modern'] button:is(.bg-brand-600, .bg-blue-600).text-white:hover:not(:disabled) {
+    background-color: rgb(var(--ui-accent-2));
+  }
+
+  /* ---- 3. Yüzeyler ---- (cam: theme-modern-glass.css) */
+  [data-palette='modern'].dark
+    :where(
+      .card,
+      :is(.bg-ui-surface, .dark\:bg-slate-900):not(button, a, input, select, textarea, option),
+      .hover\:bg-ui-surface:hover
+    ) {
+    background-image: linear-gradient(
+      rgb(var(--ui-lift) / calc((1 - var(--ui-glass-a)) * var(--ui-lift-a))) 0 0
+    );
+  }
+  /* Kart içindeki kutu ikinci kez aynı kadar açılmaz. */
+  [data-palette='modern'].dark
+    :where(.card, .bg-ui-surface, .dark\:bg-slate-900)
+    :where(.card, .bg-ui-surface, .dark\:bg-slate-900, .hover\:bg-ui-surface:hover) {
+    --ui-lift-a: var(--ui-lift-in);
+  }
+  /* Form alanı bulunduğu yüzeyden ayrılır ve doludur; seçim kutusu gibi duran başlık da öyledir. */
+  [data-palette='modern'] :is(input, select, textarea, summary.border-ui-field) {
+    --ui-surface: var(--ui-well);
+    --ui-glass-a: 1;
+  }
+  /* Kenar dinlenirken sakindir, üzerine gelince parlar; odakta vurgu rengini alır. */
+  [data-palette='modern']
+    :is(
+      :is(input, select, textarea):is(.border, .input):enabled,
+      input:is([type='checkbox'], [type='radio']):enabled:not(:checked, [role='switch']),
+      summary.border-ui-field
+    ):hover:not(:focus, [aria-invalid='true']) {
+    border-color: rgb(var(--ui-field-2));
+  }
+  /* Bağlantı ve kod tek mavidir. */
+  [data-palette='modern'].dark .text-ui-accent {
+    color: rgb(var(--ui-accent-soft-fg));
+  }
+  /* Koyuda dört ayrı beyaz yerine tek yazı rengi. */
+  [data-palette='modern'].dark
+    :is(.dark\:text-white, .text-slate-600:not([class*='dark:text-'])):not(
+      [class*='bg-brand'],
+      [class*='bg-blue']
+    ) {
+    color: rgb(var(--ui-text));
+  }
+  [data-palette='modern'] :is(option, optgroup) {
+    background-color: rgb(var(--ui-pop));
+  }
+  [data-palette='modern'] [role='dialog'].card h2:is(.text-lg, .text-xl) {
+    font-size: 0.9375rem;
+    line-height: 1.25rem;
+    letter-spacing: -0.005em;
+  }
+  /* Seçenek kartı: çizgisi sakindir; seçilince yalnız kenarı ve işareti renklenir. */
+  [data-palette='modern'] label.border:has(> input:is([type='radio'], [type='checkbox'])) {
+    border-color: rgb(var(--ui-line));
+  }
+  [data-palette='modern'] label.border:has(> input:is([type='radio'], [type='checkbox']):checked) {
+    border-color: rgb(var(--ui-accent) / 0.6);
+    background-color: rgb(var(--ui-accent) / 0.08);
+    color: rgb(var(--ui-text));
+  }
+  /* Akıştaki eski gölgeli kutu: gölge yerine ince çizgi. */
+  [data-palette='modern'] .bg-white:is(.shadow, .shadow-md):not(.fixed, .absolute) {
+    --tw-shadow: 0 0 0 1px rgb(var(--ui-hairline) / var(--ui-hairline-a));
+  }
+  /* Kart içinde kart: iç kart çerçevesini bırakır. */
+  [data-palette='modern'] .card .card {
+    border-color: transparent;
+    border-radius: 0;
+  }
+
+  /* ---- 5. Sekme ve bölmeli seçici ---- */
+  [data-palette='modern'] [role='tab'][aria-selected='true'] {
+    font-weight: 600;
+  }
+
+  /* ---- 5b. Rozet: kapsül, çizgisiz ---- */
+  [data-palette='modern']
+    span:is(.rounded-full, .rounded, .rounded-md):is(.px-1, .px-1\.5, .px-2, .px-2\.5):is(
+      .text-xs,
+      .text-\[11px\],
+      .text-\[10px\]
+    ) {
+    white-space: nowrap;
+    border-radius: 999px;
+    padding-inline: 0.5rem;
+  }
+  [data-palette='modern'] span.ring-1.ring-inset {
+    --tw-ring-color: transparent;
+    border-radius: 999px;
+  }
+
+  /* Saydamlıkla soluklaşan ikinci yazı okunur kalır. */
+  [data-palette='modern'] span:is(.opacity-60, .opacity-70):not([aria-hidden]) {
+    opacity: 1;
+    font-weight: 400;
+  }
+  [data-palette='modern'] button > span.opacity-40 {
+    opacity: 0.75;
+  }
+  /* 24 px altında kalan hedefler. Onay kutusu 16 px kalır, tıklama alanı büyür. */
+  [data-palette='modern'] input:is([type='checkbox'], [type='radio']):not(.sr-only) {
+    min-width: 1rem;
+    min-height: 1rem;
+  }
+  /* Onay kutuları büyüyünce kısa seçenek satırı ikiye bölünmesin. */
+  [data-palette='modern'] legend + .flex-wrap.gap-2 {
+    gap: 0 0.25rem;
+  }
+  /* Satır içi simge düğmesi satırı uzatmaz. */
+  @media not all and (pointer: coarse) {
+    [data-palette='modern'] td .btn-ghost {
+      min-height: 1.75rem;
+    }
+  }
+  [data-palette='modern'] button {
+    min-width: 1.5rem;
+  }
+  [data-palette='modern'] .gx-hit {
+    display: inline-flex;
+    min-width: 1.5rem;
+    min-height: 1.5rem;
+    align-items: center;
+    justify-content: center;
+  }
+  [data-palette='modern'] input[type='file'] {
+    min-height: 1.5rem;
+  }
+
+  /* Harita zemini satır içi renkle gelir (indirilen görsel onu kullanır); ekranda tema zemini. */
+  [data-palette='modern'] .gx-mindmap {
+    background: rgb(var(--ui-surface-2)) !important;
+  }
+  [data-palette='modern'] .gx-mindmap-zoom {
+    background-color: rgb(var(--ui-surface));
+    color: rgb(var(--ui-text));
+  }
+
+  /* Komut kutusunda tek alan vardır ve odak hep oradadır: imleç yeter, çizgi çizilmez. */
+  [data-palette='modern'] .gx-palette-shade [role='combobox']:is(:focus, :focus-visible) {
+    outline: none;
+    border-color: transparent;
+    box-shadow: none;
+  }
+
+  /* ---- 6. Bildirim: zemin düz, yalnız simge renklenir ---- */
+  [data-palette='modern'] .gx-toast {
+    width: min(24rem, calc(100vw - 2rem));
+    font-size: 0.8125rem;
+    font-weight: 500;
+    line-height: 1.25rem;
+  }
+  [data-palette='modern'] .gx-toast > [data-toast-mark] {
+    display: inline-flex;
+    flex: none;
+    padding-top: 0.125rem;
+    color: rgb(var(--ui-ok));
+  }
+  [data-palette='modern'] .gx-toast[data-kind='error'] > [data-toast-mark] {
+    color: rgb(var(--ui-err));
+  }
+  [data-palette='modern'] .gx-toast[data-kind='warning'] > [data-toast-mark] {
+    color: rgb(var(--ui-warn));
+  }
+  [data-palette='modern'] .gx-toast[data-kind='info'] > [data-toast-mark] {
+    color: rgb(var(--ui-info));
+  }
+  /* En yeni üç bildirim görünür; biri kapanınca öncekiler geri gelir. */
+  [data-palette='modern'] .gx-toast:nth-last-child(n + 4) {
+    display: none;
+  }
+  /* Onay işaretini durum simgesi verir. */
+  [data-palette='modern'] .gx-toast [data-toast-mark] + span > .gx-pop {
+    display: none;
+  }
+
+  /* ---- 7. Kabuk ---- */
+  [data-palette='modern'] .gx-rail-toggle {
+    height: 2rem;
+    border-color: transparent;
+    background-color: transparent;
+    color: rgb(var(--ui-text-3));
+    font-size: 0.75rem;
+    font-weight: 500;
+    letter-spacing: normal;
+  }
+  [data-palette='modern'] .gx-rail-toggle:is(:hover, :focus-visible) {
+    background-color: rgb(var(--ui-surface-3));
+    color: rgb(var(--ui-text));
+  }
+  [data-palette='modern'] .gx-rail-toggle > span {
+    text-transform: lowercase;
+  }
+  [data-palette='modern'] .gx-rail-toggle > span::first-letter {
+    text-transform: uppercase;
+  }
+  [data-palette='modern'] :is(.gx-rail-button, #admin-menu nav button) {
+    font-size: 0.8125rem;
+    font-weight: 400;
+    color: rgb(var(--ui-text));
+  }
+  [data-palette='modern'] :is(.gx-rail-button, #admin-menu nav button)[aria-current='page'] {
+    font-weight: 500;
+    color: rgb(var(--ui-accent-soft-fg));
+  }
+  [data-palette='modern'] .gx-rail-icon,
+  [data-palette='modern'] #admin-menu nav button > svg {
+    color: rgb(var(--ui-text-2));
+  }
+  [data-palette='modern'] [aria-current='page'] > :is(.gx-rail-icon, svg) {
+    color: inherit;
+  }
+  @media not all and (pointer: coarse) {
+    [data-palette='modern'] .gx-rail .gx-rail-button {
+      min-height: 2rem;
+      padding-block: 0.25rem;
+    }
+    [data-palette='modern'] #admin-menu nav button {
+      min-height: 2rem;
+      padding: 0.25rem 0.5rem;
+      gap: 0.5rem;
+    }
+  }
+  /* Ağaç çizgileri yerine yalnız girinti. */
+  [data-palette='modern'] :is(.gx-rail-children, .gx-rail-button[data-nested])::before {
+    content: none;
+  }
+  [data-palette='modern'] .gx-rail-children {
+    padding-left: 1.25rem;
+    margin-block: 0.125rem 0.25rem;
+  }
+  @media (min-width: 768px) {
+    [data-palette='modern'] .gx-admin-rail {
+      width: 14rem;
+    }
+  }
+
+  /* Sayfa sekmeleri 36 px. */
+  [data-palette='modern'] .gx-subnav button {
+    font-weight: 500;
+  }
+
+  /* Sayaç 12 px. Geçici "önceki sayfa" izi yok: yol satırı aynı bilgiyi verir. */
+  [data-palette='modern'] :is(.gx-rail-corner, .gx-work-count) {
+    font-size: 0.75rem;
+    font-weight: 600;
+  }
+  [data-palette='modern'] .gx-back-trace {
+    display: none;
+  }
+
+  /* ---- 7b. Dar ekran ---- */
+  /* Tam yükseklik sayfası dar ekranda tek sütuna iner: kendi içinde kayar, kenar boşluğu alır. */
+  [data-palette='modern'] #main-content[data-fill='true']:has(> .space-y-4) {
+    overflow-y: auto;
+    padding-inline: 0.75rem;
+    padding-bottom: 1.5rem;
+  }
+  /* Telefonda sağa yapışan işlem sütunu başlığı örtmez, satırla birlikte kayar. */
+  @media (max-width: 639px) {
+    [data-palette='modern'] table :is(th, td).sticky.right-0 {
+      position: static;
+      box-shadow: none;
+    }
+  }
+  /* Alçak pencerede (%200 yakınlaştırma) harita sıfıra inmez, sayfa kayar. */
+  @media (max-height: 560px) {
+    [data-palette='modern']
+      #main-content:has(> .gx-window-map:not([data-window-backdrop]) > .gx-map-page) {
+      overflow-y: auto;
+    }
+    [data-palette='modern'] .gx-window-map:not([data-window-backdrop]):has(> .gx-map-page),
+    [data-palette='modern'] .gx-window-map:not([data-window-backdrop]) > .gx-map-page {
+      height: auto;
+      flex-shrink: 0;
+    }
+    [data-palette='modern']
+      .gx-window-map:not([data-window-backdrop])
+      > .gx-map-page
+      > [data-testid='document-map'] {
+      flex: none;
+      height: 20rem;
+    }
+  }
+  /* Yana kayan kap, içindeki gizli metnin de sınırıdır; sayfa yana taşmaz. */
+  [data-palette='modern'] :where(#main-content :is(.overflow-x-auto, .overflow-auto)) {
+    position: relative;
+  }
+  [data-palette='modern'] [role='tablist'].inline-flex {
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  [data-palette='modern'] [role='tablist'].inline-flex > button {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+
+  /* ---- 8. Sayfa başlığı satırı: kutu değil, sayfanın üst satırı ---- */
+  [data-palette='modern'] .gx-page-bar:not(.gx-editor-bar) {
+    border-color: transparent;
+    border-radius: 0;
+    background-color: transparent;
+    min-height: var(--ui-h-bar);
+    padding-block: 0;
+    padding-inline: 0;
+  }
+  /* Yönetimde üst çubuk yoktur: başlık satırı yan panelin üst kenarından başlar. */
+  [data-palette='modern'] .gx-admin .gx-page-bar.gx-page-bar:not(.gx-editor-bar) {
+    padding-top: 0.5rem;
+  }
+  [data-palette='modern'] .gx-admin #main-content {
+    padding-top: 0.75rem;
+  }
+  [data-palette='modern'] .gx-page-bar :is(h1, h2):not(.sr-only) {
+    font-size: 1.0625rem;
+    font-weight: 600;
+    line-height: 1.5rem;
+    letter-spacing: -0.01em;
+  }
+
+  /* Kenar boşluğu olmayan tam genişlik sayfada satır kendi boşluğunu taşır. */
+  [data-palette='modern'] .gx-page-bar.mb-2.shrink-0 {
+    padding-inline: 0.75rem;
+  }
+  [data-palette='modern'] .gx-admin-rail ~ div > .gx-page-bar {
+    padding-inline: 1rem;
+  }
+  @media (min-width: 640px) {
+    [data-palette='modern'] .gx-admin-rail ~ div > .gx-page-bar {
+      padding-inline: 1.5rem;
+    }
+  }
+
+  /* Kayıt panelinin bölümleri kart değil, aralarında çizgi olan başlıklardır. */
+  [data-palette='modern'] .gx-panel-section {
+    border-width: 0 0 1px;
+    border-radius: 0;
+  }
+  [data-palette='modern'] .gx-panel-section > div {
+    border-top: 0;
+    padding-top: 0.25rem;
+  }
+
+  /*
+   * ---- 8b. Hata, uyarı ve sonuç bloğu: renksiz yüzey, ince kenar, düz yazı ----
+   * Durumu soldaki nokta (varsa bloğun kendi simgesi) söyler. Rozet, silme düğmesi ve metin farkı
+   * blok değildir, kendi rengini korur.
+   */
+  [data-palette='modern']
+    :is(
+      :is(p, div, section, ul, li, label):is(.bg-ui-err-bg, .bg-ui-warn-bg, .bg-ui-ok-bg):not(
+          .px-2.py-1,
+          .rounded-full,
+          .gx-badge,
+          [data-edition]
+        ),
+      [role='alert']:is(.bg-rose-50, .bg-red-50, .bg-amber-50):not(.gx-toast),
+      .ap-note
+    ) {
+    border-color: rgb(var(--ui-line));
+    background: rgb(var(--ui-surface-2));
+    color: rgb(var(--ui-text));
+  }
+  [data-palette='modern']
+    :is(
+      :is(p, div, section, ul, label):is(.bg-ui-err-bg, .bg-ui-warn-bg, .bg-ui-ok-bg):not(
+          .px-2.py-1,
+          .rounded-full,
+          .gx-badge,
+          [data-edition]
+        ),
+      [role='alert']:is(.bg-rose-50, .bg-red-50, .bg-amber-50):not(.gx-toast),
+      .ap-note
+    ):not(:has(> svg:first-child)) {
+    padding-inline-start: 1.75rem;
+    background-image: radial-gradient(closest-side, rgb(var(--gx-note)) 82%, transparent);
+    background-position: -1rem var(--gx-note-y, calc(0.5lh - 3px));
+    background-size: 6px 6px;
+    background-repeat: no-repeat;
+    background-origin: content-box;
+  }
+  /* Tek satırlık blokta nokta satırın ortasındadır. */
+  [data-palette='modern'] :is(p, div).items-center:is(.bg-ui-err-bg, .bg-ui-warn-bg, .bg-ui-ok-bg) {
+    --gx-note-y: 50%;
+  }
+  [data-palette='modern'] :is(.bg-ui-err-bg, .bg-rose-50, .bg-red-50, .ap-note--error) {
+    --gx-note: var(--ui-err);
+  }
+  [data-palette='modern'] :is(.bg-ui-warn-bg, .bg-amber-50, .ap-note--warn) {
+    --gx-note: var(--ui-warn);
+  }
+  [data-palette='modern'] :is(.bg-ui-ok-bg, .ap-note--ok) {
+    --gx-note: var(--ui-ok);
+  }
+  [data-palette='modern'] .ap-note:not(.ap-note--error, .ap-note--warn, .ap-note--ok) {
+    --gx-note: var(--ui-text-3);
+  }
+  [data-palette='modern']
+    :is(p, div, section):is(.bg-ui-err-bg, .bg-ui-warn-bg, .bg-ui-ok-bg)
+    > svg:first-child {
+    color: rgb(var(--gx-note));
+  }
+  [data-palette='modern']
+    :is(p, div, section):is(.bg-ui-err-bg, .bg-ui-warn-bg, .bg-ui-ok-bg)
+    > button.border-current {
+    border-color: rgb(var(--ui-line));
+    border-radius: var(--ui-r-pill);
+  }
+  /* ---- 9. Tablo: yatay çizgi, sakin başlık ---- */
+  [data-palette='modern'] thead th {
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: rgb(var(--ui-text-2));
+  }
+
+  /* Seçili satır menüdeki seçili hapla aynı tondadır. */
+  [data-palette='modern'].dark .dc-row[aria-pressed='true'] {
+    background: var(--ui-glass-pill);
+  }
+
+  /* Aşama rozeti öbür renksiz rozetlerle aynı tondadır. */
+  [data-palette='modern'] .gx-badge.bg-ui-surface-2 {
+    background-color: rgb(var(--ui-neutral-bg));
+  }
+
+  /* Üzerine gelinen ve menüsü açık satır çerçeve değil zemin alır; yapışık hücre satırla aynı. */
+  [data-palette='modern'] tbody tr:hover > td.sticky {
+    background-color: rgb(var(--ui-surface-2));
+  }
+  [data-palette='modern'] :is(tbody tr, li)[data-context-active] {
+    outline: none;
+  }
+  [data-palette='modern'] :is(tbody tr[data-context-active] > td, li[data-context-active]) {
+    background-color: rgb(var(--ui-surface-2));
+  }
+  /* Üç nokta düğmesi üzerine gelmeden de görünür. */
+  [data-palette='modern'] .ml-row-actions {
+    opacity: 1;
+    transform: none;
+  }
+
+  /* ---- 9b. Grafik: metin tonları yerine grafik tonları ---- */
+  [data-palette='modern'] .qv-chart svg {
+    --ui-accent: var(--ui-cat-1);
+    --ui-ok: var(--ui-cat-2);
+    --ui-warn: var(--ui-cat-3);
+    --ui-violet: var(--ui-cat-4);
+    --ui-info: var(--ui-cat-5);
+    --ui-err: var(--ui-cat-6);
+    --ui-neutral: var(--ui-field);
+  }
+
+  /* Diyagramda seçim ve akış rengi temadan gelir; beyaz çıktıda bugünkü değer kalır. */
+  [data-palette='modern'] .diagram-selection:not([data-white='true']) {
+    stroke: rgb(var(--ui-accent));
+  }
+
+  /* ---- 9c. Doküman düzeyi ve ürün ağacı renkleri: mor yok ---- */
+  html:root[data-palette='modern'] {
+    --lvl-tid: 139 74 0;
+    --lvl-sgd: 26 74 176;
+    --lvl-asgd: 66 82 104;
+    --lvl-tdap: 168 24 56;
+    --lvl-tad: 12 102 93;
+    --pt-c-2: 0 124 150;
+    --pt-t-2: 212 240 247;
+    --pt-i-2: 0 74 96;
+  }
+  html:root.dark[data-palette='modern'] {
+    /* Koyuda düzey, dal ve çerçeve renkleri sakindir: ayırt edilir, parlamaz. */
+    --lvl-tid: 236 196 134;
+    --lvl-sgd: 164 200 246;
+    --lvl-asgd: 190 204 222;
+    --lvl-tdap: 240 178 186;
+    --lvl-tad: 126 206 190;
+    --pt-c-1: 122 174 240;
+    --pt-c-2: 104 184 208;
+    --pt-c-3: 104 192 148;
+    --pt-c-4: 228 184 104;
+    --pt-c-5: 236 134 150;
+    --pt-c-6: 160 172 190;
+    --dm-col-blue: 122 174 240;
+    --dm-tint-blue: 36 62 108;
+    --dm-col-green: 104 192 148;
+    --dm-tint-green: 24 72 58;
+    --dm-col-amber: 228 184 104;
+    --dm-tint-amber: 96 62 26;
+    --dm-col-rose: 236 134 150;
+    --dm-tint-rose: 108 38 58;
+    --dm-col-violet: 168 150 228;
+    --dm-tint-violet: 68 48 118;
+    --dm-col-slate: 160 172 190;
+    --dm-tint-slate: 56 68 86;
+    --pt-t-1: 44 66 104;
+    --pt-i-1: 206 224 248;
+    --pt-t-2: 30 66 78;
+    --pt-i-2: 200 230 238;
+    --pt-t-3: 28 70 56;
+    --pt-i-3: 204 234 218;
+    --pt-t-4: 92 62 30;
+    --pt-i-4: 244 226 190;
+    --pt-t-5: 98 42 58;
+    --pt-i-5: 246 214 218;
+    --pt-t-6: 58 70 88;
+    --pt-i-6: 218 225 234;
+  }
+
+  /* ---- 10. Dikkat çeken yanıp sönme yok (öbür hareket: theme-modern-glass.css) ---- */
+  [data-palette='modern'] :is(.gx-pulse, .tm-target-glow) {
+    animation: none;
+  }
+}

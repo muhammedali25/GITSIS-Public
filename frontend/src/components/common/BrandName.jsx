@@ -1,4 +1,4 @@
-// Uygulama adı ve altında sağa yaslı sürüm numarası (tek yerden yönetilir).
+// Uygulama adı ve altında, adla aynı çizgide başlayan sürüm numarası (tek yerden yönetilir).
 import { useLang } from '../../context/LanguageContext.jsx'
 import { APP_VERSION } from '../../utils/appVersion.js'
 
@@ -9,7 +9,7 @@ export default function BrandName({ as: Tag = 'span', className = 'inline-flex',
       <Tag className={nameClassName}>{t('app.name')}</Tag>
       <span
         data-testid="app-version"
-        className="self-end text-xs font-medium tabular-nums text-ui-text-3"
+        className="self-start text-xs font-medium tabular-nums text-ui-text-3"
       >
         v{APP_VERSION}
       </span>

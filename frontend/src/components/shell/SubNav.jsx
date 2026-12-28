@@ -6,6 +6,7 @@
 // ============================================================================
 import { useLang } from '../../context/LanguageContext.jsx'
 import { useAuth } from '../../context/AuthContext.jsx'
+import { useThemeTraits } from '../../utils/themeTraits.js'
 import { Menu } from '../ui/index.js'
 import { IconChevron, IconComponent, IconPlus } from '../common/Icons.jsx'
 import { PAGE_ICONS } from '../common/actionIcons.js'
@@ -60,7 +61,10 @@ export default function SubNav({
   const comps = showComponents ? flattenComponents(componentEntries) : []
   const compActive = comps.some((c) => c.key === active)
   const visible = items.length > 1 || comps.length > 0 || Boolean(onManageMenu)
-  const activeLine = useWorkTabMotion(visible && workTabs ? active : null)
+  // Camlı temada seçim göstergesi bütün şeritlerde kayan bir damladır.
+  const { glass } = useThemeTraits()
+  const line = workTabs || glass
+  const activeLine = useWorkTabMotion(visible && line ? active : null)
   if (!visible) return null
   const docItems = items.filter(isDocItem)
   const activeDocId = String(active || '').startsWith('spec-doc:') ? String(active).slice(9) : null
@@ -72,11 +76,11 @@ export default function SubNav({
       aria-label={t('shell.subnav')}
       data-testid="shell-subnav"
       data-work-tabs={workTabs || undefined}
-      className="flex h-10 shrink-0 items-stretch gap-0.5 overflow-x-auto overflow-y-hidden border-b border-ui-line bg-ui-surface px-2 sm:px-3"
+      className="gx-subnav flex h-9 shrink-0 items-stretch gap-0.5 overflow-x-auto overflow-y-hidden border-b border-ui-line bg-ui-surface px-2 sm:px-3"
     >
       {items.map((it) => {
         const isActive = active === it.id
-        const border = isActive && !workTabs ? 'border-ui-accent' : 'border-transparent'
+        const border = isActive && !line ? 'border-ui-accent' : 'border-transparent'
         const Icon = SECTION_ICONS[it.pageKey] || PAGE_ICONS[it.pageKey]
         if (needsSwitcher && isDocItem(it)) {
           if (!switcherDrawn) {
@@ -109,6 +113,7 @@ export default function SubNav({
             aria-current={isActive ? 'page' : undefined}
             title={it.title || undefined}
             data-testid={`subnav-${it.id}`}
+            data-icon-only={workTabs && Icon ? '' : undefined}
             className={`ui-focus -mb-px inline-flex shrink-0 items-center border-b-2 px-3 text-[13px] font-semibold transition-colors ${border} ${
               isActive ? 'text-ui-accent-soft-fg' : 'text-ui-text-2 hover:text-ui-text'
             }`}
@@ -116,7 +121,7 @@ export default function SubNav({
             {Icon && <Icon size={14} className="mr-1.5 shrink-0" />}
             {it.label}
             {badges[it.id] && <WorkBadge value={badges[it.id]} />}
-            {workTabs && (
+            {line && (
               <span
                 ref={isActive ? activeLine : null}
                 className="gx-work-tab-line"

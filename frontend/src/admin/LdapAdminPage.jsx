@@ -3,14 +3,25 @@ import { useAuth } from '../context/AuthContext.jsx'
 import { useLang } from '../context/LanguageContext.jsx'
 import { isSystemAdmin } from '../utils/capabilities.js'
 import useUnsavedGuard from '../hooks/useUnsavedGuard.jsx'
+import FormCard from '../components/common/FormCard.jsx'
+import { BAR_ICONS } from '../components/common/actionIcons.js'
+import { IconChevron, IconTrash } from '../components/common/Icons.jsx'
+import { FORM_GRID, TEXTAREA } from '../components/common/pageClasses.js'
+import { Button, Input, Select } from '../components/ui/index.js'
+import { AdminCheck, AdminFormBar, AdminLoading, AdminNote } from './AdminParts.jsx'
+import AdminSlot from './AdminSlot.jsx'
 import ReasonModal from '../components/common/ReasonModal.jsx'
 import {
   getLdapStatus,
   testLdapConnection,
   saveLdapSettings,
   resetLdapSettings,
+  listSystemRoles,
 } from '../services/adminService.js'
+import { roleDisplayName } from '../utils/roles.js'
 
+const LABEL = 'mb-1 block text-xs font-semibold text-ui-text-2'
+const HINT = 'mt-1 text-xs text-ui-text-3'
 const emptyForm = {
   enabled: false,
   url: '',
@@ -25,7 +36,7 @@ const emptyForm = {
   idAttribute: 'objectGUID',
   nameAttribute: 'displayName',
   groupAttribute: 'memberOf',
-  defaultRole: 'developer',
+  defaultRole: 'reader',
   localUsers: '',
   timeout: 5000,
   connectTimeout: 5000,
@@ -48,6 +59,7 @@ export default function LdapAdminPage() {
   const { t } = useLang()
   const [status, setStatus] = useState(null)
   const [form, setForm] = useState(emptyForm)
+  const [roles, setRoles] = useState([])
   const [error, setError] = useState('')
   const [busy, setBusy] = useState('')
   const [notice, setNotice] = useState('')
@@ -77,6 +89,18 @@ export default function LdapAdminPage() {
     return () => {
       active = false
     }
+  }, [isAdmin])
+  // Rol listesi gelmezse kayıtlı roller seçimde kalır.
+  useEffect(() => {
+    if (!isAdmin) return
+    let active = true
+    listSystemRoles()
+      .then((list) => active && Array.isArray(list) && setRoles(list))
+      .catch(() => active && setError(t('member.rolesLoadError')))
+    return () => {
+      active = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isAdmin])
 
   if (!isAdmin) return <p>{t('admin.unauthorized')}</p>
@@ -181,12 +205,11 @@ export default function LdapAdminPage() {
   }
   const textField = (key, options = {}) => (
     <div key={key}>
-      <label className="label" htmlFor={`ldap-${key}`}>
+      <label className={LABEL} htmlFor={`ldap-${key}`}>
         {t(`admin.ldap.${key}`)}
       </label>
-      <input
+      <Input
         id={`ldap-${key}`}
-        className="input"
         type="text"
         value={form[key]}
         onChange={(event) => edit(key, event.target.value)}
@@ -194,13 +217,30 @@ export default function LdapAdminPage() {
       />
     </div>
   )
+  // Eski ya da kapalı rol yalnız kayıtlı değer olarak görünür.
+  const roleSelect = (value, onChange, props, offered = () => true) => {
+    const options = roles.filter((r) => r.isActive && !r.legacy && offered(r))
+    const saved = value && !options.some((r) => r.key === value)
+    const name = (key) => roleDisplayName(key, roles.find((r) => r.key === key)?.name, t)
+    return (
+      <Select value={value} onChange={(event) => onChange(event.target.value)} {...props}>
+        {!value && <option value="">{t('member.pickRole')}</option>}
+        {saved && <option value={value}>{name(value)}</option>}
+        {options.map((r) => (
+          <option key={r.key} value={r.key}>
+            {name(r.key)}
+          </option>
+        ))}
+      </Select>
+    )
+  }
+  const isLegacy = (key) => Boolean(roles.find((r) => r.key === key)?.legacy)
   const rowsEditor = (key) => (
     <div className="space-y-2">
-      <h3 className="text-sm font-semibold">{t('admin.ldap.roleMap')}</h3>
+      <h3 className="text-xs font-semibold text-ui-text-2">{t('admin.ldap.roleMap')}</h3>
       {form[key].map((row, index) => (
         <div key={index} className="grid grid-cols-[minmax(0,2fr)_minmax(0,1fr)_auto] gap-2">
-          <input
-            className="input"
+          <Input
             aria-label={t('admin.ldap.groupDn') + ` ${key} ${index + 1}`}
             placeholder="CN=Engineers,OU=Groups,DC=example,DC=org"
             value={row.group}
@@ -213,23 +253,19 @@ export default function LdapAdminPage() {
               )
             }
           />
-          <input
-            className="input"
-            aria-label={t('admin.ldap.groupRole') + ` ${index + 1}`}
-            placeholder="developer"
-            value={row.value}
-            onChange={(event) =>
+          {roleSelect(
+            row.value,
+            (value) =>
               edit(
                 key,
-                form[key].map((item, i) =>
-                  i === index ? { ...item, value: event.target.value } : item,
-                ),
-              )
-            }
-          />
+                form[key].map((item, i) => (i === index ? { ...item, value } : item)),
+              ),
+            { 'aria-label': t('admin.ldap.groupRole') + ` ${index + 1}` },
+          )}
           <button
             type="button"
-            className="btn-secondary"
+            data-icon-only=""
+            className="btn-ghost"
             aria-label={t('admin.ldap.removeMapping') + ` ${key} ${index + 1}`}
             onClick={() =>
               edit(
@@ -238,49 +274,37 @@ export default function LdapAdminPage() {
               )
             }
           >
-            ×
+            <IconTrash size={16} />
           </button>
         </div>
       ))}
-      <button
-        type="button"
-        className="btn-secondary text-xs"
-        onClick={() => edit(key, [...form[key], { group: '', value: '' }])}
-      >
+      <Button onClick={() => edit(key, [...form[key], { group: '', value: '' }])}>
         {t('admin.ldap.addRole')}
-      </button>
+      </Button>
     </div>
   )
   return (
-    <div className="max-w-4xl space-y-4">
-      <div className="flex items-center justify-between gap-3">
-        <p className="text-sm text-slate-500">{t('admin.ldap.configHint')}</p>
-        <button
-          type="button"
-          className="btn-secondary shrink-0"
-          disabled={Boolean(busy)}
-          onClick={reload}
-        >
+    <div className="space-y-3">
+      <AdminSlot name="action">
+        <Button data-icon-only="" disabled={Boolean(busy)} onClick={reload}>
+          <BAR_ICONS.refresh size={17} />
           {t('admin.ldap.reload')}
-        </button>
-      </div>
+        </Button>
+      </AdminSlot>
       {unreadable && (
-        <div
+        <AdminNote
           role="alert"
           data-testid="ldap-unreadable"
-          className="card space-y-3 border border-amber-300 text-amber-800 dark:text-amber-300"
+          className="py-3"
+          action={
+            <Button data-testid="ldap-reset-open" onClick={() => setResetOpen(true)}>
+              {t('admin.ldap.resetSettings')}
+            </Button>
+          }
         >
-          <p className="font-semibold">{t('admin.ldap.unreadableTitle')}</p>
-          <p className="text-sm">{t('admin.ldap.unreadableBody')}</p>
-          <button
-            type="button"
-            className="btn-danger"
-            data-testid="ldap-reset-open"
-            onClick={() => setResetOpen(true)}
-          >
-            {t('admin.ldap.resetSettings')}
-          </button>
-        </div>
+          <span className="block font-semibold">{t('admin.ldap.unreadableTitle')}</span>
+          <span className="mt-1 block text-ui-text-2">{t('admin.ldap.unreadableBody')}</span>
+        </AdminNote>
       )}
       <ReasonModal
         open={resetOpen}
@@ -304,88 +328,99 @@ export default function LdapAdminPage() {
           }
         }}
       />
-      {error && (
-        <div role="alert" className="card flex items-center justify-between gap-3 text-rose-600">
-          <span>{error}</span>
-          {!status && (
-            <button type="button" className="btn-secondary btn-sm" onClick={reload}>
+      {!status && error && (
+        <AdminNote
+          tone="err"
+          role="alert"
+          action={
+            <Button size="sm" onClick={reload}>
               {t('app.retry')}
-            </button>
-          )}
-        </div>
+            </Button>
+          }
+        >
+          {error}
+        </AdminNote>
       )}
-      {notice && (
-        <p role="status" className="card text-emerald-600">
+      {!status && notice && (
+        <AdminNote tone="ok" role="status">
           {t(notice)}
-        </p>
+        </AdminNote>
       )}
-      {!status && !error && !unreadable && <p className="card">{t('admin.loading')}</p>}
+      {!status && !error && !unreadable && <AdminLoading />}
       {status && (
         <form
           onSubmit={(event) => {
             event.preventDefault()
             run('save')
           }}
-          className="space-y-4"
+          className="space-y-3"
         >
-          <fieldset disabled={Boolean(busy)} className="card space-y-5">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 className="font-bold">{t('admin.ldap.connection')}</h2>
-                <p className="mt-1 text-xs text-slate-500">
-                  {t(status.enabled ? 'admin.ldap.enabled' : 'admin.ldap.disabled')}
-                </p>
+          <fieldset disabled={Boolean(busy)} className={FORM_GRID}>
+            <FormCard
+              id="ldap-connection-title"
+              title={t('admin.ldap.connection')}
+              intro={t(status.enabled ? 'admin.ldap.enabled' : 'admin.ldap.disabled')}
+            >
+              <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_11rem]">
+                {textField('url', {
+                  placeholder: form.startTLS
+                    ? 'ldap://ad.example.org:389'
+                    : 'ldaps://ad.example.org:636',
+                  required: form.enabled,
+                })}
+                <div>
+                  <label className={LABEL} htmlFor="ldap-transport">
+                    {t('admin.ldap.transport')}
+                  </label>
+                  <Select
+                    id="ldap-transport"
+                    value={form.startTLS ? 'starttls' : 'ldaps'}
+                    onChange={(event) => {
+                      const startTLS = event.target.value === 'starttls'
+                      edit('startTLS', startTLS)
+                      edit(
+                        'url',
+                        form.url.replace(/^ldaps?:\/\//i, startTLS ? 'ldap://' : 'ldaps://'),
+                      )
+                    }}
+                  >
+                    <option value="ldaps">LDAPS (636)</option>
+                    <option value="starttls">StartTLS (389)</option>
+                  </Select>
+                </div>
               </div>
-              <label className="flex cursor-pointer items-center gap-2 text-sm font-semibold">
-                <input
-                  type="checkbox"
-                  checked={form.enabled}
-                  onChange={(event) => edit('enabled', event.target.checked)}
-                />
-                {t('admin.ldap.enable')}
-              </label>
-            </div>
-            <div className="grid gap-4 md:grid-cols-2">
-              {textField('url', {
-                placeholder: form.startTLS
-                  ? 'ldap://ad.example.org:389'
-                  : 'ldaps://ad.example.org:636',
-                required: form.enabled,
-              })}
-              <div>
-                <label className="label" htmlFor="ldap-transport">
-                  {t('admin.ldap.transport')}
+              <div className="flex flex-1 flex-col">
+                <label className={LABEL} htmlFor="ldap-caPem">
+                  {t('admin.ldap.caPem')}
                 </label>
-                <select
-                  id="ldap-transport"
-                  className="input"
-                  value={form.startTLS ? 'starttls' : 'ldaps'}
-                  onChange={(event) => {
-                    const startTLS = event.target.value === 'starttls'
-                    edit('startTLS', startTLS)
-                    edit(
-                      'url',
-                      form.url.replace(/^ldaps?:\/\//i, startTLS ? 'ldap://' : 'ldaps://'),
-                    )
-                  }}
-                >
-                  <option value="ldaps">LDAPS (636)</option>
-                  <option value="starttls">StartTLS (389)</option>
-                </select>
+                <textarea
+                  id="ldap-caPem"
+                  className={`${TEXTAREA} min-h-20 flex-1 resize-none`}
+                  rows={3}
+                  placeholder="-----BEGIN CERTIFICATE-----"
+                  value={form.caPem}
+                  onChange={(event) => edit('caPem', event.target.value)}
+                />
+                <p className={HINT}>{t('admin.ldap.caHint')}</p>
               </div>
+            </FormCard>
+            <FormCard
+              id="ldap-service-title"
+              title={t('admin.ldap.service')}
+              intro={t('admin.ldap.directoryUsers', { count: status.directoryUsers })}
+            >
               {textField('baseDn', { placeholder: 'DC=example,DC=org', required: form.enabled })}
               {textField('bindDn', {
                 placeholder: 'CN=gitsis-service,OU=Services,DC=example,DC=org',
                 required: form.enabled,
                 autoComplete: 'off',
               })}
-              <div className="md:col-span-2">
-                <label className="label" htmlFor="ldap-bindPassword">
+              <div>
+                <label className={LABEL} htmlFor="ldap-bindPassword">
                   {t('admin.ldap.bindPassword')}
                 </label>
-                <input
+                <Input
                   id="ldap-bindPassword"
-                  className="input"
                   type="password"
                   autoComplete="new-password"
                   value={form.bindPassword}
@@ -393,38 +428,23 @@ export default function LdapAdminPage() {
                   placeholder={form.hasBindPassword ? t('admin.ldap.passwordSaved') : ''}
                   onChange={(event) => edit('bindPassword', event.target.value)}
                 />
-                <p className="mt-1 text-xs text-slate-500">{t('admin.ldap.passwordHint')}</p>
+                <p className={HINT}>{t('admin.ldap.passwordHint')}</p>
               </div>
-              <div className="md:col-span-2">
-                <label className="label" htmlFor="ldap-caPem">
-                  {t('admin.ldap.caPem')}
-                </label>
-                <textarea
-                  id="ldap-caPem"
-                  className="input min-h-24 font-mono text-xs"
-                  rows={3}
-                  placeholder="-----BEGIN CERTIFICATE-----"
-                  value={form.caPem}
-                  onChange={(event) => edit('caPem', event.target.value)}
-                />
-                <p className="mt-1 text-xs text-slate-500">{t('admin.ldap.caHint')}</p>
-              </div>
-            </div>
+            </FormCard>
           </fieldset>
-          <details className="card">
-            <summary className="cursor-pointer text-sm font-semibold">
+          <details className="card group">
+            <summary className="ui-focus flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-xl px-4 text-sm font-bold text-ui-text [&::-webkit-details-marker]:hidden">
               {t('admin.ldap.advanced')}
+              <span className="ml-auto text-ui-text-3 group-open:rotate-90">
+                <IconChevron size={16} />
+              </span>
             </summary>
-            <fieldset disabled={Boolean(busy)} className="mt-5 space-y-5">
-              <div className="grid gap-4 md:grid-cols-2">
-                {[
-                  'usernameAttribute',
-                  'idAttribute',
-                  'nameAttribute',
-                  'groupAttribute',
-                  'defaultRole',
-                ].map((key) => textField(key))}
-                <div className="md:col-span-2">{textField('searchFilter')}</div>
+            <fieldset disabled={Boolean(busy)} className="space-y-3 px-4 pb-4 pt-1">
+              <div className="grid gap-3 md:grid-cols-2">
+                {textField('usernameAttribute')}
+                {textField('idAttribute')}
+                {textField('nameAttribute')}
+                {textField('groupAttribute')}
                 {textField('timeout', { type: 'number', min: 100, max: 30000, required: true })}
                 {textField('connectTimeout', {
                   type: 'number',
@@ -432,51 +452,82 @@ export default function LdapAdminPage() {
                   max: 30000,
                   required: true,
                 })}
+                {textField('searchFilter')}
+                <div>
+                  <label className={LABEL} htmlFor="ldap-defaultRole">
+                    {t('admin.ldap.defaultRole')}
+                  </label>
+                  {roleSelect(
+                    form.defaultRole,
+                    (value) => edit('defaultRole', value),
+                    {
+                      id: 'ldap-defaultRole',
+                      'aria-describedby': isLegacy(form.defaultRole)
+                        ? 'ldap-defaultRole-note'
+                        : undefined,
+                    },
+                    // Dizindeki herkese yönetim rolü vermek önerilmez.
+                    (r) => !['admin', 'yonetici'].includes(r.key),
+                  )}
+                  {isLegacy(form.defaultRole) && (
+                    <p id="ldap-defaultRole-note" className={HINT}>
+                      {t('ldap.legacyRole')}
+                    </p>
+                  )}
+                </div>
                 <div className="md:col-span-2">
                   {textField('localUsers', { placeholder: currentUser.username || 'admin' })}
-                  <p className="mt-1 text-xs text-slate-500">{t('admin.ldap.recoveryHint')}</p>
+                  <p className={HINT}>{t('admin.ldap.recoveryHint')}</p>
                 </div>
               </div>
               {rowsEditor('roleRows')}
             </fieldset>
           </details>
-          <div className="card space-y-4">
-            <p className="text-sm text-slate-500">{t('admin.ldap.testHint')}</p>
-            <p className="text-xs text-slate-500">
-              {t('admin.ldap.directoryUsers', { count: status.directoryUsers })}
-            </p>
-            {dirty && (
-              <p className="text-sm font-semibold text-amber-600">{t('admin.ldap.unsaved')}</p>
-            )}
-            <div className="flex flex-wrap gap-3">
-              <button
-                type="button"
-                className="btn-secondary"
-                disabled={Boolean(busy)}
-                onClick={() => run('test')}
-              >
-                {t(busy === 'test' ? 'admin.ldap.testing' : 'admin.ldap.test')}
-              </button>
-              <button type="submit" className="btn-primary" disabled={Boolean(busy)}>
-                {t(busy === 'save' ? 'admin.ldap.saving' : 'admin.ldap.save')}
-              </button>
-              {dirty && (
-                <button
-                  type="button"
-                  className="btn-ghost"
+          <AdminFormBar
+            status={
+              <div className="flex flex-wrap items-center gap-x-6 gap-y-1">
+                <AdminCheck
                   disabled={Boolean(busy)}
-                  onClick={() => {
-                    setForm(fromStatus(status))
-                    setDirty(false)
-                    setError('')
-                    setNotice('')
-                  }}
+                  checked={form.enabled}
+                  onChange={(event) => edit('enabled', event.target.checked)}
                 >
-                  {t('admin.ldap.reset')}
-                </button>
-              )}
-            </div>
-          </div>
+                  {t('admin.ldap.enable')}
+                </AdminCheck>
+                {error ? (
+                  <AdminNote tone="err" inline role="alert">
+                    {error}
+                  </AdminNote>
+                ) : notice ? (
+                  <AdminNote tone="ok" inline role="status">
+                    {t(notice)}
+                  </AdminNote>
+                ) : (
+                  dirty && <AdminNote inline>{t('admin.ldap.unsaved')}</AdminNote>
+                )}
+              </div>
+            }
+          >
+            {dirty && (
+              <Button
+                variant="ghost"
+                disabled={Boolean(busy)}
+                onClick={() => {
+                  setForm(fromStatus(status))
+                  setDirty(false)
+                  setError('')
+                  setNotice('')
+                }}
+              >
+                {t('admin.ldap.reset')}
+              </Button>
+            )}
+            <Button disabled={Boolean(busy)} onClick={() => run('test')}>
+              {t(busy === 'test' ? 'admin.ldap.testing' : 'admin.ldap.test')}
+            </Button>
+            <Button type="submit" variant="soft" disabled={Boolean(busy)}>
+              {t(busy === 'save' ? 'admin.ldap.saving' : 'admin.ldap.save')}
+            </Button>
+          </AdminFormBar>
         </form>
       )}
     </div>

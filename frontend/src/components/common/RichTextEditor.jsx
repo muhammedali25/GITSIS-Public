@@ -15,6 +15,8 @@
 //  (richDom.cleanEditorHtml) — sunucu temizleyicisi bunu degistirmez, tek guvenlik siniri yine sunucudur.
 //  readOnly=true iken RichContent cizer (atiflar cozulur, gorseller yetkili rotadan gelir).
 // ============================================================================
+import Mark from './Mark.jsx'
+import { changeList, listAtCaret, markListStyle } from '../../utils/listEditing.js'
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useRichProject, useImageDocument } from '../../context/RichTextContext.js'
 import { createPortal } from 'react-dom'
@@ -22,6 +24,7 @@ import { useDocumentWindow } from '../../context/DocumentWindow.jsx'
 import useViewportPopup from '../../hooks/useViewportPopup.js'
 import usePopupDismiss from '../../hooks/usePopupDismiss.js'
 import RichContent from '../rich/RichContent.jsx'
+import { ImageProperties, MediaProperties, ordinaryImage } from '../rich/MediaProperties.jsx'
 import { ImageDialog, LinkDialog, RefPicker } from '../rich/RichDialogs.jsx'
 import {
   fileStamp,
@@ -30,7 +33,7 @@ import {
   richImageUploadFile,
   uploadRichImage,
 } from '../rich/richImageUpload.js'
-import { IconCheckCircle, IconImage, IconMatrix } from './Icons.jsx'
+import { IconCheck, IconCheckCircle, IconImage, IconList, IconMatrix } from './Icons.jsx'
 import DiagramDialog from './diagram/DiagramDialog.jsx'
 import { useDiagramPreviews } from './diagram/useDiagramPreviews.js'
 import DiagramInlineTools from './diagram/DiagramInlineTools.jsx'
@@ -55,7 +58,7 @@ import {
   supportsHighlights,
 } from '../../utils/qualityHighlights.js'
 import { useT } from '../rich/useT.js'
-import { useFormatFlash } from '../rich/textMotion.js'
+import { useFormatFlash, visibleTextBounds } from '../rich/textMotion.js'
 import { richResolver } from '../../utils/richResolver.js'
 import {
   cleanEditorHtml,
@@ -69,6 +72,7 @@ import {
 import {
   buildGrid,
   MAX_SPAN,
+  MAX_ROW_SPAN,
   cellAlign,
   cellAtPos,
   cellOf,
@@ -155,6 +159,132 @@ function textSelected(root) {
   )
 }
 
+const selectionCommands = [
+  ['bold', 'rte.bold', <strong>B</strong>],
+  ['italic', 'rte.italic', <em>I</em>],
+  ['underline', 'rte.underline', <u>U</u>],
+  ['strikeThrough', 'rte.strike', <s>S</s>],
+]
+
+function selectedTextRange(field) {
+  const selection = window.getSelection?.()
+  if (!field || selection?.rangeCount !== 1 || selection.isCollapsed) return null
+  const range = selection.getRangeAt(0)
+  if (!field.contains(range.commonAncestorContainer) || !range.toString().trim()) return null
+  return range
+}
+
+// Keep the tools beside the editable field, never inside its saved HTML.
+function SelectionTools({ editor, editorId, t, en, resume, execute }) {
+  const tools = useRef(null)
+  const [position, setPosition] = useState(null)
+  useEffect(() => {
+    const field = editor.current
+    let frame
+    const update = () => {
+      frame = null
+      if (tools.current?.contains(document.activeElement)) return
+      const range = field === document.activeElement && selectedTextRange(field)
+      const rect = range?.getBoundingClientRect?.()
+      if (!rect?.width || !rect.height || field.closest('[inert], fieldset:disabled')) {
+        setPosition(null)
+        return
+      }
+      const host = field.parentElement.getBoundingClientRect()
+      const visible = visibleTextBounds(field, host)
+      if (rect.bottom <= visible.top || rect.top >= visible.bottom) return setPosition(null)
+      const below = rect.top - visible.top < 50
+      if (below && visible.bottom - rect.bottom < 50) return setPosition(null)
+      setPosition({
+        left: rect.left + rect.width / 2 - host.left,
+        top: (below ? rect.bottom + 5 : rect.top - 5) - host.top,
+        below,
+      })
+    }
+    const schedule = () => {
+      if (
+        !tools.current &&
+        (document.activeElement !== field || window.getSelection()?.isCollapsed)
+      )
+        return
+      if (frame == null) frame = window.requestAnimationFrame(update)
+    }
+    const escape = (event) => {
+      if (event.key !== 'Escape' || !tools.current || event.isComposing) return
+      event.preventDefault()
+      event.stopPropagation()
+      setPosition(null)
+    }
+    document.addEventListener('selectionchange', schedule)
+    field.addEventListener('keydown', escape)
+    field.addEventListener('blur', schedule)
+    window.addEventListener('resize', schedule)
+    return () => {
+      document.removeEventListener('selectionchange', schedule)
+      field.removeEventListener('keydown', escape)
+      field.removeEventListener('blur', schedule)
+      window.removeEventListener('resize', schedule)
+      if (frame != null) window.cancelAnimationFrame(frame)
+    }
+  }, [editor])
+  if (!position) return null
+  return (
+    <div
+      ref={tools}
+      data-testid="rte-selection-tools"
+      role="toolbar"
+      aria-label={en ? 'Format selection' : 'Seçimi biçimlendir'}
+      aria-controls={editorId}
+      className="ep-selection-tools absolute z-10 flex rounded-lg border border-ui-line bg-ui-surface p-1 text-ui-text shadow-e2"
+      style={{
+        top: position.top,
+        left: `clamp(min(50%, 5rem), ${position.left}px, 100% - 5rem)`,
+        transform: position.below ? 'translateX(-50%)' : 'translate(-50%, -100%)',
+      }}
+      onMouseDown={(e) => e.preventDefault()}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget)) setPosition(null)
+      }}
+      onKeyDown={(e) => {
+        const buttons = [...e.currentTarget.querySelectorAll('button')]
+        const step = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0
+        if (!step && e.key !== 'Escape') return
+        e.preventDefault()
+        e.stopPropagation()
+        if (step)
+          buttons[(buttons.indexOf(e.target) + step + buttons.length) % buttons.length].focus()
+        else {
+          resume()
+          setPosition(null)
+        }
+      }}
+    >
+      {selectionCommands.map(([command, label, icon]) => (
+        <button
+          key={command}
+          type="button"
+          className="ui-focus flex h-9 min-w-0 flex-1 items-center justify-center rounded-md hover:bg-ui-accent-soft"
+          title={t(label)}
+          aria-label={t(label)}
+          data-testid={`rte-selection-${command}`}
+          onClick={(e) => {
+            e.stopPropagation()
+            if (
+              document.activeElement !== editor.current &&
+              (!tools.current.contains(document.activeElement) || !resume())
+            )
+              return setPosition(null)
+            if (selectedTextRange(editor.current)) execute(command)
+            setPosition(null)
+          }}
+        >
+          {icon}
+        </button>
+      ))}
+    </div>
+  )
+}
+
 function tableEdge(event, root) {
   const cell = event.target
   if (!cell.matches('td, th') || !root.contains(cell)) return null
@@ -187,14 +317,19 @@ function tableLimits({ table, cell }) {
     mergeRight:
       !right || right.r !== r || right.rowspan !== rowspan || colspan + right.colspan > MAX_SPAN,
     mergeDown:
-      !below || below.c !== c || below.colspan !== colspan || rowspan + below.rowspan > MAX_SPAN,
+      !below ||
+      below.c !== c ||
+      below.colspan !== colspan ||
+      rowspan + below.rowspan > MAX_ROW_SPAN,
   }
 }
 
 /** Düzenleyicideki özel öğeleri (kütüphane görseli Blob'u, atıf bağlantıları) hazırlar. */
 function decorate(root, pid) {
+  markListStyle(root)
   for (const a of root.querySelectorAll('a[data-item-id],a[data-doc-id]'))
     a.setAttribute('contenteditable', 'false')
+  for (const image of root.querySelectorAll(ordinaryImage)) image.tabIndex = 0
   if (!pid) return
   for (const img of root.querySelectorAll('img[data-file-id]')) {
     if (img.getAttribute('src')) continue
@@ -208,9 +343,13 @@ export default function RichTextEditor({
   value = '',
   onChange,
   readOnly = false,
+  selectionTools = false,
   onDiagramComments,
   minHeight = 200,
   ariaLabel,
+  inputId,
+  testId,
+  onUploadDelta,
   // Salt okunur ve boşken yazılacak ileti (alan gereksinim/test metni değilse).
   emptyText,
   // plain: salt-okunur görünümde çerçevesiz/zeminsiz (belge içi okuma; aynı içerik yolu).
@@ -232,7 +371,8 @@ export default function RichTextEditor({
   pausedRef.current = paused
   const imageDoc = useImageDocument()
   const itemClearance = imageDoc?.clearanceLevel ?? fallbackLevel
-  const editorId = useId()
+  const generatedId = useId()
+  const editorId = inputId || generatedId
   const ref = useRef(null)
   const format = useFormatFlash(ref, readOnly || paused)
   const lastClean = useRef(null)
@@ -249,11 +389,22 @@ export default function RichTextEditor({
   const tableButton = useRef(null)
   const symbolButton = useRef(null)
   const formulaButton = useRef(null)
+  const listButton = useRef(null)
   const popup = useRef(null)
-  const trigger = dlg === 'formula' ? formulaButton : dlg === 'symbol' ? symbolButton : tableButton
-  useViewportPopup(!paused && dlg === 'table', tableButton, popup, { align: 'start', gap: 5 })
+  const trigger =
+    dlg === 'lists'
+      ? listButton
+      : dlg === 'formula'
+        ? formulaButton
+        : dlg === 'symbol'
+          ? symbolButton
+          : tableButton
+  useViewportPopup(!paused && (dlg === 'table' || dlg === 'lists'), trigger, popup, {
+    align: 'start',
+    gap: 5,
+  })
   usePopupDismiss(
-    !paused && ['formula', 'symbol', 'table'].includes(dlg),
+    !paused && ['formula', 'symbol', 'table', 'lists'].includes(dlg),
     trigger,
     popup,
     (restore) => {
@@ -265,15 +416,24 @@ export default function RichTextEditor({
   const [hints, setHints] = useState(true)
   const [hintsOpen, setHintsOpen] = useState(false)
   const [hintFilter, setHintFilter] = useState('all')
+  const hintBox = useRef(null)
+  const hintHeight = useRef(0)
   const [formula, setFormula] = useState('')
   const [refQuery, setRefQuery] = useState('')
   const hashTrig = useRef(false)
   const [uploading, setUploading] = useState(0)
+  const uploadingNow = uploading > 0
+  useEffect(() => {
+    if (!uploadingNow || !onUploadDelta) return
+    onUploadDelta((n) => n + 1)
+    return () => onUploadDelta((n) => n - 1)
+  }, [uploadingNow, onUploadDelta])
   const [uploadNote, setUploadNote] = useState('')
   const [dragging, setDragging] = useState(false)
   const [diagram, setDiagram] = useState(null)
   const [diagramMenu, setDiagramMenu] = useState(null)
   const [imageDetails, setImageDetails] = useState(null)
+  const [propertyImage, setPropertyImage] = useState(null)
   const [sizingImage, setSizingImage] = useState(null)
   const [removedDiagram, setRemovedDiagram] = useState(null)
   const activeDiagram = useRef(null)
@@ -288,6 +448,7 @@ export default function RichTextEditor({
     setCellMenu(null)
     setTableDelete(null)
     setImageDetails(null)
+    setPropertyImage(null)
     setDiagram(null)
     setDiagramMenu(null)
     setSizingImage(null)
@@ -313,6 +474,7 @@ export default function RichTextEditor({
       setDiagramMenu(null)
       setSizingImage(null)
       setImageDetails(null)
+      setPropertyImage(null)
       el.innerHTML = /data-gitsis-diagram/i.test(value) ? c : value || ''
       lastClean.current = c
       setLiveHtml(c)
@@ -482,6 +644,7 @@ export default function RichTextEditor({
       const el = ref.current
       const sel = window.getSelection?.()
       if (
+        propertyImage ||
         cellMenu ||
         tableDelete ||
         document.activeElement === widthInput.current ||
@@ -496,7 +659,7 @@ export default function RichTextEditor({
     }
     document.addEventListener('selectionchange', onSel)
     return () => document.removeEventListener('selectionchange', onSel)
-  }, [paused, readOnly, cellMenu, tableDelete])
+  }, [paused, readOnly, propertyImage, cellMenu, tableDelete])
 
   useLayoutEffect(() => {
     const cell = tbl?.cell
@@ -506,6 +669,18 @@ export default function RichTextEditor({
     cell.setAttribute('data-rte-cell-active', '')
     return () => cell.removeAttribute('data-rte-cell-active')
   }, [tbl])
+
+  /** İmleci hücrenin başına koyar ve tablo araçlarını o hücreye bağlar. */
+  const enterCell = (table, cell) => {
+    const r = document.createRange()
+    r.selectNodeContents(cell)
+    r.collapse(true)
+    const sel = window.getSelection()
+    sel.removeAllRanges()
+    sel.addRange(r)
+    savedRange.current = r.cloneRange()
+    setTbl({ table, cell })
+  }
 
   const tableOp = (fn, ...args) => {
     if (
@@ -521,26 +696,67 @@ export default function RichTextEditor({
     else if (!tbl.cell.isConnected) {
       // Hücre değişti (başlık satırı, silme): aynı ızgara konumundaki hücreye geç ve imleci oraya koy.
       const next = pos ? cellAtPos(tbl.table, pos) : null
-      if (next) {
-        const r = document.createRange()
-        r.selectNodeContents(next)
-        r.collapse(true)
-        const sel = window.getSelection()
-        sel.removeAllRanges()
-        sel.addRange(r)
-        savedRange.current = r.cloneRange()
-        setTbl({ table: tbl.table, cell: next })
-      } else setTbl(null)
+      if (next) enterCell(tbl.table, next)
+      else setTbl(null)
     }
     setTick((n) => n + 1)
     decorate(ref.current, pid)
     emit()
   }
 
+  function openImageProperties(e) {
+    const image = e.target
+    if (!writable() || !ref.current.contains(image) || !image.matches(ordinaryImage)) return
+    e.preventDefault()
+    e.stopPropagation()
+    setTbl(null)
+    setCellMenu(null)
+    setSizingImage(null)
+    setDiagramMenu(null)
+    setDlg(null)
+    setPropertyImage({
+      image,
+      keyboard: e.type === 'keydown',
+      identity: image.getAttribute('data-file-id') || image.getAttribute('src'),
+      alt: image.alt,
+      width: image.getAttribute('width') || '',
+    })
+  }
+
+  function closeImageProperties() {
+    setPropertyImage(null)
+    if (ref.current?.contains(propertyImage.image))
+      propertyImage.image.focus({ preventScroll: true })
+  }
+
+  function applyImageProperties(alt, width) {
+    const { image, identity } = propertyImage
+    if (
+      !writable() ||
+      !ref.current.contains(image) ||
+      !image.matches(ordinaryImage) ||
+      (image.getAttribute('data-file-id') || image.getAttribute('src')) !== identity ||
+      propertyImage.alt !== image.alt ||
+      propertyImage.width !== (image.getAttribute('width') || '')
+    ) {
+      setPropertyImage(null)
+      return
+    }
+    if (alt !== propertyImage.alt) image.alt = alt
+    if (width !== propertyImage.width) {
+      if (width) image.setAttribute('width', width)
+      else image.removeAttribute('width')
+      image.removeAttribute('height')
+    }
+    emit()
+    closeImageProperties()
+  }
+
   function showEditorMenu(e, keyboard = false) {
     const root = ref.current
     if (e.defaultPrevented || (!keyboard && e.shiftKey) || !writable() || textSelected(root)) return
     if (e.target.matches('img[data-gitsis-diagram]')) return showDiagramMenu(e, keyboard)
+    if (e.target.matches(ordinaryImage)) return openImageProperties(e)
     if (e.target.closest('a, img, button, input, [contenteditable="false"]')) return
     const selection = window.getSelection()
     if (keyboard && selection?.anchorNode?.parentElement?.closest('a,[contenteditable="false"]'))
@@ -550,6 +766,7 @@ export default function RichTextEditor({
     e.preventDefault()
     e.stopPropagation()
     remember()
+    setPropertyImage(null)
     setTbl(hit)
     setDlg(null)
     setSizingImage(null)
@@ -563,6 +780,16 @@ export default function RichTextEditor({
   }
 
   const onKeyDown = (e) => {
+    if (e.target.matches(ordinaryImage) && (e.key === 'Enter' || e.key === ' ')) {
+      openImageProperties(e)
+      return
+    }
+    if (propertyImage && e.key === 'Escape') {
+      e.preventDefault()
+      e.stopPropagation()
+      closeImageProperties()
+      return
+    }
     if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
       showEditorMenu(e, true)
       return
@@ -593,6 +820,20 @@ export default function RichTextEditor({
         setTbl({ table: tbl.table, cell: target })
         emit()
       }
+      return
+    }
+    if (
+      e.key === 'Tab' &&
+      !e.ctrlKey &&
+      !e.metaKey &&
+      !e.altKey &&
+      writable() &&
+      !tbl &&
+      changeList(ref.current, e.shiftKey ? 'outdent' : 'indent')
+    ) {
+      e.preventDefault()
+      e.stopPropagation()
+      emit()
       return
     }
     // "#" yeni bir sözcüğün başında: iç öğe atfı seçici
@@ -786,6 +1027,18 @@ export default function RichTextEditor({
     setDlg(null)
     if (!resume()) return
     insertTextAtCaret(ch)
+  }
+  const selectListStyle = (action) => {
+    setDlg(null)
+    if (!resume()) return
+    if (!listAtCaret(ref.current) && !['indent', 'outdent'].includes(action))
+      document.execCommand?.(
+        action === 'bullet' ? 'insertUnorderedList' : 'insertOrderedList',
+        false,
+        null,
+      )
+    changeList(ref.current, action)
+    emit()
   }
   const insertFormula = () => {
     const html = formulaHtml(formula)
@@ -1040,7 +1293,12 @@ export default function RichTextEditor({
   const insertTable = () => {
     setDlg(null)
     if (!resume()) return
+    const before = new Set(ref.current.querySelectorAll('table'))
     insertHtml(`${newTableHtml(tableSize.rows, tableSize.cols, tableSize.header)}<p><br></p>`)
+    // Yazmaya yeni tablonun ilk hücresinden başlanır.
+    const added = [...ref.current.querySelectorAll('table')].find((table) => !before.has(table))
+    const cell = added?.querySelector('th,td')
+    if (cell) enterCell(added, cell)
   }
 
   // --- Kalite ipuclari --------------------------------------------------------------------------------
@@ -1106,6 +1364,16 @@ export default function RichTextEditor({
     r.startContainer.parentElement?.scrollIntoView?.({ block: 'nearest' })
   }
 
+  // Liste açıkken yazılırsa yeni sonuç gelene kadar yüksekliği korunur, altındaki alan kaymaz.
+  const hintsListed = hintsOpen && findings.length > 0
+  const hintsWaiting = hintsOpen && !live.analyzed && !live.error && !isBlankHtml(liveHtml)
+  useLayoutEffect(() => {
+    const box = hintBox.current
+    if (!box) return
+    box.style.minHeight = hintsWaiting && hintHeight.current ? `${hintHeight.current}px` : ''
+    if (hintsListed) hintHeight.current = box.offsetHeight
+  })
+
   if (readOnly) {
     return (
       <RichContent
@@ -1156,9 +1424,9 @@ export default function RichTextEditor({
     },
   })
   const textActions = [
-    pid && textAction('item', en ? 'Reference an Item' : 'Maddeye Atıf Ekle', openItemPicker),
+    pid && textAction('item', en ? 'Reference an item' : 'Maddeye atıf ekle', openItemPicker),
     pid &&
-      textAction('doc', en ? 'Reference a Document' : 'Dokümana Atıf Ekle', () =>
+      textAction('doc', en ? 'Reference a document' : 'Dokümana atıf ekle', () =>
         openDialog('doc'),
       ),
     textAction('table', t('rte.table.insert'), () => togglePanel('table')),
@@ -1223,15 +1491,39 @@ export default function RichTextEditor({
       },
     }
   }
+  // Seçili ayar menüde işaretle, ekran okuyucuda sözle belli olur.
+  const cellChoice = (key, label, on, run, options) =>
+    cellAction(key, run, {
+      ...options,
+      label: (
+        <>
+          {label}
+          {on && <span className="sr-only">, {t('rte.table.selected')}</span>}
+        </>
+      ),
+      icon: on ? <IconCheck size={16} /> : <span className="block h-4 w-4 shrink-0" />,
+    })
+  const align = limits && cellAlign(tbl.cell)
   const cellActions = limits && [
-    cellAction('rowAbove', () => tableOp(insertRow, 'above')),
-    cellAction('rowBelow', () => tableOp(insertRow, 'below')),
-    cellAction('colLeft', () => tableOp(insertColumn, 'left')),
-    cellAction('colRight', () => tableOp(insertColumn, 'right')),
+    cellAction('rowAbove', () => tableOp(insertRow, 'above'), { primary: true }),
+    cellAction('rowBelow', () => tableOp(insertRow, 'below'), { primary: true }),
+    cellAction('colLeft', () => tableOp(insertColumn, 'left'), { primary: true }),
+    cellAction('colRight', () => tableOp(insertColumn, 'right'), { primary: true }),
     cellAction('mergeRight', () => tableOp(mergeRight), { separatorBefore: true }),
     cellAction('mergeDown', () => tableOp(mergeDown)),
     cellAction('split', () => tableOp(splitCell)),
-    cellAction('header', () => tableOp(toggleHeaderRow)),
+    cellChoice('header', t('rte.table.headerRow'), hasHeaderRow(tbl.table), () =>
+      tableOp(toggleHeaderRow),
+    ),
+    ...['left', 'center', 'right'].map((a, i) =>
+      cellChoice(
+        'align-' + a,
+        t(`rte.table.align.${a}`),
+        align === a,
+        () => tableOp(setColumnAlign, align === a ? '' : a),
+        { separatorBefore: i === 0 },
+      ),
+    ),
     cellAction('width', () => field(widthInput)),
     cellAction('caption', () => field(captionInput)),
     cellAction('rowDelete', () => requestDelete('rowDelete'), {
@@ -1242,115 +1534,27 @@ export default function RichTextEditor({
     cellAction('delete', () => requestDelete('delete'), { danger: true, separatorBefore: true }),
   ]
   const tableTools = limits && (
-    <div
+    <MediaProperties
+      en={en}
       {...menuTarget}
-      role="toolbar"
       aria-label={t('rte.table.toolbar')}
       data-testid="table-toolbar"
       data-tick={tick}
-      className="flex flex-wrap items-center gap-1 border-b border-slate-200 bg-brand-50/50 p-1.5 dark:border-slate-700 dark:bg-slate-800/40"
     >
-      <span className="mr-1 text-xs font-bold uppercase tracking-wide text-slate-500">
-        {t('rte.table.label')}
-      </span>
       {!paused && (
         <ContextActions
-          label={en ? 'Table Actions' : 'Tablo İşlemleri'}
+          label={en ? 'Table actions' : 'Tablo işlemleri'}
           items={cellActions}
           testId="rte-table-actions"
+          className="!w-auto gap-1.5 border border-ui-line bg-ui-surface px-2.5 text-xs font-semibold"
+          trigger={
+            <>
+              <IconList size={16} />
+              {en ? 'Table actions' : 'Tablo işlemleri'}
+            </>
+          }
         />
       )}
-      <Btn
-        onClick={() => tableOp(insertRow, 'above')}
-        title={t('rte.table.rowAbove')}
-        testId="tbl-row-above"
-      >
-        ↑▭
-      </Btn>
-      <Btn
-        onClick={() => tableOp(insertRow, 'below')}
-        title={t('rte.table.rowBelow')}
-        testId="tbl-row-below"
-      >
-        ↓▭
-      </Btn>
-      <Btn
-        disabled={limits.rowDelete}
-        onClick={() => requestDelete('rowDelete')}
-        title={t('rte.table.rowDelete')}
-        testId="tbl-row-delete"
-      >
-        ✕▭
-      </Btn>
-      <Sep />
-      <Btn
-        onClick={() => tableOp(insertColumn, 'left')}
-        title={t('rte.table.colLeft')}
-        testId="tbl-col-left"
-      >
-        ←▯
-      </Btn>
-      <Btn
-        onClick={() => tableOp(insertColumn, 'right')}
-        title={t('rte.table.colRight')}
-        testId="tbl-col-right"
-      >
-        →▯
-      </Btn>
-      <Btn
-        disabled={limits.colDelete}
-        onClick={() => requestDelete('colDelete')}
-        title={t('rte.table.colDelete')}
-        testId="tbl-col-delete"
-      >
-        ✕▯
-      </Btn>
-      <Sep />
-      <Btn
-        disabled={limits.mergeRight}
-        onClick={() => tableOp(mergeRight)}
-        title={t('rte.table.mergeRight')}
-        testId="tbl-merge-right"
-      >
-        ⊞→
-      </Btn>
-      <Btn
-        disabled={limits.mergeDown}
-        onClick={() => tableOp(mergeDown)}
-        title={t('rte.table.mergeDown')}
-        testId="tbl-merge-down"
-      >
-        ⊞↓
-      </Btn>
-      <Btn
-        disabled={limits.split}
-        onClick={() => tableOp(splitCell)}
-        title={t('rte.table.split')}
-        testId="tbl-split"
-      >
-        ⊟
-      </Btn>
-      <Sep />
-      <Btn
-        onClick={() => tableOp((tb) => toggleHeaderRow(tb))}
-        title={t('rte.table.header')}
-        active={hasHeaderRow(tbl.table)}
-        testId="tbl-header"
-      >
-        H
-      </Btn>
-      {['left', 'center', 'right'].map((a) => (
-        <Btn
-          key={a}
-          onClick={() => tableOp(setColumnAlign, cellAlign(tbl.cell) === a ? '' : a)}
-          title={t(`rte.table.align.${a}`)}
-          active={cellAlign(tbl.cell) === a}
-          testId={`tbl-align-${a}`}
-        >
-          {a === 'left' ? '⇤' : a === 'center' ? '⇔' : '⇥'}
-        </Btn>
-      ))}
-      <Sep />
       <label className="flex items-center gap-1 text-xs text-slate-600 dark:text-slate-300">
         {t('rte.table.width')}
         <input
@@ -1384,14 +1588,7 @@ export default function RichTextEditor({
           className="h-7 w-36 rounded border border-slate-300 bg-white px-1.5 text-xs dark:border-slate-600 dark:bg-slate-800"
         />
       </label>
-      <Btn
-        onClick={() => requestDelete('delete')}
-        title={t('rte.table.delete')}
-        testId="tbl-delete"
-      >
-        🗑
-      </Btn>
-    </div>
+    </MediaProperties>
   )
 
   return (
@@ -1431,6 +1628,51 @@ export default function RichTextEditor({
         <Btn onClick={() => exec('insertOrderedList')} title={t('rte.ol')} testId="rte-ol">
           1.
         </Btn>
+        <Btn
+          buttonRef={listButton}
+          title={en ? 'List style and indent' : 'Liste biçimi ve girinti'}
+          expanded={dlg === 'lists'}
+          testId="rte-list-options"
+          onClick={() => togglePanel('lists')}
+        >
+          ⌄
+        </Btn>
+        {!paused &&
+          dlg === 'lists' &&
+          createPortal(
+            <div
+              ref={popup}
+              role="group"
+              aria-label={en ? 'List options' : 'Liste seçenekleri'}
+              style={{ visibility: 'hidden' }}
+              className="fixed z-[1500] grid w-60 grid-cols-2 gap-1 overflow-y-auto rounded-xl border border-ui-line bg-ui-surface p-2 text-[13px] text-ui-text shadow-e3"
+              onPointerDown={(e) => e.stopPropagation()}
+            >
+              {[
+                ['1', '1.  2.  3.', en ? 'Numbers' : 'Numaralar'],
+                ['bullet', '•  •  •', en ? 'Bullets' : 'Madde işaretleri'],
+                ['a', 'a.  b.  c.', en ? 'Lowercase' : 'Küçük harf'],
+                ['A', 'A.  B.  C.', en ? 'Uppercase' : 'Büyük harf'],
+                ['i', 'i.  ii.  iii.', en ? 'Lower roman' : 'Küçük romen'],
+                ['I', 'I.  II.  III.', en ? 'Upper roman' : 'Büyük romen'],
+                ['outdent', '←  ⇧ Tab', en ? 'Outdent' : 'Girintiyi azalt'],
+                ['indent', '→  Tab', en ? 'Indent' : 'Girintiyi artır'],
+              ].map(([action, example, label]) => (
+                <button
+                  key={action}
+                  type="button"
+                  aria-label={label}
+                  onMouseDown={(e) => e.preventDefault()}
+                  className="ui-focus rounded-md px-1 py-1.5 hover:bg-ui-accent-soft"
+                  onClick={() => selectListStyle(action)}
+                >
+                  <span className="block font-semibold">{example}</span>
+                  <span className="text-[11px] text-ui-text-2">{label}</span>
+                </button>
+              ))}
+            </div>,
+            document.body,
+          )}
 
         <Sep />
 
@@ -1560,7 +1802,7 @@ export default function RichTextEditor({
           §
         </Btn>
         <Btn onClick={() => openDialog('link')} title={t('rte.link')} testId="rte-link">
-          🔗
+          <Mark>🔗</Mark>
         </Btn>
 
         <Sep />
@@ -1600,7 +1842,7 @@ export default function RichTextEditor({
 
         {!paused && (
           <ContextActions
-            label={en ? 'Text Actions' : 'Metin İşlemleri'}
+            label={en ? 'Text actions' : 'Metin işlemleri'}
             items={textActions}
             testId="rte-text-actions"
           />
@@ -1698,10 +1940,19 @@ export default function RichTextEditor({
           </button>
         </div>
       )}
-      {tableTools}
+      {propertyImage && !paused && ref.current?.contains(propertyImage.image) ? (
+        <ImageProperties
+          target={propertyImage}
+          en={en}
+          close={closeImageProperties}
+          apply={applyImageProperties}
+        />
+      ) : (
+        tableTools
+      )}
       {cellMenu && cellActions && tbl.cell === cellMenu.cell && !paused && (
         <MapContextMenu
-          label={en ? 'Table Actions' : 'Tablo İşlemleri'}
+          label={en ? 'Table actions' : 'Tablo işlemleri'}
           anchor={cellMenu}
           portalTarget={
             ref.current?.closest('[role="dialog"]') || document.fullscreenElement || document.body
@@ -1722,15 +1973,15 @@ export default function RichTextEditor({
             onClose={() => setTableDelete(null)}
             footer={
               <>
+                <button type="button" className="btn-danger" onClick={confirmDelete}>
+                  {t('rte.table.' + tableDelete.key)}
+                </button>
                 <button
                   type="button"
                   className="btn-secondary"
                   onClick={() => setTableDelete(null)}
                 >
                   {t('rte.cancel')}
-                </button>
-                <button type="button" className="btn-danger" onClick={confirmDelete}>
-                  {t('rte.table.' + tableDelete.key)}
                 </button>
               </>
             }
@@ -1765,12 +2016,18 @@ export default function RichTextEditor({
       <div
         ref={ref}
         id={editorId}
+        data-testid={testId}
         role="textbox"
         aria-multiline="true"
         aria-label={ariaLabel || t('rte.editor')}
         contentEditable
         suppressContentEditableWarning
-        onClick={activateDiagram}
+        onClick={(e) => {
+          if (e.target.matches(ordinaryImage)) return openImageProperties(e)
+          if (propertyImage) setTbl(cellOf(e.target, ref.current))
+          setPropertyImage(null)
+          activateDiagram(e)
+        }}
         onMouseDown={(e) => {
           if (e.button !== 2 || e.shiftKey || !writable()) return
           if (tableEdge(e, ref.current) || writableDrawing(e.target)) {
@@ -1789,11 +2046,13 @@ export default function RichTextEditor({
           )
             format.flash()
           if (removedDiagram) setRemovedDiagram(null)
+          if (propertyImage) setPropertyImage(null)
           if (uploadNote) setUploadNote('')
           emit()
         }}
         onBlur={(e) => {
           if (e.relatedTarget?.closest?.('.diagram-inline-tools')) e.stopPropagation()
+          if (e.relatedTarget?.closest?.('.ep-selection-tools')) remember()
           saveSelection()
           emit()
         }}
@@ -1805,11 +2064,27 @@ export default function RichTextEditor({
         onDrop={onDrop}
         onKeyUp={saveSelection}
         onMouseUp={saveSelection}
-        className={`rte-content rte-editable max-w-none px-3 py-2 text-sm text-slate-800 outline-none dark:text-slate-100 ${
+        className={`rte-content rte-editable max-w-none overflow-x-auto px-3 py-2 text-sm text-slate-800 outline-none dark:text-slate-100 ${
           dragging ? 'bg-brand-50/60 ring-2 ring-inset ring-brand-300 dark:bg-brand-900/20' : ''
         }`}
         style={{ minHeight }}
       />
+      {selectionTools &&
+        !paused &&
+        !dlg &&
+        !cellMenu &&
+        !tableDelete &&
+        !diagram &&
+        !propertyImage && (
+          <SelectionTools
+            editor={ref}
+            editorId={editorId}
+            t={t}
+            en={en}
+            resume={resume}
+            execute={(command) => writable() && exec(command)}
+          />
+        )}
       <span ref={format.layer} className="rte-paint-layer" aria-hidden="true" />
       {underline && <span ref={inkLayer} className="rte-paint-layer" aria-hidden="true" />}
       {imageDetails &&
@@ -1873,41 +2148,57 @@ export default function RichTextEditor({
           </div>
         )}
 
-      {/* Yazım ipuçları: söylenecek bir şey yoksa hiçbir şey çizilmez; varsa tek satır özet, tıklayınca liste. */}
-      {quality && hints && !live.busy && live.error && (
-        <p
-          data-testid="rte-hints-error"
-          className="border-t border-slate-200 px-3 py-1 text-xs text-slate-500 dark:border-slate-700 dark:text-slate-400"
-        >
-          {t('rte.hints.unavailable')}
-        </p>
-      )}
-      {quality && hints && live.resolution && <QualityResolution change={live.resolution} />}
-      {quality && hints && findings.length > 0 && (
-        <section
+      {/* Yazım önerileri: tek satırın yeri sabittir, içi boş kalabilir. Liste satıra basınca açılır. */}
+      {quality && hints && (
+        <div
+          ref={hintBox}
+          role="group"
           aria-label={t('rte.hints.title')}
           data-testid="rte-hints"
           className="border-t border-slate-200 dark:border-slate-700"
         >
-          <button
-            type="button"
-            aria-expanded={hintsOpen}
-            onClick={() => setHintsOpen((o) => !o)}
-            title={t('rte.hints.nonBlocking')}
-            data-testid="rte-hints-summary"
-            className="ui-focus flex w-full items-center gap-2 px-3 py-1 text-left text-xs text-slate-600 hover:bg-slate-50 dark:text-slate-300 dark:hover:bg-slate-800/60"
+          <div
+            data-testid="rte-hints-row"
+            className="flex min-h-[1.75rem] items-center gap-2 px-1 text-xs"
           >
-            <span aria-hidden="true">{hintsOpen ? '▾' : '▸'}</span>
-            <span data-testid="rte-hints-count" className="font-semibold">
-              {t('rte.hints.count', { n: findings.length, b: counts.blocking, m: counts.major })}
-            </span>
-            {live.score != null && (
-              <span data-testid="rte-hints-score" className="text-slate-500 dark:text-slate-400">
-                · {t('rte.hints.score', { n: Math.round(live.score) })}
-              </span>
+            {!live.busy && live.error && (
+              <p
+                data-testid="rte-hints-error"
+                className="px-2 py-1 text-slate-500 dark:text-slate-400"
+              >
+                {t('rte.hints.unavailable')}
+              </p>
             )}
-          </button>
-          {hintsOpen && (
+            <QualityResolution change={live.resolution} />
+            {findings.length > 0 && (
+              <button
+                type="button"
+                aria-expanded={hintsOpen}
+                onClick={() => setHintsOpen((o) => !o)}
+                title={`${t('rte.hints.detail', { b: counts.blocking, m: counts.major })} ${t('rte.hints.nonBlocking')}`}
+                data-testid="rte-hints-summary"
+                className="ui-focus flex shrink-0 items-center gap-2 rounded px-2 py-1 text-left text-slate-600 hover:bg-slate-50 dark:text-slate-300 dark:hover:bg-slate-800/60"
+              >
+                <span aria-hidden="true">
+                  <Mark>{hintsOpen ? '▾' : '▸'}</Mark>
+                </span>
+                <span data-testid="rte-hints-count" className="font-semibold">
+                  {t(findings.length === 1 ? 'qa.warn.one' : 'rte.hints.count', {
+                    n: findings.length,
+                  })}
+                </span>
+                {live.score != null && (
+                  <span
+                    data-testid="rte-hints-score"
+                    className="text-slate-500 dark:text-slate-400"
+                  >
+                    · {t('rte.hints.score', { n: Math.round(live.score) })}
+                  </span>
+                )}
+              </button>
+            )}
+          </div>
+          {hintsListed && (
             <div className="max-h-64 overflow-auto border-t border-ui-line">
               {findings.length > 1 && (
                 <div
@@ -1944,7 +2235,7 @@ export default function RichTextEditor({
               />
             </div>
           )}
-        </section>
+        </div>
       )}
 
       <RefPicker

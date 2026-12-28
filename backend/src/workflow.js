@@ -295,7 +295,7 @@ export function normalizeWorkflow(input, { typeKeys = null } = {}) {
   if (typeKeys) {
     for (const t of appliesTo)
       if (!t.startsWith('document:') && !typeKeys.has(t))
-        throw bad(`appliesTo: bilinmeyen madde tipi "${t.slice(0, 60)}".`, 400, 'INVALID_WORKFLOW', {
+        throw bad(`appliesTo: bilinmeyen madde türü "${t.slice(0, 60)}".`, 400, 'INVALID_WORKFLOW', {
           field: 'appliesTo',
         });
   }

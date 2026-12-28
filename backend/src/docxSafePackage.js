@@ -5,6 +5,29 @@ import { readZipEntries } from './zipUtil.js';
 import { matchesPngShape, MAX_RASTER_PIXELS as MAX_PIXELS, sniffImage } from './richText.js';
 
 const MAX_XML = 12 * 1024 * 1024;
+
+// Imported SGDs include their own outline, tables and references in the
+// template body. On an unchanged re-import, keep the generated front matter
+// and trace matrices out of both coordinate systems. This is only an editing
+// hint, never an authorization or validity check. If Word changed anything
+// or dropped the hint, preserve the whole document for ordinary review.
+export function sgdImportXml(xml) {
+  const tail = /<!--gitsis-sgd-v1 (\d{1,9}) (\d{1,9}) ([a-f0-9]{64})-->$/.exec(xml.slice(-128));
+  if (!tail) return xml;
+  const original = xml.slice(0, -tail[0].length);
+  const start = Number(tail[1]),
+    end = Number(tail[2]);
+  const opening = /<w:body\b[^>]*>/.exec(original);
+  const closing = original.lastIndexOf('</w:body>');
+  if (!opening || start < opening.index + opening[0].length || end <= start || end > closing) return xml;
+  if (createHash('sha256').update(original).digest('hex') !== tail[3]) return xml;
+  const content = original.slice(start, end);
+  if (!/<w:tbl\b/.test(content) || !/<w:tr\b/.test(content)) return xml;
+  const projected = original.slice(0, opening.index + opening[0].length) + content + original.slice(closing);
+  return XMLValidator.validate(projected) === true ? projected : xml;
+}
+// Only the bounded import worker needs large Word requirements matrices.
+const IMPORT_BODY = { bytes: 16 * 1024 * 1024, nodes: 600000 };
 const MAX_MEDIA = 4 * 1024 * 1024;
 // Many small diagrams share the same 24 MiB total byte budget. Limit the
 // number of unique lookups independently of repeated uses of the same part.
@@ -82,22 +105,23 @@ function qualifiedName(value, scope, attribute = false) {
   return `${name}:${localName}`;
 }
 
-function guardXml(xml) {
-  if (typeof xml !== 'string' || xml.length > MAX_XML) throw budgetError();
+function guardXml(xml, bytes = MAX_XML) {
+  if (typeof xml !== 'string' || xml.length > bytes) throw budgetError();
   // eslint-disable-next-line no-control-regex -- XML 1.0 control characters are invalid.
   if (/<!\s*(?:DOCTYPE|ENTITY)\b|<\?(?!xml[\s?])/i.test(xml) || /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(xml))
     throw invalidPackage();
 }
 
 /** Only resolves namespaces and text. No entity tables, object hydration or part loading. */
-export function readDocxXml(xml, inherited = []) {
-  guardXml(xml);
+export function readDocxXml(xml, inherited = [], importBody = false) {
+  guardXml(xml, importBody ? IMPORT_BODY.bytes : MAX_XML);
+  const maxNodes = importBody ? IMPORT_BODY.nodes : MAX_NODES;
   if (XMLValidator.validate(xml) !== true) throw invalidPackage();
   let allocated = 0;
   const visit = (items, inheritedScope, depth) => {
     if (depth > MAX_DEPTH) throw budgetError();
     return items.flatMap((entry) => {
-      if (++allocated > MAX_NODES) throw budgetError();
+      if (++allocated > maxNodes) throw budgetError();
       const key = Object.keys(entry).find((name) => name !== ':@');
       if (!key || key.startsWith('?') || key === '#comment') return [];
       if (key === '#text') return [{ name: '#text', text: decodeValue(entry[key]) }];
@@ -131,6 +155,20 @@ export function elementText(node) {
   if (!node) return '';
   if (node.name === '#text') return node.text;
   return node.children.map(elementText).join('');
+}
+
+// Document editors declare this default in every package, even without a .bin
+// part. The declaration is inert until a part without an Override inherits it.
+export function unusedOleDefault(types, parts) {
+  const overrides = new Set(
+    types.children.filter((row) => row.name === 'types:Override').map((row) => attribute(row, 'PartName')),
+  );
+  const unused = !parts.some((part) => /\.bin$/i.test(part) && !overrides.has('/' + part));
+  return (row) =>
+    unused &&
+    row.name === 'types:Default' &&
+    attribute(row, 'Extension')?.toLowerCase() === 'bin' &&
+    attribute(row, 'ContentType') === 'application/vnd.openxmlformats-officedocument.oleObject';
 }
 
 function assetPath(target) {
@@ -199,29 +237,35 @@ export function openDocxParts(input) {
       throw invalidPackage();
     }
   };
-  const readSourceXml = (name) => {
-    const value = readText(name);
-    if (value !== null) guardXml(value);
-    return value;
+  const readSourceXml = (name, ingestion = false, metadata) => {
+    const limit = ingestion && name === 'word/document.xml' ? IMPORT_BODY.bytes : MAX_XML;
+    const value = readText(name, limit);
+    if (value !== null) guardXml(value, limit);
+    if (value === null || !ingestion || name !== 'word/document.xml') return value;
+    const projected = sgdImportXml(value);
+    if (metadata) metadata.generatedSgd = projected !== value;
+    return projected;
   };
   return { byName, read, readText, readSourceXml };
 }
 
-export function openDocxPackage(input) {
+export function openDocxPackage(input, { ingestion = false } = {}) {
   const resources = openDocxResources(input);
-  const document = resources.readXml('word/document.xml');
+  const metadata = {};
+  const document = resources.readXml('word/document.xml', ingestion, metadata);
   const body = firstChild(document, 'w:body');
   if (document?.name !== 'w:document' || !body) throw invalidPackage();
-  return { body, ...resources };
+  return { body, ...metadata, ...resources };
 }
 
 // Inspect media without building a second, potentially very large body tree.
 // Imports must still open the complete document through openDocxPackage.
 export function openDocxResources(input) {
   const { byName, read, readText, readSourceXml } = openDocxParts(input);
-  const readXml = (name) => {
-    const value = readText(name);
-    return value == null ? null : readDocxXml(value)[0];
+  const readXml = (name, ingestion = false, metadata) => {
+    const importBody = ingestion && name === 'word/document.xml';
+    const value = importBody ? readSourceXml(name, true, metadata) : readText(name, MAX_XML);
+    return value == null ? null : readDocxXml(value, [], importBody)[0];
   };
   const rels = readXml('word/_rels/document.xml.rels');
   const relations = new Map();
@@ -290,5 +334,17 @@ export function openDocxResources(input) {
     if (name && !cache.has(name) && cache.size >= MAX_MEDIA_PARTS) return 'DOCX_IMAGE_LIMIT';
     return failures.get(name) || 'DOCX_IMAGE_UNAVAILABLE';
   };
-  return { readText, readXml, readSourceXml, imageOf, imageIssue };
+  // Only an internal image part may supply a Visio preview. Never resolve
+  // or read the OLE payload or external link, even when they also exist.
+  const readPreview = (id) => {
+    const name = relations.get(id);
+    if (!name || external.has(id) || !/\.emf$/i.test(name)) return null;
+    const declared = overrides.get('/' + name.toLowerCase()) ?? defaults.get('emf');
+    if (!['image/x-emf', 'image/emf'].includes(declared)) return null;
+    const size = byName.get(name)?.size;
+    if (!size || size > MAX_MEDIA || mediaBytes + size > 24 * 1024 * 1024) return null;
+    mediaBytes += size;
+    return read(name, MAX_MEDIA);
+  };
+  return { readText, readXml, readSourceXml, imageOf, imageIssue, readPreview };
 }

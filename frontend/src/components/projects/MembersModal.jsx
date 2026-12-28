@@ -1,32 +1,179 @@
 // ============================================================================
-//  MembersModal.jsx — Issue #103 + Faz 0: PROJE YONETICISI proje uyeliklerini
-//  ve ROLLERINI yonetir. Roller proje bazlidir: ayni kisi bir projede proje
-//  yoneticisi, baskasinda sistem muhendisi olabilir.
-//    - Mevcut uyeler (GET /projects/:pid/members): rol secici ile rol degistirme
-//      (PATCH ../members/:userId {roleKey}) ve cikarma.
-//    - Uye ekleme: kullanici dizininden arama + ZORUNLU rol secimi (GET /roles).
-//    - 409 LAST_PROJECT_LEAD: son proje yoneticisi cikarilamaz/dusurulemez;
-//      mesaj apiClient'ta i18n'e cevrilir.
-//  Yetki backend'te proje yoneticisine kilitlidir.
+//  MembersModal.jsx — Proje Yürütücüsü proje üyelerini ve rollerini yönetir.
+//  Roller proje bazlıdır: aynı kişi her projede başka rolle çalışabilir.
+//    - Üyeler (GET /projects/:pid/members): rol, kişinin taşıdığı rollerden biriyle
+//      değişir (PATCH ../members/:userId {roleKey}); üyelik sonlandırılır.
+//    - Kişi ekleme: önce rol seçilir (GET /roles), yalnız o roldeki kişiler listelenir.
+//      Kişiye rolü sistem yöneticisi, yönetim konsolunda verir.
+//    - Rol değişince sonuç kişinin kendi satırında yazar ve 10 saniye geri alınabilir. Yetki
+//      artıyorsa önce sorulur.
+//    - 409 LAST_PROJECT_LEAD: projenin son Proje Yürütücüsü çıkarılamaz.
+//    - 409 MEMBER_HAS_OPEN_WORK: açık işler sayılarıyla gösterilir, istenirse maddeler ve hatalar
+//      başka bir üyeye devredilerek kişi çıkarılır.
+//  Yetki sunucuda Proje Yürütücüsüne kilitlidir.
 // ============================================================================
-import { useEffect, useState, useMemo } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import Modal from '../common/Modal.jsx'
+import { ConfirmModal } from '../common/ConfirmModal.jsx'
 import { useConfirm } from '../../hooks/useDialogs.jsx'
-import { IconSearch, IconPlus, IconTrash } from '../common/Icons.jsx'
+import { IconUsers } from '../common/Icons.jsx'
+import ListCard from '../common/ListCard.jsx'
+import { QUIET_SELECT, TABLE, TD, TD_TOOL, TH } from '../common/pageClasses.js'
+import { Badge, Button, EmptyState, Input, Select, SkeletonRows } from '../ui/index.js'
 import { useLang } from '../../context/LanguageContext.jsx'
 import {
   listMembers,
   addMember,
+  listAssignees,
   removeMember,
   updateMemberRole,
   listRoles,
   listUserDirectory,
 } from '../../services/dataService.js'
-import { projectDutyName, roleDescription } from '../../utils/roles.js'
+import { removeProjectMember } from '../../admin/adminPlusService.js'
+import {
+  addedPermissions,
+  groupRoles,
+  roleDescription,
+  roleDisplayName,
+  roleErrorText,
+  roleKeysOf,
+} from '../../utils/roles.js'
+import { PERMISSION_DEFS } from '../../utils/permissions.js'
 import { formatDate } from '../../utils/format.js'
+import { foldLoose } from '../../utils/search.js'
+import { windowTitle } from '../../utils/uiHeading.js'
+
+// Kişi araması bu sayıdan uzun listelerde görünür.
+const SEARCH_FROM = 8
+const UNDO_MS = 10000
+
+// Sunucunun saydığı açık işler. Yalnız maddeler ve hatalar devredilebilir.
+const WORK_KEYS = [
+  'documentsOwned',
+  'documentTasks',
+  'approvals',
+  'reviews',
+  'items',
+  'defects',
+  'changeRequests',
+  'hazards',
+]
+const HANDED_OVER = ['items', 'defects']
+const idOf = (m) => m.userId || m.id
+
+/** Çıkarılan kişinin açık işleri: sayılar, isteğe bağlı devralan ve onay. */
+function OpenWorkDialog({ project, member, work, members, roleLabel, onDone, onClose }) {
+  const { t } = useLang()
+  const [able, setAble] = useState(null)
+  const [heir, setHeir] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const name = member.name || member.username
+  const canHandOver = HANDED_OVER.some((k) => work[k] > 0)
+  const needsItems = work.items > 0
+  const byHand = WORK_KEYS.some((k) => work[k] > 0 && !HANDED_OVER.includes(k))
+
+  useEffect(() => {
+    if (!canHandOver) return undefined
+    let live = true
+    listAssignees(project.id)
+      .then((rows) => {
+        // Maddeyi yalnız okuyabilen kişi devralamaz (sunucu da reddeder).
+        const ids = rows.filter((r) => !needsItems || r.assignable?.length !== 0)
+        if (live) setAble(new Set(ids.map((r) => r.userId || r.id)))
+      })
+      .catch(() => {
+        if (!live) return
+        setAble(new Set())
+        setError(t('member.work.loadError'))
+      })
+    return () => {
+      live = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [project.id, canHandOver, needsItems])
+
+  const heirs = members.filter(
+    (m) => idOf(m) !== idOf(member) && m.isActive !== false && able?.has(idOf(m)),
+  )
+  const submit = async () => {
+    setBusy(true)
+    setError('')
+    try {
+      const result = await removeProjectMember(project.id, idOf(member), {
+        confirm: true,
+        ...(heir && { replacementId: heir }),
+      })
+      onDone(result)
+    } catch (err) {
+      setError(
+        err.code === 'INVALID_REPLACEMENT'
+          ? t('member.err.INVALID_REPLACEMENT')
+          : err.message || t('member.loadError'),
+      )
+      setBusy(false)
+    }
+  }
+
+  return (
+    <ConfirmModal
+      open
+      title={t('member.work.title')}
+      message={t('member.work.body', { name })}
+      confirmLabel={t('member.work.confirm')}
+      busy={busy}
+      onConfirm={submit}
+      onClose={onClose}
+    >
+      <dl
+        data-testid="member-open-work"
+        className="mt-3 divide-y divide-ui-line rounded-lg border border-ui-line text-sm text-ui-text"
+      >
+        {WORK_KEYS.filter((k) => work[k] > 0).map((k) => (
+          <div key={k} className="flex justify-between gap-3 px-3 py-1.5">
+            <dt>{t(`member.work.${k}`)}</dt>
+            <dd className="font-semibold tabular-nums">{work[k]}</dd>
+          </div>
+        ))}
+      </dl>
+      {canHandOver && (
+        <div className="mt-3">
+          <label className="label" htmlFor="member-heir">
+            {t('member.work.heir')}
+          </label>
+          <select
+            id="member-heir"
+            data-testid="member-heir"
+            className="input"
+            value={heir}
+            disabled={busy || !able}
+            onChange={(e) => {
+              setHeir(e.target.value)
+              setError('')
+            }}
+          >
+            <option value="">{t('member.work.noHeir')}</option>
+            {heirs.map((m) => (
+              <option key={idOf(m)} value={idOf(m)}>
+                {`${m.name || m.username} (${roleLabel(m.roleKey, m.roleName)})`}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+      {byHand && <p className="mt-3 text-xs text-ui-text-2">{t('member.work.byHand')}</p>}
+      {error && (
+        <p role="alert" className="mt-3 text-sm font-medium text-ui-err">
+          {error}
+        </p>
+      )}
+    </ConfirmModal>
+  )
+}
 
 /** Üye ve rol yönetimi içeriği (Y-7: proje ayarları sayfasında satır içi; MembersModal da bunu sarar). */
-export function MembersPanel({ open = true, project }) {
+export function MembersPanel({ open = true, project, headingAs = 'h3' }) {
   const { t } = useLang()
   const { ask: askConfirm, dialog: confirmDialog } = useConfirm()
   const [members, setMembers] = useState([])
@@ -38,6 +185,12 @@ export function MembersPanel({ open = true, project }) {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [busyId, setBusyId] = useState(null)
+  // Rol değişikliğinin sonucu, kişinin kendi satırında: {id, error?, undoTo?}.
+  const [rowResult, setRowResult] = useState(null)
+  const [leaving, setLeaving] = useState(null)
+
+  const panelRef = useRef(null)
+  const noticeRef = useRef(null)
 
   const refresh = async () => {
     if (!project) return
@@ -65,63 +218,104 @@ export function MembersPanel({ open = true, project }) {
     setSearch('')
     setNotice('')
     setNewRole('')
+    setRowResult(null)
+    setLeaving(null)
     refresh()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, project?.id])
 
-  const memberIds = useMemo(() => new Set(members.map((m) => m.userId || m.id)), [members])
-  const candidates = useMemo(() => {
-    const q = search.trim().toLowerCase()
-    const rows = directory.filter((u) => !memberIds.has(u.id))
-    if (!q) return rows
-    return rows.filter((u) =>
-      [u.name, u.username].filter(Boolean).some((v) => String(v).toLowerCase().includes(q)),
+  const roleSelect = (id) =>
+    [...(panelRef.current?.querySelectorAll('[data-member-role]') || [])].find(
+      (el) => el.dataset.memberRole === id,
     )
-  }, [directory, memberIds, search])
+  useEffect(() => {
+    if (!rowResult || rowResult.error) return undefined
+    const timer = setTimeout(() => {
+      // Kaybolan düğmedeki klavye odağı aynı satırın rol seçimine geçer.
+      if (document.activeElement?.dataset?.memberUndo === rowResult.id)
+        roleSelect(rowResult.id)?.focus()
+      setRowResult(null)
+    }, UNDO_MS)
+    return () => clearTimeout(timer)
+  }, [rowResult])
 
-  // V4 (sahip kararı 5): proje bağlamında görev adı ('pm' = Proje Yürütücüsü). Sunucu görevli
-  // listesini önce ve karardaki sırayla verir (`duty`); diğer roller ayrı grupta kalır.
-  const dutyNameOf = (key) => roles.find((r) => r.key === key)?.dutyName
-  const roleLabel = (key, name) => projectDutyName(key, name, t, dutyNameOf(key))
+  const peopleById = useMemo(() => new Map(directory.map((u) => [u.id, u])), [directory])
+  const memberById = useMemo(() => new Map(members.map((m) => [m.userId || m.id, m])), [members])
+  const holdersOf = (key) => directory.filter((u) => roleKeysOf(u).includes(key))
+  const roleLabel = (key, name) =>
+    roleDisplayName(key, roles.find((r) => r.key === key)?.name || name, t)
+
+  // Eski rol yalnız taşıyan varsa görünür.
+  const groups = groupRoles(roles.filter((r) => !r.legacy || holdersOf(r.key).length > 0))
   const roleOption = (r) => (
     <option key={r.key} value={r.key}>
-      {roleLabel(r.key, r.name)}
+      {t('member.roleOption', { role: roleLabel(r.key), n: holdersOf(r.key).length })}
     </option>
   )
-  const duties = roles.filter((r) => r.duty)
   const newRoleDescription = roleDescription(
     roles.find((r) => r.key === newRole),
     t,
   )
-  const otherRoles = roles.filter((r) => !r.duty)
-  const roleOptions = duties.length ? (
-    <>
-      <optgroup label={t('member.roleGroup.duties')}>{duties.map(roleOption)}</optgroup>
-      {otherRoles.length > 0 && (
-        <optgroup label={t('member.roleGroup.other')}>{otherRoles.map(roleOption)}</optgroup>
-      )}
-    </>
-  ) : (
-    roles.map(roleOption)
-  )
+  // Yalnız seçilen roldeki kişiler. Projede bu rolle bulunan düşer, başka rolle bulunan görünür kalır.
+  const holders = newRole ? holdersOf(newRole) : []
+  const people = holders.filter((u) => memberById.get(u.id)?.roleKey !== newRole)
+  const searchable = people.length > SEARCH_FROM
+  const query = searchable ? foldLoose(search).trim() : ''
+  const shown = query
+    ? people.filter((u) =>
+        [u.name, u.username].filter(Boolean).some((v) => foldLoose(v).includes(query)),
+      )
+    : people
+  const emptyText = !holders.length
+    ? t('member.roleNobody', { role: roleLabel(newRole) })
+    : !people.length
+      ? t('member.roleAllAdded')
+      : t('member.noMatch')
 
-  const handleRoleChange = async (m, roleKey) => {
-    const id = m.userId || m.id
+  // Yeni rolün getirdiği yetkilerin adları. Üye yönetimi yalnız Proje Yürütücüsünün işidir.
+  const raisedBy = (fromKey, toKey) => {
+    const permissionsOf = (key) => roles.find((r) => r.key === key)?.permissions
+    const added = addedPermissions(permissionsOf(fromKey), permissionsOf(toKey))
+    return PERMISSION_DEFS.filter((d) =>
+      d.key === 'manage_roles' ? toKey === 'pm' : !d.hidden && added.includes(d.key),
+    ).map((d) => t(d.labelKey))
+  }
+
+  const handleRoleChange = async (m, roleKey, { undo = false } = {}) => {
+    const id = idOf(m)
     if (!roleKey || roleKey === m.roleKey) return
+    const raised = raisedBy(m.roleKey, roleKey)
+    if (raised.length) {
+      const ok = await askConfirm({
+        title: t('member.raiseTitle'),
+        message: `${t('member.raiseBody', { name: m.name || m.username })}\n${raised
+          .map((label) => `• ${label}`)
+          .join('\n')}`,
+        confirmLabel: t('member.raiseConfirm'),
+        tone: 'primary',
+      })
+      if (!ok) return
+    }
     setBusyId(id)
     setError('')
     setNotice('')
+    setRowResult(null)
     try {
       await updateMemberRole(project.id, id, roleKey)
-      setNotice(t('member.roleChanged', { name: m.name || m.username }))
       await refresh()
+      const canUndo = !undo && roleKeysOf(peopleById.get(id)).includes(m.roleKey)
+      setRowResult({ id, ...(canUndo && { undoTo: m.roleKey }) })
     } catch (err) {
       // 409 LAST_PROJECT_LEAD dahil: kodlu hatalar i18n mesajiyla gelir.
-      // Listeyi sunucudaki gercek duruma dondur, SONRA hatayi goster (refresh hatayi siler).
+      // Liste sunucudaki gerçek duruma döner, hata kişinin satırında kalır.
       await refresh()
-      setError(err.message || t('member.loadError'))
+      setRowResult({ id, error: roleErrorText(err, t) || t('member.loadError') })
     } finally {
       setBusyId(null)
+      // Kapalıyken odağını yitiren seçim onu geri alır.
+      requestAnimationFrame(() => {
+        if (undo || document.activeElement === document.body) roleSelect(id)?.focus()
+      })
     }
   }
 
@@ -130,14 +324,37 @@ export function MembersPanel({ open = true, project }) {
     setBusyId(u.id)
     setError('')
     setNotice('')
+    setRowResult(null)
     try {
       await addMember(project.id, u.id, newRole)
+      setNotice(t('member.added', { name: u.name || u.username }))
+      // Kişi listeden düşünce klavye odağı rol seçiminde kalır.
+      panelRef.current?.querySelector('#member-new-role')?.focus()
       await refresh()
     } catch (err) {
-      setError(err.message || t('member.loadError'))
+      await refresh()
+      setError(roleErrorText(err, t) || t('member.loadError'))
     } finally {
       setBusyId(null)
     }
+  }
+
+  const afterRemove = async (m, result) => {
+    setLeaving(null)
+    await refresh()
+    const moved = (result?.moved?.items || 0) + (result?.moved?.defects || 0)
+    const left = result?.openWork?.total || 0
+    setNotice(
+      [
+        t('member.removed', { name: m.name || m.username || idOf(m) }),
+        moved > 0 && t('member.work.moved', { n: moved }),
+        left > 0 && t('member.work.left', { n: left }),
+      ]
+        .filter(Boolean)
+        .join(' '),
+    )
+    // Çıkarılan kişinin satırı ve düğmesi kalmadı, odak sonuca geçer.
+    requestAnimationFrame(() => noticeRef.current?.focus({ preventScroll: true }))
   }
 
   const handleRemove = async (m) => {
@@ -148,109 +365,169 @@ export function MembersPanel({ open = true, project }) {
       confirmLabel: t('member.removeAction'),
     })
     if (!ok) return
-    setBusyId(m.userId || m.id)
+    setBusyId(idOf(m))
     setError('')
     setNotice('')
+    setRowResult(null)
     try {
-      await removeMember(project.id, m.userId || m.id)
-      await refresh()
+      await removeMember(project.id, idOf(m))
+      await afterRemove(m)
     } catch (err) {
-      setError(err.message || t('member.loadError'))
+      if (err.code === 'MEMBER_HAS_OPEN_WORK' && err.data?.openWork)
+        setLeaving({ member: m, work: err.data.openWork })
+      else setError(err.message || t('member.loadError'))
     } finally {
       setBusyId(null)
     }
   }
 
+  // Üyenin rolü yalnız taşıdığı rollerden biriyle değişir. Tek rol varsa seçim yerine düz yazı.
+  const memberRole = (m) => {
+    const id = m.userId || m.id
+    const held = roleKeysOf(peopleById.get(id))
+    const options = roles.filter((r) => r.key === m.roleKey || held.includes(r.key))
+    const known = options.some((r) => r.key === m.roleKey)
+    if (options.length + (known ? 0 : 1) < 2)
+      return (
+        <span data-testid={`member-role-${id}`}>{roleLabel(m.roleKey, m.roleName) || '-'}</span>
+      )
+    return (
+      <Select
+        aria-label={`${t('member.changeRole')}: ${m.name || m.username}`}
+        data-testid={`member-role-${id}`}
+        data-member-role={id}
+        className={QUIET_SELECT}
+        value={m.roleKey || ''}
+        disabled={busyId !== null}
+        onChange={(e) => handleRoleChange(m, e.target.value)}
+      >
+        {!known && (
+          <option value={m.roleKey || ''}>{roleLabel(m.roleKey, m.roleName) || '-'}</option>
+        )}
+        {options.map((r) => (
+          <option key={r.key} value={r.key}>
+            {roleLabel(r.key)}
+          </option>
+        ))}
+      </Select>
+    )
+  }
+
+  // Sonuç rolün sağında yazar, satırın boyu değişmez.
+  const roleResult = (m) => {
+    const result = rowResult?.id === idOf(m) ? rowResult : null
+    return (
+      <div className="min-w-0 text-xs" data-testid={`member-result-${idOf(m)}`}>
+        {result?.error ? (
+          <span role="alert" className="text-ui-err">
+            {result.error}
+          </span>
+        ) : (
+          result && (
+            <span className="flex items-center gap-2">
+              <span role="status" className="text-ui-ok">
+                {t('member.saved')}
+              </span>
+              {result.undoTo && (
+                <button
+                  type="button"
+                  data-member-undo={idOf(m)}
+                  aria-label={t('member.undoFor', { name: m.name || m.username })}
+                  className="ui-focus rounded text-ui-accent-soft-fg underline"
+                  onClick={() => handleRoleChange(m, result.undoTo, { undo: true })}
+                >
+                  {t('member.undo')}
+                </button>
+              )}
+            </span>
+          )
+        )}
+      </div>
+    )
+  }
+
   const joinedDate = (iso) => (iso ? formatDate(iso) : '-')
 
   return (
-    <div data-testid="members-panel">
-      <div className="space-y-5">
+    <div data-testid="members-panel" ref={panelRef}>
+      <div className="space-y-3">
+        {/* Üye listesi uzunken satırdaki işlemin sonucu da görünür. */}
         {error && (
-          <div className="rounded-lg border border-rose-300 bg-rose-50 px-3 py-2 text-sm font-medium text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300">
+          <div
+            role="alert"
+            className="sticky top-2 z-10 rounded-xl border border-ui-err bg-ui-err-bg px-4 py-3 text-[13px] text-ui-err"
+          >
             {error}
           </div>
         )}
 
         {notice && (
           <div
+            ref={noticeRef}
             role="status"
-            className="rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-sm font-medium text-emerald-700 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300"
+            tabIndex={-1}
+            className="ui-focus sticky top-2 z-10 rounded-xl border border-ui-ok bg-ui-ok-bg px-4 py-3 text-[13px] text-ui-ok"
           >
             {notice}
           </div>
         )}
 
-        <div>
-          <div className="mb-2 flex items-center justify-between">
-            <h4 className="text-sm font-bold text-slate-900 dark:text-white">
-              {t('member.members')}
-            </h4>
-            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-bold text-slate-500 dark:bg-slate-800 dark:text-slate-300">
-              {members.length}
-            </span>
-          </div>
+        <ListCard
+          id="members-h"
+          as={headingAs}
+          title={t('member.members')}
+          count={members.length > 0 ? members.length : null}
+        >
           {loading && members.length === 0 ? (
-            <div className="flex items-center justify-center py-8 text-slate-400">
-              <div className="h-6 w-6 animate-spin rounded-full border-2 border-slate-300 border-t-brand-600" />
-            </div>
+            <SkeletonRows rows={5} label={t('app.loading')} />
           ) : members.length === 0 ? (
-            <p className="rounded-lg border border-dashed border-slate-300 py-6 text-center text-sm text-slate-400 dark:border-slate-700">
-              {t('member.noMembers')}
-            </p>
+            <EmptyState icon={<IconUsers size={32} />} title={t('member.noMembers')} />
           ) : (
-            <div className="overflow-hidden rounded-lg border border-slate-200 dark:border-slate-800">
-              <table className="w-full text-left text-sm">
-                <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-400 dark:bg-slate-900/60">
-                  <tr>
-                    <th className="px-3 py-2 font-semibold">{t('member.user')}</th>
-                    <th className="px-3 py-2 font-semibold">{t('member.role')}</th>
-                    <th className="px-3 py-2 font-semibold">{t('member.joined')}</th>
-                    <th className="px-3 py-2" />
+            <div className="relative overflow-x-auto">
+              <table className={TABLE}>
+                <thead className="border-b border-ui-line text-xs">
+                  <tr className="h-9">
+                    <th scope="col" className={`w-2/5 ${TH}`}>
+                      {t('member.user')}
+                    </th>
+                    <th scope="col" className={`w-2/5 ${TH}`}>
+                      {t('member.role')}
+                    </th>
+                    <th scope="col" className={TH}>
+                      {t('member.joined')}
+                    </th>
+                    <td />
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                <tbody className="divide-y divide-ui-line">
                   {members.map((m) => (
-                    <tr key={m.userId || m.id} className="text-slate-700 dark:text-slate-200">
-                      <td className="px-3 py-2">
-                        <div className="font-semibold">{m.name || '-'}</div>
-                        <div className="text-xs text-slate-400">
-                          @{m.username}
-                          {m.isActive === false && (
-                            <span className="ml-1.5 rounded bg-slate-100 px-1.5 py-0.5 text-xs font-semibold uppercase text-slate-500 dark:bg-slate-800 dark:text-slate-300">
-                              {t('member.inactive')}
-                            </span>
-                          )}
+                    <tr key={idOf(m)}>
+                      <td className={TD}>
+                        <span className="flex flex-wrap items-center gap-x-2">
+                          <span className="font-semibold text-ui-text">{m.name || '-'}</span>
+                          <span className="text-xs text-ui-text-3">@{m.username}</span>
+                          {m.isActive === false && <Badge>{t('member.inactive')}</Badge>}
+                        </span>
+                      </td>
+                      <td className={TD_TOOL}>
+                        <div className="flex min-h-8 flex-wrap items-center gap-x-3">
+                          {memberRole(m)}
+                          {roleResult(m)}
                         </div>
                       </td>
-                      <td className="px-3 py-2 text-xs font-semibold">
-                        <select
-                          aria-label={`${t('member.changeRole')}: ${m.name || m.username}`}
-                          data-testid={`member-role-${m.userId || m.id}`}
-                          className="input !w-auto !py-1 text-xs"
-                          value={m.roleKey || ''}
-                          disabled={busyId === (m.userId || m.id) || roles.length === 0}
-                          onChange={(e) => handleRoleChange(m, e.target.value)}
-                        >
-                          {!roles.some((r) => r.key === m.roleKey) && (
-                            <option value={m.roleKey || ''}>
-                              {roleLabel(m.roleKey, m.roleName) || '-'}
-                            </option>
-                          )}
-                          {roleOptions}
-                        </select>
+                      <td className={`whitespace-nowrap tabular-nums ${TD}`}>
+                        {joinedDate(m.joinedAt)}
                       </td>
-                      <td className="px-3 py-2 text-xs text-slate-400">{joinedDate(m.joinedAt)}</td>
-                      <td className="px-3 py-2 text-right">
-                        <button
-                          type="button"
+                      <td className={`text-right ${TD_TOOL}`}>
+                        <Button
+                          variant="ghost"
                           onClick={() => handleRemove(m)}
-                          disabled={busyId === (m.userId || m.id)}
-                          className="btn-ghost !px-2 !py-1 text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40"
-                          title={t('member.remove')}
+                          disabled={busyId === idOf(m)}
+                          aria-label={`${t('member.remove')}: ${m.name || m.username}`}
+                          className="-mr-[13px] hover:!text-ui-err"
                         >
-                          <IconTrash size={15} />
-                        </button>
+                          {t('member.remove')}
+                        </Button>
                       </td>
                     </tr>
                   ))}
@@ -258,83 +535,117 @@ export function MembersPanel({ open = true, project }) {
               </table>
             </div>
           )}
-        </div>
+        </ListCard>
 
-        <div>
-          <div className="mb-2 flex items-center justify-between">
-            <h4 className="text-sm font-bold text-slate-900 dark:text-white">
-              {t('member.addUser')}
-            </h4>
-            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-bold text-slate-500 dark:bg-slate-800 dark:text-slate-300">
-              {candidates.length}
-            </span>
-          </div>
-          <div className="mb-3">
-            <label className="label" htmlFor="member-new-role">
-              {t('member.addRole')}
-            </label>
-            <select
-              id="member-new-role"
-              data-testid="member-new-role"
-              className="input"
-              value={newRole}
-              onChange={(e) => setNewRole(e.target.value)}
-            >
-              <option value="">{t('member.pickRole')}</option>
-              {roleOptions}
-            </select>
-            {newRoleDescription && (
-              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                {newRoleDescription}
-              </p>
-            )}
-          </div>
-          <div className="relative mb-3">
-            <IconSearch
-              size={16}
-              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
-            />
-            <input
-              className="input !pl-9"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder={t('member.searchPh')}
-              aria-label={t('member.searchPh')}
-            />
-          </div>
-          {candidates.length === 0 ? (
-            <p className="rounded-lg border border-dashed border-slate-300 py-4 text-center text-sm text-slate-400 dark:border-slate-700">
-              {t('member.noCandidates')}
-            </p>
-          ) : (
-            <ul className="max-h-56 space-y-1 overflow-y-auto pr-1">
-              {candidates.map((u) => (
-                <li
-                  key={u.id}
-                  className="flex items-center justify-between rounded-lg border border-slate-200 px-3 py-2 dark:border-slate-800"
+        <ListCard
+          id="members-add-h"
+          as={headingAs}
+          title={windowTitle(t('member.addUser'))}
+          tools={
+            <>
+              {newRole && searchable && (
+                <Input
+                  type="search"
+                  className="!w-56"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder={t('member.searchPh')}
+                  aria-label={t('member.searchPh')}
+                />
+              )}
+              <label className="sr-only" htmlFor="member-new-role">
+                {t('member.addRole')}
+              </label>
+              <Select
+                id="member-new-role"
+                data-testid="member-new-role"
+                className="!w-64"
+                value={newRole}
+                aria-describedby={newRoleDescription ? 'member-new-role-desc' : undefined}
+                onChange={(e) => {
+                  setNewRole(e.target.value)
+                  setSearch('')
+                  setNotice('')
+                }}
+              >
+                <option value="">{t('member.pickRole')}</option>
+                {groups.length > 1
+                  ? groups.map((g) => (
+                      <optgroup key={g.key} label={t(`role.group.${g.key}`)}>
+                        {g.roles.map(roleOption)}
+                      </optgroup>
+                    ))
+                  : groups[0]?.roles.map(roleOption)}
+              </Select>
+            </>
+          }
+        >
+          {newRole && (
+            <div className="divide-y divide-ui-line text-[13px] text-ui-text-2">
+              {newRoleDescription && (
+                <p id="member-new-role-desc" className="px-4 py-3">
+                  {newRoleDescription}
+                </p>
+              )}
+              {shown.length === 0 ? (
+                <p role="status" data-testid="member-add-empty" className="px-4 py-3">
+                  {emptyText}
+                </p>
+              ) : (
+                <ul
+                  className="max-h-[22rem] divide-y divide-ui-line overflow-y-auto"
+                  aria-label={roleLabel(newRole)}
+                  data-testid="member-add-list"
                 >
-                  <div className="min-w-0">
-                    <div className="truncate text-sm font-semibold text-slate-800 dark:text-slate-100">
-                      {u.name || '-'}
-                    </div>
-                    <div className="truncate text-xs text-slate-400">@{u.username}</div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => handleAdd(u)}
-                    disabled={busyId === u.id || !newRole}
-                    title={newRole ? undefined : t('member.pickRole')}
-                    className="btn-secondary !px-2.5 !py-1.5 text-xs disabled:opacity-50"
-                  >
-                    <IconPlus size={14} /> {t('member.add')}
-                  </button>
-                </li>
-              ))}
-            </ul>
+                  {shown.map((u) => {
+                    const member = memberById.get(u.id)
+                    return (
+                      <li
+                        key={u.id}
+                        className="flex min-h-11 items-center justify-between gap-6 px-4 py-1.5"
+                      >
+                        <span className="flex min-w-0 flex-wrap items-center gap-x-2">
+                          <span className="font-semibold text-ui-text">{u.name || '-'}</span>
+                          <span className="text-xs text-ui-text-3">@{u.username}</span>
+                        </span>
+                        {member ? (
+                          <span className="text-right">
+                            {t('member.inProjectAs', {
+                              role: roleLabel(member.roleKey, member.roleName),
+                            })}
+                          </span>
+                        ) : (
+                          <Button
+                            variant="ghost"
+                            onClick={() => handleAdd(u)}
+                            disabled={busyId !== null}
+                            aria-label={`${t('member.add')}: ${u.name || u.username}`}
+                            className="-mr-[13px]"
+                          >
+                            {t('member.add')}
+                          </Button>
+                        )}
+                      </li>
+                    )
+                  })}
+                </ul>
+              )}
+            </div>
           )}
-        </div>
+        </ListCard>
       </div>
       {confirmDialog}
+      {leaving && (
+        <OpenWorkDialog
+          project={project}
+          member={leaving.member}
+          work={leaving.work}
+          members={members}
+          roleLabel={roleLabel}
+          onDone={(result) => afterRemove(leaving.member, result)}
+          onClose={() => setLeaving(null)}
+        />
+      )}
     </div>
   )
 }

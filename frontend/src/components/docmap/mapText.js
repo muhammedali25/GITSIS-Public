@@ -10,3 +10,6 @@ export function remainingCharacters(t, value, limit) {
   if (n > limit / 10) return ''
   return t('ux262.b.remaining', { n })
 }
+
+/** Dokümanın kısa adı: kod varsa kod, yoksa başlık. */
+export const codeOf = (doc) => doc?.shortCode || doc?.code || doc?.title || ''

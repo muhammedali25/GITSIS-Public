@@ -16,20 +16,21 @@ import { Button, Input } from '../../components/ui/index.js'
 import CopyButton from '../../components/ui/CopyButton.jsx'
 import { emitNotice } from '../../utils/notify.js'
 import { recordLabel, recordSearchText } from '../../utils/format.js'
+import { foldLoose } from '../../utils/search.js'
 
 function ItemPicker({ onPick }) {
   const { t } = useLang()
   const { requirements, testCases } = useApp()
   const [q, setQ] = useState('')
   const rows = useMemo(() => {
-    const needle = q.trim().toLowerCase()
+    const needle = foldLoose(q).trim()
     const all = [
       ...requirements.map((r) => ({ ...r, kind: 'requirement' })),
       ...testCases.map((r) => ({ ...r, kind: 'testcase' })),
     ]
     if (!needle) return all.slice(0, 8)
     return all
-      .filter((r) => `${r.text_id} ${recordSearchText(r)}`.toLowerCase().includes(needle))
+      .filter((r) => foldLoose(`${r.text_id} ${recordSearchText(r)}`).includes(needle))
       .slice(0, 12)
   }, [q, requirements, testCases])
   return (
@@ -81,7 +82,7 @@ export default function ImpactPage({ onNavigate }) {
     return true
   }
   return (
-    <div className="mx-auto max-w-[1400px] space-y-4" data-testid="impact-page">
+    <div className="space-y-3" data-testid="impact-page">
       <div className="gx-page-bar">
         <HeadingHelp title={t('ie.title')} help={t('ie.sub')}>
           <h1 className="text-base font-bold tracking-tight text-ui-text">{t('ie.title')}</h1>

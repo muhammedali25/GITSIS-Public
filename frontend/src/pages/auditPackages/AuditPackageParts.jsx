@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useLang } from '../../context/LanguageContext.jsx'
+import { missingMeaningNames } from '../../components/baselines/baselineUtils.js'
 import { Badge, Button } from '../../components/ui/index.js'
 import { clearanceDisplay } from '../../utils/clearance.js'
 import { formatDateTime } from '../../utils/format.js'
@@ -105,7 +106,7 @@ export function WarningList({ warnings = [] }) {
 }
 
 export function BaselineCards({ baselines = [] }) {
-  const { text, t } = useAuditText()
+  const { text, t, lang } = useAuditText()
   if (!baselines.length) return null
   return (
     <section>
@@ -132,13 +133,11 @@ export function BaselineCards({ baselines = [] }) {
             {baseline.signature?.missingMeanings?.length > 0 && (
               <p className="text-sm text-ui-text-2">
                 {text('signatureMissing', {
-                  meanings: baseline.signature.missingMeanings
-                    .map(
-                      (meaning) =>
-                        baseline.signatories?.find((signatory) => signatory.meaning === meaning)
-                          ?.meaningLabel || meaning,
-                    )
-                    .join(', '),
+                  meanings: missingMeaningNames(
+                    baseline.signature,
+                    lang,
+                    baseline.signatories,
+                  ).join(', '),
                 })}
               </p>
             )}

@@ -47,7 +47,10 @@ export function useDiagramPreviews(ref, enabled, source = null) {
       }
     }
     const watch = new MutationObserver(refresh)
-    watch.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] })
+    watch.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['class', 'data-palette'],
+    })
     watch.observe(root, {
       subtree: true,
       childList: true,

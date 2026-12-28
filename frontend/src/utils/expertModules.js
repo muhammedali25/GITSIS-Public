@@ -1,15 +1,16 @@
 // ============================================================================
-//  expertModules.js — "Uzman modüller" (görev tanımı 26 §13 madde 3): varsayılan KAPALI, proje başına
-//  açılan arayüz bölümlerinin TEK kaynağı. Kapalı modül menüde, alt gezinmede, komut paletinde, "Yeni"
-//  menüsünde, proje ayarları sekmelerinde, belge araç çubuğunda ve Genel Bakış'ta görünmez. Sayfanın
-//  adresi çalışmaya devam eder; yetki / gizlilik sınırı sunucudadır — burası yalnız GÖRÜNÜRLÜKTÜR.
+//  expertModules.js — "Uzman modüller" (görev tanımı 26 §13 madde 3): proje başına açılıp kapanan
+//  arayüz bölümlerinin TEK kaynağı. Mühendislik ekranları açık, diğerleri KAPALI gelir.
+//  Kapalı modül menüde, alt gezinmede, komut paletinde, "Yeni" menüsünde, proje ayarları sekmelerinde,
+//  belge araç çubuğunda ve Genel Bakış'ta görünmez. Sayfanın adresi çalışmaya devam eder;
+//  yetki / gizlilik sınırı sunucudadır — burası yalnız GÖRÜNÜRLÜKTÜR.
 //
 //  Saklama: kullanıcının kendi seçimi kullanıcı + proje başına tarayıcıda (`utils/uiPrefs.js`, anahtar
 //  `expertModules:<projeId>`) tutulur. L12 / D19: ekip (proje) varsayılanı sunucudadır
 //  (Project.expertModules; PATCH /api/projects/:pid/expert-modules, yalnız Proje Yürütücüsü).
 //
-//  Geçerli değer: kullanıcının kendi seçimi varsa o; yoksa ekip varsayılanı; o da yoksa proje profilinin
-//  varsayılanı (`PROFILE_DEFAULT_MODULES`: emniyet kritik profilde bazı modüller açık gelir). Kullanıcı
+//  Geçerli değer: kullanıcının kendi seçimi varsa o; yoksa ekip varsayılanı; o da yoksa yerleşik
+//  varsayılan (`ALWAYS_DEFAULT_MODULES` her projede, `PROFILE_DEFAULT_MODULES` profiline göre açık). Kullanıcı
 //  seçiminde yalnız ekip varsayılanından SAPMA saklanır; ekip varsayılanında da yalnız profil
 //  varsayılanından sapma ({ <modül>: true | false }). Bu yalnız görünürlüktür; sunucudaki tehlike modülü
 //  anahtarı (Project.hazardsEnabled) elle açılır.
@@ -25,6 +26,7 @@ import { readPref, writePref } from './uiPrefs.js'
  * görünen proje ayarı sekmeleri. Adlar ve açıklamalar: i18n `sn.mod.<key>.name|desc`.
  */
 export const EXPERT_MODULES = [
+  { key: 'engineering', pages: ['product-tree', 'interface-management'], settingsTabs: [] },
   {
     key: 'tables',
     pages: [
@@ -38,7 +40,7 @@ export const EXPERT_MODULES = [
     ],
     settingsTabs: ['menu'],
   },
-  // Ürün ağacı (product-tree) artık herkese açık Belgeler sayfasıdır; modül yalnız gereksinim
+  // Ürün ağacı (product-tree) Mühendislik ekranları modülündedir; bu modül yalnız gereksinim
   // hiyerarşisini (eski PBS ağacı) açar.
   { key: 'productTree', pages: ['pbs-tree'], settingsTabs: ['consistency'] },
   { key: 'testPlans', pages: ['test-plans', 'defects'], settingsTabs: [] },
@@ -63,7 +65,10 @@ export const MODULE_OF_SETTINGS_TAB = Object.fromEntries(
   EXPERT_MODULES.flatMap((m) => m.settingsTabs.map((tab) => [tab, m.key])),
 )
 
-/** Proje profiline göre açık gelen modüller (kullanıcı kapatabilir). Listede olmayan profil: hepsi kapalı. */
+/** Her projede açık gelen modüller. Mühendislik dışı ekipler kapatabilir. */
+export const ALWAYS_DEFAULT_MODULES = Object.freeze(['engineering'])
+
+/** Proje profiline göre ayrıca açık gelen modüller (kullanıcı kapatabilir). */
 export const PROFILE_DEFAULT_MODULES = Object.freeze({
   do178c: Object.freeze(['testPlans', 'impact', 'hazards', 'auditPackage']),
 })
@@ -71,7 +76,8 @@ export const PROFILE_DEFAULT_MODULES = Object.freeze({
 export const profileDefaultModules = (profile) =>
   (Object.hasOwn(PROFILE_DEFAULT_MODULES, profile ?? '') && PROFILE_DEFAULT_MODULES[profile]) || []
 
-export const defaultModuleOn = (profile, key) => profileDefaultModules(profile).includes(key)
+export const defaultModuleOn = (profile, key) =>
+  ALWAYS_DEFAULT_MODULES.includes(key) || profileDefaultModules(profile).includes(key)
 
 const prefName = (projectId) => `expertModules:${projectId || 'none'}`
 const listeners = new Set()
@@ -135,11 +141,12 @@ export function readExpertModules(userId, projectId) {
   return cleanModules(readPref(userId, prefName(projectId), {}))
 }
 
-// Profil ve ekip varsayılanı yalnız kapsamdaki (etkin) projeye uygulanır: başka projeninki bilinmez.
+// Profil ve ekip varsayılanı yalnız kapsamdaki (etkin) projeye uygulanır: başka projeninki bilinmez,
+// orada her projede açık gelenler geçerlidir.
 const scopedDefault = (projectId, key) =>
   projectId === scope.projectId
     ? (scope.projectModules?.[key] ?? defaultModuleOn(scope.profile, key))
-    : false
+    : ALWAYS_DEFAULT_MODULES.includes(key)
 
 /** Ekip (proje) varsayılanı: sunucudaki proje ayarı, yoksa profil varsayılanı. Kapsam yoksa false. */
 export function teamDefaultOn(projectId, key) {

@@ -1,5 +1,4 @@
 import { createContext, useContext, useEffect, useState } from 'react'
-import { useLang } from '../../context/LanguageContext.jsx'
 import { versionNumber } from '../../utils/docRevision.js'
 import { motionOff, onMotionStop } from '../spec/liveEffects.js'
 import './workflow-handoff.css'
@@ -73,9 +72,9 @@ function VersionShelf({ version }) {
   )
 }
 
-export default function WorkflowHandoff({ workflow, pending, q }) {
+// `onlyMoving`: kişiler panelde zaten yazıyorsa şerit yalnız geçiş hareketi için görünür.
+export default function WorkflowHandoff({ workflow, pending, q, onlyMoving = false }) {
   const local = useContext(LocalHandoff)
-  const { lang } = useLang()
   const { data, handoff, unavailable, error } = workflow || local || {}
   const [finished, setFinished] = useState(() => (presented.has(handoff) ? handoff : null))
   useEffect(() => {
@@ -120,13 +119,13 @@ export default function WorkflowHandoff({ workflow, pending, q }) {
       >
         <VersionShelf version={version} />
         <span className="truncate">
-          {q('version')} {version} ·{' '}
-          {lang === 'en' ? 'Locked in the library' : 'Kütüphanede kilitlendi'}
+          {q('version')} {version}
         </span>
       </div>
     )
   }
 
+  if (onlyMoving && !moving) return null
   const recipients = {
     review: pending ?? data.reviewerIds,
     control: pending ?? data.controllerIds,
@@ -135,12 +134,14 @@ export default function WorkflowHandoff({ workflow, pending, q }) {
   }[data.stage]
   if (!recipients) return null
   const assigned = new Set(recipients.filter(Boolean))
-  const names = (data.members || []).filter((m) => assigned.has(m.id) && m.name)
+  // Yerel süreçte yayımlayacak kişi önceden atanmaz, sunucu yayımlayabilecekleri gönderir.
+  const publishers = data.local && data.stage === 'approved' ? data.publishers : undefined
+  const names = publishers || (data.members || []).filter((m) => assigned.has(m.id) && m.name)
   const role = {
     review: 'reviewers',
     control: 'localCheck',
     approval: 'localApprover',
-    approved: 'publisher',
+    approved: publishers ? 'localPublisherNext' : 'publisher',
   }[data.stage]
   if (!names.length && !(data.local && data.stage === 'approved')) return null
   return (
@@ -152,8 +153,9 @@ export default function WorkflowHandoff({ workflow, pending, q }) {
     >
       <DocumentRoute key={data.stage} />
       <div className="min-w-0">
-        <div className="truncate text-xs capitalize text-ui-text-2">{q(role)}</div>
+        <div className="truncate text-xs text-ui-text-2">{q(role)}</div>
         <div key={data.stage} className="wf-next" title={names.map((m) => m.name).join(', ')}>
+          {publishers?.length === 0 && <span className="truncate">{q('localNoPublisher')}</span>}
           {names.slice(0, 3).map((member) => (
             <span key={member.id} className="truncate">
               {member.name}

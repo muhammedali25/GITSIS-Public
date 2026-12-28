@@ -1,9 +1,9 @@
 // ============================================================================
 //  compliance.js — Faz 1 (IP-1.7): uyum (compliance) matrisi.
 //
-//  Musteri maddesi = uyum izlenen tipteki belgede (V6: docTypeFeatures
-//  featuresOf(type).complianceTracked; rol varsayilani yalniz 'customer')
-//  yer alan gereksinim dugumu. Madde basina bir ComplianceRecord (yoksa sanal
+//  Belge seçiminde her görünür gereksinim okunur. Proje varsayılanı ve
+//  yazma kapsamı yalnız uyum izlenen tiplerdir (featuresOf(type).complianceTracked).
+//  Madde basina bir ComplianceRecord (yoksa sanal
 //  'not_assessed'). Durum anahtarlari kararlidir:
 //    compliant (Uyumlu) | partial (Kismen uyumlu) | non_compliant (Uyumsuz) |
 //    not_applicable (Uygulanamaz) | not_assessed (Degerlendirilmedi)
@@ -36,6 +36,7 @@ import {
 } from './chainCommon.js';
 import { loadProjectGraph } from './chainGraph.js';
 import { XlsxStreamWriter, XLSX_STYLE } from './xlsxStream.js';
+import { localDay } from './localTime.js';
 import { buildTableDocx } from './docxTables.js';
 import { enumLabel } from './reportLabels.js';
 import { filterReadableTypes } from './documentTypeAccess.js';
@@ -75,7 +76,7 @@ function graphTrackedKeys(g) {
 }
 
 /**
- * Bir musteri maddesinin uyum alanlari (saf; grafik uzerinden): uyum kaydi, karsilayan
+ * Bir gereksinimin uyum alanlari (saf; grafik uzerinden): uyum kaydi, karsilayan
  * gereksinimler ve uyarilar. `users`, sorumlu / guncelleyen kullanici kimliklerini toplar
  * (ad cozumu cagirana aittir). `node` verilmezse maddenin yerlesimi (placement) kullanilir.
  */
@@ -130,25 +131,17 @@ export function complianceRowFields(g, reqId, users = new Map(), node = null) {
 }
 
 /**
- * Musteri maddesi satirlari (belge dugum sirasi; saf). `users`: ad cozumu bekleyen kullanici
- * kimlikleri. Belge bulunamazsa 404, uyum izlenen tipte degilse 400.
+ * Seçili belgenin görünür gereksinimleri, belge sırasında. Seçim yoksa yalnız
+ * izlenen tipler. Görünmeyen belge 404, görünür ama boş belge sıfır satırdır.
  * `trackedTypeKeys`: uyum izlenen tip anahtarlari (verilmezse grafikteki tiplerden featuresOf ile).
  */
 export function complianceRows(g, { documentId = null, trackedTypeKeys = null } = {}) {
   const tracked = trackedTypeKeys || graphTrackedKeys(g);
-  const customerDocs = g.docs.filter((d) => tracked.has(d.typeKey) && (!documentId || d.id === documentId));
-  if (documentId && !customerDocs.length) {
-    const d = g.docById.get(documentId);
-    if (!d) throw bad('Doküman bulunamadı.', 404, 'DOCUMENT_NOT_FOUND');
-    throw bad(
-      'Uyum matrisi yalnız uyum durumu izlenen dokümanlar (müşteri isterleri dokümanı gibi) için üretilir.',
-      400,
-      'NOT_CUSTOMER_DOCUMENT',
-    );
-  }
+  const docs = g.docs.filter((d) => (documentId ? d.id === documentId : tracked.has(d.typeKey)));
+  if (documentId && !docs.length) throw bad('Doküman bulunamadı.', 404, 'DOCUMENT_NOT_FOUND');
   const users = new Map();
   const rows = [];
-  for (const d of customerDocs) {
+  for (const d of docs) {
     for (const n of g.outlines.get(d.id) || []) {
       if (n.kind !== 'requirement' || !n.requirementId) continue;
       const r = g.reqById.get(n.requirementId);
@@ -173,10 +166,10 @@ export function complianceRows(g, { documentId = null, trackedTypeKeys = null } 
   return { rows, users };
 }
 
-/** Musteri maddesi satirlari (belge dugum sirasi). */
-async function buildRows(req, pid, { documentId = null } = {}) {
-  const [g, trackedTypeKeys] = await Promise.all([loadProjectGraph(req, pid), loadComplianceTrackedKeys(prisma, pid)]);
-  const { rows, users } = complianceRows(g, { documentId, trackedTypeKeys });
+/** Satırlar ve çıktı için aynı yetkili belge grafiği. */
+async function buildRows(req, pid, { documentId = null, withLabels = false } = {}) {
+  const g = await loadProjectGraph(req, pid, { withLabels });
+  const { rows, users } = complianceRows(g, { documentId });
   if (users.size) {
     const list = await prisma.user.findMany({
       where: { id: { in: [...users.keys()] } },
@@ -185,7 +178,7 @@ async function buildRows(req, pid, { documentId = null } = {}) {
     const names = new Map(list.map((u) => [u.id, u.name]));
     for (const row of rows) row.compliance.responsibleName = names.get(row.compliance.responsibleId) || null;
   }
-  return rows;
+  return { rows, g };
 }
 
 /**
@@ -204,6 +197,19 @@ export const typeLabel = (docTypes, side, exportedDoc = null) =>
     .filter((x) => (side === 'customer' && exportedDoc ? x.key === exportedDoc.typeKey : x.isActive))
     .map((x) => `${x.name} (${x.shortCode})`)
     .join(', ');
+
+/** İzlenmeyen kaynakları müşteri/sistem çifti gibi göstermeden çıktı başlığını kur. */
+export function complianceLabels(types, docs) {
+  if (docs.length) {
+    const keys = new Set(docs.map((d) => d.typeKey));
+    const selected = types.filter((t) => keys.has(t.key));
+    return {
+      source: selected.map((t) => `${t.name} (${t.shortCode})`).join(', '),
+      system: selected.length === keys.size && selected.every(isComplianceTracked) ? typeLabel(types, 'system') : '',
+    };
+  }
+  return { source: typeLabel(types, 'customer'), system: typeLabel(types, 'system') };
+}
 
 function summaryOf(rows) {
   const byStatus = Object.fromEntries(COMPLIANCE_STATUSES.map((s) => [s, 0]));
@@ -328,7 +334,8 @@ export function complianceRouter() {
     wrap(async (req, res) => {
       const pid = req.params.pid;
       await assertPerm(req, 'read', 'req-user');
-      let rows = await buildRows(req, pid, { documentId: req.query.documentId ? String(req.query.documentId) : null });
+      const documentId = req.query.documentId ? String(req.query.documentId) : null;
+      let { rows } = await buildRows(req, pid, { documentId });
       const summary = summaryOf(rows);
       if (req.query.status) {
         const want = String(req.query.status).split(',');
@@ -399,10 +406,28 @@ export function complianceRouter() {
       if (!['xlsx', 'docx'].includes(format)) throw bad("format 'xlsx' ya da 'docx' olmalıdır.", 400, 'INVALID_FORMAT');
       const lang = req.query.lang === 'en' ? 'en' : 'tr';
       const documentId = req.query.documentId ? String(req.query.documentId) : null;
-      const rows = await buildRows(req, pid, { documentId });
+      if (documentId) {
+        const { assertDocumentExport } = await import('./documentExportAccess.js');
+        await assertDocumentExport(prisma, req, documentId);
+      }
+      const { rows, g } = await buildRows(req, pid, { documentId, withLabels: Boolean(documentId) });
       const summary = summaryOf(rows);
       const project = await prisma.project.findUnique({ where: { id: pid }, select: { name: true } });
-      const marking = Math.max(1, ...rows.map((x) => x.clearanceLevel || 1));
+      const exportedDoc = documentId ? g.docById.get(documentId) : null;
+      let marking = exportedDoc?.clearanceLevel || 1;
+      for (const row of rows) {
+        marking = Math.max(marking, row.clearanceLevel || 1);
+        if (!exportedDoc) continue;
+        marking = Math.max(marking, g.placement.get(row.requirementId)?.nodeClearance || 1);
+        for (const child of row.satisfiedBy) {
+          marking = Math.max(
+            marking,
+            g.reqById.get(child.id)?.clearanceLevel || 1,
+            g.placement.get(child.id)?.nodeClearance || 1,
+            g.docById.get(child.documentId)?.clearanceLevel || 1,
+          );
+        }
+      }
       const H =
         lang === 'en'
           ? [
@@ -448,14 +473,10 @@ export function complianceRouter() {
       });
       // Belgeye ozel tipin adi belgenin adidir: okunabilir belgesi olmayan tip basliga girmez.
       const docTypes = await filterReadableTypes(prisma, pid, allDocTypes);
-      const exportedDoc = documentId
-        ? await prisma.document.findFirst({ where: { id: documentId, projectId: pid }, select: { typeKey: true } })
-        : null;
-      const customerLabel = typeLabel(docTypes, 'customer', exportedDoc);
-      const systemLabel = typeLabel(docTypes, 'system', exportedDoc);
+      const { source, system } = complianceLabels(docTypes, exportedDoc ? [exportedDoc] : []);
       const matrixTitle =
         lang === 'en' ? 'Technical Requirements Verification Matrix' : 'Teknik İster Doğrulama Matrisi';
-      const betweenLabel = [customerLabel, systemLabel].filter(Boolean).join(' ↔ ');
+      const betweenLabel = [source, system].filter(Boolean).join(' ↔ ');
       const satisfyingText = (x) =>
         x.satisfiedBy.map((s) => `${s.text_id}: ${plainText(s.text || s.title || '', 400)}`).join('\n');
       const line = (x) => [
@@ -475,7 +496,7 @@ export function complianceRouter() {
         x.documentCode,
         satisfyingText(x),
       ];
-      const stamp = new Date().toISOString().slice(0, 10);
+      const stamp = localDay();
       const base = `Teknik_Ister_Dogrulama_Matrisi_${safeFileName(project?.name)}_${stamp}`;
       res.setHeader('Cache-Control', 'no-store');
       res.setHeader('X-Classification-Level', String(marking));
@@ -531,8 +552,16 @@ export function complianceRouter() {
       });
       await xlsx.addSheet(sumSheet, { widths: [34, 60] }, async (s) => {
         await s.addRow([matrixTitle, project?.name || ''], XLSX_STYLE.HEADER_BLUE);
-        await s.addRow([lang === 'en' ? 'Customer document' : 'Müşteri dokümanı', customerLabel]);
-        await s.addRow([lang === 'en' ? 'System document' : 'Sistem dokümanı', systemLabel]);
+        const selectedOnly = exportedDoc && !isComplianceTracked(docTypes.find((t) => t.key === exportedDoc.typeKey));
+        const sourceLabel = selectedOnly
+          ? lang === 'en'
+            ? 'Selected document'
+            : 'Seçilen doküman'
+          : lang === 'en'
+            ? 'Customer document'
+            : 'Müşteri dokümanı';
+        await s.addRow([sourceLabel, source]);
+        if (system) await s.addRow([lang === 'en' ? 'System document' : 'Sistem dokümanı', system]);
         await s.addRow([lang === 'en' ? 'Date' : 'Tarih', stamp]);
         await s.addRow([]);
         await s.addRow([lang === 'en' ? 'Status' : 'Durum', lang === 'en' ? 'Count' : 'Adet'], XLSX_STYLE.HEADER_BLUE);

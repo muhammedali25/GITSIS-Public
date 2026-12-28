@@ -5,7 +5,7 @@ import { assertClearance } from './access.js';
 // a timestamp, a file name, an audit message or client-supplied record IDs.
 const ordered = { orderBy: { id: 'asc' } };
 const idsOf = (rows) => rows.map((row) => row.id);
-const typesOf = (rows) => [...new Set(rows.map((row) => row.type))];
+export const typesOf = (rows) => [...new Set(rows.map((row) => row.type))];
 const byId = (projectId, ids) => ({ where: { projectId, id: { in: ids } }, ...ordered });
 
 export function importDigest(value) {
@@ -22,6 +22,29 @@ export function importDigest(value) {
     )
     .digest('hex');
 }
+
+// Yalniz icerik karsilastirilir: sonraki bir guncelleme yapilip geri alindiginda satir surumu, tarih ve surum
+// etiketi ilerlemis olur ama icerik ayni kalir. Eski kayitlar (digestVersion yok) tam satir ozetini kullanir.
+export function stateDigest(state, version) {
+  if (version !== 2) return importDigest(state);
+  // Temizlenen oznitelik `null` olarak kalir; hic yazilmamis olanla aynidir.
+  const plain = ({ version: _version, updatedAt: _updatedAt, versionLabel: _versionLabel, ...row }) => ({
+    ...row,
+    ...(row.attributes && typeof row.attributes === 'object' && !Array.isArray(row.attributes)
+      ? { attributes: Object.fromEntries(Object.entries(row.attributes).filter(([, value]) => value !== null)) }
+      : {}),
+  });
+  return importDigest(
+    Object.fromEntries(
+      Object.entries(state).map(([key, rows]) => [
+        key,
+        Array.isArray(rows) ? rows.map(plain) : rows && key === 'document' ? plain(rows) : rows,
+      ]),
+    ),
+  );
+}
+
+export const sourceNameOf = (name) => (name ? String(name).slice(0, 300) : null);
 
 // A table update can change only these fields. Approval, workflow, identifiers
 // and versions must never be restored by replaying an entire persisted row.
@@ -79,6 +102,7 @@ export async function recordImportTx(
     parentsLinked = 0,
     grant = null,
     createdTypeId = null,
+    sourceName = null,
   },
 ) {
   const placements = nodeIds
@@ -116,6 +140,8 @@ export async function recordImportTx(
     testIds: placements.map((n) => n.testCaseId).filter(Boolean),
     restores: protectedChanges ? [] : updates.map(originalFields),
     protectedChanges,
+    sourceName: sourceNameOf(sourceName),
+    digestVersion: 2,
   };
   const state = await readImportState(tx, pid, manifest, placements);
   const { document, nodes, requirements, tests, links } = state;
@@ -136,7 +162,7 @@ export async function recordImportTx(
     document?.clearanceLevel ?? 1,
   );
   assertClearance(clearanceLevel);
-  manifest.digest = importDigest(state);
+  manifest.digest = stateDigest(state, manifest.digestVersion);
   manifest.requirementTypes = typesOf(requirements);
   manifest.testTypes = typesOf(tests);
   const counts = {

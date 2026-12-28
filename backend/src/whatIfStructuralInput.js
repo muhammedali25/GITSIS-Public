@@ -4,10 +4,11 @@ import { randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { bad } from './chainCommon.js';
 import { linkPermitted } from './linkOps.js';
+import { closedLinkEnds } from './linkStage.js';
 import { stable } from './docBaselineCapture.js';
 import { editabilityOf } from './cellEdit.js';
 import { permits } from './permissions.js';
-import { prepareValue, safeRich, supportedField } from './whatIfFields.js';
+import { assertNoNewRefs, assertOperationRefs, prepareValue, safeRich, supportedField } from './whatIfFields.js';
 import { normalizeSteps } from './testRuns.js';
 import { fieldDef } from './reviewCommon.js';
 import { collectRichRefs } from './richRefs.js';
@@ -54,18 +55,28 @@ const shapeByKind = {
   edit: ['target', 'field', 'proposedValue'],
 };
 const localField = (entity, field) => supportedField(entity, field) || (entity === 'testcase' && field === 'steps');
-function normalizedField(entity, field, value) {
+// `prev` is the value the saved plan already holds for this field. Kept as is, it may
+// carry links that could not be added today. Older plans stored it before cleaning.
+function normalizedField(entity, field, value, prev) {
+  const kept = (next) => prev !== undefined && [value, next].some((v) => stable(prev) === stable(v));
   if (field === 'title' && (typeof value !== 'string' || !value.trim())) throw invalid();
   if (entity === 'testcase' && field === 'steps') {
+    let steps;
     try {
-      return normalizeSteps(value);
+      steps = normalizeSteps(value);
     } catch {
       throw invalid();
     }
+    if (!kept(steps))
+      for (const step of steps) for (const part of [step.action, step.expected]) assertNoNewRefs(part, null);
+    return steps;
   }
   const item = { entityType: entity, kind: null, row: { attributes: {} } };
-  const p = prepareValue({ field, proposedValue: value, target: { entityType: entity } }, item.row);
-  return fieldDef(item, field).kind === 'json' ? JSON.parse(p.stored) : p.stored;
+  const op = { field, proposedValue: value, target: { entityType: entity } };
+  const { stored } = prepareValue(op, item.row);
+  const next = fieldDef(item, field).kind === 'json' ? JSON.parse(stored) : stored;
+  if (!kept(next)) assertOperationRefs(op, item.row, stored);
+  return next;
 }
 export function overlayOperation(op) {
   if (op.kind !== 'add') return op;
@@ -103,6 +114,7 @@ export function parseStructural(input, previous, seen, a) {
   )
     throw invalid();
   seen.add(operationId);
+  const old = previous.get(operationId);
   const op = { kind, operationId };
   for (const k of ['from', 'to', 'target', 'parent', 'newParent'])
     if (Object.hasOwn(input, k)) {
@@ -128,8 +140,10 @@ export function parseStructural(input, previous, seen, a) {
     );
     if (!Object.hasOwn(input.fields, 'title')) throw invalid();
     op.fields = {};
+    const saved = old?.kind === 'add' && old.entityType === op.entityType ? old.fields : {};
     for (const [field, value] of Object.entries(input.fields)) {
-      op.fields[field] = normalizedField(op.entityType, field, value);
+      const prev = Object.hasOwn(saved, field) ? saved[field] : undefined;
+      op.fields[field] = normalizedField(op.entityType, field, value, prev);
     }
   } else if (kind === 'split') {
     if (
@@ -161,7 +175,13 @@ export function parseStructural(input, previous, seen, a) {
     if (!op.target.localKey || !localField(op.target.entityType, input.field) || !Object.hasOwn(input, 'proposedValue'))
       throw invalid();
     op.field = input.field;
-    op.proposedValue = normalizedField(op.target.entityType, op.field, input.proposedValue);
+    const same = old?.kind === 'edit' && old.field === op.field && stable(old.target) === stable(op.target);
+    op.proposedValue = normalizedField(
+      op.target.entityType,
+      op.field,
+      input.proposedValue,
+      same ? old.proposedValue : undefined,
+    );
   } else {
     if (!op.from || !op.to) throw invalid();
     op.type = text(input.type);
@@ -199,6 +219,7 @@ export async function structuralGraph(tx, pid, operations, a) {
     model: a.model,
     allowLockedParent: a.lead,
     allowLockedEndpoints: a.lead,
+    canDetach: (n) => permits(a.permissions, 'write', a.model.componentKeyOf('requirement', n.type)),
     linkAllowed: (type, from, to) => linkPermitted(a.permissions, a.model.linkType(type), endpoint(from), endpoint(to)),
   };
   if (!seeds.length) return { nodes: [], links: [], ...policy };
@@ -268,9 +289,15 @@ export async function structuralGraph(tx, pid, operations, a) {
   );
   const present = new Set(nodes.map((n) => n.entityId));
   const links =
-    await tx.$queryRaw`SELECT l.id,l.type,l."fromId",l."toId",l."clearanceLevel",l."isSuspect",${readable('link', Prisma.sql`l.id`)} AS readable FROM "TraceabilityLink" l
+    await tx.$queryRaw`SELECT l.id,l.type,l."fromId",l."toId",l."clearanceLevel",l."isSuspect",l."createdAt",${readable('link', Prisma.sql`l.id`)} AS readable FROM "TraceabilityLink" l
     WHERE l."projectId"=${pid} AND l."fromId"=ANY(${ids}::text[]) AND l."toId"=ANY(${ids}::text[])`;
-  return { nodes, links: links.filter((l) => present.has(l.fromId) && present.has(l.toId)), ...policy };
+  const closed = await closedLinkEnds(tx, a.request, pid, [...present], 'remove');
+  return {
+    nodes,
+    links: links.filter((l) => present.has(l.fromId) && present.has(l.toId)),
+    ...policy,
+    linkClosed: (n) => closed.has(n.entityId),
+  };
 }
 
 export function applyStructuredEdit(node, op) {

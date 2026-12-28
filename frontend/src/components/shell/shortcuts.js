@@ -82,9 +82,24 @@ export function useShellShortcuts(enabled, handlers) {
         h.current.onToggleRail?.()
       }
     }
+    // Ctrl+F aramayı açar. Doküman ve ürün ağacı onu kendi arama alanına götürür; onlar önce işlesin
+    // diye en dışta dinlenir. Açık pencerede tarayıcının "sayfada bul"u kalır.
+    const onFind = (e) => {
+      if (e.defaultPrevented || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return
+      if (e.key !== 'f' && e.key !== 'F') return
+      if (dialogIsOpen()) {
+        if (e.target.closest?.('[data-testid="command-palette"]')) e.preventDefault()
+        return
+      }
+      e.preventDefault()
+      clearG()
+      h.current.onPalette?.()
+    }
     document.addEventListener('keydown', onKey)
+    window.addEventListener('keydown', onFind)
     return () => {
       document.removeEventListener('keydown', onKey)
+      window.removeEventListener('keydown', onFind)
       clearG()
     }
   }, [enabled])
@@ -132,8 +147,8 @@ const DOCUMENT_GROUP = {
     { keys: ['j'], labelKey: 'spec.sc.next' },
     { keys: ['k'], labelKey: 'spec.sc.prev' },
     { keys: ['Enter'], labelKey: 'spec.sc.edit' },
-    { keys: ['Tab'], labelKey: 'spec.sc.indent' },
-    { keys: ['Shift', 'Tab'], labelKey: 'spec.sc.outdent' },
+    { keys: ['Tab'], labelKey: 'spec.act.indent' },
+    { keys: ['Shift', 'Tab'], labelKey: 'spec.act.outdent' },
     { keys: ['Alt', '↑'], labelKey: 'spec.sc.moveUp' },
     { keys: ['Alt', '↓'], labelKey: 'spec.sc.moveDown' },
     { keys: ['Delete'], labelKey: 'spec.sc.remove' },
@@ -142,6 +157,42 @@ const DOCUMENT_GROUP = {
     { keys: ['Ctrl', 'F'], labelKey: 'spec.sc.search' },
     { keys: ['Ctrl', 'H'], labelKey: 'spec.sc.replace' },
     { keys: ['Ctrl', 'Shift', 'F'], labelKey: 'spec.sc.focus' },
+    { keys: ['Esc'], labelKey: 'shell.sc.closePanel' },
+  ],
+}
+
+// Kayıt listesi + yan panel (components/shell/useRecordPanel.js).
+const TABLE_GROUP = {
+  id: 'table',
+  items: [
+    { keys: ['j'], labelKey: 'shell.sc.next' },
+    { keys: ['k'], labelKey: 'shell.sc.prev' },
+    { keys: ['Enter'], labelKey: 'shell.sc.open' },
+    { keys: ['Esc'], labelKey: 'shell.sc.closePanel' },
+  ],
+}
+
+// Doküman listesi (pages/spec/SpecDocuments.jsx): yan paneli yoktur, Esc bir şey yapmaz.
+const DOC_LIST_GROUP = {
+  id: 'docList',
+  items: [
+    { keys: ['j'], labelKey: 'shell.sc.next' },
+    { keys: ['k'], labelKey: 'shell.sc.prev' },
+    { keys: ['Enter'], labelKey: 'shell.sc.open' },
+  ],
+}
+
+// Belge haritası (yalnız harita odaktayken; ayrıntı haritanın "?" listesinde).
+const DOCMAP_GROUP = {
+  id: 'docmap',
+  titleKey: 'dmap.sc.group',
+  items: [
+    { keys: ['Ctrl', 'Z'], labelKey: 'dmap.sc.undo' },
+    { keys: ['Ctrl', 'Y'], labelKey: 'dmap.sc.redo' },
+    { keys: ['Ctrl', 'A'], labelKey: 'dmap.sc.all' },
+    { keys: ['L'], labelKey: 'dmap.sc.link' },
+    { keys: ['Shift', 'F10'], labelKey: 'dmap.sc.menu' },
+    { keys: ['F'], labelKey: 'dmap.sc.full' },
   ],
 }
 
@@ -191,7 +242,13 @@ export function shortcutGroups({ pages = activePageShortcuts() } = {}) {
     {
       id: 'general',
       items: [
-        { keys: ['Ctrl', 'K'], labelKey: 'shell.sc.palette' },
+        {
+          keys: ['Ctrl', 'K'],
+          // Doküman ve ürün ağacında Ctrl+F kendi arama alanına gider, listede orada yazar.
+          also:
+            pages.includes('document') || pages.includes('productTree') ? undefined : ['Ctrl', 'F'],
+          labelKey: 'shell.sc.palette',
+        },
         { keys: ['?'], labelKey: 'shell.sc.help' },
         { keys: ['['], labelKey: 'shell.sc.rail' },
         { keys: ['Esc'], labelKey: 'shell.sc.close' },
@@ -208,28 +265,8 @@ export function shortcutGroups({ pages = activePageShortcuts() } = {}) {
         goto: true,
       })),
     },
-    {
-      id: 'table',
-      items: [
-        { keys: ['j'], labelKey: 'shell.sc.next' },
-        { keys: ['k'], labelKey: 'shell.sc.prev' },
-        { keys: ['Enter'], labelKey: 'shell.sc.open' },
-        { keys: ['Esc'], labelKey: 'shell.sc.closePanel' },
-      ],
-    },
-    // Belge haritası (yalnız harita odaktayken; ayrıntı haritanın "?" listesinde).
-    {
-      id: 'docmap',
-      titleKey: 'dmap.sc.group',
-      items: [
-        { keys: ['Ctrl', 'Z'], labelKey: 'dmap.sc.undo' },
-        { keys: ['Ctrl', 'Y'], labelKey: 'dmap.sc.redo' },
-        { keys: ['Ctrl', 'F'], labelKey: 'dmap.sc.find' },
-        { keys: ['Ctrl', 'A'], labelKey: 'dmap.sc.all' },
-        { keys: ['L'], labelKey: 'dmap.sc.link' },
-        { keys: ['Shift', 'F10'], labelKey: 'dmap.sc.menu' },
-        { keys: ['F'], labelKey: 'dmap.sc.full' },
-      ],
-    },
+    ...(pages.includes('table') ? [TABLE_GROUP] : []),
+    ...(pages.includes('docList') ? [DOC_LIST_GROUP] : []),
+    ...(pages.includes('docmap') ? [DOCMAP_GROUP] : []),
   ]
 }

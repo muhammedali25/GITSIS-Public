@@ -1,4 +1,6 @@
-import FileIntentDialog from '../../common/FileIntentDialog.jsx'
+import { handedLevel, handedPurpose } from '../../../utils/importHandoff.js'
+import { updateTargets } from '../../../utils/importPlacement.js'
+import TadTableGuide, { columnSettings } from './TadTableGuide.jsx'
 import { scanImage, spreadsheet } from '../../../services/fileIntentService.js'
 // ============================================================================
 //  SourceStep.jsx — Adım 1: kaynak belge (kütüphaneden ya da yükleme) ve isteğe bağlı
@@ -12,51 +14,30 @@ import { scanImage, spreadsheet } from '../../../services/fileIntentService.js'
 // ============================================================================
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import * as api from '../../../services/apiClient.js'
-import { Badge, Button } from '../../ui/index.js'
+import { Badge, Button, EmptyState, SkeletonRows } from '../../ui/index.js'
+import { IconDoc } from '../../common/Icons.jsx'
 import { useLang } from '../../../context/LanguageContext.jsx'
 import { listDocuments, uploadDocument } from '../../../services/dataService.js'
 import * as chain from '../../../services/chainService.js'
 import ImageRescan from './ImageRescan.jsx'
+import WordImportChoice from './WordImportChoice.jsx'
 import { importError } from './importError.js'
-import { acceptsIngestion, isDedicatedType, isListedType } from '../../../utils/docTypeFeatures.js'
+import { acceptsIngestion, isDedicatedType } from '../../../utils/docTypeFeatures.js'
+import { isTestTarget, newImportTargets } from '../../importHub/importTargets.js'
 import { ErrorBanner } from '../ChainUi.jsx'
+import { requestRef } from '../chainUtils.js'
+import { corruptText, isCorruptError, packageState } from '../../../utils/corruptFile.js'
 import { formatDateTime } from '../../../utils/format.js'
+import { libraryFile } from '../../../utils/libraryFile.js'
 import CaptureRuleSelector from '../../capture/CaptureRuleSelector.jsx'
 import UploadClearanceSelect from '../../common/UploadClearanceSelect.jsx'
 import OcrWarnings, { warningPages } from './OcrWarnings.jsx'
 import TableColumnsPanel from './TableColumnsPanel.jsx'
+import WorkbookLossNotice from '../../importHub/WorkbookLossNotice.jsx'
 import { formatPercent } from '../../../utils/percent.js'
 import { getModel } from '../../../utils/dataModelStore.js'
 
-export function isTestTarget(type) {
-  return (
-    type?.authoringPurpose === 'test' ||
-    type?.role === 'test-description' ||
-    (type?.nodeKinds?.includes('testItem') && !type.nodeKinds.includes('requirement'))
-  )
-}
-
-// An omitted typeKey creates a dedicated requirement type only when the entire
-// catalog is empty or dedicated. A filtered-out shared type still counts.
-export function newImportTargets(catalog) {
-  const onDemand = Array.isArray(catalog) && catalog.every(isDedicatedType)
-  const types = (catalog || []).filter(
-    (type) =>
-      type?.key &&
-      type.isActive &&
-      !type.generated &&
-      !isDedicatedType(type) &&
-      isListedType(type) &&
-      acceptsIngestion(type) &&
-      !isTestTarget(type) &&
-      !['test-plan', 'report'].includes(type.role) &&
-      (!type.authoringPurpose || type.authoringPurpose === 'requirement') &&
-      !type.testTypes?.length &&
-      (!type.nodeKinds?.length ||
-        (type.nodeKinds.includes('requirement') && !type.nodeKinds.includes('testItem'))),
-  )
-  return { types, onDemand }
-}
+export { isTestTarget, newImportTargets }
 
 export function canAddToTarget(can, type) {
   return Boolean(getModel().authoringType(isTestTarget(type) ? 'test' : 'requirement', can))
@@ -117,6 +98,9 @@ const sizeOf = (b) => {
       : `${(n / 1048576).toFixed(1)} MB`
 }
 
+/** Yanıt hiç gelmediyse ya da sunucu hata verdiyse dosyanın kaydedilip kaydedilmediği bilinmez. */
+const uploadUncertain = (e) => !e?.status || e.status >= 500 || e.status === 408
+
 /** Sunucu OCR motoru durumu -> yöneticiye ne kurulacağını söyleyen ileti anahtarı. */
 function engineMessage(engine, t) {
   if (!engine) return ''
@@ -155,7 +139,7 @@ export function OcrRequired({ proposal, onRetry, onBack, busy, loadEngine }) {
     <div
       data-testid="ocr-required"
       role="alert"
-      className="mx-auto mt-6 max-w-2xl rounded-lg border border-ui-warn/50 bg-ui-warn-bg p-5 text-ui-text"
+      className="max-w-2xl rounded-lg border border-ui-warn/50 bg-ui-warn-bg p-5 text-ui-text"
     >
       <h2 className="text-base font-bold text-ui-warn">{t('chain.ing.ocr.title')}</h2>
       <p className="mt-1 text-[13px] font-semibold">{proposal?.sourceFileName}</p>
@@ -178,7 +162,7 @@ export function OcrRequired({ proposal, onRetry, onBack, busy, loadEngine }) {
       )}
       <p className="mt-2 text-[12px] text-ui-text-2">{t('chain.ing.ocr.draftKept')}</p>
       <div className="mt-4 flex flex-wrap gap-2">
-        <Button variant="primary" onClick={onBack} data-testid="ocr-other-file">
+        <Button variant="soft" onClick={onBack} data-testid="ocr-other-file">
           {t('chain.ing.ocr.otherFile')}
         </Button>
         <Button onClick={onRetry} loading={busy} data-testid="ocr-retry">
@@ -210,12 +194,7 @@ function OcrJobPanel({ job, onRetry, onCancel, onContinue, onDismiss, continuing
           {ocrErrorText(v.error, t)}
         </p>
         <div className="mt-3 flex flex-wrap gap-2">
-          <Button
-            variant="primary"
-            onClick={onRetry}
-            loading={continuing}
-            data-testid="ocr-job-retry"
-          >
+          <Button variant="soft" onClick={onRetry} loading={continuing} data-testid="ocr-job-retry">
             {t('chain.ing.ocr.retry')}
           </Button>
           <Button disabled={continuing} onClick={onDismiss} data-testid="ocr-job-dismiss">
@@ -244,7 +223,7 @@ function OcrJobPanel({ job, onRetry, onCancel, onContinue, onDismiss, continuing
         <OcrWarnings view={v} />
         <div className="mt-3 flex flex-wrap gap-2">
           <Button
-            variant="primary"
+            variant="soft"
             onClick={onContinue}
             loading={continuing}
             data-testid="ocr-continue"
@@ -295,8 +274,11 @@ function OcrJobPanel({ job, onRetry, onCancel, onContinue, onDismiss, continuing
 
 export default function SourceStep({
   projectId,
+  tad = false,
   initialDocId = '',
   initialFile = null,
+  // Aktarma merkezinde ya da doküman menüsünde seçilen güncelleme hedefi.
+  initialTargetId = '',
   initialJob = null,
   canUpload = true,
   onFileHandled,
@@ -306,6 +288,7 @@ export default function SourceStep({
   onStarted,
   onOcr,
   canIngest = true,
+  wordImport,
   can,
   ruleSets = [],
   onRuleSetsReload,
@@ -315,18 +298,27 @@ export default function SourceStep({
   const en = lang === 'en'
   const fileRef = useRef(null)
   const [docs, setDocs] = useState([])
-  const [useFile, setUseFile] = useState(false)
-  const [linkedId, setLinkedId] = useState(null)
   const [targetDocs, setTargetDocs] = useState([])
+  const [usedTypes, setUsedTypes] = useState(() => new Set())
   const [catalog, setCatalog] = useState(null) // null: bilinmiyor
   const { types: targetTypes, onDemand } = useMemo(() => newImportTargets(catalog), [catalog])
-  const noNewType = catalog !== null && !onDemand && !targetTypes.length
   const [loading, setLoading] = useState(true)
   const [query, setQuery] = useState('')
   const [selectedId, setSelectedId] = useState(initialJob?.docId || initialDocId)
+  const [chosenSource, setChosenSource] = useState(null)
   const [pendingFile, setPendingFile] = useState(initialFile)
+  const selectedPurpose = pendingFile
+    ? handedPurpose(pendingFile)
+    : chosenSource?.id === selectedId
+      ? chosenSource?.purpose
+      : null
+  const [sgdSource, setSgdSource] = useState(null)
+  const sgd = !tad && Boolean(selectedId) && sgdSource === selectedId
+  const noNewType =
+    !selectedPurpose && !tad && !sgd && catalog !== null && !onDemand && !targetTypes.length
   const historyRequest = useRef(null)
   const [history, setHistory] = useState(null)
+  const [repeatConfirmed, setRepeatConfirmed] = useState(false)
   const [dragging, setDragging] = useState(false)
   const [targetsUnavailable, setTargetsUnavailable] = useState(false)
   const [targetLimit, setTargetLimit] = useState(null)
@@ -337,23 +329,45 @@ export default function SourceStep({
       ? Boolean(initialJob.body.previousDocumentId)
       : new URLSearchParams(window.location.search).get('revision') === '1',
   )
-  const [previousId, setPreviousId] = useState(initialJob?.body.previousDocumentId || '')
+  const [previousId, setPreviousId] = useState(
+    initialJob?.body.previousDocumentId || (initialJob ? '' : initialTargetId),
+  )
   const [similarity, setSimilarity] = useState(String(initialJob?.body.similarityThreshold ?? ''))
-  const previous = revision ? targetDocs.find((doc) => doc.id === previousId) : null
+  const picked = revision ? targetDocs.find((doc) => doc.id === previousId) : null
+  const previous = picked && !picked.reason ? picked : null
   const testRevision = isTestTarget(previous?.type)
   const testLabel = en ? 'Test revision' : 'Test Revizyonu'
   const revisionSuffix = (doc) => (isTestTarget(doc.type) ? ' · ' + testLabel : '')
   const threshold = previous && !testRevision ? revisionThreshold(similarity) : 0.6
-  const targetChosen = useRef(Boolean(initialJob) || revision)
-  const [error, setError] = useState('')
+  const targetChosen = useRef(Boolean(initialJob) || revision || tad)
+  const [{ text: error, ref: errorRef }, setProblem] = useState({ text: '' })
+  const setError = useCallback((text, ref = '') => setProblem({ text, ref }), [])
   const [uploading, setUploading] = useState(false)
-  const [uploadLevel, setUploadLevel] = useState(1)
+  const [uploadLevel, setUploadLevel] = useState(() => handedLevel(initialFile) ?? 1)
+  // Yükleme bitince içerik almayı aynı tıklamayla sürdürür: { id, maps }.
+  const [queued, setQueued] = useState(null)
+  const [advanced, setAdvanced] = useState(false)
   const [progress, setProgress] = useState(0)
   const [starting, setStarting] = useState(false)
   const [ruleSetId, setRuleSetId] = useState(initialJob?.body.ruleSetId || '')
   // 2.2: "Tablo sütunları" bölümünde seçilen eşlemeler (yoksa null) ve geçerlilik (metin sütunu seçili).
   const [tableMaps, setTableMaps] = useState(null)
+  const [tadColumns, setTadColumns] = useState({})
+  const tadMapping = columnSettings(tadColumns)
+  const keepColumns = useRef(false)
+  useEffect(() => {
+    // Dosya yüklenmeden seçilen sütunlar yüklenen dosya için de geçerlidir.
+    if (keepColumns.current) {
+      keepColumns.current = false
+      return
+    }
+    setTadColumns({})
+  }, [selectedId, tad, revision])
+  useEffect(() => {
+    setRepeatConfirmed(false)
+  }, [projectId, selectedId, tad, revision, previousId, history])
   const [tablesOk, setTablesOk] = useState(true)
+  const [workbook, setWorkbook] = useState(null)
   const onTablesChange = useCallback((maps, ok) => {
     setTableMaps(maps)
     setTablesOk(ok)
@@ -386,21 +400,22 @@ export default function SourceStep({
       // Belge listesindeki tip eski olabilir. İçe alma ve yetki için güncel tipi kullan.
       const types = Array.isArray(ty?.types) ? ty.types : null
       const typeByKey = new Map((types || []).map((x) => [x.key, x]))
-      setTargetDocs(
-        (s?.data || [])
-          .map((doc) => ({ ...doc, type: typeByKey.get(doc.typeKey || doc.type?.key) || doc.type }))
-          .filter((doc) => acceptsIngestion(doc.type)),
-      )
+      const rows = (s?.data || []).map((doc) => ({
+        ...doc,
+        type: typeByKey.get(doc.typeKey || doc.type?.key) || doc.type,
+      }))
+      setUsedTypes(new Set(rows.map((doc) => doc.typeKey || doc.type?.key)))
+      setTargetDocs(updateTargets(rows))
       setCatalog(types)
     } catch (e) {
       if (seq === loadSeq.current) {
         setDocs([])
-        setError(importError(e, t))
+        setError(importError({ code: e?.code }, t), requestRef(e))
       }
     } finally {
       if (seq === loadSeq.current) setLoading(false)
     }
-  }, [projectId, t])
+  }, [projectId, t, setError])
   useEffect(() => {
     load()
   }, [load])
@@ -415,8 +430,14 @@ export default function SourceStep({
             .replace(/^(?!\.)/, '.'),
         ),
       )
-      .filter((d) => !q || String(d.fileName).toLocaleLowerCase('tr').includes(q))
-  }, [docs, query])
+      .filter(
+        (d) =>
+          !q ||
+          [libraryFile(d, t).fileName, d.fileName].some((name) =>
+            String(name).toLocaleLowerCase('tr').includes(q),
+          ),
+      )
+  }, [docs, query, t])
 
   const selected = docs.find(
     (d) =>
@@ -435,9 +456,16 @@ export default function SourceStep({
       .then(() => chain.listIngestions(projectId, { sourceDocumentId: selected.id }))
       .then(({ data }) => {
         if (!live) return
-        const rows = data.filter((p) => p.sourceDocumentId === selected.id)
+        const rows = data.filter(
+          (p) =>
+            (!p.projectId || p.projectId === projectId) &&
+            p.sourceDocumentId === selected.id &&
+            !p.summary?.undoneAt,
+        )
         const result = {
           id: selected.id,
+          projectId,
+          rows,
           draft: rows.some((p) => p.status === 'draft'),
           committed: rows.some((p) => p.status === 'committed'),
         }
@@ -445,7 +473,7 @@ export default function SourceStep({
         return result
       })
       .catch(() => {
-        if (live) setHistory({ id: selected.id, unavailable: true })
+        if (live) setHistory({ id: selected.id, projectId, unavailable: true })
       })
     return () => {
       live = false
@@ -459,9 +487,44 @@ export default function SourceStep({
     setPendingFile(null)
     onFileHandled?.()
   }
+  const refuse = (file) => {
+    clearFile()
+    setError(corruptText(t, file.name))
+  }
+  // Seçilen ya da devralınan dosya açılamıyorsa yükleme düğmesi beklenmeden bırakılır.
+  const refuseRef = useRef(refuse)
+  refuseRef.current = refuse
+  useEffect(() => {
+    if (!pendingFile) return undefined
+    let live = true
+    packageState(pendingFile).then((state) => {
+      if (live && state === 'corrupt') refuseRef.current(pendingFile)
+    })
+    return () => {
+      live = false
+    }
+  }, [pendingFile])
+  // Yüklemede istenen tablo algılaması panelde yeniden istenmez, aynı yanıt bir kez kullanılır.
+  const detected = useRef(null)
+  const detectTables = useCallback((pid, id) => {
+    const ready = detected.current
+    detected.current = null
+    return ready?.id === id ? ready.found : chain.detectTables(pid, id)
+  }, [])
+  // Kaynaktaki tabloların sütun önerisi panelde hazırlanır. Öneri varsa başlatma onu bekler.
+  const suggestsColumns = async (id) => {
+    if (tad) return false
+    try {
+      const request = chain.detectTables(projectId, id)
+      detected.current = { id, found: request }
+      const found = await request
+      return !found?.sgd && (found?.tables || []).some((group) => group.suggested)
+    } catch {
+      return false
+    }
+  }
   const doUpload = async (file) => {
-    if (!canIngest || !canUpload || busy || active) return
-    if (!file) return
+    if (!canSend || !file) return
     if (!EXTS.includes(extOf(file.name)))
       return setError(t('chain.ing.src.badType', { name: file.name }))
     if (!file.size) return setError(t('importUx.emptyFile'))
@@ -470,6 +533,10 @@ export default function SourceStep({
     setUploading(true)
     setProgress(0)
     try {
+      if ((await packageState(file)) === 'corrupt') {
+        refuse(file)
+        return
+      }
       const created = await uploadDocument(projectId, file, '', setProgress, uploadLevel)
       if (!created?.id) {
         setPendingFile(file)
@@ -478,11 +545,23 @@ export default function SourceStep({
       }
       clearFile()
       setQuery('')
+      setChosenSource({ id: created.id, purpose: handedPurpose(file) })
+      keepColumns.current = tad && created.id !== selectedId
       setSelectedId(created.id)
-      await load()
+      const [maps] = await Promise.all([suggestsColumns(created.id), load()])
+      setQueued({ id: created.id, maps })
     } catch (e) {
       setPendingFile(file)
-      setError(importError(e, t, 'importUx.uncertain'))
+      setError(
+        isCorruptError(e)
+          ? corruptText(t, file.name)
+          : importError(
+              { code: e?.code },
+              t,
+              uploadUncertain(e) ? 'importUx.uncertain' : 'importUx.readError',
+            ),
+        requestRef(e),
+      )
     } finally {
       setUploading(false)
     }
@@ -496,34 +575,91 @@ export default function SourceStep({
     setPendingFile(file)
   }
 
-  const fileNameOf = (id) => docs.find((d) => d.id === id)?.fileName || ''
+  // Yalnız ekranda yazan ad. Eşleştirme ve sunucuya giden değer kayıttaki ad ile kimliktir.
+  const fileNameOf = (id) => {
+    const doc = docs.find((d) => d.id === id)
+    return doc ? libraryFile(doc, t).fileName : ''
+  }
 
   // Carry the selected document's purpose through triage, never in the request body.
   const openDraft = useCallback(
     (draft) => {
       const doc = targetDocs.find((d) => d.id === draft.previousDocumentId)
-      onStarted(doc ? { ...draft, previousDocumentIsTest: Boolean(isTestTarget(doc.type)) } : draft)
+      const choice =
+        !draft.previousDocumentId && draft.sourceDocumentId === selectedId && selectedPurpose
+      if (choice) onStarted(draft, choice)
+      else
+        onStarted(
+          doc ? { ...draft, previousDocumentIsTest: Boolean(isTestTarget(doc.type)) } : draft,
+        )
     },
-    [onStarted, targetDocs],
+    [onStarted, targetDocs, selectedId, selectedPurpose],
   )
+
+  const recent = history?.projectId === projectId && history.id === selectedId ? history : null
+  const wordSource = /\.docx$/i.test(selected?.fileName || '')
+  const sameDraft = (p) =>
+    p.status === 'draft' &&
+    p.sourceDocumentId === selectedId &&
+    (revision
+      ? previous &&
+        p.previousDocumentId === previous.id &&
+        Boolean(p.summary?.testRevision) === Boolean(testRevision)
+      : !p.previousDocumentId && Boolean(p.summary?.testImport) === tad)
+  const draft = wordSource && recent?.rows?.find((p) => p.id && sameDraft(p))
+  const repeat = wordSource && (draft || (!revision && recent?.committed))
+  const priorTarget =
+    !revision &&
+    wordSource &&
+    recent?.rows
+      ?.filter((p) => p.status === 'committed')
+      .map((p) =>
+        targetDocs.find(
+          (d) => d.id === p.targetDocumentId && Boolean(isTestTarget(d.type)) === tad,
+        ),
+      )
+      .find(Boolean)
+
+  async function resumeDraft() {
+    if (!draft || !canIngest || busy || active || loading) return
+    const request = historyRequest.current
+    setStarting(true)
+    setError('')
+    try {
+      const current = await chain.getIngestion(projectId, draft.id)
+      if (request !== historyRequest.current) return
+      if (current.projectId !== projectId || current.id !== draft.id || !sameDraft(current)) {
+        setError(t('importUx.historyError'))
+        return
+      }
+      openDraft(current)
+    } catch (e) {
+      if (request === historyRequest.current)
+        setError(importError({ code: e?.code }, t), requestRef(e))
+    } finally {
+      setStarting(false)
+    }
+  }
 
   const start = async (override) => {
     if (!canIngest || busy || starting || (!override && !canStart)) return
     setStarting(true)
     setError('')
     const body = override || { sourceDocumentId: selectedId }
+    if (!override && tad && !revision) body.testImport = true
     if (!override && previous) {
       body.previousDocumentId = previous.id
       if (threshold !== 0.6) body.similarityThreshold = threshold
     }
-    if (!override && ruleSetId) body.ruleSetId = ruleSetId
-    if (!override && tableMaps) body.tableMaps = tableMaps
+    if (!override && !tad && ruleSetId) body.ruleSetId = ruleSetId
+    if (!override && !tad && tableMaps) body.tableMaps = tableMaps
+    if (!override && tad && tadMapping.maps) body.tableMaps = tadMapping.maps
     try {
       // Hızlı tıklamada geç gelen mükerrer kayıt uyarısı atlanmasın.
-      if (!override && history?.id !== selectedId) {
+      if (!override && !recent) {
         const request = historyRequest.current
-        const recent = await request
-        if (request !== historyRequest.current || recent?.draft || recent?.committed) return
+        const result = await request
+        if (request !== historyRequest.current || result?.draft || result?.committed) return
       }
       const p = await chain.createIngestion(projectId, body)
       if (p?.code === 'OCR_IN_PROGRESS') {
@@ -547,7 +683,7 @@ export default function SourceStep({
         ) {
           setOcrJob({
             docId: body.sourceDocumentId,
-            fileName: p.sourceFileName || fileNameOf(body.sourceDocumentId),
+            fileName: fileNameOf(body.sourceDocumentId) || p.sourceFileName,
             view: { ...p.summary.ocr, state: 'ocr_done' },
             proposal: p,
             body,
@@ -564,8 +700,14 @@ export default function SourceStep({
           body,
         })
       } else {
-        const reason = importError(e, t, 'chain.ing.src.startFailed')
-        setError(`${fileNameOf(body.sourceDocumentId)} · ${reason} ${t('importUx.retryHint')}`)
+        const name = fileNameOf(body.sourceDocumentId)
+        const reason = importError({ code: e?.code }, t, 'chain.ing.src.startFailed')
+        setError(
+          isCorruptError(e)
+            ? corruptText(t, name)
+            : `${name} · ${reason} ${t('importUx.retryHint')}`,
+          requestRef(e),
+        )
       }
     } finally {
       setStarting(false)
@@ -649,7 +791,7 @@ export default function SourceStep({
       const v = await ocrApi.cancel(projectId, ocrJob.docId)
       setOcrJob((j) => (j ? { ...j, view: v } : j))
     } catch (e) {
-      setError(importError(e, t))
+      setError(importError({ code: e?.code }, t), requestRef(e))
     } finally {
       setStarting(false)
     }
@@ -662,22 +804,31 @@ export default function SourceStep({
   // Belgeye özel tip (şablonsuz belge) tek belgeliktir ama "projede tek müşteri belgesi" anlamına gelmez.
   const allTypesUsed = useMemo(() => {
     if (!targetTypes.length) return false
-    const used = new Set(targetDocs.map((doc) => doc.typeKey || doc.type?.key))
-    return targetTypes.every((type) => type.repeatable === false && used.has(type.key))
-  }, [targetDocs, targetTypes])
+    return targetTypes.every((type) => type.repeatable === false && usedTypes.has(type.key))
+  }, [usedTypes, targetTypes])
+  // Dosyadan alınmış dokümanlar. Güncelleme listesinde ayrıca genel dokümanlar da durur.
+  const imported = useMemo(
+    () => targetDocs.filter((doc) => acceptsIngestion(doc.type)),
+    [targetDocs],
+  )
   const suggestRevision =
     allTypesUsed ||
     (noNewType &&
-      targetDocs.length === 1 &&
-      targetDocs[0].type.repeatable === false &&
-      !isDedicatedType(targetDocs[0].type))
+      imported.length === 1 &&
+      imported[0].type.repeatable === false &&
+      !isDedicatedType(imported[0].type))
   useEffect(() => {
-    if (!suggestRevision || targetChosen.current) return
+    if (targetChosen.current) return
+    if (sgd || selectedPurpose) {
+      setRevision(false)
+      return
+    }
+    if (!suggestRevision) return
     setRevision(true)
     // Eksik veya çoklu listede hedefi kullanıcı seçer. Yenilemede başka belgeye geçme.
-    if (targetLimit !== null || targetDocs.length !== 1) setPreviousId('')
-    else setPreviousId((cur) => cur || targetDocs[0].id)
-  }, [suggestRevision, targetDocs, targetLimit])
+    if (targetLimit !== null || imported.length !== 1) setPreviousId('')
+    else setPreviousId((cur) => cur || imported[0].id)
+  }, [suggestRevision, imported, targetLimit, sgd, selectedPurpose])
 
   // Yeniden tarama yalnız belgenin kayıtlı Word kaynağıyla yapılabilir.
   const canRescan =
@@ -691,30 +842,75 @@ export default function SourceStep({
     !previous.counts?.testItems &&
     String(selected.ext || extOf(selected.fileName)).toLowerCase() === '.docx'
   const onlyCustomer =
-    targetDocs.length > 0 &&
-    [...targetDocs.map((doc) => doc.type), ...targetTypes].every(
-      (type) => type?.role === 'customer',
-    )
+    imported.length > 0 &&
+    [...imported.map((doc) => doc.type), ...targetTypes].every((type) => type?.role === 'customer')
   const hasTestTarget = targetDocs.some((doc) => isTestTarget(doc.type))
-  const allowed = !can || (revision && !previous) || canAddToTarget(can, previous?.type)
-  const canStart =
+  const allowed =
+    !can ||
+    (revision && !previous) ||
+    canAddToTarget(can, tad ? { role: 'test-description' } : previous?.type)
+  const ready =
     canIngest &&
     !busy &&
     !active &&
     !loading &&
-    !pendingFile &&
-    selected &&
-    tablesOk &&
+    (!tad || !tadMapping.conflict) &&
     allowed &&
     (!can || catalog !== null) &&
     (revision || !noNewType) &&
     threshold !== null &&
     (!revision || Boolean(previous))
+  const fits = (name) => !tad || (revision ? testRevision : /\.(docx|xlsx)$/i.test(name))
+  const canSend = ready && canUpload && pendingFile && fits(pendingFile.name)
+  const canStart =
+    ready &&
+    (!repeat || repeatConfirmed) &&
+    !pendingFile &&
+    selected &&
+    (tad || tablesOk) &&
+    fits(selected.fileName)
+  // Aktarma merkezinde her şey seçildiyse dosya bir kez kendiliğinden yüklenir. Bir koşul tutmazsa
+  // adım açık kalır, nedeni ekranda yazar.
+  const uploadRef = useRef(doUpload)
+  uploadRef.current = doUpload
+  const handed = useRef(false)
+  useEffect(() => {
+    if (handed.current || loading || !initialFile || handedLevel(initialFile) == null) return
+    handed.current = true
+    if (pendingFile === initialFile && !possibleDuplicate(initialFile))
+      uploadRef.current(initialFile)
+  })
+  useEffect(() => {
+    if (!queued || active || loading || pendingFile) return
+    if (queued.id === selectedId && queued.maps && tablesOk && !tableMaps) return
+    setQueued(null)
+    if (queued.id === selectedId && canStart) startRef.current()
+  }, [queued, active, loading, pendingFile, selectedId, tablesOk, tableMaps, canStart])
+  const offerWord =
+    wordImport &&
+    !tad &&
+    !revision &&
+    (!sgd || pendingFile) &&
+    canUpload &&
+    canIngest &&
+    !active &&
+    !busy
+  const wordChoice = offerWord && (
+    <WordImportChoice
+      wordImport={wordImport}
+      file={pendingFile}
+      uploadLevel={uploadLevel}
+      source={pendingFile ? null : selected}
+      disabled={loading}
+    />
+  )
 
   return (
-    <div className="mx-auto w-full max-w-4xl space-y-4 px-4 py-4">
+    <div className="flex flex-col gap-3">
       <div ref={panel} className="space-y-2 empty:hidden">
-        <ErrorBanner onDismiss={() => setError('')}>{error}</ErrorBanner>
+        <ErrorBanner details={errorRef} onDismiss={() => setError('')}>
+          {error}
+        </ErrorBanner>
         {ocrJob && (
           <OcrJobPanel
             job={ocrJob}
@@ -741,7 +937,7 @@ export default function SourceStep({
           </Button>
         </div>
       )}
-      <fieldset disabled={!canIngest || busy || active} className="min-w-0 space-y-4">
+      <fieldset disabled={!canIngest || busy || active} className="min-w-0 space-y-3">
         <section
           aria-labelledby="src-h"
           onDragOver={(e) => {
@@ -757,10 +953,10 @@ export default function SourceStep({
             setDragging(false)
             chooseFile(e.dataTransfer.files)
           }}
-          className={`rounded-lg border [overflow-wrap:anywhere] motion-safe:transition-colors ${dragging ? 'border-ui-accent bg-ui-accent-soft' : 'border-ui-line bg-ui-surface'}`}
+          className={`overflow-hidden rounded-xl border [overflow-wrap:anywhere] motion-safe:transition-colors ${dragging ? 'border-ui-accent bg-ui-accent-soft' : 'border-ui-line bg-ui-surface'}`}
         >
-          <header className="flex flex-wrap items-center gap-2 border-b border-ui-line px-3 py-2">
-            <h2 id="src-h" className="text-[13px] font-bold text-ui-text">
+          <header className="flex min-h-11 flex-wrap items-center gap-2 border-b border-ui-line px-4 py-1.5">
+            <h2 id="src-h" className="text-sm font-bold text-ui-text">
               {t('chain.ing.src.title')}
             </h2>
             <input
@@ -769,7 +965,7 @@ export default function SourceStep({
               onChange={(e) => setQuery(e.target.value)}
               placeholder={t('chain.ing.src.search')}
               aria-label={t('chain.ing.src.search')}
-              className="ui-focus ml-auto h-8 w-56 max-w-full rounded-md border border-ui-field bg-ui-surface px-2.5 text-[13px] text-ui-text"
+              className="ui-focus ml-auto h-8 w-56 max-w-full rounded-md border border-ui-field bg-ui-surface px-3 text-[13px] text-ui-text max-sm:w-full"
             />
             <input
               ref={fileRef}
@@ -784,71 +980,65 @@ export default function SourceStep({
                 e.target.value = ''
               }}
             />
-            <label className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs font-semibold text-ui-text-2">
-              {t('chain.ing.src.uploadLevel')}
-              <UploadClearanceSelect
-                value={uploadLevel}
-                onChange={setUploadLevel}
-                disabled={uploading || !canUpload}
-                testId="src-upload-clearance"
-                className="ui-focus h-8 rounded-md border border-ui-field bg-ui-surface px-2 text-[13px] text-ui-text"
-              />
-            </label>
-            <Button
-              size="sm"
-              disabled={!canUpload}
-              loading={uploading}
-              onClick={() => fileRef.current?.click()}
-            >
-              {uploading
-                ? `${t('chain.ing.src.uploading')} ${progress ? formatPercent(progress) : '…'}`
-                : t('importUx.chooseFile')}
+            <Button disabled={!canUpload} onClick={() => fileRef.current?.click()}>
+              {t('importUx.chooseFile')}
             </Button>
           </header>
-          <div className="space-y-1 border-b border-ui-line px-3 py-2 text-xs text-ui-text-2">
+          <div className="space-y-1 border-b border-ui-line px-4 py-3 text-[13px] text-ui-text-2">
             {!canUpload ? <p>{t('importUx.noUpload')}</p> : <p>{t('importUx.drop')}</p>}
+            {offerWord && !pendingFile && !selected && (
+              <p>
+                {en
+                  ? 'For Word (.docx), you can extract requirements or keep the original file as a free-form document.'
+                  : 'Word (.docx) dosyasından gereksinimleri ayıklayabilir veya özgün dosyayı serbest doküman olarak saklayabilirsiniz.'}
+              </p>
+            )}
             {pendingFile && (
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2" data-testid="src-pending">
                 <strong className="break-all">
                   {pendingFile.name} · {sizeOf(pendingFile.size)}
                 </strong>
+                <label className="flex min-w-0 flex-wrap items-center gap-1.5 font-semibold">
+                  {t('chain.ing.src.uploadLevel')}
+                  <UploadClearanceSelect
+                    value={uploadLevel}
+                    onChange={setUploadLevel}
+                    disabled={uploading || !canUpload}
+                    testId="src-upload-clearance"
+                    className="ui-focus h-8 rounded-md border border-ui-field bg-ui-surface px-2 text-[13px] text-ui-text"
+                  />
+                </label>
+                <button
+                  type="button"
+                  className="ui-focus rounded font-semibold text-ui-accent-soft-fg underline"
+                  onClick={clearFile}
+                >
+                  {t('form.cancel')}
+                </button>
                 {possibleDuplicate(pendingFile) && (
                   <p className="basis-full text-ui-warn" role="status">
                     {t('importUx.similar')}
                   </p>
                 )}
-                <Button
-                  size="sm"
-                  variant="primary"
-                  data-testid="upload-pending"
-                  disabled={loading || !canUpload}
-                  onClick={() => doUpload(pendingFile)}
-                >
-                  {t('importUx.upload')}
-                </Button>
-                <Button size="sm" onClick={clearFile}>
-                  {t('form.cancel')}
-                </Button>
               </div>
             )}
           </div>
+          {pendingFile && wordChoice}
           <div
             role="radiogroup"
             aria-label={t('chain.ing.src.title')}
             className="max-h-[300px] overflow-auto"
           >
-            {loading && <p className="p-3 text-[13px] text-ui-text-3">{t('chain.loading')}</p>}
-            {!loading && shown.length === 0 && (
-              <p className="p-4 text-center text-[13px] text-ui-text-3">
-                {t('chain.ing.src.none')}
-              </p>
+            {loading && <SkeletonRows rows={3} label={t('chain.loading')} />}
+            {!loading && !pendingFile && shown.length === 0 && (
+              <EmptyState icon={<IconDoc size={32} />} title={t('chain.ing.src.none')} />
             )}
             {shown.map((d) => {
               const on = !pendingFile && d.id === selectedId
               return (
                 <label
                   key={d.id}
-                  className={`flex cursor-pointer items-center gap-3 border-b border-ui-line px-3 py-1.5 text-[13px] last:border-b-0 ${
+                  className={`flex cursor-pointer min-h-11 items-center gap-3 border-b border-ui-line px-4 py-1.5 text-[13px] last:border-b-0 ${
                     on ? 'bg-ui-accent-soft' : 'hover:bg-ui-surface-2'
                   }`}
                 >
@@ -861,10 +1051,10 @@ export default function SourceStep({
                       setError('')
                       setSelectedId(d.id)
                     }}
-                    className="h-3.5 w-3.5"
+                    className="h-4 w-4"
                   />
                   <span className="min-w-0 flex-1 truncate font-semibold text-ui-text">
-                    {d.fileName}
+                    {libraryFile(d, t).fileName}
                   </span>
                   <Badge tone="neutral">
                     {String(d.ext || extOf(d.fileName))
@@ -874,10 +1064,10 @@ export default function SourceStep({
                   {IMAGE_EXTS.includes(String(d.ext || extOf(d.fileName)).toLowerCase()) && (
                     <Badge tone="info">{t('chain.ing.src.scan')}</Badge>
                   )}
-                  <span className="w-16 text-right text-[12px] text-ui-text-3">
+                  <span className="w-16 text-right text-[13px] tabular-nums text-ui-text-2">
                     {sizeOf(d.size ?? d.sizeBytes)}
                   </span>
-                  <span className="hidden w-32 text-right text-[12px] text-ui-text-3 sm:block">
+                  <span className="hidden w-32 text-right text-[13px] tabular-nums text-ui-text-2 sm:block">
                     {formatDateTime(d.createdAt)}
                   </span>
                 </label>
@@ -887,72 +1077,129 @@ export default function SourceStep({
           {selected && !pendingFile && (
             <div
               role="status"
-              className="space-y-1 border-t border-ui-line p-3 text-xs text-ui-text-2"
+              className="space-y-1 border-t border-ui-line px-4 py-3 text-[13px] text-ui-text-2"
             >
               <strong className="break-all">
-                {selected.fileName} · {sizeOf(selected.size ?? selected.sizeBytes)}
+                {fileNameOf(selected.id)} · {sizeOf(selected.size ?? selected.sizeBytes)}
               </strong>
-              {spreadsheet(selected.fileName) && <p>{t('fileIntent.sheetHint')}</p>}
-              {scanImage(selected.fileName) && <p>{t('fileIntent.imageHint')}</p>}
-              <button
-                type="button"
-                className="btn-secondary"
-                disabled={busy || active}
-                onClick={() => setUseFile(true)}
-              >
-                {t('fileIntent.use')}
-              </button>
-              {linkedId === selected.id && <p>{t('fileIntent.changed')}</p>}
-              {useFile && (
-                <FileIntentDialog
-                  key={selected.id}
-                  storedFile={selected}
-                  onChanged={() => setLinkedId(selected.id)}
-                  onClose={() => setUseFile(false)}
+              {/\.xlsx$/i.test(selected.fileName) ? (
+                <WorkbookLossNotice
+                  en={en}
+                  preview
+                  structure={
+                    !tad &&
+                    workbook?.projectId === projectId &&
+                    workbook?.sourceDocumentId === selected.id
+                      ? workbook.structure
+                      : undefined
+                  }
                 />
+              ) : (
+                spreadsheet(selected.fileName) && <p>{t('fileIntent.sheetHint')}</p>
               )}
-              {history?.id === selected.id && (
+              {scanImage(selected.fileName) && <p>{t('fileIntent.imageHint')}</p>}
+
+              {recent && (
                 <div className="text-ui-warn">
-                  {history.committed && <p>{t('importUx.imported')}</p>}
-                  {history.draft && <p>{t('importUx.draft')}</p>}
-                  {history.unavailable && <p>{t('importUx.historyError')}</p>}
+                  {recent.committed && <p>{t('importUx.imported')}</p>}
+                  {recent.draft && <p>{t('importUx.draft')}</p>}
+                  {recent.unavailable && <p>{t('importUx.historyError')}</p>}
                 </div>
               )}
             </div>
           )}
+          {!pendingFile && repeat && (
+            <div className="space-y-2 border-t border-ui-line px-4 py-3 text-[13px]">
+              <div className="flex flex-wrap gap-2">
+                {draft && (
+                  <Button size="sm" type="button" onClick={resumeDraft} disabled={loading}>
+                    {en ? 'Resume existing draft' : 'Mevcut taslağa dön'}
+                  </Button>
+                )}
+                {priorTarget && (
+                  <Button
+                    size="sm"
+                    type="button"
+                    onClick={() => {
+                      targetChosen.current = true
+                      setPreviousId(priorTarget.id)
+                      setRevision(true)
+                    }}
+                  >
+                    {en ? 'Compare with' : 'Revizyon için karşılaştır'} {priorTarget.code}
+                  </Button>
+                )}
+              </div>
+              <label className="flex items-start gap-2">
+                <input
+                  type="checkbox"
+                  className="mt-1"
+                  checked={repeatConfirmed}
+                  onChange={(e) => setRepeatConfirmed(e.target.checked)}
+                />
+                {en
+                  ? 'Start a separate draft from this Word file.'
+                  : 'Bu Word dosyasından ayrı bir taslak başlatmak istiyorum.'}
+              </label>
+            </div>
+          )}
+          {!pendingFile && wordChoice}
           {!loading && !pendingFile && selectedId && !selected && (
-            <p role="alert" className="p-3 text-xs text-ui-warn">
+            <p role="alert" className="px-4 py-3 text-[13px] text-ui-warn">
               {t('importUx.missing')}
             </p>
           )}
         </section>
 
-        <section className="rounded-lg border border-ui-line bg-ui-surface px-3 py-2.5">
+        <section className="card p-4">
           {targetLimit !== null && (
             <p role="status" className="mb-2 text-xs text-ui-warn">
               {t('tur2.list.truncated', { limit: targetLimit, lists: t('importUx.target') })}
             </p>
           )}
-          {targetDocs.length > 0 && (
+          {tad && (
+            <div className="mb-2 text-sm">
+              <h3 className="font-bold">
+                {en ? 'Test Description · TDK 21' : 'Test Açıklama Dokümanı · TDK 21'}
+              </h3>
+              {!revision && (
+                <p>
+                  {en
+                    ? 'Choose Word (.docx) or Excel (.xlsx). A new draft will be created after preview.'
+                    : 'Word (.docx) veya Excel (.xlsx) seçin. Önizlemeden sonra yeni bir TAD taslağı oluşturulacak.'}
+                </p>
+              )}
+              <TadTableGuide en={en} values={tadColumns} onChange={setTadColumns} />
+              {!revision && selected && !/\.(docx|xlsx)$/i.test(selected.fileName) && (
+                <p className="text-ui-warn">
+                  {en ? 'Choose a DOCX or XLSX file.' : 'DOCX veya XLSX dosyası seçin.'}
+                </p>
+              )}
+            </div>
+          )}
+          {!tad && imported.length > 0 && (
             <div
               role="status"
               data-testid="customer-docs-notice"
-              className="mb-2 rounded-md bg-ui-info-bg px-3 py-2 text-[13px] text-ui-text"
+              className="mb-2 text-[13px] text-ui-text-2"
             >
-              <p className="font-semibold">
-                {t(onlyCustomer ? 'chain.ing.src.multi.title' : 'fileIntent.targets', {
-                  docs: targetDocs
-                    .map(
-                      (d) =>
-                        `${d.code} — ${d.title}${d.versionLabel ? ` (${d.versionLabel})` : ''}${revisionSuffix(d)}`,
-                    )
-                    .join('; '),
-                })}
-              </p>
-              <p className="mt-0.5 text-ui-text-2">
+              {/* Uzun liste seçme kutusunda zaten var, burada yinelenmez. */}
+              {imported.length <= 3 && (
+                <p className="font-semibold">
+                  {t(onlyCustomer ? 'chain.ing.src.multi.title' : 'fileIntent.targets', {
+                    docs: imported
+                      .map(
+                        (d) =>
+                          `${d.code} — ${d.title}${d.versionLabel ? ` (${d.versionLabel})` : ''}${revisionSuffix(d)}`,
+                      )
+                      .join('; '),
+                  })}
+                </p>
+              )}
+              <p className="mt-1">
                 {t(onlyCustomer ? 'chain.ing.src.multi.body' : 'fileIntent.targetHelp')}
               </p>
-              {allTypesUsed && !revision && (
+              {allTypesUsed && !revision && !sgd && (
                 <p className="mt-1 font-semibold text-ui-warn" data-testid="single-type-warning">
                   {t(onlyCustomer ? 'chain.ing.src.single.warn' : 'fileIntent.single')}
                 </p>
@@ -969,10 +1216,14 @@ export default function SourceStep({
               }}
               data-testid="revision-toggle"
             />
-            {t('importUx.existing')}
+            {tad
+              ? en
+                ? 'Update an Existing Test Description (TAD)'
+                : 'Var Olan Test Açıklama Dokümanını (TAD) Güncelle'
+              : t('importUx.existing')}
           </label>
-          {hasTestTarget && (
-            <p className="ml-6 mt-1 text-xs text-ui-text-2" data-testid="test-revision-hint">
+          {!tad && hasTestTarget && (
+            <p className="ml-6 mt-1 text-[13px] text-ui-text-2" data-testid="test-revision-hint">
               {en
                 ? 'For a test revision, check this box and select the existing test document (TAD).'
                 : 'Test revizyonu için bu kutuyu işaretleyip mevcut Test Açıklama Dokümanını (TAD) seçin.'}
@@ -982,19 +1233,29 @@ export default function SourceStep({
             <p role="alert" className="ml-6 mt-1 text-xs text-ui-warn">
               {en
                 ? 'No requirements type is available for a new document. Choose an existing document or enable imports for a requirements type.'
-                : 'Yeni doküman için uygun gereksinim tipi yok. Mevcut bir doküman seçin veya bir gereksinim tipi için içe aktarımı açın.'}
+                : 'Yeni doküman için uygun gereksinim türü yok. Mevcut bir doküman seçin veya bir gereksinim türü için içe aktarımı açın.'}
             </p>
           ) : (
-            <p className="ml-6 mt-0.5 text-[12px] text-ui-text-3">{t('importUx.destination')}</p>
+            !tad && (
+              <p className="ml-6 mt-1 text-[13px] text-ui-text-2">{t('importUx.destination')}</p>
+            )
           )}
           {revision && (
             <div className="ml-6 mt-2 max-w-md">
+              {tad && !targetsUnavailable && !targetDocs.some((d) => isTestTarget(d.type)) && (
+                <p role="status" className="text-xs text-ui-warn">
+                  {en
+                    ? 'No matching test document. Uncheck revision to create a new draft.'
+                    : 'Aktarıma uygun test dokümanı bulunamadı. Yeni taslak için revizyon seçimini kaldırın.'}
+                </p>
+              )}
               <label className="mb-1 block text-xs font-semibold text-ui-text-2" htmlFor="prev-doc">
                 {t('importUx.target')}
               </label>
               <select
                 id="prev-doc"
-                value={previous?.id || ''}
+                value={picked?.id || ''}
+                aria-describedby={picked?.reason ? 'prev-doc-reason' : undefined}
                 onChange={(e) => {
                   targetChosen.current = true
                   setPreviousId(e.target.value)
@@ -1003,21 +1264,56 @@ export default function SourceStep({
                 className="ui-focus h-8 w-full rounded-md border border-ui-field bg-ui-surface px-2 text-[13px] text-ui-text"
               >
                 <option value="">{t('chain.ing.src.previousPick')}</option>
-                {targetDocs.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.code} — {d.title} ({d.versionLabel || '—'}){revisionSuffix(d)}
-                  </option>
-                ))}
+                {targetDocs
+                  .filter((d) => !tad || isTestTarget(d.type))
+                  .map((d) => (
+                    <option key={d.id} value={d.id} disabled={Boolean(d.reason)}>
+                      {d.code} — {d.title} ({d.versionLabel || '—'}){revisionSuffix(d)}
+                      {d.reason ? ` · ${t(`hub.update.why.${d.reason}`)}` : ''}
+                    </option>
+                  ))}
               </select>
+              {picked?.reason && (
+                <p
+                  id="prev-doc-reason"
+                  role="alert"
+                  data-testid="previous-closed"
+                  className="mt-1 text-xs text-ui-warn"
+                >
+                  {t(`hub.update.only.${picked.reason}`)}
+                </p>
+              )}
               {testRevision && (
                 <p className="mt-2 text-xs text-ui-text-2" data-testid="test-id-match-hint">
                   {en
-                    ? 'Use a Word or Excel table with Test ID, Test Step and Expected Result columns. Only exact matches are updated. Unmatched tests are left out.'
-                    : 'Word veya Excel tablosunda Test ID, Test Adımı ve Beklenen Sonuç sütunlarını kullanın. Yalnızca kodu tam eşleşen testler güncellenir. Eşleşmeyenler atlanır.'}
+                    ? 'Word test codes may appear in the heading, appendix or table. Only exact matches are updated. Excel tables with test IDs are supported.'
+                    : 'Word dosyasında test kodu başlıkta, ekte veya tabloda olabilir. Excel için Test ID sütununu kullanın. Yalnızca kodu tam eşleşen testler güncellenir.'}
                 </p>
               )}
+
+              {targetDocs.length === 0 && (
+                <p className="mt-1 text-[12px] text-ui-warn">{t('fileIntent.noPrevious')}</p>
+              )}
+              {canRescan && (
+                <ImageRescan projectId={projectId} fileId={selected.id} documentId={previous.id} />
+              )}
+            </div>
+          )}
+        </section>
+
+        {!tad && (
+          <details
+            data-testid="source-advanced"
+            open={advanced || !tablesOk || threshold === null}
+            onToggle={(e) => setAdvanced(e.currentTarget.open)}
+            className="card"
+          >
+            <summary className="ui-focus cursor-pointer rounded-xl px-4 py-3 text-[13px] font-semibold text-ui-text">
+              {t('ing.advanced')}
+            </summary>
+            <div className="space-y-4 border-t border-ui-line p-4">
               {previous && !testRevision && (
-                <div className="mt-2 space-y-1 text-xs text-ui-text-2">
+                <div className="space-y-1 text-xs text-ui-text-2">
                   <label className="block font-semibold" htmlFor="source-similarity">
                     {t('tpl.commit.similarity')}
                   </label>
@@ -1044,35 +1340,32 @@ export default function SourceStep({
                   </p>
                 </div>
               )}
-              {targetDocs.length === 0 && (
-                <p className="mt-1 text-[12px] text-ui-warn">{t('fileIntent.noPrevious')}</p>
-              )}
-              {canRescan && (
-                <ImageRescan projectId={projectId} fileId={selected.id} documentId={previous.id} />
-              )}
+              <TableColumnsPanel
+                ruleSetId={ruleSetId || previous?.captureRuleSetId}
+                onSgd={setSgdSource}
+                onWorkbook={setWorkbook}
+                detect={detectTables}
+                projectId={projectId}
+                sourceDocumentId={selected?.id || ''}
+                attributeDefs={attributeDefs}
+                onChange={onTablesChange}
+              />
+
+              <CaptureRuleSelector
+                projectId={projectId}
+                value={ruleSetId}
+                onChange={setRuleSetId}
+                sourceDocumentId={selected?.id || ''}
+                previousDocumentId={previous?.id || ''}
+                previousRuleSetId={previous?.captureRuleSetId || ''}
+                documents={docs}
+                canEdit={canIngest}
+                ruleSets={ruleSets}
+                onReload={onRuleSetsReload}
+              />
             </div>
-          )}
-        </section>
-
-        <TableColumnsPanel
-          projectId={projectId}
-          sourceDocumentId={selected?.id || ''}
-          attributeDefs={attributeDefs}
-          onChange={onTablesChange}
-        />
-
-        <CaptureRuleSelector
-          projectId={projectId}
-          value={ruleSetId}
-          onChange={setRuleSetId}
-          sourceDocumentId={selected?.id || ''}
-          previousDocumentId={previous?.id || ''}
-          previousRuleSetId={previous?.captureRuleSetId || ''}
-          documents={docs}
-          canEdit={canIngest}
-          ruleSets={ruleSets}
-          onReload={onRuleSetsReload}
-        />
+          </details>
+        )}
       </fieldset>
       {!loading && !allowed && (revision || !noNewType) && (
         <p role="alert" className="text-sm text-ui-err">
@@ -1081,24 +1374,27 @@ export default function SourceStep({
       )}
       <div className="flex justify-end">
         <Button
-          variant="primary"
-          size="lg"
-          disabled={!canStart}
-          loading={starting}
-          onClick={() => start()}
+          variant="soft"
+          disabled={!(pendingFile ? canSend : canStart)}
+          loading={starting || uploading || Boolean(queued)}
+          onClick={() => (pendingFile ? doUpload(pendingFile) : start())}
           data-testid="start-ingestion"
         >
-          {testRevision
-            ? en
-              ? 'Preview test revision'
-              : 'Test Revizyonunu Önizle'
-            : t(
-                scanImage(selected?.fileName)
-                  ? 'fileIntent.ocrPreview'
-                  : spreadsheet(selected?.fileName)
-                    ? 'fileIntent.extractPreview'
-                    : 'chain.ing.src.start',
-              )}
+          {uploading
+            ? `${t('chain.ing.src.uploading')} ${progress ? formatPercent(progress) : '…'}`
+            : tad && !revision
+              ? en
+                ? 'Preview tests'
+                : 'Testleri önizle'
+              : testRevision
+                ? en
+                  ? 'Preview test revision'
+                  : 'Test revizyonunu önizle'
+                : t(
+                    scanImage(pendingFile?.name ?? selected?.fileName)
+                      ? 'fileIntent.ocrPreview'
+                      : 'chain.ing.src.start',
+                  )}
         </Button>
       </div>
     </div>

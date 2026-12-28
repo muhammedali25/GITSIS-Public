@@ -13,18 +13,23 @@
 //  `createTx` ile yazar; sonunda bir kez kaskad. Yazma aninda reddedilen bag (4xx: ornegin
 //  denetim ile yazma arasinda kilitlenen / silinen uc, ayni anda kurulmus ayni bag) kendi
 //  SAVEPOINT'ine geri alinir ve `blocked[]`'a girer; digerleri yazilir (abortOnError yoksa).
+//  Gerekce eksikse satir atlanmaz: gonderilmis dokumana dokunan bag varsa tek 400 doner, hicbir bag yazilmaz.
 //  5xx hatalari tum islemi dusurur. SAVEPOINT secildi cunku yazma anindaki retler (yaris,
 //  tetikleyici) hazirlik asamasinda ongorulemez; bag basina iki ek komut (<= 500 bag).
 // ============================================================================
 import express from 'express';
-import { prisma, bad, wrap, actorOf, audit } from './chainCommon.js';
+import { prisma, bad, wrap, actorOf, audit, qdmsWriteError } from './chainCommon.js';
 import { userPermissions, permits, allowedTypes } from './permissions.js';
 import { currentClearance } from './access.js';
-import { currentModel, componentKeyOf } from './dataModel.js';
+import { currentModel, componentKeyOf, TREE_LINK_TYPE } from './dataModel.js';
 import { withDocxWriteScope } from './docxWriteScope.js';
 import { assertMapItemLink, loadMapItemLinks, withMapItemLinks } from './mapItemLinks.js';
 import { randomUUID } from 'node:crypto';
 import { batchTag, bulkBatchStore } from './batchContext.js';
+import { assertItemReviewReasonTx, itemDocumentsTx } from './placementHistory.js';
+import { documentSubmittedTx } from './changeNotePolicy.js';
+import { ancestorPairs } from './hierarchy.js';
+import { LOCKED_ADD_MESSAGE, linkEndStates, parentWriteIssue } from './linkStage.js';
 
 /** D1: server.js LINK_RATIONALE_MAX ile ayni (dongusel ice aktarma olmasin diye burada da tanimli). */
 const LINK_RATIONALE_MAX = 2000;
@@ -55,6 +60,12 @@ export function linkEndpointReadable(perms, r) {
   if (r.kind === 'glossary') return permits(perms, 'read');
   return permits(perms, 'read', componentKeyOf(r.kind === 'test' ? 'testcase' : 'requirement', r.node.type));
 }
+
+// Deleting a link also deletes its causes. A visible link can therefore be
+// read-only even when both endpoints are readable.
+export const linkRemovalScope = () => ({
+  suspectCauses: { none: { clearanceLevel: { gt: currentClearance() ?? 1 } } },
+});
 
 /** Kimlik listesi -> { kind, node } (gorunur: db.js gizlilik + cop kutusu suzgeci). */
 async function resolveMany(pid, ids, db = prisma) {
@@ -94,6 +105,14 @@ const idList = (v, label) => {
   return out;
 };
 
+/** Gözden geçirmeye gönderilmiş dokümanda duran maddeler. Bağ bu maddelerde gerekçe ister. */
+async function submittedItems(ids) {
+  const placed = await itemDocumentsTx(prisma, ids);
+  const sent = new Set();
+  for (const doc of new Set(placed.values())) if (await documentSubmittedTx(prisma, doc)) sent.add(doc);
+  return new Set([...placed].filter(([, doc]) => sent.has(doc)).map(([id]) => id));
+}
+
 async function checkBulk(req) {
   const pid = req.params.pid;
   const b = req.body || {};
@@ -108,9 +127,9 @@ async function checkBulk(req) {
     ...new Set(Array.isArray(b.types) && b.types.length ? b.types.map(String) : model.linkTypeKeys({ active: true })),
   ];
   if (types.length > allTypes.length)
-    throw bad(`types en fazla ${allTypes.length} farklı bağ tipi içerebilir.`, 400, 'TOO_MANY_TYPES');
+    throw bad(`types en fazla ${allTypes.length} farklı bağlantı türü içerebilir.`, 400, 'TOO_MANY_TYPES');
   const unknown = types.filter((t) => !model.linkType(t));
-  if (unknown.length) throw bad(`Bilinmeyen bağ tipi: ${unknown.join(', ')}.`, 400, 'UNKNOWN_LINK_TYPE');
+  if (unknown.length) throw bad(`Bilinmeyen bağlantı türü: ${unknown.join(', ')}.`, 400, 'UNKNOWN_LINK_TYPE');
   if (sources.length * targets.length * types.length * 2 > BULK_LINK_LIMITS.checkWork)
     throw bad(
       `Tek istekte en fazla ${BULK_LINK_LIMITS.checkWork} (çift × tip × yön) denetimi yapılabilir; çiftleri ya da tipleri azaltın.`,
@@ -130,6 +149,11 @@ async function checkBulk(req) {
       })
     : [];
   const exists = new Map(existing.map((l) => [`${l.fromId}|${l.toId}|${l.type}`, l.id]));
+  // Yazma anındaki iki kural önceden söylenir: ağaçta döngü ve gönderilmiş dokümanda gerekçe.
+  const reqIds = [...nodes].filter(([, r]) => r.kind === 'requirement').map(([id]) => id);
+  const above = await ancestorPairs(prisma, pid, reqIds);
+  const submitted = await submittedItems(allIds);
+  const states = await linkEndStates(prisma, pid, reqIds);
   const isPM = req.projectAccess?.roleKey === 'pm';
   const pairs = [];
   for (const s of sources)
@@ -179,6 +203,15 @@ async function checkBulk(req) {
             blocked.push({ type, direction, fromId: fromR.node.id, toId: toR.node.id, code: mapped.code });
             continue;
           }
+          if (
+            type === TREE_LINK_TYPE &&
+            fromR.kind === 'requirement' &&
+            toR.kind === 'requirement' &&
+            above.has(`${fromR.node.id}|${toR.node.id}`)
+          ) {
+            blocked.push({ type, direction, fromId: fromR.node.id, toId: toR.node.id, code: 'HIERARCHY_CYCLE' });
+            continue;
+          }
           // Tekli data-model/check-link ile aynı öngörü; benimseme kararı yazma
           // anında hierarchy.js tarafından yeniden denetlenir.
           let treeEffect = null;
@@ -192,6 +225,13 @@ async function checkBulk(req) {
                 ? 'becomes_primary'
                 : 'secondary';
           }
+          // Bu bağ alt maddenin üstünü de yazar. Doküman kapalıysa yazma anında reddedilecektir.
+          const parentIssue =
+            treeEffect === 'becomes_primary' ? parentWriteIssue(states.get(toR.node.id), req.auth?.userId) : null;
+          if (parentIssue) {
+            blocked.push({ type, direction, fromId: fromR.node.id, toId: toR.node.id, code: parentIssue });
+            continue;
+          }
           allowed.push({
             type,
             direction,
@@ -200,6 +240,7 @@ async function checkBulk(req) {
             label: { tr: lt.forwardNameTr || type, en: lt.forwardNameEn || type },
             category: lt.category,
             treeEffect,
+            reasonRequired: submitted.has(fromR.node.id) || submitted.has(toR.node.id),
           });
         }
       }
@@ -228,38 +269,44 @@ function bulkWriteTx(o, req, pid, ready, write) {
   );
 }
 
+// Picker previews and transactional writes use the same endpoint policy.
+// Document placement is checked separately by mapItemLinks.
+export function linkEndpointIssue(type, fromR, toR, perms, isPM, { removing = false } = {}) {
+  if (!linkEndpointReadable(perms, fromR) || !linkEndpointReadable(perms, toR))
+    return { error: 'Bağlantının bir veya iki ucu bulunamadı.', status: 404, code: 'NOT_FOUND' };
+  const model = currentModel();
+  if (!linkPermitted(perms, model.linkType(type), fromR, toR))
+    return { error: 'Bu bağlantı türü için yetkiniz yok.', status: 403, code: 'PERMISSION_DENIED' };
+  // Link Center permits cleaning up a historic edge after creation rules change. Onaylı uç
+  // kuralını silmede removeTx uygular (linkStage.js), burada yalnız ekleme kuralı vardır.
+  if (removing) return null;
+  if (!isPM && [fromR, toR].some((r) => r.kind !== 'glossary' && r.node.locked))
+    return { error: LOCKED_ADD_MESSAGE, status: 403, code: 'LOCKED_ENDPOINT' };
+  const v = model.validateLink(fromR.node, toR.node, type, toR.kind, { fromKind: fromR.kind, forCreate: true });
+  return v.ok ? null : { error: v.error, status: 400, code: v.code };
+}
+
 function recheckLink({ fromId, toId, type }, nodes, perms, isPM) {
   const fromR = nodes.get(fromId);
   const toR = nodes.get(toId);
-  if (!linkEndpointReadable(perms, fromR) || !linkEndpointReadable(perms, toR))
-    throw bad('Bağın bir veya iki ucu bulunamadı.', 404, 'NOT_FOUND');
-  const model = currentModel();
-  if (!linkPermitted(perms, model.linkType(type), fromR, toR))
-    throw bad('Bu bağ tipi için yetkiniz yok.', 403, 'PERMISSION_DENIED');
-  if (!isPM && [fromR, toR].some((r) => r.kind !== 'glossary' && r.node.locked))
-    throw bad(
-      'Kilitli (onaylanmış) kayda bağ eklemek/silmek yalnızca Proje Yürütücüsüne açıktır.',
-      403,
-      'LOCKED_ENDPOINT',
-    );
-  const v = model.validateLink(fromR.node, toR.node, type, toR.kind, { fromKind: fromR.kind, forCreate: true });
-  if (!v.ok) throw bad(v.error, 400, v.code);
+  const issue = linkEndpointIssue(type, fromR, toR, perms, isPM);
+  if (issue) throw bad(issue.error, issue.status, issue.code);
   return { fromR, toR };
 }
 
 async function createBulk(req) {
   const pid = req.params.pid;
   const b = req.body || {};
-  if (!Array.isArray(b.links) || !b.links.length) throw bad('links en az bir bağ içermeli.', 400, 'INVALID_FIELD');
+  if (!Array.isArray(b.links) || !b.links.length) throw bad('links en az bir bağlantı içermeli.', 400, 'INVALID_FIELD');
   if (b.links.length > BULK_LINK_LIMITS.create)
-    throw bad(`Tek istekte en fazla ${BULK_LINK_LIMITS.create} bağ.`, 400, 'TOO_MANY_LINKS');
+    throw bad(`Tek istekte en fazla ${BULK_LINK_LIMITS.create} bağlantı.`, 400, 'TOO_MANY_LINKS');
   const o = requireLinkOps();
   // D1: istege bagli ortak gerekce (her bag icin ayni; tek bag kurmadaki kural ve sinir).
   const rationale = b.rationale;
   if (rationale !== undefined && rationale !== null && typeof rationale !== 'string')
     throw bad('rationale metin ya da null olmalıdır.', 400, 'INVALID_FIELD');
   if (typeof rationale === 'string' && rationale.trim().length > LINK_RATIONALE_MAX)
-    throw bad(`Bağ gerekçesi en fazla ${LINK_RATIONALE_MAX} karakter olabilir.`, 400, 'RATIONALE_TOO_LONG');
+    throw bad(`Bağlantı gerekçesi en fazla ${LINK_RATIONALE_MAX} karakter olabilir.`, 400, 'RATIONALE_TOO_LONG');
   const seen = new Set();
   const ready = [];
   const blocked = [];
@@ -276,7 +323,7 @@ async function createBulk(req) {
     try {
       const p = await o.prepare(pid, rationale === undefined ? link : { ...link, rationale }, req);
       if (!linkEndpointReadable(perms, p.fromR) || !linkEndpointReadable(perms, p.toR))
-        throw bad('Bağın bir veya iki ucu bulunamadı.', 404, 'NOT_FOUND');
+        throw bad('Bağlantının bir veya iki ucu bulunamadı.', 404, 'NOT_FOUND');
       if (p.dup) skipped.push({ index, ...link, reason: 'already_linked', linkId: p.dup.id });
       else ready.push({ index, link, p });
     } catch (e) {
@@ -285,14 +332,23 @@ async function createBulk(req) {
     }
   }
   if (blocked.length && b.abortOnError === true)
-    throw bad('Bazı bağlar kurulamıyor; hiçbiri yazılmadı.', 409, 'BULK_LINK_BLOCKED', { blocked, skipped });
+    throw bad('Bazı bağlantılar kurulamıyor; hiçbiri yazılmadı.', 409, 'BULK_LINK_BLOCKED', { blocked, skipped });
   const batchId = randomUUID();
   const actor = actorOf(req);
   let undoExpiresAt = null;
+  const run = (fn) => o.withRationale(rationale, () => bulkBatchStore.run({ batchId }, fn));
   const created = ready.length
-    ? await bulkBatchStore.run({ batchId }, () =>
+    ? await run(() =>
         bulkWriteTx(o, req, pid, ready, async (tx, nodes, freshPerms, isPM) => {
           const out = [];
+          // Yetki ya da kilit nedeniyle zaten yazilamayacak bag icin gerekce sorulmaz.
+          const writable = ready.filter(
+            ({ link: l }) => !linkEndpointIssue(l.type, nodes.get(l.fromId), nodes.get(l.toId), freshPerms, isPM),
+          );
+          await assertItemReviewReasonTx(
+            tx,
+            writable.flatMap(({ link: l }) => [l.fromId, l.toId]),
+          );
           for (const r of ready) {
             await tx.$executeRawUnsafe('SAVEPOINT gitsis_bulk_link');
             let row;
@@ -300,9 +356,11 @@ async function createBulk(req) {
               const ends = recheckLink(r.link, nodes, freshPerms, isPM);
               await assertMapItemLink(tx, pid, r.link.fromId, r.link.toId, r.link.type);
               row = await o.createTx(tx, pid, r.link, { ...r.p, ...ends }, actor);
-            } catch (e) {
+            } catch (raw) {
+              // Doküman kilidini veritabanı da uygular. Bu ret öteki bağları düşürmez.
+              const e = qdmsWriteError(raw) ?? raw;
               const unique = e?.code === 'P2002';
-              if (!unique && (!e?.status || e.status >= 500)) throw e;
+              if (!unique && (!e?.status || e.status >= 500 || e.code === 'CHANGE_NOTE_REQUIRED')) throw e;
               await tx.$executeRawUnsafe('ROLLBACK TO SAVEPOINT gitsis_bulk_link');
               await tx.$executeRawUnsafe('RELEASE SAVEPOINT gitsis_bulk_link');
               if (unique) skipped.push({ index: r.index, ...r.link, reason: 'already_linked' });
@@ -329,7 +387,10 @@ async function createBulk(req) {
           }
           // abortOnError: yazma aninda engellenen varsa da hicbiri yazilmaz (transaction geri alinir).
           if (b.abortOnError === true && blocked.length)
-            throw bad('Bazı bağlar kurulamıyor; hiçbiri yazılmadı.', 409, 'BULK_LINK_BLOCKED', { blocked, skipped });
+            throw bad('Bazı bağlantılar kurulamıyor; hiçbiri yazılmadı.', 409, 'BULK_LINK_BLOCKED', {
+              blocked,
+              skipped,
+            });
           if (out.length) {
             const links = await tx.traceabilityLink.findMany({
               where: { projectId: pid, id: { in: out.map((r) => r.id) } },
@@ -375,7 +436,7 @@ async function createBulk(req) {
               actor,
               newValue: JSON.stringify({ count: out.length }),
               clearanceLevel: Math.max(...links.map((l) => l.clearanceLevel)),
-              message: `${out.length} bağ toplu işlemle kuruldu.`,
+              message: `${out.length} bağlantı toplu işlemle kuruldu.`,
             });
           }
           return out;
@@ -467,8 +528,8 @@ async function undoBulk(req) {
         actor,
         clearanceLevel: header.clearanceLevel,
         newValue: JSON.stringify({ count: links.length }),
-        reason: 'Toplu bağ oluşturma işlemi geri alındı.',
-        message: `${links.length} bağın toplu işlemi geri alındı.`,
+        reason: 'Toplu bağlantı oluşturma işlemi geri alındı.',
+        message: `${links.length} bağlantının toplu işlemi geri alındı.`,
       });
       return { ok: true, batchId, alreadyUndone: false, removed: links.length };
     }),
@@ -477,6 +538,13 @@ async function undoBulk(req) {
 
 export function bulkLinkRouter() {
   const r = express.Router({ mergeParams: true });
+  r.put(
+    '/links/verifies',
+    wrap(async (req, res) => {
+      const { saveVerification } = await import('./verificationWrite.js');
+      res.set('Cache-Control', 'no-store').json(await saveVerification(req));
+    }),
+  );
   r.post(
     '/links/bulk/undo',
     wrap(async (req, res) => res.set('Cache-Control', 'no-store').json(await undoBulk(req))),
@@ -491,7 +559,7 @@ export function bulkLinkRouter() {
       const out = await createBulk(req);
       res
         .status(out.created.length ? 201 : 409)
-        .json(out.created.length ? out : { error: 'Hiçbir bağ kurulamadı.', code: 'NO_LINKS_CREATED', ...out });
+        .json(out.created.length ? out : { error: 'Hiçbir bağlantı kurulamadı.', code: 'NO_LINKS_CREATED', ...out });
     }),
   );
   return r;

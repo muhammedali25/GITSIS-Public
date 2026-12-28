@@ -7,6 +7,7 @@ import { useApp } from '../../context/AppContext.jsx'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { Input } from '../ui/index.js'
 import { recordLabel, recordSearchText } from '../../utils/format.js'
+import { foldLoose } from '../../utils/search.js'
 
 export default function HazardItemPicker({
   onPick,
@@ -18,14 +19,14 @@ export default function HazardItemPicker({
   const { requirements, testCases } = useApp()
   const [q, setQ] = useState('')
   const rows = useMemo(() => {
-    const needle = q.trim().toLowerCase()
+    const needle = foldLoose(q).trim()
     const all = [
       ...(requirements || []).map((r) => ({ ...r, entityType: 'requirement' })),
       ...(includeTests ? (testCases || []).map((r) => ({ ...r, entityType: 'testcase' })) : []),
     ].filter((r) => !exclude?.has(`${r.entityType}:${r.id}`))
     if (!needle) return all.slice(0, 8)
     return all
-      .filter((r) => `${r.text_id} ${recordSearchText(r)}`.toLowerCase().includes(needle))
+      .filter((r) => foldLoose(`${r.text_id} ${recordSearchText(r)}`).includes(needle))
       .slice(0, 10)
   }, [q, requirements, testCases, includeTests, exclude])
   return (

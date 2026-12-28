@@ -28,7 +28,20 @@
 export const VIEW_SCOPES = ['user', 'project'];
 
 // Siralama olcutleri: ana tablo kolonlari + modular oznitelikler ('attr:<key>').
-export const SORT_KEYS = ['text_id', 'title', 'type', 'field', 'status', 'createdAt', 'updatedAt'];
+// Son dördü doküman listesinin sütunlarıdır (frontend/src/utils/viewConfig.js ile aynı).
+export const SORT_KEYS = [
+  'text_id',
+  'title',
+  'type',
+  'field',
+  'status',
+  'createdAt',
+  'updatedAt',
+  'ownerName',
+  'componentName',
+  'clearanceLevel',
+  'versionLabel',
+];
 
 // Sayfa boyutu secenekleri. 0 => "tumu" (sayfalama kapali).
 export const PAGE_SIZES = [10, 25, 50, 100, 200, 0];
@@ -113,7 +126,8 @@ export function normalizeFilters(raw) {
   return out;
 }
 
-const MATRIX_SCOPE_FLAGS = ['includeDescendants', 'customer', 'requirementDocs', 'placedOnly', 'includeTests'];
+// `mine` kişi taşımaz: görünümü kim açarsa onun dokümanlarını gösterir (linkMatrixRoutes.js).
+const MATRIX_SCOPE_FLAGS = ['includeDescendants', 'customer', 'requirementDocs', 'placedOnly', 'includeTests', 'mine'];
 const MATRIX_LEVELS = ['user', 'system', 'subsystem', 'other'];
 const isPlain = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const strList = (v, maxItems, maxLen) =>

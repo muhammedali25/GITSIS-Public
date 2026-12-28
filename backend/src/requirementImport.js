@@ -11,21 +11,28 @@ import { getNavLayout } from './nav.js';
 import { resolveProjectRole } from './projectRoles.js';
 import { permits, userPermissions } from './permissions.js';
 import { requestAfterLock } from './whatIfAccess.js';
-import { assertFullProjectClearance, currentClearance } from './access.js';
+import { assertFullProjectClearance, currentClearance, getScopeValue, setScopeValue } from './access.js';
 import { listDefs, normalizeDefinitionInput, validateAndMergeAttributes } from './attributes.js';
 import { cleanRichText } from './sanitize.js';
 import { nextTextIdBatch, registerTextId } from './idGen.js';
 import { nextTdk28Ids } from './tdk28.js';
 import { allocatePartNo, PART_NO_AUDIT_FIELD } from './partNo.js';
 import { lockProject } from './baselines.js';
-import { contentFieldsChanged, nextHistoryVersion, markSuspectForContentChange } from './versioning.js';
+import {
+  contentFieldsChanged,
+  nextHistoryVersion,
+  markSuspectForContentChange,
+  suspectContentChangedTx,
+} from './versioning.js';
 import { setVersionMeta } from './versionMeta.js';
 import { setParentTx } from './hierarchy.js';
 import { ensureRulesForDocumentTx } from './documentLinkRules.js';
 import { lockMap } from './editLocks.js';
 import { changeRequestBlockedIds } from './changeRequests.js';
 import { resetVotes } from './approvals.js';
-import { optionalChangeNote } from './reason.js';
+import { normalizeReason, optionalChangeNote } from './reason.js';
+import { assertChangeNoteTx, assertReviewReasonTx } from './changeNotePolicy.js';
+import { createImportDocumentTx, newDocumentInput, prepareImportDocument } from './importDocumentCreate.js';
 import { recordImportTx } from './importUndoRecord.js';
 import { linkPermitted } from './linkOps.js';
 import { normalizePlannedMethod, plainText } from './chainCommon.js';
@@ -93,6 +100,11 @@ export const EXTERNAL_ID_DEF = { key: 'external_id', label: 'Harici No', dataTyp
 export const SECTION_NO_DEF = { key: 'section_no', label: 'Madde No', dataType: 'text' };
 export const SECTION_DEF = { key: 'section', label: 'Bolum', dataType: 'text' };
 const ROLE_ATTRIBUTE = { id: EXTERNAL_ID_DEF, number: SECTION_NO_DEF };
+// Older manual mappings generated a key from the Turkish label. Do not
+// rename saved fields or treat an arbitrary similarly named column as an ID.
+const sourceField = (d) =>
+  d.key === EXTERNAL_ID_DEF.key ||
+  (d.key === 'harici_no' && d.dataType === 'text' && normalizeKey(d.label) === normalizeKey(EXTERNAL_ID_DEF.label));
 
 const codeChecker = (prefix) => (value) => {
   const v = String(value ?? '').trim();
@@ -183,7 +195,7 @@ function mapColumns(table, defs, raw, canCreate, prefix) {
     }
     if (p.role === 'id' || p.role === 'number') {
       const fixed = ROLE_ATTRIBUTE[p.role];
-      const existing = defs.find((d) => d.key === fixed.key);
+      const existing = defs.find((d) => d.key === fixed.key) || (p.role === 'id' && defs.find(sourceField));
       if (existing) {
         usedKeys.add(existing.key);
         return { target: `attribute:${existing.key}`, ...p };
@@ -233,6 +245,13 @@ function mapColumns(table, defs, raw, canCreate, prefix) {
         item.definition &&
         !defs.some((d) => d.key === target.slice(10));
       if (echoedNew) target = 'new';
+      if (
+        target === 'new' &&
+        normalizeKey(String(item.definition?.label || '')) === normalizeKey(EXTERNAL_ID_DEF.label)
+      ) {
+        const saved = defs.find((d) => d.key === EXTERNAL_ID_DEF.key) || defs.find(sourceField);
+        if (saved) target = `attribute:${saved.key}`;
+      }
       if (target === 'new') {
         if (!canCreate) throw bad('PERMISSION_DENIED', 'Yeni öznitelik oluşturma yetkiniz yok.', 403);
         def = normalizeDefinitionInput({ ...item.definition, entityType: 'requirement', required: false });
@@ -255,7 +274,7 @@ function mapColumns(table, defs, raw, canCreate, prefix) {
         header: table.headers[item.column],
         target,
         label: def?.label || target,
-        ...(item.target === 'new' || echoedNew ? { definition: def } : {}),
+        ...(def && additions.includes(def) ? { definition: def } : {}),
         confidence: raw == null || same ? prop.confidence : 'high',
         reason: raw == null || same ? prop.reason : 'manual',
         samples: sampleValues(columns[item.column]),
@@ -265,6 +284,31 @@ function mapColumns(table, defs, raw, canCreate, prefix) {
     })
     .sort((a, b) => a.column - b.column);
   return { mappings, additions, hasDescription: seenTargets.has('description') };
+}
+
+// Yalniz istek govdesindeki not. Ayni istek gerekce basligiyla yinelendiginde onizleme parmak izi degismez.
+const bodyNote = (input) => (normalizeReason(input?.changeNote) ? optionalChangeNote(input) : null);
+
+const SKIPPED_MAX = 200;
+/** Iceri alinmayan satirlar ve nedenleri. Liste sinirlidir, sayilar tamdir. */
+function skippedRows(rows, chosen) {
+  const reasonOf = (row) => {
+    if (row.status === 'error' || row.status === 'heading') return row.status;
+    return row.duplicateOf ? 'duplicate' : 'unselected';
+  };
+  const left = rows.filter((row) => !chosen.has(row.number));
+  const counts = { total: left.length, error: 0, heading: 0, duplicate: 0, unselected: 0 };
+  for (const row of left) counts[reasonOf(row)] += 1;
+  return {
+    counts,
+    rows: left.slice(0, SKIPPED_MAX).map((row) => ({
+      number: row.number,
+      reason: reasonOf(row),
+      text: plainText(row.data.description).slice(0, 80),
+      ...(row.errors.length ? { message: row.errors[0].slice(0, 300) } : {}),
+      ...(row.duplicateOf ? { duplicateOf: row.duplicateOf } : {}),
+    })),
+  };
 }
 
 const changesRow = (before, data) =>
@@ -314,7 +358,10 @@ export async function previewRequirementImport(prisma, projectId, userId, table,
   const typeCol = col('type');
   const parentCol = col('parent');
   const methodCol = col('method');
-  const extCol = attrCol(EXTERNAL_ID_DEF.key);
+  const sourceFields = [...defs, ...additions].filter(sourceField);
+  const sourceCols = sourceFields.map((d) => attrCol(d.key)).filter(Boolean);
+  if (sourceCols.length > 1) throw bad('INVALID_IMPORT_MAPPING', 'Harici kimlik için yalnızca bir sütun seçin.');
+  const extCol = sourceCols[0];
   const secCol = attrCol(SECTION_NO_DEF.key);
   const cellOf = (row, m) => (m ? String(row.cells[m.column] ?? '').trim() : '');
   const existing = new Map(existingRows.map((row) => [row.text_id, row]));
@@ -326,11 +373,12 @@ export async function previewRequirementImport(prisma, projectId, userId, table,
   const extKey = (type, value) => JSON.stringify([type, value]);
   const ambiguousExt = new Set();
   for (const row of existingRows) {
-    const e = attrStr(row, EXTERNAL_ID_DEF.key);
-    if (!e) continue;
-    const key = extKey(row.type, e);
-    if (existingByExt.has(key)) ambiguousExt.add(key);
-    existingByExt.set(key, row);
+    const values = new Set(sourceFields.map((d) => attrStr(row, d.key)).filter(Boolean));
+    for (const e of values) {
+      const key = extKey(row.type, e);
+      if (existingByExt.has(key) || values.size > 1) ambiguousExt.add(key);
+      existingByExt.set(key, row);
+    }
   }
   // Ayni metin zaten varsa (silinmemis) tekrar ice alma uyarisi.
   const textKey = (v) => normalizeKey(String(v).replace(/<[^>]*>/g, ''));
@@ -411,7 +459,7 @@ export async function previewRequirementImport(prisma, projectId, userId, table,
     }
   };
   for (const row of existingRows) {
-    addParent([row.text_id, attrStr(row, EXTERNAL_ID_DEF.key), attrStr(row, SECTION_NO_DEF.key)], {
+    addParent([row.text_id, ...sourceFields.map((d) => attrStr(row, d.key)), attrStr(row, SECTION_NO_DEF.key)], {
       kind: 'existing',
       identity: row.id,
       id: row.id,
@@ -455,6 +503,7 @@ export async function previewRequirementImport(prisma, projectId, userId, table,
   const editLocks = await lockMap(prisma, projectId, 'requirement', existingIds);
   const crBlocked = await changeRequestBlockedIds(prisma, projectId, 'requirement', existingIds);
   let currentSection = '';
+  let rejectedCodes = 0;
   const rows = table.rows.map((row) => {
     const errors = [];
     const warnings = [];
@@ -474,6 +523,15 @@ export async function previewRequirementImport(prisma, projectId, userId, table,
     const extMatch = ext && existingByExt.get(key);
     const before = code ? existing.get(code) : extMatch || null;
     if (
+      before &&
+      ext &&
+      sourceFields.some((d) => {
+        const original = attrStr(before, d.key);
+        return original && original !== ext;
+      })
+    )
+      errors.push('Mevcut kaydın harici kimliği değiştirilemez. Kod ve Harici No eşleştirmesini kontrol edin.');
+    if (
       ext &&
       (ambiguousExt.has(key) || fileExtCounts.get(key) > 1 || (code && extMatch && extMatch.id !== before?.id))
     )
@@ -490,7 +548,10 @@ export async function previewRequirementImport(prisma, projectId, userId, table,
     if (title && title.length > TITLE_MAX) errors.push(`BAŞLIK en fazla ${TITLE_MAX} karakter olabilir.`);
     if (hasCode && (code || viewIdColumn < 0)) {
       const number = code.startsWith(rowPrefix + '-') ? code.slice(rowPrefix.length + 1) : '';
-      if (!/^\d{3,9}$/.test(number) || Number(number) < 1) errors.push(`Kod biçimi: ${rowPrefix}-001`);
+      if (!/^\d{3,9}$/.test(number) || Number(number) < 1) {
+        errors.push(`Kod biçimi: ${rowPrefix}-001`);
+        rejectedCodes++;
+      }
       if ((codes.get(code) || 0) > 1) errors.push('Dosyada aynı kod birden fazla kez bulunuyor.');
       if (!before && retired.has(code)) errors.push('Silinmiş bir gereksinimin kodu yeniden kullanılamaz.');
     }
@@ -613,6 +674,8 @@ export async function previewRequirementImport(prisma, projectId, userId, table,
       warnings,
       data,
       existingId: before?.id || null,
+      ...(ext ? { sourceId: ext } : {}),
+      ...(before ? { matchedCode: before.text_id } : {}),
       ...(blockedCodes.length ? { blockedCodes } : {}),
       ...(parent ? { parent } : {}),
       ...(duplicateOf ? { duplicateOf } : {}),
@@ -637,7 +700,7 @@ export async function previewRequirementImport(prisma, projectId, userId, table,
   // zorunlu alan) ve degisiklik notu politikasi (CHANGE_NOTE_REQUIRED). Kilit ve talep kapisi
   // gibi engellenen satir hata olarak raporlanir; commit on izlemeyi kilit altinda yeniden
   // hesapladigi icin ayni karar orada da gecerlidir (hatali satir secilemez).
-  const changeNote = optionalChangeNote(input);
+  const changeNote = bodyNote(input);
   const existingById = new Map(existingRows.map((r) => [r.id, r]));
   const changed = rows.filter(
     (row) => row.existingId && (row.parent || changesRow(existingById.get(row.existingId), row.data)),
@@ -658,6 +721,12 @@ export async function previewRequirementImport(prisma, projectId, userId, table,
     if (!placementByItem.has(itemId)) return;
     const docId = placementByItem.get(itemId);
     if (!docId) throw bad('PERMISSION_DENIED', 'Bu satırdaki işlem için yetkiniz yok.', 403);
+    if (input.documentId && input.documentId !== docId)
+      throw bad(
+        'IMPORT_DOCUMENT_MISMATCH',
+        'Bu gereksinim farklı bir dokümanda. Güncelleme için kendi dokümanını seçin.',
+        409,
+      );
     if (!documentChecks.has(docId))
       documentChecks.set(docId, importDocumentForWrite(prisma, projectId, docId, input.req || { auth: { userId } }));
     await documentChecks.get(docId);
@@ -665,7 +734,6 @@ export async function previewRequirementImport(prisma, projectId, userId, table,
   for (const row of changed) {
     const before = existingById.get(row.existingId);
     const { assertWorkflowAllowsEditTx } = await import('./workflowRoutes.js');
-    const { assertChangeNoteTx } = await import('./changeNotePolicy.js');
     const checks = [
       () => checkDocument(before.id),
       () =>
@@ -703,9 +771,9 @@ export async function previewRequirementImport(prisma, projectId, userId, table,
         targetId: input.targetId,
         type: input.type,
         sectionAttribute: input.sectionAttribute,
-        documentId: input.documentId || null,
+        documentId: input.newDocument ? 'new' : input.documentId || null,
+        // Not ozete girmez: etkisi satir durumunda zaten gorunur, aktarma aninda yazilan not onizlemeyi eskitmez.
         placements: changedIds.map((id) => [id, placementByItem.get(id) ?? null]),
-        changeNote,
       },
       target,
       mappings,
@@ -722,6 +790,7 @@ export async function previewRequirementImport(prisma, projectId, userId, table,
     sheetName: table.sheetName,
     sheets: table.sheets,
     sheetInfo: table.sheetInfo,
+    ...(table.structure && { structure: table.structure }),
     encoding: table.encoding,
     delimiter: table.delimiter,
     headerRow: table.headerRow,
@@ -731,6 +800,7 @@ export async function previewRequirementImport(prisma, projectId, userId, table,
     rows,
     fingerprint,
     prefix,
+    codeFormat: hasCode ? { column: col('code').column, rejected: rejectedCodes, example: `${prefix}-001` } : null,
     additions,
     canCreateAttributes: canCreate,
     types: target.types,
@@ -800,6 +870,10 @@ export async function commitRequirementImport(prisma, projectId, userId, table, 
     new Set(input.selectedRows).size !== input.selectedRows.length
   )
     throw bad('INVALID_SELECTION', 'Geçerli ve benzersiz satırlar seçin.');
+  // Dosyali istekte govde, erisim kapsami kurulduktan sonra okunur. Not islem acilmadan kapsama yazilir ki
+  // dokuman kapilari ve veritabani kurali da ayni gerekceyi gorsun.
+  const changeNote = optionalChangeNote(input);
+  if (changeNote) setScopeValue('changeReason', changeNote);
   return prisma.$transaction(
     async (tx) => {
       // Baseline restore / agac islemleriyle AYNI proje kilidi (BSL-14): siralanir.
@@ -817,7 +891,19 @@ export async function commitRequirementImport(prisma, projectId, userId, table, 
       if (lockedProject?.archivedAt) throw bad('PROJECT_ARCHIVED', 'Arşivdeki projeye içe aktarım yapılamaz.', 409);
       await tx.$queryRaw`SELECT id FROM "Requirement" WHERE "projectId" = ${projectId}
         AND "clearanceLevel" <= ${currentClearance() ?? 5} ORDER BY id FOR UPDATE`;
-      const preview = await previewRequirementImport(tx, projectId, userId, table, { ...input, req });
+      // Onizleme istegi islem disinda calisir: gerekce kurali kapali, gerekce basligi yoktur. Ayni satirlar ayni
+      // sonucu versin diye burada da oyle hesaplanir. Kural asagida, her yazmadan once uygulanir.
+      const scoped = getScopeValue('changeReason') ?? null;
+      const [rule] = await tx.$queryRaw`SELECT COALESCE(current_setting('gitsis.reason_rule', true), '') AS value`;
+      setScopeValue('changeReason', null);
+      await tx.$queryRaw`SELECT set_config('gitsis.reason_rule', '', true)`;
+      let preview;
+      try {
+        preview = await previewRequirementImport(tx, projectId, userId, table, { ...input, req });
+      } finally {
+        setScopeValue('changeReason', scoped);
+      }
+      await tx.$queryRaw`SELECT set_config('gitsis.reason_rule', ${rule.value}, true)`;
       if (preview.fingerprint !== input.fingerprint)
         throw bad(
           'IMPORT_STALE_PREVIEW',
@@ -831,7 +917,23 @@ export async function commitRequirementImport(prisma, projectId, userId, table, 
         throw bad('IMPORT_PARENT_SELECTION', 'Üst maddeyi de seçin veya üst sütununun eşleştirmesini değiştirin.');
       if (chosen.some((row) => !row || row.status === 'error'))
         throw bad('INVALID_IMPORT_ROWS', 'Seçimde hatalı veya bulunamayan satırlar var.');
-      const target = input.documentId ? await placementTarget(tx, projectId, userId, input.documentId, req) : null;
+      let target = null;
+      let createdType = null;
+      if (input.newDocument) {
+        if (!chosen.some((row) => row.action === 'new'))
+          throw bad('IMPORT_NEW_DOCUMENT_EMPTY', 'Yeni dokümana eklenecek yeni satır seçilmedi.', 409);
+        const { doc, type } = await createImportDocumentTx(tx, req, projectId, {
+          ...input.newDocument,
+          cmsProof: input.cmsProof,
+          fileName: input.sourceName,
+        });
+        target = { doc, accepts: () => true };
+        createdType = type;
+      } else if (input.documentId) {
+        target = await placementTarget(tx, projectId, userId, input.documentId, req);
+        if (chosen.some((row) => row.action === 'new' && target.accepts(row.type)))
+          await assertReviewReasonTx(tx, target.doc.id, changeNote);
+      }
       const batchId = randomUUID();
       // Dosyadan gelen acik kimlikler ONCE kalici kayda yazilir (sayac ileri alinir; onceden
       // kullanilmissa satir hatasi). Sonra yalniz GEREKEN kadar kimlik uretilir (tip basina).
@@ -880,7 +982,6 @@ export async function commitRequirementImport(prisma, projectId, userId, table, 
       // Normal olusturma yoluyla ayni yazar: kullanicinin gorunen adi (createRequirementTx).
       const importer = await tx.user.findUnique({ where: { id: userId }, select: { name: true, username: true } });
       const authorName = (importer?.name || '').trim() || importer?.username || userId;
-      const changeNote = optionalChangeNote(input);
       const idByRow = new Map();
       // K1-6: icerigi degisen kayitlar; supheli isaretlemesi dongu sonunda TEK cagriyla (ayni nedenler,
       // ortak alt ogeye tek bildirim).
@@ -941,6 +1042,7 @@ export async function commitRequirementImport(prisma, projectId, userId, table, 
             });
             continue;
           }
+          await assertChangeNoteTx(tx, projectId, 'requirement', before.id, changeNote);
           const contentChanged = contentFieldsChanged(before, item.data);
           // Normal duzenleme yolu (TRC-02): icerik degisince verilmis oylar gecersizlesir ve onay
           // Beklemede'ye doner (kilit/yasam dongusu/not/talep kapilari on izlemede satir hatasi).
@@ -969,7 +1071,7 @@ export async function commitRequirementImport(prisma, projectId, userId, table, 
             actor: userId,
             clearanceLevel: row.clearanceLevel,
             message: `Tablodan içe alındı: ${table.sheetName}, satır ${item.number} [ice alma ${batchId.slice(0, 8)}]`,
-            ...(before && changeNote ? { reason: changeNote } : {}),
+            ...((before || target) && changeNote ? { reason: changeNote } : {}),
           },
         });
         if (resetCount > 0)
@@ -1021,7 +1123,7 @@ export async function commitRequirementImport(prisma, projectId, userId, table, 
             },
           });
           // Faz 0 (Y-2): asagi (Satisfies/Verifies) + yukari (ust Satisfies); dongu sonunda.
-          contentChangedIds.push(row.id);
+          if (await suspectContentChangedTx(tx, 'requirement', before, item.data)) contentChangedIds.push(row.id);
         }
         result.rows.push({ number: item.number, id: row.id, code: row.text_id, status: item.action, type: row.type });
       }
@@ -1039,6 +1141,7 @@ export async function commitRequirementImport(prisma, projectId, userId, table, 
           resultRow.parentSkipped = `Ust satir secilmedi: ${item.parent.code}`;
           continue;
         }
+        if (item.action !== 'new') await assertChangeNoteTx(tx, projectId, 'requirement', childId, changeNote);
         const moved = await setParentTx(tx, projectId, childId, parentId, {
           actor: userId,
           message: `Tablodan içe aktarma: üst gereksinim ${item.parent.code} [ice alma ${batchId.slice(0, 8)}]`,
@@ -1091,20 +1194,24 @@ export async function commitRequirementImport(prisma, projectId, userId, table, 
           action: 'IMPORT_BATCH',
           actor: userId,
           clearanceLevel: 1,
+          ...(changeNote ? { reason: changeNote } : {}),
           message: `Tablodan toplu içe aktarma [${batchId}]: ${table.sheetName}, ${result.created} yeni kayıt, ${result.updated} güncelleme, ${result.parentsLinked} üst bağlantısı.`,
         },
       });
       if (result.created || result.updated || result.parentsLinked) {
         result.undoId = await recordImportTx(tx, projectId, userId, {
           id: batchId,
-          kind: 'table',
+          kind: createdType ? 'document' : 'table',
           documentId: result.document?.placed ? result.document.id : null,
+          createdTypeId: createdType?.id ?? null,
+          sourceName: input.sourceName,
           createdIds: result.rows.filter((row) => row.status === 'new').map((row) => row.id),
           updates,
           protectedChanges,
           parentsLinked: result.parentsLinked,
         });
       }
+      result.skipped = skippedRows(preview.rows, selectedNumbers);
       return result;
     },
     { timeout: 120000, maxWait: 10000, isolationLevel: 'Serializable' },
@@ -1115,7 +1222,9 @@ export function requirementImportRouter(prisma) {
   const router = express.Router({ mergeParams: true });
   const upload = multer({
     storage: multer.memoryStorage(),
-    limits: { fileSize: 5 * 1024 * 1024, fields: 12, fieldSize: 256 * 1024, files: 1 },
+    limits: { fileSize: 5 * 1024 * 1024, fields: 14, fieldSize: 256 * 1024, files: 1 },
+    // Tarayici dosya adini UTF-8 gonderir (documents.js ile ayni).
+    defParamCharset: 'utf8',
   });
   const wrap = (fn) => async (req, res) => {
     try {
@@ -1128,7 +1237,11 @@ export function requirementImportRouter(prisma) {
           : e.status
             ? e.message
             : 'İçe aktarma tamamlanamadı.',
-        ...(conflict ? { code: 'IMPORT_STALE_PREVIEW' } : e[IMPORT_ERROR] ? { code: e.code } : {}),
+        ...(conflict
+          ? { code: 'IMPORT_STALE_PREVIEW' }
+          : e[IMPORT_ERROR] || (e.status < 500 && /^[A-Z][A-Z_]+$/.test(e.code || ''))
+            ? { code: e.code, ...(e.extra || {}) }
+            : {}),
       });
     }
   };
@@ -1178,10 +1291,17 @@ export function requirementImportRouter(prisma) {
         fingerprint: req.body.fingerprint,
         // Önizleme ve kayıt aynı hedefe bağlıdır. Yeni gereksinimler bu belgeye eklenir.
         documentId: req.body.documentId || null,
+        // Yeni dokuman: { title, clearanceLevel?, code?, documentNumber?, cmsRequestId? }.
+        newDocument: newDocumentInput(json(req.body.newDocument, null)),
+        sourceName: req.file.originalname,
         // Istege bagli degisiklik notu (proje politikasi changeNoteRequired; normal yolla ayni alan).
-        changeNote: optionalChangeNote(req.body),
+        changeNote: bodyNote(req.body),
         req,
       };
+      if (input.newDocument && input.documentId)
+        throw bad('INVALID_FIELD', 'Yeni doküman ile var olan doküman birlikte seçilemez.');
+      if (input.newDocument && req.params.action === 'commit')
+        input.cmsProof = await prepareImportDocument(req, input.newDocument);
       const result =
         req.params.action === 'preview'
           ? await previewRequirementImport(prisma, req.params.pid, req.auth.userId, table, input)

@@ -8,6 +8,8 @@ import { assertDocumentEdit } from './documentRounds.js';
 import { TEMPLATE_LIMITS } from './docxTemplate.js';
 import { isValidSortKey, keyAfter } from './sortKey.js';
 import { storePurpose } from './documentPurpose.js';
+import { commonSectionBodies } from './systemInfo.js';
+import { addIntroBodies } from './documentIntro.js';
 import { buildOutlinePlan, digest, documentOutline, invalidPlan, limitError } from './outlinePlan.js';
 import {
   assertNarrativeEditable,
@@ -159,7 +161,7 @@ export async function applyOutlineTx(tx, req, doc, type, prepared, creating = fa
   const { input } = prepared;
   assertClearance(doc.clearanceLevel);
   if (creating) await targetForWrite(tx, req, pid, doc.id);
-  if (!type || type.generated || !type.isActive) throw bad('Doküman tipi düzenlenemez.', 409, 'DOCUMENT_TYPE_INACTIVE');
+  if (!type || type.generated || !type.isActive) throw bad('Doküman türü düzenlenemez.', 409, 'DOCUMENT_TYPE_INACTIVE');
   assertNodeKindAllowed(type, 'heading');
   const source = await sourceOf(tx, req, pid, prepared, doc.id);
   const plan = buildOutlinePlan(source, input, doc.clearanceLevel);
@@ -171,21 +173,22 @@ export async function applyOutlineTx(tx, req, doc, type, prepared, creating = fa
   return appendPlanTx(tx, req, doc, plan, prepared.word ? 'word' : 'document');
 }
 
-export async function applyPurposeTx(tx, req, doc, type, purpose) {
+export async function applyPurposeTx(tx, req, doc, type, purpose, ids) {
   assertClearance(doc.clearanceLevel);
   await targetForWrite(tx, req, doc.projectId, doc.id);
   assertNodeKindAllowed(type, 'heading');
-  return appendPlanTx(tx, req, doc, purpose.plan, purpose.cover.purposeKey, purpose.cover);
+  const generated = await commonSectionBodies(tx, doc, purpose.cover, purpose.plan);
+  addIntroBodies(generated, doc, purpose);
+  return appendPlanTx(tx, req, doc, purpose.plan, purpose.cover.purposeKey, purpose.cover, ids, generated);
 }
 
-async function appendPlanTx(tx, req, doc, plan, source, cover = null) {
+async function appendPlanTx(tx, req, doc, plan, source, cover = null, ids = new Map(), generated = new Map()) {
   const pid = doc.projectId;
   // Include invisible siblings in capacity and ordering, without returning their keys.
   const [state] = await tx.$queryRaw`
     SELECT COUNT(*)::int AS n, MAX("sortKey" COLLATE "C") FILTER (WHERE "parentNodeId" IS NULL) AS last
       FROM "DocumentNode" WHERE "projectId" = ${pid} AND "documentId" = ${doc.id}`;
   const last = new Map([[null, state.last]]);
-  const ids = new Map();
   const rows = [];
   const actor = actorOf(req);
   function append(parentNodeId, fields) {
@@ -209,6 +212,7 @@ async function appendPlanTx(tx, req, doc, plan, source, cover = null) {
     const id = append(row.parent === null ? null : ids.get(row.parent), { kind: 'heading', heading: row.title });
     ids.set(row.key, id);
     if (row.body) append(id, { kind: 'text', body: row.body });
+    else if (generated.has(row.key)) append(id, { kind: 'text', ...generated.get(row.key) });
   }
   if (state.n + rows.length > DOC_NODE_MAX) throw limitError();
   await tx.documentNode.createMany({ data: rows });

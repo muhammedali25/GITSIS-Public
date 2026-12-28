@@ -33,13 +33,13 @@ export default function ShortcutSheet({ t, anchor, containerRef, onClose, readOn
     <MapPopover
       anchor={anchor}
       containerRef={containerRef}
-      width={360}
+      width={420}
       estHeight={420}
       label={t('dmap.sc.title')}
       onClose={onClose}
       testId="dm-shortcuts"
     >
-      <p className="mb-2 text-sm font-semibold">{t('dmap.sc.title')}</p>
+      <p className="mb-2 text-[15px] font-semibold">{t('dmap.sc.title')}</p>
       <dl className="space-y-1 text-xs">
         {rows.map(([label, keys]) => (
           <div key={label} className="flex items-baseline justify-between gap-3">

@@ -4,7 +4,7 @@
 //    GET /api/projects/:pid/my-work/counts
 //    GET /api/me/work[?limit=]                    -> uye oldugum tum projelerde
 //    GET /api/me/work/counts                      -> rozet sayilari
-//  Bolumler: campaignsToReview, findingsToDisposition, findingsToVerify,
+//  Bolumler: projectAccessRequests, campaignsToReview, findingsToDisposition, findingsToVerify,
 //  proposalsAwaitingDecision, approvalVotesRequested (davetlerim + gozden
 //  gecirmedeki, oyumu bekleyen kayitlar), approvalsReturned (gorev tanimi 27:
 //  gonderdigim / yazdigim, duzenleme istenen ya da reddedilen), needsReview,
@@ -19,16 +19,27 @@ import express from 'express';
 import { prisma, bad, wrap } from './chainCommon.js';
 import { activeRoleMap, projectRolePermissions } from './projectRoles.js';
 import { permits } from './permissions.js';
-import { loadItemsBulk, itemOwnersBulk, myProjectRows } from './reviewCommon.js';
+import {
+  loadItemsBulk,
+  itemDocumentsBulk,
+  itemOwnersBulk,
+  memberCanSee,
+  myProjectRows,
+  projectMembers,
+} from './reviewCommon.js';
 import { documentWorkFor } from './documentRounds.js';
+import { localDocumentWorkFor } from './qdmsWorkflow.js';
 import { proposalCode } from './proposals.js';
 import { componentKeyOf, getModel, TREE_LINK_TYPE } from './dataModel.js';
 import { workflowWorkFor } from './workflowRoutes.js';
 import { hazardWorkFor } from './hazardQueries.js';
 import { retestWorkFor } from './retestWork.js';
-import { OVERSIGHT_ROLE } from './systemRoles.js';
+import { allowedActions } from './changeRequests.js';
+import { targetsClosedToOwner } from './whatIfPublication.js';
+import { NON_PROJECT_ROLE_KEYS, OVERSIGHT_ROLE, PROJECT_LEAD_ROLE } from './systemRoles.js';
 
 const SECTIONS = [
+  'projectAccessRequests',
   'campaignsToReview',
   'findingsToDisposition',
   'findingsToVerify',
@@ -107,17 +118,60 @@ async function ownersByProject(items) {
   return out;
 }
 
+// Match membership to the request's own project. Recheck the viewer in the same
+// statement as the requests so a removed lead cannot see names or reasons.
+async function pendingProjectAccess(userId, projects, limit) {
+  const ids = [...projects].filter(([, p]) => p.roleKey === PROJECT_LEAD_ROLE).map(([id]) => id);
+  const counts = new Map();
+  const items = [];
+  if (!ids.length) return { counts, items };
+  // Same applicant eligibility as projectAccessRequests.js, including legacy null roles.
+  const excludedRoles = [...NON_PROJECT_ROLE_KEYS, OVERSIGHT_ROLE];
+
+  // Count before paging, including projects with no rows on this page. A zero
+  // limit gives the badge routes just the totals, without request details.
+  const rows = await prisma.$queryRaw`
+    WITH pending AS (
+      SELECT r.id, r."projectId", r."createdAt", r."requesterId", u.name AS "requesterName", r.reason
+        FROM "ProjectAccessRequest" r
+        JOIN "Project" p ON p.id = r."projectId" AND p."archivedAt" IS NULL
+        JOIN "ProjectMember" m ON m."projectId" = r."projectId" AND m."userId" = ${userId}
+        JOIN "User" viewer ON viewer.id = m."userId" AND viewer."isActive" AND viewer."roleKey" IS DISTINCT FROM 'admin'
+        JOIN "SystemRole" sr ON sr.key = COALESCE(m."roleKey", viewer."roleKey") AND sr."isActive"
+        JOIN "User" u ON u.id = r."requesterId" AND u."isActive"
+       WHERE r."projectId" = ANY(${ids}::text[]) AND r.status = 'pending' AND sr.key = ${PROJECT_LEAD_ROLE}
+         AND (u."roleKey" IS NULL OR u."roleKey" <> ALL(${excludedRoles}::text[]))
+         AND NOT EXISTS (
+           SELECT 1 FROM "ProjectMember" existing
+            WHERE existing."projectId" = r."projectId" AND existing."userId" = r."requesterId"
+         )
+    ), totals AS (
+      SELECT "projectId", count(*)::int AS n FROM pending GROUP BY "projectId"
+    ), page AS (
+      SELECT * FROM pending ORDER BY "createdAt", id LIMIT ${limit}
+    )
+    SELECT t."projectId", t.n, a.id, a."requesterId", a."requesterName", a.reason, a."createdAt"
+      FROM totals t LEFT JOIN page a ON a."projectId" = t."projectId"
+     ORDER BY a."createdAt", a.id`;
+  for (const { n, projectId, ...request } of rows) {
+    counts.set(projectId, n);
+    if (request.id !== null) items.push({ projectId, projectName: projects.get(projectId).name, ...request });
+  }
+  return { counts, items };
+}
+
 /**
  * Gorev kutusu hesabi.
- * @returns {Promise<{ counts: object, sections: object, byProject: Map }>}
+ * @returns {Promise<{ counts: object, sections: object, projects: Map, byProject: Array }>}
  */
 export async function computeWork(userId, { onlyPid = null, limit = 50, countsOnly = false } = {}) {
   const { user, projects } = await myProjects(userId, onlyPid);
   const pids = [...projects.keys()];
-  const empty = Object.fromEntries(SECTIONS.map((s) => [s, []]));
-  if (!pids.length)
-    return { counts: { ...Object.fromEntries(SECTIONS.map((s) => [s, 0])), total: 0 }, sections: empty, projects };
   const sections = Object.fromEntries(SECTIONS.map((s) => [s, []]));
+  if (!pids.length) {
+    const counts = { ...Object.fromEntries(SECTIONS.map((s) => [s, 0])), total: 0 };
+    return { counts, sections, projects, byProject: [] };
+  }
 
   // Tur 3 (19): gozden gecirme kampanyalari / bulgular / madde basi oy artik onayi ve baseline'i
   // belirlemez (belge onay turu); bu bolumler hesaplanmaz, bos dizi kalir (istemci uyumu).
@@ -166,17 +220,33 @@ export async function computeWork(userId, { onlyPid = null, limit = 50, countsOn
     const work = await documentWorkFor(projects, userId);
     sections.approvalVotesRequested = [];
     sections.approvalsReturned = [];
-    sections.documentApprovals = work.documentApprovals;
-    sections.documentChangesRequested = work.documentChangesRequested;
+    const local = await localDocumentWorkFor(prisma, projects, userId);
+    const assigned = new Set(local.map((row) => row.documentId));
+    const classic = (rows) => rows.filter((row) => !assigned.has(row.documentId));
+    // Geri çevrilen doküman sahibinin düzeltme listesine, diğer adımlar iş listesine girer.
+    const returned = (row) => row.ownerStep === 'returned';
+    sections.documentApprovals = [...local.filter((row) => !returned(row)), ...classic(work.documentApprovals)];
+    sections.documentChangesRequested = [...local.filter(returned), ...classic(work.documentChangesRequested)];
   }
 
-  // 6) Yeniden gozden gecirme gereken (supheli gostergesi) ve bana atanmis gereksinimler.
+  // 6) Yeniden gozden gecirme gereken (supheli gostergesi) gereksinimler: bana atanmis ya da sahipsiz.
   const assigned = await prisma.requirementAssignee.findMany({
     where: { userId, requirement: { projectId: { in: pids } } },
     select: { requirementId: true },
     take: 20000,
   });
-  const mine = assigned.map((a) => a.requirementId);
+  // Sorumlusu olmayan gereksinimin şüphelisi, bulunduğu dokümanın sahibine düşer.
+  const unassigned = await prisma.documentNode.findMany({
+    where: {
+      projectId: { in: pids },
+      requirementId: { not: null },
+      document: { ownerId: userId },
+      requirement: { assigneeId: null, assignees: { none: {} } },
+    },
+    select: { requirementId: true },
+    take: 20000,
+  });
+  const mine = [...new Set([...assigned, ...unassigned].map((row) => row.requirementId))];
   if (mine.length) {
     // Faz 3: agac bagina ek olarak ozel bag tipleri de (dogrulama bagi haric)
     // sayilir — gereksinim satirindaki `suspect.linked` ile ayni kural.
@@ -328,17 +398,97 @@ export async function computeWork(userId, { onlyPid = null, limit = 50, countsOn
     updatedAt: c.updatedAt,
     target: { page: 'change-request', projectId: c.projectId, changeRequestId: c.id },
   });
+  // Bir talep tek baslikta durur. Karar verebilen kisi gonderilmis ve analizdeki talebi yalniz ToDecide altinda
+  // gorur, olcut talep sayfasindaki karar dugmesiyle aynidir (allowedActions). Karar veremeyen sorumlu, etki
+  // analizi kaydedilene kadar ToAnalyse altinda gorur.
+  const undecided = ['submitted', 'in_analysis'];
+  const fourEyesIds = crRows.some((c) => undecided.includes(c.status) && c.requesterId === userId)
+    ? await prisma.project.findMany({ where: { id: { in: pids }, requireFourEyes: true }, select: { id: true } })
+    : [];
+  const fourEyes = new Set(fourEyesIds.map((p) => p.id));
+  const canDecide = (c) =>
+    allowedActions(
+      c,
+      { requester: c.requesterId === userId, manager: manages(c.projectId) },
+      { fourEyes: fourEyes.has(c.projectId) },
+    ).includes('decide');
+  // Uygulama isi, icerigi degistirebilen dokuman sahibine duser. Talep sorumlusu satiri bekleyen
+  // hedef kalmayinca ya da hedefi okuyup uygulayabilecek etkin bir dokuman sahibi yoksa gorur.
+  const implementing = ['approved', 'in_implementation'];
+  const openIds = crRows.filter((c) => implementing.includes(c.status)).map((c) => c.id);
+  const openTargets = openIds.length
+    ? await prisma.changeRequestTarget.findMany({
+        where: { changeRequestId: { in: openIds }, status: 'pending' },
+        select: {
+          id: true,
+          changeRequestId: true,
+          projectId: true,
+          entityType: true,
+          entityId: true,
+          intendedChange: true,
+        },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      })
+    : [];
+  const targetDocs = await itemDocumentsBulk(prisma, openTargets);
+  const targetsOf = new Map();
+  const ownersOf = new Map();
+  const owned = [];
+  for (const t of openTargets) {
+    const doc = targetDocs.get(`${t.entityType}:${t.entityId}`);
+    if (!targetsOf.has(t.changeRequestId)) targetsOf.set(t.changeRequestId, []);
+    targetsOf.get(t.changeRequestId).push({ id: t.id, doc, intendedChange: t.intendedChange });
+    if (!doc?.ownerId) continue;
+    owned.push({ id: t.id, ownerId: doc.ownerId });
+    if (!ownersOf.has(t.projectId)) ownersOf.set(t.projectId, new Set());
+    ownersOf.get(t.projectId).add(doc.ownerId);
+  }
+  const closedTargets = await targetsClosedToOwner(prisma, owned);
+  const activeOwners = new Map();
+  const ownerModels = new Map();
+  for (const [pid, ids] of ownersOf) {
+    activeOwners.set(pid, await projectMembers(prisma, pid, [...ids]));
+    ownerModels.set(pid, await getModel(prisma, pid));
+  }
+  const ownerSees = (pid, { id, doc }) => {
+    const owner = activeOwners.get(pid)?.get(doc?.ownerId);
+    if (!owner || closedTargets.has(id)) return false;
+    const component = doc.itemType ? componentKeyOf(doc.itemKind, doc.itemType, ownerModels.get(pid)) : null;
+    return memberCanSee(owner, { component });
+  };
   for (const c of crRows) {
     const mineOrFree = c.ownerId === userId || (!c.ownerId && manages(c.projectId));
-    if (c.status === 'submitted' && manages(c.projectId) && mineOrFree)
-      sections.changeRequestsToAnalyse.push(crItem(c));
-    else if (c.status === 'in_analysis' && !c._count.impacts && manages(c.projectId) && mineOrFree)
-      sections.changeRequestsToAnalyse.push(crItem(c));
-    else if (c.status === 'in_analysis' && c._count.impacts && manages(c.projectId))
-      sections.changeRequestsToDecide.push(crItem(c));
-    else if (['approved', 'in_implementation'].includes(c.status) && mineOrFree)
-      sections.changeRequestsToImplement.push(crItem(c));
-    else if (c.status === 'implemented' && manages(c.projectId)) sections.changeRequestsToVerify.push(crItem(c));
+    if (undecided.includes(c.status)) {
+      if (canDecide(c)) sections.changeRequestsToDecide.push(crItem(c));
+      else if (c.ownerId === userId && !c._count.impacts && canRead(projects, c.projectId))
+        sections.changeRequestsToAnalyse.push(crItem(c));
+    } else if (implementing.includes(c.status)) {
+      const targets = targetsOf.get(c.id) ?? [];
+      const listed = new Set();
+      let free = !targets.length;
+      for (const target of targets) {
+        const { doc, intendedChange } = target;
+        if (!ownerSees(c.projectId, target)) free = true;
+        else if (doc.ownerId === userId && !listed.has(doc.id)) {
+          listed.add(doc.id);
+          sections.changeRequestsToImplement.push({
+            ...crItem(c),
+            documentId: doc.id,
+            documentCode: doc.code,
+            documentTitle: doc.title,
+            intendedChange,
+            target: {
+              page: 'document',
+              projectId: c.projectId,
+              documentId: doc.id,
+              // Asil dosyasi DOCX / XLSX olan dokumanda dugum acilamaz.
+              ...(doc.native ? {} : { nodeId: doc.nodeId }),
+            },
+          });
+        }
+      }
+      if (mineOrFree && free) sections.changeRequestsToImplement.push(crItem(c));
+    } else if (c.status === 'implemented' && manages(c.projectId)) sections.changeRequestsToVerify.push(crItem(c));
   }
 
   // 6b) 5b: rolume kisitli bir yasam dongusu gecisini bekleyen ogeler (yalniz ozel tanimli projeler).
@@ -365,10 +515,14 @@ export async function computeWork(userId, { onlyPid = null, limit = 50, countsOn
     expiresAt: l.expiresAt,
   }));
 
+  const access = await pendingProjectAccess(userId, projects, countsOnly ? 0 : limit);
+  sections.projectAccessRequests = access.items;
   const counts = Object.fromEntries(SECTIONS.map((s) => [s, sections[s].length]));
+  counts.projectAccessRequests = [...access.counts.values()].reduce((sum, n) => sum + n, 0);
   counts.total = SECTIONS.filter((s) => s !== 'myLocks').reduce((n, s) => n + counts[s], 0);
+  const byProject = onlyPid ? [] : perProjectCounts(sections, projects, access.counts);
   if (!countsOnly) for (const s of SECTIONS) sections[s] = sections[s].slice(0, limit);
-  return { counts, sections, projects };
+  return { counts, sections, projects, byProject };
 }
 
 const limitOf = (q) => {
@@ -379,11 +533,12 @@ const limitOf = (q) => {
   return n;
 };
 
-function perProjectCounts(sections, projects) {
+function perProjectCounts(sections, projects, accessCounts) {
   return [...projects.entries()].map(([projectId, p]) => {
     const counts = Object.fromEntries(
       SECTIONS.map((s) => [s, sections[s].filter((x) => x.projectId === projectId).length]),
     );
+    counts.projectAccessRequests = accessCounts.get(projectId) ?? 0;
     counts.total = SECTIONS.filter((s) => s !== 'myLocks').reduce((n, s) => n + counts[s], 0);
     return { projectId, name: p.name, roleKey: p.roleKey, counts };
   });
@@ -416,20 +571,15 @@ export function meInboxRouter() {
   r.get(
     '/work',
     wrap(async (req, res) => {
-      const limit = limitOf(req.query || {});
-      const { counts, sections, projects } = await computeWork(req.auth.userId, { countsOnly: true });
-      res.json({
-        counts,
-        byProject: perProjectCounts(sections, projects),
-        ...Object.fromEntries(SECTIONS.map((s) => [s, sections[s].slice(0, limit)])),
-      });
+      const { counts, sections, byProject } = await computeWork(req.auth.userId, { limit: limitOf(req.query || {}) });
+      res.json({ counts, byProject, ...sections });
     }),
   );
   r.get(
     '/work/counts',
     wrap(async (req, res) => {
-      const { counts, sections, projects } = await computeWork(req.auth.userId, { countsOnly: true });
-      res.json({ counts, byProject: perProjectCounts(sections, projects) });
+      const { counts, byProject } = await computeWork(req.auth.userId, { countsOnly: true });
+      res.json({ counts, byProject });
     }),
   );
   return r;

@@ -1,9 +1,11 @@
 // ============================================================================
-//  QualityTextarea.jsx — Düz metin alanında yazarken yazım uyarısı (yeni madde, form ile
+//  QualityTextarea.jsx — Düz metin alanında yazarken yazım önerisi (yeni madde, form ile
 //  düzenleme). Arkadaki saydam yazılı "ayna" katmanı işaretli parçaların altını çizer; altta
-//  bulgu listesi durur. Kaydı HİÇ engellemez. Proje sağlayıcısı yoksa düz textarea'dır.
+//  yeri sabit tek satır durur, liste bu satıra basınca açılır. Kaydı HİÇ engellemez. Proje
+//  sağlayıcısı yoksa düz textarea'dır.
 //  Zengin metin (HTML etiketli) değerde alt çizgi çizilmez, yalnız liste gösterilir.
 // ============================================================================
+import Mark from '../common/Mark.jsx'
 import { forwardRef, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useRichProject } from '../../context/RichTextContext.js'
 import FindingList from './FindingList.jsx'
@@ -35,7 +37,10 @@ const QualityTextarea = forwardRef(function QualityTextarea(
   const projectId = useRichProject()
   const area = useRef(null)
   const mirror = useRef(null)
+  const notes = useRef(null)
+  const listHeight = useRef(0)
   const [width, setWidth] = useState(0)
+  const [open, setOpen] = useState(false)
   useImperativeHandle(ref, () => area.current, [])
 
   const live = useLiveQuality({
@@ -72,6 +77,16 @@ const QualityTextarea = forwardRef(function QualityTextarea(
     watcher.observe(area.current)
     return () => watcher.disconnect()
   }, [marked])
+
+  // Liste açıkken yazılırsa yeni sonuç gelene kadar yüksekliği korunur, altındaki alan kaymaz.
+  const listed = open && findings.length > 0
+  const waiting = open && Boolean(value.trim()) && !live.analyzed && !live.error
+  useLayoutEffect(() => {
+    const box = notes.current
+    if (!box) return
+    box.style.minHeight = waiting && listHeight.current ? `${listHeight.current}px` : ''
+    if (listed) listHeight.current = box.offsetHeight
+  })
 
   const { layer, draw } = useQualityInk()
   useLayoutEffect(() => {
@@ -138,15 +153,36 @@ const QualityTextarea = forwardRef(function QualityTextarea(
         />
         <span aria-hidden="true" ref={layer} className="rte-paint-layer" />
       </div>
-      {live.resolution && <QualityResolution change={live.resolution} />}
-      {findings.length > 0 && (
-        <div data-testid="quality-warnings" className="mt-1 rounded-md border border-ui-line">
-          <p className="px-2 py-1 text-xs font-semibold text-ui-text-2">
-            {t('qa.warn.count', { n: findings.length })}
-          </p>
-          <div className="max-h-32 overflow-auto border-t border-ui-line">
-            <FindingList findings={findings} onSelect={locate} dense />
+      {projectId && (
+        <div ref={notes} className="mt-1">
+          <div data-testid="quality-row" className="flex min-h-[1.75rem] items-center gap-2">
+            <QualityResolution change={live.resolution} />
+            {findings.length > 0 && (
+              <button
+                type="button"
+                aria-expanded={open}
+                onClick={() => setOpen((o) => !o)}
+                title={t('rte.hints.nonBlocking')}
+                data-testid="quality-summary"
+                className="ui-focus flex shrink-0 items-center gap-2 rounded px-2 py-1 text-xs font-semibold text-ui-text-2 hover:bg-ui-surface-2"
+              >
+                <span aria-hidden="true">
+                  <Mark>{open ? '▾' : '▸'}</Mark>
+                </span>
+                {t(findings.length === 1 ? 'qa.warn.one' : 'qa.warn.count', {
+                  n: findings.length,
+                })}
+              </button>
+            )}
           </div>
+          {listed && (
+            <div
+              data-testid="quality-warnings"
+              className="max-h-32 overflow-auto rounded-md border border-ui-line"
+            >
+              <FindingList findings={findings} onSelect={locate} dense />
+            </div>
+          )}
         </div>
       )}
     </div>

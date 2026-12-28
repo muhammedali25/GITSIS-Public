@@ -1,6 +1,6 @@
 import { Prisma } from '@prisma/client';
 import { currentClearance } from './access.js';
-import { bad } from './chainCommon.js';
+import { actorOf, bad } from './chainCommon.js';
 import { allowedTypes, permits, userPermissions } from './permissions.js';
 import { withDocxWriteScope } from './docxWriteScope.js';
 
@@ -35,7 +35,8 @@ export async function guardedIngestions(
   const projection = headers
     ? Prisma.sql`
     p.id,p."projectId",p.status,p."sourceDocumentId",p."sourceFileName",p."previousDocumentId",p."targetDocumentId",
-    p."textSource",p."captureRuleSetId",p."captureRuleSetVersion",p.summary-'_revisionReadScope'-'_docxSourceDigest'-'_revisionDiscardReason'-'_targetDigest' AS summary,
+    p."textSource",p."captureRuleSetId",p."captureRuleSetVersion",p.summary-'_revisionReadScope'-'_docxSourceDigest'-'_revisionDiscardReason'-'_targetDigest'
+      -'_richKeys'-'_richWritten'-'_storedKeys' AS summary,
     p.version,p."clearanceLevel",p."createdBy",p."createdAt",p."updatedAt",p."committedAt"`
     : Prisma.sql`p.*`;
   return tx.$queryRaw`SELECT ${projection} FROM "IngestionProposal" p
@@ -62,6 +63,43 @@ export async function guardedIngestion(tx, req, pid, id) {
   const [row] = await guardedIngestions(tx, req, pid, { id });
   if (!row) throw missingRevision();
   return row;
+}
+
+/**
+ * Kesinlesmis guncellemenin, onu yapan kisi icin dar okumasi. Yalniz geri alma kullanir.
+ * Okuma kurali silinen blogu "artik gorunmez" sayar; geri almanin isi ise o blogu dondurmektir.
+ * Tek fark budur: silinmis satir kabul edilir. Duran her satirin derecesi ve turu, nereye tasinmis
+ * olursa olsun, bugunku yetkiyle yeniden denetlenir. Biri gorunmuyorsa null doner.
+ */
+export async function ownCommittedRevision(tx, req, pid, id) {
+  const { level, types, components, canRead } = await readGrants(tx, req);
+  const [row] = await tx.$queryRaw`SELECT p.id, p."targetDocumentId", p."sourceDocumentId" AS file,
+      p."previousDocumentId" AS document, p.summary->'_revisionReadScope' AS scope
+    FROM "IngestionProposal" p LEFT JOIN "ProjectDocument" f ON f.id=p."sourceDocumentId"
+    WHERE p."projectId"=${pid} AND p.id=${id} AND p.status='committed' AND p."committedBy"=${actorOf(req)}
+      AND p."previousDocumentId" IS NOT NULL AND p."clearanceLevel"<=${level}::int
+      AND (f.id IS NULL OR f."clearanceLevel"<=${level}::int)`;
+  if (!row || !canRead) return null;
+  const { scope } = row;
+  // Kapsami eksik olan eski kayitta ayrim yapilamaz, tam okuma kurali gecerlidir.
+  if (scope?.version !== 1 || scope.legacy !== false || !Array.isArray(scope.refs))
+    return guardedIngestion(tx, req, pid, id);
+  if (scope.document !== row.document || (row.file && scope.file !== row.file)) return null;
+  const readable = scope.refs.every(
+    ([kind, , , type, component, label]) =>
+      label <= level && (kind !== 'requirement' || (types.includes(type) && components.includes(component))),
+  );
+  if (!readable) return null;
+  const idsOf = (kind) => scope.refs.filter((ref) => ref[0] === kind).map((ref) => ref[1]);
+  const [{ hidden }] = await tx.$queryRaw`SELECT
+    EXISTS (SELECT 1 FROM "Document" WHERE id=${row.document} AND "clearanceLevel">${level}::int)
+    OR EXISTS (SELECT 1 FROM "DocumentNode" n JOIN "Document" d ON d.id=n."documentId"
+      WHERE (n.id=ANY(${idsOf('placement')}::text[]) OR n."requirementId"=ANY(${idsOf('requirement')}::text[]))
+        AND GREATEST(n."clearanceLevel", d."clearanceLevel")>${level}::int)
+    OR EXISTS (SELECT 1 FROM "Requirement" r WHERE r.id=ANY(${idsOf('requirement')}::text[])
+      AND (r."clearanceLevel">${level}::int OR NOT COALESCE(r.type=ANY(${types}::text[])
+        AND gitsis_what_if_component(${pid},'requirement',r.type)=ANY(${components}::text[]), false))) AS hidden`;
+  return hidden ? null : row;
 }
 
 export async function captureRevisionScope(tx, req, pid, fid, did, prior, legacy = false) {

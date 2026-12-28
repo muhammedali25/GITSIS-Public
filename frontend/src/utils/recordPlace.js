@@ -34,6 +34,7 @@ export function legacyRecordTarget(pageKey, search = '') {
   if (q.has('new')) return null
   const keep = new URLSearchParams()
   for (const k of KEEP) if (q.get(k)) keep.set(k, q.get(k))
+  if (kind === 'testcase' && q.get('item') && q.get('run')) keep.set('run', q.get('run'))
   return { kind, itemId: q.get('item') || null, docId: q.get('doc') || null, keep }
 }
 
@@ -59,6 +60,22 @@ export function documentLocation(target, placement) {
   if (target.kind === 'requirement')
     return { page: 'spec-documents', search: `unfiled=${encodeURIComponent(target.itemId)}` }
   return null
+}
+
+/**
+ * Doküman ekranında açılmak istenen kaydın kendi dokümanı: adresin sorgu parçası. Kayıt açık
+ * dokümandaysa, dokümana yerleşmemişse ya da okunamıyorsa null (çağıran kaydı yerinde gösterir).
+ * `back`: dönülecek yer (linkWorkbench backParamOf).
+ */
+export async function otherDocumentSearch({ kind, itemId, docId, back = '' }, fetchRecord) {
+  try {
+    const placement = (await fetchRecord(kind, itemId))?.documentPlacement
+    if (!placement?.documentId || placement.documentId === docId) return null
+    const keep = back ? [['back', back]] : []
+    return documentLocation({ kind, itemId, keep }, placement).search
+  } catch {
+    return null
+  }
 }
 
 /**

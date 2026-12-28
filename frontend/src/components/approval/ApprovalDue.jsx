@@ -1,6 +1,6 @@
 // ============================================================================
 //  ApprovalDue.jsx — 50 madde (31): onay son tarihi.
-//    DueTag       "Son tarih: 12 Ara 2026" / gecikmişse "Gecikti · 12 Ara 2026" (İşlerim satırı,
+//    DueTag       "Son tarih: 12.12.2026" / gecikmişse "Gecikti · 12.12.2026" (İşlerim satırı,
 //                 belge onay penceresi). Renk tek başına anlam taşımaz: metin de değişir.
 //    DueDateField İsteğe bağlı son tarih (yalnız gün; sunucu günün sonunu kabul eder).
 //  Tarih sunucudan ISO gelir; gecikme sunucunun `overdue` alanıdır (saat farkı tartışması yok).

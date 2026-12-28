@@ -172,7 +172,7 @@ async function resolveParticipant(db, pid, input, requiredRoles) {
   const m = (await projectMembers(db, pid, [userId])).get(userId);
   if (!m) throw bad('Gözden geçiren projenin aktif üyesi olmalı.', 400, 'REVIEWER_NOT_MEMBER', { userId });
   if (!permits(m.permissions, 'review'))
-    throw bad('Bu kullanıcının proje rolünde gözden geçirme (review) izni yok.', 400, 'REVIEWER_NOT_ELIGIBLE', {
+    throw bad('Bu kullanıcının rolünde gözden geçirme (review) izni yok.', 400, 'REVIEWER_NOT_ELIGIBLE', {
       userId,
     });
   let roleKey = m.roleKey;
@@ -3113,6 +3113,10 @@ export function reviewRouter() {
       const format = String(req.query.format || 'docx');
       if (!['docx', 'xlsx', 'json'].includes(format))
         throw bad('Çıktı biçimi (format) docx, xlsx veya json olmalıdır.', 400, 'INVALID_FORMAT');
+      if (format !== 'json' && (c.scopeType === 'document' || c.scopeType === 'nodes')) {
+        const { assertDocumentExport } = await import('./documentExportAccess.js');
+        await assertDocumentExport(prisma, req, c.documentId);
+      }
       const rec = await prisma.reviewRecord.findFirst({ where: { campaignId: c.id } });
       const content = rec ? rec.content : await buildRecordContent(prisma, pid, c);
       const meta = rec

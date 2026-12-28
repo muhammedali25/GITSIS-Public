@@ -39,8 +39,30 @@ const L = (tr, en) => ({ tr, en });
 /** Olay katalogu: varsayilan kanallar (tercih satiri yoksa). */
 export const NOTIFICATION_EVENTS = {
   document_owner_comment: {
-    label: L('Sahibi olduğum belgeye yorum', 'Comment on a document I own'),
+    label: L('Sahibi olduğum dokümana yorum', 'Comment on a document I own'),
     mandatory: true,
+    inApp: true,
+    email: false,
+  },
+  // Yerel süreç: sıra doküman sahibine geçti, doküman yayımlandı, okuyucu hata bildirdi.
+  document_turn: {
+    label: L('Dokümanımda sıra bana geldi', 'It is my turn on my document'),
+    inApp: true,
+    email: false,
+  },
+  document_published: {
+    label: L('Yazdığım veya onayladığım doküman yayımlandı', 'A document I wrote or approved was published'),
+    inApp: true,
+    email: false,
+  },
+  document_error_reported: {
+    label: L('Dokümanımda hata bildirildi', 'An error was reported in my document'),
+    mandatory: true,
+    inApp: true,
+    email: false,
+  },
+  document_owner_assigned: {
+    label: L('Bir dokümanın sahibi oldum', 'I became the owner of a document'),
     inApp: true,
     email: false,
   },
@@ -83,6 +105,14 @@ export const NOTIFICATION_EVENTS = {
     email: false,
   },
   approval_requested: { label: L('Onay istendi', 'Approval requested'), inApp: true, email: true },
+  local_document_task: {
+    label: L(
+      'Doküman gözden geçirme, kontrol, onay veya yayımlama görevi',
+      'Document review, check, approval or publication task',
+    ),
+    inApp: true,
+    email: false,
+  },
   // Tur 3 (18): madde basi oy yolu kapali (onay belge turuyla); bu olay artik uretilmez. Eski bildirimler
   // okunabilir kalsin diye katalogda durur; tercih listesinde gosterilmez (legacy).
   approval_returned: {
@@ -101,18 +131,18 @@ export const NOTIFICATION_EVENTS = {
   approval_reminder: { label: L('Onay hatırlatması', 'Approval reminder'), inApp: true, email: true },
   // B2-3: onayladigim belge yeniden acildi (yeniden onay gerekecek)
   document_reopened: {
-    label: L('Onayladığım belge yeniden açıldı', 'A document I approved was reopened'),
+    label: L('Onayladığım doküman yeniden açıldı', 'A document I approved was reopened'),
     inApp: true,
     email: true,
   },
   // 07-belge-onayi: onay turu ve bekleyen degisiklik olaylari (hedef: belge sayfasi).
   approval_invalidated: {
-    label: L('Onayımdan sonra belge değişti', 'The document changed after my approval'),
+    label: L('Onayımdan sonra doküman değişti', 'The document changed after my approval'),
     inApp: true,
     email: true,
   },
   approval_changes_requested: {
-    label: L('Belgemde düzeltme istendi', 'Changes were requested on my document'),
+    label: L('Dokümanımda düzeltme istendi', 'Changes were requested on my document'),
     inApp: true,
     email: true,
   },
@@ -127,18 +157,18 @@ export const NOTIFICATION_EVENTS = {
     email: false,
   },
   change_rejected: {
-    label: L('Belgedeki değişikliğim reddedildi', 'My change to a document was rejected'),
+    label: L('Dokümandaki değişikliğim reddedildi', 'My change to a document was rejected'),
     inApp: true,
     email: true,
   },
   change_accepted: {
-    label: L('Belgedeki değişikliğim kabul edildi', 'My change to a document was accepted'),
+    label: L('Dokümandaki değişikliğim kabul edildi', 'My change to a document was accepted'),
     inApp: true,
     email: false,
   },
   // D3: bagli oge degisti, bag supheli oldu (oge sahibi / sorumlusu + izleyenler)
   link_suspect: {
-    label: L('Öğemin bağı şüpheli oldu', 'A link of my item became suspect'),
+    label: L('Öğemin bağlantısı şüpheli oldu', 'A link of my item became suspect'),
     inApp: true,
     email: false,
   },
@@ -153,6 +183,11 @@ export const NOTIFICATION_EVENTS = {
   // Faz 3 (IP-3.5): degisiklik talebi
   change_request_submitted: {
     label: L('Değişiklik talebi analiz bekliyor', 'Change request submitted'),
+    inApp: true,
+    email: true,
+  },
+  change_request_returned: {
+    label: L('Değişiklik talebim geri gönderildi', 'My change request was returned'),
     inApp: true,
     email: true,
   },
@@ -181,6 +216,8 @@ export const NOTIFICATION_EVENTS = {
   defect_assigned: { label: L('Kusur kaydı bana atandı', 'Defect assigned to me'), inApp: true, email: true },
   defect_updated: { label: L('Açtığım kusur kaydı güncellendi', 'My defect was updated'), inApp: true, email: false },
   report_ready: { label: L('Zamanlanmış rapor hazır', 'Scheduled report ready'), inApp: true, email: true },
+  // Gereksinim veya test birine atanınca (assignees.js). Toplu atama kişi başına tek satırdır.
+  item_assigned: { label: L('Bana madde atandı', 'An item was assigned to me'), inApp: true, email: true },
   audit_package_ready: { label: L('Denetim paketi hazır', 'Audit package ready'), inApp: true, email: true },
   // Adim 10 (IP-9.7): tehlike / risk
   hazard_assigned: { label: L('Tehlike kaydının sahibi oldum', 'Hazard assigned to me'), inApp: true, email: true },
@@ -261,18 +298,20 @@ function mailFor({ subject, line, url }) {
  *   title:string, body?:string, mailLine:string, target:object, groupKey?:string, allowSelf?:boolean }} ev
  * @returns {Promise<{ created:number, batched:number, redacted:number, mails:number, recipients:string[] }>}
  */
-// One inbox entry per new comment, even for an owner who also watches the
-// document, participates in the thread, or wrote the comment.
-export async function notifyDocumentOwner(tx, { projectId, document, nodeId, threadId, comment, author, item }) {
-  if (!document?.ownerId) return null;
-  const title = `${document.code} · ${threadId && item?.code ? item.code : nodeId ? 'Madde' : 'Belge'} · ${author.name} yorum yaptı`;
+// Other authors' comments use the same owner preference for new threads and replies.
+export async function notifyDocumentOwner(
+  tx,
+  { projectId, document, nodeId, threadId, comment, author, item, isReply = Boolean(comment.parentId) },
+) {
+  if (!document?.ownerId || document.ownerId === author.id) return null;
+  const subject = threadId && item?.code ? item.code : nodeId ? 'Madde' : 'Doküman';
+  const title = `${document.code} · ${subject} · ${author.name} ${isReply ? 'yanıt verdi' : 'yorum yaptı'}`;
   await notify(tx, {
     projectId,
     type: 'document_owner_comment',
     recipients: [document.ownerId],
     actorId: author.id,
     actorName: author.name,
-    allowSelf: true,
     item: {
       ...item,
       clearanceLevel: Math.max(document.clearanceLevel || 1, item?.clearanceLevel || 1, comment.clearanceLevel || 1),
@@ -280,7 +319,15 @@ export async function notifyDocumentOwner(tx, { projectId, document, nodeId, thr
     title,
     body: comment.body.slice(0, 300),
     mailLine: title,
-    target: { page: 'document', projectId, documentId: document.id, nodeId, threadId, commentId: comment.id },
+    target: {
+      page: 'document',
+      projectId,
+      documentId: document.id,
+      nodeId,
+      threadId,
+      commentId: comment.id,
+      commentKind: isReply ? 'reply' : 'comment',
+    },
   });
   return document.ownerId;
 }
@@ -436,6 +483,38 @@ function notificationView(n) {
   };
 }
 
+// Talepte sıranın kimde olduğunu söyleyen bildirimler. Talep ilerleyince cümleleri eskir.
+const REQUEST_TURN_TYPES = [
+  'change_request_submitted',
+  'change_request_returned',
+  'change_request_assigned',
+  'change_request_implemented',
+];
+
+/**
+ * Bu bildirimlerin talebinin bugünkü durumu (bildirim kimliği -> durum). Bildirim kaydı değişmez, durum
+ * okunurken eklenir. Projeyi artık okuyamayan kişi ile talebi göremeyen kişi aynı yanıtı alır: null.
+ */
+async function requestStatuses(userId, rows) {
+  const out = new Map();
+  const wanted = rows.filter((n) => !n.redacted && REQUEST_TURN_TYPES.includes(n.type));
+  for (const pid of new Set(wanted.map((n) => n.projectId))) {
+    const own = wanted.filter((n) => n.projectId === pid);
+    const requestOf = (n) => String(n.target?.changeRequestId ?? '');
+    const member = (await projectMembers(prisma, pid, [userId])).get(userId);
+    // Gizlilik derecesi, yayın sınırı ve silinmiş kayıt süzgeci bu sorguda kendiliğinden uygulanır.
+    const requests = memberCanSee(member, { clearanceLevel: 1, component: null })
+      ? await prisma.changeRequest.findMany({
+          where: { projectId: pid, id: { in: own.map(requestOf) } },
+          select: { id: true, status: true },
+        })
+      : [];
+    const statusOf = new Map(requests.map((cr) => [cr.id, cr.status]));
+    for (const n of own) out.set(n.id, statusOf.get(requestOf(n)) ?? null);
+  }
+  return out;
+}
+
 /** /api/me altinda: bildirimler + tercihler. */
 export function meNotificationRouter({ emailChangeLimiter = null } = {}) {
   const r = express.Router();
@@ -457,8 +536,14 @@ export function meNotificationRouter({ emailChangeLimiter = null } = {}) {
       const more = rows.length > limit;
       if (more) rows.length = limit;
       const unreadCount = await prisma.notification.count({ where: { userId, readAt: null } });
+      const statuses = await requestStatuses(userId, rows);
       res.json({
-        data: rows.map(notificationView),
+        data: rows.map((n) => ({
+          ...notificationView(n),
+          ...(statuses.has(n.id) && { requestStatus: statuses.get(n.id) }),
+          // Geri gönderme gerekçesini yönetici yazdı. Talebi artık göremeyen kişiye gitmez.
+          ...(n.type === 'change_request_returned' && statuses.get(n.id) === null && { body: '' }),
+        })),
         nextCursor: more ? encodeCursor(rows[rows.length - 1].updatedAt, rows[rows.length - 1].id) : null,
         unreadCount,
       });
@@ -577,7 +662,7 @@ export function meNotificationRouter({ emailChangeLimiter = null } = {}) {
       for (const e of events) {
         if (!e || !NOTIFICATION_EVENTS[e.type]) throw bad('Bilinmeyen olay tipi.', 400, 'INVALID_EVENT_TYPE');
         if (NOTIFICATION_EVENTS[e.type].mandatory)
-          throw bad('Belge sahibi bildirimleri her zaman açıktır.', 400, 'MANDATORY_EVENT');
+          throw bad('Doküman sahibi bildirimleri her zaman açıktır.', 400, 'MANDATORY_EVENT');
         for (const k of ['inApp', 'email'])
           if (e[k] !== undefined && typeof e[k] !== 'boolean')
             throw bad(`${k} değeri true veya false olmalıdır.`, 400, 'INVALID_FIELD');
@@ -623,7 +708,7 @@ async function resolveWatchTarget(req, entityType, entityId) {
       where: { id: entityId, projectId: pid },
       select: { id: true, code: true },
     });
-    if (!d) throw bad('Belge bulunamadı.', 404, 'DOCUMENT_NOT_FOUND');
+    if (!d) throw bad('Doküman bulunamadı.', 404, 'DOCUMENT_NOT_FOUND');
     return { label: d.code };
   }
   if (entityType === 'campaign') {

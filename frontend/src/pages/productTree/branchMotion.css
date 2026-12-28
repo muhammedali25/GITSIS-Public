@@ -88,9 +88,9 @@
     opacity: 0.55;
   }
 }
-.pt-minimap {
-  /* Dar tuvalde soldaki yakınlaştırma ve Sığdır düğmelerine yer bırak. */
-  max-width: calc(100% - 11.5rem);
+/* Küçük harita yokken yakınlaştırma onun yerine iner (108 px harita + 8 px ara). */
+.pt-zoom[data-low='true'] {
+  transform: translateY(116px);
 }
 .pt-minimap[aria-hidden='true'] {
   pointer-events: none;
@@ -98,8 +98,10 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  html:not([data-motion='reduced']) .pt-minimap {
-    transition: opacity 240ms ease-in-out;
+  html:not([data-motion='reduced']) :is(.pt-minimap, .pt-zoom) {
+    transition:
+      opacity 240ms ease-in-out,
+      transform 240ms ease-in-out;
   }
   /* Vurgu kartı oynatmaz. Rozet kendi satırının dışına çıkmaz. */
   html:not([data-motion='reduced']) .pt-flash[data-hit='true'] {

@@ -32,9 +32,9 @@ export const focusReviewKeys = {
     'focusReview.evidence.open': 'Kanıtı incele',
     'focusReview.evidence.hide': 'Kanıtı gizle',
     'focusReview.evidence.title': 'Doğrulama kanıtı',
-    'focusReview.evidence.suspect': 'Şüpheli bağ',
-    'focusReview.warning.staleChanged': 'Mevcut test kanıtı bayat; bu değişikliği doğrulamıyor.',
-    'focusReview.warning.stale': 'Mevcut test kanıtı bayat; güncel test içeriğini doğrulamıyor.',
+    'focusReview.evidence.suspect': 'Şüpheli bağlantı',
+    'focusReview.warning.staleChanged': 'Test sonucu güncel değil. Bu değişikliği doğrulamıyor.',
+    'focusReview.warning.stale': 'Test sonucu güncel değil. Testin bugünkü içeriğini doğrulamıyor.',
     'focusReview.warning.suspect':
       'Doğrulayan test, gereksinim değiştikten sonra yeniden değerlendirilmedi; önceki sonuç bu değişikliği tek başına kanıtlamaz.',
     'focusReview.change.replace': '{field}: {context}“{from}” → “{to}” olarak değiştirildi.',
@@ -83,9 +83,9 @@ export const focusReviewKeys = {
     'focusReview.evidence.title': 'Verification evidence',
     'focusReview.evidence.suspect': 'Suspect link',
     'focusReview.warning.staleChanged':
-      'The existing test evidence is stale; it does not verify this change.',
+      'The test result is out of date. It does not verify this change.',
     'focusReview.warning.stale':
-      'The existing test evidence is stale; it does not verify the current test content.',
+      'The test result is out of date. It does not verify the current test content.',
     'focusReview.warning.suspect':
       'The verifying test has not been re-assessed since the requirement changed; the earlier result alone does not prove this change.',
     'focusReview.change.replace': '{field}: {context}“{from}” changed to “{to}”.',

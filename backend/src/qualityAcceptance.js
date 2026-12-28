@@ -1,6 +1,7 @@
 import { knownUnit } from './qualityCandidateClaims.js';
 import { parseRichText, plainTextOf } from './richText.js';
 import { fold } from './textFold.js';
+import { tadVisibleText } from './tadRich.js';
 
 // Compare a single, unambiguous acceptance criterion. Never infer a limit from
 // setup values, actions, run results or the first number in a multi-metric test.
@@ -168,7 +169,7 @@ function requirementCriterion(row) {
 function testCriteria(row) {
   if (!Array.isArray(row.steps)) return [];
   const steps = row.steps
-    .map((s, i) => ({ text: s?.expected, step: i + 1 }))
+    .map((s, i) => ({ text: tadVisibleText(s?.expected), step: i + 1 }))
     .filter(({ text }) => typeof text === 'string' && /\d/.test(text));
   return steps.flatMap(({ text, step }) => {
     const result = criterion(text);

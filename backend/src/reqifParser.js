@@ -44,6 +44,8 @@
 // ============================================================================
 import { XMLParser, XMLValidator } from 'fast-xml-parser';
 import { randomUUID } from 'node:crypto';
+import { FONT_PX } from './reqifExporter.js';
+import { tadFromHtml, tadTextKeys } from './tadRich.js';
 
 // Performans icin bilinen coklu-tekrar eden etiketler — DOGRULUK bu listeye
 // BAGLI DEGIL: asArray() asagida her erisimde tek/coklu farkini kendisi
@@ -242,13 +244,14 @@ const XHTML_VOID = new Set(['br', 'hr', 'img', 'col']);
 // Tablo hucre / satir sonlarina satir sonu: duz metne indirgendiginde hucreler birlesmez.
 const XHTML_CELL_END = new Set(['td', 'th', 'tr', 'caption']);
 
-/** Sirali XHTML cocuklarini HTML dizgesine cevirir (metin kacislanir, bosluk HTML gibi daraltilir). */
-function serializeOrdered(items, inPre = false) {
+/** Sirali XHTML cocuklarini HTML dizgesine cevirir (metin kacislanir, bosluk HTML gibi daraltilir).
+ *  `keep`: 'pre' boşluğu korur, 'own' ayrıca hücre sonuna satır eklemez (GİTSİS dosyası). */
+function serializeOrdered(items, keep = '') {
   let out = '';
   items.forEach((item, idx) => {
     if (Object.prototype.hasOwnProperty.call(item, '#text')) {
       let t = String(textOf(item));
-      if (!inPre) {
+      if (!keep) {
         if (t.trim() === '') {
           // Etiketler arasi bosluk yalnizca ic ice satir-ici ogeleri ayirir; kenarlarda atilir.
           if (idx > 0 && idx < items.length - 1) out += ' ';
@@ -264,9 +267,9 @@ function serializeOrdered(items, inPre = false) {
     const tag = tagOf(item);
     if (tag === undefined) return;
     const kids = item[tag] || [];
-    if (!XHTML_ALLOWED.has(tag)) {
+    if (!XHTML_ALLOWED.has(tag) && !(keep === 'own' && tag === 'del')) {
       // Bilinmeyen/izinsiz sargi (table, a, object...): icerigi korunur, sargi atilir.
-      const inner = serializeOrdered(kids, inPre);
+      const inner = serializeOrdered(kids, keep);
       if (tag === 'tr') out += inner + '<br />';
       else if (tag === 'td' || tag === 'th') out += inner + ' ';
       else if (tag !== 'object' && tag !== 'script' && tag !== 'style') out += inner;
@@ -277,10 +280,84 @@ function serializeOrdered(items, inPre = false) {
       .join(' ');
     const attrStr = attrs ? ` ${attrs}` : '';
     if (XHTML_VOID.has(tag)) out += `<${tag}${attrStr} />`;
-    else out += `<${tag}${attrStr}>${serializeOrdered(kids, inPre || tag === 'pre')}</${tag}>`;
-    if (XHTML_CELL_END.has(tag)) out += '\n';
+    else out += `<${tag}${attrStr}>${serializeOrdered(kids, keep || (tag === 'pre' ? 'pre' : ''))}</${tag}>`;
+    if (XHTML_CELL_END.has(tag) && keep !== 'own') out += '\n';
   });
   return out;
+}
+
+// --- GİTSİS'in kendi dosyası: reqifExporter.js standardTags'in tersi ---------
+const OWN_REF = /^gitsis-(?:item-([0-9a-f-]{36})|doc-([0-9a-f-]{36})(?: gitsis-node-([0-9a-f-]{36}))?)$/;
+const OWN_FONT = new RegExp(
+  `^(?:color:([^;]+);?)?(?:font-family:([^;]+);?)?(?:font-size:(${FONT_PX.join('|')})px;?)?([\\s\\S]*)$`,
+);
+const OWN_LIST = { 'upper-alpha': 'A', 'lower-alpha': 'a', 'upper-roman': 'I', 'lower-roman': 'i' };
+
+// Tanınmayan yazım olduğu gibi kalır. Sonuç güvenilir sayılmaz, içe alma onu yine temizler.
+function ownMarkup(items) {
+  for (const item of items) {
+    const tag = tagOf(item);
+    const kids = item[tag];
+    if (tag === '#text' || !Array.isArray(kids)) continue;
+    ownMarkup(kids);
+    const { '@_class': cls = '', '@_style': style = '', ...attrs } = item[':@'] || {};
+    const put = (name, values, children = kids) => {
+      delete item[tag];
+      item[name] = children;
+      item[':@'] = Object.fromEntries(Object.entries(values).filter(([, v]) => v));
+    };
+    if (tag === 'object') {
+      const src = attrs['@_data'] || '';
+      const id = /^files\/([0-9a-f-]{36})\.(?:png|jpg)$/.exec(src)?.[1];
+      if (!id && !/^data:image\//.test(src)) continue;
+      const param = kids.find((k) => k.param && k[':@']?.['@_name'] === 'gitsis-diagram');
+      const values = {
+        ...(id ? { '@_data-file-id': id } : { '@_src': src }),
+        '@_data-reqif-file': /^gitsis-file-([0-9a-f-]{36})$/.exec(cls)?.[1],
+        '@_alt': kids.map((k) => k['#text'] ?? '').join(''),
+        '@_width': attrs['@_width'],
+        '@_height': attrs['@_height'],
+        '@_data-gitsis-diagram': param?.[':@']['@_value'],
+        '@_style': style,
+      };
+      put('img', values, []);
+    } else if (tag === 'span') {
+      const ref = OWN_REF.exec(cls);
+      const own = /^gitsis-(u|s|strike|del|font)$/.exec(cls)?.[1];
+      if (ref)
+        put('a', { '@_data-item-id': ref[1], '@_data-doc-id': ref[2], '@_data-node-id': ref[3], '@_style': style });
+      else if (own === 'font') {
+        const [, color, face, px, rest] = OWN_FONT.exec(style);
+        const size = px && FONT_PX.indexOf(Number(px)) + 1;
+        put('font', { '@_color': color, '@_face': face, '@_size': size, '@_style': rest });
+      } else if (own) put(own, { '@_style': style.replace(/^text-decoration:[a-z-]+;?/, '') });
+    } else if (tag === 'ol') {
+      const type = OWN_LIST[/(?:^|;)list-style-type:([a-z-]+)/.exec(style)?.[1]];
+      put('ol', { '@_start': /^gitsis-start-(\d{1,4})$/.exec(cls)?.[1], '@_type': type, '@_style': style });
+    } else if (tag === 'table') {
+      const grid = /^gitsis-grid-(\d{1,2})-([A-F0-9]{6})$/.exec(cls);
+      put('table', { '@_data-docx-grid': grid && `${grid[1]}:${grid[2]}`, '@_style': style });
+    } else if (tag === 'td' || tag === 'th') {
+      const fill = /(?:^|;)background-color:#([A-F0-9]{6})(?=;|$)/.exec(style)?.[1];
+      put(tag, {
+        '@_colspan': attrs['@_colspan'],
+        '@_rowspan': attrs['@_rowspan'],
+        '@_data-docx-fill': fill,
+        '@_scope': attrs['@_scope'],
+        '@_style': style,
+      });
+    }
+  }
+}
+
+// Kök div yalnız taşıyıcıdır. "gitsis-text" düz metindir, br satır sonuna döner.
+function ownHtml(items) {
+  const parts = items.filter((x) => tagOf(x) !== '#text' || String(textOf(x)).trim());
+  const kids = parts.length === 1 ? parts[0].div : null;
+  const attrs = parts[0]?.[':@'] || {};
+  if (kids && attrs['@_class'] === 'gitsis-text' && kids.every((k) => ['#text', 'br'].includes(tagOf(k))))
+    return kids.map((k) => (k.br ? '\n' : escHtmlText(textOf(k)))).join('');
+  return serializeOrdered(kids && !Object.keys(attrs).length ? kids : items, 'own');
 }
 
 /**
@@ -748,16 +825,25 @@ export function parseReqIF(xmlContent, { detailed = false } = {}) {
           warn('MISSING_VALUE', objectId, 'Öznitelik değeri okunamadı.');
           continue;
         }
+        const own = sourceToolId === 'Gitsis' && tagName === 'ATTRIBUTE-VALUE-XHTML' && raw2[ORDERED];
+        if (own) ownMarkup(own);
         const ole = typeof raw2 === 'object' ? prepareMedia(raw2, detailed ? media : null) : 0;
-        const value = typeof raw2 === 'object' ? serializeXHTML(raw2) : String(raw2).trim();
+        const value = own ? ownHtml(own) : typeof raw2 === 'object' ? serializeXHTML(raw2) : String(raw2).trim();
         charge(value);
         if (ole) oleTotal.count += ole;
         // "<div></div>", "<div><br /></div>" gibi ICERIKSIZ zengin-metin
         // sargilari (bos DOORS Object Text alanlarinda cok yaygin) alan
         // olarak KAYDEDILMEZ — aksi halde bu ham etiketler baslik/aciklamaya
         // rastgele "artifact" olarak sizar.
-        if (value && !isBlankHtml(value))
-          fields.push({ defName: name, defId, value, kind: tagName.slice('ATTRIBUTE-VALUE-'.length) });
+        if (value && !isBlankHtml(value)) {
+          const testField = own && tadTextKeys.includes(/^gitsis\.attr\.(\w+)$/i.exec(name)?.[1]);
+          fields.push({
+            defName: name,
+            defId,
+            value: testField ? tadFromHtml(value) : value,
+            kind: tagName.slice('ATTRIBUTE-VALUE-'.length),
+          });
+        }
       }
     }
 

@@ -16,6 +16,17 @@ export const ALL_COMPONENT_KEYS = ALL_COMPONENTS.map((c) => c.key)
 export const REQ_COMPONENT_KEYS = REQ_COMPONENTS.map((c) => c.key)
 export const TEST_COMPONENT_KEYS = TEST_COMPONENTS.map((c) => c.key)
 
+// Sunucunun tanıdığı bütün kapsamlar (backend/src/systemRoles.js). Ekranda yalnız ikisi görünür, ama
+// yeni açılan izin eski kayıt türlerini de kapsamalıdır.
+const REQ_ALL = ['req-user', 'req-system', 'req-subsystem']
+const TEST_ALL = ['test-acceptance', 'test-system', 'test-subsystem']
+export const SCOPE_ALL_KEYS = {
+  all: [...REQ_ALL, ...TEST_ALL],
+  req: REQ_ALL,
+  test: TEST_ALL,
+  satisfies: ['req-system', 'req-subsystem'],
+}
+
 export const SATISFIES_COMPONENTS = REQ_COMPONENTS
 
 // --- 13 kademeli izin -------------------------------------------------------
@@ -83,6 +94,8 @@ export const PERMISSION_DEFS = [
     labelKey: 'perm.manage_roles.label',
     descKey: 'perm.manage_roles.desc',
     scope: 'toggle',
+    // Üyeleri yalnız Proje Yürütücüsü yönetir. Bu izin rolde açılıp kapanınca bir şey değişmez.
+    hidden: true,
   },
   {
     key: 'manage_projects',
@@ -223,6 +236,13 @@ export function componentKeyOf(kind, type) {
   return item?.kind === expected && item.permissionComponent
     ? item.permissionComponent
     : 'unknown-item-type'
+}
+
+/** Seçili kayıtların ortak izin bileşeni. Türleri farklıysa ya da bilinmiyorsa null. */
+export function commonComponentOf(kind, rows) {
+  const keys = new Set((rows || []).map((row) => componentKeyOf(kind, row.type)))
+  const [key] = keys
+  return keys.size === 1 && key !== 'unknown-item-type' ? key : null
 }
 
 // --- Izin kontrolu ----------------------------------------------------------

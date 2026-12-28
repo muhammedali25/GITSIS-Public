@@ -22,6 +22,7 @@ export default function BlExportMenu({
   testId = 'bl-export',
   size = 'sm',
   disabled = false,
+  quiet = false,
 }) {
   const { t } = useLang()
   const [busy, setBusy] = useState(false)
@@ -75,13 +76,15 @@ export default function BlExportMenu({
       }))}
       trigger={
         <span className="inline-flex items-center gap-1.5">
-          <IconDownload size={14} />
+          {!quiet && <IconDownload size={14} />}
           <span>{exportLabel}</span>
         </span>
       }
-      triggerClassName={`ui-focus inline-flex items-center rounded-md border border-ui-field bg-ui-surface font-semibold text-ui-text hover:bg-ui-surface-2 disabled:opacity-50 ${
-        size === 'sm' ? 'h-[26px] px-2 text-xs' : 'h-8 px-3 text-[13px]'
-      }`}
+      triggerClassName={`ui-focus inline-flex items-center rounded-md font-semibold disabled:opacity-50 ${
+        quiet
+          ? 'text-ui-text-2 hover:bg-ui-surface-3 hover:text-ui-text'
+          : 'border border-ui-field bg-ui-surface text-ui-text hover:bg-ui-surface-2'
+      } ${size === 'sm' ? 'h-[26px] px-2 text-xs' : 'h-8 px-3 text-[13px]'}`}
       buttonProps={{ 'data-testid': testId, disabled: disabled || busy }}
       tooltip={false}
     />

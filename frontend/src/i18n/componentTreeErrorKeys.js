@@ -17,8 +17,8 @@ const rows = [
   ],
   [
     'PART_NO_RETIRED',
-    'Daha önce kullanılmış bir parça numarası yeniden verilemez.',
-    'A previously used part number cannot be assigned again.',
+    'Bu parça numarası çöp kutusundaki bir maddede duruyor.',
+    'This part number belongs to an item in the trash.',
   ],
   [
     'COMPONENT_HAS_DEPENDENTS',
@@ -35,6 +35,26 @@ const rows = [
     'COMPONENT_DEPTH',
     'Ürün ağacı en çok 20 seviye derin olabilir.',
     'The product tree can be at most 20 levels deep.',
+  ],
+  [
+    'COMPONENT_RECOVERY_MISSING',
+    'Bu parça zaten geri alınmış ya da silme kaydı yok.',
+    'This part was already restored, or there is no record of its deletion.',
+  ],
+  [
+    'COMPONENT_RESTORE_CONFLICT',
+    'Bağlı kayıtlar bu sırada değişti. Yeniden deneyin.',
+    'The linked records changed in the meantime. Try again.',
+  ],
+  [
+    'COMPONENT_PARENT_MISSING',
+    'Önce bu parçanın üst parçasını geri alın.',
+    'Restore the parent of this part first.',
+  ],
+  [
+    'COMPONENT_NUMBER_IN_USE',
+    'Bu parçanın numarasını şimdi başka bir parça kullanıyor. Önce o parçanın numarasını değiştirin.',
+    'Another part now uses the number of this part. Change the number of that part first.',
   ],
   ['INVALID_MOVE', 'Bu taşıma geçersiz.', 'This move is not valid.'],
   ['COMPONENT_NOT_FOUND', 'Ürün kalemi bulunamadı.', 'The product item was not found.'],
@@ -96,7 +116,7 @@ const rows = [
   ],
   [
     'MERGE_TYPE_MISMATCH',
-    'Yalnızca aynı tipteki gereksinimler birleştirilebilir.',
+    'Yalnızca aynı türdeki gereksinimler birleştirilebilir.',
     'Only requirements of the same type can be merged.',
   ],
   [

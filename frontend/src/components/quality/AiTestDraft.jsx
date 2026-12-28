@@ -24,6 +24,7 @@ import {
   validTestDraft,
   writeDraftReceipt,
 } from './testDraftModel.js'
+import { windowTitle } from '../../utils/uiHeading.js'
 
 const stopError = (code) => Object.assign(new Error(), { code })
 
@@ -399,6 +400,56 @@ function TestDraftSession({ projectId, requirementId, viewerId, onCreated }) {
               ? 'localAi.linkFailed'
               : aiErrorKey(error) || 'localAi.requestError'
             : ''
+  // Altlık aşamaya göre değişir: bağlantıyı yeniden deneme ve kurtarma, taslak üretme, oluşturma.
+  const retry = receipt?.phase === 'created' && busy !== 'publish'
+  const recover = receipt && !pendingWrite
+  const start = !receipt && !draft && !completed && !pendingWrite
+  const footer =
+    retry || recover ? (
+      <>
+        {retry && (
+          <Button
+            variant="primary"
+            onClick={retryLink}
+            loading={busy === 'link'}
+            disabled={pendingWrite}
+          >
+            {t('localAi.retryLink')}
+          </Button>
+        )}
+        {recover && !discardOpen && (
+          <Button onClick={() => setDiscardOpen(true)}>{t('localAi.stopRecovery')}</Button>
+        )}
+        {recover && discardOpen && (
+          <>
+            <Button onClick={discardRecovery}>{t('localAi.clearRecovery')}</Button>
+            <Button onClick={() => setDiscardOpen(false)}>{t('common.cancel')}</Button>
+          </>
+        )}
+      </>
+    ) : start ? (
+      <Button
+        variant="primary"
+        onClick={generate}
+        loading={busy === 'generate'}
+        disabled={!available}
+      >
+        {t('localAi.generateDraft')}
+      </Button>
+    ) : !receipt && draft ? (
+      <>
+        <Button
+          variant="primary"
+          onClick={publish}
+          disabled={!validTestDraft(draft) || Boolean(busy)}
+        >
+          {t('localAi.createAndLink')}
+        </Button>
+        <Button onClick={generate} disabled={Boolean(busy)}>
+          {t('localAi.generateDraft')}
+        </Button>
+      </>
+    ) : null
   return (
     <>
       <Button
@@ -411,7 +462,14 @@ function TestDraftSession({ projectId, requirementId, viewerId, onCreated }) {
       >
         {t(receipt ? 'localAi.finishLink' : 'localAi.testDraft')}
       </Button>
-      <Modal open={open} title={t('localAi.testDraft')} onClose={close} persistent>
+      <Modal
+        open={open}
+        title={windowTitle(t('localAi.testDraft'))}
+        onClose={close}
+        persistent
+        keepOpen={Boolean(busy)}
+        footer={footer}
+      >
         <div className="space-y-3" data-testid="ai-test-draft">
           {errorKey && (
             <p role="alert" className="text-sm text-ui-err">
@@ -459,18 +517,7 @@ function TestDraftSession({ projectId, requirementId, viewerId, onCreated }) {
           {receipt?.phase === 'created' && busy !== 'publish' && (
             <div className="space-y-2">
               <p className="text-sm text-ui-text-2">{t('localAi.pendingLink')}</p>
-              <Button
-                variant="primary"
-                onClick={retryLink}
-                loading={busy === 'link'}
-                disabled={pendingWrite}
-              >
-                {t('localAi.retryLink')}
-              </Button>
             </div>
-          )}
-          {receipt && !pendingWrite && !discardOpen && (
-            <Button onClick={() => setDiscardOpen(true)}>{t('localAi.stopRecovery')}</Button>
           )}
           {receipt && !pendingWrite && discardOpen && (
             <div className="space-y-2 rounded-md border border-ui-line p-2">
@@ -481,16 +528,7 @@ function TestDraftSession({ projectId, requirementId, viewerId, onCreated }) {
                     : 'localAi.discardCreated',
                 )}
               </p>
-              <div className="flex flex-wrap gap-2">
-                <Button onClick={discardRecovery}>{t('localAi.clearRecovery')}</Button>
-                <Button onClick={() => setDiscardOpen(false)}>{t('common.cancel')}</Button>
-              </div>
             </div>
-          )}
-          {!receipt && !draft && !completed && !pendingWrite && (
-            <Button onClick={generate} loading={busy === 'generate'} disabled={!available}>
-              {t('localAi.generateDraft')}
-            </Button>
           )}
           {!receipt && draft && (
             <>
@@ -503,18 +541,6 @@ function TestDraftSession({ projectId, requirementId, viewerId, onCreated }) {
                 disabled={Boolean(busy)}
                 onChange={setDraft}
               />
-              <div className="flex flex-wrap gap-2">
-                <Button
-                  variant="primary"
-                  onClick={publish}
-                  disabled={!validTestDraft(draft) || Boolean(busy)}
-                >
-                  {t('localAi.createAndLink')}
-                </Button>
-                <Button onClick={generate} disabled={Boolean(busy)}>
-                  {t('localAi.generateDraft')}
-                </Button>
-              </div>
             </>
           )}
         </div>

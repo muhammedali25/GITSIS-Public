@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useState } from 'react'
 import { useLang } from '../../../context/LanguageContext.jsx'
+import { foldLoose } from '../../../utils/search.js'
 import SourceCandidateImages from './SourceCandidateImages.jsx'
 
 const caption = (c) => [c.fullClauseNo || c.clauseNo || c.seq, c.text.slice(0, 95)].join(' · ')
@@ -42,9 +43,9 @@ export default function PictureChoices({ projectId, draft, mode, edits, onChange
     if (patch) next.push({ id: c.id, index, ...edit, ...patch })
     onChange(next)
   }
-  const query = filter.trim().toLocaleLowerCase()
+  const query = foldLoose(filter).trim()
   const matches = available.filter(
-    (d) => d.id !== c.id && (!query || caption(d).toLocaleLowerCase().includes(query)),
+    (d) => d.id !== c.id && (!query || foldLoose(caption(d)).includes(query)),
   )
   const targets = matches.slice(offset, offset + PAGE_SIZE)
   const end = offset + targets.length

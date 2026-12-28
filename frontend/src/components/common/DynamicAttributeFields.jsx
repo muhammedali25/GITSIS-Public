@@ -13,7 +13,7 @@ import { labelLang } from '../../utils/lang.js'
 import { useApp } from '../../context/AppContext.jsx'
 import { useLang } from '../../context/LanguageContext.jsx'
 
-export default function DynamicAttributeFields({ entityType, values, onChange }) {
+export default function DynamicAttributeFields({ entityType, values, onChange, renderText }) {
   const { attributeDefs } = useApp()
   const { t, lang } = useLang()
   const uid = useId()
@@ -30,8 +30,9 @@ export default function DynamicAttributeFields({ entityType, values, onChange })
         const val = values?.[d.key] ?? ''
         const fid = `${uid}-${d.id}`
         const multi = d.dataType === 'select' && d.multiple
+        const customText = d.dataType === 'text' && renderText?.(d, fid, val)
         return (
-          <div key={d.id}>
+          <div key={d.id} className={customText ? 'col-span-full min-w-0' : undefined}>
             <label
               className="label"
               id={`${fid}-label`}
@@ -41,7 +42,9 @@ export default function DynamicAttributeFields({ entityType, values, onChange })
               {d.label}
               {d.required ? ' *' : ''}
             </label>
-            {d.dataType === 'select' && d.multiple ? (
+            {customText ? (
+              customText
+            ) : d.dataType === 'select' && d.multiple ? (
               <MultiSelect
                 emptyLabel={t('multi.choose')}
                 label={d.label}
@@ -98,7 +101,6 @@ export default function DynamicAttributeFields({ entityType, values, onChange })
                 className="input"
                 value={val}
                 onChange={(e) => onChange(d.key, e.target.value)}
-                placeholder={t('attr.newPh')}
               />
             )}
           </div>

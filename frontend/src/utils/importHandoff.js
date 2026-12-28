@@ -5,10 +5,24 @@
 // ============================================================================
 const TTL_MS = 120000
 const store = new Map()
+const purposes = new WeakMap()
+const levels = new WeakMap()
 
-export function handOffFile(kind, file) {
-  if (file) store.set(kind, { file, at: Date.now() })
+// `level`: aktarma merkezinde seçilen gizlilik derecesi. Verilmediyse sonraki ekran dereceyi sorar.
+export function handOffFile(kind, file, purpose, { level } = {}) {
+  if (file) {
+    if (kind === 'ingestion' && typeof file === 'object') {
+      if (level) levels.set(file, level)
+      else levels.delete(file)
+      if (purpose) purposes.set(file, purpose)
+      else purposes.delete(file)
+    }
+    store.set(kind, { file, at: Date.now() })
+  }
 }
+
+export const handedPurpose = (file) => purposes.get(file)
+export const handedLevel = (file) => levels.get(file)
 
 export function takeHandedFile(kind, now = Date.now()) {
   const e = store.get(kind)

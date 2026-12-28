@@ -1,6 +1,7 @@
 // EH-TDK-14, EK B §4. Only the already authorized collectTdkData projection.
 import { Writable } from 'node:stream';
 import { XlsxStreamWriter, XLSX_STYLE } from './xlsxStream.js';
+import { tadVisibleText } from './tadRich.js';
 
 // Table 1 uses D/I/U even in Turkish. C is the stored conformance key.
 const methods = [
@@ -121,7 +122,7 @@ export async function planWorkbook(data, language = 'tr') {
       for (const t of tests.values()) {
         for (const id of byTest.get(t.code) || [null]) {
           const r = reqs.get(id);
-          await row([t.code, t.title, t.preconditions, id, r?.title, method(r), review(t, r), draft]);
+          await row([t.code, t.title, tadVisibleText(t.preconditions), id, r?.title, method(r), review(t, r), draft]);
         }
       }
     },

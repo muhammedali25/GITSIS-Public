@@ -7,7 +7,7 @@ export const FIELD_TR = {
   description: 'Metin',
   body: 'Metin',
   heading: 'Başlık',
-  clauseNo: 'Madde no',
+  clauseNo: 'Madde numarası',
   kind: 'Tür',
   preconditions: 'Ön koşullar',
   verificationMethod: 'Doğrulama yöntemi',
@@ -15,7 +15,7 @@ export const FIELD_TR = {
   steps: 'Adımlar',
   field: 'Konu alanı',
   componentId: 'Bileşen',
-  relatedDocuments: 'İlgili belgeler',
+  relatedDocuments: 'İlgili dokümanlar',
   attributes: 'Öznitelikler',
 };
 
@@ -33,6 +33,39 @@ export const DEFECT_STATUS_TR = {
   verified: 'Doğrulandı',
   closed: 'Kapatıldı',
   rejected: 'Reddedildi',
+};
+
+/** Gözden geçirme olayları. Denetim iletisinde ham işlem adı yerine görünür. */
+export const REVIEW_EVENT_TR = {
+  review: 'Gözden geçirmeye gönderildi',
+  participants: 'Katılımcılar güncellendi',
+  comment: 'Yorum eklendi',
+  editComment: 'Yorum düzenlendi',
+  finish: 'Görüş tamamlandı',
+  recheck: 'Değişiklikler yeniden kontrol edildi',
+  resolve: 'Yorum çözüldü',
+  reopen: 'Yorum yeniden açıldı',
+  shareChanges: 'Değişiklikler katılımcılarla paylaşıldı',
+  extend: 'Süre uzatıldı',
+  control: 'Kontrole gönderildi',
+  return: 'Düzeltme istendi',
+  resubmit: 'Düzeltilip yeniden gönderildi',
+  withdraw: 'Gözden geçirme veya onay geri çekildi',
+  submit: 'Onaya gönderildi',
+  approve: 'Onaylandı',
+  publish: 'Yayımlandı',
+  revise: 'Yeni sürüm taslağı açıldı',
+};
+
+/** Dış QDMS akışının olayları. Denetim kaydındaki `action` alanı ham kalır. */
+export const QDMS_EVENT_TR = {
+  QUEUED: 'QDMS işlemi sıraya alındı',
+  CONFIRMED: 'QDMS işlemi doğrulandı',
+  PARTICIPANTS: 'Katılımcılar kaydedildi',
+  COMMENT: 'Yorum eklendi',
+  PREPARATION_FAILED: 'QDMS hazırlığı tamamlanamadı',
+  RECOVERY_STARTED: 'QDMS işlemi yeniden deneniyor',
+  RECOVERY_UNCONFIRMED: 'QDMS işlemi henüz doğrulanamadı',
 };
 
 export const CR_DECISION_TR = { approved: 'onaylandı', rejected: 'reddedildi', deferred: 'ertelendi' };

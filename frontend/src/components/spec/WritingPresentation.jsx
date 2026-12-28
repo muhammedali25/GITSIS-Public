@@ -1,6 +1,6 @@
+import { BAR_ICONS } from '../common/actionIcons.js'
 import { useState } from 'react'
 import { readPref, writePref } from '../../utils/uiPrefs.js'
-import { IconSettings } from '../common/Icons.jsx'
 import Modal from '../common/Modal.jsx'
 import { Button } from '../ui/index.js'
 import { normalizePresentation, presentationText } from './writingPresentationModel.js'
@@ -26,7 +26,7 @@ export function useWritingPresentation(userId, docId, lang) {
   return { value: state.value, update, enabled: Boolean(name), text: presentationText(lang) }
 }
 
-export function WritingPresentation({ presentation }) {
+export function WritingPresentation({ presentation, variant, size = 'sm' }) {
   const [open, setOpen] = useState(false)
   const { value, update, enabled, text } = presentation
   const { fields } = value
@@ -46,14 +46,17 @@ export function WritingPresentation({ presentation }) {
   return (
     <>
       <Button
-        size="sm"
+        size={size}
+        variant={variant}
         aria-haspopup="dialog"
         disabled={!enabled}
         onClick={() => setOpen(true)}
+        data-icon-only=""
         data-testid="writing-presentation"
+        title={text.title}
       >
-        <IconSettings size={14} />
-        {text.title}
+        <BAR_ICONS.appearance size={14} />
+        <span>{text.title}</span>
       </Button>
       <Modal
         open={open && enabled}
@@ -107,15 +110,13 @@ export function WritingPresentation({ presentation }) {
               {text.swap}
             </Button>
           </fieldset>
-          {toggle('toc')}
-          {toggle('printToc')}
         </div>
       </Modal>
     </>
   )
 }
 
-export function WritingDirectory({ presentation, nodes, onJump }) {
-  if (!presentation.value.toc) return null
-  return <HeadingDirectory nodes={nodes} onJump={onJump} />
+/** `inPanel`: aynı liste sol panelde görünüyor; kutu ekranda gizlenir, kâğıtta kalır. */
+export function WritingDirectory({ nodes, onJump, inPanel }) {
+  return <HeadingDirectory nodes={nodes} onJump={onJump} inPanel={inPanel} />
 }

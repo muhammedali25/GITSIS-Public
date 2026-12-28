@@ -35,7 +35,13 @@ import {
   plannedMethodsLabel,
 } from './chainCommon.js';
 import { MAX_CELL_CHARS, XlsxStreamWriter, XLSX_STYLE } from './xlsxStream.js';
-import { readTypeWhere } from './permissions.js';
+import { localDay } from './localTime.js';
+import { MARKS, markLabel, markText } from './markLabels.js';
+import { assertClearance, currentClearance, withAccessScope } from './access.js';
+import { xlsxPriorityLabel } from './xlsxPriority.js';
+import { tadHtml, tadVisibleText } from './tadRich.js';
+import { collectRichRefs, hasUnknownRichData, richRefsClearance } from './richRefs.js';
+import { readTypeWhere, userPermissions } from './permissions.js';
 import { listDefs, validateAndMergeAttributes } from './attributes.js';
 import { normalizeCellForDef } from './importColumns.js';
 import { parseRequirementTable } from './requirementImport.js';
@@ -151,12 +157,15 @@ function attrDisplay(def, value, lang) {
   if (value === undefined || value === null) return '';
   if (def.dataType === 'boolean') return value === true ? TXT[lang].yes : value === false ? TXT[lang].no : '';
   if (def.dataType === 'select') {
-    const labelOf = (v) => (def.options || []).find((o) => o.value === v)?.label ?? v;
+    const labelOf = (v) => {
+      const label = (def.options || []).find((o) => o.value === v)?.label ?? v;
+      return label === v ? xlsxPriorityLabel(def, v, lang) : label;
+    };
     return Array.isArray(value) ? value.map(labelOf).join('; ') : labelOf(value);
   }
   if (def.dataType === 'date' && typeof value === 'string') return value.slice(0, 10);
   if (Array.isArray(value)) return value.join('; ');
-  return String(value);
+  return String(tadVisibleText(value));
 }
 // Durum adlari arayuz dilinde (arayuzdeki rozet adlariyla ayni): Ingilizce ham deger Excel'e sizmaz.
 const APPROVAL_LABELS = {
@@ -217,7 +226,9 @@ function valueOf(col, row, ctx) {
       return st ? (lang === 'en' && st.nameEn) || st.name : '';
     }
     case 'verificationStatus':
-      return row.verificationStatus || '';
+      return lang === 'tr'
+        ? labelOfValue(VERIFICATION_LABELS, row.verificationStatus, lang)
+        : row.verificationStatus || '';
     case 'links':
       return (ctx.trace.get(row.id)?.all ?? 0) || 0;
     case 'traceUp':
@@ -242,39 +253,74 @@ async function traceFor(pid, entityType, rows) {
       type: { in: [TREE_LINK_TYPE, VERIFICATION_LINK_TYPE] },
       OR: [{ fromId: { in: ids } }, { toId: { in: ids } }],
     },
-    select: { fromId: true, toId: true, type: true },
+    select: { fromId: true, toId: true, type: true, clearanceLevel: true },
   });
   const otherIds = [...new Set(links.flatMap((l) => [l.fromId, l.toId]))].filter((x) => !ids.includes(x));
   const [reqs, tests] = await Promise.all([
     prisma.requirement.findMany({
       where: { projectId: pid, id: { in: [...otherIds, ...ids] } },
-      select: { id: true, text_id: true },
+      select: { id: true, text_id: true, clearanceLevel: true },
     }),
     prisma.testCase.findMany({
       where: { projectId: pid, id: { in: [...otherIds, ...ids] } },
-      select: { id: true, text_id: true },
+      select: { id: true, text_id: true, clearanceLevel: true },
     }),
   ]);
-  const code = new Map([...reqs, ...tests].map((x) => [x.id, x.text_id]));
-  const out = new Map(ids.map((id) => [id, { up: [], down: [], tests: [], all: 0 }]));
+  const ends = new Map([...reqs, ...tests].map((x) => [x.id, x]));
+  const out = new Map(
+    ids.map((id) => [id, { up: [], down: [], tests: [], all: 0, levels: { up: 1, down: 1, tests: 1 } }]),
+  );
+  // Yalnız hücreye yazılan bağın derecesi tutulur. Okunamayan ucun kodu da derecesi de çıktıya girmez.
+  const put = (entry, side, link, endId) => {
+    const end = ends.get(endId);
+    if (!entry || !end?.text_id) return;
+    entry[side].push(end.text_id);
+    entry.levels[side] = Math.max(entry.levels[side], link.clearanceLevel, end.clearanceLevel);
+  };
   for (const l of links) {
     const from = out.get(l.fromId);
     const to = out.get(l.toId);
-    if (l.type === TREE_LINK_TYPE) {
-      if (from && code.get(l.toId)) from.down.push(code.get(l.toId));
-      if (to && code.get(l.fromId)) to.up.push(code.get(l.fromId));
-    } else {
-      // Verifies: from = gereksinim, to = test
-      if (from && code.get(l.toId)) from.tests.push(code.get(l.toId));
-      // Testin "ust" izi = dogruladigi gereksinimler.
-      if (to && code.get(l.fromId)) to.up.push(code.get(l.fromId));
-    }
+    // Verifies: from = gereksinim, to = test. Testin "ust" izi = dogruladigi gereksinimler.
+    put(from, l.type === TREE_LINK_TYPE ? 'down' : 'tests', l, l.toId);
+    put(to, 'up', l, l.fromId);
   }
   for (const v of out.values()) {
     for (const k of ['up', 'down', 'tests']) v[k].sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
     v.all = v.up.length + v.down.length + v.tests.length;
   }
   return out;
+}
+
+const TRACE_SIDES = {
+  traceUp: ['up'],
+  linksUp: ['up'],
+  traceDown: ['down'],
+  linksDown: ['down'],
+  traceTests: ['tests'],
+  links: ['up', 'down', 'tests'],
+};
+
+/** Bir partinin hücrelerine yazılan içeriğin en yüksek derecesi. */
+async function batchMarking(pid, rows, cols, ctx, perms) {
+  let level = 1;
+  const raise = (n) => {
+    if (n > level) level = n;
+  };
+  const sides = [...new Set(cols.flatMap((c) => TRACE_SIDES[c.key] || []))];
+  const htmls = [];
+  for (const row of rows) {
+    raise(row.clearanceLevel);
+    for (const side of sides) raise(ctx.trace.get(row.id)?.levels[side] ?? 1);
+    for (const c of cols) {
+      if (c.key === 'description') htmls.push(row.description);
+      else if (c.attr) htmls.push(tadHtml(row.attributes?.[c.attr.key]));
+    }
+  }
+  const rich = htmls.filter(Boolean);
+  // Metindeki atıf hedefin kodunu yazar. Kaynağı bilinmeyen veri isteğin üst sınırına çıkarır.
+  if (rich.some(hasUnknownRichData)) raise(currentClearance() ?? level);
+  raise((await richRefsClearance(prisma, pid, collectRichRefs(rich), perms, { files: false })).references);
+  return level;
 }
 
 async function loadCtx(pid, entityType, rows, cols, lang, shared) {
@@ -356,6 +402,7 @@ async function exportView(req, res) {
   const defs = await listDefs(prisma, pid, entityType);
   const cols = resolveColumns(b.columns, entityType, defs);
   const typeWhere = await readTypeWhere(prisma, req, entityType);
+  const perms = await userPermissions(prisma, req);
   const [project, components] = await Promise.all([
     prisma.project.findUnique({ where: { id: pid }, select: { name: true } }),
     prisma.component.findMany({ where: { projectId: pid }, select: { id: true, name: true } }),
@@ -369,6 +416,7 @@ async function exportView(req, res) {
   const exported = [];
   const rows = [];
   const parts = [];
+  let marking = 1;
   let remaining = VIEW_TEXT_MAX_BYTES;
   const storeRow = (target, cells) => {
     const data = Buffer.from(JSON.stringify(cells));
@@ -381,6 +429,7 @@ async function exportView(req, res) {
     if (res.destroyed) return;
     const batch = await readRows(pid, entityType, ids.slice(i, i + CHUNK), typeWhere);
     const ctx = await loadCtx(pid, entityType, batch, cols, lang, shared);
+    marking = Math.max(marking, await batchMarking(pid, batch, cols, ctx, perms));
     for (const r of batch) {
       const key = `${r.id}|${r.version}`;
       const cells = [key];
@@ -402,10 +451,26 @@ async function exportView(req, res) {
     }
   }
 
+  // Denetim kaydı dosyadan önce, çıktının derecesiyle yazılır. Yazılamazsa dosya üretilmez.
+  assertClearance(marking);
+  await withAccessScope(marking, async () => {
+    await audit(prisma, pid, {
+      action: 'EXPORT',
+      entityType,
+      actor: actorOf(req),
+      field: 'xlsx',
+      clearanceLevel: marking,
+      newValue: auditValue({ view: true, rows: exported.length, marking, columns: cols.map((c) => c.key) }),
+      message: `Görünüm Excel’e aktarıldı: ${exported.length} satır, ${cols.length} sütun (${entityType}).`,
+    });
+  });
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Classification-Level', String(marking));
   res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   res.setHeader(
     'Content-Disposition',
-    `attachment; filename="${safeFileName(`${project?.name || 'gitsis'}_${entityType === 'requirement' ? 'gereksinimler' : 'testler'}`)}_${new Date().toISOString().slice(0, 10)}.xlsx"`,
+    `attachment; filename="${safeFileName(`${project?.name || 'gitsis'}_${entityType === 'requirement' ? 'gereksinimler' : 'testler'}`)}_${localDay()}.xlsx"`,
   );
   const sheets = [names.view, names.columns, names.scope];
   if (parts.length) sheets.push(names.long);
@@ -420,37 +485,34 @@ async function exportView(req, res) {
     10,
     ...cols.map((c) => (c.key === 'title' ? 46 : c.key === 'description' ? 60 : c.key === 'code' ? 18 : 22)),
   ];
-  await xlsx.addSheet(names.view, { widths, hiddenCols: [0], freezeHeader: true, protect: true }, async (sheet) => {
+  const mark = MARKS[lang];
+  const banner = markText(mark, marking);
+  const viewOpts = { widths, hiddenCols: [0], freezeHeader: true, protect: true, banner };
+  await xlsx.addSheet(names.view, viewOpts, async (sheet) => {
     await sheet.addRow([t.id, ...cols.map((c) => c.label)], headerStyle);
     for (const row of rows) await sheet.addRow(JSON.parse(row.toString()), cellStyle);
   });
-  await xlsx.addSheet(names.columns, { widths: [30, 22, 16, 70], freezeHeader: true }, async (sheet) => {
-    await sheet.addRow([t.col, t.key, t.editable, t.note], XLSX_STYLE.HEADER_BLUE);
+  await xlsx.addSheet(names.columns, { widths: [30, 22, 16, 70, 30], freezeHeader: true, banner }, async (sheet) => {
+    // Derece yalnız başlık satırına yazılır. Geri yükleme sonraki her satırı sütun tanımı sayar.
+    const level = `${mark.marking}: ${markLabel(mark, marking)}`;
+    await sheet.addRow([t.col, t.key, t.editable, t.note, level], XLSX_STYLE.HEADER_BLUE);
     for (const c of cols) {
       const note = c.key === 'description' ? t.description : c.editable ? t.editableNote : t.readOnly;
       await sheet.addRow([c.label, c.key, c.editable ? t.yes : t.no, note]);
     }
   });
-  await xlsx.addSheet(names.scope, { widths: [60, 16, 40, 30] }, async (sheet) => {
+  await xlsx.addSheet(names.scope, { widths: [60, 16, 40, 30], banner }, async (sheet) => {
     await sheet.addRow([FORMAT, entityType, pid, new Date().toISOString()]);
     for (const v of exported) await sheet.addRow([v]);
   });
   if (parts.length) {
-    const opts = { widths: [18, 22, 12, 90], freezeHeader: true, protect: true };
+    const opts = { widths: [18, 22, 12, 90], freezeHeader: true, protect: true, banner };
     await xlsx.addSheet(names.long, opts, async (sheet) => {
       await sheet.addRow(t.parts, XLSX_STYLE.HEADER_BLUE);
       for (const part of parts) await sheet.addRow(JSON.parse(part.toString()), XLSX_STYLE.WRAPPED);
     });
   }
   await xlsx.finish();
-  await audit(prisma, pid, {
-    action: 'EXPORT',
-    entityType,
-    actor: actorOf(req),
-    field: 'xlsx',
-    newValue: auditValue({ view: true, rows: exported.length, columns: cols.map((c) => c.key) }),
-    message: `Görünüm Excel’e aktarıldı: ${exported.length} satır, ${cols.length} sütun (${entityType}).`,
-  });
 }
 
 // ---------------------------------------------------------------------------
@@ -509,6 +571,13 @@ function diffRow(entityType, current, cells, cols, lang, ctx) {
     }
     if (c.attr) {
       const def = c.attr;
+      const stored = (current.attributes || {})[def.key] ?? null;
+      // A cell holds visible text only. Formatting, pictures and tables are changed
+      // in the editor, never replaced by the plain text of a returned workbook.
+      if (tadHtml(stored) !== null) {
+        if (norm(raw) !== shown && raw !== stored.trim()) ignored.push(c.label);
+        return;
+      }
       let next;
       try {
         const cand = raw === '' ? null : normalizeCellForDef(def, raw);
@@ -517,7 +586,7 @@ function diffRow(entityType, current, cells, cols, lang, ctx) {
         errors.push({ field: c.label, message: e.message });
         return;
       }
-      const prev = (current.attributes || {})[def.key] ?? null;
+      const prev = stored;
       const eqPrev =
         def.dataType === 'date' && typeof prev === 'string' && typeof next === 'string'
           ? prev.slice(0, 10) === next.slice(0, 10)
@@ -687,6 +756,7 @@ async function runCandidates(req, pid, a, { dryRun, selected, changeNote }) {
     changeNote,
     label: 'excel',
     max: VIEW_UPDATE_APPLY_MAX,
+    autoLink: false,
   });
   return { ...out, picked };
 }

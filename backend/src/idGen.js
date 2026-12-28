@@ -288,6 +288,32 @@ export function documentRequirementPrefix(projectPrefix, configured, existing, c
 
 export async function nextDocumentRequirementIds(tx, pid, doc, docType, count = 1) {
   if (count <= 0) return [];
+  if (doc.sourceDocumentId) {
+    // Imported SGD identifiers may start with a customer prefix unrelated
+    // to the project. Use it only when this document proves a single series.
+    const rows = await tx.documentNode.findMany({
+      where: { projectId: pid, documentId: doc.id, clauseNo: { not: null } },
+      select: { clauseNo: true, requirement: { select: { text_id: true } } },
+    });
+    const families = new Set();
+    for (const row of rows) {
+      if (row.clauseNo !== row.requirement?.text_id) continue;
+      const match = /^(.+)-\d+$/u.exec(row.clauseNo);
+      if (match && match[1].length + 12 <= TEXT_ID_MAX_LENGTH) families.add(match[1]);
+    }
+    if (families.size === 1) {
+      const [prefix] = families;
+      let max = 0;
+      for (const row of rows) {
+        if (row.clauseNo.slice(0, row.clauseNo.lastIndexOf('-')) !== prefix) continue;
+        max = Math.max(max, numericSuffix(row.clauseNo) || 0);
+      }
+      await ensureIdentifierBackfill(tx, pid);
+      await createCounter(tx, pid, prefix, await seedForPrefix(tx, pid, prefix));
+      await raiseCounter(tx, pid, prefix, max);
+      return allocateSeries(tx, pid, prefix, count);
+    }
+  }
   const { codePrefix } = await tx.project.findUniqueOrThrow({ where: { id: pid }, select: { codePrefix: true } });
   const configured = docType?.idPrefix?.trim();
   const base = codePrefix || DEFAULT_CODE_PREFIX;

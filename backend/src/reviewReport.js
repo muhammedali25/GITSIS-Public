@@ -7,6 +7,7 @@
 import { buildTableDocx } from './docxTables.js';
 import { XlsxStreamWriter, XLSX_STYLE } from './xlsxStream.js';
 import { safeFileName } from './chainCommon.js';
+import { localMinute } from './localTime.js';
 
 const LABELS = {
   tr: {
@@ -113,7 +114,6 @@ const LABELS = {
   },
 };
 
-const iso = (d) => (d ? new Date(d).toISOString().replace('T', ' ').slice(0, 16) : '');
 const proposalText = (p) =>
   p ? `${p.code} ${p.field}: ${p.status}${p.appliedVersion ? ` (v${p.appliedVersion})` : ''}` : '';
 
@@ -170,15 +170,15 @@ export async function writeReviewReport(res, content, meta, { format = 'docx', l
           : c.scopeType,
       ],
       [T.moderator, c.moderator?.name || '-'],
-      [T.opened, iso(c.openedAt)],
-      [T.closed, iso(c.closedAt) || '-'],
+      [T.opened, localMinute(c.openedAt)],
+      [T.closed, localMinute(c.closedAt) || '-'],
       [T.hash, meta.contentHash],
       [T.signature, meta.signed ? T.signed : T.unsigned],
     ];
     for (const p of content.participants)
       info.push([
         `${T.reviewer} — ${p.name} (${p.roleKey})`,
-        `${p.waived ? `${T.waived}: ${p.waiveReason || ''}` : p.verdict || T.none}${p.verdictComment ? ` — ${p.verdictComment}` : ''}${p.signed ? ` — ${T.signed} ${iso(p.signedAt)}` : ''}; ${p.reviewedItems}/${content.items.length}`,
+        `${p.waived ? `${T.waived}: ${p.waiveReason || ''}` : p.verdict || T.none}${p.verdictComment ? ` — ${p.verdictComment}` : ''}${p.signed ? ` — ${T.signed} ${localMinute(p.signedAt)}` : ''}; ${p.reviewedItems}/${content.items.length}`,
       ]);
     for (const i of content.items.slice(0, 1000))
       info.push([
@@ -211,8 +211,8 @@ export async function writeReviewReport(res, content, meta, { format = 'docx', l
       [T.purpose, c.purpose],
       [T.scope, c.document ? `${c.document.code} ${c.document.title || ''}` : c.scopeType],
       [T.moderator, c.moderator?.name || ''],
-      [T.opened, iso(c.openedAt)],
-      [T.closed, iso(c.closedAt)],
+      [T.opened, localMinute(c.openedAt)],
+      [T.closed, localMinute(c.closedAt)],
       [T.hash, meta.contentHash],
       [T.signature, meta.signed ? T.signed : T.unsigned],
       [T.items, content.summary.items],
@@ -230,8 +230,8 @@ export async function writeReviewReport(res, content, meta, { format = 'docx', l
         p.required ? T.yes : T.no,
         p.verdict || '',
         p.verdictComment || '',
-        iso(p.verdictAt),
-        p.signed ? iso(p.signedAt) : '',
+        localMinute(p.verdictAt),
+        p.signed ? localMinute(p.signedAt) : '',
         p.waived ? T.yes : T.no,
         p.waiveReason || '',
         p.reviewedItems,

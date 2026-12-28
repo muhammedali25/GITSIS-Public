@@ -6,6 +6,8 @@
 //    - exportErrorKey: dışa aktarma hatasını i18n anahtarına çevirir (413)
 // ============================================================================
 
+import { isDedicatedType } from './docTypeFeatures.js'
+
 /** Doğal sıralama: "REQ-2" < "REQ-10". */
 const collator = new Intl.Collator('tr', { numeric: true, sensitivity: 'base' })
 const byCode = (a, b) => collator.compare(a.text_id || '', b.text_id || '')
@@ -103,6 +105,21 @@ export function nativeDocumentFormat(doc) {
     return 'xlsx'
   if (doc?.nativeWord || doc?.officeFormat === 'docx' || doc?.euroOfficeHash) return 'docx'
   return null
+}
+
+/** Doküman türünün ekranda yazılan adı. Dokümana özel türün adı dokümanın adıdır, ikinci kez yazılmaz. */
+export const documentTypeName = (doc) =>
+  isDedicatedType(doc?.type) ? '' : doc?.type?.name || doc?.typeName || ''
+
+/** Ekranda oluşan dosya adı: `<kod>_<ad>.<biçim>`. Sunucu ad gönderirse o kullanılır. */
+export function documentFileName(doc, extension, suffix = '') {
+  const parts = [doc?.code, doc?.title, suffix].map((part) =>
+    String(part || '')
+      .replace(/[\\/:*?"<>|\s]+/g, '_')
+      .slice(0, 100)
+      .replace(/^[._]+|[._]+$/g, ''),
+  )
+  return `${parts.filter(Boolean).join('_') || 'GITSIS'}.${extension}`
 }
 
 /**

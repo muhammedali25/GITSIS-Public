@@ -13,6 +13,8 @@ export default function LinkRationaleField({
   value,
   onChange,
   disabled = false,
+  // Uçlardan biri gözden geçirmeye gönderilmiş dokümandaysa sunucu gerekçe ister.
+  required = false,
   testId,
   initialFocus = false,
 }) {
@@ -21,7 +23,7 @@ export default function LinkRationaleField({
   return (
     <div className="space-y-1">
       <label htmlFor={id} className="block text-xs font-semibold text-ui-text-2">
-        {t('ekf.link.rationale')}
+        {t(required ? 'lw.dlg.rationaleRequired' : 'ekf.link.rationale')}
       </label>
       <textarea
         id={id}
@@ -32,11 +34,14 @@ export default function LinkRationaleField({
         disabled={disabled}
         onChange={(e) => onChange(e.target.value)}
         aria-describedby={`${id}-hint`}
+        aria-required={required || undefined}
         data-testid={testId}
         className="ui-focus w-full rounded-md border border-ui-field bg-ui-surface p-2 text-[13px] text-ui-text"
       />
       <p id={`${id}-hint`} className="text-xs text-ui-text-3">
-        {t('ekf.link.rationaleHint', { max: LINK_RATIONALE_MAX })}
+        {t(required ? 'lw.dlg.rationaleRequiredHint' : 'ekf.link.rationaleHint', {
+          max: LINK_RATIONALE_MAX,
+        })}
       </p>
     </div>
   )

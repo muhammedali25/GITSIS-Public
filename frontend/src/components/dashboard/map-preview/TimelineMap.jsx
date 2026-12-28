@@ -40,7 +40,7 @@ export default function TimelineMap({ documents, links, from, to, clearSelection
     setPlaying(false)
     setTime(value)
   }
-  const date = replay ? formatDateTime(new Date(time), { timeZone: 'UTC' }) + ' UTC' : ''
+  const date = replay ? formatDateTime(new Date(time)) : ''
   return (
     <>
       <PreviewGraph

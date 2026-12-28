@@ -40,6 +40,27 @@ export function colName(index) {
   return s;
 }
 
+// Excel üst ve alt bilgi metninin sınırı.
+const MAX_BANNER_CHARS = 255;
+
+/** Yazdırılan her sayfanın üstüne ve altına damga. Metindeki '&' Excel'de komut başlatır, çiftlenir. */
+function bannerXml(banner) {
+  const fit = (limit) => {
+    let out = '';
+    for (const ch of String(banner).replace(/[\r\n]+/g, ' ')) {
+      const part = ch === '&' ? '&&' : ch;
+      if (out.length + part.length > limit) break;
+      out += part;
+    }
+    return out;
+  };
+  // Alt bilgi sayfa numarasını da taşır. Bölüm komutları sınıra dahildir.
+  const [head, bold, tail] = ['&C', '&B', '&R&P / &N'];
+  const top = head + bold + fit(MAX_BANNER_CHARS - head.length - bold.length);
+  const bottom = head + fit(MAX_BANNER_CHARS - head.length - tail.length) + tail;
+  return `<headerFooter><oddHeader>${xmlEscape(top)}</oddHeader><oddFooter>${xmlEscape(bottom)}</oddFooter></headerFooter>`;
+}
+
 // Bicim kimlikleri (styles.xml cellXfs sirasi).
 // 2b-2: UNLOCKED (korumali sayfada duzenlenebilir hucre) ve READONLY (gri, kilitli hucre).
 export const XLSX_STYLE = {
@@ -50,6 +71,7 @@ export const XLSX_STYLE = {
   UNLOCKED: 4,
   READONLY: 5,
   WRAPPED: 6,
+  WRAPPED_HEADER_BLUE: 7,
 };
 
 const STYLES_XML =
@@ -69,7 +91,7 @@ const STYLES_XML =
   '</fills>' +
   '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>' +
   '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
-  '<cellXfs count="7">' +
+  '<cellXfs count="8">' +
   '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>' +
   '<xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>' +
   '<xf numFmtId="0" fontId="1" fillId="3" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>' +
@@ -77,6 +99,7 @@ const STYLES_XML =
   '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyProtection="1"><protection locked="0"/></xf>' +
   '<xf numFmtId="0" fontId="0" fillId="4" borderId="0" xfId="0" applyFill="1"/>' +
   '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>' +
+  '<xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>' +
   '</cellXfs>' +
   '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>' +
   '</styleSheet>';
@@ -102,9 +125,11 @@ export class XlsxStreamWriter {
    * `sheet.merge('A2:A3')` cagrilir. Sayfalar sirayla yazilir (birbirine
    * karistirilamaz).
    * @param {string} name
-   * @param {{ widths?: number[], hiddenCols?: number[], freezeHeader?: boolean, protect?: boolean }} opts
+   * @param {{ widths?: number[], hiddenCols?: number[], freezeHeader?: boolean, freezeFirstColumn?: boolean, autoFilter?: boolean, protect?: boolean, fitToWidth?: boolean, landscape?: boolean, paperSize?: 'A3'|'A4', narrowMargins?: boolean, banner?: string|(() => string) }} opts
    *   hiddenCols: gizlenecek sutun indeksleri (0-tabanli); freezeHeader: ilk satir sabit;
+   *   fitToWidth: yazdırırken tüm sütunları tek sayfa genişliğine sığdır, yüksekliği sınırlama.
    *   protect: sayfa korumasi (parolasiz; UNLOCKED stilindeki hucreler duzenlenebilir).
+   *   banner: üst ve alt bilgideki gizlilik damgası. İşlev verilirse sayfa bitince çağrılır.
    * @param {(sheet:{addRow:Function, merge:Function, rowNumber:()=>number}) => Promise<void>} fill
    */
   async addSheet(name, opts, fill) {
@@ -127,6 +152,7 @@ export class XlsxStreamWriter {
       buf +=
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
         '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
+        (opts?.fitToWidth ? '<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>' : '') +
         (opts?.freezeFirstColumn && opts?.freezeHeader
           ? '<sheetViews><sheetView workbookViewId="0"><pane xSplit="1" ySplit="1" topLeftCell="B2" activePane="bottomRight" state="frozen"/></sheetView></sheetViews>'
           : opts?.freezeHeader
@@ -147,7 +173,7 @@ export class XlsxStreamWriter {
       const sheet = {
         rowNumber: () => rowNo,
         merge: (range) => merges.push(range),
-        addRow: async (values, style = XLSX_STYLE.DEFAULT) => {
+        addRow: async (values, style = XLSX_STYLE.DEFAULT, height) => {
           if (rowNo >= 1048576 || values.length > 16384)
             throw Object.assign(new Error('Excel sayfasının satır veya sütun sınırı aşıldı.'), { status: 413 });
           usedColumns = Math.max(usedColumns, values.length);
@@ -177,7 +203,8 @@ export class XlsxStreamWriter {
               cells += `<c r="${ref}"${s} t="inlineStr"><is><t xml:space="preserve">${text}</t></is></c>`;
             }
           }
-          buf += `<row r="${rowNo}">${cells}</row>`;
+          const size = Number.isFinite(height) && height > 0 ? ` ht="${Math.min(409, height)}" customHeight="1"` : '';
+          buf += `<row r="${rowNo}"${size}>${cells}</row>`;
           await flush();
         },
       };
@@ -190,6 +217,14 @@ export class XlsxStreamWriter {
       if (merges.length) {
         buf += `<mergeCells count="${merges.length}">${merges.map((m) => `<mergeCell ref="${m}"/>`).join('')}</mergeCells>`;
       }
+      if (opts?.narrowMargins)
+        buf += '<pageMargins left="0.3" right="0.3" top="0.4" bottom="0.4" header="0.2" footer="0.2"/>';
+      if (opts?.fitToWidth) {
+        const paper = opts.paperSize === 'A3' ? ' paperSize="8"' : opts.paperSize === 'A4' ? ' paperSize="9"' : '';
+        buf += `<pageSetup${paper} orientation="${opts.landscape ? 'landscape' : 'portrait'}" fitToWidth="1" fitToHeight="0"/>`;
+      }
+      const banner = typeof opts?.banner === 'function' ? opts.banner() : opts?.banner;
+      if (banner) buf += bannerXml(banner);
       buf += '</worksheet>';
       await flush(true);
     });

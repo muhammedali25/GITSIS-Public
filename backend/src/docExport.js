@@ -2,7 +2,12 @@
 //  docExport.js  —  Belirtim DOKUMANI uretimi (DOORS "modul -> dokuman" /
 //  Polarion "LiveDoc export" karsiligi).
 //
-//    GET /api/projects/:pid/export/document
+//    GET  /api/projects/:pid/export/document
+//    POST /api/projects/:pid/export/document/print
+//         Tarayıcıdan yazdırma: PDF yetkisi denetlenir, damga hesaplanır, EXPORT satırı
+//         yazılır, sonra basılacak damga döner. Gövde: documentId, baselineId, include, lang.
+//         Doküman yerine rootId verilirse gereksinim ağacı yazdırılır (null: bütün proje).
+//         Yetki ve satırlar aynı kapsamın HTML çıktısıyla aynıdır.
 //
 //  Gereksinim agacini (Requirement.parentId) agac sirasiyla, numarali
 //  basliklarla gercek bir .docx (WordprocessingML, elle uretilir) ya da tek
@@ -10,13 +15,20 @@
 //
 //  Query:
 //    format      docx (varsayilan) | html | xlsx (özgün çalışma kitabı veya canlı belge tablosu)
+//                | pdf (yalnız doküman; işaretli kopyadan sunucuda üretilir, bkz. sendPdf)
+//    print       pdf icin 1 -> yazdırma: denetim satırı field 'print', dosya satır içi
 //    types       virgulle gereksinim tipleri (varsayilan: hepsi)
 //    rootId      alt agac koku (gereksinim id; kok dahil)
 //    include     tests,links,attributes,history (varsayilan: tests,links)
 //    baselineId  canli veri yerine o baseline/snapshot'tan uret
 //    lang        tr (varsayilan) | en
 //    download    html icin 1 -> attachment (varsayilan inline)
-//    documentId  Faz 1 (IP-1.4): agac yerine bir BELGE KABININ (Document)
+//    cover, toc  0 -> kapak veya içindekiler olmadan (yalnız hazır düzenler; şablon belirliyorsa 400)
+//    content     1 -> xlsx tablosuna başlık, metin ve tablo satırları da eklenir
+//    columns     xlsx tablosunun sütunları (docTableXlsx.TABLE_COLUMNS veya attr:<anahtar>)
+//    inspect     rows -> xlsx tablosunun satır sayıları (dosya ve denetim satırı yok)
+//    inspect     marking -> dosya ve denetim satiri uretmeden basilacak dereceyi JSON doner
+//    documentId Faz 1 (IP-1.4): agac yerine bir BELGE KABININ (Document)
 //                dugum sirasi — gercek basliklar (bolum numarali), bilgi metni
 //                paragraflari, gereksinim ve test maddeleri. types/rootId ile
 //                birlikte kullanilmaz. Belge baseline'ında varsayılan hedef kök belgedir.
@@ -42,37 +54,69 @@ import { sendServerError, logServerError } from './httpErrors.js';
 import { logger } from './logger.js';
 import express from 'express';
 import { randomUUID } from 'node:crypto';
+import { Prisma } from '@prisma/client';
 import { createPrismaClient } from './db.js';
 import { assertClearance, currentClearance, withAccessScope } from './access.js';
 import { assertOfficeExport, isNativeOffice, readOfficeArtifact } from './euroOfficeArtifact.js';
-import { validateOfficeBytes } from './euroOfficeStorage.js';
+import { MAX_OFFICE_BYTES, validateOfficeBytes } from './euroOfficeStorage.js';
 import { isValidClearanceLevel } from './constants.js';
 import { currentModel, TREE_LINK_TYPE, VERIFICATION_LINK_TYPE } from './dataModel.js';
 
 const DOC_LINK_TYPES = [TREE_LINK_TYPE, VERIFICATION_LINK_TYPE];
-import { userPermissions, allowedTypes } from './permissions.js';
+import { userPermissions, allowedTypes, permits } from './permissions.js';
+import { resolveProjectRole } from './projectRoles.js';
+import { assertDocumentExport } from './documentExportAccess.js';
+import { assertPdfMarked, markingFailed, stampOffice } from './officeMarking.js';
+import { cloneRequestContext, jsonOf, runInternal } from './internalExport.js';
+import { APPROVED_STAGES } from './documentStatus.js';
 import { ZipStreamWriter } from './zipUtil.js';
 import { plannedMethodsLabel } from './chainCommon.js';
+import { plainTextOf } from './richText.js';
 import { exportRichText, lossParagraph, lossText, recordLoss, wordMedia } from './wordExportQuality.js';
 import { buildWorkflowModel, builtinWorkflowsFor, effectiveState } from './workflow.js';
 import { docxBlocks, htmlBlocks } from './richRender.js';
-import { collectRichRefs, loadRichContext } from './richRefs.js';
+import { collectRichRefs, hasUnknownRichData, loadRichContext, richRefsClearance } from './richRefs.js';
 import { xmlEscape } from './xlsxStream.js';
-import { exportDocumentTableXlsx } from './docTableExport.js';
+import { localDay, localMinute } from './localTime.js';
+import { MARKS, markLabel, markText } from './markLabels.js';
+import { documentTableRows, exportDocumentTableXlsx } from './docTableExport.js';
+import { TABLE_COLUMNS } from './docTableXlsx.js';
 import { enumLabel, itemTypeLabel } from './reportLabels.js';
 import { effectiveStateMap } from './workflowRoutes.js';
-import { TEST_DESCRIPTION_ATTRIBUTES, TEST_DESCRIPTION_ATTRIBUTE_EN } from './docProfiles.js';
-import { contentHashSql, legacyContentHashSql } from './testRuns.js';
+import { tadDefs, tadEnglish, withTadDefs, tadValues } from './tadFields.js';
+import { itemRichHtml, tadHtml, tadTextKeys } from './tadRich.js';
+import { TadWordCell } from './tadWordCell.js';
+import {
+  contentHashSql,
+  legacyContentHashSql,
+  contentKeySql,
+  runCurrentSql,
+  runIsCurrent,
+  effectiveResultSql,
+  effectiveResult,
+} from './testRuns.js';
 import { checkTdk, isTdk } from './tdkWord.js';
+import { linkedDocuments, referenceTable } from './documentReferences.js';
+import {
+  appendixMarking,
+  appendixRows,
+  appendixTable,
+  isAppendixHeading,
+  prepareAppendixBundle,
+} from './appendixExport.js';
+import { assertWordPublication } from './wordPublicationValidation.js';
+import { sha256, stable } from './docBaselineCapture.js';
 import { loadDocumentNodes, buildOutline } from './specDocuments.js';
 import {
   effectiveOptions,
   planTemplatedExport,
   planVerificationRows,
+  wordHeadingPrefix,
   wordTableOf,
   writeTemplatedDocx,
 } from './templateExport.js';
 import { planFormat, validatedTemplate } from './docxTemplate.js';
+import { documentStatusOf, qdmsGuardOf } from './qdmsGuard.js';
 
 const prisma = createPrismaClient();
 const router = express.Router({ mergeParams: true });
@@ -96,7 +140,7 @@ const MAX_DEPTH = 50;
 // 7a: discussions / reviewStatus yalniz sablonlu (belge kabi) ciktisinda kullanilir.
 const INCLUDE_KEYS = ['tests', 'links', 'attributes', 'history', 'discussions', 'reviewStatus'];
 
-const bad = (msg, status = 400) => Object.assign(new Error(msg), { status });
+const bad = (msg, status = 400, code) => Object.assign(new Error(msg), { status, ...(code ? { code } : {}) });
 
 export const wrap = (fn) => (req, res) =>
   Promise.resolve(fn(req, res)).catch((e) => {
@@ -112,10 +156,15 @@ export const wrap = (fn) => (req, res) =>
       'Content-Security-Policy',
       'X-Classification-Level',
       'X-Template-Source',
+      'X-Template-Version',
     ])
       res.removeHeader(h);
     if (status < 500) return res.status(status).json({ error: e.message, ...(e.code ? { code: e.code } : {}) });
-    sendServerError(res, 'docExport', e, { status });
+    // `expose`: kullanıcının ne yapacağını bilmesi gereken hizmet hatası (PDF dönüştürme).
+    sendServerError(res, 'docExport', e, {
+      status,
+      ...(e.expose ? { body: { error: e.message, code: e.code } } : {}),
+    });
   });
 
 // ---------------------------------------------------------------------------
@@ -123,7 +172,6 @@ export const wrap = (fn) => (req, res) =>
 // ---------------------------------------------------------------------------
 export const L = {
   tr: {
-    locale: 'tr-TR',
     docTitle: 'Gereksinim Belirtim Dokümanı',
     toc: 'İçindekiler',
     summary: 'İzlenebilirlik Özeti',
@@ -149,7 +197,6 @@ export const L = {
     scopeAll: 'Tüm gereksinimler',
     scopeTypes: 'Tipler',
     scopeRoot: 'Kök',
-    marking: 'Gizlilik',
     content: 'İçerik',
     reqCount: 'gereksinim',
     page: 'Sayfa',
@@ -193,12 +240,9 @@ export const L = {
     noTest: 'Test yok',
     liveDoc: 'Güncel veri',
     printHint: 'PDF için tarayıcıda Yazdır > PDF olarak kaydet.',
-    // Dört sınıf; 5 yalnız eski kayıtlarda kalan üst seviyedir ve "Çok Gizli" yazılır.
-    marks: ['Tasnif Dışı', 'Hizmete Özel', 'Gizli', 'Çok Gizli', 'Çok Gizli'],
-    markPrefix: 'GİZLİLİK',
+    ...MARKS.tr,
   },
   en: {
-    locale: 'en-US',
     docTitle: 'Requirements Specification',
     toc: 'Table of Contents',
     summary: 'Traceability Summary',
@@ -224,7 +268,6 @@ export const L = {
     scopeAll: 'All requirements',
     scopeTypes: 'Types',
     scopeRoot: 'Root',
-    marking: 'Classification',
     content: 'Content',
     reqCount: 'requirements',
     page: 'Page',
@@ -268,23 +311,27 @@ export const L = {
     noTest: 'No test',
     liveDoc: 'Live data',
     printHint: 'For PDF use the browser: Print > Save as PDF.',
-    marks: ['Unclassified', 'Restricted', 'Secret', 'Top Secret', 'Top Secret'],
-    markPrefix: 'CLASSIFICATION',
+    ...MARKS.en,
   },
 };
 
-export const markText = (t, level) =>
-  `${t.markPrefix}: ${level} – ${t.marks[level - 1] || level}`.toLocaleUpperCase(t.locale);
-export const markLabel = (t, level) => `${level} – ${t.marks[level - 1] || level}`;
+export { markLabel, markText };
 
 // ---------------------------------------------------------------------------
 //  Sorgu ayristirma
 // ---------------------------------------------------------------------------
+/** Yalnız 0 ve 1 alan sorgu seçeneği. Verilmemişse `fallback`. */
+function flagOf(q, name, fallback) {
+  const value = q[name] === undefined || q[name] === '' ? fallback : String(q[name]);
+  if (value !== '0' && value !== '1') throw bad(`${name} değeri 0 veya 1 olmalıdır.`, 400, 'INVALID_FIELD');
+  return value;
+}
+
 export function parseDocQuery(q = {}) {
   const format = q.format === undefined ? 'docx' : String(q.format).toLowerCase();
   // XLSX dispatch depends on the selected live or frozen document.
-  if (format !== 'docx' && format !== 'html' && format !== 'xlsx')
-    throw bad("format değeri 'docx', 'html' veya 'xlsx' olmalıdır.");
+  if (!['docx', 'html', 'xlsx', 'pdf'].includes(format))
+    throw bad("format değeri 'docx', 'html', 'xlsx' veya 'pdf' olmalıdır.");
 
   let types = null;
   if (q.types !== undefined && String(q.types).trim() !== '') {
@@ -294,7 +341,7 @@ export function parseDocQuery(q = {}) {
       .filter(Boolean);
     const known = currentModel().requirementTypes();
     const unknown = types.filter((x) => !known.includes(x));
-    if (unknown.length) throw bad(`Geçersiz gereksinim tipi: ${unknown.join(', ')}.`);
+    if (unknown.length) throw bad(`Geçersiz gereksinim türü: ${unknown.join(', ')}.`);
     types = new Set(types);
   }
 
@@ -340,8 +387,39 @@ export function parseDocQuery(q = {}) {
   if (isTdk(template) && (!documentId || baselineId || format !== 'docx'))
     throw bad('TDK biçimi için güncel bir doküman ve Word çıktısı seçin.');
 
+  // inspect=marking: dosya üretmeden yalnız çıktıya basılacak dereceyi döndürür.
+  // inspect=rows: canlı dokümanın Excel tablosunda inecek satır sayıları.
+  const inspect = q.inspect === undefined ? null : q.inspect;
+  if (inspect !== null && inspect !== 'marking' && inspect !== 'rows')
+    throw bad("inspect değeri 'marking' veya 'rows' olmalıdır.");
+  if (inspect === 'rows' && (format !== 'xlsx' || !documentId || baselineId))
+    throw bad(
+      lang === 'en'
+        ? 'Row counts are available only for the Excel table of a live document.'
+        : 'Satır sayısı yalnızca canlı dokümanın Excel tablosu için alınır.',
+    );
+  const cover = flagOf(q, 'cover', '1') === '1';
+  const toc = flagOf(q, 'toc', '1') === '1';
+  const content = flagOf(q, 'content', '0') === '1';
+  if (content && format !== 'xlsx') throw bad('content yalnızca Excel tablosunda kullanılır.', 400, 'INVALID_FIELD');
+  // Word çıktısının sütunları effectiveOptions içinde denetlenir.
+  let columns = null;
+  if (format === 'xlsx' && q.columns !== undefined && String(q.columns).trim() !== '') {
+    columns = String(q.columns)
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const unknown = columns.find((c) => !TABLE_COLUMNS.includes(c) && !/^attr:[a-z0-9][a-z0-9_]{0,63}$/i.test(c));
+    if (unknown) throw bad(`Bilinmeyen sütun: ${unknown.slice(0, 40)}`, 400, 'INVALID_FIELD');
+  }
+
   return {
     format,
+    inspect,
+    cover,
+    toc,
+    content,
+    columns,
     types,
     rootId,
     baselineId,
@@ -350,6 +428,7 @@ export function parseDocQuery(q = {}) {
     lang,
     template,
     download: String(q.download ?? '') === '1',
+    print: format === 'pdf' && String(q.print ?? '') === '1',
   };
 }
 
@@ -426,10 +505,10 @@ export function liveSource(pid, { reqTypes, testTypes }) {
         orderBy: [{ order: 'asc' }, { createdAt: 'asc' }],
       });
     },
-    async requirements(ids) {
+    async requirements(ids, { codesOnly = false } = {}) {
       const rows = await prisma.requirement.findMany({
         where: { projectId: pid, id: { in: ids }, type: { in: reqTypes } },
-        select: REQ_SELECT,
+        select: codesOnly ? { id: true, text_id: true } : REQ_SELECT,
       });
       return new Map(rows.map((r) => [r.id, r]));
     },
@@ -469,13 +548,13 @@ export function liveSource(pid, { reqTypes, testTypes }) {
       if (!ids.length) return new Map();
       const level = currentClearance() ?? 1;
       const rows = await prisma.$queryRaw`
-        SELECT DISTINCT ON (r."testCaseId") r."testCaseId" AS "testId", r."result", r."stepResults"
+        SELECT DISTINCT ON (r."testCaseId") r."testCaseId" AS "testId", ${effectiveResultSql} AS result, r."stepResults"
         FROM "TestRun" r
         JOIN "TestCase" t ON t."id" = r."testCaseId"
         WHERE t."projectId" = ${pid} AND r."projectId" = ${pid}
           AND t."deletedAt" IS NULL AND t."clearanceLevel" <= ${level}
           AND t."id" = ANY(${ids}::text[])
-          AND r."contentHash" IN (${contentHashSql('t')}, ${legacyContentHashSql('t')})
+          AND ${runCurrentSql('t')}
         ORDER BY r."testCaseId", r."seq" DESC`;
       return new Map(rows.map((r) => [r.testId, { result: r.result, stepResults: r.stepResults }]));
     },
@@ -721,7 +800,8 @@ export async function snapshotSource(pid, snapshot, liveTypes, frozenTypes = liv
     },
     /**
      * Baseline'ın yakaladığı koşum kayıtlarından, baseline'daki test içeriğine uyan en yeni koşum
-     * (içerik izi SQL'de, canlı hesapla aynı kural). Baseline koşum yakalamadıysa boş harita.
+     * (içerik izi SQL'de, canlı hesapla aynı kural). Yakalanan koşum anahtar taşımaz; anahtar
+     * koşulan tanımın kopyasından hesaplanır (gitsis_run_key). Baseline koşum yakalamadıysa boş harita.
      */
     async lastRuns(ids) {
       if (!ids.length) return new Map();
@@ -736,14 +816,18 @@ export async function snapshotSource(pid, snapshot, liveTypes, frozenTypes = liv
           AND r."entityType" = 'testRun'
           AND t."entityId" = ANY(${ids}::text[])
           AND COALESCE((t.data->>'clearanceLevel')::int, 1) <= ${clr}
-          AND r.data->>'contentHash' IN (
+          AND (gitsis_run_key(r.data->'definitionSnapshot', r.data->>'contentHash') = gitsis_test_key(
+              COALESCE(t.data->>'title', ''), COALESCE(t.data->>'description', ''), COALESCE(t.data->>'preconditions', ''),
+              COALESCE(t.data->>'verificationMethod', ''), COALESCE(t.data->'steps', '[]'::jsonb),
+              COALESCE(t.data->'attributes', '{}'::jsonb))
+            OR r.data->>'contentHash' IN (
             md5(concat_ws(chr(31), COALESCE(t.data->>'title', ''), gitsis_rich_content(COALESCE(t.data->>'description', '')),
               COALESCE(t.data->>'preconditions', ''), COALESCE(t.data->>'verificationMethod', ''),
               COALESCE((t.data->'steps')::text, '[]'))),
             md5(concat_ws(chr(31), COALESCE(t.data->>'title', ''), COALESCE(t.data->>'description', ''),
               COALESCE(t.data->>'preconditions', ''), COALESCE(t.data->>'verificationMethod', ''),
               COALESCE((t.data->'steps')::text, '[]')))
-          )
+          ))
         ORDER BY t."entityId", COALESCE((r.data->>'seq')::int, 0) DESC`;
       return new Map(rows.map((r) => [r.testId, { result: r.result, stepResults: r.stepResults }]));
     },
@@ -988,7 +1072,7 @@ function buildBlock({ entry, row, ctx, links, tests, history, userName, stateNam
     if (history?.length > 10) recordLoss(ctx, 'history');
     block.history = (history || []).slice(0, 10).map((h) => ({
       version: h.version,
-      at: h.changedAt ? new Date(h.changedAt).toISOString().slice(0, 16).replace('T', ' ') : '',
+      at: localMinute(h.changedAt),
       by: userName(h.changedBy),
       status: enumLabel('requirementStatus', h.status || '', ctx.lang),
     }));
@@ -996,11 +1080,44 @@ function buildBlock({ entry, row, ctx, links, tests, history, userName, stateNam
   return block;
 }
 
+// Only the requirement end of a readable Verifies edge can supply a project
+// ID. A frozen external endpoint is valid for its own edge only.
+async function addressedRequirements(source, tests) {
+  const byTest = new Map();
+  if (!tests.size) return byTest;
+  const links = (await source.links([...tests.keys()])).filter(
+    (link) => link.type === VERIFICATION_LINK_TYPE && tests.has(link.toId),
+  );
+  const ids = new Set(links.filter((link) => !link.endpoint).map((link) => link.fromId));
+  const rows = ids.size ? await source.requirements([...ids]) : new Map();
+  for (const { fromId, toId, endpoint } of links) {
+    if (endpoint && endpoint.id !== fromId) continue;
+    const code = (endpoint || rows.get(fromId))?.text_id;
+    if (!code) continue;
+    if (!byTest.has(toId)) byTest.set(toId, new Set());
+    byTest.get(toId).add(code);
+  }
+  for (const [id, codes] of byTest)
+    byTest.set(
+      id,
+      [...codes].sort((a, b) => a.localeCompare(b, 'tr', { numeric: true })),
+    );
+  return byTest;
+}
+
+// Damga secildikten sonra derecesi yukselen kayit, bag ucu veya gorsel dusuk damgayla basilmaz:
+// yazim okumalari damgayi asamaz. Eksik kalan madde, test ve gorsel kayip olarak bildirilir.
+const withinMarking = (ctx, fn) => withAccessScope(Math.min(currentClearance() ?? ctx.marking, ctx.marking), fn);
+
 /**
  * Dokuman govdesini parca parca uretir: her gereksinim icin `emit(block)`.
  * summaryRows (ozet tablosu) ve stats doldurulur.
  */
-export async function forEachBlock({ source, ordered, ctx, emit }) {
+export function forEachBlock(options) {
+  return withinMarking(options.ctx, () => writeBlocks(options));
+}
+
+async function writeBlocks({ source, ordered, ctx, emit }) {
   const { include } = ctx;
   const idToNode = ctx.idToNode;
   const userNames = createUserNames();
@@ -1013,23 +1130,7 @@ export async function forEachBlock({ source, ordered, ctx, emit }) {
     if (itemTests.size && !ctx.testAttrDefs)
       ctx.testAttrDefs = source.testAttributeDefs ? await source.testAttributeDefs() : [];
     const lastRuns = itemTests.size && source.lastRuns ? await source.lastRuns([...itemTests.keys()]) : new Map();
-    // Test maddesinin adreslediği gereksinimler (doğrulama bağı; yalnız okuyanın görebildikleri).
-    const addressed = new Map();
-    if (itemTests.size) {
-      const itemTestSet = new Set(itemTests.keys());
-      const testLinks = (await source.links([...itemTestSet])).filter(
-        (l) => l.type === VERIFICATION_LINK_TYPE && itemTestSet.has(l.toId),
-      );
-      const addressedIds = new Set(testLinks.filter((l) => !l.endpoint).map((l) => l.fromId));
-      const reqRows = addressedIds.size ? await source.requirements([...addressedIds]) : new Map();
-      for (const l of testLinks) {
-        const code = (l.endpoint || reqRows.get(l.fromId))?.text_id;
-        if (!code) continue;
-        if (!addressed.has(l.toId)) addressed.set(l.toId, []);
-        if (!addressed.get(l.toId).includes(code)) addressed.get(l.toId).push(code);
-      }
-      for (const list of addressed.values()) list.sort((a, b) => a.localeCompare(b, 'tr', { numeric: true }));
-    }
+    const addressed = await addressedRequirements(source, itemTests);
     const rows = await source.requirements(ids);
     const idSet = new Set(ids);
     const linkRows = include.has('links') || include.has('tests') ? await source.links(ids) : [];
@@ -1065,19 +1166,17 @@ export async function forEachBlock({ source, ordered, ctx, emit }) {
     // Asama 6: parcadaki ic atif / gorsel kimlikleri toplu cozulur (gizlilik SQL'de).
     const richRefs = collectRichRefs([
       ...[...rows.values()].map((r) => r.description || ''),
-      ...[...itemTests.values()].map((r) => r.description || ''),
+      ...[...itemTests.values()].flatMap((r) => itemRichHtml(r)),
       ...part.filter((e) => e.body).map((e) => e.body),
     ]);
     if (richRefs.itemIds.size + richRefs.docIds.size + richRefs.nodeIds.size > 5000)
       throw tooBig('Bir belge bölümünde çok fazla atıf var. İçeriği daha küçük bölümlere ayırın.');
-    ctx.richChunk = await withAccessScope(Math.min(currentClearance() ?? 1, ctx.marking), () =>
-      loadRichContext(prisma, ctx.projectId, richRefs, ctx.perms || null, {
-        fileBudget: {
-          count: ctx.imageBudget.maxCount - ctx.imageBudget.count,
-          bytes: ctx.imageBudget.maxBytes - ctx.imageBudget.bytes,
-        },
-      }),
-    );
+    ctx.richChunk = await loadRichContext(prisma, ctx.projectId, richRefs, ctx.perms || null, {
+      fileBudget: {
+        count: ctx.imageBudget.maxCount - ctx.imageBudget.count,
+        bytes: ctx.imageBudget.maxBytes - ctx.imageBudget.bytes,
+      },
+    });
     if (source.snapshot || ctx.qdms) await useFrozenReferences(ctx);
     // 7a: sablonlu cikti ek bilgi (tartisma, gozden gecirme durumu) parca basina toplu okur.
     const extra = ctx.enrich ? await ctx.enrich(ids, part) : null;
@@ -1087,7 +1186,8 @@ export async function forEachBlock({ source, ordered, ctx, emit }) {
         const sb = structuralBlock(entry, ctx, itemTests, addressed, lastRuns);
         if (sb)
           await emit({ ...sb, nodeId: entry.node.id, nodeVersion: entry.node.version, bodyHtml: entry.body ?? null });
-        else if (entry.kind !== 'testItem' && entry.body) recordLoss(ctx, 'missing');
+        // Canli ana hatta yalniz okunabilen testler vardir; bulunamayan test ciktidan sessizce dusmez.
+        else if (entry.kind === 'testItem' ? !source.snapshot && !ctx.qdms : entry.body) recordLoss(ctx, 'missing');
         continue;
       }
       const row = rows.get(entry.node.id);
@@ -1156,6 +1256,7 @@ export async function forEachBlock({ source, ordered, ctx, emit }) {
         plannedMethod: row.plannedVerificationMethod || null,
         up: up.map((x) => x.node.text_id),
         down: down.map((x) => x.node.text_id),
+        traceSuspect: links.some((x) => x.suspect),
         tests: testList.map((x) => `${x.code} (${x.verification || '-'}${x.suspect ? ' / ' + ctx.t.suspect : ''})`),
       });
       await emit(block);
@@ -1166,10 +1267,23 @@ export async function forEachBlock({ source, ordered, ctx, emit }) {
 /** Faz 1: belge kabindaki gereksinim disi dugumun yazdirilabilir blogu. */
 function structuralBlock(entry, ctx, tests, addressed = new Map(), lastRuns = new Map()) {
   if (entry.kind === 'heading')
-    return { kind: 'heading', number: entry.number, depth: entry.depth, title: entry.node.title, key: entry.key };
+    return {
+      kind: 'heading',
+      number: entry.number,
+      clauseNo: entry.clauseNo || '',
+      depth: entry.depth,
+      title: entry.node.title,
+      key: entry.key,
+      ...(entry.attributes && { attributes: entry.attributes }),
+    };
   if (entry.kind === 'text' || entry.kind === 'clause') {
     const description = exportRichText(entry.body, ctx);
-    if (!description.blocks.length) return null;
+    // A deliberately cleared text node still owns its template paragraph.
+    // Keep the normal missing-content warning for non-empty, unreadable HTML.
+    if (!description.blocks.length) {
+      const emptyText = entry.kind === 'text' && !(entry.body ?? '').replace(/<\/?p>/gi, '').trim();
+      if (!emptyText || !ctx.tdk || ctx.wordCover?.purposeKey !== ctx.tdk) return null;
+    }
     return { kind: 'text', depth: entry.depth, clauseNo: entry.clauseNo || '', description };
   }
   if (entry.kind === 'testItem') {
@@ -1182,11 +1296,21 @@ function structuralBlock(entry, ctx, tests, addressed = new Map(), lastRuns = ne
     );
     const bag = tc.attributes && typeof tc.attributes === 'object' ? tc.attributes : {};
     const attributes = [];
-    for (const def of ctx.testAttrDefs || []) {
+    const tadKeys = Object.create(null);
+    const richTad = Object.create(null);
+    const richField = (value) => {
+      const html = tadHtml(value);
+      return html === null ? undefined : exportRichText(html, ctx);
+    };
+    richTad.preconditions = richField(tc.preconditions);
+    for (const def of withTadDefs(ctx.testAttrDefs || [], bag, { forExport: true })) {
       const v = attrDisplay(def, bag[def.key], ctx.t);
       if (v === '') continue;
-      const seed = TEST_DESCRIPTION_ATTRIBUTES.find((a) => a.key === def.key && a.label === def.label);
-      attributes.push([ctx.lang === 'en' && seed ? TEST_DESCRIPTION_ATTRIBUTE_EN[def.key] : def.label || def.key, v]);
+      const seed = tadDefs.find((a) => a.key === def.key && a.label === def.label);
+      const label = ctx.lang === 'en' && seed ? tadEnglish[def.key] : def.label || def.key;
+      attributes.push([label, v]);
+      if (def.key.startsWith('tad_') || tadTextKeys.includes(def.key)) tadKeys[label] = def.key;
+      if (tadTextKeys.includes(def.key)) richTad[def.key] = richField(v);
     }
     return {
       kind: 'testItem',
@@ -1203,6 +1327,8 @@ function structuralBlock(entry, ctx, tests, addressed = new Map(), lastRuns = ne
         .map((step, index) => ({
           action: String(step?.action || '').trim(),
           expected: String(step?.expected || '').trim(),
+          actionRich: richField(step?.action),
+          expectedRich: richField(step?.expected),
           // "Son Sonuç": yalnız geçerli (bayat olmayan) koşum varsa; adım kaydı yoksa Koşulmadı, koşum yoksa null.
           // Yalniz kosumda KAYDEDILMIS adim sonucu yazilir; adim sonucu girilmemis gecerli
           // kosum "Kosulmadi" diye gosterilmez (hucre "—" kalir).
@@ -1210,6 +1336,9 @@ function structuralBlock(entry, ctx, tests, addressed = new Map(), lastRuns = ne
         }))
         .filter((step) => step.action || step.expected),
       attributes,
+      tad: tadValues(bag),
+      tadKeys,
+      richTad,
       addressed: addressed.get(entry.testCaseId) || [],
     };
   }
@@ -1241,9 +1370,12 @@ const pStyle = (id) => `<w:pStyle w:val="${id}"/>`;
 
 export function docxCell(width, content, { shade, bold, style = 'Cell' } = {}) {
   const text = Array.isArray(content) ? content : [content];
-  const paras = text
-    .map((c) => wpara(c === '' || c == null ? '' : wrun(String(c), bold ? '<w:b/>' : '', true), pStyle(style)))
-    .join('');
+  const paras =
+    content instanceof TadWordCell
+      ? content.paragraphs(width, style)
+      : text
+          .map((c) => wpara(c === '' || c == null ? '' : wrun(String(c), bold ? '<w:b/>' : '', true), pStyle(style)))
+          .join('');
   return (
     `<w:tc><w:tcPr><w:tcW w:w="${width}" w:type="dxa"/>` +
     (shade ? `<w:shd w:val="clear" w:fill="${shade}"/>` : '') +
@@ -1269,7 +1401,7 @@ export function* docxTableParts(widths, rows, { headerRow = false, style = 'Cell
     }
     let xml = isHead ? '<w:tr><w:trPr><w:cantSplit/><w:tblHeader/></w:trPr>' : '<w:tr>';
     cells.forEach((c, ci) => {
-      const spec = c && typeof c === 'object' && !Array.isArray(c) ? c : { v: c };
+      const spec = c && typeof c === 'object' && !Array.isArray(c) && !(c instanceof TadWordCell) ? c : { v: c };
       xml += docxCell(widths[ci], spec.v, {
         shade: spec.shade || (isHead ? 'D9E2F3' : undefined),
         bold: spec.bold || isHead,
@@ -1288,6 +1420,31 @@ export function docxTable(widths, rows, options) {
 }
 
 export const LABEL_SHADE = 'EDEDED';
+
+// A manually placed matrix can precede some of its requirements. Stream the
+// body as usual; resolve only those later links through the same scoped source.
+export async function traceAtHeading(ctx, nodeId) {
+  const index = ctx.ordered.findIndex((e) => e.kind === 'heading' && e.node.id === nodeId);
+  const rest = ctx.ordered
+    .slice(index + 1)
+    .filter((e) => e.kind === 'requirement')
+    .map((e) => e.node.id);
+  if (index < 0 || !rest.length || ctx.source.snapshot || ctx.qdms || !ctx.include.has('links')) return ctx.summary;
+  const links = (await withinMarking(ctx, () => ctx.source.links(rest))).filter((l) => l.type === TREE_LINK_TYPE);
+  const endpoints = new Set(links.flatMap((l) => [l.fromId, l.toId]));
+  const codes = new Map();
+  for (const ids of chunksOf([...endpoints], 5000)) {
+    const rows = await withinMarking(ctx, () => ctx.source.requirements(ids, { codesOnly: true }));
+    for (const [id, row] of rows) codes.set(id, row.text_id);
+  }
+  const items = [...ctx.summary];
+  for (const link of links) {
+    const parent = codes.get(link.fromId);
+    const child = codes.get(link.toId);
+    if (parent && child) items.push({ code: parent, down: [child], traceSuspect: link.isSuspect });
+  }
+  return items;
+}
 
 /** Ozet tablosu sutunlari (include bayraklarina gore). */
 export function summaryColumns(ctx) {
@@ -1323,16 +1480,25 @@ const stepResultLabel = (step, t) => (step.lastResult ? t.stepResults[step.lastR
  */
 export function docxTestDetails(block, media, t) {
   let out = '';
+  const body = (value, rich) =>
+    rich
+      ? docxDescription(rich, media, t)
+      : String(value)
+          .split(/\r?\n/)
+          .filter((line) => line.trim())
+          .map((line) => wpara(wrun(line.trim())))
+          .join('');
+  const cell = (value, rich) => (rich ? new TadWordCell((opts) => docxDescription(rich, media, t, opts)) : value);
   if (block.description?.blocks?.length) out += docxDescription(block.description, media, t);
   if (block.preconditions) {
     out += wpara(wrun(t.preconditions, '<w:b/>'), pStyle('Label'));
-    for (const line of block.preconditions.split(/\r?\n/)) if (line.trim()) out += wpara(wrun(line.trim()));
+    out += body(block.preconditions, block.richTad?.preconditions);
   }
   if (block.addressed?.length)
     out += wpara(wrun(t.addressed, '<w:b/>'), pStyle('Label')) + wpara(wrun(block.addressed.join(', ')));
   for (const [label, value] of block.attributes || []) {
     out += wpara(wrun(label, '<w:b/>'), pStyle('Label'));
-    for (const line of String(value).split(/\r?\n/)) if (line.trim()) out += wpara(wrun(line.trim()));
+    out += body(value, block.richTad?.[block.tadKeys?.[label]]);
   }
   if (block.steps?.length)
     out +=
@@ -1343,8 +1509,8 @@ export function docxTestDetails(block, media, t) {
           [t.stepNo, t.stepAction, t.stepExpected, t.stepLastResult],
           ...block.steps.map((step, index) => [
             String(index + 1),
-            step.action,
-            step.expected,
+            cell(step.action, step.actionRich),
+            cell(step.expected, step.expectedRich),
             stepResultLabel(step, t),
           ]),
         ],
@@ -1359,10 +1525,76 @@ export function docxDescription(desc, media, t, opts = {}) {
   return xml;
 }
 
+const attributesXml = (block, t) =>
+  block.attributes.length
+    ? wpara(wrun(t.attributes, '<w:b/>'), pStyle('Label')) +
+      docxTable(
+        [2800, 6838],
+        block.attributes.map(([k, v]) => [{ v: k, shade: LABEL_SHADE, bold: true }, v]),
+      )
+    : '';
+
+const historyXml = (block, t) =>
+  block.history.length
+    ? wpara(wrun(t.history, '<w:b/>'), pStyle('Label')) +
+      docxTable(
+        [1200, 2600, 3238, 2600],
+        [
+          [t.version, t.changedAt, t.changedBy, t.status],
+          ...block.history.map((h) => [`v${h.version}`, h.at, h.by, h.status]),
+        ],
+        { headerRow: true },
+      )
+    : '';
+
+// Başlık metnin başıysa ayrıca yazılmaz, metnin tamamı hemen altındadır.
+const textKey = (s) =>
+  String(s || '')
+    .normalize('NFC')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLocaleLowerCase('tr');
+export function sameAsText(title, description) {
+  const head = textKey(title).replace(/\s*…$/, '');
+  return Boolean(head) && textKey(plainTextOf(description)).startsWith(head);
+}
+const itemHeading = (block) =>
+  block.code + (block.title && !sameAsText(block.title, block.description) ? ` — ${block.title}` : '');
+
+/** Sade madde: kod ve başlık, metin, dolu alanlar tek satırda. Tam tablo `layout=detailed` ile alınır. */
+export function docxSimpleRequirement(block, media, t, lang) {
+  const small = '<w:sz w:val="18"/>';
+  const mark = (x) => (x.suspect ? `${x.code} (${t.suspect})` : x.code);
+  const linked = (dir) => block.links.filter((x) => x.dir === dir).map(mark);
+  const level = block.row?.clearanceLevel || 1;
+  const en = lang === 'en';
+  const parts = [
+    [en ? 'Verification method' : 'Doğrulama yöntemi', plannedMethodsLabel(block.row?.plannedVerificationMethod, lang)],
+    [en ? 'Tests' : 'Testler', block.tests.map(mark).join(', ')],
+    [en ? 'Parent' : 'Üst', linked('up').join(', ')],
+    [en ? 'Child' : 'Alt', linked('down').join(', ')],
+    [t.clearance, level > 1 ? markLabel(t, level) : ''],
+  ].filter(([, value]) => value);
+  return (
+    wpara(wrun(itemHeading(block), '<w:b/>'), pStyle('Label')) +
+    docxDescription(block.description, media, t) +
+    (parts.length
+      ? wpara(
+          parts
+            .map(([name, value], i) => wrun(`${i ? ' · ' : ''}${name}: `, `<w:b/>${small}`) + wrun(value, small))
+            .join(''),
+          pStyle('Body'),
+        )
+      : '') +
+    attributesXml(block, t) +
+    historyXml(block, t)
+  );
+}
+
 export function docxRequirement(block, media, t, tocId, { asItem = false } = {}) {
   const level = Math.min(block.depth + 1, 9);
   const heading = asItem
-    ? `${block.code}${block.title ? ` — ${block.title}` : ''}`
+    ? itemHeading(block)
     : `${block.number}  ${block.code}${block.title ? ` — ${block.title}` : ''}`;
   let xml = asItem
     ? wpara(wrun(heading, '<w:b/>'), pStyle('Label'))
@@ -1390,13 +1622,7 @@ export function docxRequirement(block, media, t, tocId, { asItem = false } = {})
     xml += wpara(wrun(t.description, '<w:b/>'), pStyle('Label'));
     xml += docxDescription(block.description, media, t);
   }
-  if (block.attributes.length) {
-    xml += wpara(wrun(t.attributes, '<w:b/>'), pStyle('Label'));
-    xml += docxTable(
-      [2800, 6838],
-      block.attributes.map(([k, v]) => [{ v: k, shade: LABEL_SHADE, bold: true }, v]),
-    );
-  }
+  xml += attributesXml(block, t);
   if (block.tests.length) {
     xml += wpara(wrun(t.tests, '<w:b/>'), pStyle('Label'));
     xml += docxTable(
@@ -1429,18 +1655,7 @@ export function docxRequirement(block, media, t, tocId, { asItem = false } = {})
       { headerRow: true },
     );
   }
-  if (block.history.length) {
-    xml += wpara(wrun(t.history, '<w:b/>'), pStyle('Label'));
-    xml += docxTable(
-      [1200, 2600, 3238, 2600],
-      [
-        [t.version, t.changedAt, t.changedBy, t.status],
-        ...block.history.map((h) => [`v${h.version}`, h.at, h.by, h.status]),
-      ],
-      { headerRow: true },
-    );
-  }
-  return xml;
+  return xml + historyXml(block, t);
 }
 
 /** Faz 1: belge kabi modunda baslik / metin / test maddesi (DOCX). */
@@ -1448,7 +1663,7 @@ export function docxStructural(block, media, t, tocId) {
   if (block.kind === 'heading') {
     const level = Math.min(block.depth + 1, 9);
     return wpara(
-      `<w:bookmarkStart w:id="${tocId}" w:name="_Toc${tocId}"/>${wrun(`${block.number}  ${block.title}`)}<w:bookmarkEnd w:id="${tocId}"/>`,
+      `<w:bookmarkStart w:id="${tocId}" w:name="_Toc${tocId}"/>${wrun(wordHeadingPrefix(block.number, block.title) + block.title)}<w:bookmarkEnd w:id="${tocId}"/>`,
       pStyle(`Heading${level}`),
     );
   }
@@ -1645,23 +1860,22 @@ async function writeDocx(res, ctx, editorSource = false) {
       await out.w('<w:p><w:r><w:br w:type="page"/></w:r></w:p>');
 
       // --- Icindekiler (statik sonuc + guncellenebilir TOC alani) -----------
-      await out.w(wpara(wrun(t.toc), pStyle('TOCHeading')));
       const tocEntries = ordered
         .map((e, i) => ({ e, id: i + 1 }))
         .filter(({ e }) => e.depth < TOC_DEPTH && (!ctx.documentMode || e.kind === 'heading'));
       const tocLine = (e, id) =>
         `<w:hyperlink w:anchor="_Toc${id}" w:history="1">${wrun(
           e.kind === 'heading'
-            ? `${e.number}  ${e.node.title}`
+            ? wordHeadingPrefix(e.number, e.node.title) + e.node.title
             : `${e.number}  ${e.node.text_id}${e.node.title ? ` — ${e.node.title}` : ''}`,
         )}</w:hyperlink>`;
       const fieldBegin =
         '<w:r><w:fldChar w:fldCharType="begin" w:dirty="true"/></w:r>' +
         `<w:r><w:instrText xml:space="preserve"> TOC \\o "1-${TOC_DEPTH}" \\h \\z \\u </w:instrText></w:r>` +
         '<w:r><w:fldChar w:fldCharType="separate"/></w:r>';
-      if (tocEntries.length === 0) {
-        await out.w(wpara(`${fieldBegin}<w:r><w:fldChar w:fldCharType="end"/></w:r>`));
-      } else {
+      // Başlığı olmayan dokümanda boş "İçindekiler" sayfası basılmaz.
+      if (tocEntries.length > 0) {
+        await out.w(wpara(wrun(t.toc), pStyle('TOCHeading')));
         for (let i = 0; i < tocEntries.length; i++) {
           const { e, id } = tocEntries[i];
           await out.w(
@@ -1669,8 +1883,8 @@ async function writeDocx(res, ctx, editorSource = false) {
           );
         }
         await out.w(wpara('<w:r><w:fldChar w:fldCharType="end"/></w:r>'));
+        await out.w('<w:p><w:r><w:br w:type="page"/></w:r></w:p>');
       }
-      await out.w('<w:p><w:r><w:br w:type="page"/></w:r></w:p>');
     }
     // --- Govde -------------------------------------------------------------
     let seq = 0;
@@ -1683,10 +1897,13 @@ async function writeDocx(res, ctx, editorSource = false) {
         const tocId = ctx.tocIdOf.get(block.key ?? block.number) ?? 100000 + seq;
         if (block.kind) await out.w(docxStructural(block, media, t, tocId));
         else await out.w(docxRequirement(block, media, t, tocId, { asItem: ctx.documentMode }));
+        if (block.kind === 'heading' && isAppendixHeading(block.title)) await out.w(takeAppendices(ctx));
       },
     });
 
     if (!editorSource) {
+      if (ctx.referenceXml) await out.w(ctx.referenceXml);
+      if (ctx.appendices?.length) await out.w(takeAppendices(ctx, true));
       await out.w(lossParagraph(ctx));
       // --- Izlenebilirlik ozeti ----------------------------------------------
       await out.w(wpara(wrun(t.summary), pStyle('Heading1')));
@@ -1718,7 +1935,10 @@ async function writeDocx(res, ctx, editorSource = false) {
     // --- Bolum ozellikleri: A4, ust/alt bilgi ------------------------------
     await out.w(
       '<w:sectPr><w:headerReference w:type="default" r:id="rIdHeader1"/><w:footerReference w:type="default" r:id="rIdFooter1"/>' +
-        '<w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1418" w:right="1134" w:bottom="1418" w:left="1134" w:header="567" w:footer="567" w:gutter="0"/></w:sectPr>',
+        (ctx.q.orientation === 'landscape'
+          ? '<w:pgSz w:w="16838" w:h="11906" w:orient="landscape"/>'
+          : '<w:pgSz w:w="11906" w:h="16838"/>') +
+        '<w:pgMar w:top="1418" w:right="1134" w:bottom="1418" w:left="1134" w:header="567" w:footer="567" w:gutter="0"/></w:sectPr>',
     );
     await out.w('</w:body></w:document>');
     await out.flush();
@@ -1802,36 +2022,43 @@ thead th{background:#d9e2f3}
 
 function htmlTestDetails(block, t) {
   let out = '';
+  const body = (value, rich) =>
+    rich
+      ? htmlBlocks(rich, ctxHtmlOpts(block))
+      : String(value)
+          .split(/\r?\n/)
+          .filter((line) => line.trim())
+          .map((line) => `<p>${escHtml(line.trim())}</p>`)
+          .join('');
   if (block.description?.blocks?.length)
     out += `<div class="desc">${htmlBlocks(block.description, ctxHtmlOpts(block))}</div>`;
   if (block.preconditions)
-    out += `<div class="label">${escHtml(t.preconditions)}</div>${block.preconditions
-      .split(/\r?\n/)
-      .filter((line) => line.trim())
-      .map((line) => `<p>${escHtml(line.trim())}</p>`)
-      .join('')}`;
+    out +=
+      `<div class="label">${escHtml(t.preconditions)}</div>` + body(block.preconditions, block.richTad?.preconditions);
   if (block.addressed?.length)
     out += `<div class="label">${escHtml(t.addressed)}</div><p>${escHtml(block.addressed.join(', '))}</p>`;
   for (const [label, value] of block.attributes || [])
-    out += `<div class="label">${escHtml(label)}</div>${String(value)
-      .split(/\r?\n/)
-      .filter((line) => line.trim())
-      .map((line) => `<p>${escHtml(line.trim())}</p>`)
-      .join('')}`;
+    out += `<div class="label">${escHtml(label)}</div>` + body(value, block.richTad?.[block.tadKeys?.[label]]);
   if (block.steps?.length)
     out += `<div class="label">${escHtml(t.procedure)}</div>${htmlTable(
       [t.stepNo, t.stepAction, t.stepExpected, t.stepLastResult],
       block.steps.map((step, index) => [String(index + 1), step.action, step.expected, stepResultLabel(step, t)]),
+      {
+        renderCell: (value, i, row) => {
+          const rich = i === 1 ? block.steps[row].actionRich : i === 2 ? block.steps[row].expectedRich : null;
+          return rich ? htmlBlocks(rich, ctxHtmlOpts(block)) : escHtml(value);
+        },
+      },
     )}`;
   return out;
 }
 
-function htmlTable(head, rows, { keyCol = false } = {}) {
+function htmlTable(head, rows, { keyCol = false, renderCell = escHtml } = {}) {
   let h = '<table>';
   if (head) h += `<thead><tr>${head.map((c) => `<th>${escHtml(c)}</th>`).join('')}</tr></thead>`;
   h += '<tbody>';
-  for (const r of rows) {
-    h += `<tr>${r.map((c, i) => `<${keyCol && i % 2 === 0 ? 'td class="k"' : 'td'}>${escHtml(c)}</td>`).join('')}</tr>`;
+  for (const [row, r] of rows.entries()) {
+    h += `<tr>${r.map((c, i) => `<${keyCol && i % 2 === 0 ? 'td class="k"' : 'td'}>${renderCell(c, i, row)}</td>`).join('')}</tr>`;
   }
   return `${h}</tbody></table>`;
 }
@@ -1857,7 +2084,7 @@ function htmlStructural(block, t, anchor) {
 function htmlRequirement(block, t, anchor, { asItem = false } = {}) {
   const level = Math.min(block.depth + 2, 6);
   let h = asItem
-    ? `<section class="req"><div class="label" id="${anchor}"><b>${escHtml(block.code)}${block.title ? ` — ${escHtml(block.title)}` : ''}</b></div>`
+    ? `<section class="req"><div class="label" id="${anchor}"><b>${escHtml(itemHeading(block))}</b></div>`
     : `<section class="req"><h${level} id="${anchor}">${escHtml(block.number)}&nbsp; ${escHtml(block.code)}${block.title ? ` — ${escHtml(block.title)}` : ''}</h${level}>`;
   const f = block.fields;
   const grid = [];
@@ -1907,7 +2134,7 @@ function htmlRequirement(block, t, anchor, { asItem = false } = {}) {
   return `${h}</section>`;
 }
 
-async function writeHtml(res, ctx) {
+async function writeHtml(res, ctx, beforeEnd) {
   const { t, ordered, marking, meta } = ctx;
   const write = async (s) => {
     if (!res.write(s)) await new Promise((resolve) => res.once('drain', resolve));
@@ -1943,10 +2170,13 @@ async function writeHtml(res, ctx) {
         : '') +
       '</section>',
   );
-  await out.w(`<nav class="toc"><h1>${escHtml(t.toc)}</h1><ul>`);
+  // Başlığı olmayan dokümanda boş "İçindekiler" sayfası basılmaz.
+  const listed = (e) => e.depth < TOC_DEPTH && (!ctx.documentMode || e.kind === 'heading');
+  const hasToc = ordered.some(listed);
+  if (hasToc) await out.w(`<nav class="toc"><h1>${escHtml(t.toc)}</h1><ul>`);
   for (let i = 0; i < ordered.length; i++) {
     const e = ordered[i];
-    if (e.depth >= TOC_DEPTH || (ctx.documentMode && e.kind !== 'heading')) continue;
+    if (!listed(e)) continue;
     const label =
       e.kind === 'heading'
         ? escHtml(e.node.title)
@@ -1955,7 +2185,7 @@ async function writeHtml(res, ctx) {
       `<li style="margin-left:${e.depth * 1.2}em"><a href="#r${i + 1}">${escHtml(e.number)}&nbsp; ${label}</a></li>`,
     );
   }
-  await out.w('</ul></nav>');
+  if (hasToc) await out.w('</ul></nav>');
 
   await forEachBlock({
     source: ctx.source,
@@ -1966,9 +2196,16 @@ async function writeHtml(res, ctx) {
       block._htmlOpts = { anchorOf: (id) => ctx.itemAnchor?.get(id) || null };
       if (block.kind) await out.w(htmlStructural(block, t, anchor));
       else await out.w(htmlRequirement(block, t, anchor, { asItem: ctx.documentMode }));
+      if (block.kind === 'heading' && isAppendixHeading(block.title)) await out.w(takeAppendices(ctx));
     },
   });
 
+  if (ctx.appendices?.length) await out.w(takeAppendices(ctx, true));
+  if (ctx.referenceTable) {
+    const { headings, rows } = ctx.referenceTable;
+    await out.w('<h1>' + (ctx.lang === 'en' ? 'Linked documents' : 'Bağlı dokümanlar') + '</h1>');
+    await out.w(htmlTable(headings, rows));
+  }
   const cols = summaryColumns(ctx);
   if (lossText(ctx)) await out.w(`<p><strong>${escHtml(lossText(ctx))}</strong></p>`);
   await out.w(`<section><h1>${escHtml(t.summary)}</h1>`);
@@ -1978,6 +2215,7 @@ async function writeHtml(res, ctx) {
       ctx.summary.map((r) => cols.map((c) => c.get(r))),
     ),
   );
+  await beforeEnd();
   await out.w('</section></body></html>');
   await out.flush();
   // res.end() route'ta: once EXPORT denetim satiri yazilir (istemci yaniti
@@ -1988,6 +2226,18 @@ async function writeHtml(res, ctx) {
 //  Yardimcilar
 // ---------------------------------------------------------------------------
 const TR_ASCII = { İ: 'I', ı: 'i', Ş: 'S', ş: 's', Ğ: 'G', ğ: 'g', Ü: 'U', ü: 'u', Ö: 'O', ö: 'o', Ç: 'C', ç: 'c' };
+export function takeAppendices(ctx, standalone = false) {
+  if (!ctx.appendices?.length || ctx.appendicesRendered) return '';
+  ctx.appendicesRendered = true;
+  const title = ctx.lang === 'en' ? 'Appendices' : 'Ekler';
+  const [head, ...rows] = appendixTable(ctx.appendices, ctx.lang);
+  if (ctx.appendixHtml) return (standalone ? '<h1>' + title + '</h1>' : '') + htmlTable(head, rows);
+  return (
+    (standalone ? wpara(wrun(title), pStyle('Heading1')) : '') +
+    docxTable([800, 2400, 4900, 1500], [head, ...rows], { headerRow: true })
+  );
+}
+
 export function safeFileName(name) {
   // Türkçe harfler önce Latin karşılığına çevrilir ("TİD" → "TID", "Şartname" → "Sartname"); kalan
   // aksanlar NFKD sonrası atılır. Önceden birleşik işaretler alt çizgiye dönüşüyordu ("TI_D").
@@ -2001,13 +2251,25 @@ export function safeFileName(name) {
   return base || 'project';
 }
 
-export async function writeAudit(pid, req, entry) {
+export async function writeAudit(pid, req, { documentId, baselineId, ...entry }, { required = false } = {}) {
+  if (req.method === 'HEAD') return;
+  // Use the same live document identity as table exports. A frozen export
+  // retains its snapshot identity so the reader can check version visibility.
+  const entityId = baselineId ?? documentId ?? null;
   try {
     await prisma.auditLog.create({
-      data: { projectId: pid, action: 'EXPORT', entityType: 'document', actor: req.auth?.userId ?? null, ...entry },
+      data: {
+        projectId: pid,
+        action: 'EXPORT',
+        entityType: 'document',
+        entityId,
+        actor: req.auth?.userId ?? null,
+        ...entry,
+      },
     });
   } catch (e) {
     logger.error('docExport.audit_failed', { err: e });
+    if (documentId || required) throw e;
   }
 }
 
@@ -2078,7 +2340,7 @@ export function signatureTableRows(t, signatures) {
     x.meaning,
     x.name,
     x.decision ? `${t.sigDecisions[x.decision] || x.decision}${x.comment ? ` — ${x.comment}` : ''}` : t.sigPending,
-    x.signedAt ? new Date(x.signedAt).toISOString().replace('T', ' ').slice(0, 16) : '',
+    localMinute(x.signedAt),
     x.hash ? `${x.hash.slice(0, 16)}…` : '',
   ]);
 }
@@ -2099,7 +2361,15 @@ export function documentEntries(nodes, skeleton) {
       const r = byId.get(n.requirementId);
       if (r) ordered.push({ kind: 'requirement', node: r, depth: n.depth, number: n.sectionNumber, key });
     } else if (n.kind === 'heading')
-      ordered.push({ kind: 'heading', node: stub, depth: n.depth, number: n.number, key });
+      ordered.push({
+        kind: 'heading',
+        node: stub,
+        clauseNo: n.clauseNo,
+        depth: n.depth,
+        number: n.number,
+        key,
+        ...(n.attributes?.tadCategory && { attributes: { tadCategory: n.attributes.tadCategory } }),
+      });
     else if (n.kind === 'testItem')
       ordered.push({
         kind: 'testItem',
@@ -2155,7 +2425,8 @@ export function exportContext({
     requirementCount: docRow ? ordered.filter((e) => e.kind === 'requirement').length : undefined,
     projectName: project.name,
     author,
-    date: now.toLocaleString(q.lang === 'en' ? 'en-GB' : 'tr-TR', { hour12: false }),
+    date: localMinute(now),
+    day: localDay(now),
     iso: now.toISOString().replace(/\.\d+Z$/, 'Z'),
     baselineLabel: source.label,
     scopeText: scopeParts.length ? scopeParts.join('; ') : t.scopeAll,
@@ -2201,39 +2472,55 @@ function capturedRuns(tests, runs, db = prisma) {
   const byTest = new Map();
   for (const run of runs) {
     if (!byTest.has(run.testCaseId)) byTest.set(run.testCaseId, []);
-    byTest.get(run.testCaseId).push(run);
+    byTest.get(run.testCaseId).push({ ...run, result: effectiveResult(run) });
   }
   return async (ids, allAttempts = false) => {
     const input = ids
       .filter((id) => byTest.has(id))
       .map((id) => {
-        const { title, description, preconditions, verificationMethod, steps } = byId.get(id);
-        return { id, title, description, preconditions, verificationMethod, steps };
+        const { title, description, preconditions, verificationMethod, steps, attributes } = byId.get(id);
+        // Match the captured TAD definition, never a newer live test. Older snapshots have no TAD fields.
+        return { id, title, description, preconditions, verificationMethod, steps, attributes: attributes ?? {} };
       });
     const results = new Map();
     if (!input.length) return allAttempts ? [] : results;
     const hashes = await db.$queryRaw`
-      SELECT t.id, ${contentHashSql('t')} AS h, ${legacyContentHashSql('t')} AS lh
+      SELECT t.id, ${contentHashSql('t')} AS h, ${legacyContentHashSql('t')} AS lh, ${contentKeySql('t')} AS k
       FROM jsonb_to_recordset(${JSON.stringify(input)}::jsonb)
-        AS t(id text, title text, description text, preconditions text, "verificationMethod" text, steps jsonb)`;
+        AS t(id text, title text, description text, preconditions text, "verificationMethod" text, steps jsonb, attributes jsonb)`;
+    // Yakalanan koşum contentKey taşımaz. Yalnız özeti tutmayanların anahtarı, koşulan
+    // tanımın kopyasından hesaplanır: biçim değişikliği koşumu bayatlatmaz.
+    const other = hashes.flatMap(({ id, h, lh }) =>
+      byTest
+        .get(id)
+        .filter((run) => run.contentHash !== h && run.contentHash !== lh && run.definitionSnapshot)
+        .map((run) => ({ seq: run.seq, def: run.definitionSnapshot, hash: run.contentHash })),
+    );
+    const keys = new Map(
+      other.length
+        ? (
+            await db.$queryRaw`SELECT r.seq, gitsis_run_key(r.def, r.hash) AS k
+              FROM jsonb_to_recordset(${JSON.stringify(other)}::jsonb) AS r(seq int, def jsonb, hash text)`
+          ).map((r) => [r.seq, r.k])
+        : [],
+    );
+    const isCurrent = (run, cur) => runIsCurrent({ contentHash: run.contentHash, contentKey: keys.get(run.seq) }, cur);
     if (allAttempts) {
       return hashes
-        .flatMap(({ id, h, lh }) =>
-          byTest.get(id).map((run) => ({
-            ...run,
-            executedAt: new Date(run.executedAt),
-            current: run.contentHash === h || run.contentHash === lh,
-          })),
+        .flatMap((cur) =>
+          byTest
+            .get(cur.id)
+            .map((run) => ({ ...run, executedAt: new Date(run.executedAt), current: isCurrent(run, cur) })),
         )
         .sort((a, b) => a.seq - b.seq);
     }
-    for (const { id, h, lh } of hashes) {
+    for (const cur of hashes) {
       let latest = null;
-      for (const run of byTest.get(id)) {
-        if (run.contentHash !== h && run.contentHash !== lh) continue;
+      for (const run of byTest.get(cur.id)) {
+        if (!isCurrent(run, cur)) continue;
         if (!latest || run.seq > latest.seq) latest = run;
       }
-      if (latest) results.set(id, latest);
+      if (latest) results.set(cur.id, latest);
     }
     return results;
   };
@@ -2316,20 +2603,32 @@ async function capturedPlan(pid, doc, q, templateId) {
 
 export async function renderCapturedDocx(
   pid,
-  { cap, perms, clearanceLevel, wordParticipants, wordPublication },
+  { cap, perms, clearanceLevel, wordParticipants, wordPublication, appendices },
   templateId,
 ) {
   const docRow = cap.items.find((it) => it.entityType === 'document' && it.data.root).data;
   const db = wordPublication?.tx || prisma;
-  if (
-    wordPublication &&
-    (!isTdk(wordPublication.cover?.format) ||
+  // Only the local quality capture binds this hash. Generic and custom
+  // approval copies and native Office originals have their own source checks.
+  if (docRow.wordCoverHash && !isNativeOffice(docRow)) {
+    if (!wordPublication?.cover || sha256(stable(wordPublication.cover)) !== docRow.wordCoverHash)
+      throw Object.assign(bad('Onaylanan Word kaynağı değişti.', 409), { code: 'QDMS_SOURCE_CHANGED' });
+  }
+  if (wordPublication) {
+    const { flow, cover } = wordPublication;
+    if (
       templateId ||
       isNativeOffice(docRow) ||
-      wordPublication.flow.documentId !== docRow.id ||
-      wordPublication.flow.projectId !== pid)
-  )
-    throw bad('Konfigürasyon çıktısı için geçersiz kaynak.', 409);
+      flow?.documentId !== docRow.id ||
+      flow?.projectId !== pid ||
+      flow?.versionLabel !== docRow.versionLabel
+    )
+      throw bad('Konfigürasyon çıktısı için geçersiz kaynak.', 409);
+    // This is the last boundary before selecting a template. A quality
+    // publication must never fall back to the general layout or a draft value.
+    assertWordPublication(docRow, cover, cap);
+    if (!isTdk(cover.format)) throw bad('Konfigürasyon çıktısı için geçersiz şablon.', 409);
+  }
   if (isNativeOffice(docRow)) {
     // This renderer promises DOCX bytes to its caller, even for a captured revision.
     assertOfficeExport({ officeFormat: docRow.euroOfficeFormat, templateId });
@@ -2381,6 +2680,7 @@ export async function renderCapturedDocx(
   ctx.qdms = true;
   ctx.wordParticipants = wordParticipants;
   ctx.wordPublication = wordPublication;
+  ctx.appendices = appendices ?? docRow.wordAppendices ?? [];
   // Nextcloud taşıyıcısının kabul edeceği boyutu üretim sırasında sınırla.
   const chunks = [];
   let size = 0;
@@ -2400,41 +2700,93 @@ export async function renderCapturedDocx(
 // ---------------------------------------------------------------------------
 //  Route
 // ---------------------------------------------------------------------------
-// Akışın başında damga kesinleşir. Harici başlık ve görsel içerebilen gövdelerde
-// okuyucunun seviyesi güvenli üst sınırdır. İçeriğin kendisi parça parça okunur.
-async function liveExportMarking(pid, ordered, q, initial, reqTypes, testTypes) {
-  const ceiling = currentClearance() ?? initial;
-  if (initial >= ceiling) return initial;
-  if (ordered.some((e) => e.body?.includes('data-'))) return ceiling;
-  let level = initial;
-  for (const part of chunksOf(ordered, 5000)) {
+/** Bağın ucu basımdaki okuma kurallarıyla görünür mü (liveSource.requirements / tests ile aynı süzgeç). */
+const readableEnd = (table, end, pid, types) => Prisma.sql`EXISTS (
+  SELECT 1 FROM ${Prisma.raw(`"${table}"`)} e WHERE e.id = l.${Prisma.raw(`"${end}"`)} AND e."projectId" = ${pid}
+    AND e."deletedAt" IS NULL AND e.type = ANY(${types}::text[]))`;
+
+// Akışın başında damga kesinleşir. Yalnız basılan testler sayılır: dokümandaki test kendi
+// derecesiyle, gereksinimin altında yazılan test bağının derecesiyle. Metindeki görsel ve atıflar
+// basımdaki kimlik ve görünürlük kurallarıyla okunur ve damgayı kendi derecelerine yükseltir.
+// Derece kaynağı bilinmeyen bir veri özniteliği damgayı isteğin üst sınırına çıkarır.
+async function liveExportMarking(pid, ordered, q, { current, raise, reqTypes, testTypes, perms }) {
+  const ceiling = currentClearance() ?? current();
+  for (const part of chunksOf(ordered, 500)) {
+    if (current() >= ceiling) return;
     const reqIds = part.filter((e) => !e.kind || e.kind === 'requirement').map((e) => e.node.id);
     const testIds = part.filter((e) => e.kind === 'testItem').map((e) => e.testCaseId);
-    for (const [model, ids, types] of [
-      [prisma.requirement, reqIds, reqTypes],
-      [prisma.testCase, testIds, testTypes],
-    ]) {
-      if (!ids.length) continue;
-      const ref = await model.findFirst({
-        where: { projectId: pid, id: { in: ids }, type: { in: types }, description: { contains: 'data-' } },
-        select: { id: true },
-      });
-      if (ref) return ceiling;
-    }
-    const ids = [...(q.include.has('links') ? reqIds : []), ...testIds];
-    if (!ids.length) continue;
-    const links = await prisma.traceabilityLink.aggregate({
-      where: {
-        projectId: pid,
-        type: { in: DOC_LINK_TYPES },
-        OR: [{ fromId: { in: ids } }, { toId: { in: ids } }],
-      },
-      _max: { clearanceLevel: true },
-    });
-    level = Math.max(level, links._max.clearanceLevel || 1);
-    if (level >= ceiling) break;
+    const requirements = reqIds.length
+      ? await prisma.requirement.findMany({
+          where: {
+            projectId: pid,
+            id: { in: reqIds },
+            type: { in: reqTypes },
+            description: { contains: 'data-', mode: 'insensitive' },
+          },
+          select: { description: true },
+        })
+      : [];
+    const tests = testIds.length
+      ? await prisma.testCase.findMany({
+          where: { projectId: pid, id: { in: testIds }, type: { in: testTypes } },
+          select: { clearanceLevel: true, description: true, preconditions: true, steps: true, attributes: true },
+        })
+      : [];
+    for (const row of tests) raise(row.clearanceLevel, 'tests');
+    const htmls = [
+      ...part.filter((e) => e.body).map((e) => e.body),
+      ...requirements.map((r) => r.description),
+      ...tests.flatMap((r) => itemRichHtml(r)),
+    ];
+    if (htmls.some((html) => hasUnknownRichData(html))) raise(ceiling, 'content');
+    const rich = await richRefsClearance(prisma, pid, collectRichRefs(htmls), perms);
+    raise(rich.images, 'images');
+    raise(rich.references, 'references');
+    // Yalnız çıktıya basılan bağlar sayılır: türü seçili, karşı ucu okunabilir. Okunamayan uç basılmaz,
+    // varlığı dereceden de anlaşılmamalı. Bağın etiketi iki ucun derecesinden düşük olamaz.
+    const printed = [];
+    if (reqIds.length && q.include.has('links'))
+      printed.push(Prisma.sql`(l.type = ${TREE_LINK_TYPE}
+        AND ((l."fromId" = ANY(${reqIds}::text[]) AND ${readableEnd('Requirement', 'toId', pid, reqTypes)})
+          OR (l."toId" = ANY(${reqIds}::text[]) AND ${readableEnd('Requirement', 'fromId', pid, reqTypes)})))`);
+    if (reqIds.length && q.include.has('tests'))
+      printed.push(Prisma.sql`(l.type = ${VERIFICATION_LINK_TYPE} AND l."fromId" = ANY(${reqIds}::text[])
+        AND ${readableEnd('TestCase', 'toId', pid, testTypes)})`);
+    if (testIds.length)
+      printed.push(Prisma.sql`(l.type = ${VERIFICATION_LINK_TYPE} AND l."toId" = ANY(${testIds}::text[])
+        AND ${readableEnd('Requirement', 'fromId', pid, reqTypes)})`);
+    if (!printed.length) continue;
+    const [links] = await prisma.$queryRaw`
+      SELECT MAX(l."clearanceLevel")::int AS level FROM "TraceabilityLink" l
+       WHERE l."projectId" = ${pid} AND l."clearanceLevel" <= ${ceiling} AND (${Prisma.join(printed, ' OR ')})`;
+    raise(links.level, 'links');
   }
-  return level;
+}
+
+/** Canlı çıktıya girecek madde bağı (tree) ve test bağı (tests) var mı. Damga hesabıyla aynı koşullar. */
+export async function printedLinks(pid, ordered, types) {
+  const ids = ordered.filter((e) => e.kind === 'requirement').map((e) => e.node.id);
+  if (!ids.length) return { tree: false, tests: false };
+  const [row] = await prisma.$queryRaw`
+    SELECT EXISTS (
+      SELECT 1 FROM "TraceabilityLink" l
+       WHERE l."projectId" = ${pid} AND l."clearanceLevel" <= ${currentClearance() ?? 1}
+         AND l.type = ${TREE_LINK_TYPE} AND l."fromId" <> l."toId"
+         AND ((l."fromId" = ANY(${ids}::text[]) AND ${readableEnd('Requirement', 'toId', pid, types.req)})
+           OR (l."toId" = ANY(${ids}::text[]) AND ${readableEnd('Requirement', 'fromId', pid, types.req)}))
+    ) AS tree, EXISTS (
+      SELECT 1 FROM "TraceabilityLink" l
+       WHERE l."projectId" = ${pid} AND l."clearanceLevel" <= ${currentClearance() ?? 1}
+         AND l.type = ${VERIFICATION_LINK_TYPE} AND l."fromId" = ANY(${ids}::text[])
+         AND ${readableEnd('TestCase', 'toId', pid, types.test)}
+    ) AS tests`;
+  return row;
+}
+
+// Önizleme, basılan damgayla aynı hesaptan gelir. Neden yalnız kategori adıdır; kimlik, ad veya sayı verilmez.
+function sendMarking(res, marking, documentLevel, cause) {
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ marking, documentLevel, cause });
 }
 
 async function sendOfficeDocument(req, res, q, doc, snapshot) {
@@ -2449,9 +2801,17 @@ async function sendOfficeDocument(req, res, q, doc, snapshot) {
     templateId: req.query.templateId,
     roundTrip: req.gitsisRoundTrip || ['1', 'true'].includes(String(req.query.roundTrip)),
   });
+  if (q.inspect === 'rows' || q.content || q.columns)
+    throw bad(
+      q.lang === 'en'
+        ? 'This document is an Excel file. It is downloaded as it is.'
+        : 'Bu doküman bir Excel dosyası. Olduğu gibi indirilir.',
+    );
+  if (q.inspect)
+    return sendMarking(res, marking, doc.clearanceLevel ?? null, marking > doc.clearanceLevel ? 'baseline' : null);
   const bytes = await readOfficeArtifact(prisma, pid, doc, q.lang);
   if (format === 'xlsx') await validateOfficeBytes(bytes, format, q.lang);
-  const stamp = new Date().toISOString().slice(0, 10);
+  const stamp = localDay();
   const fileBase = `${safeFileName(doc.documentNumber || doc.code)}_${safeFileName(doc.title)}_${stamp}`;
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -2465,7 +2825,9 @@ async function sendOfficeDocument(req, res, q, doc, snapshot) {
   res.setHeader('Content-Disposition', `attachment; filename="${fileBase}.${format}"`);
   await writeAudit(pid, req, {
     clearanceLevel: marking,
-    entityId: q.baselineId || null,
+    documentId: doc.id,
+    textId: doc.code ?? null,
+    baselineId: q.baselineId,
     field: format,
     newValue: JSON.stringify({
       format,
@@ -2480,6 +2842,17 @@ async function sendOfficeDocument(req, res, q, doc, snapshot) {
   res.end(bytes);
 }
 
+async function isFreeForm(projectId, row, live) {
+  if (isNativeOffice(row) || isNativeOffice(live)) return true;
+  const keys = [...new Set([row.typeKey, live?.typeKey].filter(Boolean))];
+  if (!keys.length) return false;
+  const type = await prisma.documentType.findFirst({
+    where: { projectId, key: { in: keys }, authoringPurpose: 'text' },
+    select: { key: true },
+  });
+  return type != null;
+}
+
 // Always use the current owner, including when the requested file was frozen
 // before an ownership transfer. Editor rendering is an internal call only.
 async function assertTextExportOwner(req, row, frozen) {
@@ -2491,16 +2864,7 @@ async function assertTextExportOwner(req, row, frozen) {
       })
     : row;
   if (live?.ownerId && live.ownerId === req.auth?.userId) return;
-  const keys = [...new Set([row.typeKey, live?.typeKey].filter(Boolean))];
-  if (
-    isNativeOffice(row) ||
-    isNativeOffice(live) ||
-    (keys.length &&
-      (await prisma.documentType.findFirst({
-        where: { projectId, key: { in: keys }, authoringPurpose: 'text' },
-        select: { key: true },
-      })))
-  ) {
+  if (await isFreeForm(projectId, row, live)) {
     const message =
       req.query?.lang === 'en'
         ? 'Only the owner can download this document.'
@@ -2509,10 +2873,528 @@ async function assertTextExportOwner(req, row, frozen) {
   }
 }
 
+// Only the live, template-free writer may inherit a verified source hint.
+// Do not read file bytes or use an unrelated draft, append or older source.
+async function untemplatedOrientation(req, doc) {
+  const { orientation, profile } = req.query;
+  if (orientation != null && orientation !== '') return effectiveOptions(null, { orientation }).orientation;
+  const { projectId, typeKey, sourceDocumentId } = doc;
+  if (String(profile) !== '0') {
+    const type = await prisma.documentType.findUnique({
+      where: { projectId_key: { projectId, key: typeKey } },
+      select: { exportProfile: true },
+    });
+    const saved = type?.exportProfile?.orientation;
+    if (saved === 'portrait' || saved === 'landscape') return saved;
+  }
+  if (!sourceDocumentId) return 'portrait';
+  const clearanceLevel = { lte: Math.min(doc.clearanceLevel, req.auth?.clearanceLevel ?? 1) };
+  const imported = await prisma.ingestionProposal.findFirst({
+    where: {
+      projectId,
+      targetDocumentId: doc.id,
+      sourceDocumentId,
+      status: 'committed',
+      clearanceLevel,
+      sourceDocument: { projectId, ext: '.docx', clearanceLevel },
+      summary: { path: ['transfer', 'source', 'orientation'], equals: 'landscape' },
+    },
+    select: { id: true },
+  });
+  return imported ? 'landscape' : 'portrait';
+}
+
+// ---------------------------------------------------------------------------
+//  PDF
+// ---------------------------------------------------------------------------
+const inLang = (lang, tr, en) => (lang === 'en' ? en : tr);
+const pdfService = (lang) =>
+  Object.assign(
+    bad(
+      inLang(
+        lang,
+        'PDF hizmeti şu anda kapalı. Yöneticinize bildirin.',
+        'The PDF service is off. Tell your administrator.',
+      ),
+      503,
+    ),
+    { code: 'EURO_OFFICE_DISABLED', expose: true },
+  );
+const pdfFailed = (lang, cause) =>
+  Object.assign(
+    bad(
+      inLang(
+        lang,
+        'PDF hazırlanamadı. Biraz sonra yeniden deneyin.',
+        'The PDF could not be prepared. Try again shortly.',
+      ),
+      502,
+    ),
+    { code: 'EURO_OFFICE_CONVERT_FAILED', expose: true, cause },
+  );
+
+// Dönüştürücü açık düzenleme oturumlarıyla ortaktır. Bir kişi onu art arda isteklerle dolduramaz.
+const PDF_PER_USER = 3;
+const pdfJobs = new Map();
+async function withPdfSlot(req, q, run) {
+  const user = req.auth?.userId;
+  const running = pdfJobs.get(user) ?? 0;
+  if (running >= PDF_PER_USER)
+    throw Object.assign(
+      bad(
+        inLang(
+          q.lang,
+          'Önceki PDF istekleriniz sürüyor. Bitince yeniden deneyin.',
+          'Your earlier PDF requests are still running. Try again when they finish.',
+        ),
+        429,
+      ),
+      { code: 'PDF_BUSY', expose: true },
+    );
+  pdfJobs.set(user, running + 1);
+  try {
+    return await run();
+  } finally {
+    const left = pdfJobs.get(user) - 1;
+    if (left > 0) pdfJobs.set(user, left);
+    else pdfJobs.delete(user);
+  }
+}
+
+/**
+ * Projenin tamamının çıktısı, tek tek indirilemeyen dokümanın maddesini taşımaz. Dondurulmuş proje
+ * sürümünde (`ordered` null) maddelerin o günkü dokümanı aranmaz, bütün dokümanları alabilen rol gerekir.
+ */
+async function assertProjectExport(req, lang, ordered) {
+  const ids = ordered?.filter((e) => e.node).map((e) => e.node.id);
+  // Okuyanın göremediği dokümandaki madde de sayılır, dokümanın kimliği yanıta girmez.
+  const placed = ids?.length
+    ? await prisma.$queryRaw`
+        SELECT DISTINCT "documentId" AS id FROM "DocumentNode"
+         WHERE "projectId" = ${req.params.pid} AND "requirementId" = ANY(${ids}::text[])`
+    : [];
+  if (ordered && !placed.length) return;
+  try {
+    await assertDocumentExport(
+      prisma,
+      req,
+      placed.map((d) => d.id),
+    );
+  } catch (e) {
+    if (e?.code !== 'DOCUMENT_EXPORT_DENIED') throw e;
+    throw Object.assign(
+      bad(
+        inLang(
+          lang,
+          'Bu çıktıda indiremediğiniz dokümanların maddeleri var. Dokümanları kendi sayfalarından indirin ya da Proje Yürütücüsüne başvurun.',
+          'This output contains items of documents you cannot download. Download the documents from their own pages or ask the project manager.',
+        ),
+        403,
+      ),
+      { code: 'DOCUMENT_EXPORT_DENIED' },
+    );
+  }
+}
+
+// Yürürlükteki sürüm: onaylı ya da yayımlı sürecin kendi baseline'ı, yeni taslak açıksa
+// yayım geçmişindeki son sürüm. Elle alınan baseline bu yoldan verilmez.
+function effectiveBaselines(flow) {
+  if (!flow) return [];
+  const history = Array.isArray(flow.localReview?.history) ? flow.localReview.history : [];
+  const last = history.filter((e) => e?.action === 'publish' && e.baselineId).at(-1)?.baselineId;
+  return [APPROVED_STAGES.includes(flow.stage) ? flow.baselineId : null, last].filter(Boolean);
+}
+
+/**
+ * İndirme hakkı olmayan okuyucuya yalnız onaylanmış içerik verilir ve yalnız PDF isteğinde
+ * çağrılır. `baselineId` yürürlükteki sürümünki olmalıdır. Canlı taslak bu yoldan çıkmaz.
+ * Okuyucu dokümanın bütün maddelerini görebilmelidir, eksik çıktı verilmez.
+ */
+export async function assertPublishedRead(db, req, doc, baselineId = null) {
+  const lang = req.query?.lang ?? req.body?.lang;
+  const flow = await db.qdmsProcess.findUnique({
+    where: { documentId: doc.id },
+    select: { stage: true, baselineId: true, localReview: true },
+  });
+  const allowed = baselineId
+    ? effectiveBaselines(flow).includes(baselineId)
+    : documentStatusOf(doc, flow) === 'approved';
+  if (!allowed)
+    throw Object.assign(
+      bad(
+        inLang(
+          lang,
+          'Bu sürüm onaylanmadı. PDF yalnızca onaylanan sürümden alınır.',
+          'This version is not approved. A PDF is available only for an approved version.',
+        ),
+        403,
+      ),
+      { code: 'DOCUMENT_EXPORT_DENIED' },
+    );
+  // Baseline'ın maddeleri assertDocumentSnapshotRead ile denetlenir.
+  if (!baselineId) await assertAllItemsReadable(db, req, doc);
+}
+
+async function assertAllItemsReadable(db, req, doc) {
+  const perms = await userPermissions(db, req);
+  const level = currentClearance() ?? 1;
+  const [{ hidden }] = await db.$queryRaw`
+    SELECT COUNT(*)::int AS hidden FROM "DocumentNode" n
+      LEFT JOIN "Requirement" r ON r.id = n."requirementId"
+      LEFT JOIN "TestCase" t ON t.id = n."testCaseId"
+     WHERE n."projectId" = ${doc.projectId} AND n."documentId" = ${doc.id} AND (n."clearanceLevel" > ${level}
+       OR r."clearanceLevel" > ${level} OR t."clearanceLevel" > ${level}
+       OR (r.id IS NOT NULL AND NOT r.type = ANY(${allowedTypes(perms, 'read', 'requirement')}::text[]))
+       OR (t.id IS NOT NULL AND NOT t.type = ANY(${allowedTypes(perms, 'read', 'testcase')}::text[])))`;
+  if (hidden)
+    throw Object.assign(
+      bad(
+        inLang(
+          req.query?.lang ?? req.body?.lang,
+          'PDF için dokümandaki tüm maddeleri okuma izni gerekiyor.',
+          'A PDF requires permission to read every item in this document.',
+        ),
+        403,
+      ),
+      { code: 'PERMISSION_DENIED' },
+    );
+}
+
+/**
+ * PDF isteğinin dokümanı ve yetkisi. Dönüştürmeden sonra yeniden çağrılır: üyelik, rol, derece
+ * ve doküman o anki kayıttan okunur.
+ *  - Serbest doküman: açabilen herkes. Geçmiş sürümü sahibi ya da yürürlükteyse herkes alır.
+ *  - Yapısal doküman: Word indirebilen kişi ya da onaylanmış sürümün okuyucusu.
+ * `permissions`: rolün o anki izinleri.
+ */
+const noPermission = (lang) =>
+  inLang(lang, 'Bu işlem için yetkiniz yok.', 'You do not have permission for this action.');
+
+async function pdfTarget(req, q) {
+  const pid = req.params.pid;
+  const actor = req.auth?.userId;
+  const [role, user] = await Promise.all([
+    actor ? resolveProjectRole(prisma, pid, actor) : null,
+    actor ? prisma.user.findUnique({ where: { id: actor }, select: { isActive: true } }) : null,
+  ]);
+  if (!user?.isActive || !role || role.roleKey !== req.projectAccess?.roleKey || !permits(role.permissions, 'read'))
+    throw bad(noPermission(q.lang), 403, 'PERMISSION_DENIED');
+
+  let { documentId } = q;
+  let snapshot = null;
+  let doc = null;
+  if (q.baselineId) {
+    snapshot = await prisma.projectSnapshot.findFirst({
+      where: { id: q.baselineId, projectId: pid },
+      select: { id: true, scope: true, documentId: true, documentIds: true, clearanceLevel: true },
+    });
+    if (!snapshot) throw bad('Baseline bulunamadı.', 404);
+    const ids = Array.isArray(snapshot.documentIds) ? snapshot.documentIds : [snapshot.documentId];
+    documentId ??= snapshot.documentId;
+    if (snapshot.scope !== 'document' || !documentId || !ids.includes(documentId))
+      throw bad('Belge bu baseline kapsamında değil.', 400);
+    const { assertDocumentSnapshotRead } = await import('./docBaselines.js');
+    await assertDocumentSnapshotRead(req, pid, snapshot.id);
+    doc = (await frozenDocument(snapshot.id, documentId)).document;
+  }
+  if (!documentId)
+    throw Object.assign(bad(inLang(q.lang, 'PDF için bir doküman seçin.', 'Select a document for the PDF.')), {
+      code: 'INVALID_FIELD',
+    });
+  const live = await prisma.document.findFirst({ where: { id: documentId, projectId: pid } });
+  if (!live) throw bad('Belge bulunamadı.', 404);
+  doc ??= live;
+  if (doc.cloudUrl) throw bad('Dokümanı bulut bağlantısından açın.', 409);
+  if (await isFreeForm(pid, doc, live)) {
+    if (live.ownerId !== actor) {
+      if (snapshot) await assertPublishedRead(prisma, req, live, snapshot.id);
+      else if (!isNativeOffice(doc)) await assertAllItemsReadable(prisma, req, live);
+    }
+  } else {
+    try {
+      await assertDocumentExport(prisma, req, live.id);
+    } catch (e) {
+      if (e?.code !== 'DOCUMENT_EXPORT_DENIED') throw e;
+      await assertPublishedRead(prisma, req, live, snapshot?.id);
+    }
+  }
+  return { doc, snapshot, permissions: role.permissions };
+}
+
+/**
+ * Onaylı sürümün yayımlanan Word dosyası ve dili. Dosya yoksa, okuyan içindekilerin hepsini
+ * göremiyorsa ya da dosyanın derecesi basılacak damgayla aynı değilse null döner.
+ */
+async function issuedWord(req, { doc, snapshot, permissions }, marking) {
+  if (!snapshot) return null;
+  const { publishedWordSource } = await import('./wordPublication.js');
+  const access = { pid: req.params.pid, documentId: doc.id, permissions, clearance: currentClearance() };
+  const file = await publishedWordSource(prisma, access, snapshot.id);
+  if (file?.clearanceLevel !== marking) return null;
+  const row = await prisma.documentWordPublication.findUnique({
+    where: { baselineId: snapshot.id },
+    select: { language: true },
+  });
+  return { bytes: file.bytes, language: row?.language === 'en' ? 'en' : 'tr' };
+}
+
+const pdfSource = async (req, q, { doc, snapshot }, extra) => {
+  const out = await runInternal(
+    (inner, res) => exportDocumentHandler(inner, res, { pdfSource: true }),
+    cloneRequestContext(req),
+    {
+      path: '/document',
+      params: { pid: req.params.pid },
+      query: {
+        documentId: doc.id,
+        ...(snapshot ? { baselineId: snapshot.id } : {}),
+        include: [...q.include].join(','),
+        lang: q.lang,
+        template: 'none',
+        ...extra,
+      },
+      maxBytes: MAX_OFFICE_BYTES,
+    },
+  );
+  if (out.status === 200) return out;
+  const body = jsonOf(out);
+  throw Object.assign(bad(body?.error || 'PDF hazırlanamadı.', out.status), body?.code ? { code: body.code } : {});
+};
+
+// Basılacak derece, aynı çıktının Word dosyasındaki dereceyle aynı hesaptan gelir.
+async function pdfMarking(req, q, target, format = 'docx') {
+  const { doc, snapshot } = target;
+  let out;
+  if (isNativeOffice(doc)) {
+    const documentLevel = doc.clearanceLevel ?? null;
+    const marking = Math.max(documentLevel || 1, snapshot?.clearanceLevel || 1);
+    out = { marking, documentLevel, cause: marking > documentLevel ? 'baseline' : null };
+  } else out = jsonOf(await pdfSource(req, q, target, { format, inspect: 'marking' }));
+  if (!isValidClearanceLevel(out?.marking)) throw markingFailed(q.lang);
+  assertClearance(out.marking);
+  return out;
+}
+
+const pdfAudit = (req, q, { doc, snapshot }, marking, field, extra = {}) =>
+  writeAudit(req.params.pid, req, {
+    clearanceLevel: marking,
+    documentId: doc.id,
+    textId: doc.code ?? null,
+    baselineId: snapshot?.id ?? null,
+    field,
+    newValue: JSON.stringify({
+      format: 'pdf',
+      documentId: doc.id,
+      baselineId: snapshot?.id ?? null,
+      euroOfficeHash: doc.euroOfficeHash ?? null,
+      marking,
+      ...extra,
+    }),
+    message: field === 'print' ? 'Doküman yazdırıldı.' : 'Doküman PDF olarak dışa aktarıldı.',
+  });
+
+// euroOffice.js bu modülü kullanır, bu yüzden çağrı anında yüklenir. Servis kapalıysa null.
+async function officeConverter() {
+  const { officeSettings } = await import('./euroOfficeProtocol.js');
+  return officeSettings() ? ((await import('./euroOffice.js')).officePdf ?? null) : null;
+}
+
+/**
+ * İşaretli PDF. Onaylı sürümde yayımlanan Word dosyasının baytları kullanılır, işaret o dosyanın
+ * dilinde basılır. Saklanan dosya değişmez: bellekteki kopya damgalanır, dönüştürülür, her yaprak
+ * yeniden okunur. Dönüştürme sürerken yetki, derece ya da dosya değiştiyse 409 döner. EXPORT
+ * satırı baytlardan önce yazılır, yazılamazsa dosya verilmez.
+ */
+async function sendPdf(req, res, q, convertPdf) {
+  const target = await pdfTarget(req, q);
+  const { doc } = target;
+  const native = isNativeOffice(doc);
+  const level = await pdfMarking(req, q, target);
+  if (q.inspect) return sendMarking(res, level.marking, level.documentLevel, level.cause);
+
+  const officePdf = convertPdf ?? (await officeConverter());
+  if (!officePdf) throw pdfService(q.lang);
+  const { marking } = level;
+  const issued = native ? null : await issuedWord(req, target, marking);
+  const mark = markText(L[issued?.language ?? q.lang], marking);
+  const fileType = native && doc.euroOfficeFormat === 'xlsx' ? 'xlsx' : 'docx';
+  let source;
+  let losses = null;
+  if (native) {
+    source = await readOfficeArtifact(prisma, req.params.pid, doc, q.lang);
+    await validateOfficeBytes(source, fileType, q.lang);
+  } else if (issued) source = issued.bytes;
+  else {
+    const out = await pdfSource(req, q, target, { format: 'docx' });
+    // Üretim sırasında daha gizli bir madde girdiyse önceki hesap geçersizdir.
+    if (Number(out.headers['x-classification-level']) !== marking) throw pdfChanged(q.lang);
+    source = out.body;
+    losses = out.headers['x-word-losses'] ?? null;
+  }
+  const bytes = stampOffice(source, fileType, mark, { lang: q.lang, own: !native });
+  let pdf;
+  try {
+    pdf = await officePdf(req, { doc, bytes, fileType, lang: q.lang, marking });
+  } catch (e) {
+    if (e?.code === 'EURO_OFFICE_DISABLED') throw pdfService(q.lang);
+    if (e?.status >= 400 && e.status < 500) throw e;
+    throw pdfFailed(q.lang, e);
+  }
+  if (!Buffer.isBuffer(pdf) || !pdf.subarray(0, 5).equals(Buffer.from('%PDF-'))) throw pdfFailed(q.lang);
+  await assertPdfMarked(pdf, mark, q.lang);
+
+  const again = await pdfTarget(req, q);
+  if (
+    again.doc.euroOfficeHash !== doc.euroOfficeHash ||
+    (await pdfMarking(req, q, again)).marking !== marking ||
+    (issued && !(await issuedWord(req, again, marking))?.bytes.equals(issued.bytes))
+  )
+    throw pdfChanged(q.lang);
+  await pdfAudit(req, q, target, marking, q.print ? 'print' : 'pdf', { hash: sha256(pdf), completed: true });
+  const name = `${safeFileName(doc.documentNumber || doc.code)}_${safeFileName(doc.title)}_${localDay()}`;
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Classification-Level', String(marking));
+  if (losses) res.setHeader('X-Word-Losses', losses);
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `${q.print ? 'inline' : 'attachment'}; filename="${name}.pdf"`);
+  res.end(pdf);
+}
+
+const pdfChanged = (lang) =>
+  Object.assign(
+    bad(
+      inLang(
+        lang,
+        'Doküman PDF hazırlanırken değişti. Yeniden deneyin.',
+        'The document changed while the PDF was being prepared. Try again.',
+      ),
+      409,
+    ),
+    { code: 'EXPORT_SOURCE_CHANGED' },
+  );
+
+// Word, HTML ve Excel için aynı kural: dosya üretilince derece aynı hesapla yeniden alınır. Bu
+// arada bir kaydın derecesi değiştiyse dosya eski damgayla verilmez.
+const exportChanged = (lang) =>
+  bad(
+    inLang(
+      lang,
+      'Çıktı hazırlanırken içerik değişti. Yeniden deneyin.',
+      'The content changed while the output was being prepared. Try again.',
+    ),
+    409,
+    'EXPORT_SOURCE_CHANGED',
+  );
+
+async function assertSameMarking(req, q, options, marking) {
+  const out = await runInternal((inner, res) => exportDocumentHandler(inner, res, options), cloneRequestContext(req), {
+    path: '/document',
+    params: { pid: req.params.pid },
+    query: { ...req.query, inspect: 'marking' },
+  });
+  if (jsonOf(out)?.marking !== marking) throw exportChanged(q.lang);
+}
+
+/** Canlı doküman tablosu. Dosya önce bellekte üretilir, derecesi yeniden alındıktan sonra verilir. */
+async function sendDocumentTable(req, res, q) {
+  if (q.inspect) return exportDocumentTableXlsx(req, res, q);
+  const pid = req.params.pid;
+  const out = await runInternal((inner, file) => exportDocumentTableXlsx(inner, file, q), cloneRequestContext(req), {
+    path: '/document',
+    params: { pid },
+    query: req.query,
+  });
+  const doc = await prisma.document.findFirst({ where: { id: q.documentId, projectId: pid } });
+  const now = doc && (await documentTableRows(req, pid, doc, q.lang, { columns: q.columns, content: q.content }));
+  if (!now || Math.max(now.marking, now.content?.marking ?? 1) !== Number(out.headers['x-classification-level']))
+    throw exportChanged(q.lang);
+  res.set(out.headers);
+  res.end(out.body);
+}
+
+/**
+ * Proje ağacının ya da bir alt ağacın yazdırılması. Yetki, satırlar ve derece aynı kapsamın HTML
+ * çıktısındaki hesaptan gelir.
+ */
+async function printTree(req, res, { rootId, include, lang }) {
+  const query = { format: 'html', rootId: rootId ?? undefined, include, lang };
+  const q = parseDocQuery(query);
+  const pid = req.params.pid;
+  const inspect = (inner, file) => exportDocumentHandler(inner, file, { printing: true });
+  const out = await runInternal(inspect, cloneRequestContext(req), {
+    path: '/document',
+    params: { pid },
+    query: { ...query, inspect: 'marking' },
+  });
+  const level = jsonOf(out);
+  if (!isValidClearanceLevel(level?.marking)) throw markingFailed(q.lang);
+  const { marking, documentLevel, cause } = level;
+  assertClearance(marking);
+  // Satır yazılamazsa damga verilmez, yazdırma başlamaz.
+  await writeAudit(
+    pid,
+    req,
+    {
+      clearanceLevel: marking,
+      field: 'print',
+      newValue: JSON.stringify({ format: 'html', rootId: q.rootId, include: [...q.include], marking }),
+      message: q.rootId ? 'Gereksinim ağacının bir bölümü yazdırıldı.' : 'Projenin gereksinim ağacı yazdırıldı.',
+    },
+    { required: true },
+  );
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ marking, documentLevel, cause, markText: markText(L[q.lang], marking) });
+}
+
+// Tarayıcıdan yazdırma. Basılacak damga yalnız denetim satırı yazıldıktan sonra döner.
+async function printDocument(req, res) {
+  const { documentId, baselineId, rootId, include, lang } = req.body ?? {};
+  if (rootId !== undefined) {
+    if (documentId || baselineId || (rootId !== null && typeof rootId !== 'string'))
+      throw bad(
+        inLang(
+          lang,
+          'Yazdırmak için ya bir doküman ya da gereksinim ağacından bir kök seçin.',
+          'To print, select either a document or a root from the requirement tree.',
+        ),
+        400,
+        'INVALID_FIELD',
+      );
+    return printTree(req, res, { rootId, include, lang });
+  }
+  const q = parseDocQuery({
+    format: 'pdf',
+    documentId: documentId ?? undefined,
+    baselineId: baselineId ?? undefined,
+    include,
+    lang,
+  });
+  const target = await pdfTarget(req, q);
+  // Özgün Word ve Excel dokümanı ekrandan değil, işaretli PDF'ten yazdırılır.
+  if (isNativeOffice(target.doc))
+    assertOfficeExport({ format: 'html', officeFormat: target.doc.euroOfficeFormat, lang: q.lang });
+  const level = await pdfMarking(req, q, target, 'html');
+  const mark = markText(L[q.lang], level.marking);
+  await pdfAudit(req, q, target, level.marking, 'print');
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ marking: level.marking, documentLevel: level.documentLevel, cause: level.cause, markText: mark });
+}
+
 export async function exportDocumentHandler(req, res, options = {}) {
   {
     const pid = req.params.pid;
     const q = parseDocQuery(req.query);
+    // convertPdf yalnız sunucu kodundan (testlerden) verilir, istekten okunmaz.
+    if (q.format === 'pdf') {
+      const send = () => sendPdf(req, res, q, options.convertPdf);
+      return q.inspect ? send() : withPdfSlot(req, q, send);
+    }
+    // PDF kaynağının yetkisi ve denetim satırı sendPdf'tedir. İkisini de yalnız sunucu seçer.
+    const forPdf = req.internalExport === true && options.pdfSource === true;
+    const officePreview = req.internalExport === true && options.officePreview === true;
+    // Ekrandaki ağacın yazdırılması dosya vermez, okuma izni yeter.
+    const printing = req.internalExport === true && options.printing === true;
     if (q.format === 'xlsx' && !q.documentId && !q.baselineId)
       throw bad(
         q.lang === 'en'
@@ -2588,8 +3470,9 @@ export async function exportDocumentHandler(req, res, options = {}) {
         // Donmus belge: ust veri ve ana hat baseline'dan (belge sonradan degismis/silinmis olabilir).
         const frozen = await frozenDocument(source.snapshot.id, q.documentId);
         docRow = frozen.document;
-        await assertTextExportOwner(req, docRow, true);
+        if (!forPdf) await assertTextExportOwner(req, docRow, true);
         if (isNativeOffice(docRow)) return sendOfficeDocument(req, res, q, docRow, source.snapshot);
+        if (!forPdf) await assertDocumentExport(prisma, req, q.documentId);
         if (q.format === 'xlsx')
           throw bad(
             q.lang === 'en'
@@ -2604,10 +3487,19 @@ export async function exportDocumentHandler(req, res, options = {}) {
       } else {
         docRow = await prisma.document.findFirst({ where: { id: q.documentId, projectId: pid } });
         if (!docRow) throw bad('Belge bulunamadı.', 404);
-        if (!(req.internalExport === true && options.officePreview === true && !isNativeOffice(docRow)))
-          await assertTextExportOwner(req, docRow, false);
+        if (docRow.cloudUrl) throw bad('Dokümanı bulut bağlantısından açın.', 409);
+        if (!(officePreview || forPdf) || isNativeOffice(docRow)) await assertTextExportOwner(req, docRow, false);
         if (isNativeOffice(docRow)) return sendOfficeDocument(req, res, q, docRow, null);
-        if (q.format === 'xlsx') return exportDocumentTableXlsx(req, res, q);
+        if (!officePreview && !forPdf) await assertDocumentExport(prisma, req, q.documentId);
+        if (q.format === 'xlsx') {
+          if (q.inspect === 'marking')
+            throw bad(
+              q.lang === 'en'
+                ? 'Classification preview is for Word and HTML output.'
+                : 'Derece önizlemesi Word ve HTML çıktısı içindir.',
+            );
+          return sendDocumentTable(req, res, q);
+        }
         // V4: canli cikti belgenin GOSTERILEN surumunu basar (Baseline'dan beri degistiyse 1.1).
         docRow = await (await import('./docBaselines.js')).withEffectiveVersion(pid, docRow);
         nodes = buildOutline(await loadDocumentNodes(req, docRow.id, { withItems: false }));
@@ -2623,6 +3515,7 @@ export async function exportDocumentHandler(req, res, options = {}) {
     } else {
       skeleton = await source.skeleton();
       ({ ordered } = buildDocumentOrder(skeleton, { types: q.types, rootId: q.rootId }));
+      if (!printing) await assertProjectExport(req, q.lang, source.snapshot ? null : ordered);
     }
     if (ordered.length > DOC_LIMITS.maxRequirements) {
       throw tooBig(
@@ -2632,20 +3525,28 @@ export async function exportDocumentHandler(req, res, options = {}) {
 
     // 7a: belge kabi Word ciktisi sablon motorundan (tipin sablonu ya da yerlesik varsayilan).
     let plan = null;
+    let liveWord;
     // Resolve all live Word downloads, including legacy default/none links,
     // before deciding whether to use the template writer. Round trips have
     // their own annotation format and frozen snapshots must stay independent.
     if (q.format === 'docx' && docRow && !source.snapshot && !req.gitsisRoundTrip) {
       const { readWordCover } = await import('./wordCover.js');
-      const { purposeKey } = await readWordCover(prisma, docRow.id);
+      const cover = await readWordCover(prisma, docRow.id);
+      liveWord = { cover, req, types: { req: reqTypes, test: testTypes }, ordered };
+      const { purposeKey } = cover;
       if (purposeKey) {
         if (!isTdk(purposeKey) || (isTdk(q.template) && q.template !== purposeKey))
           throw bad('İstenen şablon doküman amacıyla uyuşmuyor.', 422, 'TDK_SOURCE');
         q.template = purposeKey;
+      } else if (q.template === 'auto' && cover.format === 'tdk15') {
+        // Legacy imports can have a chosen SGD cover but no document purpose.
+        // Explicit template choices and frozen publications keep their own path.
+        q.template = cover.format;
       }
+      if (q.template === 'none') q.orientation = await untemplatedOrientation(req, docRow);
     }
     if (q.format === 'docx' && docRow && q.template !== 'none') {
-      plan = await planTemplatedExport(pid, docRow, q, req.query);
+      plan = await planTemplatedExport(pid, docRow, q, req.query, undefined, liveWord);
       if (plan.tdk && !source.snapshot) {
         const { wordCoverState } = await import('./wordCover.js');
         const { view } = await wordCoverState(prisma, req, docRow, { req: reqTypes, test: testTypes });
@@ -2660,17 +3561,27 @@ export async function exportDocumentHandler(req, res, options = {}) {
     if (roundTrip && !plan)
       throw bad('Gidiş-dönüş çıktısı yalnızca belge kabının Word çıktısı olarak alınabilir.', 400);
 
-    // En yuksek gizlilik damgasi: dahil gereksinimler (+ testler icin muhafazakar ust sinir).
-    let marking = Math.max(docRow?.clearanceLevel || 1, source.snapshot?.clearanceLevel || 1);
-    if (source.snapshot) marking = Math.max(marking, await source.prepareLinks(ordered, q.include, q.lang));
-    for (const e of ordered) marking = Math.max(marking, e.node.clearanceLevel || 1);
-    if (q.include.has('tests') || ordered.some((e) => e.kind === 'testItem'))
-      marking = Math.max(marking, await source.maxTestClearance());
+    // En yuksek gizlilik damgasi: basilan kayitlarin en yuksek derecesi. Donmus surum, gidis-donus
+    // ve TDK ciktisinda damga bagli dokumanlardan okunani da sinirlar, orada projedeki okunabilir
+    // butun testler sayilir.
+    const wide = Boolean(source.snapshot || roundTrip || plan?.tdk);
+    let marking = docRow?.clearanceLevel || 1;
+    let markingCause = null;
+    const raise = (level, cause) => {
+      if (!(level > marking)) return;
+      marking = level;
+      markingCause = cause;
+    };
+    raise(source.snapshot?.clearanceLevel, 'baseline');
+    if (source.snapshot) raise(await source.prepareLinks(ordered, q.include, q.lang), 'baseline');
+    for (const e of ordered) raise(e.node.clearanceLevel, e.kind === 'testItem' ? 'tests' : 'items');
+    if (wide && (q.include.has('tests') || ordered.some((e) => e.kind === 'testItem')))
+      raise(await source.maxTestClearance(), 'projectTests');
     if (!source.snapshot && !roundTrip)
-      marking = await liveExportMarking(pid, ordered, q, marking, reqTypes, testTypes);
+      await liveExportMarking(pid, ordered, q, { current: () => marking, raise, reqTypes, testTypes, perms });
     // 7a: yuklenen sablon da ciktiya girer (logo vb.): damga en az sablonun etiketi.
-    if (plan?.template) marking = Math.max(marking, plan.template.clearanceLevel || 1);
-    if (plan?.logoLevel) marking = Math.max(marking, plan.logoLevel);
+    raise(plan?.template?.clearanceLevel, 'template');
+    raise(plan?.logoLevel, 'template');
     // V4 (karar 8): ana test planinin canli Word ciktisi tum gereksinim belgelerindeki gereksinimlerin
     // yontem tablosunu tasir; damga o satirlari da kapsar. Donmus (Baseline) ciktida tablo belgenin
     // kendi ozetinden gelir (proje geneli tablo Baseline'a girmez).
@@ -2679,9 +3590,33 @@ export async function exportDocumentHandler(req, res, options = {}) {
     if (plan && !plan.tdk && wordTableOf(plan.docType) === 'methods' && !source.snapshot) {
       const pv = await planVerificationRows(pid, perms);
       planRows = pv.rows;
-      marking = Math.max(marking, pv.marking);
+      raise(pv.marking, 'methods');
     }
     if (!isValidClearanceLevel(marking)) marking = Math.min(5, Math.max(1, marking));
+    // A more restrictive logo, template or project-wide test ceiling must
+    // never expand the readable references beyond the document being printed.
+    let referenceLevel;
+    if (docRow && !source.snapshot && !roundTrip) {
+      referenceLevel = ordered.reduce(
+        (max, entry) => Math.max(max, entry.node.clearanceLevel ?? 1),
+        docRow.clearanceLevel ?? 1,
+      );
+    }
+    if (q.inspect) {
+      // Ekler ana dosyayla aynı pakette iner. Gösterilen derece, inen paketin derecesidir.
+      if (referenceLevel && !req.internalExport && q.format === 'docx' && q.download) {
+        const refs = await linkedDocuments(prisma, {
+          projectId: pid,
+          documentId: docRow.id,
+          level: referenceLevel,
+          perms,
+          countOnly: true,
+          withRelations: true,
+        });
+        raise(await appendixMarking(req, appendixRows(refs), exportDocumentHandler, q.lang), 'appendices');
+      }
+      return sendMarking(res, marking, docRow?.clearanceLevel ?? null, markingCause);
+    }
 
     const attrDefs = q.include.has('attributes') ? await source.attributeDefs() : [];
 
@@ -2702,7 +3637,32 @@ export async function exportDocumentHandler(req, res, options = {}) {
       planRows,
       perms,
     });
-    const stamp = ctx.meta.iso.slice(0, 10);
+    // Canlı çıktı sürecin güncel durumunu basar. Baseline ve yayım çıktısı bu alanı taşımaz.
+    if (docRow && !source.snapshot) ctx.docStatus = documentStatusOf(docRow, await qdmsGuardOf(prisma, docRow.id));
+    ctx.referenceLevel = referenceLevel;
+    if (ctx.referenceLevel && (!req.internalExport || forPdf)) {
+      const refs = await linkedDocuments(prisma, {
+        projectId: pid,
+        documentId: docRow.id,
+        level: ctx.referenceLevel,
+        perms,
+        withRelations: true,
+      });
+      ctx.appendices = appendixRows(refs);
+      ctx.appendixHtml = q.format === 'html';
+      if (q.format === 'docx' && q.download && ctx.appendices.length) {
+        ctx.appendixBundle = await prepareAppendixBundle(req, ctx, exportDocumentHandler, safeFileName);
+      }
+      if (refs.length && !plan?.tdk) {
+        const { headings, rows } = referenceTable(refs, ctx.lang);
+        if (q.format === 'html') ctx.referenceTable = { headings, rows };
+        else
+          ctx.referenceXml =
+            wpara(wrun(ctx.lang === 'en' ? 'Linked documents' : 'Bağlı dokümanlar'), pStyle('Heading1')) +
+            docxTable([1600, 2000, 4600, 1400], [headings, ...rows], { headerRow: true });
+      }
+    }
+    const stamp = ctx.meta.day;
     const fileBase = plan?.tdk
       ? `${plan.tdk.toUpperCase()}_${safeFileName(docRow.code)}_${stamp}`
       : docRow
@@ -2712,6 +3672,10 @@ export async function exportDocumentHandler(req, res, options = {}) {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Classification-Level', String(marking));
 
+    // Donmuş sürümün derecesi üretim sırasında değişmez. PDF'te aynı denetimi sendPdf yapar.
+    const checkEnd = async () => {
+      if (!source.snapshot && !roundTrip && !forPdf) await assertSameMarking(req, q, options, marking);
+    };
     let completed = false;
     try {
       if (q.format === 'docx') {
@@ -2733,10 +3697,16 @@ export async function exportDocumentHandler(req, res, options = {}) {
           await withAccessScope(Math.min(currentClearance() ?? 1, marking), () => writeTemplatedDocx(res, ctx, plan));
         else {
           const { sendReviewedWord } = await import('./wordExportQuality.js');
-          await sendReviewedWord(res, ctx, fileBase, (out) =>
-            plan
-              ? writeTemplatedDocx(out, ctx, plan)
-              : writeDocx(out, ctx, req.internalExport === true && req.query.officeSource === '1'),
+          await sendReviewedWord(
+            res,
+            ctx,
+            fileBase,
+            async (out) => {
+              if (plan) await writeTemplatedDocx(out, ctx, plan);
+              else await writeDocx(out, ctx, req.internalExport === true && req.query.officeSource === '1');
+              await checkEnd();
+            },
+            req.internalExport ? null : plan,
           );
         }
         if (roundTrip)
@@ -2753,45 +3723,54 @@ export async function exportDocumentHandler(req, res, options = {}) {
           "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox",
         );
         res.setHeader('Content-Disposition', `${q.download ? 'attachment' : 'inline'}; filename="${fileBase}.html"`);
-        await writeHtml(res, ctx);
+        await writeHtml(res, ctx, checkEnd);
       }
       completed = true;
     } finally {
-      await writeAudit(pid, req, {
-        clearanceLevel: marking,
-        entityId: q.baselineId || null,
-        field: q.format,
-        newValue: JSON.stringify({
-          format: q.format,
-          requirements: ctx.stats.requirements,
-          tests: ctx.stats.tests,
-          links: ctx.stats.links,
-          images: ctx.stats.images,
-          drawings: ctx.stats.drawings,
-          losses: ctx.losses || {},
-          marking,
+      // Seeding the editor is not a user download, and sendPdf writes the row for a PDF.
+      // Only the server can select these paths.
+      if (!officePreview && !forPdf) {
+        const documentId = docRow?.id ?? null;
+        await writeAudit(pid, req, {
+          clearanceLevel: ctx.appendixBundle?.marking ?? marking,
+          documentId,
+          textId: docRow?.code ?? null,
           baselineId: q.baselineId,
-          documentId: q.documentId,
-          types: q.types ? [...q.types] : null,
-          rootId: q.rootId,
-          include: [...q.include],
-          template: plan
-            ? {
-                source: plan.source,
-                templateId: plan.template?.id ?? null,
-                version: plan.template?.version ?? null,
-                format: plan.tdk,
-              }
-            : null,
-          watermark: ctx.watermarkApplied || null,
-          completed,
-        }),
-        message: `Belirtim dokümanı dışa aktarıldı (${q.format}${source.label ? `, baseline: ${source.label}` : ''}): ${ctx.stats.requirements} gereksinim, ${ctx.stats.tests} test, ${ctx.stats.links} bağ${completed ? '' : ' [YARIM KALDI]'}.`,
-      });
+          field: q.format,
+          newValue: JSON.stringify({
+            format: q.format,
+            requirements: ctx.stats.requirements,
+            tests: ctx.stats.tests,
+            links: ctx.stats.links,
+            images: ctx.stats.images,
+            drawings: ctx.stats.drawings,
+            losses: ctx.losses || {},
+            ...(ctx.appendixBundle ? { appendixCount: ctx.appendixBundle.files.length } : {}),
+            marking: ctx.appendixBundle?.marking ?? marking,
+            baselineId: q.baselineId,
+            documentId,
+            types: q.types ? [...q.types] : null,
+            rootId: q.rootId,
+            include: [...q.include],
+            template: plan
+              ? {
+                  source: plan.source,
+                  templateId: plan.template?.id ?? null,
+                  version: plan.template?.version ?? null,
+                  format: plan.tdk,
+                }
+              : null,
+            watermark: ctx.watermarkApplied ? true : null,
+            completed,
+          }),
+          message: `Belirtim dokümanı dışa aktarıldı (${q.format}${q.baselineId ? ', baseline' : ''}): ${ctx.stats.requirements} gereksinim, ${ctx.stats.tests} test, ${ctx.stats.links} bağlantı${completed ? '' : ' [YARIM KALDI]'}.`,
+        });
+      }
       if (completed && !res.writableEnded) res.end();
     }
   }
 }
 router.get('/document', wrap(exportDocumentHandler));
+router.post('/document/print', wrap(printDocument));
 
 export default router;

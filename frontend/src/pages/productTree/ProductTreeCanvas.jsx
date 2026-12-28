@@ -11,10 +11,15 @@
 //  karede kayar (FLIP). Dallar üst karta doğru toplanır, açılırken aynı yolu izler.
 //  Seviye seviye giriş, listeye geçip dönüldüğünde tekrarlanmaz.
 //
+//  Diziliş (treeLayout.js): satırdaki kart sayısı çerçevenin genişliğinden gelir. Açılış ve "Sığdır"
+//  (treeView.js) iki temada aynıdır; ağacın ekseni tuvalin ortasındadır.
+//
 //  Klavye (role=tree, gezici odak): ← → kardeşler, ↑ üst, ↓ ilk çocuk (kapalıysa açar), Home/End,
 //  Enter ayrıntı, Insert / + alt kalem, F2 yerinde ad, Delete sil, Alt+oklar taşı (← → sıra,
-//  ↑ dışarı, ↓ içeri), Shift+F10 / menü tuşu kart menüsü. Boşluk + sürükle: kaydır.
+//  ↑ dışarı, ↓ içeri), Shift+F10 / menü tuşu kart menüsü. Boşluk + sürükle: kaydır. Kardeşler
+//  birden çok satırdaysa ↑ ↓ önce komşu satırdaki kardeşe gider.
 // ============================================================================
+import { themeTraits } from '../../utils/themeTraits.js'
 import {
   useCallback,
   useEffect,
@@ -28,10 +33,11 @@ import { createPortal } from 'react-dom'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { IconPlus } from '../../components/common/Icons.jsx'
 import MapContextMenu from '../../components/docmap/MapContextMenu.jsx'
+import MapZoom, { zoomText } from '../../components/docmap/MapZoom.jsx'
 import {
-  fitViewSafe,
+  MINIMAP_H,
+  MINIMAP_W,
   isZoomWheel,
-  MINIMAP_BOX,
   pastThreshold,
   viewportWorld,
   wheelFactor,
@@ -40,8 +46,17 @@ import {
 import { LONG_PRESS_MS, pinchView } from '../../components/docmap/mapTools.js'
 import { isTypingTarget } from '../../components/shell/shortcuts.js'
 import { DOCUMENT_MIME, hasDocumentDrag } from './listMoves.js'
-import { childrenOf, keyMove, navTarget, parentIdOf } from './treeModel.js'
-import { CARD_H, NODE_W, cullLayout, edgePath, layoutTree } from './treeLayout.js'
+import { ancestorIds, childrenOf, keyMove, navTarget, parentIdOf } from './treeModel.js'
+import {
+  NODE_W,
+  cardShape,
+  cullLayout,
+  edgePath,
+  gridFor,
+  layoutTree,
+  siblingInRow,
+} from './treeLayout.js'
+import { branchView, closeToFit, fitTree, openTree } from './treeView.js'
 import { insertionMarker, invalidSet, isPendingId, resolveDrop } from './dropTarget.js'
 import { partActions } from './partActions.js'
 import {
@@ -68,19 +83,36 @@ export const ZOOM_MAX = 2
 const EDGE_BAND = 48
 const AUTO_PAN_MAX = 14
 const HOVER_EXPAND_MS = 600
-const GRID = 20
+/** Zemin noktalarının aralığı (haritayla aynı): kart kenarının ve bağların hep arasına düşer. */
+const GRID = 32
 const noop = () => {}
 const quiet = (p) => Promise.resolve(p).catch(noop)
 const inView = (p, vp) =>
   !vp.w ||
   !vp.h ||
-  (p.x + NODE_W >= vp.x && p.x <= vp.x + vp.w && p.y + CARD_H >= vp.y && p.y <= vp.y + vp.h)
+  (p.x + (p.w ?? NODE_W) >= vp.x &&
+    p.x <= vp.x + vp.w &&
+    p.y + (p.h ?? 0) >= vp.y &&
+    p.y <= vp.y + vp.h)
 
 const clampK = (k, minimum = ZOOM_MIN) => Math.min(ZOOM_MAX, Math.max(minimum, k))
 export function zoomAround(view, pt, factor, minimum = ZOOM_MIN) {
   const k = clampK(view.k * factor, minimum)
   const r = k / view.k
   return { x: pt.x - (pt.x - view.x) * r, y: pt.y - (pt.y - view.y) * r, k }
+}
+// Duran görünüm tam piksele oturur: kart kenarı ve çizgi bulanık kalmaz.
+function settle(v, minimum) {
+  const px = (typeof window !== 'undefined' && window.devicePixelRatio) || 1
+  return { x: Math.round(v.x * px) / px, y: Math.round(v.y * px) / px, k: clampK(v.k, minimum) }
+}
+// Tuvalin üstünde duran denetimlerin yeri temaya göre değişir, bu yüzden ölçülür.
+function coverBoxes(host) {
+  const at = host.getBoundingClientRect()
+  return [...host.querySelectorAll('[data-pt-cover]')]
+    .map((el) => el.getBoundingClientRect())
+    .filter((r) => r.width && r.height)
+    .map((r) => ({ x: r.left - at.left, y: r.top - at.top, w: r.width, h: r.height }))
 }
 const sameDrop = (a, b) =>
   (!a && !b) ||
@@ -91,14 +123,34 @@ const sameDrop = (a, b) =>
     a.noop === b.noop &&
     a.reason === b.reason)
 
+/** Bundan küçük genişlik oynaması (kaydırma çubuğu, yuvarlama) kartları yeniden dizdirmez. */
+const WIDTH_SLACK = 24
+/** Dar tuvalde küçük harita kartların yarısını örter. */
+const NARROW = 640
+const UNMEASURED = {
+  nodes: new Map(),
+  order: [],
+  edges: [],
+  rows: new Map(),
+  bounds: null,
+  hidden: new Map(),
+  cardH: 0,
+  lines: 1,
+  meta: false,
+}
+
 export default function ProductTreeCanvas({
   tree,
   partTree = tree,
   introRef,
+  opening = null,
+  onAutoClose,
   expanded,
+  exportExpanded = expanded,
   onToggle,
   selectedId,
   onSelect,
+  onBlank, // boş alana basıldı (kaydırma sayılmaz)
   onOpen,
   onExplode,
   onAddChild,
@@ -117,8 +169,9 @@ export default function ProductTreeCanvas({
   apiRef,
   label,
 }) {
-  const { t } = useLang()
+  const { t, lang } = useLang()
   const hostRef = useRef(null)
+  const gridRef = useRef(null)
   const worldRef = useRef(null)
   const insertRef = useRef(null)
   const ghostRef = useRef(null)
@@ -127,6 +180,7 @@ export default function ProductTreeCanvas({
   const minimapApi = useRef(null)
   const viewRef = useRef({ x: 0, y: 0, k: 1 })
   const sizeRef = useRef({ w: 0, h: 0 })
+  const widthRef = useRef(null)
   const nodeEls = useRef(new Map())
   const edgeEls = useRef(new Map())
   const prevRef = useRef(null)
@@ -134,6 +188,9 @@ export default function ProductTreeCanvas({
   const localIntroDone = useRef(false)
   const introDone = introRef ?? localIntroDone
   const viewReady = useRef(false)
+  const autoView = useRef(null) // 'open' | 'fit': görünümü açılış / Sığdır verdi, kullanıcı oynatmadı
+  const reopen = useRef(null)
+  const openedRef = useRef(null) // kullanıcının az önce açtığı dal
   const minScale = useRef(ZOOM_MIN)
   const dropFromRef = useRef(null)
   const candRef = useRef(null)
@@ -149,6 +206,7 @@ export default function ProductTreeCanvas({
   const docOverRef = useRef(null)
   const wantFocus = useRef(false)
 
+  const [width, setWidth] = useState(null) // dizilişin genişliği; ölçülmeden kart çizilmez
   const [cullRect, setCullRect] = useState(null)
   const [focusedId, setFocusedId] = useState(null)
   const [focusTick, setFocusTick] = useState(0)
@@ -157,6 +215,7 @@ export default function ProductTreeCanvas({
   const [drag, setDrag] = useState(null)
   const [transition, setTransition] = useState(null)
   const [groups, setGroups] = useState(() => new Map())
+  const [atLimit, setAtLimit] = useState(0) // yakınlaştırma sonunda ilgili düğme kapanır
 
   const index = tree.index
   const parts = partTree.index
@@ -169,6 +228,12 @@ export default function ProductTreeCanvas({
   const keyOfRef = useRef(keyOf)
   keyOfRef.current = keyOf
   const canEdit = Boolean(tree.canEdit)
+  const canMove = canEdit && tree.canArrange !== false
+
+  const toggleBranch = (id) => {
+    openedRef.current = expanded.has(id) ? null : id
+    onToggle?.(id)
+  }
 
   // Group only the existing direct leaves. Moves and edits still use the complete index.
   const toggleGroup = useCallback(
@@ -213,15 +278,27 @@ export default function ProductTreeCanvas({
     return { displayIndex: { ...parts, children }, counts }
   }, [parts, groups, index, expanded, matches, selectedId])
   const isOpen = useCallback((id) => expanded.has(id), [expanded])
-  const layout = useMemo(() => layoutTree(displayIndex, isOpen), [displayIndex, isOpen])
+  // Kart boyu bütün ağaçtan gelir: süzünce ya da dal kapanınca kartlar kısalıp uzamaz.
+  const { docIdsOf } = tree
+  const shape = useMemo(() => {
+    const hasDocs = (it) => Boolean(docIdsOf(it.id)?.length || Number(it.documentCount))
+    return cardShape(index.byId.values(), hasDocs, gridFor(width || 0).nodeW)
+  }, [index, docIdsOf, width])
+  const grid = useMemo(() => ({ ...gridFor(width || 0), ...shape }), [width, shape])
+  const layout = useMemo(
+    () => (width === null ? UNMEASURED : layoutTree(displayIndex, isOpen, grid)),
+    [displayIndex, isOpen, width, grid],
+  )
   const layoutRef = useRef(layout)
   layoutRef.current = layout
+  const langRef = useRef(lang)
+  langRef.current = lang
   const cullOn = layout.order.length > CULL_AT
   const cullOnRef = useRef(cullOn)
   cullOnRef.current = cullOn
   const revealRef = useRef(null)
   const focusReq = useRef(null)
-  const showMinimap = layout.order.length >= 8
+  const showMinimap = layout.order.length >= 8 && !(width > 0 && width < NARROW)
   const minimapLayout = showMinimap ? layout : transition?.closingMap
 
   // Dal açıldığında harita yeniden kurulabilir veya ölçeği değişebilir.
@@ -235,6 +312,8 @@ export default function ProductTreeCanvas({
       createAnimator({
         nodeEl: (k) => nodeEls.current.get(k) || null,
         edgeEl: (k) => edgeEls.current.get(k) || null,
+        onMotion: (on) =>
+          hostRef.current?.toggleAttribute('data-moving', on && themeTraits().glass),
       }),
     [],
   )
@@ -245,25 +324,25 @@ export default function ProductTreeCanvas({
     const w = worldRef.current
     if (w) {
       w.style.transform = `translate(${v.x}px, ${v.y}px) scale(${v.k})`
-      // Sığdırılmış geniş ağaçlarda da bağlantının ekrandaki kalınlığını koru.
-      w.style.setProperty('--pt-line-min', `${1 / v.k}px`)
+      // Çizgi her ölçekte tam pikseldir: iki piksel, uzaktan bakınca bir.
+      w.style.setProperty('--pt-line', `${(v.k < 0.5 ? 1 : 2) / v.k}px`)
     }
-    const host = hostRef.current
-    if (host) {
+    const dots = gridRef.current
+    if (dots) {
       const g = GRID * v.k
-      host.style.backgroundSize = `${g}px ${g}px`
-      host.style.backgroundPosition = `${v.x}px ${v.y}px`
-      host.style.backgroundImage = v.k < 0.4 ? 'none' : ''
+      dots.style.backgroundSize = `${g}px ${g}px`
+      dots.style.backgroundPosition = `${Math.round(v.x - g / 2)}px ${Math.round(v.y - g / 4)}px`
+      dots.style.backgroundImage = v.k < 0.4 ? 'none' : ''
     }
-    if (zoomLabelRef.current)
-      zoomLabelRef.current.textContent = v.k < 0.01 ? '<1%' : `${Math.round(v.k * 100)}%`
+    if (zoomLabelRef.current) zoomLabelRef.current.textContent = zoomText(v.k, langRef.current)
+    setAtLimit(v.k >= ZOOM_MAX ? 1 : v.k <= minScale.current ? -1 : 0)
     const vp = viewportWorld(v, sizeRef.current)
     minimapApi.current?.setViewport(vp)
     if (cullOnRef.current) {
       const c = cullRectRef.current
       if (!c || vp.x < c.x || vp.y < c.y || vp.x + vp.w > c.x + c.w || vp.y + vp.h > c.y + c.h) {
         const mx = Math.max(vp.w * 0.5, NODE_W)
-        const my = Math.max(vp.h * 0.5, CARD_H)
+        const my = vp.h * 0.5
         const next = { x: vp.x - mx, y: vp.y - my, w: vp.w + 2 * mx, h: vp.h + 2 * my }
         cullRectRef.current = next
         setCullRect(next)
@@ -283,22 +362,26 @@ export default function ProductTreeCanvas({
     [animator, stopTween],
   )
   const setView = useCallback(
-    (v) => {
+    (v, auto = null) => {
       viewRef.current = { x: v.x, y: v.y, k: clampK(v.k, minScale.current) }
+      autoView.current = auto
       applyView()
     },
     [applyView],
   )
   const animateView = useCallback(
-    (target) => {
+    (target, auto = null) => {
       stopTween()
-      const to = { ...target, k: clampK(target.k, minScale.current) }
+      const to = settle(target, minScale.current)
       if (!motionAllowed()) {
-        setView(to)
+        setView(to, auto)
         return
       }
       const from = { ...viewRef.current }
-      if (from.x === to.x && from.y === to.y && from.k === to.k) return
+      if (from.x === to.x && from.y === to.y && from.k === to.k) {
+        autoView.current = auto
+        return
+      }
       let start = null
       const step = (now) => {
         if (start == null) start = now
@@ -312,6 +395,7 @@ export default function ProductTreeCanvas({
                 y: from.y + (to.y - from.y) * e,
                 k: from.k + (to.k - from.k) * e,
               },
+          auto,
         )
         tweenRef.current = p < 1 ? requestAnimationFrame(step) : 0
       }
@@ -332,29 +416,43 @@ export default function ProductTreeCanvas({
     },
     [animateView],
   )
-  const fitTarget = useCallback(() => {
-    const b = layoutRef.current.bounds
-    if (!b || !sizeRef.current.w || !sizeRef.current.h) return null
-    const v = fitViewSafe(b, sizeRef.current, {
-      top: 0,
-      pad: 40,
-      minZoom: 0,
-      minimap: layoutRef.current.order.length >= 8 ? MINIMAP_BOX : null,
-    })
-    return v
-  }, [])
+  /** `opening`: ağaç sığmıyorsa bütünü yerine okunur boyda üst satırları gösterir. */
   const fit = useCallback(
-    (animate = true) => {
-      const v = fitTarget()
-      if (!v) return
+    (animate = true, opening = false) => {
+      const covers = coverBoxes(hostRef.current)
+      const whole = fitTree(layoutRef.current, sizeRef.current, covers)
+      if (!whole) return
       // Büyük ağaçları da bütünüyle göster. Yakınlaştırma ilk adımda sıçramasın.
-      minScale.current = Math.min(ZOOM_MIN, v.k)
+      minScale.current = Math.min(ZOOM_MIN, whole.k)
       viewReady.current = true
-      if (animate) animateView(v)
-      else setView(v)
+      const v = opening ? openTree(layoutRef.current, sizeRef.current, covers) : whole
+      const mode = opening ? 'open' : 'fit'
+      if (animate) animateView(v, mode)
+      else setView(settle(v, minScale.current), mode)
     },
-    [fitTarget, animateView, setView],
+    [animateView, setView],
   )
+  // Sığmayan ağaç ilk açılışta düzey düzey kapanır. Bir kez karar verilir: pencere boyu değişince
+  // dal açılıp kapanmaz. Genişlik çerçeveden gelir, açık yan panel fazladan dal kapattırmaz.
+  const trimmedRef = useRef(null)
+  const trim = () => {
+    if (trimmedRef.current === layout) return true
+    const plan = opening?.current
+    const host = hostRef.current
+    const size = { w: widthRef.current, h: sizeRef.current.h }
+    if (!plan || plan.done || !host || !size.w || !size.h || !layout.order.length) return false
+    plan.done = true
+    const beside = size.w - sizeRef.current.w
+    const covers = coverBoxes(host).map((c) => ({ ...c, x: c.x + beside }))
+    const keep = new Set([...plan.keep, ...ancestorIds(index, selectedId)])
+    const closed = closeToFit(displayIndex, expanded, grid, size, covers, keep)
+    if (!closed.size) return false
+    trimmedRef.current = layout
+    onAutoClose?.(closed)
+    return true
+  }
+  const trimRef = useRef(trim)
+  trimRef.current = trim
   const centerOnId = useCallback(
     (id, animate = true) => {
       const n = layoutRef.current.nodes.get(id)
@@ -362,8 +460,8 @@ export default function ProductTreeCanvas({
       const v = viewRef.current
       const s = sizeRef.current
       const to = {
-        x: s.w / 2 - (n.x + NODE_W / 2) * v.k,
-        y: s.h / 2 - (n.y + CARD_H / 2) * v.k,
+        x: Math.round(s.w / 2 - n.cx * v.k),
+        y: Math.round(s.h / 2 - (n.y + n.h / 2) * v.k),
         k: v.k,
       }
       if (animate) animateView(to)
@@ -371,8 +469,9 @@ export default function ProductTreeCanvas({
     },
     [animateView, setView],
   )
+  /** `mode` verilirse ortalamaz, gereken kadar kayar ve görünüm kendiliğinden verilmiş sayılır. */
   const ensureVisible = useCallback(
-    (id) => {
+    (id, mode = null) => {
       const n = layoutRef.current.nodes.get(id)
       if (!n) return
       const v = viewRef.current
@@ -380,33 +479,62 @@ export default function ProductTreeCanvas({
       const m = 24
       const sx = n.x * v.k + v.x
       const sy = n.y * v.k + v.y
-      const sw = NODE_W * v.k
-      const sh = CARD_H * v.k
+      const sw = n.w * v.k
+      const sh = n.h * v.k
       if (sx >= m && sy >= m && sx + sw <= s.w - m && sy + sh <= s.h - m) return
-      centerOnId(id)
+      if (!mode) centerOnId(id)
+      else
+        animateView(
+          {
+            x: v.x + Math.max(0, m - sx) - Math.max(0, sx + sw + m - s.w),
+            y: v.y + Math.max(0, m - sy) - Math.max(0, sy + sh + m - s.h),
+            k: v.k,
+          },
+          mode,
+        )
     },
-    [centerOnId],
+    [animateView, centerOnId],
   )
 
-  // Ölçü: ResizeObserver (yoksa bir kez okunur).
-  useLayoutEffect(() => {
+  // Ölçü: ResizeObserver (yoksa bir kez okunur). Satır genişliği çerçeveden gelir: ayrıntı paneli
+  // açılınca ağaç yeniden dizilmez, seçili kart görünür kalır.
+  const selectedRef = useRef(selectedId)
+  selectedRef.current = selectedId
+  const measure = useCallback(() => {
     const host = hostRef.current
-    if (!host) return undefined
-    const read = () => {
-      sizeRef.current = { w: host.clientWidth || 0, h: host.clientHeight || 0 }
-      if (!sizeRef.current.w || !sizeRef.current.h) {
-        applyView()
-        return
-      }
-      if (!viewReady.current && layoutRef.current.order.length) fit(false)
-      else applyView()
+    if (!host) return
+    const old = sizeRef.current
+    const size = { w: host.clientWidth || 0, h: host.clientHeight || 0 }
+    sizeRef.current = size
+    const frame = (host.closest('[data-pt-frame]') || host).clientWidth || 0
+    const settled = widthRef.current
+    if (settled === null || (!dragRef.current && Math.abs(frame - settled) >= WIDTH_SLACK)) {
+      // Yeni diziliş çizilince, kullanıcı oynatmadıysa görünüm yeniden ortalanır.
+      reopen.current = viewReady.current ? autoView.current : 'open'
+      widthRef.current = frame
+      setWidth(frame)
+    } else if (size.w && size.h && layoutRef.current.order.length) {
+      const mode = autoView.current
+      if (!viewReady.current) {
+        if (!trimRef.current()) fit(false, true)
+      } else if (size.w < old.w) {
+        if (selectedRef.current) ensureVisible(selectedRef.current, mode)
+      } else if (mode && (size.w > old.w || Math.abs(size.h - old.h) >= WIDTH_SLACK))
+        fit(true, mode === 'open')
     }
-    read()
+    applyView()
+  }, [applyView, ensureVisible, fit])
+  useLayoutEffect(() => {
+    measure()
     if (typeof ResizeObserver !== 'function') return undefined
-    const ro = new ResizeObserver(read)
-    ro.observe(host)
+    const ro = new ResizeObserver(measure)
+    ro.observe(hostRef.current)
     return () => ro.disconnect()
-  }, [applyView, fit])
+  }, [measure])
+  // Sürüklerken değişen genişlik bırakınca uygulanır.
+  useLayoutEffect(() => {
+    if (!drag) measure()
+  }, [drag, measure])
 
   // Budama açılırken (ör. "Tümünü aç" ile 300'ü aşınca) görünür dikdörtgen hemen hesaplanır; yoksa
   // kaydırma / yakınlaştırma gelene dek tuval boş kalırdı.
@@ -478,6 +606,9 @@ export default function ProductTreeCanvas({
 
   // --- Yerleşim değişimi: FLIP planı -------------------------------------------------------------
   useLayoutEffect(() => {
+    if (layout === UNMEASURED) return
+    // Kapanacak düzeyler varsa ilk çizim hiç görünmeden kısa ağaç kurulur.
+    if (!viewReady.current && trimRef.current()) return
     const kf = keyOfRef.current
     const prev = prevRef.current
     const filtering = prev && prev.narrowed !== narrowed
@@ -489,7 +620,8 @@ export default function ProductTreeCanvas({
       parentKeyOf: new Map(),
       items: new Map(),
       depth: new Map(),
-      siblings: new Map(),
+      row: new Map(),
+      places: new Map(),
       badges: new Map(),
       groupOffsets: new Map(),
       minimap: showMinimap ? layout : null,
@@ -500,7 +632,7 @@ export default function ProductTreeCanvas({
       if (!childrenOf(displayIndex, id).length) continue
       const badge = nodeEls.current.get(kf(id))?.querySelector('.pt-group')
       if (!badge?.offsetWidth) continue
-      const offset = badge.offsetLeft + badge.offsetWidth / 2 - NODE_W / 2
+      const offset = badge.offsetLeft + badge.offsetWidth / 2 - layout.nodes.get(id).w / 2
       for (const leaf of groups.get(id) || []) {
         if (!layout.nodes.has(leaf) && parentIdOf(index, leaf) === id)
           next.groupOffsets.set(kf(leaf), offset)
@@ -513,12 +645,13 @@ export default function ProductTreeCanvas({
       const old = prev?.pos.get(key)
       if (!old || old.x !== n.x || old.y !== n.y || prev.parentKeyOf.get(key) !== parent)
         changed = true
-      next.pos.set(key, { x: n.x, y: n.y })
+      next.pos.set(key, { x: n.x, y: n.y, w: n.w, h: n.h })
       next.idOf.set(key, id)
       next.parentKeyOf.set(key, parent)
       next.items.set(key, index.byId.get(id))
       next.depth.set(key, n.depth)
-      next.siblings.set(key, sibPos.get(id))
+      next.row.set(key, n.row)
+      next.places.set(key, n.place)
       const kidCount = childrenOf(displayIndex, id).length
       if (kidCount) next.badges.set(key, { kidCount, hiddenCount: layout.hidden.get(id) || 0 })
     }
@@ -530,7 +663,22 @@ export default function ProductTreeCanvas({
       animator.stop()
       return
     }
-    if (!viewReady.current) fit(false)
+    const settled = viewReady.current
+    if (!settled || reopen.current) {
+      const mode = reopen.current
+      reopen.current = null
+      fit(settled, mode !== 'fit')
+    }
+    const opened = openedRef.current
+    openedRef.current = null
+    const before = opened && prev?.pos.get(kf(opened))
+    // Görünümü kullanıcı ayarladıysa yerinde kalır.
+    if (settled && before && autoView.current && layout.nodes.has(opened)) {
+      const v = viewRef.current
+      const top = before.y * v.k + v.y
+      const covers = coverBoxes(hostRef.current)
+      animateView(branchView(layout, sizeRef.current, covers, opened, top), autoView.current)
+    }
     const motion = motionAllowed()
     const rest = (k) => next.pos.get(k) || null
     const parentOf = (k) => next.parentKeyOf.get(k)
@@ -552,14 +700,13 @@ export default function ProductTreeCanvas({
 
     if (!prev || intro) {
       if (!intro) return
-      let maxD = 1
-      for (const d of next.depth.values()) maxD = Math.max(maxD, d)
-      const step = maxD > 1 ? Math.min(48, (INTRO_TOTAL_MS - ENTER_MS) / (maxD - 1)) : 0
+      const rows = layout.rows.size
+      const step = rows > 1 ? Math.min(48, (INTRO_TOTAL_MS - ENTER_MS) / (rows - 1)) : 0
       for (const [key, to] of next.pos)
         tracks.set(key, {
           from: { x: to.x, y: to.y - 6, s: 0.99, o: 0 },
           to,
-          delay: (next.depth.get(key) - 1) * step,
+          delay: (next.row.get(key) - 1) * step,
           dur: ENTER_MS,
         })
       const edges = layout.edges.map((e) => ({ parent: kf(e.from), child: kf(e.to) }))
@@ -590,14 +737,14 @@ export default function ProductTreeCanvas({
             to,
             groupOffset: prev.groupOffsets.get(key),
             level: (upper?.level ?? -1) + 1,
-            siblings: next.siblings.get(key),
+            siblings: next.places.get(key),
             closing: false,
           }),
         )
       } else {
         // Yeni kalem, yerleşimdeki üstünün altından büyür.
         const p = parent && (tracks.get(parent)?.from || rest(parent))
-        const origin = p ? { x: p.x, y: p.y + CARD_H * (p.s ?? 1) } : { x: to.x, y: to.y - 6 }
+        const origin = p ? { x: p.x, y: p.y + to.h * (p.s ?? 1) } : { x: to.x, y: to.y - 6 }
         tracks.set(key, { from: { ...origin, s: 0.88, o: 0 }, to, dur: ENTER_MS })
       }
     }
@@ -668,7 +815,7 @@ export default function ProductTreeCanvas({
           id: prev.idOf.get(key),
           item: prev.items.get(key),
           depth: prev.depth.get(key),
-          siblings: prev.siblings.get(key),
+          siblings: prev.places.get(key),
           badge: prev.badges.get(key),
           parentKey: prev.parentKeyOf.get(key),
         },
@@ -695,13 +842,13 @@ export default function ProductTreeCanvas({
     }
     if (dragRef.current) refreshDropRef.current?.()
   }, [
+    animateView,
     layout,
     narrowed,
     index,
     animator,
     fit,
     introDone,
-    sibPos,
     transition,
     cullOn,
     cullRect,
@@ -916,7 +1063,8 @@ export default function ProductTreeCanvas({
     candRef.current = null
     const id = cand.id
     const el = nodeElOf(id)
-    if (!treeRef.current.canEdit || isPendingId(id) || !el) return false
+    if (!treeRef.current.canEdit || treeRef.current.canArrange === false || isPendingId(id) || !el)
+      return false
     const r = el.getBoundingClientRect()
     dragRef.current = {
       id,
@@ -989,7 +1137,11 @@ export default function ProductTreeCanvas({
         tracks: new Map([
           [
             d.key,
-            { from: { ...gw, s: 1, o: 1 }, to: { x: to.x, y: to.y, s: 1, o: 1 }, dur: GLIDE_MS },
+            {
+              from: { ...gw, s: 1, o: 1 },
+              to: { x: to.x, y: to.y, w: to.w, h: to.h, s: 1, o: 1 },
+              dur: GLIDE_MS,
+            },
           ],
         ]),
         edges,
@@ -1043,7 +1195,7 @@ export default function ProductTreeCanvas({
         type: e.pointerType,
         timer: 0,
       }
-      if (e.pointerType === 'touch' && canEdit)
+      if (e.pointerType === 'touch' && canMove)
         cand.timer = setTimeout(() => {
           if (candRef.current === cand) beginDrag(cand, cand.start)
         }, LONG_PRESS_MS)
@@ -1083,7 +1235,7 @@ export default function ProductTreeCanvas({
       const now = { x: e.clientX, y: e.clientY }
       if (!pastThreshold(cand.start, now)) return
       clearTimeout(cand.timer)
-      if (cand.type !== 'touch' && canEdit && !isPendingId(cand.id)) {
+      if (cand.type !== 'touch' && canMove && !isPendingId(cand.id)) {
         if (beginDrag(cand, now)) return
       }
       // Dokunmatikte uzun basmadan kayma ya da yazma yetkisi yok: tuval kayar.
@@ -1231,7 +1383,10 @@ export default function ProductTreeCanvas({
   const onClick = (e) => {
     if (suppressClick.current) return
     const nodeEl = e.target.closest?.('[data-pt-id]')
-    if (!nodeEl) return
+    if (!nodeEl) {
+      if (!e.target.closest?.('button, input, a, [role="menu"]')) onBlank?.()
+      return
+    }
     const id = nodeEl.getAttribute('data-pt-id')
     const action = e.target.closest?.('[data-pt-action]')?.getAttribute('data-pt-action')
     if (action === 'menu') openMenuAt(id, e.target.closest('[data-pt-action]'))
@@ -1239,7 +1394,7 @@ export default function ProductTreeCanvas({
       e.preventDefault()
       const docId = e.target.closest('[data-pt-action]').getAttribute('data-doc-id')
       if (docId) onOpenDoc?.(docId)
-    } else if (action === 'toggle') onToggle?.(id)
+    } else if (action === 'toggle') toggleBranch(id)
     else if (action === 'ungroup') {
       toggleGroup(id)
       focusCard(id)
@@ -1267,7 +1422,7 @@ export default function ProductTreeCanvas({
     const arrow = k === 'ArrowLeft' || k === 'ArrowRight' || k === 'ArrowUp' || k === 'ArrowDown'
     if (arrow && e.altKey) {
       e.preventDefault()
-      if (!canEdit) return
+      if (!canMove) return
       const to = keyMove(index, id, k, parts)
       if (to) {
         if (to.parentId && !expanded.has(to.parentId)) onToggle?.(to.parentId, true)
@@ -1283,8 +1438,10 @@ export default function ProductTreeCanvas({
         return
       }
       const r = navTarget(displayIndex, id, k, isOpen)
+      const dir = k === 'ArrowUp' ? -1 : k === 'ArrowDown' && !r.id ? 1 : 0
+      const near = dir && siblingInRow(layout, displayIndex, id, dir)
       if (r.expand) onToggle?.(r.expand, true)
-      if (r.id) moveFocus(r.id)
+      if (near || r.id) moveFocus(near || r.id)
       return
     }
     if (k === 'Enter') {
@@ -1308,7 +1465,7 @@ export default function ProductTreeCanvas({
     } else if (k === '*') {
       e.preventDefault()
       if (counts.has(id)) toggleGroup(id)
-      else onToggle?.(id)
+      else toggleBranch(id)
     }
   }
   const onRenameDone = useCallback(
@@ -1383,9 +1540,13 @@ export default function ProductTreeCanvas({
         const target = id || rovingId
         if (target) focusCard(target)
       },
-      layout: () => layoutRef.current,
+      // Açılışta yer için kapanan dallar indirilen görselde yer alır.
+      exportLayout: () =>
+        exportExpanded === expanded
+          ? layoutRef.current
+          : layoutTree(displayIndex, (id) => exportExpanded.has(id), grid),
     }),
-    [fit, zoomBy, centerOnId, focusCard, rovingId],
+    [fit, zoomBy, centerOnId, focusCard, rovingId, exportExpanded, expanded, displayIndex, grid],
   )
 
   // --- Menü -----------------------------------------------------------------------------------
@@ -1403,7 +1564,7 @@ export default function ProductTreeCanvas({
         {
           tree: partTree,
           expanded,
-          onToggle,
+          onToggle: toggleBranch,
           onOpen,
           onExplode,
           onGroup: canGroup ? toggleGroup : null,
@@ -1430,7 +1591,13 @@ export default function ProductTreeCanvas({
     else edgeEls.current.delete(key)
   }
 
+  // Seçili yolun çizgisi ortak gövdede öbürlerinin altında kalmasın diye en son çizilir.
+  const rank = (e) => (selPath.has(e.to) ? 2 : matches?.has(e.to) ? 1 : 0)
+  const paths =
+    selPath.size || matches ? [...visible.edges].sort((a, b) => rank(a) - rank(b)) : visible.edges
   const dragItem = drag ? index.byId.get(drag.id) : null
+  const dragWidth = layout.nodes.get(drag?.id)?.w ?? NODE_W
+  const { cardH, lines, meta } = layout
   const ghosts = transition?.ghosts.filter((g) => g.item || index.byId.has(g.id)) || []
 
   return (
@@ -1454,6 +1621,7 @@ export default function ProductTreeCanvas({
       onDrop={onDrop}
       onScroll={onScroll}
     >
+      <div ref={gridRef} className="pt-grid" aria-hidden="true" />
       <div
         ref={worldRef}
         className="pt-world"
@@ -1468,7 +1636,7 @@ export default function ProductTreeCanvas({
         }}
       >
         <svg className="pt-edges" aria-hidden="true">
-          {visible.edges.map((e) => {
+          {paths.map((e) => {
             const p = layout.nodes.get(e.from)
             const c = layout.nodes.get(e.to)
             const ck = keyOf(e.to)
@@ -1512,6 +1680,8 @@ export default function ProductTreeCanvas({
               id={id}
               item={item}
               pos={n}
+              lines={lines}
+              meta={meta}
               depth={n.depth}
               levelLabel={tree.levelName(n.depth)}
               docs={docs}
@@ -1552,6 +1722,8 @@ export default function ProductTreeCanvas({
               id={g.id}
               item={item}
               pos={g.pos}
+              lines={lines}
+              meta={meta}
               depth={g.depth || 1}
               levelLabel={tree.levelName(g.depth || 1)}
               docs={docs}
@@ -1575,7 +1747,7 @@ export default function ProductTreeCanvas({
         </div>
       </div>
 
-      {!layout.order.length && canEdit && (
+      {layout !== UNMEASURED && !layout.order.length && canEdit && (
         <div className="absolute inset-0 flex items-center justify-center">
           <button
             type="button"
@@ -1588,89 +1760,73 @@ export default function ProductTreeCanvas({
         </div>
       )}
 
-      <div
-        className="absolute bottom-3 left-3 z-10 flex items-center rounded-md border border-ui-line bg-ui-surface p-0.5"
-        data-pt-noscroll="true"
-      >
-        <button
-          type="button"
-          className="ui-focus inline-flex h-6 w-6 items-center justify-center rounded text-ui-text-3 hover:bg-ui-surface-3 hover:text-ui-text"
-          aria-label={t('pt.zoom.out')}
-          title={t('pt.zoom.out')}
-          onClick={() => zoomBy(1 / 1.25)}
-          data-testid="pt-zoom-out"
-        >
-          <span aria-hidden="true" className="text-sm leading-none">
-            −
-          </span>
-        </button>
-        <button
-          type="button"
-          ref={zoomLabelRef}
-          className="ui-focus inline-flex h-6 min-w-[40px] items-center justify-center rounded px-1 text-xs tabular-nums text-ui-text-3 hover:bg-ui-surface-3 hover:text-ui-text"
-          aria-label={t('pt.zoom.reset')}
-          title={t('pt.zoom.reset')}
-          onClick={() => {
-            const s = sizeRef.current
-            animateView(
-              zoomAround(viewRef.current, { x: s.w / 2, y: s.h / 2 }, 1 / viewRef.current.k),
-            )
-          }}
-        >
-          100%
-        </button>
-        <button
-          type="button"
-          className="ui-focus inline-flex h-6 w-6 items-center justify-center rounded text-ui-text-3 hover:bg-ui-surface-3 hover:text-ui-text"
-          aria-label={t('pt.zoom.in')}
-          title={t('pt.zoom.in')}
-          onClick={() => zoomBy(1.25)}
-          data-testid="pt-zoom-in"
-        >
-          <span aria-hidden="true" className="text-sm leading-none">
-            +
-          </span>
-        </button>
-        <button
-          type="button"
-          className="ui-focus inline-flex h-6 items-center justify-center rounded px-1.5 text-xs text-ui-text-3 hover:bg-ui-surface-3 hover:text-ui-text"
-          onClick={() => fit(true)}
-          title={t('pt.fitHint')}
-          data-testid="pt-fit"
-        >
-          {t('pt.fit')}
-        </button>
-      </div>
-
-      {/* Sabit taşıyıcı, hızlı yön değişiminde o anki saydamlıktan devam eder. */}
-      <div className="pt-minimap absolute bottom-3 right-3 z-10" aria-hidden={!showMinimap}>
-        {minimapLayout && (
-          <ProductTreeMinimap
-            layout={minimapLayout}
-            selectedId={selectedId}
-            apiRef={minimapApi}
-            label={t('pt.minimap')}
-            onJump={(pt) => {
-              const v = viewRef.current
-              const s = sizeRef.current
-              stopTween()
-              setView({ x: s.w / 2 - pt.x * v.k, y: s.h / 2 - pt.y * v.k, k: v.k })
-            }}
-          />
-        )}
-      </div>
+      {/* Haritayla aynı köşe ve ölçü. Küçük harita çizilmiyorsa yakınlaştırma onun yerine iner. */}
+      {layout !== UNMEASURED && (
+        <div className="pt-corner pointer-events-none absolute z-10 flex flex-col gap-2">
+          <div
+            className="pt-zoom"
+            data-low={showMinimap ? undefined : 'true'}
+            data-pt-noscroll="true"
+            data-pt-cover=""
+          >
+            <MapZoom
+              prefix="pt"
+              t={t}
+              lang={lang}
+              scale={viewRef.current.k}
+              percentRef={zoomLabelRef}
+              min={atLimit < 0 ? Infinity : 0}
+              max={atLimit > 0 ? 0 : Infinity}
+              onZoomIn={() => zoomBy(1.25)}
+              onZoomOut={() => zoomBy(1 / 1.25)}
+              onReset={() => zoomBy(1 / viewRef.current.k)}
+              onFit={() => fit(true)}
+              labels={{
+                in: t('pt.zoom.in'),
+                out: t('pt.zoom.out'),
+                reset: t('pt.zoom.reset'),
+                fit: t('pt.fitHint'),
+              }}
+            />
+          </div>
+          {/* Sabit taşıyıcı, hızlı yön değişiminde o anki saydamlıktan devam eder. */}
+          <div
+            className="pt-minimap"
+            style={{ width: MINIMAP_W, height: MINIMAP_H }}
+            aria-hidden={!showMinimap}
+            data-pt-cover={showMinimap ? '' : undefined}
+          >
+            {minimapLayout && (
+              <ProductTreeMinimap
+                layout={minimapLayout}
+                selectedId={selectedId}
+                apiRef={minimapApi}
+                label={t('pt.minimap')}
+                onJump={(pt) => {
+                  const v = viewRef.current
+                  const s = sizeRef.current
+                  stopTween()
+                  setView({ x: s.w / 2 - pt.x * v.k, y: s.h / 2 - pt.y * v.k, k: v.k })
+                }}
+              />
+            )}
+          </div>
+        </div>
+      )}
 
       {drag &&
         dragItem &&
         createPortal(
           <div ref={ghostRef} className="pt-ghost" aria-hidden="true" data-testid="pt-ghost">
             <div style={{ transform: `scale(${drag.k})`, transformOrigin: '0 0' }}>
-              <div className="pt-ghost-in relative" style={{ width: NODE_W, height: CARD_H }}>
+              <div className="pt-ghost-in relative" style={{ width: dragWidth, height: cardH }}>
                 <ProductTreeNode
                   nodeKey="__ghost"
                   id={drag.id}
                   item={dragItem}
-                  pos={{ x: 0, y: 0 }}
+                  pos={{ x: 0, y: 0, w: dragWidth, h: cardH }}
+                  lines={lines}
+                  meta={meta}
                   depth={index.depth.get(drag.id) || 1}
                   levelLabel={tree.levelName(index.depth.get(drag.id) || 1)}
                   docs={docsOf(drag.id)}

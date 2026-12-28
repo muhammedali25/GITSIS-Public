@@ -5,15 +5,13 @@
 //    CHANGE_REQUEST_REQUIRED  -> değişiklik talebi seçici (ChangeLinkField; seçim oturum boyunca hatırlanır)
 //    VERSION_CONFLICT         -> satır yenilendi, "yeniden dene" yeni sürümle
 //    ITEM_LOCKED              -> kimin düzenlediği; kilit kalkınca yeniden denenebilir
-//    APPROVAL_LOCKED / WORKFLOW_* / PERMISSION_DENIED -> neden; yeniden denemek anlamsız (yalnız Vazgeç)
+//    öteki kilitler (onay, yaşam döngüsü, izin, maddenin dokümanı) -> neden; yeniden denemek anlamsız (yalnız Vazgeç)
 //  Durum yalnız renkle verilmez: ✖ simgesi + yazı. Düğmeler klavyeyle erişilir.
 // ============================================================================
 import { useState } from 'react'
 import { useLang } from '../../context/LanguageContext.jsx'
 import ChangeNoteField from './ChangeNoteField.jsx'
 import ChangeLinkField, { NO_CR } from '../changes/ChangeLinkField.jsx'
-
-const NO_RETRY = ['APPROVAL_LOCKED', 'WORKFLOW_LOCKED', 'WORKFLOW_STATE_ROLE', 'PERMISSION_DENIED']
 
 const BTN =
   'ui-focus inline-flex h-6 items-center rounded border px-2 text-[11px] font-semibold disabled:opacity-50'
@@ -23,7 +21,7 @@ export default function CellFailure({ err, row, projectId, entityType, onRetry, 
   const [note, setNote] = useState('')
   const [cr, setCr] = useState(NO_CR)
   const kind = err.kind
-  const canRetry = !NO_RETRY.includes(err.code)
+  const canRetry = kind !== 'locked' || err.code === 'ITEM_LOCKED'
   const submit = () => {
     if (kind === 'note') onRetry({ changeNote: note.trim() })
     else if (kind === 'cr') onRetry({ ...cr })

@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react'
 import Modal from '../common/Modal.jsx'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { Button, Select } from '../ui/index.js'
+import { BAR_ICONS } from '../common/actionIcons.js'
 import { exportChangeLog, exportChangeRequestForm } from '../../services/changeService.js'
 import { listSnapshots } from '../../services/dataService.js'
 import { saveBlob } from '../../utils/download.js'
@@ -97,6 +98,7 @@ export function FormExportButton({ projectId, cr }) {
     <Button
       loading={busy}
       data-testid="cr-export-form"
+      data-icon-only=""
       onClick={async () => {
         setBusy(true)
         try {
@@ -109,6 +111,7 @@ export function FormExportButton({ projectId, cr }) {
         }
       }}
     >
+      <BAR_ICONS.export size={16} />
       {t('cr.export.form')}
     </Button>
   )

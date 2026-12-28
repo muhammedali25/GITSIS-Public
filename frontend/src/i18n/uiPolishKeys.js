@@ -10,7 +10,7 @@ export const UI_POLISH_STRINGS = {
     'gs.next': 'Sıradaki: {step}',
     'gs.expand': 'Tüm adımları göster',
     'gs.collapse': 'Adım listesini kapat',
-    'dmap.menu.orphans': 'Bağsız maddeler',
+    'dmap.menu.orphans': 'Bağlantısız maddeler',
     'session.locked.copy': 'Kaydedilmemiş metni kopyala',
     'session.locked.copied': 'Kaydedilmemiş metin panoya kopyalandı.',
     'session.locked.copyNone': 'Sayfada kopyalanacak metin bulunamadı.',
@@ -21,10 +21,10 @@ export const UI_POLISH_STRINGS = {
     'session.locked.mustChange.go': 'Parola değiştirme ekranına geç',
     'help.card.mapWork.title': 'Haritada çalışma',
     'help.card.mapWork.body':
-      'Birden çok doküman seçmek için Shift ya da Ctrl ile tıklayın, boş alanda sol tuşla sürükleyin ya da Ctrl+A’ya basın; seçimi sürükleyerek ya da ok tuşlarıyla taşırsınız. Bir bloğa sağ tıklayınca Aç, Özellikler, Bağ başlat, Renk, Çoğalt ve Sil gelir; bağı olan dokümanda “Bağsız maddeler” raporu da vardır. Boş alana sağ tıklayıp “Not ekle” ya da “Çerçeve ekle” ile açıklama ve grup ekleyin. Haritayı “…” menüsünden SVG ya da PNG olarak dışa aktarın; geri al / yinele ve “Haritada bul” araç çubuğundadır.',
+      'Birden çok doküman seçmek için Shift veya Ctrl ile tıklayın, boş alanda sol tuşla sürükleyin ya da Ctrl+A’ya basın. Seçimi sürükleyerek veya ok tuşlarıyla taşıyın. Dokümanın işlemleri sağ tık menüsündedir. Boş alana sağ tıklayıp “Not ekle” veya “Çerçeve çiz”i seçin. Haritayı “…” menüsünden SVG veya PNG olarak indirin. Geri alma, yineleme ve “Haritada bul” araç çubuğundadır.',
     'help.card.account.title': 'Hesap ve görünüm',
     'help.card.account.body':
-      'Sağ üstteki kullanıcı menüsünden “Hesabım”ı açın: “Parola” bölümünde parolanızı değiştirir, “Görünüm” bölümünde yazı boyutunu ve tablo yoğunluğunu seçersiniz (bu tarayıcıda saklanır). Dil üst çubuktaki TR / EN düğmesiyle, açık / koyu tema güneş / ay düğmesiyle değişir; dar ekranda ikisi de kullanıcı menüsündedir.',
+      'Sağ üstteki kullanıcı menüsünden “Hesabım”ı açın. “Parola” bölümünde parolanızı değiştirir, “Görünüm” bölümünde yazı boyutunu ve tablo yoğunluğunu seçersiniz. Görünüm bu tarayıcıda saklanır. Dil üst çubuktaki TR / EN düğmesiyle, açık / koyu tema güneş / ay düğmesiyle değişir. Dar ekranda ikisi de kullanıcı menüsündedir.',
   },
   en: {
     'proj.card.moreFor': 'More actions for "{name}"',
@@ -45,9 +45,9 @@ export const UI_POLISH_STRINGS = {
     'session.locked.mustChange.go': 'Continue to change password',
     'help.card.mapWork.title': 'Working on the map',
     'help.card.mapWork.body':
-      'To select several documents, Shift- or Ctrl-click them, drag on an empty spot, or press Ctrl+A; move the selection by dragging or with the arrow keys. Right-clicking a block offers Open, Properties, Start a link, Colour, Duplicate and Delete; a document with links also has the “Unlinked items” report. Right-click an empty spot and choose “Add note” or “Add frame” to add a remark or a group. Export the map as SVG or PNG from the “…” menu; undo / redo and “Find on map” are on the toolbar.',
+      'To select several documents, click with Shift or Ctrl, drag on an empty spot or press Ctrl+A. Move the selection by dragging or with the arrow keys. The actions for a document are in its right-click menu. Right-click an empty spot and choose “Add note” or “Draw frame”. Download the map as SVG or PNG from the “…” menu. Undo, redo and “Find on map” are on the toolbar.',
     'help.card.account.title': 'Account and appearance',
     'help.card.account.body':
-      'Open “My account” from the user menu at the top right: change your password in the “Password” section, and choose the font size and table density under “Appearance” (saved in this browser). Switch the language with the TR / EN button in the top bar and the light / dark theme with the sun / moon button; on narrow screens both are in the user menu.',
+      'Open “My account” from the user menu at the top right. Change your password under “Password”, and choose the font size and table density under “Appearance”. Appearance is saved in this browser. Switch the language with the TR / EN button in the top bar and the light / dark theme with the sun / moon button. On narrow screens both are in the user menu.',
   },
 }

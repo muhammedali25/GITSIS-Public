@@ -1,10 +1,21 @@
 import { RESULT_TYPES, resultLink, impactLinkOf } from '../../utils/searchUtils.js'
 import { docIdOf, isDocItem } from './docSwitch.js'
-import { bestScore, containsWords, fold } from './fuzzy.js'
+import { bestScore, containsWords, fold, matchTier } from './fuzzy.js'
 
 const PER_GROUP = 6
 const PER_GROUP_FILTERED = 8
 const SERVER_PER_TYPE = 4
+// En iyi eşleşmesi aynı basamakta olan grupların sırası. Kapalı modüller her zaman sondadır.
+const GROUP_ORDER = [
+  'favorites',
+  'specDocuments',
+  'requirements',
+  'tests',
+  'glossary',
+  'documents',
+  'pages',
+  'actions',
+]
 
 export function paletteQuery(query, filter = 'all') {
   const raw = String(query || '').trimStart()
@@ -134,83 +145,99 @@ export function buildResults({
   const groups = []
   const seen = new Set()
   const limit = text ? PER_GROUP_FILTERED : PER_GROUP
-  const add = (id, list, fields, max = limit) => {
+  // names: kod ve ad. keywords: ekranda görünmeyen arama sözcükleri. letters: harf atlayarak da ara.
+  const add = (id, list, names, { keywords, letters = false, max = limit } = {}) => {
     const ranked = text
       ? list
           .map((item) => {
-            const values = fields(item)
-            return { item, score: Math.max(...terms.map((term) => bestScore(term, values))) }
+            const values = names(item).filter(Boolean)
+            const words = keywords?.(item) || []
+            return {
+              item,
+              tier: Math.max(
+                ...terms.map((term) => matchTier(term, values, { keywords: words, letters })),
+              ),
+              score: Math.max(...terms.map((term) => bestScore(term, [...values, ...words]))),
+            }
           })
-          .filter(({ score }) => score >= 0)
-          .sort((a, b) => b.score - a.score)
-          .map(({ item }) => item)
-      : list
+          .filter(({ tier }) => tier > 0)
+          .sort((a, b) => b.tier - a.tier || b.score - a.score)
+      : list.map((item) => ({ item, tier: 0 }))
     const items = []
-    for (const item of ranked) {
+    let best = 0
+    for (const { item, tier } of ranked) {
       const key = recordKey(item) || `${id}:${item.id}`
       if (seen.has(key)) continue
       seen.add(key)
+      best = Math.max(best, tier)
       const type = item.kind ?? item.fav?.entityType
       const target = item.recordId ?? item.fav?.entityId ?? item.id
       const impact = type && impactLinkOf({ type, id: target })
       items.push(impact ? { ...item, impact } : item)
       if (items.length === max) break
     }
-    if (items.length) groups.push({ id, items })
+    if (items.length) groups.push({ id, items, tier: best })
   }
   const showRecords = canRead && (mode === 'all' || mode === 'records')
   const showActions = mode === 'all' || mode === 'actions'
   const documentTerms = ['doküman', 'document']
-  const recordFields = (r) => [r.code, r.title]
+  const recordNames = (r) => [r.code, r.title]
+  // Doküman satırının etiketi "KOD — Ad" biçimindedir. Kod ve ad ayrı ayrı da eşleşir.
+  const documentNames = (d) => {
+    const cut = d.label.indexOf(' — ')
+    return cut < 0 ? [d.label] : [d.label.slice(0, cut), d.label.slice(cut + 3), d.label]
+  }
   if (showRecords && mode === 'all') {
-    add(
-      'favorites',
-      favorites,
-      (r) =>
-        r.fav?.entityType === 'document' ? [...recordFields(r), ...documentTerms] : recordFields(r),
-      text ? 3 : PER_GROUP,
-    )
+    add('favorites', favorites, recordNames, {
+      keywords: (r) => (r.fav?.entityType === 'document' ? documentTerms : []),
+      letters: true,
+      max: text ? 3 : PER_GROUP,
+    })
     if (!text && recent.length) {
       // Tarayıcıda kalmış başlıkları ve artık erişilemeyen kayıtları gösterme.
-      const current = new Map(records.map((r) => [recordKey(r), r]))
+      const current = new Map(
+        [...records, ...pages.filter(isSpecDocument)].map((r) => [recordKey(r), r]),
+      )
       const rows = recent.flatMap((entry) => {
         const row = current.get(recordKey(entry) || entry.id)
-        return row ? [{ ...row, recordId: row.id, hint: entry.hint }] : []
+        return row ? [{ ...row, recordId: row.fav?.entityId ?? row.id, hint: entry.hint }] : []
       })
-      add('recent', rows, recordFields)
+      add('recent', rows, recordNames)
     }
   }
   if (mode === 'all' || mode === 'pages') {
     add(
       'pages',
       pages.filter((p) => !isSpecDocument(p)),
-      (p) => [
-        p.label,
-        p.hint,
-        ...(p.keywords || []),
-        ...(p.page === 'spec-documents' ? documentTerms : []),
-      ],
-      mode === 'pages' ? Infinity : limit,
+      (p) => [p.label],
+      {
+        keywords: (p) => [
+          ...(p.keywords || []),
+          ...(p.page === 'spec-documents' ? documentTerms : []),
+        ],
+        max: mode === 'pages' ? Infinity : limit,
+      },
     )
   }
   if (showActions) {
     add(
       'actions',
       actions.filter((a) => !a.nameOnly),
-      (a) => [
-        a.label,
-        ...(a.keywords || []),
-        ...(a.run?.page === 'spec-documents' ? documentTerms : []),
-      ],
-      mode === 'actions' ? Infinity : limit,
+      (a) => [a.label],
+      {
+        keywords: (a) => [
+          ...(a.keywords || []),
+          ...(a.run?.page === 'spec-documents' ? documentTerms : []),
+        ],
+        max: mode === 'actions' ? Infinity : limit,
+      },
     )
   }
   if (showRecords && (text || mode === 'records')) {
-    add('specDocuments', pages.filter(isSpecDocument), (d) => [
-      d.label,
-      ...(d.keywords || []),
-      ...documentTerms,
-    ])
+    add('specDocuments', pages.filter(isSpecDocument), documentNames, {
+      keywords: (d) => [...(d.keywords || []), ...documentTerms],
+      letters: true,
+    })
     for (const [id, kind] of [
       ['requirements', 'requirement'],
       ['tests', 'testcase'],
@@ -219,10 +246,14 @@ export function buildResults({
       add(
         id,
         records.filter((r) => r.kind === kind),
-        recordFields,
+        recordNames,
+        { letters: true },
       )
     }
-    add('documents', documents, (d) => [d.label, 'dosya', 'file'])
+    add('documents', documents, (d) => [d.label], {
+      keywords: () => ['dosya', 'file'],
+      letters: true,
+    })
   }
   if (showActions && text) {
     // Kapalı modüller yalnız adı aranınca ve kayıtların ardından gelir.
@@ -231,5 +262,12 @@ export function buildResults({
     )
     add('modules', named, (a) => [a.nameOnly])
   }
-  return groups
+  // Aranan şeye en çok benzeyen grup önce gelir. Boş sorguda ve kapalı modüllerde sıra değişmez.
+  const place = (g) => (g.id === 'modules' ? GROUP_ORDER.length : GROUP_ORDER.indexOf(g.id))
+  if (text)
+    groups.sort(
+      (a, b) =>
+        (a.id === 'modules') - (b.id === 'modules') || b.tier - a.tier || place(a) - place(b),
+    )
+  return groups.map(({ id, items }) => ({ id, items }))
 }

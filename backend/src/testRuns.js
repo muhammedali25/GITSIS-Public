@@ -6,9 +6,9 @@
 //                     sonuclar, on kosullar, dogrulama yontemi) onaylar. Oylar
 //                     ASLA dogrulama hukmu uretmez.
 //   - DOGRULAMA     : TestCase.verificationStatus — en son GECERLI kosumdan
-//                     (TestRun) turetilir. Gecerli = kosumun contentHash'i testin
-//                     SU ANKI icerik parmak izine esit. Icerik degisince eski
-//                     kosumlar bayatlar ('Stale') ve hukme sayilmaz.
+//                     (TestRun) turetilir. Gecerli = kosumun contentKey'i ya da
+//                     contentHash'i testin SU ANKI icerigine esit. Icerik degisince
+//                     eski kosumlar bayatlar ('Stale') ve hukme sayilmaz.
 //  TestCase.status (eski alan) verificationStatus'un aynasidir; gereksinim
 //  durumu (cascade.js) bu hukumden turer.
 //
@@ -17,6 +17,7 @@
 //  kullanicisidir; istemcinin gonderdigi executedBy yok sayilir.
 // ============================================================================
 import { Prisma } from '@prisma/client';
+import { tadValues } from './tadFields.js';
 import { currentClearance } from './access.js';
 // BSL-14: kosum kaydi baseline restore ile ayni proje kilidi altinda siralanir.
 import { lockProject } from './baselines.js';
@@ -60,17 +61,42 @@ export const LIMITS = {
 // baglanti hedefi ve gorsel kalir) parmak izine girer — yalniz bicim degisikligi
 // kosumu bayatlatmaz. Asama 6 oncesi kosumlar ESKI parmak izini (ham aciklama)
 // tasir; gecerlilik iki izden biriyle eslesmeye bakar, kayitli kosum degismez.
+// Legacy rows have no TAD-specific sections. concat_ws skips NULL, keeping
+// their existing results valid. Include the entire new procedure definition
+// when the case carries these fields; ignore unrelated custom attributes.
+const tadContentSql = (
+  alias,
+) => `CASE WHEN ${alias}.attributes ?| ARRAY['tad_expected','tad_procedure','tad_refs','tad_groups','tad_steprefs','tad_addressed'] THEN jsonb_strip_nulls(jsonb_build_object(
+  'inputs',${alias}.attributes->'test_inputs','criteria',${alias}.attributes->'evaluation_criteria','constraints',${alias}.attributes->'assumptions_constraints',
+  'expected',${alias}.attributes->'tad_expected','notes',${alias}.attributes->'tad_procedure','refs',${alias}.attributes->'tad_refs',
+  'groups',${alias}.attributes->'tad_groups','stepRefs',${alias}.attributes->'tad_steprefs','ids',${alias}.attributes->'tad_addressed'))::text END`;
 export const contentHashSql = (alias = 't') =>
   Prisma.raw(
     `md5(concat_ws(chr(31), ${alias}."title", gitsis_rich_content(${alias}."description"), ${alias}."preconditions", ` +
-      `${alias}."verificationMethod", ${alias}."steps"::text))`,
+      `${alias}."verificationMethod", ${alias}."steps"::text, ${tadContentSql(alias)}))`,
   );
 /** Asama 6 oncesi parmak izi (ham aciklama); yalniz eski kosumlari eslemek icin. */
 export const legacyContentHashSql = (alias = 't') =>
   Prisma.raw(
     `md5(concat_ws(chr(31), ${alias}."title", ${alias}."description", ${alias}."preconditions", ` +
-      `${alias}."verificationMethod", ${alias}."steps"::text))`,
+      `${alias}."verificationMethod", ${alias}."steps"::text, ${tadContentSql(alias)}))`,
   );
+/**
+ * Bicimden bagimsiz icerik anahtari (ldap-abac.sql gitsis_test_key): kalin yazi kosumu
+ * bayatlatmaz; metin, tablo duzeni, alt/ust simge, bag hedefi ve gorsel bayatlatir.
+ */
+export const contentKeySql = (alias = 't') =>
+  Prisma.raw(
+    `gitsis_test_key(${alias}."title", ${alias}."description", ${alias}."preconditions", ` +
+      `${alias}."verificationMethod", ${alias}."steps", ${alias}."attributes")`,
+  );
+/** Kosum `run`, test satiri `alias`in simdiki icerigine ait mi: anahtar ya da kayitli iki ozetten biri. */
+export const runCurrentSql = (alias = 't', run = 'r') =>
+  Prisma.sql`(${Prisma.raw(run)}."contentKey" = ${contentKeySql(alias)}
+    OR ${Prisma.raw(run)}."contentHash" IN (${contentHashSql(alias)}, ${legacyContentHashSql(alias)}))`;
+/** Ayni kural JS'te. `cur`: {h, lh, k}. */
+export const runIsCurrent = (run, cur) =>
+  run.contentHash === cur.h || run.contentHash === cur.lh || (cur.k != null && run.contentKey === cur.k);
 
 // --- Tanim alanlari dogrulamasi ---------------------------------------------
 function cleanText(value, label, max, { required = false } = {}) {
@@ -191,16 +217,43 @@ export function validateRunInput(body) {
   };
 }
 
+// 3.6.0+: observed results are immutable. Record the acceptance decision in
+// the same append-only snapshot, never recalculate old attempts from today's
+// approval state. A failed or blocked run can never be hidden by this rule.
+function qualification(test, input, steps, results) {
+  const missing = [];
+  if (input.result === RUN_RESULT.PASSED) {
+    if (test.approvalStatus !== 'Approved') missing.push('approval');
+    const filled = (s) => typeof s === 'string' && s.trim().length > 0;
+    if (!steps.length || steps.some((s) => !filled(s?.action) || !filled(s?.expected))) missing.push('definition');
+    if (!steps.length || results.length !== steps.length) missing.push('steps');
+    if (!filled(input.environment)) missing.push('environment');
+    if (!filled(input.build)) missing.push('build');
+    if (!filled(input.evidence) && !input.evidenceDocumentId) missing.push('evidence');
+  }
+  return { rule: 1, missing, provisional: missing.length > 0 };
+}
+
+export const effectiveResult = (run) =>
+  run.result === RUN_RESULT.PASSED && run.definitionSnapshot?.acceptance?.provisional === true
+    ? VERIFICATION_STATUS.PROVISIONAL
+    : run.result;
+
+// All readers use alias r. Pre-3.6 snapshots lack this key and retain their recorded verdict.
+export const effectiveResultSql = Prisma.sql`CASE WHEN r.result = 'Passed'
+  AND r."definitionSnapshot" #>> '{acceptance,provisional}' = 'true'
+  THEN 'Provisional' ELSE r.result END`;
+
 // --- Cikti ------------------------------------------------------------------
 /** API'ye donen kosum nesnesi; `stale` = testin su anki icerigine ait degil. */
 export function serializeRun(run, currentHash) {
-  const { testCase: _tc, ...rest } = run;
+  const { testCase: _tc, contentKey: _key, ...rest } = run;
+  rest.provisional = effectiveResult(run) === VERIFICATION_STATUS.PROVISIONAL;
+  rest.missingForVerification = run.definitionSnapshot?.acceptance?.missing ?? [];
+  rest.acceptanceRule = run.definitionSnapshot?.acceptance?.rule ?? null;
   if (currentHash == null) return { ...rest, stale: null };
   const h = typeof currentHash === 'string' ? { h: currentHash, lh: null } : currentHash;
-  return {
-    ...rest,
-    stale: run.contentHash !== h.h && run.contentHash !== h.lh,
-  };
+  return { ...rest, stale: !runIsCurrent(run, h) };
 }
 
 /** Gorunur testlerin su anki icerik parmak izleri (tek sorgu, clearance SQL'de). */
@@ -208,9 +261,10 @@ async function currentHashes(client, pid, ids = null) {
   const level = currentClearance() ?? 5;
   const filter = ids ? Prisma.sql`AND t."id" = ANY(${ids}::text[])` : Prisma.empty;
   const rows = await client.$queryRaw`
-    SELECT t."id", ${contentHashSql('t')} AS h, ${legacyContentHashSql('t')} AS lh FROM "TestCase" t
+    SELECT t."id", ${contentHashSql('t')} AS h, ${legacyContentHashSql('t')} AS lh, ${contentKeySql('t')} AS k
+    FROM "TestCase" t
     WHERE t."projectId" = ${pid} AND t."deletedAt" IS NULL AND t."clearanceLevel" <= ${level} ${filter}`;
-  return new Map(rows.map((r) => [r.id, { h: r.h, lh: r.lh }]));
+  return new Map(rows.map((r) => [r.id, { h: r.h, lh: r.lh, k: r.k }]));
 }
 
 /**
@@ -222,9 +276,9 @@ async function currentHashes(client, pid, ids = null) {
 export async function latestValidRuns(client, pid, testIds) {
   if (!testIds.length) return new Map();
   const rows = await client.$queryRaw`
-    SELECT DISTINCT ON (r."testCaseId") r."testCaseId" AS id, r."result", r."createdAt"
+    SELECT DISTINCT ON (r."testCaseId") r."testCaseId" AS id, ${effectiveResultSql} AS result, r."createdAt"
     FROM "TestRun" r JOIN "TestCase" t ON t."id" = r."testCaseId"
-      AND r."contentHash" IN (${contentHashSql('t')}, ${legacyContentHashSql('t')})
+      AND ${runCurrentSql('t')}
     WHERE t."projectId" = ${pid} AND t."id" = ANY(${testIds}::text[])
     ORDER BY r."testCaseId", r."seq" DESC`;
   return new Map(rows.map((r) => [r.id, { result: r.result, createdAt: r.createdAt }]));
@@ -244,13 +298,14 @@ export async function recomputeTestVerdicts(prisma, pid, { actor = null, inTrans
   const run = async (tx) => {
     const rows = await tx.$queryRaw`
       WITH fp AS (
-        SELECT t."id", ${contentHashSql('t')} AS h, ${legacyContentHashSql('t')} AS lh
+        SELECT t."id", ${contentHashSql('t')} AS h, ${legacyContentHashSql('t')} AS lh, ${contentKeySql('t')} AS k
         FROM "TestCase" t
         WHERE t."projectId" = ${pid} AND t."deletedAt" IS NULL AND t."clearanceLevel" <= ${level}
       ),
       latest AS (
-        SELECT DISTINCT ON (r."testCaseId") r."testCaseId" AS id, r."result"
-        FROM "TestRun" r JOIN fp ON fp."id" = r."testCaseId" AND r."contentHash" IN (fp.h, fp.lh)
+        SELECT DISTINCT ON (r."testCaseId") r."testCaseId" AS id, ${effectiveResultSql} AS result
+        FROM "TestRun" r JOIN fp ON fp."id" = r."testCaseId"
+          AND (r."contentKey" = fp.k OR r."contentHash" IN (fp.h, fp.lh))
         ORDER BY r."testCaseId", r."seq" DESC
       ),
       anyrun AS (
@@ -343,7 +398,7 @@ export function createTestRunTx({ tx, ...options }) {
 async function appendTestRun(tx, { pid, testCaseId, actor, audit, source = null }, input) {
   const level = currentClearance() ?? 5;
   const hit = await tx.$queryRaw`
-      SELECT t."id", ${contentHashSql('t')} AS h FROM "TestCase" t
+      SELECT t."id", ${contentHashSql('t')} AS h, ${contentKeySql('t')} AS k FROM "TestCase" t
       WHERE t."id" = ${testCaseId} AND t."projectId" = ${pid}
         AND t."clearanceLevel" <= ${level} AND t."deletedAt" IS NULL
       FOR UPDATE`;
@@ -411,12 +466,14 @@ async function appendTestRun(tx, { pid, testCaseId, actor, audit, source = null 
       });
   }
   const previous = cur.verificationStatus;
+  const acceptance = qualification(cur, input, steps, stepResults);
   const run = await tx.testRun.create({
     data: {
       projectId: pid,
       testCaseId: cur.id,
       testVersion: cur.version,
       contentHash: hit[0].h,
+      contentKey: hit[0].k,
       result: input.result,
       executedById: actor.id,
       executedByName: actor.name || actor.id,
@@ -429,10 +486,12 @@ async function appendTestRun(tx, { pid, testCaseId, actor, audit, source = null 
       evidenceDocumentId: input.evidenceDocumentId,
       definitionApproved: cur.approvalStatus === 'Approved',
       definitionSnapshot: {
+        acceptance,
         version: cur.version,
         title: cur.title,
         description: cur.description,
         preconditions: cur.preconditions,
+        ...(Object.keys(tadValues(cur.attributes)).length ? { tad: tadValues(cur.attributes) } : {}),
         verificationMethod: cur.verificationMethod,
         steps,
         approvalStatus: cur.approvalStatus,
@@ -441,13 +500,13 @@ async function appendTestRun(tx, { pid, testCaseId, actor, audit, source = null 
       environmentId,
     },
   });
-  // Yeni kosum gecerli (parmak izi su anki icerik) -> hukum = kosum sonucu.
+  const verdict = effectiveResult(run);
   // updateMany: surum ARTMAZ (kosum tanimi degistirmez; kendini bayatlatmaz).
   await tx.testCase.updateMany({
     where: { id: cur.id },
     data: {
-      verificationStatus: input.result,
-      status: LEGACY_TEST_STATUS_OF(input.result),
+      verificationStatus: verdict,
+      status: LEGACY_TEST_STATUS_OF(verdict),
     },
   });
   await audit(
@@ -460,10 +519,10 @@ async function appendTestRun(tx, { pid, testCaseId, actor, audit, source = null 
       actor: actor.id,
       field: 'verificationStatus',
       oldValue: previous,
-      newValue: input.result,
+      newValue: verdict,
       message:
         `Test koşumu kaydedildi (${input.result}, sürüm v${cur.version}, koşum ${run.id})` +
-        `${cycle ? ` [döngü ${cycle.name}]` : ''}${source ? ` [${source}]` : ''}.`,
+        `${acceptance.provisional ? ' [ön koşum]' : ''}${cycle ? ` [döngü ${cycle.name}]` : ''}${source ? ` [${source}]` : ''}.`,
     },
     tx,
   );
@@ -485,13 +544,14 @@ export async function listRunsOfTest(prisma, pid, test) {
   ]);
   const h = hashes.get(test.id) ?? null;
   const out = runs.map((r) => serializeRun(r, h));
+  const latest = out.find((r) => r.stale === false);
   return {
     testCaseId: test.id,
     textId: test.text_id,
     testVersion: test.version,
     verificationStatus: test.verificationStatus,
     approvalStatus: test.approvalStatus,
-    latestValidRunId: out.find((r) => r.stale === false)?.id ?? null,
+    latestValidRunId: latest?.provisional ? null : (latest?.id ?? null),
     runs: out,
   };
 }

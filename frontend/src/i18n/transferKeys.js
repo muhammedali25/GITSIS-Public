@@ -1,19 +1,15 @@
 const messages = {
   statusProbe: ['Durum sorgusu {n}/{total}', 'Status check {n} of {total}'],
   targetSearch: ['Hedef maddede ara', 'Find destination item'],
-  fixedThreshold: [
-    'Bu revizyonun eşleştirme eşiği {value}. Önizleme ve kesinleştirme aynı eşiği kullanır.',
-    'Matching threshold for this revision is {value}. Preview and commit use the same threshold.',
-  ],
   emptySelection: [
     'Aktarılacak içerik kalmadı. Ayıklama kararlarını veya kararsız maddeler için seçiminizi değiştirin.',
     'No content remains to transfer. Review your decisions or change how undecided items are handled.',
   ],
   typeFailure: [
-    'Doküman tipleri alınamadı. Kesinleştirmek için listeyi yeniden yükleyin.',
-    'Document types could not be loaded. Reload the list before committing.',
+    'Doküman türleri alınamadı. Kaydetmek için listeyi yeniden yükleyin.',
+    'Document types could not be loaded. Reload the list before saving.',
   ],
-  typeLoading: ['Doküman tipleri alınıyor…', 'Loading document types…'],
+  typeLoading: ['Doküman türleri alınıyor…', 'Loading document types…'],
   targetRange: [
     '{total} eşleşme · {first}–{last} arası gösteriliyor · {left} hedef kaldı.',
     '{total} matches · showing {first}–{last} · {left} targets remaining.',
@@ -27,15 +23,15 @@ const messages = {
     'Showing the saved receipt. Check link rules and any change request separately.',
   ],
   checkingCommit: [
-    'Kesinleştirme yanıtı alınamadı. Taslağın durumu kontrol ediliyor…',
-    'No commit confirmation received. Checking the draft status…',
+    'Kayıt yanıtı alınamadı. Taslağın durumu kontrol ediliyor…',
+    'No reply about the save. Checking the draft…',
   ],
   uncertainCommit: [
     'Sonuç henüz doğrulanamadı. Yeniden göndermeden önce durumu kontrol edin veya aktarım geçmişinden makbuzu açın.',
     'The outcome is still unknown. Check the status or open the receipt in import history before submitting again.',
   ],
   queryCommit: ['Durumu kontrol et', 'Check status'],
-  committing: ['Kesinleştiriliyor…', 'Committing…'],
+  committing: ['Kaydediliyor…', 'Saving…'],
   shortDiff: [
     'Fark önizlemesi ilk 20.000 karakterle sınırlı. Karar vermeden önce tam metinleri karşılaştırın.',
     'Only the first 20,000 characters are compared here. Check both full texts before deciding.',
@@ -68,6 +64,18 @@ const messages = {
   hiddenWord: [
     'Word dosyasında gizlenmiş içerik var. Bu içerik görünür metne dönüştürülmedi.',
     'The Word file contains hidden content. It was not converted to visible text.',
+  ],
+  tadHidden: [
+    'Word dosyasında gizli içerik bulunduğu için TAD aktarımı durduruldu. Gizli içeriği kaldırıp yeniden deneyin.',
+    'The TAD import stopped because the Word file contains hidden content. Remove it and try again.',
+  ],
+  tadTextSkipped: [
+    'Giriş başlığı veya son not güvenle eşleştirilemediği için atlandı. Kaynak paragrafı kontrol edin.',
+    'The opening heading or closing note was skipped because it could not be mapped safely. Check the source paragraph.',
+  ],
+  tadTextLimit: [
+    'Giriş başlığı veya son not uzunluk sınırını aştığı için atlandı. Başlık en fazla 500, not en fazla 4.000 karakter olabilir.',
+    'The opening heading or closing note was skipped because it exceeds the limit of 500 characters for a heading or 4,000 for a note.',
   ],
   sample: ['Kaydetmeden örnek Word dosyası indir', 'Download a sample Word file without saving'],
   pageDefaults: [
@@ -215,15 +223,15 @@ const messages = {
     'Some content was not saved. Review the conflicts and source file.',
   ],
   report: ['Aktarım raporunu indir (JSON)', 'Download transfer report (JSON)'],
-  map: ['Doküman haritasına git', 'Open document map'],
-  links: ['Bağ kur', 'Create links'],
+  map: ['Doküman Haritası’na git', 'Open document map'],
+  links: ['Bağlantı kur', 'Create links'],
   found: ['Kaynakta geçen numarayı kullan · {number}', 'Use number found in source · {number}'],
   mode: ['Hedefe nasıl işlenecek?', 'How should the target be updated?'],
   revise: ['Revizyon olarak karşılaştır', 'Compare as a revision'],
   append: ['Yalnızca yeni içerik ekle', 'Append content only'],
   appendNote: [
-    'Mevcut maddeler ve doküman numarası korunur. Seçili içerikler yeni bloklar olarak eklenir. Aynı maddeleri seçerseniz kopyaları oluşur.',
-    'Existing items and the document number are preserved. Selected content creates new blocks. Selecting existing items creates duplicates.',
+    'Mevcut maddeler ve doküman numarası korunur. Yalnız yeni içerikleri seçin. Daha önce eklenen Word içeriği saptanırsa aktarım durur.',
+    'Existing items and the document number are preserved. Select only new content. Import stops if previously added Word content is detected.',
   ],
   place: ['Eklenecek konum', 'Insert at'],
   end: ['Dokümanın sonuna', 'End of document'],
@@ -250,7 +258,7 @@ const messages = {
     'Ambiguous heading or parent. Check its number and level.',
   ],
   missingRules: [
-    'Bazı madde bağı kuralları oluşturulamadı. Veri modelini yöneten kişiden bağlantı türlerini kontrol etmesini isteyin.',
+    'Bazı madde bağlantısı kuralları oluşturulamadı. Veri modelini yöneten kişiden bağlantı türlerini kontrol etmesini isteyin.',
     'Some item link rules could not be created. Ask the data model manager to review link types.',
   ],
 }

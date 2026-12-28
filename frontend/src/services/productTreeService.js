@@ -31,6 +31,9 @@ export const getComponentDeleteImpact = (pid, id) =>
   api.get(`${base(pid)}/components/${enc(id)}/delete-impact`)
 
 /** Gerekçe zorunlu; etki özeti onay penceresinde gösterildiği için `force` ile gönderilir. */
+export const listDeletedComponents = (pid) => api.get(`${base(pid)}/components/deletions`)
+export const restoreComponent = (pid, id) =>
+  api.post(`${base(pid)}/components/deletions/${enc(id)}/restore`, {})
 export const deleteComponent = (pid, id, reason) =>
   api.del(`${base(pid)}/components/${enc(id)}`, { reason, force: true })
 

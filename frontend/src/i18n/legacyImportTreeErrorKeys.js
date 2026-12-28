@@ -20,7 +20,7 @@ const rows = [
   ['DUPLICATE_RECORD', 'Kayıt zaten mevcut.', 'The record already exists.'],
   [
     'EXPORT_ROW_LIMIT',
-    'Dışa aktarma satır sınırı aşıldı. Katman veya filtreyle kapsamı daraltın.',
+    'Dışa aktarma satır sınırı aşıldı. Katman veya süzgeçle kapsamı daraltın.',
     'The export exceeds the row limit. Narrow the scope using a layer or a filter.',
   ],
   ['WORKSHEET_NOT_FOUND', 'Çalışma sayfası bulunamadı.', 'The worksheet was not found.'],
@@ -54,7 +54,7 @@ const rows = [
   ['INVALID_IMPORT_MAPPING', 'Sütun eşleştirmesi geçersiz.', 'The column mapping is invalid.'],
   [
     'INVALID_IMPORT_TARGET',
-    'Geçerli bir hedef gereksinim dokümanı ve tipi seçin.',
+    'Geçerli bir hedef gereksinim dokümanı ve türü seçin.',
     'Select a valid target requirements document and type.',
   ],
   [

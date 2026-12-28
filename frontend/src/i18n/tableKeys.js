@@ -22,6 +22,7 @@ export const TABLE_STRINGS = {
       'Birden çok sorumlusu var: kayıt formundan ya da toplu işlemden düzenleyin.',
     'tbl2.cell.approved': 'Onaylı ve kilitli: bu kayıt düzenlenemez.',
     'tbl2.cell.noPerm': 'Bu kaydı düzenleme yetkiniz yok.',
+    'tbl2.cell.formatted': 'Biçimli metin içerir. Testi açıp orada düzenleyin.',
     'tbl2.cell.hint':
       'Hücreyi düzenlemek için çift tıklayın ya da F2 / Enter basın. Enter kaydeder, Esc iptal eder, Tab sonraki hücreye geçer.',
     // --- Toplu alan değiştirme -----------------------------------------------------------
@@ -65,7 +66,7 @@ export const TABLE_STRINGS = {
     'tbl2.reason.VERSION_CONFLICT': 'Başkası değiştirdi; listeyi yenileyip tekrar deneyin',
     'tbl2.reason.NOT_FOUND': 'Madde bulunamadı ya da göremezsiniz',
     'tbl2.reason.CLEARANCE_DOWNGRADE': 'Gizlilik derecesi düşürülemez',
-    'tbl2.reason.INVALID_FOR_TYPE': 'Bu madde tipi için geçersiz alan',
+    'tbl2.reason.INVALID_FOR_TYPE': 'Bu madde türü için geçersiz alan',
     'tbl2.reason.INVALID_VALUE': 'Geçersiz değer.',
     'tbl2.reason.LOCKED_PARENT': 'Üst gereksinim onaylı ve kilitli',
     'tbl2.reason.PARENT_REQUIRED': 'Üst gereksinim zorunlu',
@@ -87,18 +88,18 @@ export const TABLE_STRINGS = {
     'tbl2.dup.place': 'Dokümandaki yerine, orijinalin hemen arkasına koy',
     'tbl2.dup.placeHint':
       'Yalnız orijinal bir dokümanda yer alıyorsa ve doküman düzenleme izniniz varsa uygulanır.',
-    'tbl2.dup.links': 'Bağların kopyalanması',
-    'tbl2.dup.links.none': 'Bağsız (varsayılan)',
-    'tbl2.dup.links.satisfies': 'Diğer üst gereksinim bağlarını kopyala (karşılama)',
-    'tbl2.dup.links.verifies': 'Doğrulayan testlerle bağları kopyala (doğrulama)',
+    'tbl2.dup.links': 'Bağlantıların kopyalanması',
+    'tbl2.dup.links.none': 'Bağlantısız (varsayılan)',
+    'tbl2.dup.links.satisfies': 'Diğer üst gereksinim bağlantılarını kopyala (karşılama)',
+    'tbl2.dup.links.verifies': 'Doğrulayan testlerle bağlantıları kopyala (doğrulama)',
     'tbl2.dup.links.all': 'Hepsini kopyala',
     'tbl2.dup.links.testVerifies': 'Doğruladığı gereksinimlere bağla (doğrulama)',
     'tbl2.dup.keepParent': 'Aynı üst gereksinime bağla',
     'tbl2.dup.testHint':
-      'Test dokümanı, gereksinim dokümanına haritada doğrudan doğrulama bağıyla bağlı olmalıdır.',
+      'Test dokümanı, gereksinim dokümanına haritada doğrudan doğrulama bağlantısıyla bağlı olmalıdır.',
     'tbl2.dup.parentHint':
-      'Bağlar için dokümanlar haritada doğrudan bağlı olmalıdır. Üst bağ kurulamazsa ilgili kopya atlanır.',
-    'tbl2.dup.unfiled': 'Dokümansız kopyalara bağ veya alt ağaç eklenmez.',
+      'Bağlantılar için dokümanlar haritada doğrudan bağlı olmalıdır. Üst bağlantı kurulamazsa ilgili kopya atlanır.',
+    'tbl2.dup.unfiled': 'Dokümansız kopyalara bağlantı veya alt ağaç eklenmez.',
     'tbl2.dup.note.approval':
       'Kopyanın onay durumu "Bekliyor"dur; oylar ve test koşumları kopyalanmaz.',
     'tbl2.dup.note.trace':
@@ -106,8 +107,8 @@ export const TABLE_STRINGS = {
     'tbl2.dup.submit': '{n} madde çoğalt',
     'tbl2.dup.done': '{created} kopya oluşturuldu · {skipped} atlandı',
     'tbl2.dup.placed': 'doküman {doc} içinde',
-    'tbl2.dup.linksCopied': '{n} bağ kopyalandı',
-    'tbl2.dup.linksSkipped': '{n} bağ atlandı',
+    'tbl2.dup.linksCopied': '{n} bağlantı kopyalandı',
+    'tbl2.dup.linksSkipped': '{n} bağlantı atlandı',
     // --- İlgili madde oluştur -------------------------------------------------------------
     'tbl2.rel.group': 'İlgili madde oluştur',
     'tbl2.rel.child': 'Alt gereksinim',
@@ -116,14 +117,16 @@ export const TABLE_STRINGS = {
     'tbl2.vt.titlePrefill': 'Doğrulama: {title}',
     'tbl2.vt.methodHint': 'Gereksinimin planlanan doğrulama yöntemi: {m}',
     'tbl2.vt.doc': 'Hedef test dokümanı',
+    'tbl2.vt.createTarget': 'Test dokümanı oluştur ve bağla',
     'tbl2.vt.section': 'Bölüm',
     'tbl2.vt.sectionEnd': 'Dokümanın sonu',
     'tbl2.vt.submit': 'Oluştur',
-    'tbl2.vt.done': '{code} testi oluşturuldu ve {req} gereksinimine doğrulama bağıyla bağlandı.',
+    'tbl2.vt.done':
+      '{code} testi oluşturuldu ve {req} gereksinimine doğrulama bağlantısıyla bağlandı.',
     'tbl2.vt.doneNode': 'Test dokümana madde olarak eklendi.',
     // --- Belgede yeni test maddesi ---------------------------------------------------------
     'spec.insert.newTest': 'Yeni test maddesi',
-    'tbl2.test.type': 'Test tipi',
+    'tbl2.test.type': 'Test türü',
     'tbl2.test.steps': 'Adımlar (eylem ve beklenen sonuç)',
     'tbl2.test.stepCount': '{n} adım',
     'tbl2.chip.addMethod': 'Yöntem',
@@ -189,6 +192,7 @@ export const TABLE_STRINGS = {
       'More than one assignee: edit from the record form or a bulk action.',
     'tbl2.cell.approved': 'Approved and locked: this record cannot be edited.',
     'tbl2.cell.noPerm': 'You do not have permission to edit this record.',
+    'tbl2.cell.formatted': 'Contains formatted text. Open the test to edit it.',
     'tbl2.cell.hint':
       'Double-click or press F2 / Enter to edit a cell. Enter saves, Esc cancels, Tab moves to the next cell.',
     'tbl2.bulk.btn': 'Bulk edit',
@@ -279,6 +283,7 @@ export const TABLE_STRINGS = {
     'tbl2.vt.titlePrefill': 'Verification: {title}',
     'tbl2.vt.methodHint': 'Planned verification method of the requirement: {m}',
     'tbl2.vt.doc': 'Target test document',
+    'tbl2.vt.createTarget': 'Create and link a test document',
     'tbl2.vt.section': 'Section',
     'tbl2.vt.sectionEnd': 'End of the document',
     'tbl2.vt.submit': 'Create',

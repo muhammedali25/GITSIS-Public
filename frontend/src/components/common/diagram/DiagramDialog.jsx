@@ -29,6 +29,7 @@ import {
   transformNode,
 } from './diagramModel.js'
 import { starterDiagram } from './diagramStarters.js'
+import { windowTitle } from '../../../utils/uiHeading.js'
 import './diagram.css'
 import './diagramMotion.css'
 
@@ -378,7 +379,7 @@ export default function DiagramDialog({
           persistent
           dirty={dirty}
           maxWidth="diagram-dialog"
-          title={t(editing ? 'edit' : 'insert')}
+          title={windowTitle(t(editing ? 'edit' : 'insert'))}
           onClose={onClose}
           footer={
             <>
@@ -400,9 +401,6 @@ export default function DiagramDialog({
                   onChange={(e) => setAlt(e.target.value)}
                 />
               )}
-              <button type="button" className="btn-secondary" onClick={onClose}>
-                {t('cancel')}
-              </button>
               <button
                 type="button"
                 className="btn-primary"
@@ -411,6 +409,9 @@ export default function DiagramDialog({
                 onClick={save}
               >
                 {t(busy ? 'saving' : editing ? 'update' : 'insert')}
+              </button>
+              <button type="button" className="btn-secondary" onClick={onClose}>
+                {t('cancel')}
               </button>
             </>
           }
@@ -622,15 +623,15 @@ export default function DiagramDialog({
           open
           persistent
           maxWidth="max-w-md"
-          title={t('removeShape')}
+          title={windowTitle(t('removeShape'))}
           onClose={() => setDeletion(null)}
           footer={
             <>
-              <button type="button" className="btn-secondary" onClick={() => setDeletion(null)}>
-                {t('cancel')}
-              </button>
               <button type="button" className="btn-danger" onClick={deleteSelection}>
                 {t('remove')}
+              </button>
+              <button type="button" className="btn-secondary" onClick={() => setDeletion(null)}>
+                {t('cancel')}
               </button>
             </>
           }

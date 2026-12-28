@@ -11,6 +11,7 @@ import { clearanceDisplay } from '../../../utils/clearance.js'
 import { errorText } from '../../../utils/errors.js'
 import Modal from '../../common/Modal.jsx'
 import { Badge, Button } from '../../ui/index.js'
+import { windowTitle } from '../../../utils/uiHeading.js'
 
 const LEVELS = [1, 2, 3, 4] // dört sınıf; döngü etiketi 5 ise (eski kayıt) o da sunulur
 const MAX_FILE_SIZE = 5 * 1024 * 1024
@@ -177,7 +178,7 @@ function ImportDialog({ projectId, cycleId, cycleClearanceLevel, actorId, onClos
     <Modal
       open
       persistent
-      title={t('junit.title')}
+      title={windowTitle(t('junit.title'))}
       onClose={close}
       footer={
         <>

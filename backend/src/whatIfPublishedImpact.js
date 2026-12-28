@@ -20,7 +20,7 @@ export async function publishedImpact(tx, req, pid, cr, params, persist, seq) {
     const a = await accessFor(tx, fresh, pid);
     setCurrentModel(a.model);
     await assertPublishedChangeAccess(tx, pid, cr.id, a.actor, a.level);
-    if (persist && !permits(a.permissions, 'manage_change_requests'))
+    if (persist && cr.ownerId !== a.actor && !permits(a.permissions, 'manage_change_requests'))
       throw bad('Yönetici yetkisi gerekli.', 403, 'PERMISSION_DENIED');
     const snapshot = persist ? null : await snapshotRow(cr, seq, tx);
     params = snapshot?.data.params ?? params;

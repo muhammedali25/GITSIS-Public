@@ -3,7 +3,9 @@
 //  olmadığından işaretçi hesapları buradan geçer ve ayrı sınanır). Motor: ./engine.
 // ============================================================================
 import {
+  boundsOf,
   GRID,
+  MAX_ZOOM,
   NODE_H,
   NODE_W,
   fitView,
@@ -13,15 +15,37 @@ import {
   snap,
   wouldCycle,
 } from './engine/index.js'
+import { bowPath, cubicAt } from './engine/geometry.js'
 
 import { LINK_KINDS as KINDS } from '../../utils/documentRelations.js'
 export { KINDS }
 
-const narrativePurposes = ['structured', 'text', 'design', 'analysis']
+const narrativePurposes = ['structured', 'text', 'design', 'analysis', 'cloud']
+
+// Match the creation guard in documentLinkRules.js. Counts, names and a
+// single purpose label cannot establish that the opposite kind is excluded.
+function onlyItemKind(doc, purpose, kind, other) {
+  const kinds = doc?.contentKinds
+  return (
+    !doc?.cloudUrl &&
+    (doc?.authoringPurpose == null || doc.authoringPurpose === purpose) &&
+    Array.isArray(kinds) &&
+    kinds.includes(kind) &&
+    !kinds.includes(other)
+  )
+}
+
+export function reversedVerification(from, to) {
+  return (
+    onlyItemKind(from, 'requirement', 'requirement', 'testItem') &&
+    onlyItemKind(to, 'test', 'testItem', 'requirement')
+  )
+}
 
 // Older document types only specify which kinds of nodes can be inserted.
 // A zero count alone tells us nothing about a document's purpose.
 export function mapPurpose(doc) {
+  if (doc.cloudUrl) return 'cloud'
   const purpose = doc.authoringPurpose
   if (purpose === 'requirement' || purpose === 'test' || narrativePurposes.includes(purpose))
     return purpose
@@ -54,6 +78,8 @@ export function mapCaption(doc, t) {
 export const SAVE_DEBOUNCE_MS = 600
 /** Sürükleme eşiği (ekran px): altı tıklamadır. */
 export const DRAG_THRESHOLD = 4
+/** Parmak basılıyken titrer: dokunmada eşik daha geniştir. */
+export const TOUCH_DRAG_THRESHOLD = 10
 
 function finite(v) {
   return typeof v === 'number' && Number.isFinite(v)
@@ -77,6 +103,25 @@ export function wheelFactor(deltaY, deltaMode = 0) {
 
 /** Ctrl / ⌘ + tekerlek (dokunmatik yüzeyde iki parmak kıstırma da ctrlKey gönderir) yakınlaştırır. */
 export const isZoomWheel = (e) => Boolean(e?.ctrlKey || e?.metaKey)
+
+/** Sürüklerken haritayı kaydıran kenar şeridi (px) ve en yüksek hız (px / 16 ms). */
+export const EDGE_PAN = 36
+const EDGE_SPEED = 14
+
+/**
+ * Sürüklenen işaretçi kenar şeridindeyse haritanın kayacağı miktar. Yalnız başladığı noktadan o
+ * kenara doğru gidildiyse kayar (kenarda duran kartı tutmak haritayı oynatmaz).
+ */
+export function edgePan(start, pt, vp) {
+  const axis = (from, at, size) => {
+    const low = EDGE_PAN - at
+    const high = at - (size - EDGE_PAN)
+    if (low > 0 && at < from) return -Math.min(1, low / EDGE_PAN) * EDGE_SPEED
+    if (high > 0 && at > from) return Math.min(1, high / EDGE_PAN) * EDGE_SPEED
+    return 0
+  }
+  return { x: axis(start.x, pt.x, vp.w), y: axis(start.y, pt.y, vp.h) }
+}
 
 /**
  * Düz tekerlek / dokunmatik yüzey -> görünüm kaydırması (ekran px; iki eksen). Shift + dikey tekerlek
@@ -172,19 +217,22 @@ export function linkOptions(links, fromId, toId, except = null) {
   return { kinds, valid: open.length > 0, reason }
 }
 
-// Bir yönde tüm türler doluysa seçim penceresinden ters yönde bağ kurulabilir.
-export function dropOptions(links, from, to) {
-  const options = linkOptions(links, from, to)
-  if (options.valid) return options
-  const reverse = linkOptions(links, to, from)
-  return reverse.valid ? { ...reverse, reverseOnly: true } : options
+const anyDocument = () => true
+
+// Bir yönde tüm türler doluysa ya da kişi o yönün kaynağı olamıyorsa ters yönde bağ kurulabilir.
+export function dropOptions(links, from, to, canBeSource = anyDocument) {
+  const options = canBeSource(from) ? linkOptions(links, from, to) : null
+  if (options?.valid) return options
+  const reverse = canBeSource(to) ? linkOptions(links, to, from) : null
+  if (reverse?.valid) return { ...reverse, reverseOnly: true }
+  return options || reverse || { kinds: {}, valid: false, reason: 'owner' }
 }
 
 // Only the preview needs a yes/no result. If any non-structural kind is free,
 // it cannot close a cycle. The actual drop still checks the latest graph.
 const nonStructural = new Set(KINDS.filter((kind) => !isStructuralKind(kind)))
 const availableTarget = Object.freeze({ valid: true })
-export function linkTargets(links, from, order) {
+export function linkTargets(links, from, order, canBeSource = anyDocument) {
   const occupied = new Map()
   for (const link of links) {
     if (link.fromDocumentId !== from || !nonStructural.has(link.kind)) continue
@@ -193,10 +241,11 @@ export function linkTargets(links, from, order) {
     occupied.get(to).add(link.kind)
   }
   const targets = new Map()
+  const forward = canBeSource(from)
   for (const id of order) {
     if (id === from) continue
-    const free = (occupied.get(id)?.size ?? 0) < nonStructural.size
-    targets.set(id, free ? availableTarget : dropOptions(links, from, id))
+    const free = forward && (occupied.get(id)?.size ?? 0) < nonStructural.size
+    targets.set(id, free ? availableTarget : dropOptions(links, from, id, canBeSource))
   }
   return targets
 }
@@ -208,33 +257,61 @@ export function focusSet(selectedId, links) {
   return { ids: new Set([selectedId, ...n.upstream, ...n.downstream]), linkIds: n.linkIds }
 }
 
+/** Üst dokümanın sayısı: kaç maddesi karşılandı (ya da doğrulandı). */
+function upperStatus(link) {
+  const { covered, total } = link.coverage
+  const name = link.kind === 'verifies' ? 'tested' : 'covered'
+  return covered >= total
+    ? { key: `dmap.status.${name}All`, short: `dmap.short.${name}All`, tone: 'ok' }
+    : {
+        key: `dmap.status.${name}`,
+        short: `dmap.short.${name}`,
+        params: { covered, total },
+        tone: 'info',
+      }
+}
+
 /**
- * Bloğun TEK durum satırı (öncelik sırasıyla): şüpheli bağ > eksik kapsam (bu belgenin
- * karşıladığı/doğruladığı belgeye göre en düşük) > madde yok > bağ yok > tamam.
- * @returns {{key:string|null, params?:object, tone:'warn'|'info'|'muted'|'ok'}}
+ * Bloğun TEK durum satırı (öncelik sırasıyla): şüpheli bağ > bu dokümanın karşılanan ya da
+ * doğrulanan maddeleri (gelen bağlardan kapsamı en düşük olan) > bu dokümanın karşıladığı ya da
+ * doğruladığı maddeler (giden bağlardan en düşük olan) > madde yok > bağ yok > bağlantısı var.
+ * Çağıran bu bilginin başına dokümanın onay durumunu yazar (DocumentMap.jsx `statuses`). Kartta `short`
+ * yazar, ipucunda `key` cümlesi okunur.
+ * @returns {{key:string|null, short?:string, params?:object, tone:'warn'|'info'|'muted'|'ok'}}
  */
 export function statusLine(doc, links, byId) {
   const mine = (links || []).filter((l) => l.fromDocumentId === doc.id || l.toDocumentId === doc.id)
   const suspect = mine.reduce((s, l) => s + (Number(l.suspect) || 0), 0)
-  if (suspect > 0) return { key: 'dmap.status.suspect', params: { n: suspect }, tone: 'warn' }
+  if (suspect > 0)
+    return {
+      key: 'dmap.status.suspect',
+      short: 'dmap.shortSuspect',
+      params: { n: suspect },
+      tone: 'warn',
+    }
   const purpose = mapPurpose(doc)
   if (purpose === 'prose' || narrativePurposes.includes(purpose)) {
     return mine.length
       ? { key: 'dmap.status.references', params: { n: mine.length }, tone: 'muted' }
       : { key: null, tone: 'muted' }
   }
-  let low = null
+  let upper = null
+  let lower = null
   for (const l of mine) {
-    if (!isStructuralKind(l.kind) || l.fromDocumentId !== doc.id || l.coverage?.percent == null)
-      continue
-    if (l.coverage.percent >= 100) continue
-    if (!low || l.coverage.percent < low.coverage.percent) low = l
+    // Maddesi olmayan üst dokümanda oran yoktur (percent null gelir).
+    if (!isStructuralKind(l.kind) || l.coverage?.percent == null || !l.coverage.total) continue
+    if (l.toDocumentId === doc.id) {
+      if (!upper || l.coverage.percent < upper.coverage.percent) upper = l
+    } else if (!lower || l.coverage.percent < lower.coverage.percent) lower = l
   }
-  if (low) {
-    const to = byId?.get?.(low.toDocumentId)
+  if (upper) return upperStatus(upper)
+  if (lower) {
+    const to = byId?.get?.(lower.toDocumentId)
+    const name = lower.kind === 'verifies' ? 'checks' : 'serves'
     return {
-      key: low.kind === 'verifies' ? 'dmap.status.verifies' : 'dmap.status.satisfies',
-      params: { n: low.coverage.percent, doc: to?.shortCode || to?.code || '' },
+      key: `dmap.status.${name}`,
+      short: `dmap.short.${name}`,
+      params: { n: lower.coverage.covered, doc: to?.shortCode || to?.code || '' },
       tone: 'info',
     }
   }
@@ -247,7 +324,231 @@ export function statusLine(doc, links, byId) {
 export function strokeWidthFor(coverage) {
   const p = coverage && finite(coverage.percent) ? coverage.percent : null
   if (p == null) return 1.5
-  return Math.round((1.5 + (Math.min(100, Math.max(0, p)) / 100) * 2) * 100) / 100
+  return Math.round((1.5 + Math.min(100, Math.max(0, p)) / 100) * 100) / 100
+}
+
+// --- Bağlantı etiketi ---------------------------------------------------------------------------
+/** Etiketin yüksekliği ve karta en yakın durduğu yer (dünya birimi; açılış ölçeğinde 8 pikselden çok). */
+export const LABEL_H = 22
+export const LABEL_GAP = 12
+const LABEL_APART = 6
+/** İki kart arasında ortada durmak yeter: bundan geniş boşluk yer değiştirmeye değmez. */
+const LABEL_EASE = 36
+const LABEL_STEPS = 20
+const LABEL_NUDGE = [0, 5, -5, 10, -10]
+
+/** Etiketin yaklaşık genişliği (SVG metin ölçümü olmadan). */
+export const pillWidth = (text, marked = false) =>
+  24 + textWidth(String(text)) + (marked ? MARK_ROOM : 0)
+/** Şüpheli bağın etiketinde yazıdan önceki noktanın yeri: 8 piksellik nokta ve 6 piksel ara. */
+export const MARK_ROOM = 14
+
+// Etiketin yazısı tarayıcıda ölçülür: her etiketin iki yanında aynı boşluk kalır. Rakamlar eşit
+// enlidir (tabular-nums), ölçerken hepsi sıfır sayılır. Tuval yoksa harf sayısından kestirilir.
+const widths = new Map()
+let pen
+function textWidth(text) {
+  const key = text.replace(/\d/g, '0')
+  if (widths.has(key)) return widths.get(key)
+  pen ??= typeof OffscreenCanvas === 'function' ? new OffscreenCanvas(1, 1).getContext('2d') : false
+  if (!pen) return key.length * 7.5 - 10
+  const font = `600 13px ${getComputedStyle(document.body).fontFamily}`
+  pen.font = font
+  const width = Math.ceil(pen.measureText(key).width)
+  // Yazı tipi gelmeden alınan ölçü saklanmaz.
+  if (document.fonts.check(font, key)) widths.set(key, width)
+  return width
+}
+
+/** Etiketin yazısı: ilişki adı ve kapsam. `percent` dar yere sığan kısa hâlidir. */
+export function linkLabel(link, kindLabel = '', lang = 'tr') {
+  const value = finite(link?.coverage?.percent) ? link.coverage.percent : null
+  const name = [...kindLabel].length > 18 ? [...kindLabel].slice(0, 17).join('') + '…' : kindLabel
+  const percent = value == null ? '' : lang === 'tr' ? `%${value}` : `${value}%`
+  return { value, name, percent, text: [name, percent].filter(Boolean).join(' · ') }
+}
+
+/** Çizginin `t` payındaki nokta; `nudge` onu çizgiye dik yönde kaydırır. */
+export function labelPoint(ep, t = 0.5, nudge = 0) {
+  const { from, c1, c2, to } = ep
+  const p = cubicAt(from, c1, c2, to, t)
+  if (!nudge) return p
+  const u = 1 - t
+  const slope = (axis) =>
+    u * u * (c1[axis] - from[axis]) +
+    2 * u * t * (c2[axis] - c1[axis]) +
+    t * t * (to[axis] - c2[axis])
+  const dx = slope('x')
+  const dy = slope('y')
+  const length = Math.hypot(dx, dy) || 1
+  return { x: p.x - (dy / length) * nudge, y: p.y + (dx / length) * nudge }
+}
+
+/** İki kutunun arası; üst üste biniyorlarsa eksi. */
+function gapBetween(a, b) {
+  const dx = Math.max(a.x - b.x - b.w, b.x - a.x - a.w)
+  const dy = Math.max(a.y - b.y - b.h, b.y - a.y - a.h)
+  return dx > 0 && dy > 0 ? Math.hypot(dx, dy) : Math.max(dx, dy)
+}
+const roomAround = (box, boxes) =>
+  boxes.reduce((least, other) => Math.min(least, gapBetween(box, other)), Infinity)
+
+/**
+ * Bağlantı etiketlerinin yeri. Çizginin ortası boşsa etiket oradadır. Orada bir karta ya da başka bir
+ * etikete değecekse aynı çizgi üzerinde ortaya en yakın ferah yere kayar; ad sığmıyorsa yüzde kalır.
+ * Kartlar dururken hesaplanır, sürüklerken `labelPoint` aynı payı yeni çizgiye taşır.
+ * @param {{id:string, ep:object, w:number, short?:number, left?:number}[]} items `w` etiketin eni,
+ *   `short` yalnız yüzdenin eni, `left` solundaki uyarı işaretinin yeri
+ * @param {{x:number,y:number,w:number,h:number}[]} cards
+ * @returns {Map<string, {x:number,y:number,t:number,nudge:number,w:number,short:boolean,ep:object}>}
+ */
+export function placeLabels(items, cards) {
+  const out = new Map()
+  const taken = []
+  const boxAt = ({ left = 0 }, p, w) => ({
+    x: p.x - w / 2 - left,
+    y: p.y - LABEL_H / 2,
+    w: w + left,
+    h: LABEL_H,
+  })
+  const put = (item, spot, box) => {
+    taken.push(box)
+    out.set(item.id, { nudge: 0, short: false, w: item.w, ...spot, ep: item.ep })
+  }
+  const moved = items.filter((item) => {
+    const box = boxAt(item, item.ep.mid, item.w)
+    if (roomAround(box, cards) < LABEL_GAP || roomAround(box, taken) < LABEL_APART) return true
+    put(item, { ...item.ep.mid, t: 0.5 }, box)
+    return false
+  })
+  for (const item of moved) {
+    const { from, c1, c2, to } = item.ep
+    const reach = item.w + LABEL_EASE
+    const hull = (axis) => {
+      const all = [from[axis], c1[axis], c2[axis], to[axis]]
+      return [Math.min(...all) - reach, Math.max(...all) + reach]
+    }
+    const [x0, x1] = hull('x')
+    const [y0, y1] = hull('y')
+    const inHull = (r) => r.x < x1 && r.x + r.w > x0 && r.y < y1 && r.y + r.h > y0
+    const nearCards = cards.filter(inHull)
+    const nearLabels = taken.filter(inHull)
+    let best = null
+    const consider = (t, nudge, w) => {
+      const p = labelPoint(item.ep, t, nudge)
+      const box = boxAt(item, p, w)
+      const card = roomAround(box, nearCards)
+      const cost =
+        (w < item.w ? 30 : 0) +
+        100 * Math.abs(t - 0.5) +
+        Math.abs(nudge) +
+        10 * Math.max(0, LABEL_GAP - card) +
+        6 * Math.max(0, LABEL_APART - roomAround(box, nearLabels)) -
+        Math.min(card, LABEL_EASE)
+      if (!best || cost < best.cost)
+        best = { cost, box, spot: { ...p, t, nudge, w, short: w < item.w } }
+    }
+    for (const w of item.short ? [item.w, item.short] : [item.w])
+      for (let i = 0; i <= LABEL_STEPS * 2; i++) {
+        // Ortadan iki uca doğru: 0,5 · 0,52 · 0,48 … 0,9 · 0,1.
+        const away = (Math.ceil(i / 2) * 0.4) / LABEL_STEPS
+        // Daha uzaktaki hiçbir yer eldekinden iyi olamaz.
+        if (best && (w < item.w ? 30 : 0) + 100 * away - LABEL_EASE >= best.cost) break
+        for (const nudge of LABEL_NUDGE) consider(0.5 + (i % 2 ? away : -away), nudge, w)
+      }
+    // Bulunan yerin çevresinde ince ayar: etiket boşluğun tam ortasına oturur.
+    const { t, nudge, w } = best.spot
+    for (let step = -9; step <= 9; step++) consider(t + step * 0.002, nudge, w)
+    put(item, best.spot, best.box)
+  }
+  return out
+}
+
+// --- Yandan dolanan bağlar ----------------------------------------------------------------------
+const OPPOSITE = { top: 'bottom', bottom: 'top', left: 'right', right: 'left' }
+const BOW_LEAST = 72
+const BOW_STEPS = [0, 24, 56, 104, 168, 248]
+/** Aynı yandan dolanan iki çizgi birbirine bundan çok yaklaşmaz. */
+const BOW_APART = 16
+const BOW_POINTS = 32
+
+/** Yolun noktaları, etiketinin kutusu ve kapladığı alan. */
+function traceBow(ep, w) {
+  const line = Array.from({ length: BOW_POINTS + 1 }, (_, i) =>
+    cubicAt(ep.from, ep.c1, ep.c2, ep.to, i / BOW_POINTS),
+  )
+  const label = { x: ep.mid.x - w / 2, y: ep.mid.y - LABEL_H / 2, w, h: LABEL_H }
+  const xs = [...line.map((p) => p.x), label.x, label.x + label.w]
+  const ys = [...line.map((p) => p.y), label.y, label.y + label.h]
+  const [x, y] = [Math.min(...xs), Math.min(...ys)]
+  return { line, label, area: { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y } }
+}
+
+function toSegment(p, a, b) {
+  const dx = b.x - a.x
+  const dy = b.y - a.y
+  const along = ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1)
+  const t = Math.min(1, Math.max(0, along))
+  return Math.hypot(p.x - a.x - dx * t, p.y - a.y - dy * t)
+}
+
+function bowsTouch(a, b) {
+  if (gapBetween(a.area, b.area) > BOW_APART) return false
+  if (gapBetween(a.label, b.label) < LABEL_APART) return true
+  const crosses =
+    ({ x, y, w, h }) =>
+    (p) =>
+      p.x > x - 4 && p.x < x + w + 4 && p.y > y - 4 && p.y < y + h + 4
+  if (a.line.some(crosses(b.label)) || b.line.some(crosses(a.label))) return true
+  // Uçlar aynı karta giriyor olabilir; yalnız yolun ortasına bakılır.
+  return a.line
+    .slice(BOW_POINTS * 0.2, BOW_POINTS * 0.8)
+    .some((p) => b.line.some((q, i) => i && toSegment(p, b.line[i - 1], q) < BOW_APART))
+}
+
+/**
+ * Araya kart girdiği için yandan dolanan bağlar üst üste binmez: kısa olandan başlayarak iki yana
+ * dağılır, aynı yanda kalan öbürünün dışından geçer. Etiketi yanındaki kartlara değmeyecek kadar açılır.
+ * @param {{id:string, ep:object, from:object, to:object, lane?:number, w?:number}[]} items `ep` bağın
+ *   edgePath sonucu, `from`/`to` uçlarının dikdörtgenleri, `w` etiketin eni
+ * @param {{x:number,y:number,w:number,h:number}[]} cards
+ * @returns {Map<string, {side:string, off:number, lane:number}>} bowPath seçenekleri
+ */
+export function spreadBows(items, cards) {
+  const out = new Map()
+  const placed = []
+  const span = ({ ep }) => Math.hypot(ep.to.x - ep.from.x, ep.to.y - ep.from.y)
+  const bows = items.filter((item) => item.ep.fromPort === item.ep.toPort && span(item) >= GRID)
+  for (const { id, ep, from, to, lane = 0, w = 0 } of bows.sort((a, b) => span(a) - span(b))) {
+    const home = ep.fromPort
+    const half = (home === 'left' || home === 'right' ? w : LABEL_H) / 2
+    const least = Math.max(BOW_LEAST, Math.ceil((half + LABEL_GAP) / 0.75 / 8) * 8)
+    const offs = [...BOW_STEPS.map((step) => least + step), BOW_LEAST]
+    const ends = [from, to].map(({ x, y }) => `${x},${y}`).sort()
+    let best = null
+    for (const side of [home, OPPOSITE[home]])
+      for (const off of offs) {
+        const reach = off + (side === home ? 0 : 4)
+        if (best && reach >= best.cost) continue
+        // Aynı iki kartın aynı yandaki ikinci bağı kenarda da ayrı durur.
+        const twin = placed.some((p) => p.side === side && p.ends === ends.join())
+        const bow = { side, off, lane: twin ? lane * 2 : 0 }
+        const route = bowPath(from, to, cards, bow)
+        if (!route) continue
+        const trace = traceBow(route, w)
+        // Etiketin rahat sığdığı açıklık yeğlenir: iki yandaki yaylar eşit açılır.
+        const cost =
+          reach +
+          (off < least ? 40 : 0) +
+          (w && roomAround(trace.label, [...cards, from, to]) < LABEL_GAP ? 60 : 0) +
+          (placed.some((p) => bowsTouch(trace, p)) ? 400 : 0)
+        if (!best || cost < best.cost) best = { cost, bow, trace }
+      }
+    if (!best) continue
+    out.set(id, best.bow)
+    placed.push({ ...best.trace, side: best.bow.side, ends: ends.join() })
+  }
+  return out
 }
 
 /** Nokta ızgarası deseni: aralık yakınlaştırmayla ölçeklenir; çok uzakta soluklaşır. */
@@ -278,8 +579,15 @@ export function minimapFrame(bounds, w, h, pad = 8) {
  * iç boşluk (2×4) + düğme (32). Sığdırma bu şeridin ALTINA yerleştirir.
  */
 export const TOOLBAR_BAND = 54
-/** Mini haritanın sağ alt köşede kapladığı alan (ekran px): 12 kenar boşluğu + kenarlık + 176×112. */
-export const MINIMAP_BOX = { w: 190, h: 126 }
+/** Mini haritanın dış ölçüsü; Ürün Ağacı da aynısını kullanır. */
+export const MINIMAP_W = 176
+export const MINIMAP_H = 108
+/** Mini haritanın sağ alt köşede kapladığı alan (ekran px), 12 kenar boşluğuyla. */
+export const MINIMAP_BOX = { w: MINIMAP_W + 12, h: MINIMAP_H + 12 }
+/** Yakınlaştırma grubunun aynı köşede kapladığı alan (MapZoom.jsx: 176×36). */
+export const ZOOM_BOX = { w: MINIMAP_BOX.w, h: 48 }
+/** Mini haritanın üstüne yığılmış yakınlaştırma grubu (aralarında 8 px). */
+export const CORNER_BOX = { w: MINIMAP_BOX.w, h: MINIMAP_BOX.h + 44 }
 
 function rectsOverlap(a, b) {
   return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
@@ -323,6 +631,101 @@ export function fitViewSafe(bounds, viewport, opts = {}) {
   return beside.k > below.k ? beside : below
 }
 
+/** Kartların üstünde duran kısa yazının yeri: kart örtmeyen ilk aday, yoksa en az örteni. */
+export function leastCovering(spots, cards) {
+  let best = null
+  for (const spot of spots) {
+    const cover = cards.reduce((sum, c) => {
+      const w = Math.min(spot.x + spot.w, c.x + c.w) - Math.max(spot.x, c.x)
+      const h = Math.min(spot.y + spot.h, c.y + c.h) - Math.max(spot.y, c.y)
+      return w > 0 && h > 0 ? sum + w * h : sum
+    }, 0)
+    if (!best || cover < best.cover) best = { cover, spot }
+    if (!cover) break
+  }
+  return best?.spot || null
+}
+
+/** Bu ölçeğin altında 13 piksellik kart yazısı ekranda 10,5 pikselin altına iner. */
+export const READABLE_ZOOM = 10.5 / 13
+/** Kartların çevresinde kalan boşluk (ekran px). Üst ve alt dardır ki yazı büyük kalsın. */
+const FIT_X = 24
+const FIT_Y = 12
+/** Etiketin tuval kenarına en yakın durduğu yer. */
+const LABEL_EDGE = 8
+// Kapalı alt kapsül ile altındaki ve üstündeki 12 piksel boşluk.
+const FLOOR_BAND = 60
+/** Kapsülün üst kenarından görünen alanın altına. */
+const FLOOR_TOP = 48
+/** Son kart kapsülün altında kalıyorsa inilebilen ölçek: kart yazısı ekranda 11 piksel kalır. */
+export const CAPSULE_ZOOM = 11 / 13
+
+/**
+ * Kartların yanından taşan etiketleri de gösterir: harita önce `smallest` ölçeğine kadar küçülür, sonra
+ * kart kenardan çıkmayacak kadar yana kayar.
+ */
+function showLabels(view, bounds, labels, width, smallest = READABLE_ZOOM) {
+  if (!labels || !bounds) return view
+  const least = (width - 2 * LABEL_EDGE) / unionBox(bounds, labels).w
+  const k = Math.min(view.k, Math.max(least, smallest))
+  const middle = (axis, size) => (bounds[axis] + bounds[size] / 2) * (view.k - k) + view[axis]
+  const at = { x: middle('x', 'w'), y: middle('y', 'h'), k }
+  const end = (box) => (box.x + box.w) * k + at.x
+  const start = (box) => box.x * k + at.x
+  // İki yandaki etiketler birlikte sığmıyorsa pay iki kenara eşit bölünür.
+  const even = { ...at, x: (width - labels.w * k) / 2 - labels.x * k }
+  if (
+    labels.w * k > width - 2 * LABEL_EDGE &&
+    bounds.x * k + even.x >= LABEL_EDGE &&
+    (bounds.x + bounds.w) * k + even.x <= width - LABEL_EDGE
+  )
+    return even
+  const over = Math.min(end(labels) - (width - LABEL_EDGE), start(bounds) - LABEL_EDGE)
+  if (over > 0) return { ...at, x: at.x - over }
+  const under = Math.min(LABEL_EDGE - start(labels), width - LABEL_EDGE - end(bounds))
+  return under > 0 ? { ...at, x: at.x + under } : at
+}
+
+/**
+ * "Tümünü Göster" ve açılış: bütün kartlar görünür.
+ * @param {{x:number,y:number,w:number,h:number}|null} bounds kartların, çerçevelerin ve notların kutusu
+ * @param {{w:number,h:number}} viewport tuval ölçüsü
+ * @param {object} [opts]
+ * @param {number} [opts.top] yüzen araç çubuğu şeridi
+ * @param {number} [opts.start] ilk kartın üstünde kalan boşluk; kutusu çizilmeyen tuvalde (cam düzen) 0
+ * @param {{w:number,h:number}|null} [opts.corner] sağ alttaki yakınlaştırma ve mini harita
+ * @param {number} [opts.spill] tuvalin altında kartların görünmeye devam ettiği şerit (cam düzen)
+ * @param {number} [opts.floor] o şeridin solunda yüzen satırın bittiği yer; kart ona değecekse şerit
+ *   kullanılmaz
+ * @param {{x:number,y:number,w:number,h:number}|null} [opts.labels] etiketlerin kutusu
+ */
+export function fitCards(
+  bounds,
+  viewport,
+  { top, start = FIT_Y, corner, spill = 0, floor = 0, labels } = {},
+) {
+  const within = (extra) => {
+    const view = fitViewSafe(
+      bounds,
+      { w: viewport.w - 2 * FIT_X, h: viewport.h + extra - start - FIT_Y },
+      { top, pad: 0, minimap: corner && { w: corner.w - FIT_X, h: corner.h + extra - FIT_Y } },
+    )
+    return { ...view, x: view.x + FIT_X, y: view.y + start }
+  }
+  let view = within(spill)
+  if (!bounds) return view
+  const bottom = (bounds.y + bounds.h) * view.k + view.y
+  if (spill && bottom > viewport.h && bounds.x * view.k + view.x < floor + LABEL_EDGE)
+    view = within(0)
+  return liftView(
+    showLabels(view, bounds, labels, viewport.w),
+    bounds,
+    viewport,
+    top + start,
+    floor,
+  )
+}
+
 /** Mini haritadaki noktanın dünya karşılığı. */
 export function minimapToWorld(frame, pt) {
   const s = frame.scale || 1
@@ -340,6 +743,168 @@ export function viewportWorld(view, viewport) {
   const a = screenToWorld(view, { x: 0, y: 0 })
   const k = view.k || 1
   return { x: a.x, y: a.y, w: (viewport.w || 0) / k, h: (viewport.h || 0) / k }
+}
+
+/** Bütünü okunur boyda sığmayan haritanın açılış ölçeği; kenarda yarım kart kalıyorsa büyür. */
+export const OPENING_ZOOM = 0.85
+
+/** Kişinin baktığı yer: tuvalin ortasındaki dünya noktası ve ölçek. */
+export function viewPlace(view, viewport) {
+  const p = screenToWorld(view, { x: viewport.w / 2, y: viewport.h / 2 })
+  return { x: Math.round(p.x), y: Math.round(p.y), k: Math.round(view.k * 1000) / 1000 }
+}
+
+/**
+ * `at` noktasının çevresinde kenarda en az yarım kart bırakan görünüm. Ölçek OPENING_ZOOM ile 1
+ * arasında, kayma en çok bir kart boyudur; `keep` verilirse o kart bütün görünür.
+ */
+function tidyView(cards, at, area, keep, least = OPENING_ZOOM, most = 1) {
+  const { w, h, top, start, floor, side = 0, band = FLOOR_BAND } = area
+  const axes = {
+    x: { size: NODE_W, start: FIT_X, end: w - FIT_X },
+    y: { size: NODE_H, start: top + start, end: h - FIT_Y },
+  }
+  let best = null
+  for (let k = least; k <= most + 1e-6; k = Math.round(k * 100 + 1) / 100) {
+    // Kart kenarda yarım mı? Görünmeyen kart ve bütün görünen kart sayılmaz.
+    const cut = (c, x, y) => {
+      const left = c.x * k + x
+      const up = c.y * k + y
+      const right = left + NODE_W * k
+      const down = up + NODE_H * k
+      if (right <= 1 || left >= w - 1 || down <= top + 1 || up >= h - 1) return null
+      return left < 0 || right > w || up < top || down > h
+    }
+    // Sol alttaki kapsülün altına düşen kart, kesik karttan da kötü okunur.
+    const under = (c, x, y) => underCapsule(c, { x, y, k }, area, band)
+    // Yan menünün altına yarım giren kart en kötü yerdir; bütünüyle altında kalan da camdan bulanık
+    // görünür. Tuval menüden FIT_Y kadar sonra başlar.
+    const behind = (c, x, y) => {
+      const right = (c.x + NODE_W) * k + x
+      const up = c.y * k + y
+      if (c.x * k + x >= 0 || right <= -side || up >= h || up + NODE_H * k <= top) return 0
+      return right > -FIT_Y ? 100 : 10
+    }
+    const places = (axis) => {
+      const { size, start, end: last } = axes[axis]
+      const end = axis === 'y' && floor ? h - band : last
+      const all = cards.map((c) => c[axis])
+      const low = end - (Math.max(...all) + size) * k
+      const high = start - Math.min(...all) * k
+      if (low >= high) return [(low + high) / 2]
+      // Yanda menü varsa tuval bir sütunun başından başlar, taşan kart sağdan kesilir.
+      if (side && axis === 'x') return [...new Set(all.map((v) => start - v * k))]
+      const hold = (v) => Math.min(high, Math.max(low, v))
+      const base = hold((start + end) / 2 - at[axis] * k)
+      const near = all
+        .flatMap((v) => [start - v * k, end - (v + size) * k, last - (v + size) * k])
+        .map(hold)
+        .filter((v) => Math.abs(v - base) <= size * k)
+      return [...new Set([base, ...near])]
+    }
+    const [xs, ys] = [places('x'), places('y')]
+    const near = side && xs.length > 1 ? w / 2 - at.x * k : xs[0]
+    let own = { cost: Infinity, view: { x: xs[0], y: ys[0], k } }
+    const consider = (x, y) => {
+      if (keep && cut(keep, x, y) !== false) return
+      const cost =
+        cards.filter((c) => cut(c, x, y)).length +
+        3 * (floor ? cards.filter((c) => under(c, x, y)).length : 0) +
+        (side ? cards.reduce((sum, c) => sum + behind(c, x, y), 0) : 0) +
+        10 * (k - OPENING_ZOOM) +
+        (Math.abs(x - near) + Math.abs(y - ys[0])) / 1000
+      if (cost < own.cost) own = { cost, view: { x, y, k } }
+    }
+    if (side) for (const x of xs) for (const y of ys) consider(x, y)
+    else {
+      for (const y of ys) consider(xs[0], y)
+      for (const x of xs) consider(x, own.view.y)
+    }
+    if (own.cost < (best?.cost ?? Infinity)) best = own
+  }
+  return best?.view
+}
+
+/** Kart, sol alttaki kapsülün üst kenarını `band` ile verilen çizgiden aşağı geçiyor mu? */
+function underCapsule(card, { x, y, k }, { h, floor }, band) {
+  const left = card.x * k + x
+  const up = card.y * k + y
+  const beside = left >= floor + LABEL_EDGE || left + NODE_W * k <= 0
+  return !beside && up < h && up + NODE_H * k > h - band
+}
+
+/**
+ * Kapsül için yer açılır, harita bu yüzden küçülmez. Yalnız bir kart yine de kapsülün altında
+ * kalıyorsa ölçek onu açıkta bırakan ilk değere, en çok CAPSULE_ZOOM'a iner.
+ */
+function roomyView(cards, at, area, keep) {
+  const open = { ...area, side: 0 }
+  const plain = tidyView(cards, at, { ...open, floor: 0 }, keep)
+  if (!plain) return plain
+  let room = (area.floor && tidyView(cards, at, open, keep, plain.k)) || plain
+  // Yan menü yalnız yeri değiştirir, ölçeği değil.
+  if (area.side) room = tidyView(cards, at, area, keep, room.k, room.k) || room
+  if (!area.floor) return room
+  const covered = (view) => cards.some((c) => underCapsule(c, view, area, FLOOR_TOP))
+  if (!covered(room)) return room
+  for (let k = room.k; k > CAPSULE_ZOOM;) {
+    k = Math.max(CAPSULE_ZOOM, k - 0.01)
+    const view = tidyView(cards, at, { ...area, band: FLOOR_TOP }, keep, k, k)
+    if (view && !covered(view)) return view
+  }
+  return room
+}
+
+/** Son kart alt kapsüle değiyorsa harita, üstteki boşluk kadar yukarı kayar. */
+function liftView(view, bounds, viewport, top, floor) {
+  const over = (bounds.y + bounds.h) * view.k + view.y - viewport.h
+  const slack = bounds.y * view.k + view.y - top
+  const apart = bounds.x * view.k + view.x >= floor + LABEL_EDGE
+  return !floor || apart || over <= 0
+    ? view
+    : { ...view, y: view.y - Math.min(over, Math.max(0, slack)) }
+}
+
+/**
+ * Haritanın açılış görünümü. Bütünü okunur sığıyorsa sığdırılmış görünüm. Sığmıyorsa kişinin son
+ * baktığı yer (`last`) aynen açılır; okunmayacak kadar uzaktan bakmışsa o yerin çevresi okunur boyda
+ * gelir. O yer yoksa ya da orada kart kalmadıysa harita ilk karttan (`first`) başlar.
+ * @param {{x:number,y:number,k:number}} fitted sığdırılmış görünüm
+ * @param {{id:string,x:number,y:number}[]} cards
+ * @param {{w:number,h:number}} viewport tuval ölçüsü; `start`, `spill`, `labels`: bkz. `fitCards`;
+ *   `side` tuvalin solunda yan menünün kapladığı genişlik (cam düzen)
+ */
+export function openingView(
+  fitted,
+  cards,
+  viewport,
+  { last, first, top = TOOLBAR_BAND, start = FIT_Y, spill = 0, floor = 0, side = 0, labels } = {},
+) {
+  if (fitted.k >= READABLE_ZOOM || !cards.length) return fitted
+  const area = { w: viewport.w, h: viewport.h + spill, top, start, floor, side }
+  if ([last?.x, last?.y, last?.k].every(Number.isFinite)) {
+    const readable = last.k >= READABLE_ZOOM
+    const view = centerOn(
+      { k: Math.min(MAX_ZOOM, readable ? last.k : OPENING_ZOOM) },
+      last,
+      viewport,
+    )
+    const seen = viewportWorld(view, viewport)
+    const inside = (c) =>
+      c.x >= seen.x && c.y >= seen.y && c.x <= seen.x + seen.w && c.y <= seen.y + seen.h
+    if (cards.some((c) => inside(centerOf(c))))
+      return (!readable && roomyView(cards, last, area)) || view
+  }
+  const card = cards.find((c) => c.id === first) || cards[0]
+  const view =
+    roomyView(cards, centerOf(card), area, card) || roomyView(cards, centerOf(card), area)
+  const xs = cards.map((c) => c.x)
+  const x = Math.min(...xs)
+  const box = { x, y: card.y, w: Math.max(...xs) + NODE_W - x, h: NODE_H }
+  // Yandaki etiket kesilmesin diye ölçek, yazı okunur kaldıkça biraz küçülür.
+  if (box.w * view.k > viewport.w) return view
+  const whole = boundsOf(cards)
+  return liftView(showLabels(view, box, labels, viewport.w), whole, viewport, top + start, floor)
 }
 
 /** İki kutunun birleşimi (biri null olabilir). */

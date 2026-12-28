@@ -26,12 +26,13 @@ import { IconDownload, IconLoader, IconAlert } from './Icons.jsx'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { inlineImage, scanImage, spreadsheet } from '../../services/fileIntentService.js'
 import DocumentItemsPanel from '../documents/DocumentItemsPanel.jsx'
+import WorkbookLossNotice from '../importHub/WorkbookLossNotice.jsx'
 import DocumentTextView from '../documents/DocumentTextView.jsx'
 import { downloadDocument, previewDocument, getDocumentText } from '../../services/dataService.js'
 
 /** Excel onizlemesi: sayfa (sheet) sekmeleri + tablo. */
 function SheetView({ data }) {
-  const { t } = useLang()
+  const { t, lang } = useLang()
   const [active, setActive] = useState(0)
   const sheetUid = useId()
   const sheets = data?.sheets || []
@@ -43,6 +44,7 @@ function SheetView({ data }) {
 
   return (
     <div className="space-y-3">
+      <WorkbookLossNotice structure={data.structure} en={lang === 'en'} preview />
       {sheets.length > 1 && (
         <TabList
           idPrefix={sheetUid}

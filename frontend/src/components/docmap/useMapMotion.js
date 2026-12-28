@@ -57,7 +57,7 @@ function canAnimate(link, faded) {
 }
 
 // Follow all visible levels, grouping siblings into the same burst regardless
-// of fan-out. Selection follows the recorded arrow, impact runs TO → FROM.
+// of fan-out. Selection follows the recorded arrow.
 function lightsFor(origin, links, chain, faded, uid) {
   if (faded.docs.has(origin)) return null
   const lights = new Map()
@@ -93,20 +93,20 @@ function impactFor(origin, links, trace, faded, uid) {
   for (const link of links) {
     if (!trace.steps.has(link.id) || !canAnimate(link, faded)) continue
     visible.add(link.id)
-    const source = link.toDocumentId
+    const source = link[trace.source]
     branches.set(source, (branches.get(source) || 0) + 1)
   }
   const waves = new Map([[origin, 0]])
   const paths = new Map()
   let lastArrival = 0
   for (const [id, { link }] of trace.steps) {
-    const source = link.toDocumentId
+    const source = link[trace.source]
     if (!visible.has(id) || !waves.has(source)) continue
     // Give the arrival ring a head start before a card fans out.
     const delay = waves.get(source) + (source !== origin && branches.get(source) > 1 ? 120 : 0)
     const arrival = delay + trace.duration
     paths.set(id, pulse(uid, paths.size, delay, trace.duration))
-    waves.set(link.fromDocumentId, arrival)
+    waves.set(link[trace.target], arrival)
     lastArrival = Math.max(lastArrival, arrival)
   }
   return paths.size ? { waves, paths, end: lastArrival + WAVE_MS } : null
@@ -140,7 +140,7 @@ export function useMapMotion(selectedId, trace, chain, links, faded, blocked, ui
 
   useLayoutEffect(() => {
     if (!run) return
-    const animation = playPulses(run.plan.paths, Boolean(run.trace))
+    const animation = playPulses(run.plan.paths, run.trace?.direction === 'down')
     const media = window.matchMedia?.('(prefers-reduced-motion: reduce)')
     const stop = () => setRun(null)
     const timeout = setTimeout(stop, run.plan.end + PAINT_MARGIN)

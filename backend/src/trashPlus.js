@@ -1,12 +1,16 @@
 import { randomUUID } from 'node:crypto';
 import express from 'express';
 import { Prisma } from '@prisma/client';
-import { actorOf, audit, bad, projectTx, wrap } from './chainCommon.js';
+import { actorOf, audit, bad, prisma, projectTx, wrap } from './chainCommon.js';
 import { withDocumentWriter } from './specDocuments.js';
-import { assertPermission, isProjectLead, userPermissions, allowedTypes } from './permissions.js';
+import { assertPermission, isProjectLead, readTypeWhere, userPermissions, allowedTypes } from './permissions.js';
+import { removalReasonRequiredTx } from './changeNotePolicy.js';
 import { requireReason } from './reason.js';
+import { TRASH_MODELS } from './softDelete.js';
 import { canReadHazards } from './hazardScope.js';
 import { archiveDocument, restoreDocument } from './trashDocuments.js';
+import { restoreNodesTx } from './trashNodes.js';
+import { recomputeProjectApprovals } from './approvals.js';
 import { assertDiagramFileUnused } from './richRefs.js';
 
 const missing = () => bad('Kayıt bulunamadı.', 404, 'TRASH_NOT_FOUND');
@@ -39,7 +43,9 @@ async function locked(req, run) {
 
 async function authorize(tx, req, kind, restoring = false) {
   const pid = req.params.pid;
-  if (!['file', 'document'].includes(kind)) throw bad('Geçersiz kayıt türü.', 400, 'INVALID_FIELD');
+  if (!['file', 'document', 'node'].includes(kind)) throw bad('Geçersiz kayıt türü.', 400, 'INVALID_FIELD');
+  // Sections belong to the document owner. visible() limits the rows and restoreNodesTx rechecks the document.
+  if (kind === 'node') return;
   await assertPermission(tx, req, pid, kind === 'file' ? 'delete' : 'manage_documents');
   if (restoring && kind === 'file') await assertPermission(tx, req, pid, 'write');
 }
@@ -83,7 +89,7 @@ async function checkFile(tx, req, { pid, level }, id, ext) {
         WHERE s."projectId" = ${pid} AND s."isBaseline" AND position(${id} in i.data::text) > 0)
       OR EXISTS (SELECT FROM "Requirement" WHERE "projectId" = ${pid} AND position(${id} in description) > 0)
       OR EXISTS (SELECT FROM "TestCase" WHERE "projectId" = ${pid}
-        AND position(${id} in concat(description, preconditions, steps::text)) > 0)
+        AND position(${id} in concat(description, preconditions, steps::text, attributes::text)) > 0)
       OR EXISTS (SELECT FROM "DocumentNode" WHERE "projectId" = ${pid} AND position(${id} in body) > 0)
       OR EXISTS (SELECT FROM "Hazard" WHERE "projectId" = ${pid} AND position(${id} in description) > 0)
       OR EXISTS (SELECT FROM "DocumentPendingChange" WHERE "projectId" = ${pid} AND position(${id} in "baseValue"::text) > 0)
@@ -130,7 +136,8 @@ export function moveToTrash(req, kind) {
     const entry = { ...ctx, archiveId: randomUUID() };
     if (kind === 'file') return archiveFile(tx, fresh, entry);
     await authorize(tx, fresh, kind);
-    return archiveDocument(tx, fresh, { ...entry, reason: requireReason(fresh) });
+    const required = await removalReasonRequiredTx(tx, fresh.params.docId, ctx.actor);
+    return archiveDocument(tx, fresh, { ...entry, reason: requireReason(fresh, { required }) });
   });
 }
 
@@ -153,7 +160,7 @@ async function visible(tx, req, ctx) {
   const perms = await userPermissions(tx, req);
   const requirements = allowedTypes(perms, 'read', 'requirement');
   const tests = allowedTypes(perms, 'read', 'testcase');
-  const { pid, level } = ctx;
+  const { pid, level, actor } = ctx;
   return Prisma.sql`a."projectId" = ${pid} AND a."clearanceLevel" <= ${level} AND
     (a.kind = 'file' OR (
       COALESCE(a.payload->'requirementTypes', '[]'::jsonb) <@ to_jsonb(${requirements}::text[]) AND
@@ -174,7 +181,10 @@ async function visible(tx, req, ctx) {
       SELECT FROM jsonb_array_elements(a.payload->'components') c
       JOIN "Component" k ON k.id = c->>'componentId'
       WHERE k."projectId" <> a."projectId" OR k."clearanceLevel" > ${level}
-    )))`;
+    ))) AND (a.kind <> 'node' OR (EXISTS (
+      SELECT FROM "Document" d WHERE d.id = a.payload->>'documentId' AND d."projectId" = a."projectId"
+        AND d."clearanceLevel" <= ${level} AND d."ownerId" = ${actor}
+    ) AND NOT EXISTS (SELECT FROM "DocumentNode" n WHERE n.id = a."originalId")))`;
 }
 
 async function list(tx, req, ctx) {
@@ -195,31 +205,66 @@ async function list(tx, req, ctx) {
     FROM "TrashArchive" a WHERE ${scope} AND a.kind = ${kind} ${page}
     ORDER BY a."deletedAt" DESC, a.id DESC LIMIT ${limit + 1}`;
   const data = rows.slice(0, limit);
-  return { data, nextCursor: rows.length > limit ? data.at(-1).id : null };
+  return {
+    data,
+    nextCursor: rows.length > limit ? data.at(-1).id : null,
+    total: await countArchived(tx, scope, kind),
+  };
+}
+
+async function countArchived(tx, scope, kind) {
+  const [row] = await tx.$queryRaw`
+    SELECT COUNT(*)::int AS n FROM "TrashArchive" a WHERE ${scope} AND a.kind = ${kind}`;
+  return row.n;
+}
+
+/** Sekme başına sayı. Her sayı o sekmenin liste süzgeciyle hesaplanır, açılamayan sekme hiç dönmez. */
+async function counts(tx, req, ctx) {
+  const { pid } = ctx;
+  const out = {};
+  for (const [kind, model] of Object.entries(TRASH_MODELS)) {
+    const types = kind === 'glossary' ? null : await readTypeWhere(tx, req, kind);
+    out[kind] = await tx[model].count({ where: { projectId: pid, deletedAt: { not: null }, ...(types ?? {}) } });
+  }
+  const scope = await visible(tx, req, ctx);
+  for (const kind of ['file', 'document', 'node']) {
+    try {
+      await authorize(tx, req, kind);
+    } catch (e) {
+      if (e?.status === 403) continue;
+      throw e;
+    }
+    out[kind] = await countArchived(tx, scope, kind);
+  }
+  return { counts: out };
 }
 
 async function restore(tx, req, ctx) {
   const { pid, actor } = ctx;
   const scope = await visible(tx, req, ctx);
   const [row] = await tx.$queryRaw`SELECT a.id, a.kind, a."originalId", a."clearanceLevel",
-      CASE WHEN a.kind = 'document' THEN a.payload END AS payload
+      CASE WHEN a.kind IN ('document', 'node') THEN a.payload END AS payload
     FROM "TrashArchive" a WHERE ${scope} AND a.id = ${req.params.id} FOR UPDATE OF a`;
   if (!row) throw missing();
   await authorize(tx, req, row.kind, true);
   const reason = requireReason(req, { label: 'Geri yükleme gerekçesi' });
+  let out = { ok: true, id: row.originalId };
   if (row.kind === 'file') await restoreFile(tx, ctx, row);
-  else await restoreDocument(tx, req, { ...ctx, reason }, row);
-  await audit(tx, pid, {
-    action: 'DOCUMENT_RESTORE',
-    entityType: row.kind === 'file' ? 'document' : 'spec-document',
-    entityId: row.originalId,
-    actor,
-    reason,
-    message: row.kind === 'file' ? 'Dosya geri yüklendi.' : 'Doküman geri yüklendi.',
-  });
+  else if (row.kind === 'document') await restoreDocument(tx, req, { ...ctx, reason }, row);
+  else out = await restoreNodesTx(tx, req, { ...ctx, reason }, row);
+  // Restored sections write their own NODE_RESTORE entry with the block list.
+  if (row.kind !== 'node')
+    await audit(tx, pid, {
+      action: 'DOCUMENT_RESTORE',
+      entityType: row.kind === 'file' ? 'document' : 'spec-document',
+      entityId: row.originalId,
+      actor,
+      reason,
+      message: row.kind === 'file' ? 'Dosya geri yüklendi.' : 'Doküman geri yüklendi.',
+    });
   const count = await tx.$executeRaw`DELETE FROM "TrashArchive" WHERE id = ${row.id} AND "projectId" = ${pid}`;
   if (count !== 1) throw conflict();
-  return { ok: true, id: row.originalId };
+  return out;
 }
 
 export function trashPlusRouter() {
@@ -229,6 +274,14 @@ export function trashPlusRouter() {
       res.set('Cache-Control', 'no-store').json(await locked(req, action));
     });
   router.get('/trash-plus', handle(list));
-  router.post('/trash-plus/:id/restore', handle(restore));
+  router.get('/trash/counts', handle(counts));
+  router.post(
+    '/trash-plus/:id/restore',
+    wrap(async (req, res) => {
+      const { recompute, ...out } = await locked(req, restore);
+      if (recompute) await recomputeProjectApprovals(prisma, req.params.pid);
+      res.set('Cache-Control', 'no-store').json(out);
+    }),
+  );
   return router;
 }

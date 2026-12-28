@@ -5,7 +5,7 @@
 //  tablo; uzunluk korundugu icin konumlar ozgun metinle ortusur), son sozcuge
 //  ek izni verilir (kok + en cok 12 harf; kesme isaretli ek "VAM'nin"), son
 //  unsuz yumusamasi (p->b, t->d, k->g/ğ, ç->c) tolere edilir. Kisaltma (tamami
-//  buyuk harf, 2-8) buyuk/kucuk harf duyarli ve yalniz kesmeli ek alir.
+//  buyuk harf, 2-32) buyuk/kucuk harf duyarli ve yalniz kesmeli ek alir.
 //  Kisa (< 4 harf) terimler ek almaz (yanlis pozitif).
 //
 //  matchTerms(text, terms) -> [{ termId, term, start, end, matched, kind: 'term'|'abbreviation' }]
@@ -17,16 +17,20 @@ import { fold } from './textFold.js';
 const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const WB = '(?<![\\p{L}\\p{N}_])';
 const WE = '(?![\\p{L}\\p{N}_])';
-const ABBR_RE = /^[A-ZÇĞİÖŞÜ][A-ZÇĞİÖŞÜ0-9&/-]{1,7}$/u;
+const ABBR_RE = /^\p{Lu}[\p{Lu}0-9+._&/-]{1,31}$/u;
+
+// Use the same identity for the document's dotted initials and the glossary's
+// short form. Keep the spelling in both records as supplied by their authors.
+export const abbreviationKey = (term) => term.trim().normalize('NFC').replaceAll('.', '').toLocaleUpperCase('tr');
 
 /** "Veri Analiz Modülü (VAM)" -> { abbreviation, expansion }; "VAM" -> { abbreviation:'VAM', expansion:null }. */
 export function abbreviationOf(term) {
   const t = String(term ?? '').trim();
-  const m = /^(.*?)\s*\(([A-ZÇĞİÖŞÜ][A-ZÇĞİÖŞÜ0-9&/-]{1,7})\)\s*$/u.exec(t);
-  if (m && m[1].trim()) return { abbreviation: m[2], expansion: m[1].trim() };
+  const m = /^(.*?)\s*\(([^()]+)\)$/u.exec(t);
+  if (m && m[1].trim() && ABBR_RE.test(m[2])) return { abbreviation: m[2], expansion: m[1].trim() };
+  if (ABBR_RE.test(t)) return { abbreviation: t, expansion: null };
   const m2 = /^([A-ZÇĞİÖŞÜ][A-ZÇĞİÖŞÜ0-9&/-]{1,7})\s*[-–—:]\s*(.+)$/u.exec(t);
   if (m2) return { abbreviation: m2[1], expansion: m2[2].trim() };
-  if (ABBR_RE.test(t)) return { abbreviation: t, expansion: null };
   return { abbreviation: null, expansion: t };
 }
 
@@ -67,15 +71,20 @@ export function compileTerms(terms) {
           len: expansion.length,
         });
     }
-    if (abbreviation)
+    if (abbreviation) {
+      const letters = abbreviation.replaceAll('.', '');
+      const pattern = /^\p{Lu}{2,10}$/u.test(letters)
+        ? '(?:' + letters + '|' + [...letters].join('\\.') + '\\.?)'
+        : escRe(abbreviation);
       out.push({
         termId: t.id ?? null,
         term,
         kind: 'abbreviation',
-        re: new RegExp(`(?<![\\p{L}\\p{N}_])${escRe(abbreviation)}(?:['’]\\p{L}{1,6})?(?![\\p{L}\\p{N}_])`, 'gu'),
+        re: new RegExp(`(?<![\\p{L}\\p{N}_-])${pattern}(?:['’]\\p{L}{1,6})?(?![\\p{L}\\p{N}_-])`, 'gu'),
         folded: false,
         len: abbreviation.length,
       });
+    }
   }
   // Uzun terim once (ic ice eslesmede uzun olan kazanir).
   return out.sort((a, b) => b.len - a.len);
@@ -132,7 +141,7 @@ const STOP_CAPS = new Set([
  *  - cumle basi disinda buyuk harfle baslayan 2-4 sozcukluk obekler.
  * texts: [{ id, text }] (duz metin). Donus: [{ candidate, kind, count, items: [id...] (ilk 20) }]
  */
-export function undefinedCandidates(texts, terms, { minCount = 3, limit = 200 } = {}) {
+export function undefinedCandidates(texts, terms, { minCount = 3, limit = 200, singleAbbreviations = false } = {}) {
   const compiled = compileTerms(terms);
   const known = new Set();
   for (const t of terms || []) {
@@ -158,6 +167,7 @@ export function undefinedCandidates(texts, terms, { minCount = 3, limit = 200 } 
       if (known.has(ab) || STOP_CAPS.has(ab) || /^\d/.test(ab) || inTerm(m.index)) continue;
       bump(ab, 'abbreviation', id);
     }
+    if (singleAbbreviations) continue;
     const phraseRe =
       /(?<=[\p{Ll}\p{N},;:)]\s+)((?:[A-ZÇĞİÖŞÜ][\p{Ll}]{2,}\s+){1,3}[A-ZÇĞİÖŞÜ][\p{Ll}]{2,})(?![\p{L}])/gu;
     for (const m of s.matchAll(phraseRe)) {
@@ -167,7 +177,7 @@ export function undefinedCandidates(texts, terms, { minCount = 3, limit = 200 } 
     }
   }
   return [...counts.values()]
-    .filter((e) => e.count >= minCount)
+    .filter((e) => (singleAbbreviations ? e.count === 1 : e.count >= minCount))
     .sort((a, b) => b.count - a.count || a.candidate.localeCompare(b.candidate, 'tr'))
     .slice(0, limit)
     .map((e) => ({ ...e, items: [...e.items] }));

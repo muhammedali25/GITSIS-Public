@@ -17,7 +17,7 @@ const defaults = {
   idAttribute: 'objectGUID',
   nameAttribute: 'displayName',
   groupAttribute: 'memberOf',
-  defaultRole: 'developer',
+  defaultRole: 'reader',
   roleMap: {},
   localUsers: [],
   timeout: 5000,
@@ -167,7 +167,7 @@ export function createLdapSettingsService(prisma, { env = process.env, directory
     if (config.enabled) {
       const roles = [...new Set([config.defaultRole, ...Object.values(config.roleMap)])];
       if ((await prisma.systemRole.count({ where: { key: { in: roles }, isActive: true } })) !== roles.length)
-        throw bad('Varsayılan rol ve eşlenen roller aktif sistem rolleri olmalıdır.');
+        throw bad('Varsayılan rol ve eşlenen roller etkin rollerden seçilmelidir.');
     }
     return { ...stored, raw, config };
   };

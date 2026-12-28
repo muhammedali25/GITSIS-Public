@@ -1,28 +1,36 @@
 // ============================================================================
 //  Yeni doküman — sabit iç kod, resmî numara ve doküman sınıfı ayrı alanlardır.
-//  Sunucu şablonsuz dokümanın türünü custom alanından kurar. Eski çağıranlar
-//  oluşturulabilir bir tür belirtebilir. Doğrulama bağında ilk seçim testtir.
+//  Sunucu şablonsuz dokümanın türünü custom alanından kurar. Projenin kendi türü
+//  kartlardan seçilir veya çağıran belirtir.
+//  Eksik alan düğmeyi kapatmaz: basınca ilk eksik alana gidilir, cümlesi orada çıkar.
+//  Yanıtı gelmeyen istek yinelenmeden önce doküman listede aranır, ikincisi açılmaz.
 // ============================================================================
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import Modal from '../common/Modal.jsx'
 import { IconDoc, IconMatrix } from '../common/Icons.jsx'
 import { contentIcons } from './documentPurposeIcons.js'
+import CloudLinkField from './CloudLinkField.jsx'
+import { cloudAddress } from '../../utils/cloudDocument.js'
 import NewDocumentPurpose, { periodMessage } from './NewDocumentPurpose.jsx'
 import CreationField from '../creation/CreationField.jsx'
 import { DEFAULT_DOCUMENT_CLASSES } from '../../context/documentClassification.js'
 import { docName, relationLabel, relationSentence } from '../../utils/documentRelations.js'
 import { useLang } from '../../context/LanguageContext.jsx'
+import { useSafeAuth } from '../../hooks/useSafeAuth.js'
 import { emitNotice } from '../../utils/notify.js'
 import { Button, Field, Input } from '../ui/index.js'
 import {
   createFreeOfficeDocument,
   createSpecDocument,
+  listSpecDocuments,
   specErrorText,
 } from '../../services/specDocumentsService.js'
 import { hasReportPeriod } from '../../services/wordCoverService.js'
-import { isDedicatedType, isListedType } from '../../utils/docTypeFeatures.js'
+import ProjectDocumentType, { creatableTypes } from './ProjectDocumentType.jsx'
+import { invalidateSpecDocuments } from './useSpecResources.js'
 import UploadClearanceSelect from '../common/UploadClearanceSelect.jsx'
 import { CLEARANCE_LEVELS, clearanceDisplay } from '../../utils/clearance.js'
+import { corruptText, isCorruptError, packageState, rejectedText } from '../../utils/corruptFile.js'
 import CmsDocumentNumber, { useCmsNumber } from './CmsDocumentNumber.jsx'
 import OutlineStart from './OutlineStart.jsx'
 import { outlineError, useOutlineStart } from './useOutlineStart.js'
@@ -36,22 +44,7 @@ const ascii = (s) =>
     .replace(/[^A-Z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
 
-/**
- * Oluşturulabilir tipler (sözleşme §2.2: GENERATED_TYPE / NOT_REPEATABLE / INACTIVE). V6: seçicide
- * yalnız listelenen tipler (features.listed; rol varsayılanı rapor ve üretilen tiplerde kapalı).
- * Üretilen tip sunucuda her durumda reddedildiği için `generated` ayrıca elenir.
- */
-export function creatableTypes(types, documents) {
-  return (types || []).filter(
-    (ty) =>
-      ty.isActive !== false &&
-      !ty.generated &&
-      isListedType(ty) &&
-      // Belgeye özel (şablonsuz oluşturulan) tip başka belgeye seçilemez.
-      !isDedicatedType(ty) &&
-      (ty.repeatable || !(documents || []).some((d) => d.typeKey === ty.key)),
-  )
-}
+export { creatableTypes }
 
 /** Kod önizlemesi: kısa kod (+ bileşen adı), çakışırsa -2, -3 (sunucudakiyle aynı kural). */
 export function previewCode(type, componentName, documents, override = '') {
@@ -71,8 +64,17 @@ export function previewCode(type, componentName, documents, override = '') {
 /** Sunucudakiyle aynı kısa kod kuralı (specDocuments.js SHORT_CODE_RE): harf / rakamla başlar, en çok 20. */
 export const SHORT_CODE_RE = /^[\p{L}\p{N}][\p{L}\p{N}._-]{0,19}$/u
 // Eski tasarım, analiz ve karma belgeler kendi türleriyle açılır.
-export const CONTENT_KINDS = ['requirement', 'test', 'structured', 'text']
+export const CONTENT_KINDS = ['text', 'structured', 'requirement', 'test', 'cloud']
 export { LINK_KINDS } from '../../utils/documentRelations.js'
+
+/** Madde bağı kuracak açılış madde türüyle, öteki her açılış serbest dokümanla gelir. */
+export function defaultContent(linkKind, reverse) {
+  if (linkKind === 'verifies' && !reverse) return 'test'
+  return ['satisfies', 'verifies'].includes(linkKind) ? 'requirement' : 'text'
+}
+
+// Projenin türleri bundan çoksa kart yerine seçim kutusu çizilir.
+const MAX_TYPE_CARDS = 4
 
 const emptyPurpose = (language) => ({
   key: '',
@@ -82,31 +84,33 @@ const emptyPurpose = (language) => ({
 
 const freeLabels = {
   tr: {
-    name: 'Serbest Doküman',
-    help: 'Word dokümanı veya Excel çalışma kitabı oluşturun.',
     format: 'Dosya Biçimi',
     docx: 'Word Dokümanı (.docx)',
     xlsx: 'Excel Çalışma Kitabı (.xlsx)',
     docxHint: 'Başlıklar, paragraflar ve görsellerle çalışın.',
     xlsxHint: 'Boş bir çalışma kitabında hücreler ve formüllerle çalışın.',
+    docxOffline: 'GİTSİS metin alanında yazın, Word olarak indirin.',
+    xlsxOffline: 'Boş dosyayı indirip Excel’de düzenleyin.',
     title: 'Serbest Doküman Olarak İçe Aktar',
-    submit: 'İçe Aktar',
+    submit: 'İçe aktar',
     hint: 'Özgün dosya korunur ve serbest doküman olarak açılır.',
+    importOffline: 'Özgün dosya saklanır. Dosyayı indirip düzenleyebilirsiniz.',
     invalid:
       'Dosya geçersiz veya desteklenmeyen içerik barındırıyor. Makro ve dış bağlantı içermeyen bir {ext} kopyası kaydedin.',
     limit: 'Dosya, boyut veya yapı sınırını aşıyor. Daha küçük bir dosya seçin.',
   },
   en: {
-    name: 'Free-form document',
-    help: 'Create a Word document or an Excel workbook.',
     format: 'File format',
     docx: 'Word document (.docx)',
     xlsx: 'Excel workbook (.xlsx)',
     docxHint: 'Write with headings, paragraphs and images.',
     xlsxHint: 'Start with a blank workbook for cells and formulas.',
+    docxOffline: 'Write in GİTSİS and download as Word.',
+    xlsxOffline: 'Download the blank file and edit it in Excel.',
     title: 'Import as a free-form document',
     submit: 'Import',
     hint: 'The original file is preserved and opens as a free-form document.',
+    importOffline: 'The original file is stored. You can download and edit it.',
     invalid:
       'The file is invalid or contains unsupported content. Save a new {ext} copy without macros or external links.',
     limit: 'The file exceeds the size or structure limit. Choose a smaller file.',
@@ -115,7 +119,7 @@ const freeLabels = {
 
 const formatIcons = { docx: IconDoc, xlsx: IconMatrix }
 
-function FormatChoice({ labels, value, onChange, disabled }) {
+function FormatChoice({ labels, value, onChange, disabled, officeAvailable }) {
   const id = useId()
   return (
     <fieldset disabled={disabled} className="min-w-0" data-testid="new-doc-format">
@@ -141,7 +145,7 @@ function FormatChoice({ labels, value, onChange, disabled }) {
               id={`${id}-${format}-hint`}
               className="col-span-full text-xs leading-snug text-ui-text-2"
             >
-              {labels[format + 'Hint']}
+              {labels[format + (officeAvailable === false ? 'Offline' : 'Hint')]}
             </span>
           </label>
         ))}
@@ -156,6 +160,80 @@ function choiceClass(selected) {
       ? 'border-ui-accent bg-ui-accent-soft text-ui-accent-soft-fg'
       : 'border-ui-field bg-ui-surface text-ui-text hover:bg-ui-surface-2'
   }`
+}
+
+function Choice({ value, checked, onChange, testId, icon: Icon, title, note, hint, wide }) {
+  return (
+    <label className={choiceClass(checked) + (wide ? ' sm:col-span-2' : '')}>
+      <Icon size={16} />
+      <span className="text-[13px] font-semibold [overflow-wrap:anywhere]">
+        {title} {note && <span className="font-mono font-normal text-ui-text-2">{note}</span>}
+      </span>
+      <input
+        type="radio"
+        name="content"
+        value={value}
+        checked={checked}
+        onChange={onChange}
+        data-testid={testId}
+      />
+      {hint && (
+        <span className="col-span-full line-clamp-3 text-xs leading-snug text-ui-text-2">
+          {hint}
+        </span>
+      )}
+    </label>
+  )
+}
+
+function ChoiceGroup({ title, children }) {
+  const id = useId()
+  const cards = <div className="grid gap-2 sm:grid-cols-2">{children}</div>
+  if (!title) return cards
+  return (
+    <div role="group" aria-labelledby={id} className="mb-3 last:mb-0">
+      <p id={id} className="mb-1 text-xs text-ui-text-2">
+        {title}
+      </p>
+      {cards}
+    </div>
+  )
+}
+
+function Missing({ children }) {
+  if (!children) return null
+  return (
+    <p role="alert" className="mt-1 text-xs font-medium text-ui-err">
+      {children}
+    </p>
+  )
+}
+
+// Yanıt gelmediyse istek sunucuda tamamlanmış olabilir. Vekil sunucunun hata sayfasında kod yoktur.
+const unanswered = (err) =>
+  !err?.cancelled &&
+  (err?.status
+    ? err.status > 501 && !err.code
+    : ['ECONNABORTED', 'ETIMEDOUT', 'ERR_NETWORK'].includes(err?.code))
+
+const plain = (s) =>
+  String(s || '')
+    .replace(/\s+/g, ' ')
+    .trim()
+
+/** Yanıtsız kalan denemelerden birinin açtığı doküman: aynı kişi, aynı ad, aynı kod kökü. */
+async function findSent(projectId, { known, sent, userId }) {
+  const list = await listSpecDocuments(projectId)
+  // Kod doluysa sunucu sonuna -2, -3 ekler.
+  const root = (code) => String(code).replace(/-\d+$/, '')
+  return (list?.data || []).find(
+    (d) =>
+      !known.has(d.id) &&
+      (!userId || d.createdBy === userId) &&
+      sent.some(
+        (x) => plain(x.title) === plain(d.title) && [d.code, root(d.code)].includes(x.code),
+      ),
+  )
 }
 
 /**
@@ -191,6 +269,7 @@ function DocumentDraft({
   projectId,
   types,
   documents,
+  officeAvailable,
   classificationPolicy = null,
   startTemplate = false,
   initialTemplateFile = null,
@@ -206,51 +285,72 @@ function DocumentDraft({
   onCreated,
 }) {
   const { t, lang } = useLang()
+  const { currentUser } = useSafeAuth()
   const labels = freeLabels[lang]
   const ImportIcon = formatIcons[importFormat]
   const formId = useId()
   const titleInput = useRef(null)
   const codeInput = useRef(null)
+  const classBox = useRef(null)
+  const cloudInput = useRef(null)
   const periodStartInput = useRef(null)
   const periodEndInput = useRef(null)
+  const outlineBox = useRef(null)
+  const numberBox = useRef(null)
+  const errorBox = useRef(null)
   const fixedClass = useRef(null)
+  const [cloudUrl, setCloudUrl] = useState('')
   const policy = classificationPolicy ?? DEFAULT_DOCUMENT_CLASSES
   const levels = Array.isArray(policy.levels)
     ? CLEARANCE_LEVELS.filter((level) => policy.levels.includes(level))
     : []
   const [clearanceLevel, setClearanceLevel] = useState(policy.defaultLevel)
   const levelAllowed = levels.includes(clearanceLevel)
-  const wantedTypeKey = importFile ? '' : typeKeyProp || defaultTypeKey
   const wantedParentId = parentIdProp || defaultParentId
-  const legacyType = useMemo(
-    () =>
-      wantedTypeKey
-        ? creatableTypes(types, documents).find((o) => o.key === wantedTypeKey) || null
-        : null,
-    [types, documents, wantedTypeKey],
+  // Türü çağıran belirttiyse kartlar çizilmez. Belirtmediyse projenin türleri de seçilebilir.
+  const givenTypeKey = typeKeyProp || defaultTypeKey
+  const [projectType, setProjectType] = useState(null) // { key, name }
+  const [goneType, setGoneType] = useState('')
+  const usable = useMemo(
+    () => (importFile ? [] : creatableTypes(types, documents)),
+    [importFile, types, documents],
   )
+  const wantedTypeKey = givenTypeKey || projectType?.key
+  const legacyType = usable.find((type) => type.key === wantedTypeKey) || null
+  const ownTypes = givenTypeKey ? [] : usable
+  const startName = importFile?.name.replace(/\.(?:docx|xlsx)$/i, '').trim() || ''
   const [name, setName] = useState('')
   const [shortCode, setShortCode] = useState('')
   const [codeTouched, setCodeTouched] = useState(false)
-  const [authoringPurpose, setAuthoringPurpose] = useState('requirement')
+  const [authoringPurpose, setAuthoringPurpose] = useState('text')
   const [purpose, setPurpose] = useState(() => emptyPurpose(lang))
   const [format, setFormat] = useState('docx')
   const content = importFile ? 'text' : authoringPurpose
   const chooseContent = !legacyType && !importFile
+  const cloud = chooseContent && content === 'cloud'
   const freeDocument = !legacyType && content === 'text'
   const spreadsheet = freeDocument && (importFile ? importFormat : format) === 'xlsx'
-  const purposeKey = chooseContent && content !== 'text' ? purpose.key : ''
-  const manualStart = chooseContent && !spreadsheet && !purposeKey
+  const purposeKey = chooseContent && !cloud && content !== 'text' ? purpose.key : ''
+  const manualStart = chooseContent && !cloud && !spreadsheet && !purposeKey
   const [pausedNumber, setPausedNumber] = useState(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [asked, setAsked] = useState('') // düğmeye basınca eksik çıkan alan
+  const sending = useRef(false)
+  const attempts = useRef(null) // yanıtsız kalan istekler: { known, sent, userId }
 
   const linkKind = linkTo?.kind || ''
   const reverseLink = !!linkTo?.reverse
   const draftKey = JSON.stringify([projectId, linkKind, reverseLink])
   const activeDraft = useRef(null)
+  useEffect(
+    () => () => {
+      activeDraft.current = null
+    },
+    [],
+  )
   const outline = useOutlineStart({
-    open: open && chooseContent && !spreadsheet,
+    open: open && chooseContent && !spreadsheet && !cloud,
     projectId,
     draftKey,
     level: clearanceLevel,
@@ -265,26 +365,55 @@ function DocumentDraft({
     // Politika yenilendiğinde açık taslağın sınıfını kendiliğinden değiştirme.
     if (activeDraft.current === draftKey) return
     activeDraft.current = draftKey
-    const title = importFile?.name.replace(/\.(?:docx|xlsx)$/i, '').trim() || ''
-    setName(title)
-    setShortCode(suggestShortCode(title))
+    sending.current = false
+    attempts.current = null
+    setName(startName)
+    setCloudUrl('')
+    setShortCode(suggestShortCode(startName))
     setCodeTouched(false)
     setFormat('docx')
-    setAuthoringPurpose(linkKind === 'verifies' && !reverseLink ? 'test' : 'requirement')
+    setProjectType(null)
+    setGoneType('')
+    setAuthoringPurpose(defaultContent(linkKind, reverseLink))
     setPurpose(emptyPurpose(lang))
     setClearanceLevel(policy.defaultLevel)
+    setAsked('')
     setError('')
     setBusy(false)
-  }, [open, draftKey, linkKind, reverseLink, policy.defaultLevel, lang, importFile])
+  }, [open, draftKey, linkKind, reverseLink, policy.defaultLevel, lang, startName])
+  // Seçili tür bu arada silinmiş, kapatılmış veya kullanılmış olabilir. Sessizce başka türe geçilmez.
+  useEffect(() => {
+    if (!open || busy || !projectType || legacyType) return
+    setGoneType(projectType.name)
+    setProjectType(null)
+  }, [open, busy, projectType, legacyType])
+  useEffect(() => {
+    if (error) errorBox.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [error])
 
   const onName = (value) => {
     setName(value)
     if (!codeTouched) setShortCode(suggestShortCode(value))
   }
+  const chooseType = (key) => {
+    setProjectType(usable.find((type) => type.key === key) || null)
+    setGoneType('')
+    setError('')
+  }
+  const chooseKind = (kind) => {
+    chooseType('')
+    setAuthoringPurpose(kind)
+    setFormat('docx')
+    setPurpose({ ...purpose, key: '' })
+  }
 
-  const trimmedName = name.trim()
-  const code = shortCode.trim()
+  // Keep link tokens out of titles and codes. These defaults only apply to the cloud card.
+  const defaultName = cloud ? t('spec.cloud.defaultName') : ''
+  const defaultCode = cloud ? (lang === 'tr' ? 'BULUT' : 'CLOUD') : ''
+  const trimmedName = name.trim() || defaultName
+  const code = shortCode.trim() || defaultCode
   const codeValid = SHORT_CODE_RE.test(code)
+  const badCode = Boolean(!legacyType && code && !codeValid)
   const target = linkTo?.documentId
     ? (documents || []).find((d) => d.id === linkTo.documentId) || null
     : null
@@ -293,106 +422,217 @@ function DocumentDraft({
     : codeValid
       ? previewCode({ shortCode: code }, null, documents)
       : ''
+  const requestedCode = legacyType?.shortCode || code
+  const numbered = preview && preview !== requestedCode
   const newDocLabel = docName({
     code: preview,
     title: trimmedName || legacyType?.name || t('dmap.newDoc'),
   })
+  const numberActive = levelAllowed && !cloud
   const numbering = useCmsNumber({
-    open: open && levelAllowed,
+    open: open && numberActive,
     projectId,
     level: clearanceLevel,
-    shortCode: legacyType?.shortCode || code,
+    shortCode: requestedCode,
   })
-  // Sınıf geçersizken CMS durur ve elle girilen numara sıfırlanır. Aynı taslakta
-  // yalnız numarayı geri yükle. Tahsis yeni sınıfla tekrar doğrulanmalıdır.
+  // Sınıf geçersizken veya bulut kartı seçiliyken CMS durur ve elle girilen numara sıfırlanır. Aynı
+  // taslakta yalnız numarayı geri yükle. Tahsis yeni sınıfla tekrar doğrulanmalıdır.
   useEffect(() => {
     if (!open || (pausedNumber && pausedNumber.draftKey !== draftKey)) {
       if (pausedNumber) setPausedNumber(null)
-    } else if (!levelAllowed) {
-      if (numbering.number && !pausedNumber) {
+    } else if (!numberActive) {
+      if (numbering.typed && !pausedNumber) {
         setPausedNumber({ draftKey, value: numbering.number })
       }
     } else if (pausedNumber && numbering.status !== 'loading' && !numbering.failed) {
       if (numbering.number !== pausedNumber.value) numbering.change(pausedNumber.value)
       setPausedNumber(null)
     }
-  }, [open, draftKey, levelAllowed, numbering, pausedNumber])
-  // The form scrolls independently of the footer. Keep the first missing field in view.
-  let issue = null
-  if (!legacyType) {
-    if (!trimmedName) issue = { field: titleInput, message: t('creation.enterName') }
-    else if (trimmedName.length > 120)
-      issue = { field: titleInput, message: t('creation.shortenName') }
-    else if (!codeValid)
-      issue = {
-        field: codeInput,
-        message: t(code ? 'creation.correctCode' : 'creation.enterCode'),
-      }
-    else if (purposeKey === 'tdk38' && !hasReportPeriod(purpose.period))
-      issue = {
-        field: purpose.period.periodStart ? periodEndInput : periodStartInput,
-        message: periodMessage(lang, purpose.period),
-      }
+  }, [open, draftKey, numberActive, numbering, pausedNumber])
+  const restoring = Boolean(pausedNumber && numberActive && !numbering.failed)
+
+  // Formdaki sırayla ilk eksik alan. Kendi uyarısı zaten görünen alanın cümlesi boştur.
+  let problem = null
+  const need = (place, message, box, find = 'input, select') => {
+    problem ??= { place, message, box, find }
   }
-  const canSubmit =
-    !issue && levelAllowed && !pausedNumber && numbering.canSave && (!manualStart || outline.valid)
+  if (!legacyType) {
+    if (!trimmedName) need('name', t('creation.enterName'), titleInput)
+    else if (trimmedName.length > 120) need('name', t('creation.shortenName'), titleInput)
+    if (!codeValid) need('code', code ? '' : t('creation.enterCode'), codeInput)
+  }
+  if (!levelAllowed) need('class', '', classBox, 'select, button')
+  if (cloud) {
+    if (!cloudAddress(cloudUrl)) {
+      need('cloud', cloudUrl ? '' : t('spec.cloud.invalid'), cloudInput)
+    }
+  } else {
+    if (purposeKey === 'tdk38' && !hasReportPeriod(purpose.period)) {
+      const field = purpose.period.periodStart ? periodEndInput : periodStartInput
+      need('period', periodMessage(lang, purpose.period), field)
+    }
+    if (manualStart && !outline.valid) {
+      if (!outline.file && !outline.sourceId) {
+        const key = outline.mode === 'word' ? 'pickOutlineFile' : 'pickOutlineDoc'
+        need('outline', t('spec.new.' + key), outlineBox)
+      } else if (outline.loading || outline.preview?.error || outline.above) {
+        need('outline', '', outlineBox)
+      } else if (outline.count) {
+        need('outline', t('spec.new.emptyOutlineRow'), outlineBox, '[aria-invalid="true"]')
+      } else {
+        need('outline', t('spec.new.pickOutlineRow'), outlineBox, '[type="checkbox"]')
+      }
+    }
+    // Ayarlar okunurken gönderilebilir: CMS numarası gerekiyorsa sunucu doküman açmadan bildirir.
+    if (!numbering.canSave && numbering.status !== 'loading') {
+      need('number', '', numberBox, 'input, button')
+    }
+  }
+  const missing = (place) => asked === place && problem?.place === place
+  const message = (place) => (missing(place) ? problem.message : '')
+
+  const goTo = ({ box, find }) => {
+    const all = box.current?.matches(find) ? [box.current] : box.current?.querySelectorAll(find)
+    const field = Array.from(all || []).find((el) => !el.disabled)
+    field?.scrollIntoView?.({ block: 'center' })
+    field?.focus({ preventScroll: true })
+  }
+
+  const finish = (doc, earlier) => {
+    // The preview only knows visible codes. Retired codes and concurrent saves
+    // can cause the server to assign a different suffix.
+    if (activeDraft.current === draftKey) {
+      if (earlier) {
+        emitNotice('spec.new.foundEarlier', 'success', { title: doc.title })
+      } else if (doc?.code?.startsWith(`${requestedCode}-`)) {
+        emitNotice('spec.new.numbered', 'success', { base: requestedCode, code: doc.code })
+      } else if (!importFile) {
+        emitNotice('spec.new.done', 'success')
+      }
+    }
+    onCreated?.(doc, { position, linkTo })
+  }
 
   const submit = async (e) => {
     e?.preventDefault()
-    if (!canSubmit || busy) return
+    // Çift tıklamanın ikincisi düğme kapanmadan gelir. Bu işaret onu da durdurur.
+    if (sending.current || !levels.length || restoring) return
+    if (problem) {
+      setAsked(problem.place)
+      goTo(problem)
+      return
+    }
+    sending.current = true
     setBusy(true)
+    setAsked('')
     setError('')
-    try {
-      // Sunucu custom.content değerini DocumentType.authoringPurpose olarak kaydeder.
-      const body = legacyType
-        ? { typeKey: legacyType.key, title: trimmedName || legacyType.name }
-        : { custom: { name: trimmedName, shortCode: code, content } }
-      if (spreadsheet) body.officeFormat = 'xlsx'
-      if (purposeKey) {
-        body.purposeKey = purposeKey
-        body.purposeLanguage = purpose.language
-        if (purposeKey === 'tdk38') body.purposePeriod = purpose.period
+    const stop = (text) => {
+      if (activeDraft.current !== draftKey) return
+      sending.current = false
+      setBusy(false)
+      setError(text)
+    }
+    if (importFile && (await packageState(importFile)) === 'corrupt') {
+      stop(corruptText(t, importFile.name))
+      return
+    }
+    // Sunucu custom.content değerini DocumentType.authoringPurpose olarak kaydeder.
+    const body = legacyType
+      ? { typeKey: legacyType.key, title: trimmedName || legacyType.name }
+      : { custom: { name: trimmedName, shortCode: code, content } }
+    if (spreadsheet) body.officeFormat = 'xlsx'
+    if (purposeKey) {
+      body.purposeKey = purposeKey
+      body.purposeLanguage = purpose.language
+      if (purposeKey === 'tdk21') body.tadNumbering = 'categorized'
+      if (purposeKey === 'tdk38') body.purposePeriod = purpose.period
+    }
+    if (wantedParentId && (documents || []).some((d) => d.id === wantedParentId))
+      body.parentDocumentId = wantedParentId
+    if (cloud) body.cloudUrl = cloudAddress(cloudUrl).href
+    else Object.assign(body, numbering.body)
+    body.clearanceLevel = clearanceLevel
+    if (linkTo?.documentId && linkTo?.kind)
+      body.linkTo = {
+        documentId: linkTo.documentId,
+        kind: linkTo.kind,
+        ...(linkTo.kind === 'other' ? { customName: linkTo.customName } : {}),
+        ...(reverseLink ? { reverse: true } : {}),
       }
-      if (wantedParentId && (documents || []).some((d) => d.id === wantedParentId))
-        body.parentDocumentId = wantedParentId
-      Object.assign(body, numbering.body)
-      body.clearanceLevel = clearanceLevel
-      if (linkTo?.documentId && linkTo?.kind)
-        body.linkTo = {
-          documentId: linkTo.documentId,
-          kind: linkTo.kind,
-          ...(linkTo.kind === 'other' ? { customName: linkTo.customName } : {}),
-          ...(reverseLink ? { reverse: true } : {}),
-        }
+    const send = async (data) => {
       const doc = importFile
-        ? await createFreeOfficeDocument(projectId, body, importFile)
+        ? await createFreeOfficeDocument(projectId, data, importFile)
         : manualStart && outline.mode !== 'blank'
-          ? await outline.save(body)
-          : await createSpecDocument(projectId, body)
+          ? await outline.save(data)
+          : await createSpecDocument(projectId, data)
       if (purposeKey && doc?.purposeKey !== purposeKey) {
         // The server may predate purpose support. The document already exists,
         // so finish this dialog and never invite a repeat submission.
         emitNotice('toast.raw', 'warning', {
-          text:
-            lang === 'en'
-              ? 'The document was created, but the server did not confirm its headings and template. Check the server version before creating another copy.'
-              : 'Doküman oluşturuldu ancak sunucu başlıkları ve şablonu doğrulamadı. Tekrar oluşturmadan önce sunucu sürümünü kontrol edin.',
+          text: t('spec.s.theDocumentWasCreatedButThe'),
         })
       }
-      onCreated?.(doc, { position, linkTo })
+      return doc
+    }
+    const earlier = attempts.current
+    let doc = null
+    let found = null
+    try {
+      if (!earlier) doc = await send(body)
+      else {
+        found = await findSent(projectId, earlier)
+        try {
+          // Önceki istek hâlâ sürüyorsa ikisi aynı kodu alamaz, ikinci doküman oluşmaz.
+          if (!found) doc = await send({ ...body, code: preview })
+        } catch (err) {
+          found = await findSent(projectId, earlier)
+          if (!found && err?.code !== 'CODE_IN_USE') throw err
+          // Kodu görünmeyen veya silinmiş bir doküman tutuyor. Sıradakini sunucu verir.
+          if (!found) doc = await send(body)
+        }
+      }
     } catch (err) {
-      if (importFile && err?.code === 'EXTRACT_LIMIT') {
-        setError(labels.limit)
+      if (unanswered(err)) {
+        const { known, sent } = earlier || {
+          known: new Set((documents || []).map((d) => d.id)),
+          sent: [],
+        }
+        const title = body.title || trimmedName
+        attempts.current = {
+          known,
+          sent: [...sent, { title, code: requestedCode }],
+          userId: currentUser?.id,
+        }
+        doc = await findSent(projectId, attempts.current).catch(() => null)
+        if (!doc) {
+          invalidateSpecDocuments(projectId)
+          stop(t('spec.new.noAnswer'))
+          return
+        }
+      } else if (importFile && err?.code === 'EXTRACT_LIMIT') {
+        stop(labels.limit)
+        return
+      } else if (importFile && isCorruptError(err)) {
+        stop(corruptText(t, importFile.name))
+        return
       } else if (
         importFile &&
         ['EURO_INVALID_XLSX', 'EURO_INVALID_DOCX', 'INVALID_FILE_TYPE'].includes(err?.code)
       ) {
-        setError(labels.invalid.replace('{ext}', '.' + importFormat))
+        stop(rejectedText(t, err.data) || labels.invalid.replace('{ext}', '.' + importFormat))
+        return
       } else {
-        setError(outlineError(err, t) || numbering.error(err) || specErrorText(err, t))
+        const numberError = numbering.error(err)
+        if (numberError && activeDraft.current === draftKey) {
+          setAsked('number')
+          // Pencere açıldıktan sonra CMS açılmış olabilir. Numara alanı yeni ayarla çizilir.
+          if (!numbering.cms) numbering.reload()
+        }
+        stop(outlineError(err, t) || numberError || specErrorText(err, t))
+        return
       }
-      setBusy(false)
     }
+    finish(found || doc, Boolean(found))
   }
 
   return (
@@ -402,32 +642,18 @@ function DocumentDraft({
       title={importFile ? labels.title : lang === 'tr' ? 'Yeni Doküman' : t('creation.document')}
       maxWidth="max-w-xl"
       persistent
+      dirty={name.trim() !== startName || Boolean(cloudUrl.trim())}
       footer={
         <>
-          {issue && (
-            <div className="mr-auto flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
-              <span id={`${formId}-reason`} role="status" className="text-ui-text-2">
-                {issue.message}
-              </span>
-              <button
-                type="button"
-                className="ui-focus rounded font-semibold text-ui-accent-soft-fg underline underline-offset-2"
-                onClick={() => issue.field.current?.focus()}
-              >
-                {t('creation.goToField')}
-              </button>
-            </div>
-          )}
           <Button
             variant="primary"
             type="submit"
             form={formId}
             loading={busy}
-            disabled={!canSubmit}
-            aria-describedby={issue ? `${formId}-reason` : undefined}
+            disabled={!levels.length || restoring}
             data-testid="new-doc-submit"
           >
-            {importFile ? labels.submit : t('proj.create')}
+            {cloud ? t('spec.cloud.add') : importFile ? labels.submit : t('proj.create')}
           </Button>
           <Button onClick={onClose} disabled={busy}>
             {t('common.cancel')}
@@ -435,7 +661,13 @@ function DocumentDraft({
         </>
       }
     >
-      <form id={formId} onSubmit={submit} className="space-y-3" data-testid="new-doc-form">
+      <form
+        id={formId}
+        onSubmit={submit}
+        noValidate
+        className="space-y-3"
+        data-testid="new-doc-form"
+      >
         {importFile && (
           <div
             className="space-y-1 rounded-md bg-ui-surface-2 px-3 py-2 text-sm text-ui-text"
@@ -447,36 +679,43 @@ function DocumentDraft({
               {labels[importFormat]}
             </div>
             <bdi className="block [overflow-wrap:anywhere]">{importFile.name}</bdi>
-            <p className="text-xs leading-relaxed text-ui-text-2">{labels.hint}</p>
+            <p className="text-xs leading-relaxed text-ui-text-2" role="status">
+              {officeAvailable === false ? labels.importOffline : labels.hint}
+            </p>
           </div>
         )}
         <Field
           label={
             <>
               {t('creation.documentName')}
-              {!legacyType && <span aria-hidden="true"> *</span>}
+              {!legacyType && !cloud && <span aria-hidden="true"> *</span>}
             </>
           }
+          error={message('name')}
         >
           <Input
             ref={titleInput}
             value={name}
             disabled={busy}
-            required={!legacyType}
+            required={!legacyType && !cloud}
             onChange={(e) => onName(e.target.value)}
             maxLength={120}
-            placeholder={legacyType?.name || t('spec.new.namePh')}
+            placeholder={legacyType?.name || defaultName || t('spec.new.namePh')}
             data-testid="new-doc-title"
           />
         </Field>
-        {legacyType && (
+        {legacyType && givenTypeKey && (
           <p className="text-xs text-ui-text-3" data-testid="new-doc-legacy-type">
             {t('creation.legacy', { type: `${legacyType.name} (${legacyType.shortCode})` })}
           </p>
         )}
         <div className={legacyType ? '' : 'grid gap-3 min-[440px]:grid-cols-2'}>
           {!legacyType && (
-            <CreationField label={t('spec.new.shortCode')} help={t('creation.codeHelp')} required>
+            <CreationField
+              label={t('spec.new.shortCode')}
+              help={t('creation.codeHelp')}
+              required={!cloud}
+            >
               <Input
                 ref={codeInput}
                 value={shortCode}
@@ -485,10 +724,17 @@ function DocumentDraft({
                   setShortCode(e.target.value.toLocaleUpperCase('tr-TR'))
                 }}
                 maxLength={20}
-                required
+                required={!cloud}
+                placeholder={defaultCode}
                 disabled={busy}
-                aria-invalid={Boolean(code && !codeValid)}
-                aria-describedby={code && !codeValid ? `${formId}-code-error` : undefined}
+                aria-invalid={badCode || missing('code')}
+                aria-describedby={
+                  badCode || missing('code')
+                    ? `${formId}-code-error`
+                    : preview
+                      ? `${formId}-code-preview`
+                      : undefined
+                }
                 className="font-mono uppercase"
                 data-testid="new-doc-shortcode"
               />
@@ -509,14 +755,16 @@ function DocumentDraft({
                 {clearanceDisplay(levels[0], t)}
               </output>
             ) : (
-              <UploadClearanceSelect
-                levels={levels}
-                value={clearanceLevel}
-                onChange={setClearanceLevel}
-                disabled={busy || !levels.length}
-                testId="new-doc-clearance"
-                className="ui-focus h-8 w-full rounded-md border border-ui-field bg-ui-surface px-2.5 text-[13px] text-ui-text"
-              />
+              <span ref={classBox} className="contents">
+                <UploadClearanceSelect
+                  levels={levels}
+                  value={clearanceLevel}
+                  onChange={setClearanceLevel}
+                  disabled={busy || !levels.length}
+                  testId="new-doc-clearance"
+                  className="ui-focus h-8 w-full rounded-md border border-ui-field bg-ui-surface px-2.5 text-[13px] text-ui-text"
+                />
+              </span>
             )}
           </CreationField>
         </div>
@@ -524,82 +772,112 @@ function DocumentDraft({
           <div role="alert" className="flex flex-wrap items-center gap-2 text-xs text-ui-err">
             {t(levels.length ? 'creation.reselect' : 'creation.unavailable')}
             {levels.length === 1 && (
-              <Button
-                size="sm"
-                disabled={busy}
-                onClick={() => {
-                  fixedClass.current?.focus()
-                  setClearanceLevel(levels[0])
-                }}
-              >
-                {lang === 'tr'
-                  ? `“${clearanceDisplay(levels[0], t)}” Derecesini Kullan`
-                  : t('creation.useClass', { label: clearanceDisplay(levels[0], t) })}
-              </Button>
+              <span ref={classBox} className="contents">
+                <Button
+                  size="sm"
+                  disabled={busy}
+                  onClick={() => {
+                    fixedClass.current?.focus()
+                    setClearanceLevel(levels[0])
+                  }}
+                >
+                  {lang === 'tr'
+                    ? `“${clearanceDisplay(levels[0], t)}” Derecesini Kullan`
+                    : t('creation.useClass', { label: clearanceDisplay(levels[0], t) })}
+                </Button>
+              </span>
             )}
           </div>
         )}
-        {!legacyType && code && !codeValid && (
+        {(badCode || missing('code')) && (
           <p id={`${formId}-code-error`} role="alert" className="text-xs text-ui-err">
-            {t('spec.new.shortCode.invalid')}
+            {badCode ? t('spec.new.shortCode.invalid') : message('code')}
           </p>
         )}
         {preview && (
           <p
+            id={`${formId}-code-preview`}
             className="text-xs text-ui-text-2"
             aria-live="polite"
+            aria-atomic="true"
             data-testid="new-doc-code-preview"
           >
-            {t('spec.new.codePreview')}:{' '}
+            {numbered
+              ? t('spec.new.codeInUse', { base: requestedCode })
+              : t('spec.new.codePreview') + ':'}{' '}
             <code className="font-semibold text-ui-text [overflow-wrap:anywhere]">{preview}</code>
           </p>
         )}
-        {chooseContent && (
+        {!importFile && !(givenTypeKey && legacyType) && (
           <fieldset disabled={busy} className="min-w-0">
             <legend className="mb-1.5 text-xs font-semibold text-ui-text-2">
-              {lang === 'tr' ? 'Doküman Türü' : t('creation.type')}
+              {t('spec.new.what')}
             </legend>
-            <div className="grid gap-2 sm:grid-cols-2">
-              {CONTENT_KINDS.map((kind) => {
-                const Icon = contentIcons[kind]
-                const selected = authoringPurpose === kind
-                const key = `spec.new.content.${kind}`
-                return (
-                  <label key={kind} className={choiceClass(selected)}>
-                    <Icon size={16} />
-                    <span className="text-[13px] font-semibold [overflow-wrap:anywhere]">
-                      {kind === 'text' ? labels.name : t(key)}
-                    </span>
-                    <input
-                      type="radio"
-                      name="content"
-                      value={kind}
-                      checked={selected}
-                      onChange={() => {
-                        setAuthoringPurpose(kind)
-                        setFormat('docx')
-                        setError('')
-                        setPurpose({ ...purpose, key: '' })
-                      }}
-                      data-testid={`new-doc-content-${kind}`}
-                    />
-                    <span className="col-span-full text-xs leading-snug text-ui-text-2">
-                      {kind === 'text' ? labels.help : t(`${key}.help`)}
-                    </span>
-                  </label>
-                )
-              })}
-            </div>
-            {content !== 'text' && (
-              <p className="mt-2 text-xs leading-relaxed text-ui-text-2">
-                {t('spec.new.content.common')}
+            {goneType && (
+              <p role="status" className="mb-2 text-xs text-ui-warn">
+                {t('spec.new.typeGone', { name: goneType })}
               </p>
             )}
+            {ownTypes.length > MAX_TYPE_CARDS ? (
+              <div className="mb-3">
+                <ProjectDocumentType
+                  types={ownTypes}
+                  value={projectType?.key || ''}
+                  onChange={chooseType}
+                  disabled={busy}
+                />
+              </div>
+            ) : (
+              ownTypes.length > 0 && (
+                <ChoiceGroup title={t('spec.new.ownTypes')}>
+                  {ownTypes.map((type) => (
+                    <Choice
+                      key={type.key}
+                      value={`type:${type.key}`}
+                      checked={projectType?.key === type.key}
+                      onChange={() => chooseType(type.key)}
+                      testId={`new-doc-type-${type.key}`}
+                      icon={IconDoc}
+                      title={type.name}
+                      note={type.shortCode}
+                      hint={type.description}
+                    />
+                  ))}
+                </ChoiceGroup>
+              )
+            )}
+            <ChoiceGroup title={ownTypes.length > 0 && t('spec.new.readyTypes')}>
+              {CONTENT_KINDS.map((kind) => (
+                <Choice
+                  key={kind}
+                  value={kind}
+                  checked={!projectType && authoringPurpose === kind}
+                  onChange={() => chooseKind(kind)}
+                  testId={`new-doc-content-${kind}`}
+                  icon={contentIcons[kind]}
+                  title={t(`spec.new.content.${kind}`)}
+                  hint={t(`spec.new.content.${kind}.help`)}
+                  wide={kind === 'cloud'}
+                />
+              ))}
+            </ChoiceGroup>
           </fieldset>
+        )}
+        {cloud && (
+          <div>
+            <CloudLinkField
+              inputRef={cloudInput}
+              value={cloudUrl}
+              onChange={(e) => setCloudUrl(e.target.value)}
+              disabled={busy}
+            />
+            <Missing>{message('cloud')}</Missing>
+          </div>
         )}
         {chooseContent && content === 'text' && (
           <FormatChoice
             labels={labels}
+            officeAvailable={officeAvailable}
             value={format}
             onChange={(next) => {
               setFormat(next)
@@ -608,18 +886,51 @@ function DocumentDraft({
             disabled={busy}
           />
         )}
-        {chooseContent && content !== 'text' && (
-          <NewDocumentPurpose
-            content={authoringPurpose}
-            value={purpose}
-            onChange={setPurpose}
-            startRef={periodStartInput}
-            endRef={periodEndInput}
-            disabled={busy}
-          />
+        {chooseContent && content !== 'text' && !cloud && (
+          <div>
+            <NewDocumentPurpose
+              content={authoringPurpose}
+              value={purpose}
+              onChange={setPurpose}
+              startRef={periodStartInput}
+              endRef={periodEndInput}
+              disabled={busy}
+            />
+            <Missing>{message('period')}</Missing>
+          </div>
         )}
-        {manualStart && <OutlineStart model={outline} documents={documents} disabled={busy} />}
-        {levelAllowed && <CmsDocumentNumber model={numbering} disabled={busy} />}
+        {purposeKey === 'tdk21' && (
+          <p className="text-xs text-ui-text-2">{t('spec.s.underTestDescriptionsAddACategory')}</p>
+        )}
+        {manualStart && (
+          <div ref={outlineBox}>
+            <OutlineStart model={outline} documents={documents} disabled={busy} />
+            <Missing>{message('outline')}</Missing>
+          </div>
+        )}
+        {numberActive &&
+          (numbering.cms || numbering.failed ? (
+            <div ref={numberBox} className="space-y-1.5" data-testid="new-doc-more">
+              {!numbering.canSave && (
+                <p
+                  // Aynı cümle eksik alan uyarısına dönünce ekran okuyucu yeniden okusun.
+                  key={missing('number') ? 'missing' : 'rule'}
+                  role={missing('number') ? 'alert' : undefined}
+                  className={`text-xs ${missing('number') ? 'font-medium text-ui-err' : 'text-ui-text-2'}`}
+                >
+                  {t(numbering.failed ? 'spec.new.numberUnread' : 'spec.new.numberRule')}
+                </p>
+              )}
+              <CmsDocumentNumber model={numbering} disabled={busy} label={t('cms.label')} />
+            </div>
+          ) : (
+            <details className="space-y-2" data-testid="new-doc-more">
+              <summary className="ui-focus cursor-pointer rounded text-xs font-semibold text-ui-text-2">
+                {t('spec.new.more')}
+              </summary>
+              <CmsDocumentNumber model={numbering} disabled={busy} label={t('cms.label')} />
+            </details>
+          ))}
         {linkTo?.documentId && target && (
           <p
             className="text-xs text-ui-text-2 [overflow-wrap:anywhere]"
@@ -642,6 +953,7 @@ function DocumentDraft({
         )}
         {error && (
           <p
+            ref={errorBox}
             role="alert"
             data-testid="new-doc-error"
             className="rounded-md bg-ui-err-bg px-3 py-2 text-xs text-ui-err"

@@ -89,6 +89,50 @@ export function isProjectLead(req) {
   return req?.projectAccess?.roleKey === PROJECT_LEAD_ROLE;
 }
 
+// SystemSetting satiri { "userIds": [...] }: kimlik (text_id) duzenleyebilen hesaplar.
+// Yalniz scripts/text-id-editors.mjs yazar; satir yoksa ya da bozuksa kimse listede degildir.
+export const TEXT_ID_EDITORS_KEY = 'text_id_editors';
+export function parseTextIdEditors(value) {
+  try {
+    const ids = JSON.parse(value || '{}')?.userIds;
+    return Array.isArray(ids) ? ids.filter((id) => typeof id === 'string' && id) : [];
+  } catch {
+    return [];
+  }
+}
+async function isTextIdEditor(db, userId) {
+  const row = await db.systemSetting.findUnique({ where: { key: TEXT_ID_EDITORS_KEY } });
+  return parseTextIdEditors(row?.value).includes(userId);
+}
+
+// This fixed capability supplements normal project membership, visibility and edit checks.
+// Never trust a display name, a client role, or a custom matrix entry with the same key.
+export async function canChangeTextId(db, req, pid) {
+  const userId = req.auth?.userId;
+  if (!userId || !pid || req.projectAccess?.projectId !== pid) return false;
+  const account = await db.user.findUnique({
+    where: { id: userId },
+    select: { roleKey: true, isActive: true },
+  });
+  if (!account?.isActive) return false;
+  const membership = await db.projectMember.findUnique({
+    where: { projectId_userId: { projectId: pid, userId } },
+    select: { id: true, roleKey: true },
+  });
+  if (!membership && !(req.projectAccess.oversight && account.roleKey === 'yonetici')) return false;
+  const key = membership?.roleKey ?? account.roleKey;
+  if (!key || key !== req.projectAccess.roleKey || (membership && membership.id !== req.projectAccess.memberId))
+    return false;
+  const listed = key !== 'yonetici' && (await isTextIdEditor(db, userId));
+  if (key !== 'yonetici' && !['admin', 'yonetici'].includes(account.roleKey) && !listed) return false;
+  if (NON_PROJECT_ROLE_KEYS.has(key)) return false;
+  const role = await db.systemRole.findUnique({ where: { key }, select: { isActive: true } });
+  if (!role?.isActive) return false;
+  if (key === 'yonetici' || listed) return true;
+  const systemRole = await db.systemRole.findUnique({ where: { key: account.roleKey }, select: { isActive: true } });
+  return systemRole?.isActive === true;
+}
+
 /** Cozumlenmis izin nesnesi (okuma filtreleri icin). */
 export async function userPermissions(prisma, req) {
   return (await resolveRequestRole(prisma, req)).permissions;

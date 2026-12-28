@@ -174,6 +174,22 @@ export const isDedicatedType = (type) =>
 /** Müşteri kaynağını içe alır mı (içe alma hedef tipi / revizyon hedefi). Tip yoksa false. */
 export const acceptsIngestion = (type) => Boolean(type) && featuresOf(type).acceptsIngestion
 
+/**
+ * Yeni dosyayla güncellenebilir mi. İçerik aktarımına açık türler ile başlık ve metin taşıyan genel
+ * dokümanlar. Üretilen raporlar, özgün Word/Excel dosyaları ve bulut bağlantıları güncellenmez.
+ */
+export function canReceiveFile(type) {
+  if (!type || type.generated || type.nativeWord || type.nativeSpreadsheet) return false
+  if (type.role === 'report' || type.role === 'test-plan') return false
+  if (acceptsIngestion(type)) return true
+  const kinds = type.nodeKinds || []
+  return (
+    ['structured', 'text'].includes(type.authoringPurpose) &&
+    kinds.includes('heading') &&
+    kinds.includes('text')
+  )
+}
+
 /** Uyum izlenir mi (uyum sütunları / uyum ve izlenebilirlik seçicileri). Tip yoksa false. */
 export const isComplianceTracked = (type) => Boolean(type) && featuresOf(type).complianceTracked
 

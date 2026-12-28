@@ -1,3 +1,4 @@
+import { tadSummary } from '../../components/spec/tadText.js'
 import { displayField } from './whatIfFields.js'
 import { referenceLabel, refsIn } from './whatIfStructureModel.js'
 import { useLang } from '../../context/LanguageContext.jsx'
@@ -15,7 +16,7 @@ export default function WhatIfStructureSummary({ operation: op, targets, localRo
           <ol className="list-inside list-decimal text-sm">
             {op.proposedValue.map((step, index) => (
               <li key={index}>
-                {step.action} · {step.expected}
+                {tadSummary(step.action)} · {tadSummary(step.expected)}
               </li>
             ))}
           </ol>

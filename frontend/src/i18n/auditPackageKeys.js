@@ -1,7 +1,7 @@
 const rows = [
   ['title', 'Denetim paketleri', 'Audit packages'],
   ['new', 'Denetim paketi oluştur', 'Create audit package'],
-  ['catalog', 'Amaç kataloğu', 'Objective catalog'],
+  ['catalog', 'Amaç Kataloğu', 'Objective Catalog'],
   ['notification', 'Denetim paketi hazır', 'Audit package ready'],
   ['back', 'Paketlere dön', 'Back to packages'],
   ['empty', 'Henüz bir denetim paketi yok.', 'There are no audit packages yet.'],
@@ -375,7 +375,7 @@ const rows = [
   ['count.documents', 'Doküman', 'Documents'],
   ['count.requirements', 'Gereksinim', 'Requirements'],
   ['count.testcases', 'Test', 'Tests'],
-  ['count.links', 'Bağ', 'Links'],
+  ['count.links', 'Bağlantı', 'Links'],
   ['count.reviewRecords', 'Gözden geçirme kaydı', 'Review records'],
   ['count.testRuns', 'Test koşumu', 'Test runs'],
   ['count.complianceRecords', 'Uyum kaydı', 'Compliance records'],

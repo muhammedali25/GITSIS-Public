@@ -562,7 +562,9 @@ export async function captureDocumentItems(db, pid, docs, opts = {}) {
     if (testIds.length) {
       for (const part of chunked(testIds)) {
         const runs = await db.testRun.findMany({ where: { testCaseId: { in: part } }, orderBy: { seq: 'asc' } });
-        for (const r of runs) push('testRun', r.id, { ...r, testTextId: testById.get(r.testCaseId)?.text_id ?? null });
+        // contentKey yalnız canlı karşılaştırma içindir. Yazılsaydı eski sürümün özeti kendiliğinden değişirdi.
+        for (const { contentKey: _key, ...r } of runs)
+          push('testRun', r.id, { ...r, testTextId: testById.get(r.testCaseId)?.text_id ?? null });
       }
     }
     // Adim 10 (IP-9.7): tehlike modulu ACIK projede, belgedeki ogelere bagli tehlikeler salt
@@ -811,7 +813,8 @@ export function diffStates(a, b) {
   const reordered = new Set();
   for (const [key, listB] of sibB) {
     const listA = sibA.get(key) || [];
-    const common = new Set(listA.filter((id) => listB.includes(id)));
+    const inB = new Set(listB);
+    const common = new Set(listA.filter((id) => inB.has(id)));
     const ca = listA.filter((id) => common.has(id));
     const cb = listB.filter((id) => common.has(id));
     const keep = lcsKeep(ca, cb);

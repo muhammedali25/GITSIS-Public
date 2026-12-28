@@ -129,7 +129,8 @@ export function editorConfig(
         edit: canEdit,
         download: false,
         print: false,
-        copy: false,
+        // Anyone who can open a free document can copy from it. Printing and saving stay in GİTSİS.
+        copy: true,
         comment: false,
         commentGroups: {},
         review: false,
@@ -151,18 +152,21 @@ export function editorConfig(
         compactHeader: true,
         compactToolbar: true,
         autosave: canEdit,
-        forcesave: canEdit,
+        // Only GİTSİS asks for copies, see requestForceSave. It then knows which edits a copy holds.
+        forcesave: false,
         plugins: false,
         macros: false,
         macrosMode: 'disable',
         comments: false,
         mentionShare: false,
-        feedback: { visible: false },
-        suggestFeature: { visible: false },
+        feedback: false,
+        suggestFeature: false,
+        features: { featuresTips: false },
         review: { trackChanges: false, hideReviewDisplay: true, showReviewChanges: false },
         layout: {
           header: { editMode: false },
-          toolbar: { references: true, collaboration: false, plugins: false },
+          // The editor's own save keeps a copy and does not change the document. GİTSİS has the button.
+          toolbar: { references: true, collaboration: false, plugins: false, save: false, file: { save: false } },
         },
       },
     },
@@ -282,4 +286,82 @@ export async function fetchOfficeDocument(settings, url) {
     throw err(502, 'EURO_OFFICE_DOWNLOAD_FAILED', 'Doküman editörden alınamadı.');
   }
   return response.buffer;
+}
+
+// DocumentServer accepts service calls signed with the shared secret.
+const serviceToken = (settings, payload) =>
+  jwt.sign({ payload }, settings.secret, { algorithm: 'HS256', expiresIn: '5m' });
+
+/**
+ * Asks DocumentServer to send what an open editor has handed over so far. The file comes later,
+ * with a signed callback. 'unchanged' also covers a save that is still on its way.
+ */
+export async function requestForceSave(settings, key) {
+  requireSettings(settings);
+  if (!validKey(key)) throw invalidConfig();
+  const body = { c: 'forcesave', key };
+  const { status, json } = await integrationRequest(
+    { baseUrl: settings.serverUrl, allowHttp: true, timeoutMs: 15000, maxResponseBytes: 65536 },
+    {
+      method: 'POST',
+      path: '/command',
+      headers: { Accept: 'application/json', Authorization: 'Bearer ' + serviceToken(settings, body) },
+      body,
+    },
+  );
+  const code = status === 200 && isObject(json) ? json.error : null;
+  if (code === 0) return 'requested';
+  if (code === 4) return 'unchanged';
+  throw err(502, 'EURO_OFFICE_COMMAND_FAILED', 'Doküman editörü kaydı başlatamadı. Tekrar deneyin.');
+}
+
+const CONVERT_MS = 60000;
+const pause = (ms) => new Promise((done) => setTimeout(done, ms));
+
+/**
+ * Converts the file at a signed backend address to PDF. DocumentServer downloads it itself.
+ * A long conversion answers with endConvert:false. The same key then reports its progress.
+ */
+export async function convertOfficeToPdf(settings, { key, url, fileType }) {
+  requireSettings(settings);
+  if (!validKey(key) || !['docx', 'xlsx'].includes(fileType)) throw invalidConfig();
+  const body = { async: false, key, url: backendAddress(settings, url), filetype: fileType, outputtype: 'pdf' };
+  const deadline = Date.now() + CONVERT_MS;
+  let cause;
+  try {
+    do {
+      const { status, json } = await integrationRequest(
+        {
+          baseUrl: settings.serverUrl,
+          allowHttp: true,
+          timeoutMs: Math.max(deadline - Date.now(), 1000),
+          maxResponseBytes: 65536,
+        },
+        {
+          method: 'POST',
+          path: '/converter',
+          headers: { Accept: 'application/json', Authorization: 'Bearer ' + serviceToken(settings, body) },
+          body,
+        },
+      );
+      if (status !== 200 || !isObject(json) || json.error) {
+        cause = err(
+          502,
+          `CONVERTER_${isObject(json) && Number.isInteger(json.error) ? json.error : status}`,
+          'converter',
+        );
+        break;
+      }
+      if (json.endConvert === true) {
+        const pdf = await fetchOfficeDocument(settings, json.fileUrl);
+        if (pdf.subarray(0, 5).toString('latin1') === '%PDF-') return pdf;
+        break;
+      }
+      await pause(1000);
+    } while (Date.now() < deadline);
+  } catch (error) {
+    // A blocked address or a refused link is a fault of the installation, not of the reader's request.
+    cause = error;
+  }
+  throw Object.assign(err(502, 'EURO_OFFICE_CONVERT_FAILED', 'PDF oluşturulamadı. Tekrar deneyin.'), { cause });
 }

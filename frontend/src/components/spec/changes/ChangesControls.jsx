@@ -4,6 +4,7 @@
 //  düzenliyorsunuz" sakin çipi, karşılaştırma noktası seçeneği ve belgede yüzen önceki / sonraki
 //  değişiklik gezgini. Karşılaştırma noktası ve liste paneldedir (ChangesPanel).
 // ============================================================================
+import Mark from '../../common/Mark.jsx'
 import { useLang } from '../../../context/LanguageContext.jsx'
 import { Tooltip } from '../../ui/index.js'
 import { baselineShort } from '../../baselines/baselineUtils.js'
@@ -139,7 +140,9 @@ export function ChangeNavigator({ ids, current, onGo }) {
             onClick={() => go(1)}
             data-testid="change-next"
           >
-            <span aria-hidden="true">›</span>
+            <span aria-hidden="true">
+              <Mark>›</Mark>
+            </span>
           </button>
         </Tooltip>
       </nav>

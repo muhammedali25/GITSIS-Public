@@ -2,6 +2,7 @@
 // V6 (S13): seçim rol adına göre değil belge tipi verisine göre yapılır — uyumu izlenen tiplerdeki
 // belgeler (features.complianceTracked; rol varsayılanı yalnız müşteri belgesi). Sunucudaki uyum
 // matrisi ve izlenebilirlik matrisinin başlangıç kümesi de aynı kuraldır (chainReports / compliance).
+// `feature: null` tek belge uyum raporu için tüm okunabilir belgeleri getirir.
 // İsteğe bağlı `feature: 'acceptsIngestion'` içe alma hedeflerini seçer. `listed` burada bakılmaz:
 // sunucu matrisleri liste dışı tipteki uyum belgesini de kapsar, seçici aynı kümeyi gösterir.
 import { useEffect, useState } from 'react'
@@ -24,7 +25,7 @@ export function useCustomerDocs(projectId, { feature = 'complianceTracked' } = {
         (r) =>
           live &&
           setState({
-            docs: (r?.data || []).filter((d) => isCustomerDoc(d, feature)),
+            docs: (r?.data || []).filter((d) => feature === null || isCustomerDoc(d, feature)),
             loading: false,
             error: null,
           }),

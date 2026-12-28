@@ -20,10 +20,12 @@ import { useAuth } from '../context/AuthContext.jsx'
 import { useProject } from '../context/ProjectContext.jsx'
 import { useLang } from '../context/LanguageContext.jsx'
 import { errorText } from '../utils/errors.js'
+import { emitNotice } from '../utils/notify.js'
 import { useTreeNodes, ROOT_KEY } from '../hooks/useTreeNodes.js'
 import useWorkflowStates, { workflowRev } from '../hooks/useWorkflowStates.js'
 import { dataRev } from '../utils/dataRev.js'
 import useTableQuery from '../hooks/useTableQuery.js'
+import useEditability from '../hooks/useEditability.js'
 import QueryBar from '../components/query/QueryBar.jsx'
 import { queryTreeContext } from '../utils/queryTreeContext.js'
 import { useUndoableDelete } from '../hooks/useUndoableDelete.js'
@@ -34,7 +36,8 @@ import {
   setCodePrefix,
 } from '../services/dataService.js'
 import { componentKeyOf } from '../utils/permissions.js'
-import { canManageRequirementLinks } from '../utils/linkPermissions.js'
+import { canManageItemLinks } from '../utils/linkPermissions.js'
+import { documentBlock } from '../utils/cellEdit.js'
 import { buildLinkCounts } from '../utils/rowIndexes.js'
 import { getDisplayLabel } from '../utils/format.js'
 import EntityTable from '../components/common/EntityTable.jsx'
@@ -95,7 +98,7 @@ export default function PbsTree() {
     restoreDeleted,
     refresh,
   } = useApp()
-  const { t } = useLang()
+  const { t, lang } = useLang()
   const { can, isProjectLead } = useAuth()
   // Y-6: yeni kabukta "Öznitelik Yönet" tabloda değil Proje ayarları sayfasındadır.
   const v2 = useShell().v2
@@ -147,7 +150,8 @@ export default function PbsTree() {
   const compOf = (r) => componentKeyOf('requirement', r.type)
   const canEditRow = (r) => can('write', compOf(r))
   const canDeleteRow = (r) => can('delete', compOf(r))
-  const canManageAnyLinkRow = (r) => canManageRequirementLinks({ model: getModel(), can, row: r })
+  const canManageAnyLinkRow = (r) =>
+    canManageItemLinks({ model: getModel(), can, row: r, isProjectLead })
   // Sunucu: bolme = write + add_requirement; birlestirme = delete + write (tum tipler icin).
   const canAddChildRow = (r) =>
     (!r.locked || isProjectLead) &&
@@ -257,6 +261,19 @@ export default function PbsTree() {
     filterAttrDefs,
   ])
 
+  // Başkasının dokümanındaki maddede Düzenle ve Sil kapalıdır, nedeni yazar. Görünen satırlar tek
+  // istekte sorulur; satır başına istek yoktur.
+  const asked = useEditability({
+    projectId,
+    entity: 'requirement',
+    rows,
+    enabled: rows.some((r) => canEditRow(r) || canDeleteRow(r)),
+  })
+  const ownerBlockFor = (r) => {
+    const block = documentBlock(asked.itemOf(r.id), t)
+    return block.edit ? { reason: block.edit, managed: Boolean(block.move) } : null
+  }
+
   // Gereksinimler baska bir yerden degistiginde (form kaydi, onay oylamasi,
   // toplu islem...) agac satirlari bayat kalmasin: AppContext'teki listenin
   // "imzasi" degisince yuklenmis dugumleri yeniden cek.
@@ -307,8 +324,15 @@ export default function PbsTree() {
   })()
 
   const handleSplit = async (newTitles) => {
-    await splitRequirement(projectId, splitNode.id, newTitles)
+    const result = await splitRequirement(projectId, splitNode.id, newTitles)
     await afterMutation([tree.findParentKey(splitNode.id) || ROOT_KEY])
+    if (Array.isArray(result?.created))
+      emitNotice('toast.raw', 'success', {
+        text:
+          lang === 'en'
+            ? `New items created · ${result.created.length}`
+            : `Oluşturulan yeni madde · ${result.created.length}`,
+      })
   }
 
   const handleMerge = async (ids, reason) => {
@@ -316,6 +340,13 @@ export default function PbsTree() {
     const survivor = await mergeRequirements(projectId, ids, reason)
     setSelected(new Map())
     await afterMutation([...parentKeys, survivor?.id])
+    if (survivor?.text_id)
+      emitNotice('toast.raw', 'success', {
+        text:
+          lang === 'en'
+            ? `Retained · ${survivor.text_id} · Moved to trash · ${ids.length - 1}`
+            : `Korunan madde · ${survivor.text_id} · Çöp kutusuna taşınan · ${ids.length - 1}`,
+      })
     return survivor
   }
 
@@ -409,7 +440,12 @@ export default function PbsTree() {
             </button>
           )}
           {canAddAny && (
-            <button onClick={openCreate} className="btn-primary" data-testid="pbs-add-btn">
+            <button
+              onClick={openCreate}
+              className="btn-primary"
+              data-testid="pbs-add-btn"
+              data-icon-only=""
+            >
               <IconPlus size={18} /> {t('pbs.addRequirement')}
             </button>
           )}
@@ -551,6 +587,7 @@ export default function PbsTree() {
             canMoveRow={canMoveRow}
             canEditRow={canEditRow}
             canDeleteRow={canDeleteRow}
+            ownerBlockFor={ownerBlockFor}
             canManageLinksRow={canManageAnyLinkRow}
             statusLabel={t('tbl.th.verification')}
             verificationFor={verificationFor}

@@ -148,6 +148,7 @@ function edgeTrack(el, route) {
         if (alpha !== lastOpacity) {
           el.style.opacity = alpha
           if (core) core.style.opacity = alpha
+          labels.style.opacity = alpha
           lastOpacity = alpha
         }
       }
@@ -162,6 +163,7 @@ function edgeTrack(el, route) {
       labels.removeAttribute('transform')
       if (!route.end) {
         core?.style.removeProperty('opacity')
+        labels.style.removeProperty('opacity')
         el.style.removeProperty('opacity')
         el.style.removeProperty('transition')
       }

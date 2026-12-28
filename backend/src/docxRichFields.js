@@ -189,7 +189,9 @@ function tableStructure(table, state) {
   const rows = [];
   const merges = new Map();
   const widths = validWidths(table);
+  const grid = firstChild(firstChild(table, 'w:tblPr'), 'w:tblBorders')?.docxGrid;
   if (state.allowImages && (++state.depth > 6 || widths.length > 128)) throw lengthGuard();
+  const rowLimit = state.allowImages && state.depth === 1 ? 2000 : 500;
   const input = expanded(table.children, skipBlock);
   const invalidFrame = input.some((node) => node.name !== 'w:tr');
   for (const row of input) {
@@ -197,7 +199,7 @@ function tableStructure(table, state) {
       state.unsupported = true;
       continue;
     }
-    if (++state.tokens > 50000 || rows.length >= 500) throw lengthGuard();
+    if (++state.tokens > 50000 || rows.length >= rowLimit) throw lengthGuard();
     const previousUnsupported = state.unsupported;
     const omitted = state.omitted;
     if (state.allowImages) state.unsupported = invalidFrame;
@@ -218,6 +220,7 @@ function tableStructure(table, state) {
         continue;
       }
       const properties = firstChild(cell, 'w:tcPr');
+      const fill = firstChild(properties, 'w:shd')?.docxFill;
       sourceColumn++;
       const span = countValue(properties, 'w:gridSpan', 1, 64);
       if (span == null || col + span > 128) throw lengthGuard();
@@ -227,7 +230,8 @@ function tableStructure(table, state) {
         state.warnings?.add('DOCX_TABLE_MERGE');
       }
       const merge = firstChild(properties, 'w:vMerge');
-      if (state.depth === 1 && (merge || span > 1)) state.warnings?.add('DOCX_TABLE_MERGE');
+      // For supported spans, the final candidate mapping determines whether
+      // the whole grid survives. Invalid continuations are always reported below.
       const blocks = blockStructure(cell.children, state);
       if (merge && attribute(merge, 'w:val') !== 'restart') {
         const original = prior.get(col);
@@ -236,6 +240,7 @@ function tableStructure(table, state) {
           state.unsupported = true;
           state.warnings?.add('DOCX_TABLE_MERGE');
         } else {
+          if (fill && fill !== original.docxFill) state.warnings?.add('DOCX_FORMAT_PARTIAL');
           original.rowSpan += 1;
           // Yalnız kaynak ayıklamadaki dış tablo satırlara ayrılır. Geri
           // aktarımda her tablo HTML'deki 100 satırlık sınıra uymalıdır.
@@ -255,6 +260,7 @@ function tableStructure(table, state) {
         };
         if (state.allowImages) {
           data.sourceColumn = sourceColumn;
+          if (fill) data.docxFill = fill;
           const align = attribute(firstChild(properties, 'w:vAlign'), 'w:val');
           if (['top', 'center', 'bottom'].includes(align)) data.valign = align === 'center' ? 'middle' : align;
           else if (align) state.warnings?.add('DOCX_FORMAT_PARTIAL');
@@ -274,7 +280,7 @@ function tableStructure(table, state) {
     state.unsupported ||= previousUnsupported;
   }
   if (state.allowImages) state.depth--;
-  return { kind: 'table', widths, rows };
+  return { kind: 'table', widths, rows, ...(state.allowImages && grid && { docxGrid: grid }) };
 }
 
 const blockHasContent = (block) =>
@@ -380,7 +386,8 @@ export function renderWordBlocks(blocks, renderAtom) {
       const cols = block.widths.some(Boolean)
         ? `<colgroup>${block.widths.map((w) => `<col${w ? ` style="width:${w}px"` : ''}>`).join('')}</colgroup>`
         : '';
-      return `<table>${cols}${block.rows
+      const grid = block.docxGrid ? ` data-docx-grid="${escape(block.docxGrid)}"` : '';
+      return `<table${grid}>${cols}${block.rows
         .map(
           (row) =>
             `<tr>${row.cells
@@ -390,7 +397,8 @@ export function renderWordBlocks(blocks, renderAtom) {
                 const only = c.blocks.length === 1 && c.blocks[0].kind === 'paragraph' ? c.blocks[0] : null;
                 const body = only && !only.align ? renderRuns(only.runs) : renderWordBlocks(c.blocks, renderAtom);
                 const align = c.valign ? ` style="vertical-align:${escape(c.valign)}"` : '';
-                return `<${tag}${spans}${align}>${body}</${tag}>`;
+                const fill = c.docxFill ? ` data-docx-fill="${escape(c.docxFill)}"` : '';
+                return `<${tag}${spans}${fill}${align}>${body}</${tag}>`;
               })
               .join('')}</tr>`,
         )

@@ -1,11 +1,19 @@
+import { useState } from 'react'
 import RichTextEditor from '../../components/common/RichTextEditor.jsx'
+import { TadTextEditor } from '../../components/spec/TadText.jsx'
+import { isTadRich } from '../../components/spec/tadText.js'
 import { field } from './whatIfUi.jsx'
 import { fieldRule } from './whatIfFields.js'
 import { parsePlannedMethods, togglePlannedMethod } from '../../utils/plannedMethods.js'
 
 export default function WhatIfValueInput({ name, value, onChange, disabled, title, t }) {
   const rule = fieldRule(name)
-  if (!rule) return <p className="text-sm text-ui-muted">{t.selectField}</p>
+  // Once a field has shown formatting, keep its editor: clearing the last bold word
+  // must not swap the control while the user is typing.
+  const [formatted, setFormatted] = useState('')
+  const rich = rule?.format === 'text' && rule.multiline
+  if (rich && isTadRich(value) && formatted !== name) setFormatted(name)
+  if (!rule) return <p className="text-sm text-ui-text-3">{t.selectField}</p>
   if (rule.format === 'html')
     return (
       <div className="min-w-0 space-y-1">
@@ -38,7 +46,7 @@ export default function WhatIfValueInput({ name, value, onChange, disabled, titl
               {t[`method.${option}`]}
             </label>
           ))}
-          {selected.length === 0 && <span className="text-ui-muted">{t.emptyValue}</span>}
+          {selected.length === 0 && <span className="text-ui-text-3">{t.emptyValue}</span>}
         </div>
       </fieldset>
     )
@@ -61,6 +69,19 @@ export default function WhatIfValueInput({ name, value, onChange, disabled, titl
           ))}
         </select>
       </label>
+    )
+  if (rich && (formatted === name || isTadRich(value)))
+    return (
+      <div className="min-w-0 space-y-1">
+        <p className="font-medium">{title}</p>
+        <TadTextEditor
+          label={title}
+          value={value}
+          onChange={onChange}
+          limit={rule.max}
+          readOnly={disabled}
+        />
+      </div>
     )
   const Input = rule.multiline || rule.format === 'json' ? 'textarea' : 'input'
   return (

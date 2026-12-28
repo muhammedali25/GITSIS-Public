@@ -8,9 +8,11 @@
 //    - tip ve alt ağaç filtresi; blok tıklanınca ?item= ile ayrıntı modalı
 //    - 3000+ gereksinimde akıcılık: bloklar PARÇA PARÇA (CHUNK) çizilir,
 //      ekran dışı bloklar content-visibility ile atlanır
-//    - yazdırma stili (bkz. index.css .doc-printing) ve dışa aktarma menüsü
+//    - yazdırma stili (bkz. index.css .doc-printing) ve dışa aktarma menüsü. Yazdırmadan önce
+//      sunucudan basılacak derece alınır, alınamazsa yazdırılmaz. Ctrl+P aynı yolu açar.
 //  Veri AppContext'ten gelir (yeni liste ucu yok).
 // ============================================================================
+import { BAR_ICONS } from '../components/common/actionIcons.js'
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useApp } from '../context/AppContext.jsx'
 import { useAuth } from '../context/AuthContext.jsx'
@@ -28,8 +30,13 @@ import {
 import { componentKeyOf } from '../utils/permissions.js'
 import { buildVerificationIndex, verificationOf } from '../utils/verification.js'
 import { buildDocumentOutline, subtreeRootOptions } from '../utils/documentView.js'
-import { clearanceDisplay } from '../utils/clearance.js'
+import { clearanceDisplay, isValidClearanceLevel } from '../utils/clearance.js'
+import { post } from '../services/apiClient.js'
+import { emitNotice } from '../utils/notify.js'
+import { useExportAccess } from '../components/templates/ExportChoices.jsx'
+import '../styles/print-guard.css'
 import { getDisplayLabel } from '../utils/format.js'
+import { foldLoose } from '../utils/search.js'
 import { useItemDeepLink } from '../hooks/useItemDeepLink.js'
 import useWorkflowStates, { workflowRev } from '../hooks/useWorkflowStates.js'
 import WorkflowBadge from '../components/workflow/WorkflowBadge.jsx'
@@ -137,7 +144,7 @@ export default function DocumentView() {
   } = useApp()
   const { activeProject } = useProject()
   const { can } = useAuth()
-  const { t } = useLang()
+  const { t, lang } = useLang()
 
   const [rootId, setRootId] = useState('')
   const [outlineQuery, setOutlineQuery] = useState('')
@@ -165,10 +172,16 @@ export default function DocumentView() {
   const testById = useMemo(() => new Map((testCases || []).map((tc) => [tc.id, tc])), [testCases])
   const rootOptions = useMemo(() => subtreeRootOptions(readable), [readable])
   const rootRow = rootId ? readable.find((r) => r.id === rootId) : null
-  const maxClearance = useMemo(
-    () => entries.reduce((m, e) => Math.max(m, Number(e.req.clearanceLevel) || 1), 1),
-    [entries],
-  )
+  // Ekranda yazılan en yüksek derece. Bloklar doğrulayan testlerin kodunu ve adını da taşır.
+  const maxClearance = useMemo(() => {
+    let max = 1
+    const raise = (row) => (max = Math.max(max, Number(row?.clearanceLevel) || 1))
+    for (const e of entries) {
+      raise(e.req)
+      for (const tt of verificationOf(verificationIndex, e.id).tests) raise(testById.get(tt.id))
+    }
+    return max
+  }, [entries, verificationIndex, testById])
 
   const [activeId, setActiveId] = useState(null)
   // 5b: yaşam döngüsü durumu — tek toplu çağrı (proje geneli); blok başına istek YOK.
@@ -176,7 +189,9 @@ export default function DocumentView() {
 
   // --- Parça parça çizim ----------------------------------------------------
   const [shown, setShown] = useState(CHUNK)
-  const [printing, setPrinting] = useState(false)
+  // null: yazdırma yok, 0: derece soruluyor, 1 ve üstü: sunucunun verdiği derece.
+  const [printLevel, setPrintLevel] = useState(null)
+  const printing = printLevel > 0
   useEffect(() => {
     setShown(CHUNK)
   }, [rootId])
@@ -259,6 +274,54 @@ export default function DocumentView() {
   }, [activeId])
 
   // --- Yazdırma -------------------------------------------------------------
+  const { testsDenied } = useExportAccess()
+  const askRef = useRef(null)
+  const startPrint = useCallback(async () => {
+    if (askRef.current || !projectId || !entries.length) return
+    const ctl = new AbortController()
+    askRef.current = ctl
+    setPrintLevel(0)
+    try {
+      // Sunucu yetkiyi denetler, aynı kapsamın çıktısındaki dereceyi hesaplar ve kaydeder.
+      const { marking } = await post(
+        `/projects/${encodeURIComponent(projectId)}/export/document/print`,
+        { rootId: rootId || null, include: testsDenied ? 'links' : 'tests,links', lang },
+        // Bütün proje okunabilir. Süre, eski indirme yolundaki süredir.
+        { signal: ctl.signal, timeout: 120000 },
+      )
+      if (ctl.signal.aborted) return
+      if (!isValidClearanceLevel(marking)) throw new Error('marking')
+      setPrintLevel(Number(marking))
+    } catch (err) {
+      if (ctl.signal.aborted) return
+      askRef.current = null
+      setPrintLevel(null)
+      emitNotice(
+        err?.status === 413 ? 'docView.export.tooLarge' : 'exportUx.markingFailed',
+        'error',
+      )
+    }
+  }, [projectId, entries.length, rootId, testsDenied, lang])
+  // Kapsam ya da proje değişirse eski yanıtla yazdırılmaz.
+  useEffect(
+    () => () => {
+      askRef.current?.abort()
+      askRef.current = null
+      setPrintLevel(null)
+    },
+    [projectId, rootId],
+  )
+  // Tarayıcının kendi yazdırması işaretsizdir. Kısayol sayfanın Yazdır düğmesiyle aynı işi yapar.
+  useEffect(() => {
+    const onKey = (e) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key?.toLowerCase() !== 'p')
+        return
+      e.preventDefault()
+      startPrint()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [startPrint])
   // Tüm bloklar çizildikten sonra (printing) yazdırılır; stil .doc-printing.
   useEffect(() => {
     if (!printing) return undefined
@@ -266,7 +329,8 @@ export default function DocumentView() {
     root.classList.add('doc-printing')
     const done = () => {
       root.classList.remove('doc-printing')
-      setPrinting(false)
+      askRef.current = null
+      setPrintLevel(null)
     }
     window.addEventListener('afterprint', done)
     const id = setTimeout(() => window.print?.(), 50)
@@ -278,10 +342,10 @@ export default function DocumentView() {
   }, [printing])
 
   const outlineEntries = useMemo(() => {
-    const q = outlineQuery.trim().toLowerCase()
+    const q = foldLoose(outlineQuery).trim()
     if (!q) return entries
     return entries.filter((e) =>
-      `${e.number} ${e.req.text_id} ${getDisplayLabel(e.req).text}`.toLowerCase().includes(q),
+      foldLoose(`${e.number} ${e.req.text_id} ${getDisplayLabel(e.req).text}`).includes(q),
     )
   }, [entries, outlineQuery])
 
@@ -290,9 +354,24 @@ export default function DocumentView() {
     editRequirement(r.id, { description: html, expectedVersion: r.version, ...extra })
 
   const scopeLabel = rootRow ? rootRow.text_id : t('docView.wholeProject')
+  const printMark = (
+    <div className="doc-print-mark" data-testid="doc-print-mark">
+      <div>
+        {t('ep.print.banner', {
+          level: clearanceDisplay(Math.max(maxClearance, printLevel || 0), t).toLocaleUpperCase(
+            lang === 'en' ? 'en-US' : 'tr-TR',
+          ),
+        })}
+      </div>
+    </div>
+  )
 
   return (
-    <div className="doc-view" data-testid="document-view">
+    <div
+      className="doc-view"
+      data-testid="document-view"
+      data-print-guard={t('exportUx.printGuardPage')}
+    >
       {/* Araç çubuğu */}
       <div className="no-print mb-4 flex flex-wrap items-end gap-3">
         <div className="min-w-[14rem]">
@@ -331,10 +410,13 @@ export default function DocumentView() {
           <button
             type="button"
             className="btn-secondary"
-            onClick={() => setPrinting(true)}
+            onClick={startPrint}
+            disabled={printLevel !== null || !entries.length}
             data-testid="doc-print"
+            data-icon-only=""
           >
-            {t('docView.print')}
+            <BAR_ICONS.print size={16} />
+            {t(printLevel === 0 ? 'exportUx.markingAsk' : 'docView.print')}
           </button>
           <DocumentExportMenu
             documentName={
@@ -349,13 +431,11 @@ export default function DocumentView() {
         </div>
       </div>
 
-      {/* Yalnızca yazdırmada görünen belge başlığı + gizlilik işareti */}
+      {/* Yalnızca yazdırmada görünen belge başlığı. Derece her sayfanın üstünde ve altındadır. */}
+      {printMark}
       <div className="print-only mb-4 hidden border-b border-slate-400 pb-2">
         <div className="text-lg font-bold">
           {t('docView.printHeader', { project: activeProject?.name || '' })}
-        </div>
-        <div className="text-xs font-semibold uppercase">
-          {t('docView.printClearance', { level: clearanceDisplay(maxClearance, t) })}
         </div>
       </div>
 
@@ -499,6 +579,7 @@ export default function DocumentView() {
           )}
         </section>
       </div>
+      {printMark}
 
       <ViewModal
         open={Boolean(viewRow)}

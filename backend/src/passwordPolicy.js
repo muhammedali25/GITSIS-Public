@@ -3,8 +3,8 @@
 //  ayarlanabilir"; 09 SK-8 b; sozlesme 16 §2).
 //
 //  Politika SystemSetting `password_policy` (JSON) satirinda tutulur; satir yoksa
-//  VARSAYILAN = bugunku kurallar: en az 10 karakter (yonetici hesabi 12), en fazla
-//  72 UTF-8 bayt, kullanici adiyla ayni olamaz, karakter sinifi / gecmis / sure YOK.
+//  VARSAYILAN = bugunku kurallar: en az 8 karakter (yonetici hesabi 12), en fazla
+//  72 UTF-8 bayt, kullanici adiyla ayni ya da tek karakterin tekrari olamaz, karakter sinifi / gecmis / sure YOK.
 //  Parola BELIRLEYEN her yol (kayit, Hesabim parola degistirme, yonetici kendi
 //  parolasi, yonetici kullanici acma / sifirlama) once auth.js `validatePassword`
 //  (degismeyen taban kural, ayni mesajlar), sonra bu modulun ek kurallarini uygular.
@@ -16,7 +16,7 @@ import { verifyPassword } from './auth.js';
 
 export const SETTING_KEY = 'password_policy';
 export const DEFAULT_PASSWORD_POLICY = Object.freeze({
-  minLength: 10,
+  minLength: 8,
   adminMinLength: 12,
   requireUppercase: false,
   requireLowercase: false,
@@ -32,7 +32,7 @@ export const DEFAULT_PASSWORD_POLICY = Object.freeze({
   expiryWarningDays: 14,
 });
 export const LIMITS = Object.freeze({
-  minLength: [10, 64],
+  minLength: [8, 64],
   adminMinLength: [12, 64],
   historyCount: [0, 24],
   maxAgeDays: [0, 3650],
@@ -119,12 +119,15 @@ const CLASS_TESTS = [
 
 /** Kullaniciya gosterilecek kural listesi (arayuz ipucu; sozlesme 16 §2). */
 export function describePolicy(p) {
-  const rules = [`En az ${p.minLength} karakter (yönetici hesabında ${p.adminMinLength})`, 'En fazla 72 UTF-8 bayt'];
+  const rules = [
+    `En az ${p.minLength} karakter (yönetici hesabında ${p.adminMinLength})`,
+    'En fazla 72 bayt (ç, ğ, ş gibi harfler iki bayt sayılır)',
+  ];
   for (const [k, , label] of CLASS_TESTS) if (p[k]) rules.push(label.charAt(0).toUpperCase() + label.slice(1));
   if (p.minClasses) rules.push(`Büyük harf, küçük harf, rakam ve simgeden en az ${p.minClasses} türü`);
   if (p.historyCount) rules.push(`Son ${p.historyCount} parola yeniden kullanılamaz`);
   if (p.maxAgeDays) rules.push(`Parola ${p.maxAgeDays} günde bir değiştirilmeli`);
-  rules.push('Kullanıcı adıyla aynı olamaz');
+  rules.push('Kullanıcı adıyla aynı veya tek bir karakterin tekrarı olamaz');
   return rules;
 }
 

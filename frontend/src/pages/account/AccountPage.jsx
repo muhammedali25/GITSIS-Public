@@ -1,7 +1,6 @@
-import HeadingHelp from '../../components/common/HeadingHelp.jsx'
 // ============================================================================
 //  AccountPage.jsx — "Hesabım" (Y-2, 3.2.5): her kullanıcının kendi hesabı için sayfası.
-//    Profil (ad, sistem rolü, sürüm) · Parola değiştirme (yerel hesap;
+//    Profil (ad, roller, sürüm) · Parola değiştirme (yerel hesap;
 //    dizin hesabı için açıklama) · E-posta · Bildirim tercihleri bağlantısı · Oturumlar
 //    ("tüm cihazlardan çıkış yap") · Projelerdeki rollerim.
 //  Parola için POST /api/auth/change-password (diğer oturumları kapatır, bu cihaza yeni
@@ -25,38 +24,40 @@ import {
   passwordErrorText,
   policyViolation,
   validateNewPassword,
+  violationText,
 } from '../../utils/passwordPolicy.js'
 import { formatDateTime } from '../../utils/format.js'
 import usePasswordPolicy from '../../hooks/usePasswordPolicy.js'
 import PasswordRules from '../../components/common/PasswordRules.jsx'
-import { roleDisplayName } from '../../utils/roles.js'
+import PaletteControl from '../../components/common/PaletteControl.jsx'
+import FormCard from '../../components/common/FormCard.jsx'
+import PageBar from '../../components/common/PageBar.jsx'
+import { FORM_GRID, FORM_PAGE, ROW, ROWS } from '../../components/common/pageClasses.js'
+import useRoleNames from '../../components/hazards/useRoleNames.js'
+import { roleDisplayName, roleKeysOf } from '../../utils/roles.js'
 import { useUiPref } from '../../utils/uiPrefs.js'
 import { useCoffeeDemoPreference } from '../../components/spec/useCoffeeDemoPreference.js'
 import DensityControl from '../../components/shell/DensityControl.jsx'
 import FontSizeControl from '../../components/shell/FontSizeControl.jsx'
 import { emailChanged, emailSaveError, isLocalAccount } from '../../utils/emailChange.js'
 
-function Card({ id, title, intro, children }) {
-  return (
-    <section
-      aria-labelledby={`acc-${id}`}
-      data-testid={`account-${id}`}
-      className="rounded-lg border border-ui-line bg-ui-surface p-4"
-    >
-      <h2 id={`acc-${id}`} className="text-sm font-bold text-ui-text">
-        {title}
-      </h2>
-      {intro && <p className="mt-1 text-[13px] text-ui-text-3">{intro}</p>}
-      <div className="mt-3">{children}</div>
-    </section>
-  )
-}
+// Her kartın işi sağ kenarda biter; `action` tek düğmeli kartta başlığın karşısında durur.
+const Card = ({ id, ...rest }) => (
+  <FormCard id={`acc-${id}`} data-testid={`account-${id}`} {...rest} />
+)
+
+const LINED_ROWS = `border-t border-ui-line ${ROWS}`
 
 function ProfileCard({ user, t }) {
+  const { roleName } = useRoleNames()
+  const others = [...roleKeysOf(user), ...(user.carriedRoleKeys || [])].filter(
+    (key) => key !== user.roleKey,
+  )
+  const roles = [roleDisplayName(user.roleKey, user.role, t), ...others.map(roleName)]
   const rows = [
     [t('account.profile.name'), user.name],
     [t('account.profile.username'), user.username],
-    [t('account.profile.role'), roleDisplayName(user.roleKey, user.role, t)],
+    [t('account.profile.role'), roles.filter(Boolean).join(', ')],
     [
       t('account.profile.provider'),
       user.authProvider === 'local' || !user.authProvider
@@ -67,13 +68,13 @@ function ProfileCard({ user, t }) {
   ]
   return (
     <Card id="profile" title={t('account.profile.title')}>
-      <dl className="grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-2">
+      <dl className={`-mb-1.5 ${LINED_ROWS}`}>
         {rows.map(([k, v]) => (
-          <div key={k} className="flex flex-col">
-            <dt className="text-[11px] font-semibold uppercase tracking-wide text-ui-text-3">
-              {k}
-            </dt>
-            <dd className="text-[13px] text-ui-text">{v || '—'}</dd>
+          <div key={k} className={ROW}>
+            <dt className="text-[13px] text-ui-text-2">{k}</dt>
+            <dd className="min-w-0 break-words text-right text-[13px] font-semibold text-ui-text">
+              {v || '—'}
+            </dd>
           </div>
         ))}
       </dl>
@@ -109,13 +110,7 @@ function PasswordCard({ user, changePassword, t }) {
     }
     const v = policyViolation(next, policy, user)
     if (v) {
-      setError(
-        v.key === 'missing'
-          ? t('s10.pw.err.missing', {
-              list: v.params.list.map((k) => t(`s10.pw.rule.${k}`)).join(', '),
-            })
-          : t(`s10.pw.err.${v.key}`, v.params),
-      )
+      setError(violationText(v, t))
       return
     }
     setError('')
@@ -134,12 +129,12 @@ function PasswordCard({ user, changePassword, t }) {
   }
   return (
     <Card id="password" title={t('account.pw.title')} intro={t('account.pw.intro')}>
-      <form onSubmit={submit} className="max-w-sm space-y-3" data-testid="account-pw-form">
+      <form onSubmit={submit} className="grid gap-3 sm:grid-cols-2" data-testid="account-pw-form">
         {error && (
           <p
             role="alert"
             data-testid="account-pw-error"
-            className="rounded-md border border-ui-err/40 bg-ui-err-bg px-3 py-2 text-[13px] text-ui-err"
+            className="rounded-md border border-ui-err/40 bg-ui-err-bg px-3 py-2 text-[13px] text-ui-err sm:col-span-2"
           >
             {error}
           </p>
@@ -148,12 +143,12 @@ function PasswordCard({ user, changePassword, t }) {
           <p
             role="status"
             data-testid="account-pw-expiring"
-            className="rounded-md border border-ui-warn/40 bg-ui-warn-bg px-3 py-2 text-[13px] text-ui-text"
+            className="rounded-md border border-ui-warn/40 bg-ui-warn-bg px-3 py-2 text-[13px] text-ui-text sm:col-span-2"
           >
             {t('s10.pw.expiresSoon', { when: formatDateTime(user.passwordExpiresAt) })}
           </p>
         )}
-        <Field label={t('pwChange.current')}>
+        <Field label={t('pwChange.current')} className="sm:col-span-2">
           <Input
             type="password"
             autoComplete="current-password"
@@ -162,16 +157,17 @@ function PasswordCard({ user, changePassword, t }) {
             data-testid="account-pw-current"
           />
         </Field>
-        <div>
-          <Field label={t('pwChange.new')}>
-            <Input
-              type="password"
-              autoComplete="new-password"
-              value={next}
-              onChange={(e) => setNext(e.target.value)}
-              data-testid="account-pw-new"
-            />
-          </Field>
+        <Field label={t('pwChange.new')}>
+          <Input
+            type="password"
+            autoComplete="new-password"
+            value={next}
+            onChange={(e) => setNext(e.target.value)}
+            data-testid="account-pw-new"
+          />
+        </Field>
+        {/* Yeni parola ile tekrarı yan yanadır; kurallar okuma sırasını bozmadan altlarına iner. */}
+        <div className="-mt-2 sm:order-1 sm:-mt-1">
           <PasswordRules policy={policy} user={user} fallbackMin={min} value={next} />
         </div>
         <Field label={t('pwChange.confirm')}>
@@ -183,7 +179,13 @@ function PasswordCard({ user, changePassword, t }) {
             data-testid="account-pw-confirm"
           />
         </Field>
-        <Button type="submit" variant="primary" loading={busy} data-testid="account-pw-submit">
+        <Button
+          type="submit"
+          variant="soft"
+          loading={busy}
+          className="self-end justify-self-end sm:order-1"
+          data-testid="account-pw-submit"
+        >
           {busy ? t('pwChange.saving') : t('account.pw.submit')}
         </Button>
       </form>
@@ -197,9 +199,9 @@ function CoffeeDemoSetting({ user, t }) {
   const [failed, setFailed] = useState(false)
   if (!available) return null
   return (
-    <div className="border-t border-ui-line pt-3">
-      <div className="flex items-center justify-between gap-3">
-        <div>
+    <div className="pb-1.5 pt-3">
+      <div className="flex items-center justify-between gap-6">
+        <div className="min-w-0">
           <label
             htmlFor="coffee-demo-switch"
             className="cursor-pointer text-[13px] font-semibold text-ui-text"
@@ -234,20 +236,25 @@ function CoffeeDemoSetting({ user, t }) {
   )
 }
 
-function AppearanceCard({ t, user }) {
-  const [density, setDensity] = useUiPref('density')
+function AppearanceCard({ t, user, density, setDensity }) {
+  const { lang } = useLang()
   return (
     <Card
       id="appearance"
       title={t('account.appearance.title')}
       intro={t('account.appearance.intro')}
     >
-      <div className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="text-[13px] font-semibold text-ui-text">{t('shell.density')}</span>
+      <div className={`-mb-1.5 ${LINED_ROWS}`}>
+        <div className="py-1.5 sm:[&_select]:w-64">
+          <PaletteControl />
+        </div>
+        <div className={ROW}>
+          <span className="text-[13px] font-semibold text-ui-text">
+            {lang === 'en' ? 'Document and table density' : 'Doküman ve tablo yoğunluğu'}
+          </span>
           <DensityControl value={density} onChange={setDensity} />
         </div>
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className={ROW}>
           <span className="text-[13px] font-semibold text-ui-text">{t('font.label')}</span>
           <FontSizeControl />
         </div>
@@ -302,13 +309,17 @@ function EmailCard({ t, user }) {
   }
   return (
     <Card id="email" title={t('account.email.title')} intro={t('account.email.intro')}>
-      <form onSubmit={save} noValidate className="max-w-sm space-y-3">
+      <form onSubmit={save} noValidate className="flex flex-wrap items-start justify-end gap-3">
         {error && (
-          <p role="alert" className="text-[13px] text-ui-err" data-testid="account-email-error">
+          <p
+            role="alert"
+            className="basis-full text-[13px] text-ui-err"
+            data-testid="account-email-error"
+          >
             {error}
           </p>
         )}
-        <Field label={t('account.email.label')}>
+        <Field label={t('account.email.label')} className="min-w-0 flex-1 basis-60">
           <Input
             type="email"
             autoComplete="email"
@@ -319,7 +330,11 @@ function EmailCard({ t, user }) {
           />
         </Field>
         {needPw && (
-          <Field label={t('tur2.email.currentPassword')} help={t('tur2.email.pwHint')}>
+          <Field
+            label={t('tur2.email.currentPassword')}
+            help={t('tur2.email.pwHint')}
+            className="min-w-0 flex-1 basis-60"
+          >
             <Input
               type="password"
               autoComplete="current-password"
@@ -329,16 +344,20 @@ function EmailCard({ t, user }) {
             />
           </Field>
         )}
-        {!state.loading && !state.mailOk && (
-          <p className="text-xs text-ui-text-3" data-testid="account-mail-off">
-            {t('account.email.mailOff')}
-          </p>
-        )}
+        {/* Yeri baştan ayrılır: yanıt gelince alttaki kartlar kaymaz. */}
+        <div className="order-1 min-h-4 basis-full text-xs text-ui-text-3">
+          {!state.loading && !state.mailOk && (
+            <p className="[text-wrap:balance]" data-testid="account-mail-off">
+              {t('account.email.mailOff')}
+            </p>
+          )}
+        </div>
         <Button
           type="submit"
-          variant="primary"
+          variant="soft"
           loading={busy}
           disabled={state.loading || email.trim() === saved || (needPw && !currentPassword)}
+          className="sm:mt-5"
           data-testid="account-email-save"
         >
           {t('account.email.save')}
@@ -352,6 +371,7 @@ export default function AccountPage({ onNavigate }) {
   const { currentUser, changePassword, logout } = useAuth()
   const { t } = useLang()
   const { projects, openProject } = useProject()
+  const [density, setDensity] = useUiPref('density')
   const { ask, dialog } = useConfirm()
 
   const signOutAll = async () => {
@@ -364,56 +384,81 @@ export default function AccountPage({ onNavigate }) {
   }
   if (!currentUser) return null
   return (
-    <div className="mx-auto max-w-3xl space-y-4" data-testid="account-page">
-      <div className="gx-page-bar">
-        <HeadingHelp title={t('account.title')} help={t('account.sub')}>
-          <h1 className="text-base font-bold tracking-tight text-ui-text">{t('account.title')}</h1>
-        </HeadingHelp>
-      </div>
-      <ProfileCard user={currentUser} t={t} />
-      <PasswordCard user={currentUser} changePassword={changePassword} t={t} />
-      <AppearanceCard t={t} user={currentUser} />
-      <EmailCard t={t} user={currentUser} />
-      <Card id="notifications" title={t('account.notif.title')} intro={t('account.notif.intro')}>
-        <Button onClick={() => onNavigate?.('notifications')} data-testid="account-notif-open">
-          {t('account.notif.open')}
-        </Button>
-      </Card>
-      <Card id="sessions" title={t('account.sessions.title')} intro={t('account.sessions.intro')}>
-        <Button variant="danger" onClick={signOutAll} data-testid="account-signout-all">
-          {t('account.sessions.all')}
-        </Button>
-      </Card>
-      <Card id="roles" title={t('account.roles.title')}>
-        {(projects || []).length === 0 ? (
-          <p className="text-[13px] text-ui-text-3">{t('account.roles.empty')}</p>
-        ) : (
-          <table className="w-full text-left text-[13px]">
-            <thead>
-              <tr className="text-[11px] font-semibold uppercase tracking-wide text-ui-text-3">
-                <th className="py-1 pr-3">{t('account.roles.project')}</th>
-                <th className="py-1 pr-3">{t('account.roles.role')}</th>
-                <th className="py-1" />
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-ui-line">
-              {projects.map((p) => (
-                <tr key={p.id} data-testid="account-role-row">
-                  <td className="py-1.5 pr-3 font-semibold text-ui-text">{p.name}</td>
-                  <td className="py-1.5 pr-3 text-ui-text-2">
-                    {roleDisplayName(p.myRoleKey, p.myRoleName, t) || '—'}
-                  </td>
-                  <td className="py-1.5 text-right">
-                    <Button size="sm" onClick={() => openProject(p.id)}>
-                      {t('account.roles.open')}
-                    </Button>
-                  </td>
+    <div className={FORM_PAGE} data-testid="account-page">
+      <PageBar title={t('account.title')} help={t('account.sub')} />
+      <div className={FORM_GRID}>
+        <ProfileCard user={currentUser} t={t} />
+        <PasswordCard user={currentUser} changePassword={changePassword} t={t} />
+        <AppearanceCard t={t} user={currentUser} density={density} setDensity={setDensity} />
+        <div className="grid gap-3">
+          <EmailCard t={t} user={currentUser} />
+          <Card
+            id="notifications"
+            title={t('account.notif.title')}
+            intro={t('account.notif.intro')}
+            action={
+              <Button
+                onClick={() => onNavigate?.('notifications', 'tab=prefs')}
+                data-testid="account-notif-open"
+              >
+                {t('account.notif.open')}
+              </Button>
+            }
+          />
+        </div>
+        <Card
+          id="sessions"
+          className="lg:col-span-2"
+          title={t('account.sessions.title')}
+          intro={t('account.sessions.intro')}
+          action={
+            <Button variant="danger" onClick={signOutAll} data-testid="account-signout-all">
+              {t('account.sessions.all')}
+            </Button>
+          }
+        />
+        <Card id="roles" className="lg:col-span-2" title={t('account.roles.title')}>
+          {(projects || []).length === 0 ? (
+            <p className="text-[13px] text-ui-text-3">{t('account.roles.empty')}</p>
+          ) : (
+            <table
+              className="ml-density w-full table-fixed text-left text-[13px]"
+              data-density={density}
+            >
+              <thead>
+                <tr className="text-xs font-semibold text-ui-text-3">
+                  {/* Rol sütunu, üstteki sağ kartların yazısıyla aynı çizgide başlar. */}
+                  <th className="w-1/2 py-1 pl-0 pr-4">{t('account.roles.project')}</th>
+                  <th className="py-1 pl-0 pr-4 lg:pl-[calc(1.375rem+1px)]">
+                    {t('account.roles.role')}
+                  </th>
+                  <th className="w-16 py-1" />
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </Card>
+              </thead>
+              <tbody className="divide-y divide-ui-line border-t border-ui-line">
+                {projects.map((p) => (
+                  <tr key={p.id} data-testid="account-role-row">
+                    <td className="py-2 pl-0 pr-4 font-semibold text-ui-text">{p.name}</td>
+                    <td className="py-2 pl-0 pr-4 text-ui-text-2 lg:pl-[calc(1.375rem+1px)]">
+                      {roleDisplayName(p.myRoleKey, p.myRoleName, t) || '—'}
+                    </td>
+                    <td className="py-2 pr-0 text-right">
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="-mr-2.5"
+                        onClick={() => openProject(p.id)}
+                      >
+                        {t('account.roles.open')}
+                      </Button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </Card>
+      </div>
       {dialog}
     </div>
   )

@@ -33,14 +33,26 @@ export const MATRIX_ERROR_CODES = Object.freeze([
   'MATRIX_BAD_FORMAT',
 ])
 
-/** Hata -> kullanıcı metni: bilinen kodlar `matrix.err.<KOD>`, diğerleri sunucu iletisi. */
-export function matrixErrorText(err, t, fallback = '') {
+/**
+ * Hata -> kullanıcı metni: bilinen kodlar `matrix.err.<KOD>`, diğerleri sunucu iletisi. Sütunun anahtarı
+ * hiç yazılmaz: adı `nameOf`tan (katalog), orada yoksa sözlükten gelir. Adı bilinmeyen sütun atlanır.
+ */
+export function matrixErrorText(err, t, fallback = '', nameOf = () => '') {
   const code = err?.code
   if (code && MATRIX_ERROR_CODES.includes(code)) {
     // chainCommon.fail `extra` alanlarını gövdeye katar: { code, unknown: [...] }.
     const d = err?.data || {}
     const list = [d.unknown, d.forbidden, d.columns, d.extra?.unknown].find(Array.isArray) || []
-    const names = list.filter((x) => typeof x === 'string' && x).slice(0, 20)
+    const word = (key) => {
+      const id = key.startsWith('gap.') ? `matrix.${key}` : `matrix.col.${key}`
+      const text = t(id)
+      return text === id ? '' : text
+    }
+    const names = list
+      .filter((x) => typeof x === 'string' && x)
+      .map((x) => nameOf(x) || word(x))
+      .filter(Boolean)
+      .slice(0, 20)
     const text = t(`matrix.err.${code}`)
     return names.length ? `${text} (${names.join(', ')})` : text
   }
@@ -56,6 +68,7 @@ export function matrixErrorText(err, t, fallback = '') {
  *   customer      tüm müşteri belgeleri (docs verilirse onlarla sınırlı)
  *   requirements  tüm gereksinim belgeleri
  *   project       gereksinim belgelerinde yerleşik maddeler (TDAP yöntem tablosu)
+ *   mine          Genel Bakış'ta kullanıcının sahibi veya onaylayanı olduğu belgeler
  * Kapsam yoksa ve belge seçiliyse `document` sayılır; ikisi de yoksa hazır görünümün kapsamı.
  */
 export function scopeOf(state = {}) {
@@ -72,6 +85,8 @@ export function scopeOf(state = {}) {
       return { requirementDocs: true, ...withDocs }
     case 'project':
       return { requirementDocs: true, placedOnly: true }
+    case 'mine':
+      return { requirementDocs: true, placedOnly: true, mine: true }
     default:
       return undefined
   }
@@ -87,8 +102,20 @@ export function matrixRequestBody(state = {}, opts = {}) {
   const body = {}
   if (state.preset) body.preset = state.preset
   const scope = scopeOf(state)
-  if (scope) body.scope = opts.includeTests ? { ...scope, includeTests: true } : scope
-  else if (opts.includeTests) body.scope = { includeTests: true }
+  // The chain preset starts at customer documents. In item mode, an explicit
+  // document selection must stay on those documents, like the document grid.
+  if (
+    state.preset === 'gim' &&
+    state.rows === 'item' &&
+    scope?.documentIds?.length &&
+    !scope.customer
+  ) {
+    scope.customer = false
+  }
+  // Belge tablosu ile Excel aynı gereksinimleri istemeli. Testler TİDM satırı değildir.
+  const includeTests = opts.includeTests && state.preset !== 'tidm'
+  if (scope) body.scope = includeTests ? { ...scope, includeTests: true } : scope
+  else if (includeTests) body.scope = { includeTests: true }
   if (state.rows) body.rows = state.rows
   const columns = opts.columns || state.cols
   if (Array.isArray(columns) && columns.length) body.columns = [...columns]

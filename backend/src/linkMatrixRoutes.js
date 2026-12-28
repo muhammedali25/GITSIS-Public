@@ -31,9 +31,11 @@
 import express from 'express';
 import { prisma, bad, wrap, actorOf, auditValue, safeFileName } from './chainCommon.js';
 import { loadProjectGraph } from './chainGraph.js';
+import { myDocuments } from './requirementParents.js';
 import { attachVersions, pageOf, PAGE_LIMIT_MAX } from './chainReports.js';
-import { COMPLIANCE_LABELS, typeLabel } from './compliance.js';
+import { COMPLIANCE_LABELS, complianceLabels } from './compliance.js';
 import { getModel } from './dataModel.js';
+import { localDay } from './localTime.js';
 import { featuresOf } from './docTypeFeatures.js';
 import { filterReadableTypes } from './documentTypeAccess.js';
 import { buildMatrix, matrixMarking, matrixSummary, rowView } from './linkMatrix.js';
@@ -51,6 +53,7 @@ import { EXPORT_FORMATS, fileStemOf, writeMatrix } from './matrixWriter.js';
 import { allowedTypes, permits, userPermissions } from './permissions.js';
 import { EXPORT_LIMITS } from './traceability.js';
 import { openDefectCounts } from './verification.js';
+import { tbdItemIds } from './docInsights.js';
 import { withMatrixReadScope } from './verificationActivityAccess.js';
 import { loadVerificationActivityCoverage } from './verificationActivityCoverage.js';
 import { effectiveStateMap, lifecycleInUse } from './workflowRoutes.js';
@@ -65,6 +68,7 @@ const SCOPE_FLAGS = [
   'includeDescendants',
   'customer',
   'requirementDocs',
+  'mine',
   'placedOnly',
   'includeTests',
   'pair',
@@ -196,11 +200,11 @@ async function resolvePreset(tx, req, pid, key) {
 }
 
 /** Proje öznitelik tanımları ({ key, label }, anahtar başına bir kez). */
-async function attributeDefs(tx, pid) {
+async function attributeDefs(tx, pid, includeOptions = false) {
   const rows = await tx.attributeDefinition.findMany({
     where: { projectId: pid },
     orderBy: [{ order: 'asc' }, { createdAt: 'asc' }],
-    select: { key: true, label: true },
+    select: { key: true, label: true, ...(includeOptions && { dataType: true, options: true }) },
   });
   const seen = new Set();
   return rows.filter((r) => (seen.has(r.key) ? false : seen.add(r.key)));
@@ -261,6 +265,25 @@ function forbiddenComplianceKeys(columns, spec) {
   return [...new Set(out)];
 }
 
+/** Madde bayrakları: sorumlusu yok, açık yorumu var, belirsiz ifade. Yalnız okunabilen maddeler verilir. */
+async function itemFlags(tx, pid, reqIds, testIds) {
+  const free = (ids) => ({ where: { projectId: pid, id: { in: ids }, assigneeId: null }, select: { id: true } });
+  const [reqs, tests, threads, tbd] = await Promise.all([
+    reqIds.length ? tx.requirement.findMany(free(reqIds)) : [],
+    testIds.length ? tx.testCase.findMany(free(testIds)) : [],
+    tx.commentThread.findMany({
+      where: { projectId: pid, entityType: { in: ['requirement', 'testcase'] }, status: { in: ['open', 'reopened'] } },
+      select: { entityId: true },
+    }),
+    reqIds.length || testIds.length ? tbdItemIds(tx, pid, reqIds, testIds) : new Set(),
+  ]);
+  return {
+    unassigned: new Set([...reqs, ...tests].map((x) => x.id)),
+    openComments: new Set(threads.map((t) => t.entityId)),
+    tbd,
+  };
+}
+
 // ---------------------------------------------------------------------------
 //  Ortak boru hattı (tx + kapı içinde)
 // ---------------------------------------------------------------------------
@@ -297,7 +320,9 @@ async function runMatrix(tx, req, readPermissions, body, { exportMode }) {
   const wantsAttrs = autoAttrs || keys.some((k) => typeof k === 'string' && k.startsWith('attr:'));
   const [lifecycle, attributes] = await Promise.all([
     wantsLifecycle ? lifecycleInUse(tx, pid, reader) : false,
-    wantsAttrs ? attributeDefs(tx, pid) : [],
+    wantsAttrs
+      ? attributeDefs(tx, pid, body.format === 'xlsx' && body.lang === 'tr' && keys.includes('attr:priority'))
+      : [],
   ]);
   const colCtx = { rows: spec.rows, model, attributes, lifecycleInUse: lifecycle };
   let notice = null;
@@ -324,6 +349,10 @@ async function runMatrix(tx, req, readPermissions, body, { exportMode }) {
   const g = await loadProjectGraph(req, pid, { db: tx, readPermissions, ...graphOptions });
   const reqIds = g.reqs.map((r) => r.id);
   const extras = {};
+  if (spec.scope.mine) {
+    const docs = await tx.document.findMany({ where: myDocuments(pid, req.auth.userId), select: { id: true } });
+    extras.mineDocumentIds = new Set(docs.map((d) => d.id));
+  }
   if (spec.rows !== 'chain') {
     // Etkinlik kapsamı yalnız A / I / D / C planlı gereksinimlerde olabilir (SQL de bunu süzer).
     const candidates = g.reqs
@@ -336,6 +365,16 @@ async function runMatrix(tx, req, readPermissions, body, { exportMode }) {
     extras.activityCoverage = await loadVerificationActivityCoverage(tx, req, candidates, readPermissions);
   }
   extras.openDefects = await openDefectCounts(tx, pid, reqIds);
+  if (spec.rows !== 'chain')
+    Object.assign(
+      extras,
+      await itemFlags(
+        tx,
+        pid,
+        reqIds,
+        g.tests.map((t) => t.id),
+      ),
+    );
   if (wantsLifecycle && lifecycle) {
     const select = { id: true, type: true, workflowState: true, approvalStatus: true };
     const [rs, ts] = await Promise.all([
@@ -592,6 +631,11 @@ export function linkMatrixRouter() {
         (tx) =>
           withMatrixReadScope(tx, req, READ_ANY, async (readPermissions) => {
             const out = await runMatrix(tx, req, readPermissions, body, { exportMode: true });
+            // Use the effective scope including the pair and any expanded children.
+            if (out.m.meta.documentIds.length) {
+              const { assertDocumentExport } = await import('./documentExportAccess.js');
+              await assertDocumentExport(tx, req, out.m.meta.documentIds);
+            }
             // Rebuild from the authorized snapshot. A stale selection must never widen the export.
             if (body.selectedRowKeys) {
               out.m.rows = out.m.rows.filter((r) => body.selectedRowKeys.has(r.rowKey));
@@ -603,7 +647,7 @@ export function linkMatrixRouter() {
             const { m } = out;
             if (m.rows.length > EXPORT_LIMITS.maxRows)
               throw bad(
-                `Bağ matrisi için ${m.rows.length} satır üretilecek. En fazla ${EXPORT_LIMITS.maxRows} satır dışa aktarılabilir. ` +
+                `Bağlantı matrisi için ${m.rows.length} satır üretilecek. En fazla ${EXPORT_LIMITS.maxRows} satır dışa aktarılabilir. ` +
                   'Kapsamı ya da süzgeci daraltın.',
                 413,
                 'EXPORT_ROW_LIMIT',
@@ -619,9 +663,18 @@ export function linkMatrixRouter() {
               tx.project.findUnique({ where: { id: pid }, select: { name: true } }),
               out.spec.preset === 'tidm'
                 ? tx.documentType.findMany({
-                    where: { projectId: pid, role: { in: ['customer', 'system'] } },
+                    where: { projectId: pid },
                     orderBy: [{ sortIndex: 'asc' }, { createdAt: 'asc' }],
-                    select: { key: true, role: true, name: true, shortCode: true, isActive: true, dedicated: true },
+                    select: {
+                      key: true,
+                      role: true,
+                      generated: true,
+                      features: true,
+                      name: true,
+                      shortCode: true,
+                      isActive: true,
+                      dedicated: true,
+                    },
                   })
                 : [],
             ]);
@@ -630,19 +683,17 @@ export function linkMatrixRouter() {
         TX,
       );
       const { g, m, spec, preset, view } = run;
-      const stamp = new Date().toISOString().slice(0, 10);
+      const stamp = localDay();
       const presetLabel = preset?.key ? (en ? PRESETS[preset.key].labelEn : PRESETS[preset.key].labelTr) : null;
-      const title = body.title || view?.name || presetLabel || (en ? 'Link matrix' : 'Bağ matrisi');
+      const title = body.title || view?.name || presetLabel || (en ? 'Link matrix' : 'Bağlantı matrisi');
       let subtitle = run.project?.name || '';
       if (spec.preset === 'tidm') {
         const ids = m.meta.documentIds || [];
-        const exportedDoc = ids.length === 1 ? g.docById.get(ids[0]) : null;
-        const between = [
-          typeLabel(run.docTypes, 'customer', exportedDoc),
-          typeLabel(run.docTypes, 'system', exportedDoc),
-        ]
-          .filter(Boolean)
-          .join(' ↔ ');
+        const { source, system } = complianceLabels(
+          run.docTypes,
+          ids.map((id) => g.docById.get(id)),
+        );
+        const between = [source, system].filter(Boolean).join(' ↔ ');
         subtitle = [between, run.project?.name].filter(Boolean).join(' — ');
       }
       const info = [
@@ -679,13 +730,19 @@ export function linkMatrixRouter() {
                 },
           ),
           message: run.activity
-            ? `Bağ matrisi dışa aktarıldı (${body.format}).`
-            : `Bağ matrisi dışa aktarıldı (${body.format}): ${presetLabel || view?.name || 'özel görünüm'}, ${m.rows.length} satır.`,
+            ? `Bağlantı matrisi dışa aktarıldı (${body.format}).`
+            : `Bağlantı matrisi dışa aktarıldı (${body.format}): ${presetLabel || view?.name || 'özel görünüm'}, ${m.rows.length} satır.`,
         },
       });
+      // Tek dokümanlık kapsamda dosya, dokümanın kodu ve adıyla iner.
+      const only = m.meta.documentIds?.length === 1 ? g.docById.get(m.meta.documentIds[0]) : null;
+      const fileScope = only
+        ? `${safeFileName(only.code)}_${safeFileName(only.title)}`
+        : safeFileName(run.project?.name);
       // Preview text is abbreviated. Never reuse those display limits in a file.
       const fileCtx = {
         ...m.ctx,
+        exportFormat: body.format,
         exportFullText: true,
         g: { ...m.ctx.g, shortText: (item) => m.ctx.g.shortText(item, 0) },
       };
@@ -700,7 +757,7 @@ export function linkMatrixRouter() {
         rows: m.rows,
         valuesOf: (row) => m.columns.map((c) => c.value(row, fileCtx)),
         marking: run.marking,
-        fileBase: `${fileStemOf(spec.preset)}_${safeFileName(run.project?.name)}_${stamp}`,
+        fileBase: `${fileStemOf(spec.preset)}_${fileScope}_${stamp}`,
       });
     }),
   );

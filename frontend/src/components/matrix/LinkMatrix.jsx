@@ -12,6 +12,8 @@
 //      Sütun seçimi, kayıtlı görünüm ve dışa aktarma etkilenmez.
 //    * "Satırlar" yalnız Gereksinim İzlenebilirlik Matrisinde (ya da zincir satırlarında) araç
 //      çubuğundadır; aksi halde sütun seçicinin "Daha fazla" bölümündedir.
+//    * Görünüm kaydetme, ad değiştirme ve silme yalnız seçim kutusunun yanındaki Görünümler menüsündedir.
+//    * Başlıktan sıralama yalnız ekrandadır: adrese, kayıtlı görünüme ve dışa aktarmaya yazılmaz.
 //
 //  Durum (`state`) utils/matrixUrl.parseMatrixSearch biçimindedir: preset, docs, scope, rows, gap,
 //  cols, method, status, warning, responsibleId, q. Denetimli (`state` + `onStateChange`) ya da
@@ -26,26 +28,34 @@
 //  hücreyi düzenler, dışarı tıklamak değişen değeri kaydeder, Esc vazgeçer; ok tuşları hücreler arasında
 //  gezer ve birleştirilmiş ("Her zincir bir satır") hücreleri atlar.
 // ============================================================================
+import { canExportMatrixScope } from '../../utils/documentExportScope.js'
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import RichContent from '../rich/RichContent.jsx'
 import { useLang } from '../../context/LanguageContext.jsx'
+import { priorityLabel } from '../../utils/valueLabels.js'
 import ContextActions, { actionTarget } from '../ui/ContextActions.jsx'
 import { useDocumentWindow } from '../../context/DocumentWindow.jsx'
 import { useAuth } from '../../context/AuthContext.jsx'
 import { useAppOptional } from '../../context/AppContext.jsx'
-import { Badge, Button } from '../ui/index.js'
+import { Badge, Button, EmptyState, Skeleton } from '../ui/index.js'
+import ViewMenu from '../common/ViewMenu.jsx'
 import { ErrorBanner, clip } from '../chain/ChainUi.jsx'
 import { COMPLIANCE_TONE, chainErrorText } from '../chain/chainUtils.js'
 import * as chain from '../../services/chainService.js'
-import { matrixErrorText, matrixRequestBody } from '../../services/linkMatrixService.js'
+import { matrixErrorText, matrixRequestBody, scopeOf } from '../../services/linkMatrixService.js'
 import { emptyMatrixState, matrixSearch } from '../../utils/matrixUrl.js'
 import { useProjectAddress } from '../../context/ProjectAddress.jsx'
 import { backParamOf } from '../../utils/linkWorkbench.js'
 import { readPref, useUiPref, writePref } from '../../utils/uiPrefs.js'
 import { registerDirty } from '../../utils/unsavedChanges.js'
 import useReloadOnDataChange from '../../hooks/useReloadOnDataChange.js'
-import useLinkMatrix, { useMatrixCatalogue, useMatrixViews } from '../../hooks/useLinkMatrix.js'
-import MethodCell, { METHOD_FIELD } from './MethodCell.jsx'
+import useDataModel from '../../hooks/useDataModel.js'
+import useLinkMatrix, {
+  useMatrixCatalogue,
+  useMatrixRecords,
+  useMatrixViews,
+} from '../../hooks/useLinkMatrix.js'
+import MethodCell, { METHOD_FIELD, MethodText } from './MethodCell.jsx'
 import { editabilityVerdict } from '../../utils/cellEdit.js'
 import ComplianceStatusCell from './compliance/ComplianceStatusCell.jsx'
 import ComplianceRowEditor from './compliance/ComplianceRowEditor.jsx'
@@ -53,33 +63,50 @@ import ComplianceBulkBar from './compliance/ComplianceBulkBar.jsx'
 import { complianceBody, complianceFailureKind } from './compliance/complianceErrors.js'
 import MatrixToolbar from './MatrixToolbar.jsx'
 import MatrixColumnPicker from './MatrixColumnPicker.jsx'
-import GapChips from './GapChips.jsx'
+import GapFlags from './GapFlags.jsx'
 import { useMatrixMotion } from './useMatrixMotion.js'
 import MatrixExportDialog from './MatrixExportDialog.jsx'
+import ParentItemDialog from './ParentItemDialog.jsx'
 import AttributeManager from '../requirements/AttributeManager.jsx'
 import GapRowActions from './GapRowActions.jsx'
-import { IconEye } from '../common/Icons.jsx'
+import { IconFlag } from '../common/Icons.jsx'
+import { ITEM_ACTION_ICONS } from '../common/actionIcons.js'
+import SortMark from '../common/SortMark.jsx'
 import {
+  canFixGap,
   cellList,
+  cellText,
   chipModel,
   chainSpans,
+  columnLabelOf,
   complianceKeyOf,
   complianceRecordOf,
+  documentsNeeded,
   effectiveScopeKey,
   emptyColumnKeys,
   isAttributeColumn,
   fitColumns,
+  flagText,
   gapActionsOf,
   linkTarget,
   isBuiltinPreset,
   isCodeColumn,
+  isTextColumn,
+  matrixSpecOfView,
   moveCell,
   linkColumnLabel,
+  plannedMethodOfCell,
   plannedMethodOfRow,
-  rowMatches,
+  rowSearchText,
+  rowsModeOf,
+  searchFold,
+  sortRows,
   spanAt,
   stateFromView,
+  testNotNeeded,
+  titleFallback,
   viewPayload,
+  viewSignature,
 } from './matrixModel.js'
 
 const COMPLIANCE_FIELDS = Object.freeze({
@@ -106,10 +133,21 @@ const LINK_COLUMNS = new Map([
   ['level:system.id', 'noChild'],
   ['pair.id', 'noPair'],
 ])
-const LINK_FILTERS = new Set([...LINK_COLUMNS.values(), 'anyGap'])
+// Birleşik süzgeçlerin kapsadığı eksikler.
+const IMPLIED_GAPS = { anyGap: ['noMethod', 'noTest'], noLink: ['noParent', 'noChild', 'noTest'] }
+const LINK_FILTERS = new Set([...LINK_COLUMNS.values(), ...Object.keys(IMPLIED_GAPS)])
+// Dar sütunda sözcük bölünmez: sütun en uzun sözcüğe kadar açılır.
+const PROSE = 'max-w-[44rem] whitespace-pre-line break-words'
+const CODE = 'whitespace-nowrap font-mono font-semibold text-ui-accent-soft-fg'
+// Tek ve iki satırlı hücreler aynı boydadır (45 px). Düğme ve simge, 18 px'lik yazı satırının ortasında durur.
+const CELL = 'h-[45px] border-b border-ui-line text-[12px] leading-[18px] text-ui-text'
+const HEAD =
+  'h-[45px] border-b border-ui-line py-1 pl-3 pr-1 max-sm:pr-3 text-xs font-semibold leading-4 text-ui-text-2 last:pr-4'
+const CONTROL = '-my-[5px] flex h-7 items-center'
+const BANNER = '[&>*]:mx-3 [&>*]:mb-3'
 
 function matchesGap(gaps, gap) {
-  return gaps.includes(gap) || (gaps.includes('anyGap') && (gap === 'noMethod' || gap === 'noTest'))
+  return gaps.includes(gap) || gaps.some((g) => IMPLIED_GAPS[g]?.includes(gap))
 }
 
 function missingLink(row, key, gaps) {
@@ -238,12 +276,15 @@ function CellEditor({ kind, initial, options = [], onCommit, onCancel, label, te
 
 export default function LinkMatrix({
   projectId,
+  documents = [],
+  documentsComplete = true,
   state: controlled,
   defaultState,
   onStateChange,
   defaultPreset = 'dm',
   scopes,
   scopeControl = null,
+  toolsTarget = null,
   includeTests = false,
   embedded = false,
   // Doküman kilidi proje izinlerine ek bir kısıttır. Gezinme ve yorumlar açık kalır.
@@ -251,6 +292,8 @@ export default function LinkMatrix({
   title,
   members: membersProp,
   onOpenItem,
+  panelItemId,
+  focusParentItems = false,
   renderReviewAction,
   openOnEditableClick = true,
   onNavigate,
@@ -258,8 +301,10 @@ export default function LinkMatrix({
 }) {
   const { t, lang } = useLang()
   const { paused, hostRef: windowHost } = useDocumentWindow()
-  const { can, currentUser, isProjectLead } = useAuth()
+  const auth = useAuth()
+  const { can, currentUser, isProjectLead } = auth
   const app = useAppOptional()
+  const { model } = useDataModel()
   const members = useMemo(() => membersProp || app?.assignees || [], [membersProp, app?.assignees])
   const userId = currentUser?.id || null
 
@@ -271,19 +316,47 @@ export default function LinkMatrix({
   )
   const stRef = useRef(st)
   stRef.current = st
+  // Arama kutusu kendi değerini tutar, adres yazma durunca güncellenir. Her tuşta adrese yazmak, geç
+  // gelen eski adres değerini kutuya geri koyup hızlı yazımda harf yutuyordu.
+  const [query, setQuery] = useState(st.q)
+  const typedQuery = useRef(null)
+  const queryTimer = useRef(0)
   const setSt = useCallback(
     (patch) => {
-      const next = { ...stRef.current, ...patch }
+      clearTimeout(queryTimer.current)
+      const typed = typedQuery.current === null ? {} : { q: typedQuery.current }
+      typedQuery.current = null
+      if (patch.q !== undefined) setQuery(patch.q)
+      const next = { ...stRef.current, ...typed, ...patch }
       stRef.current = next
       if (!controlled) setInner(next)
       onStateChange?.(next)
     },
     [controlled, onStateChange],
   )
+  const latestSetSt = useRef(setSt)
+  latestSetSt.current = setSt
+  const typeQuery = (q) => {
+    setQuery(q)
+    typedQuery.current = q
+    clearTimeout(queryTimer.current)
+    queryTimer.current = setTimeout(() => latestSetSt.current({}), 300)
+  }
+  useEffect(() => () => clearTimeout(queryTimer.current), [])
+  // Geri tuşu ya da paylaşılan bağlantı aramayı değiştirirse kutu da değişir.
+  useEffect(() => {
+    if (typedQuery.current === null) setQuery(st.q)
+  }, [st.q])
   const [viewId, setViewId] = useState(null)
+  const [sort, setSort] = useState(null) // { key, desc }
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
   const [pickerOpen, setPickerOpen] = useState(false)
+  const columnsButton = useRef(null)
+  const closePicker = () => {
+    setPickerOpen(false)
+    if (embedded) columnsButton.current?.focus()
+  }
   const [exportOpen, setExportOpen] = useState(false)
   const [attrsOpen, setAttrsOpen] = useState(false)
   const [newAttrKeys, setNewAttrKeys] = useState([]) // eklendi, kataloğa gelmesi bekleniyor
@@ -291,26 +364,39 @@ export default function LinkMatrix({
   const {
     catalogue,
     error: catalogueError,
+    loading: catalogueLoading,
     reload: reloadCatalogue,
   } = useMatrixCatalogue(projectId)
   const savedViews = useMatrixViews(projectId)
+  const { records, verificationUsed } = useMatrixRecords(projectId)
   const catalogueColumns = useMemo(() => catalogue?.columns || [], [catalogue])
   const catalogueSettled = Boolean(catalogue || catalogueError)
 
   // Adresteki `preset` kayıtlı görünüm kimliği olabilir: görünümler gelince açılır.
   const pendingView = st.preset && !isBuiltinPreset(st.preset) ? st.preset : null
   const presetKey = pendingView ? null : st.preset || defaultPreset
-  useEffect(() => {
-    if (paused || !pendingView || !savedViews.loaded || !catalogueSettled) return
-    const view = savedViews.views.find((v) => v.id === pendingView)
-    const applied = view && stateFromView(view, catalogue ? catalogueColumns : null, stRef.current)
-    if (applied) {
+  // Eski görünümde saklı dokümanlar yalnız kapsamı kendi seçicisiyle gösteren sayfada açılır.
+  const withDocs = Boolean(scopeControl)
+  const openView = useCallback(
+    (view) => {
+      const base = stRef.current
+      const columns = catalogue ? catalogueColumns : null
+      const applied = stateFromView(view, columns, base, { withDocs })
+      if (!applied) return false
       setViewId(view.id)
-      setSt({ ...applied.state, q: stRef.current.q })
+      setSort(null)
+      setSt({ ...applied.state, q: typedQuery.current ?? base.q })
       setNotice(
         applied.dropped ? t('matrix.columns.unknownDropped', { count: applied.dropped }) : '',
       )
-    } else {
+      return true
+    },
+    [catalogue, catalogueColumns, withDocs, setSt, t],
+  )
+  useEffect(() => {
+    if (paused || !pendingView || !savedViews.loaded || !catalogueSettled) return
+    const view = savedViews.views.find((v) => v.id === pendingView)
+    if (!view || !openView(view)) {
       setNotice(t('matrix.savedView.notFound'))
       setSt({ preset: defaultPreset })
     }
@@ -320,8 +406,7 @@ export default function LinkMatrix({
     savedViews.loaded,
     savedViews.views,
     catalogueSettled,
-    catalogue,
-    catalogueColumns,
+    openView,
     defaultPreset,
     setSt,
     t,
@@ -331,7 +416,7 @@ export default function LinkMatrix({
     () => catalogue?.presets?.find((p) => p.key === presetKey) || null,
     [catalogue, presetKey],
   )
-  const rowsMode = st.rows || presetDef?.rows || (presetKey === 'gim' ? 'chain' : 'item')
+  const rowsMode = rowsModeOf(st, presetKey, presetDef)
 
   // Adresten gelen ama artık katalogda olmayan sütunlar istekten önce düşer (bildirimle).
   useEffect(() => {
@@ -349,13 +434,27 @@ export default function LinkMatrix({
   )
 
   // --- İstek ------------------------------------------------------------------
-  const body = useMemo(() => {
+  // "Her zincir bir satır" yalnız müşteri dokümanlarından kurulur. Kapsamı başka olan görünümde (eski
+  // kayıtlı görünümler dahil) istek "Kapsam geçersiz" ile dönerdi.
+  const scopeKeyFor = (state) =>
+    presetDef &&
+    rowsModeOf(state, presetKey, presetDef) === 'chain' &&
+    !{ ...presetDef.scope, ...scopeOf(state) }.customer
+      ? 'customer'
+      : state.scope
+  const scopeKey = scopeKeyFor(st)
+  const request = useMemo(() => {
     if (!presetKey || !catalogueSettled) return null
     return matrixRequestBody(
-      { ...st, preset: presetKey },
+      { ...st, scope: scopeKey, preset: presetKey },
       { lang: lang === 'en' ? 'en' : 'tr', includeTests },
     )
-  }, [st, presetKey, catalogueSettled, lang, includeTests])
+  }, [st, scopeKey, presetKey, catalogueSettled, lang, includeTests])
+  // Görünüm doküman bekliyorsa istek gitmez, ekran ne seçileceğini söyler.
+  const docsNeeded = request
+    ? documentsNeeded(presetKey, presetDef, { ...presetDef?.scope, ...request.scope })
+    : 0
+  const body = docsNeeded ? null : request
 
   const plannedKeys = st.cols.length ? st.cols : presetColumns
   const m = useLinkMatrix({
@@ -365,10 +464,43 @@ export default function LinkMatrix({
     withEditability: rowsMode === 'item' && plannedKeys.includes('method.planned'),
   })
   // allColumns: seçili sütunların tümü (seçici, kayıtlı görünüm, dışa aktarma); columns: ekrandakiler.
+  const canExport = Boolean(
+    body &&
+    canExportMatrixScope(
+      projectId,
+      { ...m.scope, ...body.scope },
+      documents,
+      auth,
+      documentsComplete,
+    ),
+  )
   const allColumns = m.columns
   const allKeys = useMemo(() => allColumns.map((c) => c.key), [allColumns])
   const visibleKeys = st.cols.length ? st.cols : allKeys.length ? allKeys : presetColumns
   const shownRowsMode = m.rows || rowsMode
+
+  // --- Kayıtlı görünüm ------------------------------------------------------------
+  // Adres başka bir hazır görünüme geçtiyse seçim biter: eski görünümün üstüne yazılamaz.
+  const activeView =
+    savedViews.views.find((v) => v.id === viewId && matrixSpecOfView(v)?.preset === presetKey) ||
+    null
+  const canEditView = Boolean(
+    activeView &&
+    (savedViews.personalViews.includes(activeView) ||
+      (activeView.scope === 'project' && isProjectLead)),
+  )
+  const savedState =
+    activeView && stateFromView(activeView, catalogue ? catalogueColumns : null).state
+  const signatureOf = (state, cols) =>
+    viewSignature(
+      { ...state, scope: scopeKeyFor(state) },
+      { basePreset: presetKey, rows: rowsModeOf(null, presetKey, presetDef), columns: cols },
+    )
+  const viewDirty = Boolean(
+    savedState &&
+    signatureOf(savedState, savedState.cols) !==
+      signatureOf(st, st.cols.length || savedState.cols.length ? visibleKeys : []),
+  )
 
   const canEditCompliance = !readOnly && can('edit_compliance')
   const canManageAttributes = !readOnly && Boolean(app?.addAttribute) && can('manage_fields')
@@ -394,7 +526,14 @@ export default function LinkMatrix({
     if (kind !== 'method') return Boolean(kind)
     return editabilityVerdict(m.editabilityOf(r.itemId), t, METHOD_FIELD)?.ok !== false
   }
+  // Başlığı boş maddede metnin ilk sözcükleri yazılır. Metin sütunu seçiliyse aynı yazı iki kez çıkmaz.
+  const withTitle = allKeys.includes('item.title') && !allKeys.includes('item.text')
+  const titleOf = useCallback(
+    (r) => (withTitle ? titleFallback(r, records.get(r.itemId)) : ''),
+    [withTitle, records],
+  )
   const keep = new Set([
+    ...(withTitle && m.data.some(titleOf) ? ['item.title'] : []),
     // Filtering for absent links can make the entire selected column empty.
     ...allKeys.filter((key) => matchesGap(st.gap, LINK_COLUMNS.get(key))),
     ...st.cols.filter((k) => !presetColumns.includes(k)),
@@ -409,6 +548,7 @@ export default function LinkMatrix({
     const base = fromDocument ? { doc: st.docs[0] } : {}
     const selection = {
       ...st,
+      q: query,
       preset: presetKey,
       rows: rowsMode,
       cols: columns.map((c) => c.key),
@@ -435,15 +575,20 @@ export default function LinkMatrix({
   const [rowEditor, setRowEditor] = useState(null) // { requirementId, error, draft }
   const [selected, setSelected] = useState(() => new Set())
   const [active, setActive] = useState({ row: 0, col: 0 })
+  const [parentTarget, setParentTarget] = useState(null)
   const bodyKey = body ? JSON.stringify(body) : ''
   const editScope = useRef(0)
   useEffect(() => {
     editScope.current += 1
     setEditing(null)
     setRowEditor(null)
+    setParentTarget(null)
     setSelected(new Set())
     setActive({ row: 0, col: 0 })
   }, [m.accessKey, bodyKey, canEditCompliance, readOnly])
+  useEffect(() => {
+    setExportOpen(false)
+  }, [m.accessKey, bodyKey, canExport])
   useEffect(() => {
     if (!canManageAttributes) setAttrsOpen(false)
   }, [canManageAttributes])
@@ -459,6 +604,7 @@ export default function LinkMatrix({
   }
   const choosePreset = (key) => {
     setViewId(null)
+    setSort(null)
     setNotice('')
     const def = catalogue?.presets?.find((p) => p.key === key)
     const remembered = userId ? readPref(userId, prefName(projectId, key), null) : null
@@ -469,13 +615,6 @@ export default function LinkMatrix({
     // Kapsamı çağıran yönetiyorsa (sayfanın belge seçicisi) "Alt belgeleri de kat" seçimi kalır.
     const keepScope = scopeControl && stRef.current.scope === 'descendants'
     setSt({ preset: key, rows: null, scope: keepScope ? 'descendants' : null, cols })
-  }
-  const chooseView = (view) => {
-    const applied = stateFromView(view, catalogue ? catalogueColumns : null, stRef.current)
-    if (!applied) return
-    setViewId(view.id)
-    setSt({ ...applied.state, q: stRef.current.q })
-    setNotice(applied.dropped ? t('matrix.columns.unknownDropped', { count: applied.dropped }) : '')
   }
   const chooseRows = (rows) => {
     const base = st.cols.length ? st.cols : visibleKeys
@@ -489,9 +628,9 @@ export default function LinkMatrix({
       return
     }
     setNotice('')
-    setViewId(null)
     setSt({ cols })
-    rememberCols(presetKey, cols)
+    // Kayıtlı görünüm açıkken değişiklik o görünümündür, hazır görünümün hatırlanan sütunlarına yazılmaz.
+    if (!activeView) rememberCols(presetKey, cols)
   }
   // Yeni öznitelik, katalog onu tanıyınca tabloya sütun olarak eklenir (önce eklenirse "bulunmayan
   // sütun" sayılıp düşerdi).
@@ -514,9 +653,8 @@ export default function LinkMatrix({
     m.reload()
   }
   const resetCols = () => {
-    setViewId(null)
     setNotice('')
-    rememberCols(presetKey, null)
+    if (!activeView) rememberCols(presetKey, null)
     setSt({ cols: [], rows: null })
   }
   const toggleGap = (gap) =>
@@ -524,13 +662,70 @@ export default function LinkMatrix({
   const toggleStatus = (k) =>
     setSt({ status: st.status.includes(k) ? st.status.filter((x) => x !== k) : [...st.status, k] })
   const resetFilters = () => setSt({ gap: [], status: [] })
-  const saveView = async ({ name, shared }) => {
-    const created = await savedViews.create(
-      viewPayload(st, { name, shared, basePreset: presetKey, columns: visibleKeys }),
+
+  // --- Kayıtlı görünüm menüsü -----------------------------------------------------
+  const viewBody = (extra) =>
+    viewPayload(
+      { ...st, scope: scopeKey },
+      { ...extra, basePreset: presetKey, columns: visibleKeys },
     )
-    if (created?.id) setViewId(created.id)
-    return created
+  // Menü hatanın iletisini yazar: bilinen kodlar kullanıcı metnine çevrilir.
+  const viewAction = async (action) => {
+    try {
+      return await action()
+    } catch (e) {
+      const text =
+        e?.code === 'VIEW_NAME_EXISTS'
+          ? t('err.VIEW_NAME_EXISTS')
+          : chainErrorText(e, t, t('form.saveError'))
+      throw Object.assign(new Error(text), { code: e?.code })
+    }
   }
+  const canShareView = Boolean(address && controlled && presetKey && columns.length)
+  const viewMenu = presetKey && (
+    <ViewMenu
+      selected={activeView}
+      dirty={viewDirty}
+      canEdit={canEditView}
+      canShare={Boolean(isProjectLead)}
+      names={savedViews.views.map((v) => v.name)}
+      note={t('matrix.view.note')}
+      className="rounded-md px-3 text-[13px]"
+      extraItems={
+        canShareView && !toolsTarget
+          ? [
+              {
+                key: 'copyLink',
+                label: t('matrix.share'),
+                icon: <ITEM_ACTION_ICONS.copy size={14} />,
+                disabled: !allColumns.length,
+                onSelect: copyView,
+                testId: 'matrix-share',
+              },
+            ]
+          : []
+      }
+      onSaveAs={(name, { scope }) =>
+        viewAction(async () => {
+          const created = await savedViews.create(viewBody({ name, shared: scope === 'project' }))
+          if (created?.id) setViewId(created.id)
+        })
+      }
+      onSave={() =>
+        viewAction(() => {
+          const { filters, columns } = viewBody()
+          return savedViews.update(activeView.id, { filters, columns })
+        })
+      }
+      onRename={(name) => viewAction(() => savedViews.update(activeView.id, { name }))}
+      onDelete={() =>
+        viewAction(async () => {
+          await savedViews.remove(activeView.id)
+          choosePreset(presetKey)
+        })
+      }
+    />
+  )
 
   const scopeOptions = useMemo(() => {
     if (Array.isArray(scopes)) return scopes
@@ -538,10 +733,60 @@ export default function LinkMatrix({
       ? ['document', 'descendants', 'customer', 'requirements']
       : ['customer', 'requirements', 'project']
   }, [scopes, st.docs.length])
-  const scopeValue = effectiveScopeKey(st, presetDef)
+  const scopeValue = effectiveScopeKey({ ...st, scope: scopeKey }, presetDef)
 
   // --- Satırlar ---------------------------------------------------------------
-  const rows = useMemo(() => m.data.filter((r) => rowMatches(r, st.q)), [m.data, st.q])
+  // Test beklenmeyen maddede boş test hücresi eksik değildir.
+  const testless = useCallback(
+    (r) => shownRowsMode === 'item' && testNotNeeded(r, records.get(r.itemId), verificationUsed),
+    [shownRowsMode, records, verificationUsed],
+  )
+  // Aranan metin satır başına bir kez hazırlanır, her tuşta yalnız karşılaştırma yapılır.
+  const searching = Boolean(query.trim())
+  const searchTexts = useMemo(
+    () => (searching ? m.data.map((r) => rowSearchText(r, t, titleOf(r))) : null),
+    [searching, m.data, t, titleOf],
+  )
+  const found = useMemo(() => {
+    if (!searchTexts) return m.data
+    const needle = searchFold(query.trim())
+    return m.data.filter((_, i) => searchTexts[i].includes(needle))
+  }, [m.data, searchTexts, query])
+  // Zincirde hücreler birleştiği için sıralama yalnız madde satırlarındadır.
+  const sortable = shownRowsMode === 'item'
+  const sorted = sortable && sort && columns.some((c) => c.key === sort.key) ? sort : null
+  const rows = useMemo(() => {
+    if (!sorted) return found
+    const { key, desc } = sorted
+    const textOf = (r) =>
+      cellText(r.cells?.[key], key, t) ||
+      (key === 'item.title' && titleOf(r)) ||
+      (key === 'test.id' && testless(r) && t('matrix.cell.notNeeded')) ||
+      ''
+    return sortRows(found, textOf, desc)
+  }, [found, sorted, t, titleOf, testless])
+  const toggleSort = (key) =>
+    setSort(sorted?.key !== key ? { key, desc: false } : sorted.desc ? null : { key, desc: true })
+  const emptyComplianceScope =
+    presetKey === 'tidm' &&
+    shownRowsMode === 'item' &&
+    body?.scope?.documentIds?.length > 0 &&
+    m.summary?.requirements === 0 &&
+    !st.method
+  const panelOutsideResults =
+    panelItemId &&
+    m.ready &&
+    !m.loading &&
+    !m.error &&
+    Boolean(searching || st.status.length || st.gap.length) &&
+    !rows.some((r) => r.itemId === panelItemId)
+  // Yalnız güncel, okunabilir satırdaki bağ geçerli. Ayrıntı, satır seçimini ve adresi değiştirmez.
+  const focusedParent =
+    focusParentItems && parentTarget && m.accessReady && parentTarget.accessKey === m.accessKey
+      ? rows
+          .find((r) => r.rowKey === parentTarget.rowKey)
+          ?.refs?.[parentTarget.column]?.find((ref) => ref.id === parentTarget.id)
+      : null
   const spans = useMemo(
     () => (shownRowsMode === 'chain' ? chainSpans(rows) : null),
     [rows, shownRowsMode],
@@ -551,14 +796,30 @@ export default function LinkMatrix({
   // Eksik satırı "Bağ kur": belge çifti, bağ tipi / yönü ve dönüş yeri (bu sayfa) tezgâha taşınır.
   const back = typeof window !== 'undefined' ? backParamOf(window.location) : ''
   const gapContext = useMemo(
-    () => ({ docs: st.docs, preset: st.preset, back }),
-    [st.docs, st.preset, back],
+    () => ({
+      docs: st.docs,
+      preset: st.preset,
+      back,
+      may: (row, key, gap) =>
+        canFixGap({ model, can, isProjectLead, row, item: records.get(row.itemId), key, gap }),
+    }),
+    [st.docs, st.preset, back, model, can, isProjectLead, records],
   )
-  const actionsOf = useCallback(
-    (r) => (shownRowsMode === 'item' ? gapActionsOf(r, st.gap, gapContext) : []),
-    [shownRowsMode, st.gap, gapContext],
+  const gapsOf = useCallback(
+    (r) =>
+      testless(r)
+        ? {
+            row: { ...r, cells: { ...r.cells, 'gap.noTest': false } },
+            activeGaps: st.gap.filter((gap) => gap !== 'noTest'),
+          }
+        : { row: r, activeGaps: st.gap },
+    [testless, st.gap],
   )
-  const withActions = Boolean(renderReviewAction) || rows.some((r) => actionsOf(r).length > 0)
+  const hasActions = (r) => {
+    const { row, activeGaps } = gapsOf(r)
+    return shownRowsMode === 'item' && gapActionsOf(row, activeGaps, gapContext).length > 0
+  }
+  const withActions = Boolean(renderReviewAction) || rows.some(hasActions)
 
   const labelOfStatus = useCallback((k) => t(`chain.cstatus.${k}`), [t])
   const memberName = (id) => {
@@ -729,9 +990,15 @@ export default function LinkMatrix({
     if (!target || target.closest('[role="grid"]') !== e.currentTarget) return
     const [row, col] = target.dataset.cell.split(':').map(Number)
     const here = { row, col }
+    const parents =
+      focusParentItems && e.key === 'Enter' ? target.querySelectorAll('[data-parent-item]') : null
     if (NAV_KEYS.has(e.key)) {
       e.preventDefault()
       focusCell(moveCell(here, e.key, { rowCount: rows.length, colKeys, spans }))
+    } else if (parents?.length) {
+      e.preventDefault()
+      if (parents.length === 1) parents[0].click()
+      else parents[0].focus()
     } else if (!readOnly && (e.key === 'F2' || e.key === 'Enter')) {
       e.preventDefault()
       setActive(here)
@@ -758,7 +1025,7 @@ export default function LinkMatrix({
   const menuScope = JSON.stringify([
     m.accessKey,
     bodyKey,
-    st.q,
+    query,
     colKeys,
     readOnly,
     canEditCompliance,
@@ -797,6 +1064,7 @@ export default function LinkMatrix({
     return (
       <ContextActions
         key={menuScope}
+        align={withActions ? 'end' : 'start'}
         label={String(
           row.cells?.['item.id'] ||
             row.cells?.['item.clauseNo'] ||
@@ -809,40 +1077,40 @@ export default function LinkMatrix({
               label:
                 !embedded && row.documentId
                   ? en
-                    ? 'Go to Document'
-                    : 'Dokümandaki Yerine Git'
+                    ? 'Go to document'
+                    : 'Dokümandaki yerine git'
                   : en
-                    ? 'Open Item'
-                    : 'Maddeyi Aç',
+                    ? 'Open item'
+                    : 'Maddeyi aç',
               onSelect: () => onOpenItem(row),
             },
           links && {
             key: 'links',
-            label: en ? 'Inspect Links' : 'Bağları İncele',
+            label: en ? 'Inspect links' : 'Bağları incele',
             onSelect: () => onNavigate(links.page, links.search),
           },
-          { key: 'copy', label: en ? 'Copy Cell Value' : 'Hücre Değerini Kopyala', onSelect: copy },
+          { key: 'copy', label: en ? 'Copy cell value' : 'Hücre değerini kopyala', onSelect: copy },
           row.itemId &&
             method >= 0 && {
               key: 'method',
-              label: en ? 'Edit Planned Methods' : 'Planlanan Yöntemleri Düzenle',
+              label: en ? 'Edit planned methods' : 'Planlanan yöntemleri düzenle',
               onSelect: () => edit(method),
             },
           compliance >= 0 &&
             !busyCell && {
               key: 'compliance',
-              label: en ? 'Edit Compliance' : 'Uygunluğu Düzenle',
+              label: en ? 'Edit compliance' : 'Uygunluğu düzenle',
               onSelect: () => edit(compliance),
             },
           rec && {
             key: 'select',
             label: selected.has(rec.requirementId)
               ? en
-                ? 'Deselect Row'
-                : 'Satır Seçimini Kaldır'
+                ? 'Deselect row'
+                : 'Satır seçimini kaldır'
               : en
-                ? 'Select for Bulk Compliance'
-                : 'Toplu Uygunluk İçin Seç',
+                ? 'Select for bulk compliance'
+                : 'Toplu uygunluk için seç',
             onSelect: () => toggleSelected(rec.requirementId),
           },
           emptyKeys.length > 0 && {
@@ -850,9 +1118,9 @@ export default function LinkMatrix({
             label: t(showEmpty ? 'matrix.emptyCols.hide' : 'matrix.emptyCols.show'),
             onSelect: toggleEmptyColumns,
           },
-          {
+          canExport && {
             key: 'export',
-            label: en ? 'Export View to Excel' : 'Görünümü Excel’e Aktar',
+            label: t(embedded ? 'matrix.exportTable' : 'matrix.export.title'),
             onSelect: () => setExportOpen(true),
           },
         ]}
@@ -865,10 +1133,13 @@ export default function LinkMatrix({
     const key = col.key
     if (typeof v === 'boolean') {
       if (!v) return null
-      return key.startsWith('gap.') ? (
-        <Badge tone="warn">{t('matrix.cell.gap')}</Badge>
-      ) : (
-        <Badge tone="info">{t('matrix.cell.yes')}</Badge>
+      if (!key.startsWith('gap.')) return <Badge tone="info">{t('matrix.cell.yes')}</Badge>
+      const flag = flagText(key, t)
+      return (
+        <span className={`${CONTROL} justify-center text-ui-warn`} title={flag}>
+          <IconFlag size={16} />
+          <span className="sr-only">{flag}</span>
+        </span>
       )
     }
     if (typeof v === 'number')
@@ -885,8 +1156,16 @@ export default function LinkMatrix({
         </Badge>
       )
     }
-    const list = cellList(v)
+    // "Değerlendirilmedi" yandaki uyum durumu sütununda zaten yazar.
+    const list = cellList(v).filter(
+      (w) =>
+        key !== 'compliance.warnings' ||
+        !colKeys.includes('compliance.status') ||
+        complianceKeyOf(w) !== 'not_assessed',
+    )
     if (!list.length) return <span className="text-ui-text-3">—</span>
+    if (key === 'method.effective' && plannedMethodOfCell(v))
+      return <MethodText value={plannedMethodOfCell(v)} />
     if (key === 'compliance.warnings')
       return (
         <div className="flex flex-wrap gap-1">
@@ -897,16 +1176,49 @@ export default function LinkMatrix({
           ))}
         </div>
       )
-    const refs = key !== 'item.id' && key.endsWith('.id') ? row.refs?.[key] || [] : []
+    const parentText = focusParentItems && key === 'parent.text'
+    const parentCode = focusParentItems && (key === 'parent.id' || key === 'parent.all.id')
+    const refs = row.refs?.[key] || []
+    // Üst metinler ve referanslar aynı sırada gelir. Boş metinler indisleri kaydırmamalı.
+    const values = parentText && Array.isArray(v) ? v : list
     const asText = (x, i) => {
-      const s = String(x)
-      const ref = onOpenItem && refs.find((rf) => rf.text_id === s)
-      if (ref)
+      if (x == null || x === '') return null
+      const s = key === 'attr:priority' ? priorityLabel(String(x), t) : String(x)
+      const ref = parentText
+        ? refs.length === values.length && refs[i]
+        : key !== 'item.id' && key.endsWith('.id') && refs.find((rf) => rf.text_id === s)
+      if ((parentCode || parentText) && ref?.id)
         return (
           <button
             key={i}
             type="button"
-            className="ui-focus block whitespace-nowrap font-mono text-[12px] font-semibold text-ui-accent-soft-fg hover:underline"
+            data-parent-item=""
+            data-preserve-case=""
+            aria-haspopup="dialog"
+            title={t('docPage.parent.open', { code: ref.text_id || '' })}
+            className={`ui-focus block rounded text-left hover:underline ${
+              parentText ? `${PROSE} underline decoration-dotted` : CODE
+            }`}
+            onClick={(e) => {
+              e.stopPropagation()
+              e.currentTarget.focus({ preventScroll: true })
+              setParentTarget({
+                accessKey: m.accessKey,
+                rowKey: row.rowKey,
+                column: key,
+                id: ref.id,
+              })
+            }}
+          >
+            {parentText ? clip(s, 280) : s}
+          </button>
+        )
+      if (ref && onOpenItem)
+        return (
+          <button
+            key={i}
+            type="button"
+            className={`ui-focus block rounded hover:underline ${CODE}`}
             onClick={(e) => {
               e.stopPropagation()
               onOpenItem({
@@ -925,14 +1237,15 @@ export default function LinkMatrix({
           key={i}
           title={s.length > 280 ? s : undefined}
           className={
-            isCodeColumn(key) ? 'whitespace-nowrap' : 'whitespace-pre-line [overflow-wrap:anywhere]'
+            /\.id$/.test(key) ? CODE : isCodeColumn(key) ? 'whitespace-nowrap font-mono' : PROSE
           }
         >
           {key === 'chain.path' ? <TracePath path={clip(s, 280)} /> : clip(s, 280)}
         </div>
       )
     }
-    return <>{list.map(asText)}</>
+    // Kod düğmesi 24 px'tir; ilki yazı satırlarıyla aynı ortada durur.
+    return <div className="[&:has(>button)]:-my-[3px]">{values.map(asText)}</div>
   }
 
   const renderEditor = (row, col) => {
@@ -977,12 +1290,25 @@ export default function LinkMatrix({
   const renderCell = (row, rowIndex, col, colIndex, menu) => {
     const span = spanAt(spans, rowIndex, col.key)
     if (span === 0) return null
+    const top = tall || span > 1
     const kind = editKindOf(row, col)
     const isActive = pos.row === rowIndex && pos.col === colIndex
     const isEditing =
       kind === 'compliance' && editing && editing.rowKey === row.rowKey && editing.key === col.key
+    const value = row.cells?.[col.key]
+    const blank = !cellList(value).length
+    const notNeeded =
+      ((col.key === 'test.id' && blank) || (col.key === 'gap.noTest' && value === true)) &&
+      testless(row)
     let content
-    if (isMethodCell(row, col))
+    if (notNeeded)
+      content =
+        col.key === 'gap.noTest' && colKeys.includes('test.id') ? null : (
+          <span className="text-ui-text-3">{t('matrix.cell.notNeeded')}</span>
+        )
+    else if (col.key === 'item.title' && blank && titleOf(row))
+      content = <div className={PROSE}>{titleOf(row)}</div>
+    else if (isMethodCell(row, col))
       content = (
         <MethodCell
           canWrite={!readOnly}
@@ -1018,11 +1344,7 @@ export default function LinkMatrix({
           : ''
       content = (
         <>
-          {title && (
-            <div className="max-w-[44rem] whitespace-pre-line [overflow-wrap:anywhere]">
-              {title}
-            </div>
-          )}
+          {title && <div className={PROSE}>{title}</div>}
           <RichContent
             compact
             html={rich.html}
@@ -1033,14 +1355,14 @@ export default function LinkMatrix({
           />
         </>
       )
-    } else content = renderValue(col, row.cells?.[col.key], row)
+    } else content = renderValue(col, value, row)
     return (
       <td
         key={col.key}
         rowSpan={span > 1 ? span : undefined}
         data-cell={`${rowIndex}:${colIndex}`}
         data-col={col.key}
-        data-mx-missing={missingLink(row, col.key, linkGaps) ? '' : undefined}
+        data-mx-missing={!notNeeded && missingLink(row, col.key, linkGaps) ? '' : undefined}
         data-editable={kind || undefined}
         tabIndex={isActive ? 0 : -1}
         title={kind === 'compliance' && !isEditing ? t('matrix.cell.editHint') : undefined}
@@ -1053,12 +1375,20 @@ export default function LinkMatrix({
           setActive({ row: rowIndex, col: colIndex })
           startEdit(rowIndex, colIndex)
         }}
-        className={`border-b border-r border-ui-line px-1.5 py-1 align-top text-[12px] leading-snug text-ui-text outline-none focus:ring-2 focus:ring-inset focus:ring-ui-accent ${
+        className={`${CELL} ${top ? 'py-[13px] align-top [&_.gx-badge]:-mt-px' : 'py-1 align-middle'} ${
+          colIndex === 0 && !selectable ? 'pl-4' : 'pl-3'
+        } ${colIndex === columns.length - 1 && !withActions ? 'pr-4' : 'pr-1'} focus:bg-ui-surface-2 focus-visible:![outline-offset:-2px] ${
           isCodeColumn(col.key) ? 'whitespace-nowrap' : ''
-        } ${isActive ? 'bg-ui-surface-2' : ''}`}
+        }`}
       >
-        {menu && <span className="float-right ml-1">{menu}</span>}
-        {content}
+        {menu ? (
+          <div className={`flex gap-1 ${top ? 'items-start' : 'items-center'}`}>
+            <div className="min-w-0 flex-1">{content}</div>
+            <span className={`${CONTROL} shrink-0`}>{menu}</span>
+          </div>
+        ) : (
+          content
+        )}
       </td>
     )
   }
@@ -1078,7 +1408,20 @@ export default function LinkMatrix({
     return r ? r.cells?.['item.clauseNo'] || r.cells?.['item.id'] || '' : ''
   }
 
-  const errText = m.error ? matrixErrorText(m.error, t) : ''
+  const linkTypes = catalogue?.linkTypes || null
+  const columnName = (key) => {
+    const col = catalogueColumns.find((c) => c.key === key)
+    return col ? columnLabelOf(col, lang, linkTypes) : ''
+  }
+  const errText = m.error ? matrixErrorText(m.error, t, t('matrix.loadFailed'), columnName) : ''
+  // Kapsamdaki doküman silinmiş ya da görünmez olmuş. Adı ve sayısı söylenmez, yalnız çaresi sunulur.
+  const docLost = Boolean(scopeControl && m.error?.code === 'DOCUMENT_NOT_FOUND')
+  const dropLostDocs = () => {
+    const known = st.docs.filter((id) => documents.some((d) => d.id === id))
+    const docs = documentsComplete && known.length < st.docs.length ? known : []
+    const ofDocs = st.scope === 'document' || st.scope === 'descendants'
+    setSt({ docs, scope: docs.length || !ofDocs ? st.scope : null })
+  }
   const presetLabel = presetKey ? t(`matrix.preset.${presetKey}`) : ''
   const chips = chipModel({
     preset: presetKey,
@@ -1087,12 +1430,15 @@ export default function LinkMatrix({
     gap: st.gap,
     status: st.status,
     complianceColumns: complianceShown,
+    verificationUsed,
   })
   // "Satırlar" yalnız zincir görünümünde araç çubuğunda; diğerlerinde "Daha fazla" bölümünde.
   const rowsInToolbar = presetKey === 'gim' || rowsMode === 'chain'
-  const linkTypes = catalogue?.linkTypes || null
   const headerOf = (c) => linkColumnLabel(c.key, { lang, linkTypes, fallback: c.label }) || c.label
+  // Uzun metinli tabloda hücreler ilk satırdan, öbürlerinde ortadan hizalanır.
+  const tall = columns.some((c) => isTextColumn(c.key))
   const totalColumns = columns.length + (selectable ? 1 : 0) + (withActions ? 1 : 0)
+  const waiting = !m.data.length && (m.loading || catalogueLoading || Boolean(pendingView))
 
   return (
     <div
@@ -1103,7 +1449,7 @@ export default function LinkMatrix({
       data-rows={shownRowsMode}
     >
       {!embedded && (
-        <div className="px-4 pb-2 pt-3">
+        <div className="px-3 pb-2 pt-3">
           <h1 className="text-lg font-bold leading-tight text-ui-text">
             {title || t('matrix.title')}
           </h1>
@@ -1111,27 +1457,57 @@ export default function LinkMatrix({
         </div>
       )}
       <MatrixToolbar
+        flags={
+          <GapFlags
+            total={chips.total}
+            unit={chips.unit}
+            gaps={chips.gaps}
+            statuses={chips.statuses}
+            value={st.gap}
+            statusValue={st.status}
+            onToggleGap={toggleGap}
+            onToggleStatus={toggleStatus}
+            onReset={resetFilters}
+          />
+        }
+        documentTable={embedded}
+        toolsTarget={toolsTarget}
         presets={catalogue?.presets || []}
         views={savedViews.views}
         presetKey={presetKey}
-        viewId={viewId}
+        viewId={activeView?.id || null}
+        viewMenu={viewMenu}
+        viewDirty={viewDirty}
         onPreset={choosePreset}
-        onView={chooseView}
+        onView={openView}
         scopes={scopeOptions}
         scope={scopeValue}
         onScope={(scope) => setSt({ scope })}
         scopeControl={
-          typeof scopeControl === 'function' ? scopeControl({ scope: scopeValue }) : scopeControl
+          typeof scopeControl === 'function'
+            ? scopeControl({
+                scope: scopeValue,
+                required: docsNeeded > 0,
+                pending: catalogueLoading,
+              })
+            : scopeControl
         }
+        scopeRequired={docsNeeded > 0}
         rows={rowsMode}
         onRows={chooseRows}
         showRows={rowsInToolbar}
-        query={st.q}
-        onQuery={(q) => setSt({ q })}
+        query={query}
+        onQuery={typeQuery}
+        filterCount={
+          st.gap.length + st.status.length + Number(st.docs.length > 0) + Number(searching)
+        }
         columnsOpen={pickerOpen}
+        columnsButtonRef={columnsButton}
+        onCloseColumns={closePicker}
         onColumns={() => setPickerOpen((o) => !o)}
-        onExport={() => setExportOpen(true)}
-        onShare={address && controlled && presetKey && columns.length ? copyView : null}
+        // Yüklenirken düğme kapalı durur; sonradan gelip yanındakileri kaydırmaz.
+        onExport={canExport || catalogueLoading ? () => setExportOpen(true) : undefined}
+        onShare={canShareView ? copyView : null}
         exportDisabled={!allColumns.length}
         onReversePair={
           presetKey === 'pair' && st.docs.length === 2
@@ -1141,6 +1517,7 @@ export default function LinkMatrix({
       />
       {pickerOpen && (
         <MatrixColumnPicker
+          key={m.accessKey}
           columns={catalogueColumns}
           value={visibleKeys}
           rows={rowsMode}
@@ -1149,65 +1526,83 @@ export default function LinkMatrix({
           linkTypes={linkTypes}
           onChange={changeCols}
           onReset={resetCols}
-          onSaveView={saveView}
-          canShare={Boolean(isProjectLead)}
           onManageAttributes={canManageAttributes ? () => setAttrsOpen(true) : undefined}
-          onClose={() => setPickerOpen(false)}
+          onClose={closePicker}
+          emptyKeys={emptyKeys}
+          emptyShown={showEmpty}
+          partial={Boolean(m.nextCursor)}
+          onToggleEmpty={toggleEmptyColumns}
         />
       )}
-      <div className="px-4 pb-2">
-        <GapChips
-          total={chips.total}
-          unit={chips.unit}
-          gaps={chips.gaps}
-          statuses={chips.statuses}
-          value={st.gap}
-          statusValue={st.status}
-          onToggleGap={toggleGap}
-          onToggleStatus={toggleStatus}
-          onReset={resetFilters}
-        />
-      </div>
       {notice && (
-        <p role="status" data-testid="matrix-notice" className="mx-4 mb-2 text-[12px] text-ui-info">
+        <p role="status" data-testid="matrix-notice" className="mx-3 mb-3 text-xs text-ui-text-2">
           {notice}
         </p>
       )}
-      {emptyKeys.length > 0 && (
+      {sorted && m.nextCursor && (
         <p
-          data-testid="matrix-empty-cols"
-          className="mx-4 mb-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-ui-text-3"
+          role="status"
+          data-testid="matrix-sort-partial"
+          className="mx-3 mb-3 text-xs text-ui-text-3"
         >
-          <span>
-            {t(
-              showEmpty
-                ? 'matrix.emptyCols.shown'
-                : m.nextCursor
-                  ? 'matrix.emptyCols.hiddenLoaded'
-                  : 'matrix.emptyCols.hidden',
-              {
-                count: emptyKeys.length,
-                names: allColumns
-                  .filter((c) => emptyKeys.includes(c.key))
-                  .map(headerOf)
-                  .join(', '),
-              },
-            )}
-          </span>
-          <Button size="sm" variant="ghost" onClick={toggleEmptyColumns}>
-            <IconEye size={14} />
-            {t(showEmpty ? 'matrix.emptyCols.hide' : 'matrix.emptyCols.show')}
-          </Button>
+          {t('matrix.sort.partial')}
         </p>
       )}
-      <ErrorBanner onDismiss={() => setError('')}>{error}</ErrorBanner>
+      {panelOutsideResults && (
+        <div
+          role="status"
+          data-testid="matrix-panel-filtered"
+          className="mx-3 mb-3 flex flex-wrap items-center gap-2 rounded-md bg-ui-accent-soft px-3 py-2 text-xs text-ui-accent-soft-fg"
+        >
+          {en
+            ? 'The item open in the panel is not among the visible results.'
+            : 'Paneldeki madde şu an görünen sonuçlar arasında yok.'}
+          <button
+            type="button"
+            className="ui-focus rounded font-semibold underline"
+            onClick={() => setSt({ q: '', gap: [], status: [] })}
+          >
+            {en ? 'Clear search and filters' : 'Aramayı ve süzgeçleri temizle'}
+          </button>
+        </div>
+      )}
+      <div className={BANNER}>
+        <ErrorBanner onDismiss={() => setError('')}>{error}</ErrorBanner>
+      </div>
       {errText && (
-        <div data-testid="matrix-error">
-          <ErrorBanner>{errText}</ErrorBanner>
+        <div data-testid="matrix-error" className={BANNER}>
+          <ErrorBanner>
+            {docLost
+              ? t('matrix.docLost')
+              : [...new Set([t('matrix.loadFailed'), errText])].join(' ')}
+            {!docLost && (
+              <button
+                type="button"
+                className="ui-focus ml-2 rounded font-semibold underline"
+                onClick={() => {
+                  if (catalogueError) reloadCatalogue()
+                  m.reload()
+                }}
+                data-testid="matrix-retry"
+              >
+                {t('matrix.retry')}
+              </button>
+            )}
+            {docLost && (
+              <button
+                type="button"
+                className="ui-focus ml-2 rounded font-semibold underline"
+                onClick={dropLostDocs}
+                data-testid="matrix-drop-docs"
+              >
+                {t('matrix.docLost.drop')}
+              </button>
+            )}
+          </ErrorBanner>
         </div>
       )}
       {rowEditor && editorRec && (
-        <div className="mx-4 mb-2" data-testid="compliance-row-editor">
+        <div className="mx-3 mb-3" data-testid="compliance-row-editor">
           <p className="mb-1 text-[12px] font-semibold text-ui-text-2">
             {editorRow.cells?.['item.clauseNo'] || ''} {editorRow.cells?.['item.id'] || ''}
           </p>
@@ -1243,16 +1638,58 @@ export default function LinkMatrix({
         />
       )}
 
-      <div className="isolate min-h-0 min-w-0 max-w-full flex-1 overflow-auto px-4 pb-3">
-        {m.loading && !m.data.length && (
-          <p role="status" data-testid="matrix-loading" className="py-6 text-[13px] text-ui-text-3">
-            {t('matrix.loading')}
-          </p>
+      {/* Yüklenirken kart sayfanın boyundadır; satırlar gelince kenarları yerinden oynamaz. */}
+      <div
+        className={`card isolate mx-3 mb-3 min-h-0 min-w-0 empty:hidden ${
+          waiting ? 'flex-1 overflow-hidden' : 'overflow-auto'
+        } ${rows.length > 0 && columns.length > 0 ? 'mx-table-card' : ''}`}
+      >
+        {docsNeeded > 0 && (
+          <div role="status" data-testid="matrix-docs-needed">
+            <EmptyState
+              illustration="doc"
+              title={t(
+                docsNeeded === 1 || scopeControl
+                  ? 'matrix.docsNeeded.pick'
+                  : 'matrix.docsNeeded.closed',
+              )}
+              hint={t(
+                docsNeeded === 1
+                  ? 'matrix.docsNeeded'
+                  : scopeControl
+                    ? 'matrix.docsNeeded.pair'
+                    : 'matrix.docsNeeded.elsewhere',
+              )}
+            />
+          </div>
+        )}
+        {waiting && (
+          <div role="status" data-testid="matrix-loading">
+            <span className="sr-only">{t('matrix.loading')}</span>
+            {Array.from({ length: 24 }, (_, i) => (
+              <div
+                key={i}
+                className="flex h-[45px] items-center border-b border-ui-line px-4 first:bg-ui-surface-2 last:border-b-0"
+              >
+                <Skeleton className="h-3 w-full" />
+              </div>
+            ))}
+          </div>
         )}
         {m.ready && !m.loading && !m.error && !rows.length && (
-          <p data-testid="matrix-empty" className="py-6 text-[13px] text-ui-text-3">
-            {t('matrix.empty')}
-          </p>
+          <div data-testid="matrix-empty">
+            <EmptyState
+              illustration="search"
+              title={t(emptyComplianceScope ? 'matrix.emptyRequirements' : 'matrix.empty')}
+              action={
+                (searching || st.gap.length > 0 || st.status.length > 0) && (
+                  <Button size="sm" onClick={() => setSt({ q: '', gap: [], status: [] })}>
+                    {t('matrix.empty.clear')}
+                  </Button>
+                )
+              }
+            />
+          </div>
         )}
         {rows.length > 0 && columns.length > 0 && (
           <table
@@ -1264,34 +1701,58 @@ export default function LinkMatrix({
             aria-colcount={totalColumns}
             onKeyDown={onGridKeyDown}
             data-testid="matrix-table"
-            className="w-full border-separate border-spacing-0 border-l border-ui-line"
+            className="w-full border-separate border-spacing-0 [&_th:first-child]:pl-4 [&_th[data-col='child.idText']]:min-w-[13rem] [&_th[data-col='item.text']]:min-w-[13rem] [&_th[data-col='item.title']]:min-w-[8.5rem] [&_th[data-col='item.section']]:min-w-[3.25rem]"
           >
             {/* Ayrık kenarlık başlıkla birlikte sabit kalır. Alt piksel yuvarlamasında da üst çizgi kapanır. */}
-            <thead className="sticky top-0 z-10 bg-ui-surface-2 [box-shadow:0_-2px_0_rgb(var(--ui-surface-2))] [&_th]:border-t [&_th]:bg-ui-surface-2">
+            <thead className="sticky top-0 z-10 bg-ui-surface-2 [box-shadow:0_-2px_0_rgb(var(--ui-surface-2))] [&_th]:bg-ui-surface-2">
               <tr>
-                {selectable && <th className="w-7 border-b border-r border-ui-line" />}
-                {columns.map((c) => (
-                  <th
-                    key={c.key}
-                    scope="col"
-                    data-col={c.key}
-                    className="border-b border-r border-ui-line px-1.5 py-1 text-left text-xs font-bold text-ui-text-2"
-                  >
-                    {headerOf(c)}
-                  </th>
-                ))}
-                {withActions && (
-                  <th className="border-b border-r border-ui-line px-1.5 py-1 text-left text-xs font-bold text-ui-text-2">
-                    {t('matrix.actions')}
-                  </th>
-                )}
+                {selectable && <th className={`${HEAD} w-9`} />}
+                {columns.map((c) => {
+                  const active = sorted?.key === c.key
+                  return (
+                    <th
+                      key={c.key}
+                      scope="col"
+                      data-col={c.key}
+                      aria-sort={
+                        active
+                          ? sorted.desc
+                            ? 'descending'
+                            : 'ascending'
+                          : sortable
+                            ? 'none'
+                            : undefined
+                      }
+                      className={`${HEAD} ${c.key.startsWith('gap.') ? 'text-center' : 'text-left'}`}
+                    >
+                      {sortable ? (
+                        <button
+                          type="button"
+                          onClick={() => toggleSort(c.key)}
+                          data-testid={`sort-${c.key}`}
+                          className="ui-focus group relative inline-flex items-center rounded align-middle hover:text-ui-text [text-align:inherit]"
+                        >
+                          {headerOf(c)}
+                          {/* Ok sütun arasındaki boşlukta durur, sütunu genişletmez. */}
+                          <SortMark
+                            active={active}
+                            desc={sorted?.desc}
+                            className="absolute left-full ml-1"
+                          />
+                        </button>
+                      ) : (
+                        headerOf(c)
+                      )}
+                    </th>
+                  )
+                })}
+                {withActions && <th className={`${HEAD} text-left`}>{t('matrix.actions')}</th>}
               </tr>
             </thead>
             <tbody>
               {rows.map((r, i) => {
                 const rec = selectable ? recordOf(r) : null
                 const selSpan = selectable ? spanAt(spans, i, 'item.id') : 0
-                const acts = withActions ? actionsOf(r) : []
                 const menu = rowMenu(r, i, rec)
                 const menuColumn = withActions
                   ? -1
@@ -1322,10 +1783,12 @@ export default function LinkMatrix({
                     {selectable && selSpan > 0 && (
                       <td
                         rowSpan={selSpan > 1 ? selSpan : undefined}
-                        className="w-7 border-b border-r border-ui-line px-1.5 py-1 align-top"
+                        className={`${CELL} w-9 pl-4 pr-1 ${
+                          tall || selSpan > 1 ? 'py-[13px] align-top' : 'py-1 align-middle'
+                        }`}
                       >
                         {rec && (
-                          <label className="ui-check-hit">
+                          <label className="ui-check-hit -my-[3px] -ml-1">
                             <input
                               type="checkbox"
                               checked={selected.has(rec.requirementId)}
@@ -1342,18 +1805,21 @@ export default function LinkMatrix({
                     )}
                     {columns.map((c, ci) => renderCell(r, i, c, ci, ci === menuColumn && menu))}
                     {withActions && (
-                      <td className="border-b border-r border-ui-line px-1.5 py-1 align-top">
-                        {menu}
-                        {renderReviewAction?.(r)}
-                        {acts.length > 0 && (
-                          <GapRowActions
-                            row={r}
-                            activeGaps={st.gap}
-                            context={gapContext}
-                            projectId={projectId}
-                            onNavigate={onNavigate}
-                          />
-                        )}
+                      <td
+                        className={`${CELL} pl-3 pr-1 ${tall ? 'py-[13px] align-top' : 'py-1 align-middle'}`}
+                      >
+                        <div className={`${CONTROL} gap-1 whitespace-nowrap`}>
+                          {hasActions(r) && (
+                            <GapRowActions
+                              {...gapsOf(r)}
+                              context={gapContext}
+                              projectId={projectId}
+                              onNavigate={onNavigate}
+                            />
+                          )}
+                          {renderReviewAction?.(r)}
+                          <span className="ml-auto flex shrink-0">{menu}</span>
+                        </div>
                       </td>
                     )}
                   </tr>
@@ -1362,39 +1828,51 @@ export default function LinkMatrix({
             </tbody>
           </table>
         )}
-        <div className="mt-2 flex flex-wrap items-center gap-3 text-[12px] text-ui-text-3">
-          {m.ready && (
-            <span data-testid="matrix-total">
-              {st.q.trim()
-                ? t('matrix.shown', { shown: rows.length, count: m.total })
-                : t('matrix.total', { count: m.total })}
-            </span>
-          )}
-          {m.nextCursor && (
-            <Button
-              size="sm"
-              onClick={m.loadMore}
-              loading={m.loadingMore}
-              data-testid="matrix-more"
-            >
-              {t('matrix.more')}
-            </Button>
-          )}
-        </div>
+        {((m.ready && rows.length > 0) || m.nextCursor) && (
+          <div className="sticky left-0 flex min-h-11 w-fit flex-wrap items-center gap-3 px-4 text-xs text-ui-text-3">
+            {m.ready && (
+              <span data-testid="matrix-total">
+                {searching
+                  ? t('matrix.shown', { shown: rows.length, count: m.total })
+                  : t('matrix.total', { count: m.total })}
+              </span>
+            )}
+            {m.nextCursor && (
+              <Button
+                size="sm"
+                onClick={m.loadMore}
+                loading={m.loadingMore}
+                data-testid="matrix-more"
+              >
+                {t('matrix.more')}
+              </Button>
+            )}
+          </div>
+        )}
       </div>
 
       {attrsOpen && canManageAttributes && (
         <AttributeManager open onClose={closeAttributes} onAdded={onAttributeAdded} />
       )}
+      {focusedParent && (
+        <ParentItemDialog
+          key={focusedParent.id}
+          projectId={projectId}
+          actorId={userId}
+          parent={focusedParent}
+          onClose={() => setParentTarget(null)}
+        />
+      )}
       <MatrixExportDialog
-        open={exportOpen}
+        documentTable={embedded}
+        open={canExport && exportOpen}
         onClose={() => setExportOpen(false)}
         projectId={projectId}
         body={body}
         columns={allColumns}
         visibleKeys={columns.map((c) => c.key)}
-        loadedRows={rows}
-        hasSearch={Boolean(st.q?.trim())}
+        loadedRows={found}
+        hasSearch={searching}
         selectedIds={selected}
         presetColumns={presetDef?.exportColumns || null}
         catalogueColumns={catalogueColumns}

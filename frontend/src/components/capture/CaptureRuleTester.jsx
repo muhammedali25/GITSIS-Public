@@ -6,10 +6,12 @@
 // ============================================================================
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLang } from '../../context/LanguageContext.jsx'
+import WorkbookLossNotice from '../importHub/WorkbookLossNotice.jsx'
 import { Badge, Button, Select } from '../ui/index.js'
 import { buildSegments } from '../documents/DocumentTextView.jsx'
 import { ruleLabel } from '../chain/chainUtils.js'
 import { plannedMethodsLabel } from '../../utils/plannedMethods.js'
+import { libraryFile } from '../../utils/libraryFile.js'
 import { getDocumentText } from '../../services/dataService.js'
 import * as svc from '../../services/templateService.js'
 import {
@@ -148,7 +150,7 @@ export default function CaptureRuleTester({
             <option value="">{t('tpl.cap.test.pick')}</option>
             {files.map((d) => (
               <option key={d.id} value={d.id}>
-                {d.fileName}
+                {libraryFile(d, t).fileName}
               </option>
             ))}
           </Select>
@@ -175,6 +177,13 @@ export default function CaptureRuleTester({
 
       <div role="status" aria-live="polite" className="px-3 pt-2">
         {busy && <p className="text-[12px] text-ui-text-3">{t('tpl.cap.test.running')}</p>}
+        {!busy && result?.sourceDocumentId === sourceDocumentId && summary.sheetReview && (
+          <WorkbookLossNotice
+            structure={summary.sheetReview.structure}
+            en={lang === 'en'}
+            preview
+          />
+        )}
         {!busy && result && (
           <p className="text-[12px] text-ui-text-2" data-testid="tester-summary">
             {t('tpl.cap.test.summary', {

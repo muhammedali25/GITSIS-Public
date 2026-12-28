@@ -36,14 +36,18 @@ const motionOk = () =>
   typeof window.matchMedia === 'function' &&
   !prefersReducedMotion()
 
-function snapshot(body) {
+// Grouped document lists share a scroll container and have one tbody per group.
+const rowElements = (body, grouped) =>
+  grouped ? body.querySelectorAll('tbody > tr[data-row-id]') : body.children
+
+function snapshot(body, grouped) {
   if (!body) return null
   const base = body.getBoundingClientRect().top
   const order = []
   const nodes = new Map()
   const tops = new Map()
   const heights = new Map()
-  for (const tr of body.children) {
+  for (const tr of rowElements(body, grouped)) {
     const id = tr.getAttribute && tr.getAttribute('data-row-id')
     if (!id) continue
     const rect = tr.getBoundingClientRect()
@@ -110,7 +114,7 @@ function makeGhost(old, mode, height) {
   return g
 }
 
-export default function useRowMotion({ bodyRef, rows, shown, enabled }) {
+export default function useRowMotion({ bodyRef, rows, shown, enabled, grouped = false }) {
   const st = useRef({
     sig: null,
     snap: null,
@@ -122,7 +126,8 @@ export default function useRowMotion({ bodyRef, rows, shown, enabled }) {
   const s = st.current
   const sig = enabled ? shown.map((r) => r.id).join('|') : ''
   // Çizim aşaması: yeni liste çizilmeden önce eski konumlar / düğümler (DOM henüz eski).
-  if (enabled && sig !== s.sig && !s.snap && motionOk()) s.snap = snapshot(bodyRef.current)
+  if (enabled && s.sig && sig && sig !== s.sig && !s.snap && motionOk())
+    s.snap = snapshot(bodyRef.current, grouped)
 
   useLayoutEffect(() => {
     if (!enabled || typeof window.matchMedia !== 'function') return
@@ -170,7 +175,7 @@ export default function useRowMotion({ bodyRef, rows, shown, enabled }) {
       }, ms)
     }
     const cur = new Map()
-    for (const tr of body.children) {
+    for (const tr of rowElements(body, grouped)) {
       const id = tr.getAttribute && tr.getAttribute('data-row-id')
       if (id) cur.set(id, tr)
     }
@@ -189,6 +194,12 @@ export default function useRowMotion({ bodyRef, rows, shown, enabled }) {
     }
 
     const added = curIds.filter((id) => !prevSet.has(id))
+    // Never clone filtered documents or their controls into a different group.
+    if (grouped) {
+      reorder(body, snap, cur, s.moves)
+      added.slice(0, MAX_FADE_IN).forEach((id) => mark(cur.get(id), 'in', 400))
+      return
+    }
     const removed = prevOrder.filter((id) => !curSet.has(id))
 
     if (!added.length && !removed.length) {

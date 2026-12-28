@@ -13,9 +13,8 @@
 //  pathOf(id): atalar + kalemin kendisi (kökten başlayarak).
 //  Geri al / yinele (oturum boyunca, 50 adım): taşıma, ekleme, bağlama / bağ kaldırma, ad ve alan
 //  düzenleme. Silme geri alınmaz (gerekçeli, etki özetli). Hedefi artık olmayan adım yığından düşer.
-//  Başarısız adım da yığından düşer ve bildirilir. Yinelenen ekleme eski stok no'yu göndermez (PART_NO_RETIRED);
-//  eklemenin geri alınması altına sonradan bir şey asıldıysa reddedilir; stok no düzenlemesinin geri
-//  alınması eski numarayı yeniden vermez, diğer alanları döndürür.
+//  Başarısız adım da yığından düşer ve bildirilir.
+//  Eklemenin geri alınması altına sonradan bir şey asıldıysa reddedilir.
 //
 //  Geçici kimlik: eklenen kalem sunucu yanıtına dek `tmp-N` kimliğiyle görünür; yanıt gelince
 //  gerçek kimliğe döner. `keyOf(id)` çizimde kararlı anahtar verir (kart yeniden kurulmaz,
@@ -30,6 +29,7 @@ import { listSpecDocuments } from '../../services/specDocumentsService.js'
 import {
   createComponent,
   deleteComponent,
+  restoreComponent,
   getComponentDeleteImpact,
   getComponentLevels,
   linkComponentDocuments,
@@ -120,6 +120,7 @@ export function useProductTree(projectId) {
     levelsDefault: false,
     documents: EMPTY,
   })
+  const canArrange = canEdit && state.pilotProject === projectId && Boolean(projectId)
   const itemsRef = useRef(EMPTY)
   const linksRef = useRef(EMPTY)
   const levelsRef = useRef(EMPTY)
@@ -187,6 +188,7 @@ export function useProductTree(projectId) {
       items,
       links: linkRows,
       levels: levelRows,
+      pilotProject: levels.status === 'fulfilled' && levels.value?.canArrange === true ? pid : null,
       levelsDefault: levels.status === 'fulfilled' && levels.value?.isDefault === true,
       documents,
     })
@@ -251,6 +253,7 @@ export function useProductTree(projectId) {
   // --- Taşıma ----------------------------------------------------------------------------------
   const moveRaw = useCallback(
     async (rawId, to, { record = true } = {}) => {
+      if (!canArrange) return false
       const id = rid(rawId)
       const idx = buildIndex(itemsRef.current)
       if (!idx.byId.has(id)) return false
@@ -275,7 +278,7 @@ export function useProductTree(projectId) {
         }
       })
     },
-    [rid, setItems, adoptServerList, pushHistory],
+    [canArrange, rid, setItems, adoptServerList, pushHistory],
   )
 
   // --- Ekleme ----------------------------------------------------------------------------------
@@ -360,9 +363,9 @@ export function useProductTree(projectId) {
     [rid, setItems, pushHistory],
   )
 
-  // --- Silme (geri alınmaz) --------------------------------------------------------------------
+  // --- Silme ve arşivden geri yükleme --------------------------------------------------------------------
   const remove = useCallback(
-    async (rawId, reason, { inline = false } = {}) => {
+    async (rawId, reason, { inline = false, record = true, step } = {}) => {
       const id = rid(rawId)
       const idx = buildIndex(itemsRef.current)
       if (!idx.byId.has(id) || isPending(id)) return false
@@ -374,7 +377,12 @@ export function useProductTree(projectId) {
       setLinks((ls) => ls.filter((l) => !gone.has(l.componentId)))
       return track(async () => {
         try {
-          await deleteComponent(pidRef.current, id, reason)
+          const pid = pidRef.current
+          const deleted = await deleteComponent(pid, id, reason)
+          if (canArrange && pid === pidRef.current && deleted?.archiveId) {
+            if (record) pushHistory({ type: 'remove', id, reason, archiveId: deleted.archiveId })
+            else if (step) step.archiveId = deleted.archiveId
+          }
           return true
         } catch (err) {
           setItems((items) => {
@@ -387,7 +395,25 @@ export function useProductTree(projectId) {
         }
       })
     },
-    [rid, setItems, setLinks],
+    [rid, setItems, setLinks, canArrange, pushHistory],
+  )
+
+  const restore = useCallback(
+    async (archiveId, fromHistory = false) => {
+      if (!canArrange) throw new Error('PERMISSION_DENIED')
+      const pid = pidRef.current
+      const result = await restoreComponent(pid, archiveId)
+      const n = (result?.skipped?.requirements || 0) + (result?.skipped?.documents || 0)
+      if (n) say('pt.restore.skipped', 'info', { n })
+      if (pid !== pidRef.current) return result
+      if (!fromHistory) {
+        histGen.current += 1
+        setHist(emptyHistory())
+      }
+      await load()
+      return result
+    },
+    [canArrange, load],
   )
 
   // --- Belge bağları ---------------------------------------------------------------------------
@@ -511,19 +537,28 @@ export function useProductTree(projectId) {
   const runStep = async (step, dir) => {
     const fwd = dir === 'redo'
     switch (step.type) {
+      case 'remove':
+        if (!fwd) {
+          await restore(step.archiveId, true)
+          return true
+        }
+        if (!exists(step.id)) return 'gone'
+        if (await hangsUnder(step.id)) {
+          say('pt.history.addBusy', 'info')
+          return 'refused'
+        }
+        return remove(step.id, step.reason, { record: false, step })
       case 'move':
         if (!exists(step.id)) return 'gone'
         return moveRaw(step.id, fwd ? step.to : step.from, { record: false })
       case 'create': {
+        if (fwd && step.archiveId) {
+          await restore(step.archiveId, true)
+          return true
+        }
         if (fwd) {
-          // Eski stok no kullanılmış sayılır (PART_NO_RETIRED): numara sunucudan yenisi alınır.
-          const { partNo: oldNo, ...body } = step.body || {}
-          const item = await createRaw(body, { record: false })
-          if (item) {
-            alias.current.set(rid(step.id), item.id)
-            if (oldNo && item.partNo !== oldNo)
-              say('pt.history.partNoChanged', 'info', { from: oldNo, to: item.partNo || '—' })
-          }
+          const item = await createRaw(step.body || {}, { record: false })
+          if (item) alias.current.set(rid(step.id), item.id)
           return Boolean(item)
         }
         if (!exists(step.id)) return 'gone'
@@ -531,19 +566,11 @@ export function useProductTree(projectId) {
           say('pt.history.addBusy', 'info')
           return 'refused'
         }
-        return remove(step.id, t('pt.undo.reason'))
+        return remove(step.id, t('pt.undo.reason'), { record: false, step })
       }
       case 'update': {
         if (!exists(step.id)) return 'gone'
-        let patch = fwd ? step.after : step.before
-        const oldNo = step.before?.partNo
-        if (!fwd && oldNo && 'partNo' in step.before && oldNo !== (step.after?.partNo ?? '')) {
-          // Değiştirilen eski stok no yeniden verilemez: diğer alanlar geri gelir, numara kalır.
-          const { partNo: _kept, ...rest } = patch
-          patch = rest
-          say('pt.history.partNoKept', 'info', { no: oldNo })
-        }
-        return updateRaw(step.id, patch, { record: false })
+        return updateRaw(step.id, fwd ? step.after : step.before, { record: false })
       }
       case 'link':
       case 'unlink': {
@@ -572,7 +599,8 @@ export function useProductTree(projectId) {
     let ok
     try {
       ok = await runStep(taken.step, dir)
-    } catch {
+    } catch (error) {
+      if (taken.step.archiveId && noticed === seen) notifyTreeError(error)
       ok = false
     }
     histBusy.current = false
@@ -581,6 +609,8 @@ export function useProductTree(projectId) {
       return false
     }
     if (!ok || ok === 'refused') {
+      if (taken.step.archiveId && gen === histGen.current)
+        setHist((h) => settle(h, taken.step, dir, false))
       if (noticed === seen) say('pt.history.failed', 'error')
       return false
     }
@@ -644,12 +674,15 @@ export function useProductTree(projectId) {
       docIdsOf,
       componentIdsOf,
       canEdit,
+      canArrange,
       canManageLevels,
+      canConfigureSystemInfo: Boolean(isProjectLead),
       reload: load,
       create: createRaw,
       update: updateRaw,
       move: moveRaw,
       remove,
+      restore,
       deleteImpact,
       suggestPartNo,
       linkDocuments: linkRaw,
@@ -678,12 +711,15 @@ export function useProductTree(projectId) {
       docIdsOf,
       componentIdsOf,
       canEdit,
+      canArrange,
       canManageLevels,
+      isProjectLead,
       load,
       createRaw,
       updateRaw,
       moveRaw,
       remove,
+      restore,
       deleteImpact,
       suggestPartNo,
       linkRaw,

@@ -7,13 +7,16 @@
 //  yoktur. Kaydın her bağı bu TEK listededir (sözlük terimleri ve özel bağ tipleri
 //  yalnız varsa ayrı bölüm olur) ve buradan koparılır. "Bağ ekle" yalnız ekleme
 //  formunu (LinkManager, panelin İÇİNDE) açar;
-//  koparma ikonu yalnız sunucunun izin vereceği bağda çıkar. "Etki analizi" sekmenin sonundadır.
+//  koparma ikonu yalnız sunucunun izin vereceği bağda çıkar, onay ya da sahiplik engelinde nedeni yazar.
+//  "Etki analizi" sekmenin sonundadır.
 // ============================================================================
-import { useMemo, useState } from 'react'
+import { TOOL_ICONS } from '../common/actionIcons.js'
+import { useEffect, useMemo, useState } from 'react'
 import { getModel } from '../../utils/dataModelStore.js'
 import { useApp } from '../../context/AppContext.jsx'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { buildLinkIndex, linkSummaryOf } from '../../utils/linkIndex.js'
+import { satisfactionSentence } from '../links/linkFlow.js'
 import { getDisplayLabel } from '../../utils/format.js'
 import LinkManager from '../traceability/LinkManager.jsx'
 import useUnlinkLink from '../traceability/useUnlinkLink.jsx'
@@ -21,13 +24,14 @@ import { LINK_TYPE } from '../../utils/constants.js'
 import ItemChangeRequests from '../changes/ItemChangeRequests.jsx'
 import SuspectClearDialog from '../suspect/SuspectClearDialog.jsx'
 import { canClearLink, clearBody } from '../suspect/suspectUtils.js'
-import { clearSuspectBulk } from '../../services/changeService.js'
+import { clearSuspectBulk, getLinkSuspectCauses } from '../../services/changeService.js'
 import { useAuthOptional } from '../../context/AuthContext.jsx'
 import { emitNotice } from '../../utils/notify.js'
 import { Badge, Button, IconButton, VocabBadge } from '../ui/index.js'
 import { testVerificationOf } from '../../utils/testVerification.js'
 import { hasTestGap, usesActivityStatus } from '../../utils/verification.js'
 import {
+  IconAlert,
   IconArrowDown,
   IconArrowUp,
   IconClose,
@@ -35,7 +39,6 @@ import {
   IconLink,
   IconList,
   IconPlus,
-  IconTarget,
   IconUnlink,
 } from '../common/Icons.jsx'
 
@@ -83,7 +86,7 @@ function Section({ icon, title, count, missing, testKey, children }) {
   )
 }
 
-function Item({ item, onOpen, onUnlink, onSuspect, t }) {
+function Item({ item, sentence, onOpen, onUnlink, blocked, onSuspect, t }) {
   const n = item.node
   // Sözlük terimi panelde açılamaz: düz satır.
   const openable = item.kind !== 'glossary'
@@ -94,9 +97,12 @@ function Item({ item, onOpen, onUnlink, onSuspect, t }) {
     </Badge>
   )
   return (
-    <li className="flex min-w-0 items-center gap-1">
+    <li
+      title={sentence || undefined}
+      className={`flex min-w-0 items-center gap-1 ${blocked || (item.suspect && onSuspect) ? 'flex-wrap' : ''}`}
+    >
       <Body
-        {...(openable ? { type: 'button', onClick: () => onOpen?.(item) } : {})}
+        {...(openable ? { type: 'button', onClick: (e) => onOpen?.(item, e) } : {})}
         data-testid="panel-link-item"
         data-code={n.text_id}
         className={`flex min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 py-1 text-left text-[13px] ${openable ? 'ui-focus hover:bg-ui-surface-2' : ''}`}
@@ -113,18 +119,6 @@ function Item({ item, onOpen, onUnlink, onSuspect, t }) {
           <VocabBadge family="testResult" value={testVerificationOf(n)} />
         )}
       </Body>
-      {/* Şüpheli rozeti o bağın temizleme penceresini açar (Şüpheli bağlar sayfasıyla aynı pencere). */}
-      {item.suspect && onSuspect && (
-        <button
-          type="button"
-          className="ui-focus shrink-0 rounded"
-          onClick={() => onSuspect(item)}
-          aria-label={t('ec.trace.suspectReview', { code: n.text_id || '' })}
-          data-testid="panel-suspect"
-        >
-          {suspectBadge}
-        </button>
-      )}
       {onUnlink && (
         <IconButton
           size="sm"
@@ -136,6 +130,30 @@ function Item({ item, onOpen, onUnlink, onSuspect, t }) {
           <IconUnlink size={14} />
         </IconButton>
       )}
+      {/* O bağın temizleme penceresini açar (Şüpheli Bağlantılar sayfasıyla aynı pencere). */}
+      {item.suspect && onSuspect && (
+        <button
+          type="button"
+          className="ui-focus mx-1.5 flex w-full items-center gap-1.5 rounded bg-ui-warn-bg px-2 py-1 text-left text-xs text-ui-text"
+          onClick={() => onSuspect(item)}
+          aria-label={t('ec.trace.suspectReview', { code: n.text_id || '' })}
+          data-testid="panel-suspect"
+        >
+          <IconAlert size={14} className="shrink-0 text-ui-warn" />
+          <span className="min-w-0 flex-1">{t('shell.trace.suspectAct')}</span>
+          <span className="font-semibold underline">{t('shell.trace.suspectOpen')}</span>
+        </button>
+      )}
+      {blocked && (
+        <p data-testid="panel-unlink-blocked" className="w-full px-1.5 pb-1 text-xs text-ui-text-3">
+          {blocked}
+        </p>
+      )}
+      {sentence && (
+        <span data-testid="panel-link-sentence" data-preserve-case="" className="sr-only">
+          {sentence}
+        </span>
+      )}
     </li>
   )
 }
@@ -144,6 +162,9 @@ export default function LinksTab({
   row,
   subjectKind = 'requirement',
   canManageLinks = false,
+  // { id, kind }: dışarıdan (dokümandaki eksik çipi) istenen ekleme. `id` değişince form açılır.
+  addRequest = null,
+  onAddOpened,
   onOpen,
   onImpact,
   // Verilirse (izin ve kilit çağıranda denetlenir) "Testler" bölümünde "Test yaz" düğmesi çıkar.
@@ -160,9 +181,33 @@ export default function LinksTab({
   const setManaging = (fn) =>
     setManage((m) => ({ open: typeof fn === 'function' ? fn(m.open) : fn, kind: '' }))
   const openAdd = (kind) => setManage({ open: true, kind })
-  // Şüpheli rozetinden açılan temizleme penceresi: { linkId }.
+  const addId = addRequest?.id
+  const addKind = addRequest?.kind || ''
+  useEffect(() => {
+    if (!addId) return
+    setManage({ open: true, kind: addKind })
+    // İstek bir kez kullanılır, sekmeye dönünce form yeniden açılmaz.
+    onAddOpened?.()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [addId, addKind])
+  // Şüpheli satırından açılan temizleme penceresi: { linkId, loading, causes }.
   const [suspectDlg, setSuspectDlg] = useState(null)
-  const { canUnlink, requestUnlink, dialogs } = useUnlinkLink()
+  const suspectLink = suspectDlg?.linkId
+  useEffect(() => {
+    if (!suspectLink) return undefined
+    let stop = false
+    getLinkSuspectCauses(app.projectId, suspectLink)
+      .then((res) => {
+        if (!stop) setSuspectDlg((d) => d && { ...d, loading: false, causes: res?.causes || [] })
+      })
+      .catch(() => {
+        if (!stop) setSuspectDlg((d) => d && { ...d, loading: false, causes: null })
+      })
+    return () => {
+      stop = true
+    }
+  }, [app.projectId, suspectLink])
+  const { canUnlink, blockText, requestUnlink, dialogs } = useUnlinkLink()
   const index = useMemo(
     () => buildLinkIndex({ links, requirements, testCases, glossary }),
     [links, requirements, testCases, glossary],
@@ -219,6 +264,11 @@ export default function LinksTab({
     emitNotice('sx.cleared', 'success', { n: res?.clearedLinks ?? 0, c: res?.causes ?? 0 })
     await app.refresh?.()
   }
+  // Ekleme ile kaldırma ayrı kuraldır: kaldırmada sunucunun satırdaki kararı yeter.
+  const mayUnlink = (link) => canUnlink(link) && (canManageLinks || link.removeBlock === null)
+  // Bağ izni olmayana neden yazılmaz, kaldırma zaten sunulmaz.
+  const unlinkBlock = (link) => (link?.removeBlock === 'permission' ? null : blockText(link))
+  const peopleById = new Map((app.assignees || NONE).map((p) => [p.id, p.name || p.username]))
   const none = <p className="px-1.5 text-[13px] text-ui-text-3">—</p>
   const list = (items) =>
     items.length === 0 ? (
@@ -229,11 +279,22 @@ export default function LinksTab({
           <Item
             key={it.linkId}
             item={it}
+            sentence={satisfactionSentence(
+              linkById.get(it.linkId),
+              (id) => nodes.get(id)?.node.text_id,
+              t,
+            )}
             onOpen={onOpen}
-            onUnlink={canManageLinks && canUnlink(linkById.get(it.linkId)) ? unlinkById : undefined}
+            onUnlink={mayUnlink(linkById.get(it.linkId)) ? unlinkById : undefined}
+            blocked={
+              // Onaylı maddeye bağ eklenemez ama var olan bağın neden kaldırılamadığı yine yazar.
+              canManageLinks || linkById.get(it.linkId)?.removeBlock === 'approved'
+                ? unlinkBlock(linkById.get(it.linkId))
+                : null
+            }
             onSuspect={
               it.suspect && app.projectId && mayClear(it.linkId)
-                ? () => setSuspectDlg({ linkId: it.linkId })
+                ? () => setSuspectDlg({ linkId: it.linkId, loading: true, causes: [] })
                 : undefined
             }
             t={t}
@@ -372,7 +433,7 @@ export default function LinksTab({
       {onImpact && (
         <div className="mt-3">
           <Button size="sm" onClick={() => onImpact(row)} data-testid="panel-impact">
-            <IconTarget size={14} />
+            <TOOL_ICONS.impact size={14} />
             {t('tbl.impact')}
           </Button>
         </div>
@@ -380,7 +441,13 @@ export default function LinksTab({
       {dialogs}
       <SuspectClearDialog
         open={Boolean(suspectDlg)}
-        scope={suspectDlg ? { links: 1, causes: 0 } : null}
+        scope={suspectDlg ? { links: 1 } : null}
+        projectId={app.projectId}
+        loading={Boolean(suspectDlg?.loading)}
+        causes={
+          suspectDlg?.causes?.map((c) => ({ ...c, changedByName: peopleById.get(c.changedBy) })) ??
+          null
+        }
         onClose={() => setSuspectDlg(null)}
         onConfirm={clearSuspect}
       />

@@ -14,6 +14,7 @@ import {
 } from '../../services/auditPackageService.js'
 import { listDocuments } from '../../services/dataService.js'
 import { CLEARANCE_LEVELS, clearanceDisplay } from '../../utils/clearance.js'
+import { libraryFile } from '../../utils/libraryFile.js'
 import { componentKeyOf } from '../../utils/permissions.js'
 import { projectPath } from '../../utils/routes.js'
 import { useAuditAction, useAuditRead } from './auditPackageResources.js'
@@ -234,8 +235,30 @@ function CatalogDialog({ projectId, mode, objective, catalog, onClose, onSaved }
   }
 
   return (
-    <Modal open persistent onClose={close} title={text(titles[mode])} maxWidth="max-w-3xl">
-      <form className="space-y-3" onSubmit={submit}>
+    <Modal
+      open
+      persistent
+      onClose={close}
+      title={text(titles[mode])}
+      maxWidth="max-w-3xl"
+      footer={
+        <>
+          <Button
+            type="submit"
+            form="audit-objective-form"
+            variant={mode === 'delete' ? 'danger' : 'primary'}
+            loading={action.busy}
+            disabled={reason.trim().length < 3}
+          >
+            {text(mode === 'delete' ? 'remove' : 'save')}
+          </Button>
+          <Button onClick={close} disabled={action.busy}>
+            {text('cancel')}
+          </Button>
+        </>
+      }
+    >
+      <form id="audit-objective-form" className="space-y-3" onSubmit={submit}>
         {mode === 'levels' && (
           <label className={fieldStyle}>
             {text('objective.levels')}
@@ -259,19 +282,6 @@ function CatalogDialog({ projectId, mode, objective, catalog, onClose, onSaved }
         )}
         <ReasonInput value={reason} onChange={setReason} />
         <AuditError error={action.error} />
-        <div className="flex gap-2">
-          <Button
-            type="submit"
-            variant={mode === 'delete' ? 'danger' : 'primary'}
-            loading={action.busy}
-            disabled={reason.trim().length < 3}
-          >
-            {text(mode === 'delete' ? 'remove' : 'save')}
-          </Button>
-          <Button onClick={close} disabled={action.busy}>
-            {text('cancel')}
-          </Button>
-        </div>
       </form>
     </Modal>
   )
@@ -429,7 +439,7 @@ function AssessmentForm({ projectId, packageId, objective, statuses, onSaved, on
           <option value="">{text('assessment.noFile')}</option>
           {(files.data || []).map((file) => (
             <option key={file.id} value={file.id}>
-              {file.fileName}
+              {libraryFile(file, t).fileName}
             </option>
           ))}
         </Select>

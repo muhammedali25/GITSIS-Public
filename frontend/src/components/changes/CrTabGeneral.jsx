@@ -1,7 +1,7 @@
 // ============================================================================
-//  CrTabGeneral.jsx — "Genel": alanlar (açıklama, gerekçe, köken, sorumlu, efor / risk notları), ekler
-//  (Belge Kütüphanesi başvurusu), talebin karşı açıldığı ve dahil edildiği baseline. Düzenleme
-//  `PATCH /change-requests/:id` ile; kod değişmez.
+//  CrTabGeneral.jsx — "Genel": alanlar (açıklama, gerekçe, köken, sorumlu), ekler (Belge Kütüphanesi
+//  başvurusu) ve değişikliğin girdiği baseline. Talebin karşı açıldığı baseline ile efor / risk
+//  notları doluysa "Ayrıntı" altındadır. Düzenleme `PATCH /change-requests/:id` ile; kod değişmez.
 // ============================================================================
 import { useEffect, useState } from 'react'
 import { useApp } from '../../context/AppContext.jsx'
@@ -10,12 +10,16 @@ import { Badge, Button, Field, Input, Select } from '../ui/index.js'
 import { CR_CATEGORIES, CR_PRIORITIES, updateChangeRequest } from '../../services/changeService.js'
 import { listDocuments } from '../../services/dataService.js'
 import { formatDateTime } from '../../utils/format.js'
+import { libraryFile } from '../../utils/libraryFile.js'
 import { crErrorText } from './crUtils.js'
 
 function Row({ label, children, testId }) {
   return (
-    <div className="grid gap-1 py-1.5 sm:grid-cols-[170px_1fr]" data-testid={testId}>
-      <dt className="text-xs font-semibold text-ui-text-3">{label}</dt>
+    <div
+      className="grid gap-x-4 gap-y-1 py-3 leading-5 sm:grid-cols-[10rem_1fr]"
+      data-testid={testId}
+    >
+      <dt className="text-[13px] text-ui-text-2">{label}</dt>
       <dd className="min-w-0 whitespace-pre-line break-words text-[13px] text-ui-text">
         {children || <span className="text-ui-text-3">—</span>}
       </dd>
@@ -92,7 +96,7 @@ export default function CrTabGeneral({ projectId, cr, editing, onEditDone, onApp
   if (editing)
     return (
       <form
-        className="max-w-3xl space-y-3"
+        className="space-y-3 rounded-xl border border-ui-line bg-ui-surface shadow-e1 p-4"
         data-testid="cr-edit-form"
         onSubmit={(e) => {
           e.preventDefault()
@@ -179,7 +183,7 @@ export default function CrTabGeneral({ projectId, cr, editing, onEditDone, onApp
                         }))
                       }
                     />
-                    {d.name}
+                    {libraryFile(d, t).fileName}
                   </label>
                 </li>
               ))}
@@ -197,7 +201,7 @@ export default function CrTabGeneral({ projectId, cr, editing, onEditDone, onApp
         )}
         <div className="flex gap-2">
           <Button
-            variant="primary"
+            variant="soft"
             onClick={save}
             loading={busy === 'save'}
             data-testid="cr-edit-save"
@@ -209,8 +213,14 @@ export default function CrTabGeneral({ projectId, cr, editing, onEditDone, onApp
       </form>
     )
 
+  const owner = cr.ownerName || names.get(cr.ownerId)
+  // Boş not okuyana çizilmez. Not yazabilen kişi boşken de "Ayrıntı" altında alanı bulur.
+  const noteKeys = ['effortNotes', 'riskNotes'].filter((k) => canNotes || cr[k]?.trim())
   return (
-    <div className="grid max-w-5xl gap-6 lg:grid-cols-2" data-testid="cr-general">
+    <div
+      className="grid gap-x-8 gap-y-3 rounded-xl border border-ui-line bg-ui-surface shadow-e1 px-4 py-2 lg:grid-cols-2"
+      data-testid="cr-general"
+    >
       <dl className="divide-y divide-ui-line">
         <Row label={t('cr.field.description')}>{cr.description}</Row>
         <Row label={t('cr.field.justification')}>{cr.justification}</Row>
@@ -220,17 +230,16 @@ export default function CrTabGeneral({ projectId, cr, editing, onEditDone, onApp
           {cr.originRef ? ` · ${cr.originRef}` : ''}
         </Row>
         <Row label={t('cr.field.requester')}>{cr.requesterName}</Row>
-        <Row label={t('cr.field.owner')}>{cr.ownerName || names.get(cr.ownerId)}</Row>
+        {owner && <Row label={t('cr.field.owner')}>{owner}</Row>}
         <Row label={t('cr.field.createdAt')}>{formatDateTime(cr.createdAt)}</Row>
       </dl>
       <div className="space-y-3">
         <dl className="divide-y divide-ui-line">
-          <Row label={t('cr.field.raisedAgainst')} testId="cr-raised-against">
-            {baselineText(cr.raisedAgainstBaseline, t)}
-          </Row>
-          <Row label={t('cr.field.incorporated')} testId="cr-incorporated">
-            {baselineText(cr.incorporatedInBaseline, t)}
-          </Row>
+          {cr.incorporatedInBaseline && (
+            <Row label={t('cr.field.incorporated')} testId="cr-incorporated">
+              {baselineText(cr.incorporatedInBaseline, t)}
+            </Row>
+          )}
           <Row label={t('cr.field.attachments')} testId="cr-attachments">
             {(cr.attachments || []).length > 0 && (
               <ul className="flex flex-wrap gap-1.5">
@@ -258,41 +267,68 @@ export default function CrTabGeneral({ projectId, cr, editing, onEditDone, onApp
             </Row>
           )}
         </dl>
-        <div data-testid="cr-notes" className="space-y-2">
-          {['effortNotes', 'riskNotes'].map((k) => (
-            <div key={k}>
-              <label
-                htmlFor={`cr-n-${k}`}
-                className="mb-1 block text-xs font-semibold text-ui-text-2"
-              >
-                {t(`cr.field.${k}`)}
-              </label>
-              <textarea
-                id={`cr-n-${k}`}
-                rows={2}
-                className="input"
-                value={notes[k]}
-                disabled={!canNotes}
-                onChange={(e) => setNotes((n) => ({ ...n, [k]: e.target.value }))}
-              />
+        {(cr.raisedAgainstBaseline || noteKeys.length > 0) && (
+          <details data-testid="cr-general-more">
+            <summary className="ui-focus w-fit cursor-pointer rounded text-xs font-semibold text-ui-text-2">
+              {t('cr.wizard.more')}
+            </summary>
+            <div className="mt-2 space-y-3">
+              {cr.raisedAgainstBaseline && (
+                <dl>
+                  <Row label={t('cr.field.raisedAgainst')} testId="cr-raised-against">
+                    {baselineText(cr.raisedAgainstBaseline, t)}
+                  </Row>
+                </dl>
+              )}
+              {noteKeys.length > 0 && (
+                <div data-testid="cr-notes" className="space-y-2">
+                  {canNotes ? (
+                    noteKeys.map((k) => (
+                      <div key={k}>
+                        <label
+                          htmlFor={`cr-n-${k}`}
+                          className="mb-1 block text-xs font-semibold text-ui-text-2"
+                        >
+                          {t(`cr.field.${k}`)}
+                        </label>
+                        <textarea
+                          id={`cr-n-${k}`}
+                          rows={2}
+                          className="input"
+                          value={notes[k]}
+                          onChange={(e) => setNotes((n) => ({ ...n, [k]: e.target.value }))}
+                        />
+                      </div>
+                    ))
+                  ) : (
+                    <dl className="divide-y divide-ui-line">
+                      {noteKeys.map((k) => (
+                        <Row key={k} label={t(`cr.field.${k}`)}>
+                          {cr[k]}
+                        </Row>
+                      ))}
+                    </dl>
+                  )}
+                  {canNotes && (
+                    <Button
+                      size="sm"
+                      loading={busy === 'notes'}
+                      onClick={() => patch(notes, 'notes')}
+                      data-testid="cr-notes-save"
+                    >
+                      {t('cr.notes.save')}
+                    </Button>
+                  )}
+                  {error && (
+                    <p role="alert" className="text-[13px] font-medium text-ui-err">
+                      {error}
+                    </p>
+                  )}
+                </div>
+              )}
             </div>
-          ))}
-          {canNotes && (
-            <Button
-              size="sm"
-              loading={busy === 'notes'}
-              onClick={() => patch(notes, 'notes')}
-              data-testid="cr-notes-save"
-            >
-              {t('cr.notes.save')}
-            </Button>
-          )}
-          {error && (
-            <p role="alert" className="text-[13px] font-medium text-ui-err">
-              {error}
-            </p>
-          )}
-        </div>
+          </details>
+        )}
       </div>
     </div>
   )

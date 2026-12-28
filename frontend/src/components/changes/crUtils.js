@@ -3,6 +3,7 @@
 //  `allowedActions`'tan eylem çubuğu, derin bağ (URL) ve hata kodu → mesaj anahtarı.
 //  Eylemler YALNIZ sunucunun `allowedActions` listesinden çizilir; burada yetki kuralı yoktur.
 // ============================================================================
+import { summaryCards } from '../impact/impactUtils.js'
 
 /** Durum -> rozet tonu ve simge (renk tek sinyal değil). */
 export const STATUS_VIEW = {
@@ -20,15 +21,14 @@ export const STATUS_VIEW = {
 export const PRIORITY_TONE = { low: 'neutral', medium: 'info', high: 'warn', critical: 'err' }
 
 /**
- * Eylem tanımları. `reason`: gerekçe zorunlu mu (bir işlev: duruma göre). `variant`: düğme biçimi.
- * `decide` karar penceresini açar (POST /decision), `edit` / `impact_analysis` / `delete` ayrı uçlardır.
+ * Eylem tanımları. `reason`: gerekçe zorunlu mu (bir işlev: duruma göre). `variant`: düğme biçimi,
+ * `primary` olan sıradaki adımdır. `edit` / `impact_analysis` / `delete` ayrı uçlardır. Kabul, ret ve
+ * erteleme burada yoktur: hepsi başlığın altındaki karar formundan verilir (CrDecisionForm).
  */
 export const ACTION_SPECS = {
   submit: { variant: 'primary', reason: false },
+  withdraw: { variant: 'secondary', reason: false },
   return: { variant: 'secondary', reason: true },
-  start_analysis: { variant: 'primary', reason: false },
-  reject: { variant: 'danger', reason: true },
-  decide: { variant: 'primary', reason: false, own: true },
   reopen_analysis: { variant: 'secondary', reason: true },
   start_implementation: { variant: 'primary', reason: false },
   mark_implemented: { variant: 'primary', reason: false },
@@ -42,9 +42,8 @@ export const ACTION_SPECS = {
 /** Durum geçişi olan eylemler (POST /transition ile gönderilir). */
 export const TRANSITION_ACTIONS = [
   'submit',
+  'withdraw',
   'return',
-  'start_analysis',
-  'reject',
   'reopen_analysis',
   'start_implementation',
   'mark_implemented',
@@ -58,18 +57,16 @@ export function actionBar(cr) {
   const allowed = new Set(cr?.allowedActions || [])
   const order = [
     'submit',
-    'start_analysis',
-    'impact_analysis',
-    'decide',
     'start_implementation',
     'mark_implemented',
     'verify',
     'close',
-    'return',
-    'reject',
+    'impact_analysis',
     'reopen_analysis',
     'reopen_implementation',
+    'return',
     'edit',
+    'withdraw',
     'delete',
   ]
   return order
@@ -82,6 +79,36 @@ export function actionBar(cr) {
 }
 
 export const isTransition = (action) => TRANSITION_ACTIONS.includes(action)
+
+/** Talep bu arada değişti: güncel hâli yüklenmeli. */
+export const isStale = (err) =>
+  ['VERSION_CONFLICT', 'INVALID_TRANSITION', 'NOT_IN_ANALYSIS'].includes(err?.code)
+
+export const canDecide = (cr) => Boolean(cr?.allowedActions?.includes('decide'))
+export const awaitingDecision = (cr) => ['submitted', 'in_analysis'].includes(cr?.status)
+
+/**
+ * Karar bekleyen talepte sıranın kimde olduğu, tek cümle. Kişi adı yalnız sunucu gönderdiyse yazılır:
+ * talep eden, sorumlu ve yöneticiler dışındaki okuyucuya gelmez (D5).
+ */
+export function turnText(cr, t) {
+  if (!awaitingDecision(cr)) return ''
+  if (canDecide(cr)) return t('cr.turn.you')
+  if (!Array.isArray(cr.deciders)) return t('cr.turn.open')
+  if (!cr.deciders.length) return t('cr.turn.nobody')
+  const names = cr.deciders.slice(0, 3).map((d) => d.name)
+  const more = cr.deciders.length - names.length
+  return t('cr.turn.waiting', { names: names.join(', ') + (more ? ` +${more}` : '') })
+}
+
+/** Etkilenen başka madde yok mu. Görünmeyen ya da sayılmamış bir şey varsa cevap hayırdır. */
+export const noItemAffected = (totals) =>
+  totals?.nodes === 0 && !totals.redacted && !totals.textReferences && !totals.hazards
+
+/** Sayı kartlarında yazacak bir şey yok mu. Sahip sayısı değişen maddenin kendi sahibini de sayar. */
+export const nothingToCount = (totals) =>
+  noItemAffected(totals) &&
+  summaryCards(totals).every((card) => card.key === 'owners' || card.value === 0)
 
 /** Gerekçe geçerli mi (en az 3 harf / rakam). */
 export const reasonOk = (s) => String(s || '').replace(/[^\p{L}\p{N}]/gu, '').length >= 3
@@ -186,6 +213,17 @@ const clip = (s, n) => {
     .replace(/\s+/g, ' ')
     .trim()
   return x.length > n ? `${x.slice(0, n - 1)}…` : x
+}
+
+/**
+ * Başlık yazılmadıysa ilk maddeden kurulur: kodu ile yeni metnin başı, metin yoksa maddenin adı. Kodu da
+ * adı da bilinmeyen maddede nedenin başı kullanılır.
+ */
+export function autoTitle(targets, why = '') {
+  const first = targets?.[0]
+  if (!first) return ''
+  const text = clip(first.intendedChange, 60) || clip(first.title, 120)
+  return [first.code, text !== first.code && text].filter(Boolean).join(': ') || clip(why, 60)
 }
 
 /** Bulgudan "Degisiklik talebi ac": kaynak = gozden gecirme bulgusu, hedef = bulgunun ogesi (yoksa null). */

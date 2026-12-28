@@ -44,21 +44,23 @@ import {
 } from './chainCommon.js';
 import { userPermissions, permits, resolveRequestRole } from './permissions.js';
 import { createCounter, bumpCounter, insertUsedIdentifiers } from './idGen.js';
-import { loadItem, loadItemsBulk, projectMembers } from './reviewCommon.js';
+import { itemDocumentsBulk, loadItem, loadReadableItems, projectMembers } from './reviewCommon.js';
 import { notify } from './notifications.js';
 import { verifySignature } from './signature.js';
 import { createLdapSettingsService } from './ldapSettings.js';
-import { computeImpact, IMPACT_DEFAULT_DEPTH, IMPACT_MAX_DEPTH } from './impactEngine.js';
+import { computeImpact, impactOrigins, IMPACT_DEFAULT_DEPTH, IMPACT_MAX_DEPTH } from './impactEngine.js';
 import { stable } from './docBaselineCapture.js';
 import { normalizeReason, isMeaningfulReason } from './reason.js';
 import { SUSPECT_PROPAGATION_MODES, SUSPECT_MAX_DEPTH_LIMIT } from './suspectEngine.js';
 import { buildTablesDocx } from './docxTables.js';
 import { XlsxStreamWriter, XLSX_STYLE } from './xlsxStream.js';
+import { localMinute } from './localTime.js';
 import { currentClearance, withAccessScope } from './access.js';
-import { getModel, setCurrentModel } from './dataModel.js';
+import { currentModel, getModel, setCurrentModel } from './dataModel.js';
 import { isValidClearanceLevel } from './constants.js';
 import { CR_DECISION_TR } from './trLabels.js';
-import { oversightMember } from './projectRoles.js';
+import { oversightMember, resolveProjectRole } from './projectRoles.js';
+import { MARKS, markText } from './markLabels.js';
 
 const ldapSettings = createLdapSettingsService(prisma);
 
@@ -89,15 +91,22 @@ export const crCode = (seq) => `DT-${String(seq).padStart(3, '0')}`;
 
 /**
  * Izinli gecisler. who: requester | owner | manager (manage_change_requests).
- * reason: gerekce zorunlu mu. Karar gecisleri (in_analysis -> approved |
- * rejected | deferred) yalniz POST /decision ile.
+ * reason: gerekce zorunlu mu. Karar gecisleri (approved | rejected | deferred)
+ * yalniz POST /decision ile. Gonderilmis talepte karar, analizi de baslatir.
  */
 export const CR_TRANSITIONS = [
   { action: 'submit', from: ['draft'], to: 'submitted', who: ['requester', 'manager'], reason: false },
+  { action: 'withdraw', from: ['submitted'], to: 'draft', who: ['requester'], reason: false },
   { action: 'return', from: ['submitted'], to: 'draft', who: ['manager'], reason: true },
   { action: 'start_analysis', from: ['submitted'], to: 'in_analysis', who: ['manager'], reason: false },
   { action: 'reject', from: ['submitted'], to: 'rejected', who: ['manager'], reason: true },
-  { action: 'decide', from: ['in_analysis'], to: 'approved|rejected|deferred', who: ['manager'], reason: true },
+  {
+    action: 'decide',
+    from: ['submitted', 'in_analysis'],
+    to: 'approved|rejected|deferred',
+    who: ['manager'],
+    reason: true,
+  },
   { action: 'reopen_analysis', from: ['deferred'], to: 'in_analysis', who: ['manager'], reason: true },
   {
     action: 'start_implementation',
@@ -187,6 +196,8 @@ async function event(tx, cr, entry) {
       actorId: entry.actorId ?? null,
       actorName: entry.actorName ?? null,
       data: entry.data ?? {},
+      // Aynı işlemde yazılan iki olay (analiz ve karar) sırasını korur.
+      createdAt: new Date(),
     },
   });
 }
@@ -200,9 +211,44 @@ async function auditCr(tx, cr, entry) {
   });
 }
 
-async function managersOf(db, pid) {
+/** Değişiklik taleplerini yöneten etkin üyeler: { id, name }. */
+async function managerPeople(db, pid) {
   const members = await projectMembers(db, pid);
-  return [...members.values()].filter((m) => permits(m.permissions, 'manage_change_requests')).map((m) => m.userId);
+  return [...members.values()]
+    .filter((m) => permits(m.permissions, 'manage_change_requests'))
+    .map((m) => ({ id: m.userId, name: m.name }));
+}
+const managersOf = async (db, pid) => (await managerPeople(db, pid)).map((m) => m.id);
+
+/** Analizi başlatır. Karar gönderilmiş talepte verilince de aynı kayıtlar oluşur. */
+async function startAnalysisTx(tx, cr, actor, actorName, reason = null) {
+  const updated = await tx.changeRequest.update({
+    where: { id: cr.id },
+    data: {
+      status: 'in_analysis',
+      analysisStartedAt: new Date(),
+      ...(cr.ownerId ? {} : { ownerId: actor }),
+      version: { increment: 1 },
+    },
+  });
+  await event(tx, cr, {
+    action: 'start_analysis',
+    fromStatus: cr.status,
+    toStatus: 'in_analysis',
+    reason,
+    actorId: actor,
+    actorName,
+  });
+  await auditCr(tx, cr, {
+    action: 'CHANGE_REQUEST_TRANSITION',
+    actor,
+    field: 'status',
+    oldValue: cr.status,
+    newValue: 'in_analysis',
+    reason,
+    message: `${cr.code}: ${cr.status} -> in_analysis (start_analysis).`,
+  });
+  return updated;
 }
 
 const crTarget = (cr, extra = {}) => ({
@@ -233,7 +279,7 @@ async function resolveTarget(req, pid, t, db = prisma) {
   if (!t || typeof t !== 'object')
     throw bad('Hedef { entityType, entityId } biçiminde olmalıdır.', 400, 'INVALID_TARGET');
   if (!CR_TARGET_TYPES.includes(t.entityType))
-    throw bad(`Hedef tipi geçersiz (${CR_TARGET_TYPES.join(' | ')}).`, 400, 'INVALID_TARGET');
+    throw bad(`Hedef türü geçersiz (${CR_TARGET_TYPES.join(' | ')}).`, 400, 'INVALID_TARGET');
   const item = await loadItem(db, pid, t.entityType, t.entityId);
   const perms = await userPermissions(db, req);
   if (!permits(perms, 'read', item.component ?? null))
@@ -403,15 +449,25 @@ async function crView(req, cr, { full = true } = {}) {
     }),
     prisma.commentThread.count({ where: { projectId: pid, entityType: 'changeRequest', entityId: cr.id } }),
   ]);
-  const items = await loadItemsBulk(
-    prisma,
+  const items = await loadReadableItems(
+    req,
     pid,
     targets.map((t) => ({ entityType: t.entityType, entityId: t.entityId })),
   );
+  const visibleTargetIds = new Set(targets.filter((t) => items.has(`${t.entityType}:${t.entityId}`)).map((t) => t.id));
   const totalImpacts =
     await prisma.$queryRaw`SELECT COUNT(*)::int AS n FROM "ChangeRequestImpact" i WHERE i."changeRequestId" = ${cr.id} AND ${impactPublicationGate(Prisma.sql`i.id`, pid, actorOf(req), currentClearance())}`;
   const proposalLinks = await visibleTargetProposals(prisma, pid, targets, actorOf(req), currentClearance());
   const roles = await rolesOf(req, cr);
+  const { requireFourEyes: fourEyes = false } =
+    (await prisma.project.findUnique({ where: { id: pid }, select: { requireFourEyes: true } })) ?? {};
+  // Kararı verebilecek kişiler. Dört göz açıkken talep eden bu listede yoktur. Kişi adını yalnız talep eden,
+  // sorumlu ve talepleri yönetenler alır (D5); başka okuyucunun yanıtında alan hiç bulunmaz.
+  const involved = roles.requester || roles.owner || roles.manager;
+  const deciders =
+    involved && ['submitted', 'in_analysis'].includes(cr.status)
+      ? (await managerPeople(prisma, pid)).filter((m) => !fourEyes || m.id !== cr.requesterId)
+      : [];
   const userIds = [cr.ownerId, cr.decidedBy].filter(Boolean);
   const users = userIds.length
     ? await prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, name: true } })
@@ -504,22 +560,28 @@ async function crView(req, cr, { full = true } = {}) {
       reason: e.reason,
       actorId: e.actorId,
       actorName: e.actorName,
-      data: e.data,
+      data:
+        e.action === 'targets_added' && Array.isArray(e.data?.targetIds)
+          ? { ...e.data, targetIds: e.data.targetIds.filter((id) => visibleTargetIds.has(id)) }
+          : e.data,
       createdAt: e.createdAt,
     })),
-    allowedActions: allowedActions(cr, roles),
+    allowedActions: allowedActions(cr, roles, { fourEyes }),
+    ...(involved && { deciders }),
     roles,
     closeBlockers: cr.status === 'verified' ? await closeBlockers(prisma, cr) : [],
   };
 }
 
-export function allowedActions(cr, roles) {
+export function allowedActions(cr, roles, { fourEyes = false } = {}) {
   const out = [];
-  for (const t of CR_TRANSITIONS)
+  for (const t of CR_TRANSITIONS) {
+    if (t.action === 'decide' && fourEyes && roles.requester) continue;
     if (t.from.includes(cr.status) && allowedBy(t.who, roles) && !out.includes(t.action)) out.push(t.action);
+  }
   if (cr.status === 'draft' && (roles.requester || roles.manager)) out.push('edit', 'delete');
   else if (SCOPE_EDITABLE.includes(cr.status) && roles.manager) out.push('edit');
-  if (['submitted', 'in_analysis'].includes(cr.status) && roles.manager) out.push('impact_analysis');
+  if (['submitted', 'in_analysis'].includes(cr.status) && (roles.manager || roles.owner)) out.push('impact_analysis');
   return out;
 }
 
@@ -608,7 +670,10 @@ function fieldsFrom(body, { create = false } = {}) {
  *    in_implementation'a gecer.
  *  - Verilmemisse ve proje politikasi `changeRequiresRequest` aciksa: oge imzali
  *    bir belge baseline'indaysa 409 CHANGE_REQUEST_REQUIRED.
- * @returns {Promise<{ cr, target } | null>}
+ *  - Verilmemisse ve `autoLink` ise: ogeyi kapsayan TEK uygulanabilir talep
+ *    kendiliginden baglanir (auto: true). Birden coksa tahmin edilmez.
+ *    Dosyadan gelen degisiklik `autoLink: false` verir: bagi yalniz acik secim kurar.
+ * @returns {Promise<{ cr, target, auto?: boolean } | null>}
  */
 export async function changeRequestGateTx(
   tx,
@@ -616,7 +681,7 @@ export async function changeRequestGateTx(
   pid,
   entityType,
   itemId,
-  { changeRequestId, extendScope = false } = {},
+  { changeRequestId, extendScope = false, autoLink = false } = {},
 ) {
   const actor = actorOf(req);
   if (changeRequestId !== undefined && changeRequestId !== null && changeRequestId !== '') {
@@ -632,7 +697,7 @@ export async function changeRequestGateTx(
     let target = await tx.changeRequestTarget.findFirst({
       where: { changeRequestId: cr.id, entityType, entityId: itemId },
     });
-    const actorName = await authorNameOf(req);
+    const actorName = await authorNameOf(req, tx);
     if (!target) {
       if (!extendScope)
         throw bad(
@@ -665,33 +730,11 @@ export async function changeRequestGateTx(
         message: `${cr.code}: uygulama sırasında kapsam genişletildi (${item.code}).`,
       });
     }
-    if (cr.status === 'approved') {
-      await tx.changeRequest.update({
-        where: { id: cr.id },
-        data: { status: 'in_implementation', implementationStartedAt: new Date(), version: { increment: 1 } },
-      });
-      await event(tx, cr, {
-        action: 'start_implementation',
-        fromStatus: 'approved',
-        toStatus: 'in_implementation',
-        actorId: actor,
-        actorName,
-        data: { automatic: true },
-      });
-      await auditCr(tx, cr, {
-        action: 'CHANGE_REQUEST_TRANSITION',
-        actor,
-        field: 'status',
-        oldValue: 'approved',
-        newValue: 'in_implementation',
-        message: `${cr.code}: uygulama başladı (ilk bağlı değişiklik).`,
-      });
-    }
+    await startImplementationTx(tx, cr, actor, actorName);
     return { cr, target };
   }
   const policy = await tx.$queryRaw`SELECT "changeRequiresRequest" AS on FROM "Project" WHERE id = ${pid}`;
-  if (!policy[0]?.on) return null;
-  const signed = await signedBaselinesContaining(tx, pid, entityType, itemId);
+  const signed = policy[0]?.on ? await signedBaselinesContaining(tx, pid, entityType, itemId) : [];
   if (signed.length)
     throw bad(
       'Bu öğe imzalı bir belge baseline kapsamındadır. Öğeyi değiştirmek için açık ve onaylı bir değişiklik talebi gerekir (changeRequestId).',
@@ -699,7 +742,61 @@ export async function changeRequestGateTx(
       'CHANGE_REQUEST_REQUIRED',
       { signedBaselines: signed.length },
     );
-  return null;
+  return autoLink ? coveringRequestTx(tx, req, pid, entityType, itemId) : null;
+}
+
+/** Onayli talep, ilk bagli degisiklikle uygulamaya gecer. */
+async function startImplementationTx(tx, cr, actor, actorName) {
+  if (cr.status !== 'approved') return;
+  await tx.changeRequest.update({
+    where: { id: cr.id },
+    data: { status: 'in_implementation', implementationStartedAt: new Date(), version: { increment: 1 } },
+  });
+  await event(tx, cr, {
+    action: 'start_implementation',
+    fromStatus: 'approved',
+    toStatus: 'in_implementation',
+    actorId: actor,
+    actorName,
+    data: { automatic: true },
+  });
+  await auditCr(tx, cr, {
+    action: 'CHANGE_REQUEST_TRANSITION',
+    actor,
+    field: 'status',
+    oldValue: 'approved',
+    newValue: 'in_implementation',
+    message: `${cr.code}: uygulama başladı (ilk bağlı değişiklik).`,
+  });
+}
+
+/**
+ * Uygulanabilir talepler ve muaf tutulmamis hedefleri. Iki ayri ust duzey sorgu:
+ * gizlilik ve yayin suzgeci (db.js) kullanicinin goremedigi talebi ve hedefi eler.
+ * @returns {Promise<Array<{ cr, targets: object[] }>>}
+ */
+async function implementableTargetsTx(tx, pid, where) {
+  const crs = await tx.changeRequest.findMany({
+    where: { projectId: pid, status: { in: IMPLEMENTABLE } },
+    orderBy: { seq: 'asc' },
+  });
+  if (!crs.length) return [];
+  const targets = await tx.changeRequestTarget.findMany({
+    where: { ...where, projectId: pid, changeRequestId: { in: crs.map((c) => c.id) }, status: { not: 'waived' } },
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+  });
+  return crs
+    .map((cr) => ({ cr, targets: targets.filter((t) => t.changeRequestId === cr.id) }))
+    .filter((x) => x.targets.length);
+}
+
+/** Ogeyi kapsayan tek uygulanabilir talep; sifir ya da birden coksa null. */
+async function coveringRequestTx(tx, req, pid, entityType, itemId) {
+  const covering = await implementableTargetsTx(tx, pid, { entityType, entityId: itemId });
+  if (covering.length !== 1) return null;
+  const [{ cr, targets }] = covering;
+  await startImplementationTx(tx, cr, actorOf(req), await authorNameOf(req, tx));
+  return { cr, target: targets[0], auto: true };
 }
 
 /** Ogeyi iceren ve imzasi tamamlanmis belge baseline'lari (ham SQL; karar tum baseline'lara gore). */
@@ -762,26 +859,94 @@ export async function changeRequestBlockedIds(db, pid, entityType, ids) {
   return new Set(rows.filter((r) => signed.has(r.snapshotId)).map((r) => r.entityId));
 }
 
-/** Basarili guncellemeden sonra (ayni transaction): hedef uygulandi + olay. */
-export async function markTargetImplementedTx(tx, req, gate, { version }) {
+/**
+ * Basarili guncellemeden sonra (ayni transaction): hedef uygulandi + olay.
+ * `document`: asil dosyasi DOCX / XLSX olan dokumanin kaydi (dugum surumu yoktur).
+ */
+export async function markTargetImplementedTx(tx, req, gate, { version = null, document = null }) {
   if (!gate?.target) return;
   const actor = actorOf(req);
   await tx.changeRequestTarget.update({
     where: { id: gate.target.id },
     data: { status: 'implemented', implementedVersion: version, implementedAt: new Date(), implementedBy: actor },
   });
+  // Kendiliginden baglanan sonraki kayitlar olay gecmisini doldurmaz.
+  if (gate.auto && gate.target.status === 'implemented') return;
   await event(tx, gate.cr, {
     action: 'ITEM_CHANGED',
     actorId: actor,
-    actorName: await authorNameOf(req),
+    actorName: await authorNameOf(req, tx),
     data: {
       targetId: gate.target.id,
       entityType: gate.target.entityType,
       entityId: gate.target.entityId,
       code: gate.target.code,
       version,
+      ...document,
     },
   });
+}
+
+/**
+ * DOCX / XLSX kaydi (euroOffice.js, ayni transaction): dokumanin bekleyen hedefleri
+ * uygulandi olur. Dosyada neyin degistigi bilinmez: dokumani tek talep kapsiyorsa o
+ * baglanir, birden coksa sahibi secer (409 CHANGE_REQUEST_CHOICE; [] = hicbiri).
+ */
+export async function implementDocumentTargetsTx(tx, req, doc, { hash, changeRequestIds }) {
+  if (
+    changeRequestIds !== undefined &&
+    (!Array.isArray(changeRequestIds) ||
+      changeRequestIds.length > 100 ||
+      changeRequestIds.some((id) => typeof id !== 'string'))
+  )
+    throw bad('changeRequestIds en fazla 100 kimlik içeren bir dizi olmalıdır.', 400, 'INVALID_FIELD');
+  const all = await implementableTargetsTx(tx, doc.projectId, { entityType: 'documentNode' });
+  if (!all.length) return;
+  const nodes = await tx.documentNode.findMany({
+    where: {
+      projectId: doc.projectId,
+      documentId: doc.id,
+      id: { in: [...new Set(all.flatMap((x) => x.targets.map((t) => t.entityId)))] },
+    },
+    select: { id: true },
+  });
+  const own = new Set(nodes.map((n) => n.id));
+  const covering = all
+    .map(({ cr, targets }) => ({ cr, targets: targets.filter((t) => own.has(t.entityId)) }))
+    .filter((x) => x.targets.length);
+  const waiting = covering
+    .map(({ cr, targets }) => ({ cr, targets: targets.filter((t) => t.status === 'pending') }))
+    .filter((x) => x.targets.length);
+  if (!waiting.length) return;
+  const waitingIds = new Set(waiting.map((x) => x.cr.id));
+  if (changeRequestIds ? changeRequestIds.some((id) => !waitingIds.has(id)) : covering.length > 1)
+    throw bad(
+      'Bu dokümanı birden çok değişiklik talebi kapsıyor. Kaydın uyguladığı talepleri seçin.',
+      409,
+      'CHANGE_REQUEST_CHOICE',
+      {
+        changeRequests: waiting.map(({ cr, targets }) => ({
+          id: cr.id,
+          code: cr.code,
+          title: cr.title,
+          intendedChange: targets[0].intendedChange,
+        })),
+      },
+    );
+  const chosen = changeRequestIds ? waiting.filter((x) => changeRequestIds.includes(x.cr.id)) : waiting;
+  if (!chosen.length) return;
+  const actor = actorOf(req);
+  const actorName = await authorNameOf(req, tx);
+  const document = {
+    documentId: doc.id,
+    documentCode: doc.code,
+    versionLabel: doc.versionLabel,
+    officeHash: hash,
+  };
+  for (const { cr, targets } of chosen) {
+    await startImplementationTx(tx, cr, actor, actorName);
+    for (const target of targets) await markTargetImplementedTx(tx, req, { cr, target }, { document });
+  }
 }
 
 /** Bir oneri bir talep hedefine bagliysa ve talep uygulanabilirse talebin kimligi. */
@@ -800,38 +965,13 @@ export async function changeRequestForProposal(db, pid, proposalId) {
 // ---------------------------------------------------------------------------
 //  Etki analizi anlik goruntusu
 // ---------------------------------------------------------------------------
-async function originsOf(db, pid, targets) {
-  const origins = [];
-  const nodeIds = targets.filter((t) => t.entityType === 'documentNode').map((t) => t.entityId);
-  const nodes = nodeIds.length
-    ? await db.documentNode.findMany({
-        where: { projectId: pid, id: { in: nodeIds } },
-        select: { id: true, requirementId: true, testCaseId: true },
-      })
-    : [];
-  for (const t of targets) {
-    if (t.entityType === 'requirement') origins.push({ kind: 'requirement', id: t.entityId });
-    else if (t.entityType === 'testcase') origins.push({ kind: 'testcase', id: t.entityId });
-    else {
-      const n = nodes.find((x) => x.id === t.entityId);
-      if (n?.requirementId) origins.push({ kind: 'requirement', id: n.requirementId });
-      else if (n?.testCaseId) origins.push({ kind: 'testcase', id: n.testCaseId });
-    }
-  }
-  const seen = new Set();
-  return origins.filter((o) => !seen.has(o.id) && seen.add(o.id));
-}
-
 async function runAnalysis(req, pid, cr, params) {
-  const targets = await prisma.changeRequestTarget.findMany({ where: { changeRequestId: cr.id } });
-  const all = await originsOf(prisma, pid, targets);
-  const visible = await loadItemsBulk(
-    prisma,
-    pid,
-    all.map((o) => ({ entityType: o.kind, entityId: o.id })),
-  );
-  const origins = all.filter((o) => visible.has(`${o.kind}:${o.id}`));
+  const targets = await prisma.changeRequestTarget.findMany({
+    where: { projectId: pid, changeRequestId: cr.id },
+    select: { entityType: true, entityId: true },
+  });
   const perms = await userPermissions(prisma, req);
+  const { origins, hiddenOrigins, originLimitReached } = await impactOrigins(prisma, pid, targets, perms);
   const result = await computeImpact(prisma, pid, origins, {
     portableCrSnapshot: true,
     direction: params.direction,
@@ -852,7 +992,8 @@ async function runAnalysis(req, pid, cr, params) {
     nodes,
     groups: result.groups,
     sideways: result.sideways,
-    hiddenOrigins: all.length - origins.length,
+    hiddenOrigins,
+    ...(originLimitReached ? { originLimitReached } : {}),
   };
 }
 
@@ -965,16 +1106,16 @@ async function applyTransition(req, pid, crId, action, body = {}) {
   const defs = CR_TRANSITIONS.filter((t) => t.action === action && t.action !== 'decide');
   if (!defs.length) throw bad(`Bilinmeyen geçiş: ${action}.`, 400, 'INVALID_TRANSITION');
   const def = defs.find((t) => t.from.includes(cr0.status));
+  const project = await prisma.project.findUnique({ where: { id: pid }, select: { requireFourEyes: true } });
   if (!def)
     throw bad(`"${action}" geçişi ${cr0.status} durumunda yapılamaz.`, 409, 'INVALID_TRANSITION', {
       status: cr0.status,
-      allowedActions: allowedActions(cr0, roles),
+      allowedActions: allowedActions(cr0, roles, { fourEyes: project?.requireFourEyes }),
     });
   if (!allowedBy(def.who, roles)) throw bad('Bu geçiş için yetkiniz yok.', 403, 'PERMISSION_DENIED', { who: def.who });
   const reason = reasonFrom(body, 'Gerekçe', def.reason);
   const actor = actorOf(req);
   const actorName = await authorNameOf(req);
-  const project = await prisma.project.findUnique({ where: { id: pid }, select: { requireFourEyes: true } });
   let waivers = null;
   const out = await projectTx(pid, async (tx) => {
     const cr = await loadCr(tx, pid, crId);
@@ -982,6 +1123,7 @@ async function applyTransition(req, pid, crId, action, body = {}) {
       throw bad('Talep değişti. Yeniden deneyin.', 409, 'VERSION_CONFLICT', { currentVersion: cr.version });
     if (body.expectedVersion !== undefined && body.expectedVersion !== cr.version)
       throw Object.assign(bad('Talep değişti.', 409, 'VERSION_CONFLICT'), { currentVersion: cr.version });
+    if (action === 'start_analysis') return startAnalysisTx(tx, cr, actor, actorName, reason);
     const data = { status: def.to, version: { increment: 1 } };
     const now = new Date();
     if (action === 'submit') {
@@ -990,10 +1132,6 @@ async function applyTransition(req, pid, crId, action, body = {}) {
       if (!cr.description.trim() && !cr.justification.trim())
         throw bad('Açıklama veya gerekçe zorunludur.', 400, 'DESCRIPTION_REQUIRED');
       data.submittedAt = now;
-    }
-    if (action === 'start_analysis') {
-      data.analysisStartedAt = now;
-      if (!cr.ownerId) data.ownerId = actor;
     }
     if (action === 'start_implementation') data.implementationStartedAt = now;
     if (action === 'mark_implemented') {
@@ -1091,11 +1229,23 @@ async function applyTransition(req, pid, crId, action, body = {}) {
         mailLine: `${cr.code} değişiklik talebi gönderildi (${actorName}).`,
       });
     }
-    if (action === 'start_analysis' && !cr.ownerId && updated.ownerId && updated.ownerId !== actor)
-      await notifyCr(tx, updated, 'change_request_assigned', [updated.ownerId], {
+    if (action === 'return')
+      await notifyCr(tx, updated, 'change_request_returned', [updated.requesterId], {
         actorId: actor,
         actorName,
-        title: `${cr.code} size atandı`,
+        title: `${cr.code} size geri gönderildi: ${cr.title}`,
+        body: reason,
+        mailLine: `${cr.code} değişiklik talebi geri gönderildi (${actorName}).`,
+      });
+    // Geri çekilen talep yöneticilerin iş listesinden düşer, okunmamış bildirimi de kapanır.
+    if (action === 'withdraw')
+      await tx.notification.updateMany({
+        where: {
+          projectId: pid,
+          readAt: null,
+          groupKey: { startsWith: `change-request:change_request_submitted:${cr.id}` },
+        },
+        data: { readAt: now },
       });
     if (action === 'mark_implemented') {
       const managers = await managersOf(tx, pid);
@@ -1594,7 +1744,9 @@ export function changeRequestRouter() {
             reason,
             actorId: actor,
             actorName,
-            data: { codes: rows.map((x) => x.code) },
+            // A heading and text in the same document can have the same code.
+            // Keep the old codes and link to the target rows, never copy their content.
+            data: { codes: rows.map((x) => x.code), ...(!scopeExtension && { targetIds: rows.map((x) => x.id) }) },
           });
           await auditCr(tx, cr, {
             action: 'CHANGE_REQUEST_SCOPE_ADD',
@@ -1785,8 +1937,8 @@ export function changeRequestRouter() {
       const cr0 = await loadCr(prisma, pid, req.params.crId);
       const roles = await rolesOf(req, cr0);
       if (!roles.manager) throw bad('Karar yetkiniz yok (manage_change_requests).', 403, 'PERMISSION_DENIED');
-      if (cr0.status !== 'in_analysis')
-        throw bad(`Karar yalnızca analiz aşamasında verilebilir (${cr0.status}).`, 409, 'INVALID_TRANSITION', {
+      if (!['submitted', 'in_analysis'].includes(cr0.status))
+        throw bad('Karar yalnız gönderilmiş veya analiz aşamasındaki talepte verilebilir.', 409, 'INVALID_TRANSITION', {
           status: cr0.status,
         });
       const b = req.body || {};
@@ -1829,11 +1981,24 @@ export function changeRequestRouter() {
       const actorName = await authorNameOf(req);
       const now = new Date();
       await projectTx(pid, async (tx) => {
-        const cr = await loadCr(tx, pid, cr0.id);
-        if (cr.status !== 'in_analysis')
+        let cr = await loadCr(tx, pid, cr0.id);
+        if (!['submitted', 'in_analysis'].includes(cr.status))
           throw bad('Talep değişti.', 409, 'VERSION_CONFLICT', { currentVersion: cr.version });
         if (b.expectedVersion !== undefined && b.expectedVersion !== cr.version)
           throw Object.assign(bad('Talep değişti.', 409, 'VERSION_CONFLICT'), { currentVersion: cr.version });
+        // Kilit beklenirken rol alınmış, kural açılmış veya analiz kaybolmuş olabilir. İstek önbelleği kullanılmaz.
+        const role = await resolveProjectRole(tx, pid, me);
+        if (!permits(role?.permissions, 'manage_change_requests'))
+          throw bad('Karar yetkiniz yok (manage_change_requests).', 403, 'PERMISSION_DENIED');
+        const rule = await tx.project.findUnique({ where: { id: pid }, select: { requireFourEyes: true } });
+        if (rule?.requireFourEyes && cr.requesterId === me)
+          throw bad('Dört göz ilkesine göre talep sahibi kendi talebine karar veremez.', 403, 'FOUR_EYES');
+        if (decision === 'approved') {
+          const [saved] =
+            await tx.$queryRaw`SELECT COUNT(*)::int AS n FROM "ChangeRequestImpact" WHERE "changeRequestId" = ${cr.id}`;
+          if (!saved?.n) throw bad('Onaydan önce etki analizi kaydedilmelidir.', 409, 'IMPACT_ANALYSIS_REQUIRED');
+        }
+        if (cr.status === 'submitted') cr = await startAnalysisTx(tx, cr, me, actorName);
         const updated = await tx.changeRequest.update({
           where: { id: cr.id },
           data: {
@@ -1874,6 +2039,21 @@ export function changeRequestRouter() {
           body: rationale,
           mailLine: `${cr.code} değişiklik talebi karara bağlandı: ${CR_DECISION_TR[decision]}.`,
         });
+        if (decision === 'approved') {
+          // Icerigi yalniz dokuman sahibi degistirebilir: is ona duyurulur.
+          const pending = await tx.changeRequestTarget.findMany({
+            where: { changeRequestId: cr.id, status: 'pending' },
+            select: { entityType: true, entityId: true },
+          });
+          const docs = await itemDocumentsBulk(tx, pending);
+          const owners = [...docs.values()].map((d) => d.ownerId).filter((id) => id && id !== cr.ownerId);
+          await notifyCr(tx, updated, 'change_request_assigned', owners, {
+            actorId: me,
+            actorName,
+            title: `${cr.code}: dokümanınızda uygulanacak değişiklik var`,
+            body: cr.title,
+          });
+        }
       });
       res.json(await crView(req, await loadCr(prisma, pid, cr0.id)));
     }),
@@ -1886,7 +2066,11 @@ export function changeRequestRouter() {
       const pid = req.params.pid;
       const cr0 = await loadCr(prisma, pid, req.params.crId);
       const roles = await rolesOf(req, cr0);
-      if (!roles.manager) throw bad('Etki analizini yalnızca yönetici kaydedebilir.', 403, 'PERMISSION_DENIED');
+      const mayRecord = (r) => {
+        if (!r.manager && !r.owner)
+          throw bad('Etki analizini talebin sorumlusu veya yönetici kaydedebilir.', 403, 'PERMISSION_DENIED');
+      };
+      mayRecord(roles);
       if (!['submitted', 'in_analysis'].includes(cr0.status))
         throw bad(`Etki analizi yalnızca analiz aşamasında kaydedilebilir (${cr0.status}).`, 409, 'NOT_IN_ANALYSIS');
       const params = analysisParams(req.body);
@@ -1898,6 +2082,8 @@ export function changeRequestRouter() {
           const cr = await loadCr(tx, pid, cr0.id);
           if (!['submitted', 'in_analysis'].includes(cr.status))
             throw bad('Talep analiz aşamasında değil.', 409, 'NOT_IN_ANALYSIS');
+          // Sorumlu bu arada değişmiş olabilir.
+          mayRecord(await rolesOf(req, cr));
           const { data, actorName } = bound
             ? await (await import('./whatIfPublishedImpact.js')).publishedImpact(tx, req, pid, cr, params, true)
             : { data: legacy, actorName: await authorNameOf(req, tx) };
@@ -1915,6 +2101,7 @@ export function changeRequestRouter() {
       const pid = req.params.pid;
       const cr = await loadCr(prisma, pid, req.params.crId);
       const row = await snapshotRow(cr, req.query.seq);
+      await assertImpactReadable(req, row);
       res.json(impactSnapshotView(row));
     }),
   );
@@ -1936,6 +2123,7 @@ export function changeRequestRouter() {
         current = comparison.data;
       } else {
         row = await snapshotRow(cr, req.query.seq);
+        await assertImpactReadable(req, row);
         current = await runAnalysis(req, pid, cr, row.data.params || analysisParams({}));
       }
       res.json({
@@ -1958,7 +2146,7 @@ export function changeRequestRouter() {
       res.json({
         changeRequestId: cr.id,
         code: cr.code,
-        versions: await versionsOf(req, pid, { changeRequestId: cr.id }),
+        versions: await crVersions(req, pid, cr),
       });
     }),
   );
@@ -2006,7 +2194,7 @@ export function changeRequestRouter() {
       const format = String(req.query.format || 'docx');
       if (format !== 'docx') throw bad('format değeri docx olmalıdır.', 400, 'INVALID_FORMAT');
       const view = await crView(req, cr);
-      const versions = await versionsOf(req, pid, { changeRequestId: cr.id });
+      const versions = await crVersions(req, pid, cr);
       const latest = view.impactAnalyses[0]
         ? await snapshotRow(cr, String(view.impactAnalyses[0].seq)).catch(() => null)
         : null;
@@ -2134,7 +2322,33 @@ export async function snapshotRow(cr, seqRaw, db = prisma) {
   return row;
 }
 
+// Frozen ordinary captures can contain both directions under a different reader.
+// Keep the original hash and payload intact. Published scenarios have their own
+// frozen + current scope gate on the request-scoped database client.
+async function assertImpactReadable(req, row) {
+  if (row.data.whatIf) return;
+  const perms = await userPermissions(prisma, req);
+  const model = currentModel();
+  for (const n of [...(row.data.origins ?? []), ...(row.data.nodes ?? [])]) {
+    const component = n.entityType === 'glossary' ? null : model.componentKeyOf(n.entityType, n.type);
+    if (!permits(perms, 'read', component))
+      throw bad('Etki analizi bulunamadı veya erişilemiyor.', 404, 'IMPACT_ANALYSIS_NOT_FOUND');
+  }
+}
+
 function impactSnapshotView(row) {
+  // Earlier captures omitted the code of a hidden hop but retained its IDs.
+  // Mask only the read projection. Validate the original record below.
+  const data = row.data;
+  const nodes = data.nodes?.map((n) => {
+    if (n.reason?.fromCode !== null && !n.path?.some((step) => step.redacted)) return n;
+    const path = n.path?.map((step, i) => (n.path[i - 1]?.redacted && step.linkId ? { ...step, linkId: null } : step));
+    const reason =
+      n.reason && (n.reason.fromCode === null || path?.at(-2)?.redacted)
+        ? { ...n.reason, fromId: null, linkId: null, linkSuspect: false }
+        : n.reason;
+    return { ...n, path, reason };
+  });
   return {
     id: row.id,
     changeRequestId: row.changeRequestId,
@@ -2146,7 +2360,7 @@ function impactSnapshotView(row) {
     createdBy: row.createdBy,
     createdByName: row.createdByName,
     summary: row.summary,
-    data: row.data,
+    data: nodes ? { ...data, nodes } : data,
   };
 }
 
@@ -2223,6 +2437,38 @@ async function versionsOf(req, pid, where) {
     }));
 }
 
+/** Talebin surumleri ve ona baglanan DOCX / XLSX kayitlari (bunlarda oge surumu degil dokuman surumu vardir). */
+async function crVersions(req, pid, cr) {
+  const [versions, events] = await Promise.all([
+    versionsOf(req, pid, { changeRequestId: cr.id }),
+    prisma.changeRequestEvent.findMany({
+      where: { projectId: pid, changeRequestId: cr.id, action: 'ITEM_CHANGED' },
+      orderBy: { createdAt: 'asc' },
+    }),
+  ]);
+  // Bir kayit birden cok hedefi tamamlayabilir: dokuman + dosya basina tek satir.
+  const files = new Map();
+  for (const e of events) {
+    const { documentId, documentCode, versionLabel, officeHash } = e.data || {};
+    const key = `${documentId}:${officeHash}`;
+    if (!officeHash || files.has(key)) continue;
+    files.set(key, {
+      itemKind: 'document',
+      itemId: documentId,
+      code: documentCode,
+      version: null,
+      versionLabel,
+      changedAt: e.createdAt,
+      changedBy: e.actorId,
+      changedByName: e.actorName,
+      changeNote: null,
+      changeRequestId: cr.id,
+      changeRequestCode: cr.code,
+    });
+  }
+  return [...versions, ...files.values()].sort((a, b) => a.changedAt - b.changedAt);
+}
+
 /** Baseline araligi (ya da tarih araligi) degisiklik gunlugu. */
 export async function changeLog(req, pid, q) {
   const bound = async (id, label) => {
@@ -2296,7 +2542,7 @@ export async function changeLog(req, pid, q) {
 }
 
 function changeRequestDocx(v, versions, impact) {
-  const d = (x) => (x ? new Date(x).toISOString().slice(0, 16).replace('T', ' ') : '');
+  const d = localMinute;
   return buildTablesDocx({
     title: `${v.code} — Değişiklik Talebi`,
     subtitle: v.title,
@@ -2384,7 +2630,7 @@ function changeRequestDocx(v, versions, impact) {
         rows: versions.map((x) => [
           x.code || x.itemId,
           x.itemKind,
-          String(x.version),
+          x.version == null ? x.versionLabel || '' : String(x.version),
           d(x.changedAt),
           x.changedByName || '',
           x.changeNote || '',
@@ -2409,6 +2655,6 @@ function changeRequestDocx(v, versions, impact) {
         ]),
       },
     ],
-    marking: `Gizlilik: ${v.clearanceLevel}`,
+    marking: markText(MARKS.tr, v.clearanceLevel),
   });
 }

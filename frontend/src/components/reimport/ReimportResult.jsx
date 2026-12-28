@@ -141,7 +141,7 @@ export default function ReimportResult({ result, onRecheck, busy = false }) {
           <p className="text-[12px] text-ui-text-2">{t('tpl.reimp.cr.hint')}</p>
           <Button
             size="sm"
-            variant="primary"
+            variant="soft"
             loading={busy}
             onClick={onRecheck}
             data-testid="cr-retry-run"

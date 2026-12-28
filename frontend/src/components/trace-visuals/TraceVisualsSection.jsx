@@ -2,6 +2,7 @@
 //  TraceVisualsSection.jsx — İzlenebilirlik sayfasında açılıp kapanan bölüm: bağ grafiği + Sankey.
 //  Ağır parça (grafik) yalnız bölüm açılınca yüklenir ve çizilir (React.lazy + açılış koşulu).
 // ============================================================================
+import Mark from '../common/Mark.jsx'
 import { Suspense, lazy, useState } from 'react'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { useAppOptional } from '../../context/AppContext.jsx'
@@ -23,7 +24,9 @@ export default function TraceVisualsSection() {
         className="ui-focus flex w-full items-center gap-2 text-left"
         data-testid="trace-visuals-toggle"
       >
-        <span aria-hidden="true">{open ? '▾' : '▸'}</span>
+        <span aria-hidden="true">
+          <Mark>{open ? '▾' : '▸'}</Mark>
+        </span>
         <span className="text-sm font-bold text-ui-text">{t('tm.trace.toggle')}</span>
         <span className="text-xs text-ui-text-3">{t('tm.trace.toggleHint')}</span>
       </button>

@@ -14,22 +14,27 @@ import BulkActionBar from '../components/common/BulkActionBar.jsx'
 import BulkLinkModal from '../components/common/BulkLinkModal.jsx'
 import UndoToast from '../components/common/UndoToast.jsx'
 import ReasonModal from '../components/common/ReasonModal.jsx'
-import {
-  IconPlus,
-  IconEdit,
-  IconTrash,
-  IconLink,
-  IconComment,
-} from '../components/common/Icons.jsx'
+import { IconPlus, IconLink } from '../components/common/Icons.jsx'
+import { LIST_HEAD, TAB_STRIP } from '../components/common/pageClasses.js'
+import ContextActions, { actionTarget } from '../components/ui/ContextActions.jsx'
 import CommentsModal from '../components/comments/CommentsModal.jsx'
 import { buildAssignedToCounts } from '../utils/rowIndexes.js'
 import { searchMatches } from '../utils/search.js'
-import { Tabs, tabPanelProps } from '../components/ui/index.js'
+import {
+  Button,
+  EmptyState,
+  Input,
+  SkeletonRows,
+  Tabs,
+  tabPanelProps,
+} from '../components/ui/index.js'
+import LoadError from '../components/common/LoadError.jsx'
 import {
   DocAbbreviations,
   TermUsageModal,
   UndefinedCandidates,
   UnusedTerms,
+  useTermUsageCounts,
 } from '../components/glossary/GlossaryUsage.jsx'
 import { useBulkSelection } from '../hooks/useBulkSelection.js'
 import { useUndoableDelete } from '../hooks/useUndoableDelete.js'
@@ -38,7 +43,8 @@ import useQueryText from '../hooks/useQueryText.js'
 import QueryBar from '../components/query/QueryBar.jsx'
 
 export default function Glossary() {
-  const { glossary, links, bulkRemoveGlossary, restoreDeleted } = useApp()
+  const { projectId, glossary, links, bulkRemoveGlossary, restoreDeleted, loading, loadError } =
+    useApp()
   const { t } = useLang()
   const { can } = useAuth()
   const canAssign = can('link_assigned')
@@ -86,6 +92,9 @@ export default function Glossary() {
 
   const assignCounts = useMemo(() => buildAssignedToCounts(links), [links])
   const assignCount = (id) => assignCounts.get(id) || 0
+  const usage = useTermUsageCounts(projectId, glossary)
+  const usageCounts = usage.data?.counts
+  const noTerms = glossary.every((g) => pendingSet.has(g.id))
 
   const openCreate = () => {
     setEditing(null)
@@ -106,6 +115,28 @@ export default function Glossary() {
   const handleDelete = (g) => {
     setDeleteTarget({ ids: [g.id], label: `${g.text_id} — ${g.term}` })
   }
+  const cardActions = (g) =>
+    [
+      can('read') && {
+        key: 'comments',
+        label: t('view.tab.comments'),
+        onSelect: () => setCommentTarget(g),
+        testId: `glossary-comments-${g.id}`,
+      },
+      canWrite && {
+        key: 'edit',
+        label: t('tbl.edit'),
+        onSelect: () => openEdit(g),
+        testId: `glossary-edit-${g.id}`,
+      },
+      canDelete && {
+        key: 'delete',
+        label: t('tbl.delete'),
+        danger: true,
+        onSelect: () => handleDelete(g),
+        testId: `glossary-delete-${g.id}`,
+      },
+    ].filter(Boolean)
   const handleBulkDelete = () => {
     if (sel.count === 0) return
     setDeleteTarget({ ids: sel.selectedIds, label: `${sel.count} ${t('glo.records')}` })
@@ -123,32 +154,42 @@ export default function Glossary() {
   )
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       <div className="gx-page-bar">
-        <h2 className="text-base font-bold text-slate-900 dark:text-white">{t('nav.glossary')}</h2>
-        <p className="text-xs text-slate-500 dark:text-slate-400">
-          <span className="font-bold text-slate-800 dark:text-slate-100">{visibleRows.length}</span>{' '}
-          {t('glo.records')}
-        </p>
-        <Tabs
-          variant="segment"
-          className="min-w-0 max-w-full overflow-x-auto [&>button]:shrink-0"
-          idPrefix="glo"
-          ariaLabel={t('glx.tabs')}
-          value={tab}
-          onChange={setTab}
-          testIdPrefix="glo-tab-"
-          tabs={[
-            { key: 'terms', label: t('glx.tab.terms') },
-            { key: 'unused', label: t('glx.tab.unused') },
-            { key: 'candidates', label: t('glx.tab.candidates') },
-            { key: 'abbr', label: t('glx.tab.abbr') },
-          ]}
-        />
+        <h1 className="text-base font-bold tracking-tight text-ui-text">{t('nav.glossary')}</h1>
+        {!(noTerms && (loading || loadError)) && (
+          <p className="text-[13px] tabular-nums text-ui-text-2">
+            {visibleRows.length} {t('glo.records')}
+          </p>
+        )}
+        {/* Telefonda şerit ikinci satıra iner; ekleme düğmesi başlığın karşısında kalır. */}
+        <div className="flex min-w-0 max-sm:order-last max-sm:basis-full sm:-my-1">
+          <Tabs
+            className={TAB_STRIP}
+            idPrefix="glo"
+            ariaLabel={t('glx.tabs')}
+            value={tab}
+            onChange={setTab}
+            testIdPrefix="glo-tab-"
+            tabs={[
+              { key: 'terms', label: t('glx.tab.terms') },
+              { key: 'unused', label: t('glx.tab.unused') },
+              { key: 'candidates', label: t('glx.tab.candidates') },
+              { key: 'abbr', label: t('glx.tab.abbr') },
+            ]}
+          />
+        </div>
         {canWrite && (
-          <button onClick={openCreate} className="btn-primary ml-auto" data-testid="glossary-add">
-            <IconPlus size={18} /> {t('glo.add')}
-          </button>
+          <Button
+            variant="soft"
+            onClick={openCreate}
+            className="ml-auto"
+            data-testid="glossary-add"
+            data-icon-only=""
+          >
+            <IconPlus size={16} />
+            <span className="max-sm:sr-only">{t('glo.add')}</span>
+          </Button>
         )}
       </div>
       {tab === 'unused' && (
@@ -163,22 +204,142 @@ export default function Glossary() {
       )}
       {tab === 'abbr' && (
         <div {...tabPanelProps('glo', tab)}>
-          <DocAbbreviations />
+          <DocAbbreviations canAdd={canWrite} onAdd={addCandidate} terms={glossary} />
         </div>
       )}
       {tab === 'terms' && (
         <div ref={qry.tableRef} className="space-y-3">
           <QueryBar {...qry.barProps} />
-          <label className="block space-y-1 text-xs text-ui-text-3">
-            <span>{t('qry.simpleSearch')}</span>
-            <input
-              className="input !py-1.5 text-sm"
-              placeholder={t('glo.searchPh')}
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              disabled={qry.qb.active}
-            />
-          </label>
+          <div className="card overflow-hidden">
+            {!noTerms && (
+              <div className={LIST_HEAD}>
+                {visibleRows.length > 0 && (
+                  <label className="flex min-h-6 cursor-pointer items-center gap-3 text-[13px] text-ui-text-2">
+                    <input
+                      type="checkbox"
+                      className="h-4 w-4 cursor-pointer"
+                      checked={sel.allSelected}
+                      ref={(el) => {
+                        if (el) el.indeterminate = sel.someSelected
+                      }}
+                      onChange={sel.toggleAll}
+                    />
+                    {t('bulk.selectAll')}
+                  </label>
+                )}
+                <BulkActionBar
+                  inline
+                  count={sel.count}
+                  onDelete={canDelete ? handleBulkDelete : undefined}
+                  onLink={canAssign ? () => setBulkLinkOpen(true) : undefined}
+                  onClear={sel.clear}
+                  canLink={canAssign}
+                />
+                <label className="w-full sm:ml-auto sm:w-72">
+                  <span className="sr-only">{t('qry.simpleSearch')}</span>
+                  <Input
+                    placeholder={t('glo.searchPh')}
+                    value={q}
+                    onChange={(e) => setQ(e.target.value)}
+                    disabled={qry.qb.active}
+                  />
+                </label>
+              </div>
+            )}
+            {qry.qb.status === 'loading' || (noTerms && loading) ? (
+              <SkeletonRows label={t('app.loading')} />
+            ) : noTerms && loadError ? (
+              <LoadError fill error={loadError} title={t('eksikD.err.load')} />
+            ) : visibleRows.length === 0 && qry.qb.error ? null : visibleRows.length === 0 ? (
+              <EmptyState
+                illustration={noTerms ? 'box' : 'search'}
+                title={t(noTerms ? 'glo.empty' : 'tbl.noResult')}
+                hint={noTerms ? t(canWrite ? 'glo.emptySub' : 'glo.emptyReadOnly') : null}
+              />
+            ) : (
+              <ul>
+                {visibleRows.map((g) => {
+                  const checked = sel.selectedSet.has(g.id)
+                  const assigned = assignCount(g.id)
+                  const actions = cardActions(g)
+                  return (
+                    <li
+                      key={g.id}
+                      {...(actions.length > 0 && actionTarget)}
+                      className={`grid grid-cols-[1rem_minmax(0,1fr)_2rem] items-center gap-x-3 gap-y-1 border-t border-ui-line px-4 py-1.5 first:border-t-0 lg:grid-cols-[1rem_18rem_minmax(0,1fr)_16rem_2rem] ${checked ? 'bg-ui-accent-soft/40' : ''}`}
+                    >
+                      <label className="-m-2 grid h-8 w-8 cursor-pointer place-items-center">
+                        <input
+                          type="checkbox"
+                          aria-label={t('bulk.selectRow', {
+                            code: [g.term, g.text_id].filter(Boolean).join(' — '),
+                          })}
+                          className="h-4 w-4 shrink-0 cursor-pointer"
+                          checked={checked}
+                          onChange={() => sel.toggleRow(g.id)}
+                        />
+                      </label>
+                      <p className="flex min-w-0 items-baseline gap-3">
+                        <span className="shrink-0 font-mono text-xs text-ui-text-2">
+                          {g.text_id}
+                        </span>
+                        <span className="min-w-0 break-words text-[13px] font-semibold text-ui-text">
+                          {g.term}
+                        </span>
+                      </p>
+                      <p className="min-w-0 break-words text-[13px] text-ui-text-2 max-lg:col-span-2 max-lg:col-start-2 max-lg:row-start-2">
+                        {g.definition || '—'}
+                      </p>
+                      {/* İki sütun da sabit genişliktedir: sayı gelince satır kaymaz. */}
+                      <div className="flex min-h-8 items-center gap-3 max-lg:col-span-2 max-lg:col-start-2 max-lg:row-start-3 max-lg:-ml-[13px]">
+                        <span className="flex w-36">
+                          {!usage.loading && (
+                            <Button
+                              variant="ghost"
+                              onClick={() => setUsageTerm(g)}
+                              title={t('glx.usedIn.title')}
+                              data-testid={`glossary-usage-${g.id}`}
+                            >
+                              {usageCounts
+                                ? t('glx.usedIn.count', { n: usageCounts[g.id] || 0 })
+                                : t('glx.usedIn.short')}
+                            </Button>
+                          )}
+                        </span>
+                        {canAssign ? (
+                          <Button
+                            variant="ghost"
+                            onClick={() => setLinkTarget(g)}
+                            title={t('glo.manageAssign')}
+                            data-testid={`glossary-assign-${g.id}`}
+                          >
+                            <IconLink size={14} /> {assigned} {t('glo.assigned')}
+                          </Button>
+                        ) : (
+                          assigned > 0 && (
+                            <span
+                              className="inline-flex items-center gap-1 px-[13px] text-[13px] text-ui-text-2"
+                              title={t('glo.assignedCount')}
+                              data-testid={`glossary-assign-${g.id}`}
+                            >
+                              <IconLink size={14} /> {assigned} {t('glo.assigned')}
+                            </span>
+                          )
+                        )}
+                      </div>
+                      <div className="-mr-[9px] flex justify-end max-lg:col-start-3 max-lg:row-start-1">
+                        <ContextActions
+                          label={`${g.text_id} — ${g.term}`}
+                          items={actions}
+                          testId={`glossary-actions-${g.id}`}
+                        />
+                      </div>
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
+          </div>
           {qry.qb.active && qry.qb.hasMore && (
             <button
               type="button"
@@ -188,127 +349,6 @@ export default function Glossary() {
             >
               {t('qry.more', { n: qry.qb.total - qry.qb.rows.length })}
             </button>
-          )}
-
-          {visibleRows.length > 0 && (
-            <label className="flex w-fit cursor-pointer items-center gap-2 text-sm text-slate-600 dark:text-slate-300">
-              <input
-                type="checkbox"
-                className="h-4 w-4 cursor-pointer rounded border-slate-300 accent-brand-600 dark:border-slate-600"
-                checked={sel.allSelected}
-                ref={(el) => {
-                  if (el) el.indeterminate = sel.someSelected
-                }}
-                onChange={sel.toggleAll}
-              />
-              {t('bulk.selectAll')}
-            </label>
-          )}
-
-          <BulkActionBar
-            count={sel.count}
-            onDelete={canDelete ? handleBulkDelete : undefined}
-            onLink={canAssign ? () => setBulkLinkOpen(true) : undefined}
-            onClear={sel.clear}
-            canLink={canAssign}
-          />
-
-          {visibleRows.length === 0 ? (
-            <div className="card flex flex-col items-center justify-center gap-2 py-16 text-center">
-              <p className="text-base font-semibold text-slate-600 dark:text-slate-300">
-                {t('tbl.noResult')}
-              </p>
-              <p className="text-sm text-slate-400">{t('glo.emptySub')}</p>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {visibleRows.map((g) => {
-                const checked = sel.selectedSet.has(g.id)
-                return (
-                  <div
-                    key={g.id}
-                    className={`card flex flex-col gap-2 p-4 ${checked ? 'ring-2 ring-brand-400 dark:ring-brand-500' : ''}`}
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex min-w-0 items-start gap-2.5">
-                        <label className="ui-check-hit -mt-0.5">
-                          <input
-                            type="checkbox"
-                            className="h-4 w-4 shrink-0 cursor-pointer rounded border-slate-300 accent-brand-600 dark:border-slate-600"
-                            checked={checked}
-                            onChange={() => sel.toggleRow(g.id)}
-                          />
-                        </label>
-                        <div className="min-w-0">
-                          <div className="font-mono text-[11px] font-bold text-brand-600 dark:text-brand-400">
-                            {g.text_id}
-                          </div>
-                          <div className="text-base font-bold text-slate-900 dark:text-white">
-                            {g.term}
-                          </div>
-                        </div>
-                      </div>
-                      <span
-                        className="shrink-0 rounded-full bg-cyan-100 px-2 py-0.5 text-[11px] font-bold text-cyan-700 dark:bg-cyan-950/40 dark:text-cyan-300"
-                        title={t('glo.assignedCount')}
-                      >
-                        {assignCount(g.id)} {t('glo.assigned')}
-                      </span>
-                    </div>
-                    <p className="flex-1 text-sm text-slate-600 dark:text-slate-300">
-                      {g.definition || '—'}
-                    </p>
-                    <div className="flex items-center justify-end gap-1 border-t border-slate-100 pt-2 dark:border-slate-800">
-                      {canAssign && (
-                        <button
-                          onClick={() => setLinkTarget(g)}
-                          className="btn-ghost !px-2 !py-1.5 text-brand-600 dark:text-brand-400"
-                          title={t('glo.manageAssign')}
-                        >
-                          <IconLink size={16} />
-                        </button>
-                      )}
-                      <button
-                        onClick={() => setUsageTerm(g)}
-                        className="btn-ghost !px-2 !py-1.5 text-xs font-semibold"
-                        title={t('glx.usedIn.title')}
-                        data-testid={`glossary-usage-${g.id}`}
-                      >
-                        {t('glx.usedIn.short')}
-                      </button>
-                      <button
-                        onClick={() => setCommentTarget(g)}
-                        className="btn-ghost !px-2 !py-1.5"
-                        title={t('view.tab.comments')}
-                        data-testid={`glossary-comments-${g.id}`}
-                      >
-                        <IconComment size={16} />
-                      </button>
-                      {canWrite && (
-                        <button
-                          onClick={() => openEdit(g)}
-                          className="btn-ghost !px-2 !py-1.5"
-                          title={t('tbl.edit')}
-                          data-testid={`glossary-edit-${g.id}`}
-                        >
-                          <IconEdit size={16} />
-                        </button>
-                      )}
-                      {canDelete && (
-                        <button
-                          onClick={() => handleDelete(g)}
-                          className="btn-ghost !px-2 !py-1.5 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40"
-                          title={t('tbl.delete')}
-                          data-testid={`glossary-delete-${g.id}`}
-                        >
-                          <IconTrash size={16} />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                )
-              })}
-            </div>
           )}
         </div>
       )}

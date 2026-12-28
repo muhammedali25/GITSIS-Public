@@ -210,11 +210,11 @@ function Catalog({ projectId }) {
               </label>
             )}
             <div className="flex justify-end gap-2 sm:col-span-2">
+              <Button size="sm" type="submit" variant="primary" disabled={invalid} loading={busy}>
+                {text('save')}
+              </Button>
               <Button size="sm" onClick={() => setEditor(null)}>
                 {text('cancel')}
-              </Button>
-              <Button size="sm" type="submit" disabled={invalid} loading={busy}>
-                {text('save')}
               </Button>
             </div>
           </fieldset>

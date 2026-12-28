@@ -7,7 +7,7 @@
 import { approvalBadgeOf } from './approvalBadge.js'
 import { documentVersion, stageOf, stageText } from '../spec/docStage.js'
 import { NODE_H, NODE_W } from './engine/index.js'
-import { mapCaption, strokeWidthFor } from './mapMath.js'
+import { LABEL_H, linkLabel, mapCaption, MARK_ROOM, strokeWidthFor } from './mapMath.js'
 
 import { DASH, docName, relationLabel } from '../../utils/documentRelations.js'
 
@@ -67,15 +67,15 @@ const triplet = (v) => {
 // Açık tema yedeği: index.css `:root` değerleriyle aynı (exportMap testi denetler); `bg` tuval zemini
 // (--ui-surface-2), çünkü readThemeColors da onu okur.
 const LIGHT = {
-  bg: 'rgb(246,248,253)',
-  surface: 'rgb(255,255,255)',
-  line: 'rgb(219,225,238)',
-  text: 'rgb(15,23,42)',
-  text2: 'rgb(47,60,84)',
-  text3: 'rgb(71,85,105)',
-  accent: 'rgb(47,92,240)',
-  accentSoft: 'rgb(233,238,255)',
-  accentSoftFg: 'rgb(39,66,184)',
+  bg: 'rgb(248,248,245)',
+  surface: 'rgb(255,255,253)',
+  line: 'rgb(220,223,222)',
+  text: 'rgb(29,33,39)',
+  text2: 'rgb(55,62,72)',
+  text3: 'rgb(84,92,102)',
+  accent: 'rgb(36,89,184)',
+  accentSoft: 'rgb(232,240,255)',
+  accentSoftFg: 'rgb(27,64,132)',
   verifies: 'rgb(13,110,100)',
   warn: 'rgb(119,71,0)',
 }
@@ -85,9 +85,10 @@ export function readThemeColors(el) {
   const cs = el && typeof getComputedStyle === 'function' ? getComputedStyle(el) : null
   const get = (name, fb) => (cs && triplet(cs.getPropertyValue(name))) || fb
   const c = {
-    bg: get('--ui-surface-2', LIGHT.bg),
-    surface: get('--ui-surface', LIGHT.surface),
-    line: get('--ui-line', LIGHT.line),
+    // Tema ekran zeminini renklendirse de indirilen görsel sade kalır (--ui-out-*).
+    bg: get('--ui-out-bg', get('--ui-surface-2', LIGHT.bg)),
+    surface: get('--ui-out-surface', get('--ui-surface', LIGHT.surface)),
+    line: get('--ui-out-line', get('--ui-line', LIGHT.line)),
     text: get('--ui-text', LIGHT.text),
     text2: get('--ui-text-2', LIGHT.text2),
     text3: get('--ui-text-3', LIGHT.text3),
@@ -122,10 +123,11 @@ function extent(positions, annotations, edges) {
   }
   for (const p of positions.values()) add(p.x, p.y, NODE_W, NODE_H)
   for (const a of annotations || []) add(a.x, a.y, a.w, a.h)
-  for (const { ep } of edges || []) {
+  for (const { ep, spot } of edges || []) {
     // The entire cubic lies inside the hull of its endpoints and controls.
     for (const point of [ep.c1, ep.c2]) if (point) add(point.x, point.y, 0, 0)
-    add(ep.mid.x - 90, ep.mid.y - 20, 180, 40)
+    const at = spot || ep.mid
+    add(at.x - 90, at.y - 20, 180, 40)
   }
   if (!Number.isFinite(x0)) return { x: 0, y: 0, w: 1, h: 1 }
   return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }
@@ -135,7 +137,7 @@ function extent(positions, annotations, edges) {
  * @param {object} o
  * @param {Array} o.documents
  * @param {Map} o.positions id -> {x,y}
- * @param {Array<{link, ep}>} o.edges edgePath sonuçları
+ * @param {Array<{link, ep, spot}>} o.edges edgePath sonuçları; `spot` etiketin ekrandaki yeri
  * @param {Array} o.annotations
  * @param {object} o.colors readThemeColors()
  * @param {(key:string, params?:object)=>string} o.t
@@ -185,7 +187,7 @@ export function buildMapSvg({
 
   // Bağlar.
   const byId = new Map(documents.map((d) => [d.id, d]))
-  for (const { link, ep } of edges) {
+  for (const { link, ep, spot } of edges) {
     const label = relationLabel(t, link)
     const from = docName(byId.get(link.fromDocumentId))
     const to = docName(byId.get(link.toDocumentId))
@@ -199,20 +201,17 @@ export function buildMapSvg({
       `<g data-kind="${esc(link.kind)}" data-source="${esc(link.fromDocumentId)}" data-target="${esc(link.toDocumentId)}"><title>${esc(description)}</title><path d="${esc(ep.d)}" fill="none" stroke="${col}" stroke-width="${w}" stroke-linecap="round"${dash}/>` +
         `<path d="M 0 0 L -11 -6 L -8 0 L -11 6 Z" transform="translate(${tip.x} ${tip.y}) rotate(${deg})" fill="${col}"/>`,
     )
-    const pct =
-      link.coverage && Number.isFinite(link.coverage.percent) ? link.coverage.percent : null
-    const percent = pct == null ? '' : lang === 'tr' ? ` · %${pct}` : ` · ${pct}%`
-    const visible = [...label].length > 24 ? [...label].slice(0, 23).join('') + '…' : label
-    const text = visible + percent + (link.missingRuleWarning ? ' ⚠' : '')
-    const pw = 14 + text.length * 7.5
+    // Etiket ekrandaki yerinde ve ekrandaki yazıyla durur; şüpheli noktası yazının önündedir.
+    const shown = linkLabel(link, label, lang)
+    const text = (spot?.short ? shown.percent : shown.text) + (link.missingRuleWarning ? ' ⚠' : '')
+    const mark = Number(link.suspect) > 0 ? MARK_ROOM : 0
+    const pw = 14 + text.length * 7.5 + mark
+    const at = spot || ep.mid
     out.push(
-      `<rect x="${ep.mid.x - pw / 2}" y="${ep.mid.y - 11}" width="${pw}" height="22" rx="11" fill="${c.surface}" stroke="${col}" stroke-opacity="0.55"/>` +
-        `<text x="${ep.mid.x}" y="${ep.mid.y + 4.5}" text-anchor="middle" font-size="12" font-weight="600" fill="${c.text}">${esc(text)}</text>`,
+      `<rect x="${at.x - pw / 2}" y="${at.y - LABEL_H / 2}" width="${pw}" height="${LABEL_H}" rx="${LABEL_H / 2}" fill="${c.surface}" stroke="${col}" stroke-opacity="0.55"/>` +
+        `<text x="${at.x + mark / 2}" y="${at.y + 4.5}" text-anchor="middle" font-size="12" font-weight="600" fill="${c.text}">${esc(text)}</text>`,
     )
-    if (Number(link.suspect) > 0)
-      out.push(
-        `<circle cx="${ep.mid.x + pw / 2}" cy="${ep.mid.y - 10}" r="5" fill="${c.warn}" stroke="${c.surface}" stroke-width="2"/>`,
-      )
+    if (mark) out.push(`<circle cx="${at.x - pw / 2 + 14}" cy="${at.y}" r="4" fill="${c.warn}"/>`)
     out.push('</g>')
   }
 
@@ -240,7 +239,12 @@ export function buildMapSvg({
         `<text x="${p.x + NODE_W - 12}" y="${p.y + 23}" text-anchor="end" font-size="12" fill="${c.text3}">${esc(clip(edition, NODE_W - chipW - 36, 12))}</text>`,
       )
     out.push(
-      `<text x="${p.x + 12}" y="${p.y + 50}" font-size="14" font-weight="600" fill="${c.text}">${esc(clip(d.title, NODE_W - 24, 14))}</text>`,
+      wrap(d.title, NODE_W - 24, 13, 2)
+        .map(
+          (line, i) =>
+            `<text x="${p.x + 12}" y="${p.y + 44 + i * 17}" font-size="13" font-weight="600" fill="${c.text}">${esc(clip(line, NODE_W - 24))}</text>`,
+        )
+        .join(''),
     )
     const status = stageText(stageOf(d), t)
     const { label } = mapCaption(d, t)
@@ -251,11 +255,11 @@ export function buildMapSvg({
     const room = approval ? Math.ceil(approval.text.length * 7) + 8 : 0
     if (approval)
       out.push(
-        `<text x="${p.x + NODE_W - 12}" y="${p.y + 96}" text-anchor="end" font-size="12" font-weight="600" fill="${c.text2}">${esc(approval.text)}</text>`,
+        `<text x="${p.x + NODE_W - 12}" y="${p.y + 98}" text-anchor="end" font-size="12" font-weight="600" fill="${c.text2}">${esc(approval.text)}</text>`,
       )
     out.push(
-      `<text x="${p.x + 12}" y="${p.y + 73}" font-size="12" fill="${c.text2}">${esc(clip(label, NODE_W - 24, 12))}</text>` +
-        `<text x="${p.x + 12}" y="${p.y + 96}" font-size="12" fill="${c.text3}">${esc(clip(status, NODE_W - 24 - room, 12))}</text></g>`,
+      `<text x="${p.x + 12}" y="${p.y + 81}" font-size="13" fill="${c.text2}">${esc(clip(label, NODE_W - 24))}</text>` +
+        `<text x="${p.x + 12}" y="${p.y + 98}" font-size="13" fill="${c.text3}">${esc(clip(status, NODE_W - 24 - room))}</text></g>`,
     )
   }
 

@@ -1,7 +1,8 @@
 // ============================================================================
 //  MapEdge.jsx — İki belge arasındaki bağ: kübik eğri + TO ucunda ok başı. Tür başına sakin
 //  ayrım: karşılar düz, doğrular kesik, atıf noktalı (renk belirteçleri motion-docmap.css).
-//  Kapsam `mid` noktasında küçük bir hap ("%72") ve çizgi kalınlığıyla; kapsam yoksa ilişki adı gösterilir.
+//  Kapsam küçük bir hap ("%72") ve çizgi kalınlığıyla; kapsam yoksa ilişki adı gösterilir. Hapın yerini
+//  çağıran verir (`spot`: mapMath.js `placeLabels`), vermezse çizginin ortasıdır.
 //  Şüpheli madde bağı varsa uyarı noktası ve uyarı kesiği. Sunucu `missingRules`
 //  bildirirse (iki belgenin maddeleri arasında bağ kuralı yok) hapın solunda küçük bir uyarı işareti.
 //  Yol (`ep`) çağıranın önbelleğinden gelir (engine edgePath): aynı nesne = yeniden çizim yok.
@@ -10,7 +11,14 @@
 //  `faded`: süzgeç dışı (soluk, kaybolmaz).
 // ============================================================================
 import { memo } from 'react'
-import { arrowTransform, strokeWidthFor } from './mapMath.js'
+import {
+  LABEL_H,
+  MARK_ROOM,
+  arrowTransform,
+  linkLabel,
+  pillWidth,
+  strokeWidthFor,
+} from './mapMath.js'
 import CountUp from '../trace-visuals/CountUp.jsx'
 
 import { DASH } from '../../utils/documentRelations.js'
@@ -19,23 +27,26 @@ import './edgeTrace.css'
 const ARROW_LEN = 11
 const ARROW_HALF = 6
 
-/** Kapsam hapının yaklaşık genişliği (SVG metin ölçümü olmadan). */
-export const pillWidth = (text) => 14 + String(text).length * 7.5
-
-// The reverse tangent at t=.5 points in the impact direction, even on a detour.
+// The reverse tangent at the label points in the impact direction, even on a detour.
 // Place labels on the outside of a bend and leave the path free for either signal.
-function labelFrame(ep, rules) {
-  const { from, to, c1, c2, mid } = ep
-  let dx = from.x - to.x + c1.x - c2.x
-  let dy = from.y - to.y + c1.y - c2.y
+function labelFrame(ep, rules, spot) {
+  const { from, to, c1, c2 } = ep
+  const t = spot.t ?? 0.5
+  const u = 1 - t
+  const slope = (axis) =>
+    u * u * (from[axis] - c1[axis]) +
+    2 * u * t * (c1[axis] - c2[axis]) +
+    t * t * (c2[axis] - to[axis])
+  let dx = slope('x')
+  let dy = slope('y')
   if (!dx && !dy) {
     dx = from.x - to.x
     dy = from.y - to.y
   }
   const horizontal = Math.abs(dx) >= Math.abs(dy)
   const axis = horizontal ? 'y' : 'x'
-  const side = 2 * mid[axis] < from[axis] + to[axis] ? -1 : 1
-  const slope = horizontal ? Math.abs(dy / (dx || 1)) : Math.abs(dx / dy)
+  const side = spot[axis] < u * from[axis] + t * to[axis] - 0.01 ? -1 : 1
+  const tilt = horizontal ? Math.abs(dy / (dx || 1)) : Math.abs(dx / dy)
   const extra = rules ? 20 : 0
   return {
     room: horizontal ? Math.abs(from.x - to.x) - extra - 8 : 160,
@@ -44,11 +55,20 @@ function labelFrame(ep, rules) {
       const halfW = (width + extra) / 2
       const halfH = height / 2
       return {
-        x: mid.x + extra / 2 + (horizontal ? 0 : side * (halfW + 20 + slope * halfH)),
-        y: mid.y + (horizontal ? side * (halfH + 20 + slope * halfW) : 0),
+        x: spot.x + extra / 2 + (horizontal ? 0 : side * (halfW + 20 + tilt * halfH)),
+        y: spot.y + (horizontal ? side * (halfH + 20 + tilt * halfW) : 0),
       }
     },
   }
+}
+
+// Etiketin yazı taşıyan yeri (dünya birimi); mapCover.js okur. İzlemede etiket iki satırdır ve
+// çizginin yanına geçer; kart seçmek etiketi yerinden oynatmaz.
+export function labelPlace(ep, link, traced, spot = ep.mid) {
+  const [w, h] = traced ? [136, 40] : [spot.w ?? 112, LABEL_H + 2]
+  const rules = Array.isArray(link.missingRules) && link.missingRules.length > 0
+  const { x, y } = traced ? labelFrame(ep, rules, spot).position(w, h) : spot
+  return { x: x - w / 2, y: y - h / 2, w, h }
 }
 
 function impactBadge(room, depth, suspect, lang, dense, text, percent) {
@@ -119,6 +139,7 @@ function EdgeTrace({ pulse, d, reverse, stop, dense }) {
 
 function MapEdge({
   link,
+  labelId,
   ep,
   impact,
   beam,
@@ -136,25 +157,28 @@ function MapEdge({
   hover = false,
   hl = false,
   onHover,
+  spot = ep.mid,
 }) {
   const w = strokeWidthFor(link.coverage)
-  const pct = link.coverage && Number.isFinite(link.coverage.percent) ? link.coverage.percent : null
-  const label = [...kindLabel].length > 18 ? [...kindLabel].slice(0, 17).join('') + '…' : kindLabel
-  const percent = pct == null ? '' : lang === 'tr' ? `%${pct}` : `${pct}%`
-  const pillText = pct == null ? label : [label, percent].filter(Boolean).join(' · ')
+  const { value: pct, name, percent, text } = linkLabel(link, kindLabel, lang)
+  // Dar yerde yalnız yüzde kalır; ilişki adı ipucunda ve erişilebilir addadır.
+  const label = spot.short && !impact ? '' : name
+  const pillText = label === name ? text : percent
   const suspect = Number(link.suspect) || 0
   const rules = Array.isArray(link.missingRules) && link.missingRules.length > 0
-  const frame = chain || impact ? labelFrame(ep, rules) : null
+  const frame = impact ? labelFrame(ep, rules, spot) : null
   const badge = impact
     ? impactBadge(frame.room, impact.depth, suspect > 0, lang, dense, pillText, percent)
     : null
   const description = badge
     ? `${ariaLabel} · ${badge.title} · ${lang === 'tr' ? 'Kayıtlı okun tersine' : 'Against the stored arrow'}`
     : ariaLabel
-  const pw = badge?.width ?? pillWidth(pillText)
-  const ph = badge?.height ?? 22
-  const { x, y } = frame ? frame.position(pw, ph) : ep.mid
   const hasPill = Boolean(badge || pillText)
+  // Uyarı noktası etiketin içinde, yazının önündedir; izleme etiketinde ve yazısız çizgide ayrı durur.
+  const marked = suspect > 0 && hasPill && !badge
+  const pw = badge?.width ?? pillWidth(pillText, marked)
+  const ph = badge?.height ?? LABEL_H
+  const { x, y } = frame ? frame.position(pw, ph) : spot
   const ruleX = x - (hasPill ? pw / 2 + 12 : 0)
   return (
     <g
@@ -228,6 +252,7 @@ function MapEdge({
       {suspect > 0 && (
         <path
           className="dm-suspect-flow"
+          data-marked={marked || undefined}
           data-testid={`dm-suspect-${link.id}`}
           d={ep.d}
           fill="none"
@@ -245,12 +270,13 @@ function MapEdge({
         <EdgeTrace
           pulse={beam}
           d={ep.d}
-          reverse={!signal}
+          reverse={!signal && impact?.direction !== 'up'}
           stop={Boolean(impact && suspect > 0)}
           dense={dense}
         />
       )}
-      <g className="dm-edge-labels">
+      {/* DocumentMap etiketi bütün çizgilerin üstünde yeniden çizer (labelId). */}
+      <g id={labelId} className="dm-edge-labels">
         {hasPill && (
           <g
             className="dm-pill"
@@ -262,7 +288,7 @@ function MapEdge({
               <g className="dm-impact-heading" transform={`translate(0 ${11 - ph / 2})`}>
                 <path
                   d="M -5 0 H 5 M 1 -4 L 5 0 L 1 4"
-                  transform={`translate(${8 - badge.headingWidth / 2} 0) rotate(${frame.angle})`}
+                  transform={`translate(${8 - badge.headingWidth / 2} 0) rotate(${frame.angle + (impact.direction === 'up' ? 180 : 0)})`}
                 />
                 <text
                   className="dm-pill-text"
@@ -279,8 +305,9 @@ function MapEdge({
               className="dm-pill-text"
               textAnchor="middle"
               display={badge && !badge.detail ? 'none' : undefined}
+              x={marked ? MARK_ROOM / 2 : 0}
               y={badge ? 11 : 4.5}
-              fontSize={badge ? 11 : 12}
+              fontSize={badge ? 11 : 13}
             >
               {pct == null ? (
                 badge ? (
@@ -303,10 +330,10 @@ function MapEdge({
           <circle
             className="dm-warn-dot"
             data-testid={`dm-warn-${link.id}`}
-            cx={x + (hasPill ? pw / 2 : 0)}
-            cy={y - (hasPill ? ph / 2 - 1 : 0)}
-            r={5}
-            strokeWidth={2}
+            cx={x + (marked ? 16 - pw / 2 : hasPill ? pw / 2 : 0)}
+            cy={y - (hasPill && !marked ? ph / 2 - 1 : 0)}
+            r={marked ? 4 : 5}
+            strokeWidth={marked ? 0 : 2}
           />
         )}
         {rules && (

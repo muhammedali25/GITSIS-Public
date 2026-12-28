@@ -1,16 +1,27 @@
-import { lazy, Suspense, useRef, useState } from 'react'
+import { lazy, Suspense, useId, useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useApp } from '../../context/AppContext.jsx'
 import { useAuth } from '../../context/AuthContext.jsx'
 import { useLang } from '../../context/LanguageContext.jsx'
 import DocumentMapPreview from '../dashboard/DocumentMapPreview.jsx'
-import OverviewLite from './OverviewLite.jsx'
+import OverviewLite, { OverviewLiteSkeleton } from './OverviewLite.jsx'
 import OverviewIntro from './OverviewIntro.jsx'
 import OverviewControls from './OverviewControls.jsx'
+import OverviewExplore from './OverviewExplore.jsx'
+import OverviewReport from './OverviewReport.jsx'
 import OverviewWidget from './OverviewWidget.jsx'
 import { AnimatedNumber, OverviewSkeleton } from './OverviewMotion.jsx'
+import { CARD_LINE, ROW_ARROW } from './overviewClasses.js'
 import { useOverview } from './useOverview.js'
+import { useSuspectTotal } from '../../hooks/useSuspectTotal.js'
 import { useOverviewPreferences } from './useOverviewPreferences.js'
-import { exportOverview } from './exportOverview.js'
+import { exportOverview, prepareOverviewExport } from './exportOverview.js'
+import { clearanceDisplay } from '../../utils/clearance.js'
+import { shortDay } from './overviewCharts.js'
+import { IconSliders } from '../common/glyphs.jsx'
+import { IconChevron, IconDownload } from '../common/Icons.jsx'
+import { Button } from '../ui/Button.jsx'
+import { setVisitSlot } from '../visits/visitSlot.js'
 import './overview-motion.css'
 import './overview-workspace.css'
 
@@ -39,6 +50,18 @@ export function orderedWidgets(prefs, available = OVERVIEW_WIDGET_IDS) {
     ...order.filter((id) => prefs.pinned?.includes(id)),
     ...order.filter((id) => !prefs.pinned?.includes(id)),
   ]
+}
+
+// Başlığı kabuk çizer, sayfanın düğmeleri aynı satırın sağına yerleşir. Sunumda kabuk örtülüdür.
+function HeadActions({ inline, children }) {
+  const [head, setHead] = useState(null)
+  useLayoutEffect(() => setHead(document.querySelector('#main-content > .sx-page-head')), [])
+  const actions = (
+    <div className="ml-auto flex items-center gap-2" data-ov-export-exclude="">
+      {children}
+    </div>
+  )
+  return head && !inline ? createPortal(actions, head) : actions
 }
 
 function PersonalMetrics({ data }) {
@@ -72,13 +95,16 @@ export default function OverviewWorkspace({
 }) {
   const { currentUser } = useAuth()
   const { refresh: refreshCollections } = useApp()
-  const { t } = useLang()
-  const { prefs, setPrefs, views, saveView, loadView, deleteView, reset } = useOverviewPreferences(
-    projectId,
-    currentUser?.id,
-    OVERVIEW_WIDGET_IDS,
-  )
+  const { t, lang } = useLang()
+  const preferences = useOverviewPreferences(projectId, currentUser?.id, OVERVIEW_WIDGET_IDS)
+  const { prefs, setPrefs } = preferences
   const overview = useOverview(projectId, { from: prefs.from, to: prefs.to, scope: prefs.scope })
+  // Şüpheli satırı "Şüpheli bağlantılar" listesini açar, sayısı da oradan gelir.
+  const suspects = useSuspectTotal(projectId, overview.data)
+  const attention =
+    overview.data?.counts && suspects !== null
+      ? { ...overview.data, counts: { ...overview.data.counts, suspectLinks: suspects } }
+      : overview.data
   const ready =
     !overview.loading &&
     !overview.error &&
@@ -87,6 +113,11 @@ export default function OverviewWorkspace({
   const root = useRef(null)
   const [exporting, setExporting] = useState(false)
   const [exportState, setExportState] = useState('')
+  const [report, setReport] = useState(null)
+  const [customizing, setCustomizing] = useState(prefs.presentation)
+  const settingsId = useId()
+  const settingsOpen = customizing || prefs.presentation
+  const day = shortDay
   const toggle = (key, id) =>
     setPrefs({
       [key]: prefs[key]?.includes(id)
@@ -108,11 +139,23 @@ export default function OverviewWorkspace({
     const next = i + (direction === 'up' || direction === -1 ? -1 : 1)
     if (i >= 0 && next >= 0 && next < order.length) reorder(id, order[next])
   }
-  const doExport = async (format = 'png') => {
+  const exportFailure = (error) =>
+    setExportState(error?.message === 'OV_EXPORT_MARKING' ? 'marking' : 'error')
+  const exportRange = {
+    from: prefs.from,
+    to: prefs.to,
+    scope: prefs.scope,
+    actorId: currentUser?.id,
+  }
+  const doExport = async (format) => {
     if (exporting || !root.current || !ready) return
     setExporting(true)
     setExportState('')
     try {
+      const { marking } = await prepareOverviewExport(projectId, `overview-${format}`, exportRange)
+      if (!root.current) return
+      // Ekrandaki veri çıktıdan önce okundu. İkisinden yüksek olan derece basılır.
+      const level = Math.max(marking, overview.data.marking || 0)
       await exportOverview(root.current, {
         format,
         title: overview.data.project?.name || t('page.dashboard.title'),
@@ -120,22 +163,55 @@ export default function OverviewWorkspace({
         to: prefs.to,
         scope: prefs.scope,
         asOf: overview.asOf,
+        marking: t('ep.print.banner', {
+          level: clearanceDisplay(level, t).toLocaleUpperCase(lang === 'en' ? 'en-US' : 'tr-TR'),
+        }),
       })
       setExportState('done')
-    } catch {
-      setExportState('error')
+    } catch (error) {
+      exportFailure(error)
     } finally {
       setExporting(false)
     }
   }
+  const openReport = async () => {
+    if (exporting || !ready) return
+    setExporting(true)
+    setExportState('')
+    try {
+      setReport(await prepareOverviewExport(projectId, 'report-pdf', exportRange))
+    } catch (error) {
+      exportFailure(error)
+      setExporting(false)
+    }
+  }
+  const closeReport = (failed) => {
+    setReport(null)
+    setExporting(false)
+    setExportState(failed ? 'error' : '')
+  }
+  const exportMessage = exportState && {
+    error: exportState !== 'done',
+    text: t(
+      exportState === 'marking'
+        ? 'ov50.export.markingFailed'
+        : !analysis
+          ? 'ov50.report.error'
+          : `ov50.workspace.export.${exportState}`,
+    ),
+  }
   const projectScope = prefs.scope !== 'mine'
-  const options = projectScope ? ['map', 'insights', 'traceFocus'] : ['map', 'insights']
+  // Öteki kutular ayrıntılı analizdedir. Kayıtlı tercihte kalan adları yok sayılır.
+  const options = ['map']
   const detailed = projectScope ? OVERVIEW_WIDGET_IDS : ['metrics', 'map', 'insights', 'relations']
   const available = analysis ? detailed : options.filter((id) => prefs.extras.includes(id))
   const ordered = orderedWidgets(prefs, available)
   const content = {
     relations: overview.data && (
-      <OverviewRelations data={overview.data} onNavigate={onNavigate} motion={prefs.motion} />
+      <>
+        <p className="mb-3 text-sm text-ui-text-2">{t('ov50.workspace.relations.purpose')}</p>
+        <OverviewRelations data={overview.data} onNavigate={onNavigate} motion={prefs.motion} />
+      </>
     ),
     traceFocus: <OverviewTraceFocus projectId={projectId} onNavigate={onNavigate} />,
     metrics: <PersonalMetrics data={overview.data} />,
@@ -166,7 +242,7 @@ export default function OverviewWorkspace({
   }
   const widgets = (projectSections) => (
     <div className="ov-widget-grid">
-      {!analysis && <OverviewLite data={overview.data} onNavigate={onNavigate} />}
+      {!analysis && <OverviewLite data={attention} onNavigate={onNavigate} />}
       {ordered.map((id, index) => (
         <OverviewWidget
           key={id}
@@ -194,6 +270,43 @@ export default function OverviewWorkspace({
       ))}
     </div>
   )
+  const controls = (
+    <OverviewControls
+      prefs={prefs}
+      onChange={setPrefs}
+      views={preferences.views}
+      selectedView={preferences.selected}
+      viewDirty={preferences.viewDirty}
+      onSaveView={preferences.saveView}
+      onUpdateView={preferences.updateView}
+      onRenameView={preferences.renameView}
+      onLoadView={preferences.loadView}
+      onDeleteView={preferences.deleteView}
+      onReset={preferences.reset}
+      onRefresh={() => {
+        overview.refresh()
+        refreshCollections?.()
+      }}
+      refreshing={overview.refreshing}
+      asOf={overview.asOf}
+      onExport={analysis ? doExport : undefined}
+      canExport={ready}
+      exporting={exporting}
+      exportMessage={(analysis && exportMessage) || null}
+    >
+      {!analysis &&
+        options.map((id) => (
+          <label key={id} className="flex min-h-9 cursor-pointer items-center gap-2 text-[13px]">
+            <input
+              type="checkbox"
+              checked={prefs.extras.includes(id)}
+              onChange={() => toggle('extras', id)}
+            />
+            {t(`ov50.workspace.section.${id}`)}
+          </label>
+        ))}
+    </OverviewControls>
+  )
   return (
     <div
       ref={root}
@@ -214,69 +327,66 @@ export default function OverviewWorkspace({
     >
       {analysis && (
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-lg font-semibold">{t('overviewLite.analysis')}</h2>
+          <h2 className="text-[15px] font-semibold">{t('overviewLite.analysis')}</h2>
           <button type="button" className="btn-secondary" onClick={() => onNavigate('dashboard')}>
             {t('overviewLite.return')}
           </button>
         </div>
       )}
       {analysis && ready && (
-        <OverviewIntro data={overview.data} scope={prefs.scope} onNavigate={onNavigate} />
+        <OverviewIntro data={attention} scope={prefs.scope} onNavigate={onNavigate} />
       )}
-      <details
-        open={prefs.presentation || undefined}
-        className="ov-controls-disclosure"
-        data-ov-export-exclude=""
-      >
-        <summary className="ui-focus cursor-pointer rounded-lg border border-ui-line px-3 py-2 text-sm font-semibold">
-          {analysis ? t('ov50.workspace.settings') : t('overviewLite.customize')}
-          {!analysis && (
-            <span className="ml-3 text-xs font-normal text-ui-text-2">
-              {t(`ov50.scope.${prefs.scope}`)} · {prefs.from} – {prefs.to}
-            </span>
+      {!analysis && (
+        <HeadActions inline={prefs.presentation}>
+          {!prefs.presentation && (
+            <Button
+              data-testid="overview-customize"
+              data-icon-only=""
+              aria-expanded={settingsOpen}
+              aria-controls={settingsId}
+              title={`${t(`ov50.scope.${prefs.scope}`)} · ${day(prefs.from)} – ${day(prefs.to)}`}
+              onClick={() => setCustomizing(!customizing)}
+            >
+              <IconSliders size={16} aria-hidden="true" />
+              <span className="max-sm:sr-only">{t('overviewLite.customize')}</span>
+            </Button>
           )}
-        </summary>
-        {!analysis && (
-          <div className="flex flex-wrap items-center gap-3 py-3">
-            {options.map((id) => (
-              <label key={id} className="flex items-center gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  checked={prefs.extras.includes(id)}
-                  onChange={() => toggle('extras', id)}
-                />
-                {t(`ov50.workspace.section.${id}`)}
-              </label>
-            ))}
-          </div>
-        )}
-        <OverviewControls
-          prefs={prefs}
-          onChange={setPrefs}
-          views={views}
-          onSaveView={saveView}
-          onLoadView={loadView}
-          onDeleteView={deleteView}
-          onReset={reset}
-          onRefresh={() => {
-            overview.refresh()
-            refreshCollections?.()
-          }}
-          refreshing={overview.refreshing}
-          asOf={overview.asOf}
-          onExport={ready ? () => doExport('png') : undefined}
-          exporting={exporting}
-        />
-        <button
-          type="button"
-          className="btn-secondary justify-self-start"
+          <Button
+            data-testid="overview-report"
+            data-icon-only=""
+            title={t('ov50.report.hint')}
+            aria-description={t('ov50.report.hint')}
+            // Hazırlanırken kapatılmaz: kapanan düğme odağı kaybettirir. İkinci basış zaten yok sayılır.
+            disabled={!ready}
+            aria-busy={exporting || undefined}
+            onClick={openReport}
+          >
+            <IconDownload size={16} aria-hidden="true" />
+            <span className="max-sm:sr-only">{t('ov50.report.action')}</span>
+          </Button>
+        </HeadActions>
+      )}
+      {!analysis && exportMessage && (
+        <p role={exportMessage.error ? 'alert' : 'status'} className="text-sm text-ui-err">
+          {exportMessage.text}
+        </p>
+      )}
+      {analysis ? (
+        <details
+          open={prefs.presentation || undefined}
+          className="ov-controls-disclosure"
           data-ov-export-exclude=""
-          disabled={exporting || !ready}
-          onClick={() => doExport('svg')}
         >
-          {t('ov50.workspace.export.svg')}
-        </button>
-      </details>
+          <summary className="ui-focus card cursor-pointer px-[var(--ov-pad)] py-3.5 text-[13px] font-medium leading-5">
+            {t('ov50.workspace.settings')}
+          </summary>
+          {controls}
+        </details>
+      ) : (
+        <div id={settingsId} hidden={!settingsOpen} data-testid="overview-settings">
+          {controls}
+        </div>
+      )}
       {(analysis || !projectScope) && (
         <p className="ov-scope-note">
           {t(projectScope ? 'ov50.workspace.liveNote' : 'ov50.workspace.mineNote')}
@@ -295,38 +405,48 @@ export default function OverviewWorkspace({
           </button>
         </div>
       )}
-      {overview.loading && (
-        <OverviewSkeleton
-          label={t('ov50.workspace.loading')}
-          widgets={
-            analysis
-              ? ordered.map((id) => ({
-                  id,
-                  collapsed: prefs.collapsed?.includes(id),
-                }))
-              : [
-                  { id: 'metrics', columns: 4, minHeight: 100 },
-                  { id: 'map', minHeight: 160 },
-                ]
-          }
-        />
-      )}
+      {overview.loading &&
+        (analysis ? (
+          <OverviewSkeleton
+            label={t('ov50.workspace.loading')}
+            widgets={ordered.map((id) => ({ id, collapsed: prefs.collapsed?.includes(id) }))}
+          />
+        ) : (
+          <OverviewLiteSkeleton projectId={projectId} label={t('ov50.workspace.loading')} />
+        ))}
       {overview.refreshing && (
         <p role="status" className="ov-refresh">
           {t('ov50.workspace.refreshing')}
         </p>
       )}
-      {exportState && (
-        <p role={exportState === 'error' ? 'alert' : 'status'} className="ov-feedback">
-          {t(`ov50.workspace.export.${exportState}`)}
-        </p>
-      )}
       {ready &&
         (analysis && projectScope && Details ? (
-          <Details onNavigate={onNavigate}>{widgets}</Details>
+          <Details data={overview.data} onNavigate={onNavigate}>
+            {widgets}
+          </Details>
         ) : (
           widgets(analysis && projectScope ? sections : null)
         ))}
+      {!prefs.presentation && <div ref={setVisitSlot} className="empty:hidden" />}
+      {!analysis && ready && (
+        <button
+          type="button"
+          className={`card ${CARD_LINE}`}
+          onClick={() => onNavigate('dashboard', 'analysis=1')}
+        >
+          {t('overviewLite.analysis')}
+          <IconChevron size={14} className={ROW_ARROW} aria-hidden="true" />
+        </button>
+      )}
+      {analysis && ready && (
+        <OverviewExplore
+          key={`${projectId}/${prefs.scope}`}
+          data={overview.data}
+          onNavigate={onNavigate}
+          analysis
+        />
+      )}
+      {report && <OverviewReport data={report} onDone={closeReport} />}
     </div>
   )
 }

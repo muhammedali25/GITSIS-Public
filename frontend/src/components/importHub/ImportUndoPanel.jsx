@@ -1,42 +1,70 @@
 import { formatDateTime } from '../../utils/format.js'
 import { useEffect, useId, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { Link, useInRouterContext } from 'react-router-dom'
+import { specDocumentPath } from '../../utils/routes.js'
 import { useLang } from '../../context/LanguageContext.jsx'
 import useRefreshAfterImport from '../../hooks/useRefreshAfterImport.js'
+import { IconHistory } from '../common/Icons.jsx'
+import ListCard from '../common/ListCard.jsx'
+import { Button, EmptyState, SkeletonRows } from '../ui/index.js'
 import {
   applyImportUndo,
   listImportUndo,
   previewImportUndo,
 } from '../../services/importUndoService.js'
 
-const button = 'btn-secondary text-sm disabled:opacity-50'
 const countKeys = ['documents', 'nodes', 'requirements', 'tests', 'updates', 'links']
 
+/** Sıfır olmayan sayılar: "Yeni gereksinim: 3 · Güncellenen gereksinim: 1". */
+export const countText = (counts, t) =>
+  countKeys
+    .filter((k) => counts?.[k] > 0)
+    .map((k) => t(`importUndo.${k}`, { n: counts[k] }))
+    .join(' · ')
+
+// Kayıt kimliği gösterilmez: kişi aktarımı dosya ve doküman adından tanır.
 function Summary({ batch }) {
   const { t } = useLang()
+  const counts = countText(batch.counts, t)
   return (
-    <div className="space-y-1 text-sm">
-      <p className="font-semibold">
-        {t(`importUndo.${batch.kind}`)} · {formatDateTime(batch.createdAt)} · {batch.id.slice(0, 8)}
-      </p>
+    <div className="min-w-0 flex-1 basis-60 space-y-1 break-words text-[13px]">
+      {batch.sourceName && <p className="font-semibold">{batch.sourceName}</p>}
+      {batch.document && (
+        <p>{[batch.document.code, batch.document.title].filter(Boolean).join(' — ')}</p>
+      )}
       <p className="text-ui-text-2">
-        {countKeys
-          .filter((k) => batch.counts[k] > 0)
-          .map((k) => t(`importUndo.${k}`, { n: batch.counts[k] }))
+        {[t(`importUndo.${batch.kind}`), formatDateTime(batch.createdAt), counts]
+          .filter(Boolean)
           .join(' · ')}
       </p>
     </div>
   )
 }
 
+/** Engelin nedeni: hangi kayıt ya da dosya bekletiyorsa adıyla yazılır. */
+function blockText({ block, file, items, itemCount }, t) {
+  if (block === 'later')
+    return t(file ? 'importUndo.block.later' : 'importUndo.block.laterPlain', { file })
+  if (block === 'changed') {
+    const names = (items || []).filter(Boolean)
+    const total = itemCount ?? names.length
+    if (!total) return t('importUndo.block.changedPlain')
+    const rest = total - names.length
+    const more = rest > 0 ? t('importUndo.block.records', { n: rest }) : ''
+    return t('importUndo.block.changed', { names: [...names, more].filter(Boolean).join(', ') })
+  }
+  return t(`importUndo.block.${block}`)
+}
+
 function errorKey(err, applying) {
-  if (err?.data?.block) return `importUndo.block.${err.data.block}`
   if (err?.code === 'IMPORT_UNDO_STALE') return 'importUndo.stale'
   if ([401, 403, 404].includes(err?.status)) return 'importUndo.denied'
   if (err?.status === 409 || err?.status === 423) return 'importUndo.block.protected'
   return applying ? 'importUndo.unknown' : 'importUndo.failed'
 }
 
-function Action({ projectId, undoId, onUndone, onBusy }) {
+function Action({ projectId, undoId, kind, onUndone, onBusy }) {
   const { t } = useLang()
   const refresh = useRefreshAfterImport(projectId)
   const [preview, setPreview] = useState(null)
@@ -54,8 +82,11 @@ function Action({ projectId, undoId, onUndone, onBusy }) {
   }, [])
 
   const valid = (reason.match(/[\p{L}\p{N}]/gu)?.length ?? 0) >= 3
+  // Gönderilmiş dokümanda gerekçe sunucunun `reasonRequired` yanıtıyla zorunludur. Eski sunucuda hep istenir.
+  const reasonRequired = preview?.reasonRequired !== false
+  const ready = valid || (!reasonRequired && !reason.trim())
   const run = async (apply) => {
-    if (pending.current || (apply && (!valid || !preview?.token || preview.block))) return
+    if (pending.current || (apply && (!ready || !preview?.token || preview.block))) return
     pending.current = true
     setBusy(true)
     onBusy?.(true)
@@ -67,7 +98,7 @@ function Action({ projectId, undoId, onUndone, onBusy }) {
     } catch (err) {
       setPreview(null)
       if (err.code === 'IMPORT_UNDO_DONE') outcome = { id: undoId }
-      else setError(errorKey(err, apply))
+      else setError(err?.data?.block ? blockText(err.data, t) : t(errorKey(err, apply)))
     } finally {
       pending.current = false
       setBusy(false)
@@ -89,12 +120,18 @@ function Action({ projectId, undoId, onUndone, onBusy }) {
   if (!preview)
     return (
       <div className="space-y-2">
-        <button type="button" className={button} disabled={busy} onClick={() => run(false)}>
-          {t(busy ? 'importUndo.loading' : 'importUndo.open')}
-        </button>
+        <Button disabled={busy} onClick={() => run(false)}>
+          {t(
+            busy
+              ? 'importUndo.loading'
+              : kind === 'revision'
+                ? 'importUndo.revisionOpen'
+                : 'importUndo.open',
+          )}
+        </Button>
         {error && (
           <p role="alert" className="text-ui-err">
-            {t(error)}
+            {error}
           </p>
         )}
       </div>
@@ -103,12 +140,12 @@ function Action({ projectId, undoId, onUndone, onBusy }) {
   return (
     <section
       aria-label={t('importUndo.summary')}
-      className="space-y-3 rounded border border-ui-border bg-ui-surface p-3 text-sm text-ui-text"
+      className="basis-full space-y-3 rounded-lg bg-ui-surface-2 p-4 text-[13px] text-ui-text"
     >
       <Summary batch={preview} />
       {block ? (
         <p role="alert" className="text-ui-err">
-          {t(`importUndo.block.${block}`)}
+          {blockText(preview, t)}
         </p>
       ) : (
         <>
@@ -118,19 +155,23 @@ function Action({ projectId, undoId, onUndone, onBusy }) {
               {t('importUndo.codes')} · {preview.codes.join(', ')}
             </p>
           )}
-          <ul className="list-disc space-y-1 ps-5">
-            {counts.nodes > 0 && (
-              <li>{t(counts.documents ? 'importUndo.removeDoc' : 'importUndo.removeNodes')}</li>
-            )}
-            {(counts.requirements > 0 || counts.tests > 0) && <li>{t('importUndo.trash')}</li>}
-            {counts.links > 0 && <li>{t('importUndo.unlink')}</li>}
-            {counts.updates > 0 && <li>{t('importUndo.restore')}</li>}
-            <li>{t('importUndo.keep')}</li>
-          </ul>
+          {preview.kind === 'revision' ? (
+            <p>{t('importUndo.revisionEffect')}</p>
+          ) : (
+            <ul className="list-disc space-y-1 ps-5">
+              {counts.nodes > 0 && (
+                <li>{t(counts.documents ? 'importUndo.removeDoc' : 'importUndo.removeNodes')}</li>
+              )}
+              {(counts.requirements > 0 || counts.tests > 0) && <li>{t('importUndo.trash')}</li>}
+              {counts.links > 0 && <li>{t('importUndo.unlink')}</li>}
+              {counts.updates > 0 && <li>{t('importUndo.restore')}</li>}
+              <li>{t('importUndo.keep')}</li>
+            </ul>
+          )}
           <label className="block">
-            {t('importUndo.reason')}
+            {t(reasonRequired ? 'importUndo.reason' : 'importUndo.reasonOptional')}
             <textarea
-              className="mt-1 block w-full rounded border border-ui-border bg-ui-surface p-2"
+              className="ui-focus mt-1 block w-full rounded-md border border-ui-field bg-ui-surface px-2.5 py-1.5"
               rows={2}
               maxLength={500}
               disabled={busy}
@@ -141,9 +182,22 @@ function Action({ projectId, undoId, onUndone, onBusy }) {
         </>
       )}
       <div className="flex flex-wrap gap-2">
-        <button
-          type="button"
-          className={button}
+        {!block && (
+          <Button
+            variant="soft"
+            disabled={busy || !ready || !preview.token}
+            onClick={() => run(true)}
+          >
+            {t(
+              busy
+                ? 'importUndo.applying'
+                : preview.kind === 'revision'
+                  ? 'importUndo.revisionOpen'
+                  : 'importUndo.confirm',
+            )}
+          </Button>
+        )}
+        <Button
           disabled={busy}
           onClick={() => {
             setReason('')
@@ -151,17 +205,7 @@ function Action({ projectId, undoId, onUndone, onBusy }) {
           }}
         >
           {t('importUndo.cancel')}
-        </button>
-        {!block && (
-          <button
-            type="button"
-            className="btn-primary disabled:opacity-50"
-            disabled={busy || !valid || !preview.token}
-            onClick={() => run(true)}
-          >
-            {t(busy ? 'importUndo.applying' : 'importUndo.confirm')}
-          </button>
-        )}
+        </Button>
       </div>
     </section>
   )
@@ -171,7 +215,32 @@ export function ImportUndoAction(props) {
   return <Action key={`${props.projectId}:${props.undoId}`} {...props} />
 }
 
-function History({ projectId, onUndone }) {
+/** Buradan geri alınamayan aktarım: doküman açılır, kaldırma dokümanın kendi menüsündedir. */
+function OpenOnly({ projectId, batch }) {
+  const { t } = useLang()
+  const inRouter = useInRouterContext()
+  const to = batch.document && specDocumentPath(projectId, batch.document.id)
+  const link = 'ui-focus rounded font-semibold text-ui-accent-soft-fg hover:underline'
+  return (
+    <div className="space-y-1">
+      {to &&
+        (inRouter ? (
+          <Link to={to} className={link}>
+            {t('importUndo.openDoc')}
+          </Link>
+        ) : (
+          <a href={to} className={link}>
+            {t('importUndo.openDoc')}
+          </a>
+        ))}
+      <p className="text-ui-text-2">
+        {t(batch.kind === 'office' ? 'importUndo.toTrash' : 'importUndo.block.protected')}
+      </p>
+    </div>
+  )
+}
+
+function History({ projectId, onUndone, slot = null }) {
   const { t } = useLang()
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -205,76 +274,90 @@ function History({ projectId, onUndone }) {
     onUndone?.(batch)
   }
 
+  const toggle = (
+    <Button
+      data-icon-only=""
+      aria-expanded={open}
+      aria-controls={id}
+      disabled={busy}
+      onClick={() => {
+        changePage(0)
+        setOpen(!open)
+      }}
+    >
+      <IconHistory size={16} />
+      {t('importUndo.history')}
+    </Button>
+  )
+
   return (
-    <div className="min-w-0 space-y-2 text-ui-text">
-      <button
-        type="button"
-        className={button}
-        aria-expanded={open}
-        aria-controls={id}
-        disabled={busy}
-        onClick={() => {
-          changePage(0)
-          setOpen(!open)
-        }}
-      >
-        {t('importUndo.history')}
-      </button>
+    <>
+      {slot ? createPortal(toggle, slot) : toggle}
       {open && (
-        <section id={id} className="space-y-3 rounded border border-ui-border p-3 text-sm">
-          <p className="text-ui-text-2">{t('importUndo.scope')}</p>
-          {!page && <p role="status">{t('importUndo.loading')}</p>}
-          {page?.error && <p role="alert">{t(page.error)}</p>}
-          {page?.data?.length === 0 && <p>{t('importUndo.empty')}</p>}
-          {page?.data?.map((batch) => (
-            <fieldset
-              key={batch.id}
-              disabled={busy}
-              className="min-w-0 space-y-2 border-t border-ui-border pt-3"
-            >
-              <Summary batch={batch} />
-              {batch.undoneAt ? (
-                <p role="status" className="text-ui-ok">
-                  {t('importUndo.done')}
-                </p>
-              ) : (
-                <ImportUndoAction
-                  projectId={projectId}
-                  undoId={batch.id}
-                  onUndone={finish}
-                  onBusy={setBusy}
-                />
+        <div id={id}>
+          <ListCard
+            id={`${id}-title`}
+            title={t('importUndo.history')}
+            help={t('importUndo.scope')}
+            className="text-[13px] text-ui-text"
+          >
+            {!page && (
+              <div className="px-4 py-3">
+                <SkeletonRows rows={3} label={t('importUndo.loading')} />
+              </div>
+            )}
+            {page?.error && (
+              <p role="alert" className="px-4 py-3">
+                {t(page.error)}
+              </p>
+            )}
+            {page?.data?.length === 0 && (
+              <EmptyState icon={<IconHistory size={32} />} title={t('importUndo.empty')} />
+            )}
+            {page?.data?.map((batch) => (
+              <fieldset
+                key={batch.id}
+                disabled={busy}
+                className="flex min-w-0 flex-wrap items-start justify-between gap-x-6 gap-y-3 border-t border-ui-line px-4 py-3 first:border-t-0"
+              >
+                <Summary batch={batch} />
+                {batch.undoneAt ? (
+                  <p role="status" className="text-ui-ok">
+                    {t('importUndo.done')}
+                  </p>
+                ) : batch.kind === 'office' || batch.undoable === false ? (
+                  <OpenOnly projectId={projectId} batch={batch} />
+                ) : (
+                  <ImportUndoAction
+                    projectId={projectId}
+                    undoId={batch.id}
+                    kind={batch.kind}
+                    onUndone={finish}
+                    onBusy={setBusy}
+                  />
+                )}
+              </fieldset>
+            ))}
+            <div className="flex flex-wrap gap-2 border-t border-ui-line px-4 py-3 empty:hidden">
+              {offset > 0 && (
+                <Button disabled={busy} onClick={() => changePage(offset - 20)}>
+                  {t('importUndo.previous')}
+                </Button>
               )}
-            </fieldset>
-          ))}
-          <div className="flex flex-wrap gap-2">
-            {offset > 0 && (
-              <button
-                type="button"
-                className={button}
-                disabled={busy}
-                onClick={() => changePage(offset - 20)}
-              >
-                {t('importUndo.previous')}
-              </button>
-            )}
-            {page?.next != null && (
-              <button
-                type="button"
-                className={button}
-                disabled={busy}
-                onClick={() => changePage(page.next)}
-              >
-                {t('importUndo.next')}
-              </button>
-            )}
-          </div>
-        </section>
+              {page?.next != null && (
+                <Button disabled={busy} onClick={() => changePage(page.next)}>
+                  {t('importUndo.next')}
+                </Button>
+              )}
+            </div>
+          </ListCard>
+        </div>
       )}
-    </div>
+    </>
   )
 }
 
+/** `slot`: geçmiş düğmesinin duracağı yer (sayfanın başlık satırı). Yoksa düğme burada çizilir. */
 export default function ImportUndoPanel(props) {
   return props.projectId ? <History key={props.projectId} {...props} /> : null
 }

@@ -51,7 +51,7 @@ export const fileIntentKeys = {
       'Yüklenen dosyalar kütüphaneye kaydedilir. Gereksinim çıkarma ayrı bir işlemdir.',
     'fileIntent.image': 'Görsel',
     'fileIntent.original': 'Özgün tablo',
-    'fileIntent.extract': 'Gereksinim çıkar',
+    'fileIntent.extract': 'Gereksinimleri al',
     'fileIntent.extractHint':
       'Önizlemede oluşturmak istediğiniz gereksinimleri seçin. Yalnızca onayladığınız seçimler oluşturulur.',
     'fileIntent.downloadOnly': 'Özgün dosyayı görüntülemek için indirin.',
@@ -70,7 +70,7 @@ export const fileIntentKeys = {
     'fileIntent.targetHelp':
       'Yeni bir doküman oluşturabilir veya mevcut dokümanlardan birini seçebilirsiniz.',
     'fileIntent.single':
-      'Tek seferlik doküman tipleri zaten kullanılmış. Mevcut bir doküman seçin.',
+      'Tek seferlik doküman türleri zaten kullanılmış. Mevcut bir doküman seçin.',
     'fileIntent.noPrevious': 'Aktarım için uygun bir doküman yok.',
     'fileIntent.ocrPreview': 'OCR ile oku ve önizle',
     'fileIntent.extractPreview': 'Gereksinimleri önizle',
@@ -129,7 +129,7 @@ export const fileIntentKeys = {
       'Uploads are saved to the library. Extracting requirements is a separate action.',
     'fileIntent.image': 'Image',
     'fileIntent.original': 'Original table',
-    'fileIntent.extract': 'Extract requirements',
+    'fileIntent.extract': 'Get requirements',
     'fileIntent.extractHint':
       'Select requirements in the preview. Only confirmed selections will be created.',
     'fileIntent.downloadOnly': 'Download the original file to view it.',

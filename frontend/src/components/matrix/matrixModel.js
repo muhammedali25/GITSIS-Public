@@ -7,19 +7,26 @@
 //    * "Her zincir bir satır" birleştirmeleri (müşteri maddesi / sistem / alt sistem)
 //    * ok tuşlarıyla gezinme (birleştirilmiş hücreler atlanır)
 //    * eksik satır eylemleri (Türet / Bağ kur) için hedef adresler
+//    * maddede test beklenip beklenmediği, tabloda arama ve başlıktan sıralama metni
 //    * hücre değerinden ham değere dönüş (uyum kaydı, planlanan yöntem)
 //  Hücre DEĞERLERİ sunucudadır; burada yalnız gösterim ve gezinme kuralı vardır.
 // ============================================================================
 import { computeSpans } from '../chain/chainUtils.js'
 import { fold } from '../../utils/queryLang.js'
+import { foldLoose } from '../../utils/search.js'
+import { getDisplayLabel } from '../../utils/format.js'
+import { expectsTest } from '../../utils/verification.js'
+import { priorityLabel } from '../../utils/valueLabels.js'
 import {
   PLANNED_METHOD_KEYS,
+  hasPlannedMethod,
   joinPlannedMethods,
   plannedMethodCode,
   plannedMethodName,
 } from '../../utils/plannedMethods.js'
-import { COMPLIANCE_STATUSES, MATRIX_PRESETS } from '../../utils/matrixUrl.js'
-import { gapWorkbenchTarget } from '../../utils/linkWorkbench.js'
+import { COMPLIANCE_STATUSES, MATRIX_PRESETS, MATRIX_SCOPES } from '../../utils/matrixUrl.js'
+import { gapLinkKind, gapWorkbenchTarget } from '../../utils/linkWorkbench.js'
+import { canLinkPair, canManageItemLinks } from '../../utils/linkPermissions.js'
 
 export const MATRIX_NAV_KEY = 'link-matrix'
 
@@ -34,31 +41,31 @@ export const COLUMN_GROUPS = Object.freeze([
   'gap',
 ])
 
-/** Eksik süzgeçlerinin yonga sırası. */
-export const GAP_CHIP_ORDER = Object.freeze([
-  'noMethod',
-  'noTest',
-  'noChild',
-  'noParent',
-  'openDefects',
-  'suspect',
-  'sourceRemoved',
-  'notAssessed',
-  'anyGap',
-  'noPair',
+/** Bayrakların listedeki sırası ve öbekleri: bağlantı, test, madde. */
+export const GAP_GROUPS = Object.freeze([
+  ['noLink', 'noParent', 'noChild', 'noPair', 'suspect'],
+  ['noTest', 'testNotRun', 'testFailed', 'openDefects', 'noMethod', 'anyGap'],
+  ['unassigned', 'tbd', 'openComments', 'sourceRemoved', 'notAssessed'],
 ])
+export const GAP_CHIP_ORDER = Object.freeze(GAP_GROUPS.flat())
+// Sayısı bilinmiyorsa (zincir satırları, yanıtta yok) sunulmayan madde bayrakları.
+const ITEM_FLAGS = new Set(['testNotRun', 'testFailed', 'unassigned', 'tbd', 'openComments'])
 
 // GİM'de "Herhangi bir eksik" yöntem veya test boşluklarını tek seçimde gösterir.
 // Diğer görünümlerde bu birleşik süzgeç yalnız etkinse gösterilir.
 const ONLY_WHEN_ACTIVE = new Set(['anyGap', 'notAssessed'])
 // Yalnız uyum bağlamında (uyum sütunları görünür ve kapsamda uyumu izlenen madde var) anlamlı yongalar.
 const COMPLIANCE_GAPS = new Set(['sourceRemoved', 'notAssessed'])
+// Yalnız madde satırlarında anlamlı. Orada sıfırken de görünür: "eksik yok" bilgisi verir.
+const ITEM_GAPS = new Set(['noLink', 'noParent'])
 const finite = (v) => (Number.isFinite(v) ? v : undefined)
 
 /**
  * Eksik ve uyum yongalarının TEK modeli (özet kutucukları yoktur; sayılar yongadadır).
  *   * "Tüm maddeler" satır toplamını taşır (özet, süzgeçlerden önce sayılır).
- *   * Sayısı 0 olan yonga gizlenir (etkinse kalır); sayısı bilinmeyen yonga sayısız gösterilir.
+ *   * Önceden sayısız sunulan süzgeçler sıfırda da kalır. Özet gelmeden sayı tahmin edilmez.
+ *   * Kapsamda altı beklenen madde yoksa (`summary.expectsChild` false) "Alt bağlantısı yok", projede
+ *     doğrulama kullanılmıyorsa (`verificationUsed` false) "Testi yok" yongası çizilmez.
  *   * Uyum yongaları (Kaynaktan kaldırıldı, uyum durumları) yalnız uyum sütunları görünürken ve
  *     kapsamda uyumu izlenen madde varken (`summary.compliance`) gösterilir.
  *   * Özet henüz yokken yalnız etkin yongalar kalır (yükleme sırasında yonga sıçraması olmaz).
@@ -71,21 +78,25 @@ export function chipModel({
   status = [],
   complianceColumns,
   preset,
+  verificationUsed,
 }) {
   const chain = rows === 'chain'
   const s = summary || {}
   const comp = complianceColumns && s.compliance ? s.compliance : null
-  const counts = chain
-    ? { openDefects: finite(s.openDefects) }
-    : {
-        noMethod: finite(s.noMethod),
-        noTest: finite(s.noTest),
-        noChild: finite(s.noChild),
-        noParent: finite(s.noParent),
-        openDefects: finite(s.openDefects),
-        // Belge çifti matrisi: sunucu yalnız çift kapsamında sayar.
-        noPair: finite(s.noPair),
-      }
+  const rowCounts = chain && !Number.isFinite(s.chains) ? {} : s
+  const itemCount = (key) => (chain && Number.isFinite(s.chains) ? 0 : finite(rowCounts[key]))
+  const counts = {
+    noLink: itemCount('noLink'),
+    noParent: itemCount('noParent'),
+    noChild: finite(rowCounts.noChild),
+    noTest: finite(rowCounts.noTest),
+    noMethod: finite(rowCounts.noMethod),
+    openDefects: finite(s.openDefects),
+    suspect: finite(rowCounts.suspect),
+    anyGap: finite(rowCounts.anyGap),
+    noPair: chain ? undefined : finite(s.noPair),
+  }
+  for (const key of ITEM_FLAGS) counts[key] = chain ? undefined : finite(s[key])
   if (comp) {
     counts.sourceRemoved = finite(comp.warnings?.SOURCE_REMOVED) ?? 0
     counts.notAssessed = finite(comp.byStatus?.not_assessed) ?? 0
@@ -96,10 +107,21 @@ export function chipModel({
     if (!active) {
       if (!summary) continue
       if (ONLY_WHEN_ACTIVE.has(key) && !(key === 'anyGap' && preset === 'gim')) continue
-      if (key === 'noParent' && chain) continue
+      if (ITEM_GAPS.has(key) && chain) continue
       if (COMPLIANCE_GAPS.has(key) && !comp) continue
-      if (key === 'noPair' && counts.noPair === undefined) continue
-      if (counts[key] === 0) continue
+      if (
+        (key === 'noPair' || key === 'noLink' || ITEM_FLAGS.has(key)) &&
+        counts[key] === undefined
+      )
+        continue
+      if (key === 'noChild' && s.expectsChild === false) continue
+      if (key === 'noTest' && verificationUsed === false) continue
+      const keepZero =
+        key === 'suspect' ||
+        key === 'anyGap' ||
+        ITEM_GAPS.has(key) ||
+        (chain && ['noChild', 'noTest', 'noMethod'].includes(key))
+      if (counts[key] === 0 && !keepZero) continue
     }
     gaps.push({ key, count: counts[key] })
   }
@@ -171,15 +193,16 @@ export function splitColumns(columns) {
 
 export const isBuiltinPreset = (key) => MATRIX_PRESETS.includes(key)
 
-/** Hazır görünümün kapsamı -> araç çubuğundaki kapsam anahtarı. */
-export function scopeKeyOfPreset(preset) {
-  const s = preset?.scope || {}
+function scopeKeyOf(s) {
+  if (s.mine) return 'mine'
   if (s.customer) return 'customer'
-  if (s.requirementDocs && s.placedOnly) return 'project'
-  if (s.requirementDocs) return 'requirements'
-  if (s.documentIds !== undefined) return s.includeDescendants ? 'descendants' : 'document'
-  return null
+  if (s.requirementDocs) return s.placedOnly ? 'project' : 'requirements'
+  if (s.includeDescendants) return 'descendants'
+  return s.documentIds !== undefined ? 'document' : null
 }
+
+/** Hazır görünümün kapsamı -> araç çubuğundaki kapsam anahtarı. */
+export const scopeKeyOfPreset = (preset) => scopeKeyOf(preset?.scope || {})
 
 /** Araç çubuğunda gösterilecek kapsam değeri. */
 export function effectiveScopeKey(state, preset) {
@@ -187,6 +210,24 @@ export function effectiveScopeKey(state, preset) {
   if (state?.docs?.length) return 'document'
   return scopeKeyOfPreset(preset)
 }
+
+/**
+ * Görünümün açılması için seçilmesi gereken doküman sayısı (0 = kapsam yeterli). Doküman tablosu bir,
+ * doküman çifti tam iki doküman ister. `scope`: hazır görünüm ve isteğin birleşik API kapsamı.
+ */
+export function documentsNeeded(presetKey, preset, scope = {}) {
+  const count = scope.documentIds?.length || 0
+  if (presetKey === 'pair') return count === 2 ? 0 : 2
+  const needs =
+    presetKey === 'document' ||
+    preset?.scopeRequires === 'documentIds' ||
+    preset?.scope?.documentIds !== undefined
+  return !needs || count || scope.customer || scope.requirementDocs ? 0 : 1
+}
+
+/** Durumun satır biçimi. Katalog gelmeden de Gereksinim İzlenebilirlik Matrisi zincir satırlıdır. */
+export const rowsModeOf = (state, presetKey, preset) =>
+  state?.rows || preset?.rows || (presetKey === 'gim' ? 'chain' : 'item')
 
 /** Katalog sütunu bu satır biçiminde gösterilebilir mi? (`rows` yoksa her ikisi.) */
 export function columnFitsRows(col, rows) {
@@ -288,7 +329,30 @@ export function isCodeColumn(key) {
   )
 }
 
+/** Uzun metin taşıyan sütun mu? Böyle bir sütun varsa satırlar yükselir. */
+export function isTextColumn(key) {
+  return /text$|^compliance\.(justification|remark)$/i.test(String(key || ''))
+}
+
 // --- Kayıtlı görünümler -------------------------------------------------------
+
+// Kapsam anahtarı -> sunucunun görünümde sakladığı alanlar (views.js normalizeMatrixSpec yalnız nesne
+// saklar). Seçili dokümanlar yazılmaz: paylaşılan görünüm, göremeyen kişiye doküman kimliği taşırdı.
+const VIEW_SCOPES = Object.freeze({
+  descendants: { includeDescendants: true },
+  customer: { customer: true },
+  requirements: { requirementDocs: true },
+  project: { requirementDocs: true, placedOnly: true },
+  mine: { requirementDocs: true, placedOnly: true, mine: true },
+})
+const viewScope = (key) => (VIEW_SCOPES[key] ? { ...VIEW_SCOPES[key] } : null)
+
+/** Görünümdeki kapsam (nesne ya da eski yazımla anahtar) -> kapsam anahtarı. */
+function scopeKeyOfView(scope) {
+  if (typeof scope === 'string') return MATRIX_SCOPES.includes(scope) ? scope : null
+  const key = scope && typeof scope === 'object' ? scopeKeyOf(scope) : null
+  return key === 'document' ? null : key
+}
 
 /**
  * Matris durumu -> POST /views gövdesi. Sıralı sütunlar `columns`, geri kalanı `filters.matrix`.
@@ -297,7 +361,7 @@ export function isCodeColumn(key) {
 export function viewPayload(state, { name, shared = false, basePreset, columns }) {
   const matrix = {
     preset: basePreset,
-    scope: state.scope || null,
+    scope: viewScope(state.scope),
     rows: state.rows || null,
     gaps: [...(state.gap || [])],
     filters: {
@@ -324,26 +388,46 @@ export function matrixSpecOfView(view) {
 }
 
 /**
- * Kayıtlı görünüm -> matris durumu. Sütunlar katalogla yeniden doğrulanır; artık olmayanlar
- * düşer ve sayısı bildirilir (`dropped`). Belge seçimi (`docs`) korunur.
+ * Görünümün sakladığı ayarların karşılaştırma metni (ad, paylaşım, seçili dokümanlar ve arama hariç).
+ * İki metin aynıysa kaydedilecek fark yoktur.
  */
-export function stateFromView(view, catalogueColumns, base = {}) {
+export function viewSignature(state, { basePreset, rows, columns }) {
+  return JSON.stringify([
+    basePreset,
+    state.rows || rows,
+    viewScope(state.scope),
+    [...(state.gap || [])].sort(),
+    state.method || null,
+    [...(state.status || [])].sort(),
+    state.warning || null,
+    state.responsibleId || null,
+    columns,
+  ])
+}
+
+/**
+ * Kayıtlı görünüm -> matris durumu. Sütunlar katalogla yeniden doğrulanır; artık olmayanlar
+ * düşer ve sayısı bildirilir (`dropped`). Belge seçimi (`docs`) korunur. `withDocs`: eski görünümde
+ * saklı dokümanlar seçime yazılır (yalnız kapsamı kendi seçicisiyle gösteren sayfada).
+ */
+export function stateFromView(view, catalogueColumns, base = {}, { withDocs = false } = {}) {
   const m = matrixSpecOfView(view)
   if (!m) return null
+  const docs = withDocs && Array.isArray(m.scope?.documentIds) ? m.scope.documentIds : []
   const rows = m.rows === 'chain' || m.rows === 'item' ? m.rows : null
   const keys = (view.columns || [])
     .filter((c) => c && c.visible !== false)
     .map((c) => (typeof c === 'string' ? c : c.key))
-  const shape = rows || 'item'
   const { keys: cols, dropped } = catalogueColumns
-    ? fitColumns(keys, catalogueColumns, shape)
+    ? fitColumns(keys, catalogueColumns, rowsModeOf({ rows }, m.preset))
     : { keys, dropped: [] }
   const f = m.filters || {}
   return {
     state: {
       ...base,
+      ...(docs.length ? { docs: [...docs] } : {}),
       preset: m.preset,
-      scope: m.scope || null,
+      scope: scopeKeyOfView(m.scope),
       rows,
       gap: Array.isArray(m.gaps) ? [...m.gaps] : [],
       cols,
@@ -472,16 +556,49 @@ export function linkTarget(row, ctx = {}) {
   })
 }
 
-/** Satırın eksik eylemleri: [{ key:'derive'|'link', target }]. `ctx`: linkTarget ile aynı. */
+/**
+ * Eksik eylemi bu kişiye sunulsun mu: o bağı kurabiliyor mu (sunucudaki linkPermitted ile aynı ölçüt,
+ * son kararı sunucu verir). `item`: maddenin proje listesindeki kaydı. Listede yoksa aynı türdeki
+ * maddelerin birinde yetki yeter.
+ */
+export function canFixGap({ model, can, isProjectLead, row, item, key, gap }) {
+  if (item?.locked && !isProjectLead) return false
+  const kind = row.kind === 'testItem' ? 'test' : 'requirement'
+  const end = (type) => ({ kind: model.itemType(type)?.kind, node: { type } })
+  const allowed = (type, from, to) =>
+    canLinkPair({ model, can, type, from: end(from), to: end(to) })
+  const types = item?.type ? [item.type] : model.typeKeys(kind)
+  if (key === 'derive') {
+    const child = can('manage_documents') && model.authoringType('requirement', can)
+    return types.some(
+      (type) =>
+        model.primaryChildTypes(type).includes(child) && allowed(model.treeLinkType, type, child),
+    )
+  }
+  const link = gapLinkKind(gap, kind)
+  return types.some((type) => {
+    if (!link) return canManageItemLinks({ model, can, row: { type }, kind, isProjectLead })
+    return link.linkDir === 'forward'
+      ? model.ruleTargets(link.linkType, type).some((to) => allowed(link.linkType, type, to))
+      : model.ruleSources(link.linkType, type).some((from) => allowed(link.linkType, from, type))
+  })
+}
+
+/**
+ * Satırın eksik eylemleri: [{ key:'derive'|'link', target }]. `ctx`: linkTarget ile aynı, `ctx.may` verilirse
+ * yalnız kişinin yapabildiği eylemler. "Hiç bağlantısı yok" süzgecinde bağ türü belli değildir: tezgâh
+ * yalnız madde seçili açılır.
+ */
 export function gapActionsOf(row, activeGaps = [], ctx = {}) {
   const gaps = knownGaps(row, activeGaps)
+  const may = (key, gap) => !ctx.may || ctx.may(row, key, gap)
   const out = []
-  if (row?.kind === 'requirement' && gaps.has('noChild')) {
+  if (row?.kind === 'requirement' && gaps.has('noChild') && may('derive')) {
     const target = deriveTarget(row)
     if (target) out.push({ key: 'derive', target })
   }
   const gap = primaryLinkGap(gaps, activeGaps)
-  if (gap) {
+  if ((gap || gaps.has('noLink')) && may('link', gap)) {
     const target = linkTarget(row, { ...ctx, gap })
     if (target) out.push({ key: 'link', target, gap })
   }
@@ -508,15 +625,69 @@ export function emptyColumnKeys(columns, rows, { keep = new Set() } = {}) {
     .filter((k) => k !== 'item.id' && !keep.has(k) && rows.every((r) => empty(r.cells?.[k])))
 }
 
-/** İstemci araması: hücre metinlerinde Türkçe duyarsız arama. */
-export function rowMatches(row, q) {
-  const needle = fold(String(q || '').trim())
-  if (!needle) return true
-  const hay = Object.values(row?.cells || {})
-    .flatMap(cellList)
-    .filter((v) => typeof v === 'string' || typeof v === 'number')
+/** Tablo aramasının katlaması: Türkçe harf farkı ve ayrık yazılmış "İ" (I + nokta) aramayı bozmaz. */
+export const searchFold = (text) => fold(foldLoose(text))
+
+/**
+ * Satırın aranan metni: hücreler, bağlı maddelerin kodları ve hücrede başka görünen değerler
+ * (çevrilmiş öncelik, `shown`: başlık yerine yazılan metin).
+ */
+export function rowSearchText(row, t, shown = '') {
+  const cells = Object.values(row?.cells || {}).flatMap(cellList)
+  const codes = Object.values(row?.refs || {}).flatMap((list) =>
+    cellList(list).map((ref) => ref?.text_id || ''),
+  )
+  const priority = t ? cellList(row?.cells?.['attr:priority']) : []
+  return searchFold(
+    [...cells, ...codes, ...priority.map((v) => priorityLabel(String(v), t)), shown]
+      .filter((v) => typeof v === 'string' || typeof v === 'number')
+      .join(' '),
+  )
+}
+
+/** İstemci araması: satırın aranan metninde Türkçe duyarsız arama. */
+export function rowMatches(row, q, t, shown) {
+  const needle = searchFold(String(q || '').trim())
+  return !needle || rowSearchText(row, t, shown).includes(needle)
+}
+
+/** Bayrak sütununun hücre metni bayrağın adıdır: "Testi yok". */
+export const flagText = (key, t) => t(`matrix.gap.${key.slice('gap.'.length)}`)
+
+/** Hücrenin ekranda görünen metni (başlıktan sıralama için). Boş hücre ''. */
+export function cellText(value, key, t) {
+  if (typeof value === 'boolean') {
+    if (!value) return ''
+    return key.startsWith('gap.') ? flagText(key, t) : t('matrix.cell.yes')
+  }
+  return cellList(value)
+    .map((v) => (key === 'attr:priority' ? priorityLabel(String(v), t) : String(v)))
     .join(' ')
-  return fold(hay).includes(needle)
+}
+
+const collator = new Intl.Collator('tr', { numeric: true })
+
+/** Satırları görünen metne göre sıralar. Boşlar iki yönde de sonda, eşitlikte sunucu sırası kalır. */
+export function sortRows(rows, textOf, desc = false) {
+  return rows
+    .map((row) => ({ row, text: textOf(row) }))
+    .sort((a, b) =>
+      a.text && b.text
+        ? collator.compare(a.text, b.text) * (desc ? -1 : 1)
+        : Number(!a.text) - Number(!b.text),
+    )
+    .map((x) => x.row)
+}
+
+const TITLE_MAX = 90
+
+/** Başlığı boş maddede hücreye yazılan metnin ilk sözcükleri. Kayıt bilinmiyorsa ''. */
+export function titleFallback(row, record) {
+  if (!record || cellList(row?.cells?.['item.title']).length) return ''
+  const { text } = getDisplayLabel({ title: record.title, description: record.description })
+  if (text.length <= TITLE_MAX) return text
+  const end = text.lastIndexOf(' ', TITLE_MAX)
+  return text.slice(0, end > 0 ? end : TITLE_MAX) + '…'
 }
 
 const COMPLIANCE_LABEL_TO_KEY = (() => {
@@ -599,4 +770,32 @@ export function plannedMethodOfRow(row) {
   if (e.plannedVerificationMethod !== undefined)
     return joinPlannedMethods(e.plannedVerificationMethod)
   return plannedMethodOfCell(row?.cells?.['method.planned'])
+}
+
+// --- Test beklentisi ------------------------------------------------------------
+
+/** Projede doğrulama kullanılıyor mu: test maddesi, doğrulama bağı ya da testle doğrulama planı var. */
+export function verificationInUse({ requirements, testCases, links }, verificationLinkTypes) {
+  return (
+    testCases.length > 0 ||
+    links.some((l) => verificationLinkTypes.includes(l.type)) ||
+    requirements.some((r) => hasPlannedMethod(r.plannedVerificationMethod, 'T'))
+  )
+}
+
+/**
+ * Maddede test beklenmiyor mu? Planlanan yöntemlerde test yoksa ya da yöntem boşken projede doğrulama
+ * hiç kullanılmıyorsa beklenmez. Yöntem bilinmiyorsa false: eksik işareti yerinde kalır.
+ */
+export function testNotNeeded(row, record, verificationUsed) {
+  if (row?.kind !== 'requirement') return false
+  const cell = row.cells?.['method.planned']
+  let planned
+  if (row.edit?.plannedVerificationMethod !== undefined || cell !== undefined) {
+    planned = plannedMethodOfRow(row)
+    // Tanınmayan bir yöntem yazısı "yöntem yok" sayılmaz.
+    if (!planned && cellList(cell).length) return false
+  } else if (record) planned = joinPlannedMethods(record.plannedVerificationMethod)
+  else return false
+  return planned ? !expectsTest({ plannedVerificationMethod: planned }) : verificationUsed === false
 }

@@ -13,8 +13,7 @@ import Modal from '../../components/common/Modal.jsx'
 import { Button, Input } from '../../components/ui/index.js'
 import { componentKeyOf } from '../../utils/permissions.js'
 import { errorText } from '../../utils/errors.js'
-
-const fold = (s) => String(s || '').toLocaleLowerCase('tr-TR')
+import { foldLoose } from '../../utils/search.js'
 
 export default function LinkRequirementsDialog({ open, item, onClose, onSaved }) {
   const { t } = useLang()
@@ -52,9 +51,11 @@ export default function LinkRequirementsDialog({ open, item, onClose, onSaved })
   }, [open, componentId])
 
   const filtered = useMemo(() => {
-    const q = fold(query).trim()
+    const q = foldLoose(query).trim()
     if (!q) return requirements
-    return requirements.filter((r) => fold(r.text_id).includes(q) || fold(r.title).includes(q))
+    return requirements.filter(
+      (r) => foldLoose(r.text_id).includes(q) || foldLoose(r.title).includes(q),
+    )
   }, [requirements, query])
 
   const toggle = (id) =>

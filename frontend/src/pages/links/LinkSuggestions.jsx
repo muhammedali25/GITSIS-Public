@@ -41,6 +41,7 @@ export default function LinkSuggestions({
   visibleRows,
   refreshKey,
   onBind,
+  onDismiss,
 }) {
   const { t } = useLang()
   const documentId = suggestionScope(rightSource)?.documentId
@@ -69,20 +70,20 @@ export default function LinkSuggestions({
   if (!sourceId) return null
   if (!documentId)
     return (
-      <p className="mx-4 mb-2 text-xs text-ui-text-2" data-testid="lw-sug-scope">
+      <p className="text-xs text-ui-text-2" data-testid="lw-sug-scope">
         {t('at.sug.pickRight')}
       </p>
     )
   if (state?.key !== key)
     return (
-      <p className="mx-4 mb-2 text-xs text-ui-text-2" role="status">
+      <p className="text-xs text-ui-text-2" role="status">
         {t('at.sug.loading')}
       </p>
     )
   if (state.err) {
     const k = atErrorKey(state.err.code)
     return (
-      <p role="alert" className="mx-4 mb-2 text-xs text-ui-warn" data-testid="lw-sug-error">
+      <p role="alert" className="text-xs text-ui-warn" data-testid="lw-sug-error">
         {k ? t(k) : errorText(state.err, t, String(state.err))}
       </p>
     )
@@ -93,7 +94,7 @@ export default function LinkSuggestions({
   )
   if (!list.length)
     return (
-      <p className="mx-4 mb-2 text-xs text-ui-text-3" role="status" data-testid="lw-sug-empty">
+      <p className="text-xs text-ui-text-3" role="status" data-testid="lw-sug-empty">
         {t(
           state.data?.partial
             ? 'at.sug.partial'
@@ -107,7 +108,7 @@ export default function LinkSuggestions({
   const animateTerms = !prefersReducedMotion()
   return (
     <section
-      className="mx-3 mb-2 max-h-[min(35vh,21rem)] shrink-0 overflow-y-auto rounded-xl border border-ui-line bg-ui-surface px-3 text-xs"
+      className="max-h-[min(35vh,21rem)] shrink-0 overflow-y-auto rounded-xl border border-ui-line bg-ui-surface px-3 text-xs"
       aria-label={t('at.sug.title')}
       data-testid="lw-suggestions"
     >
@@ -127,7 +128,7 @@ export default function LinkSuggestions({
             type="button"
             className="py-1 font-semibold text-ui-text-2 hover:underline"
             aria-expanded={!hidden}
-            onClick={() => setHidden(!hidden)}
+            onClick={onDismiss || (() => setHidden(!hidden))}
           >
             {t(hidden ? 'at.sug.show' : 'at.sug.hide')}
           </button>

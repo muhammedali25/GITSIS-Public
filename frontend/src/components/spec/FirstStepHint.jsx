@@ -36,16 +36,18 @@ export function firstItemBody({ doc, can }) {
 
 export default function FirstStepHint({
   onFirstItem,
+  onRequirement,
+  onTest,
   onHeading,
   onText,
-  onImport,
+  textFirst = false,
   canHeading = true,
 }) {
   const { t } = useLang()
   const { paused } = useDocumentWindow()
   const busy = useRef(false)
   const run = useRef(onFirstItem)
-  run.current = onFirstItem
+  run.current = textFirst && onText ? onText : onFirstItem
   useEffect(() => {
     if (paused) return
     const on = (e) => {
@@ -68,22 +70,47 @@ export default function FirstStepHint({
       </span>
       <h2 className="text-base font-semibold text-ui-text">{t('ep.first.title')}</h2>
       <p className="mt-1 text-[13px] text-ui-text-2" data-testid="first-step-text">
-        {t('ep.first.hint')}
+        {t(textFirst ? 'ep.first.textHint' : 'ep.first.hint')}
       </p>
       <div className="mt-4 flex flex-wrap justify-center gap-2">
-        {canHeading && (
-          <Button size="sm" variant="primary" onClick={onHeading} data-testid="first-step-heading">
-            {t('ep.first.heading')}
+        {onRequirement && (
+          <Button
+            size="sm"
+            variant="primary"
+            onClick={onRequirement}
+            data-testid="first-step-requirement"
+          >
+            {t('ep.first.requirement')}
+          </Button>
+        )}
+        {onTest && (
+          <Button
+            size="sm"
+            variant={onRequirement ? 'secondary' : 'primary'}
+            onClick={onTest}
+            data-testid="first-step-test"
+          >
+            {t('ep.first.test')}
           </Button>
         )}
         {onText && (
-          <Button size="sm" onClick={onText} data-testid="first-step-add-text">
+          <Button
+            size="sm"
+            variant={textFirst ? 'primary' : 'secondary'}
+            onClick={onText}
+            data-testid="first-step-add-text"
+          >
             {t('ep.first.text')}
           </Button>
         )}
-        {onImport && (
-          <Button size="sm" onClick={onImport} data-testid="first-step-import">
-            {t('ep.first.import')}
+        {canHeading && (
+          <Button
+            size="sm"
+            variant={onRequirement || onTest || textFirst ? 'secondary' : 'primary'}
+            onClick={onHeading}
+            data-testid="first-step-heading"
+          >
+            {t('ep.first.heading')}
           </Button>
         )}
       </div>

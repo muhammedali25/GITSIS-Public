@@ -1,32 +1,29 @@
 import { useLang } from '../../context/LanguageContext.jsx'
 import { defaultGroup } from '../../services/wordCoverService.js'
 import { Field, Input, Select } from '../ui/index.js'
+import { translate } from '../../i18n/translate.js'
 
 export function BoundCoverFields({ format, language }) {
-  const { lang, t } = useLang()
-  const en = lang === 'en'
+  const { t } = useLang()
   return (
     <>
-      <Field label={en ? 'Document language' : 'Doküman dili'}>
+      <Field label={t('spec.s.documentLanguage')}>
         <output className="block font-medium text-ui-text">
-          {language === 'en' ? 'English' : 'Türkçe'}
+          {translate('spec.s.english', undefined, language)}
         </output>
       </Field>
-      <Field label={en ? 'Configuration output template' : 'Konfigürasyon çıktı şablonu'}>
+      <Field label={t('spec.s.configurationOutputTemplate')}>
         <output className="block font-medium text-ui-text">{t(`tpl.source.${format}`)}</output>
       </Field>
       <p className="text-xs text-ui-text-3 sm:col-span-2">
-        {en
-          ? 'The purpose and language chosen at creation determine the headings and Word template.'
-          : 'Belge oluşturulurken seçilen amaç ve dil, başlıkları ve Word şablonunu belirler.'}
+        {t('spec.s.thePurposeAndLanguageChosenAt')}
       </p>
     </>
   )
 }
 
 export function NumberingFields({ view, kind, value, onChange, invalidCode }) {
-  const { lang } = useLang()
-  const en = lang === 'en'
+  const { t, lang } = useLang()
   const { mode, level, componentCode, group } = value
   const groups = view.numberingGroups?.[level] || []
   const project = view.projectCode?.trim().replace(/^EH-/i, '')
@@ -52,34 +49,24 @@ export function NumberingFields({ view, kind, value, onChange, invalidCode }) {
   }
   return (
     <div className="grid gap-3 border-t border-ui-line pt-3 sm:col-span-2 sm:grid-cols-2">
-      <Field
-        label={en ? 'Numbering for new items' : 'Yeni maddelerin numaralandırması'}
-        help={en ? 'Existing IDs stay unchanged.' : 'Mevcut madde numaraları korunur.'}
-      >
+      <Field label={t('spec.s.numberingForNewItems')} help={t('spec.s.existingIdsStayUnchanged')}>
         <Select value={mode} onChange={(e) => changeMode(e.target.value)}>
-          <option value="existing">{en ? 'Current numbering' : 'Mevcut numaralandırma'}</option>
+          <option value="existing">{t('spec.s.currentNumbering')}</option>
           <option value="tdk28">TDK 28</option>
         </Select>
       </Field>
       {mode === 'tdk28' && (
         <>
-          <Field label={en ? 'Level' : 'Seviye'}>
+          <Field label={t('spec.s.level')}>
             <Select value={level} onChange={(e) => changeLevel(e.target.value)}>
-              <option value="system">{en ? 'System' : 'Sistem'}</option>
-              <option value="component">
-                {en ? 'Configuration item (CI)' : 'Konfigürasyon elemanı (KE)'}
-              </option>
+              <option value="system">{t('spec.s.system')}</option>
+              <option value="component">{t('spec.s.configurationItemCi')}</option>
             </Select>
           </Field>
           {level === 'component' && (
             <Field
-              label={en ? 'CI code' : 'KE kodu'}
-              error={
-                invalidCode &&
-                (en
-                  ? 'Enter 1–16 characters using A–Z and 0–9.'
-                  : 'A–Z ve 0–9 kullanarak 1–16 karakter girin.')
-              }
+              label={t('spec.s.ciCode')}
+              error={invalidCode && t('spec.s.enter116CharactersUsingA')}
             >
               <Input
                 required
@@ -93,10 +80,7 @@ export function NumberingFields({ view, kind, value, onChange, invalidCode }) {
             </Field>
           )}
           {kind === 'requirement' && groups.length > 0 && (
-            <Field
-              className="sm:col-span-2"
-              label={en ? 'Default requirement group' : 'Varsayılan gereksinim grubu'}
-            >
+            <Field className="sm:col-span-2" label={t('spec.s.defaultRequirementGroup')}>
               <Select value={group} onChange={(e) => onChange({ ...value, group: e.target.value })}>
                 {!groups.some((g) => g.code === group) && <option value={group}>{group}</option>}
                 {groups.map((g) => (
@@ -108,11 +92,11 @@ export function NumberingFields({ view, kind, value, onChange, invalidCode }) {
             </Field>
           )}
           <p className="break-words text-xs sm:col-span-2">
-            {en ? 'Project code' : 'Proje kodu'} · {view.projectCode || '—'}
+            {t('spec.s.projectCode')} · {view.projectCode || '—'}
             {project && !invalidCode && (
               <>
                 {' '}
-                · {en ? 'Example' : 'Örnek'} <strong>{example}</strong>
+                · {t('spec.s.example')} <strong>{example}</strong>
               </>
             )}
           </p>
@@ -124,7 +108,6 @@ export function NumberingFields({ view, kind, value, onChange, invalidCode }) {
 
 export function TemplateFields({ fields, details, onChange, invalidPeriod, format }) {
   const { lang, t } = useLang()
-  const en = lang === 'en'
   const dates = fields.filter((f) => f.type === 'date')
   const textFields = fields.filter((f) => f.type !== 'date')
   const period = format === 'tdk38'
@@ -132,7 +115,7 @@ export function TemplateFields({ fields, details, onChange, invalidPeriod, forma
     value: details[key] || '',
     onChange: (e) => onChange({ ...details, [key]: e.target.value }),
     maxLength: max,
-    placeholder: type === 'date' ? undefined : en ? 'Optional' : 'İsteğe bağlı',
+    placeholder: type === 'date' ? undefined : t('spec.s.optional'),
   })
   return (
     <>
@@ -149,15 +132,13 @@ export function TemplateFields({ fields, details, onChange, invalidPeriod, forma
       ))}
       {invalidPeriod && (
         <p role="alert" className="text-xs text-ui-err sm:col-span-2">
-          {en
-            ? 'TDK 38 requires two valid dates. The end date must be on or after the start date.'
-            : 'TDK 38 için iki geçerli tarih gerekir. Bitiş tarihi başlangıçtan önce olamaz.'}
+          {t('spec.s.tdk38RequiresTwoValidDates')}
         </p>
       )}
       {textFields.length > 0 && (
         <details className="rounded-lg border border-ui-line p-3 sm:col-span-2">
           <summary className="ui-focus cursor-pointer font-semibold">
-            {t(`tpl.source.${format}`)} · {en ? 'Optional fields' : 'İsteğe bağlı alanlar'}
+            {t(`tpl.source.${format}`)} · {t('spec.s.optionalFields')}
           </summary>
           <div className="mt-3 grid gap-3">
             {textFields.map((f) => (

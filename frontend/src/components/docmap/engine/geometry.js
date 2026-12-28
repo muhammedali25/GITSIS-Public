@@ -122,7 +122,7 @@ const SIDES = ['top', 'right', 'bottom', 'left']
 // Yan porttan kavis: denenecek kontrol noktası uzaklıkları (kısa olan önce, maliyet seçer).
 const BOW_OFFSETS = [72, 120, 180, 260, 360, 480]
 
-function cubicAt(p1, c1, c2, p2, t) {
+export function cubicAt(p1, c1, c2, p2, t) {
   const u = 1 - t
   const a = u * u * u
   const b = 3 * u * u * t
@@ -268,6 +268,19 @@ export function edgePath(fromRect, toRect, obstacles = null, opts = {}) {
         if (!best || cost < best.cost) best = { cost, g, fp, tp }
       }
   return finish(best.g, best.fp, best.tp)
+}
+
+/**
+ * İki bloğun aynı kenarından çıkıp araya giren blokların yanından dolanan yol (mapMath.js `spreadBows`).
+ * @param {{side:'top'|'right'|'bottom'|'left', off:number, lane?:number}} bow `off`: kontrol noktasının
+ *   kenardan uzaklığı; yol bunun dörtte üçü kadar açılır
+ * @returns {ReturnType<typeof edgePath>|null} yol bir bloğa değiyorsa null
+ */
+export function bowPath(fromRect, toRect, obstacles, { side, off, lane = 0 }) {
+  const a = normRect(fromRect)
+  const b = normRect(toRect)
+  const g = build(a, b, side, side, off, lane)
+  return hits(g, a, b, obstacleList(obstacles, a, b)) ? null : finish(g, side, side)
 }
 
 /**

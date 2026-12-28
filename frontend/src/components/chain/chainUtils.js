@@ -19,7 +19,7 @@ export const DECISIONS = [
 export const DECISION_BY_NUM = Object.fromEntries(DECISIONS.map((d) => [String(d.num), d.key]))
 export const SUGGESTED_CLASSES = ['requirement', 'information', 'heading']
 
-/** Kural anahtarının Türkçe/İngilizce etiketi; bilinmeyen kural ham gösterilir. */
+/** Kural anahtarının Türkçe/İngilizce etiketi. Bilinmeyen kural "Diğer kural" olarak görünür. */
 export const RULE_KEYS = [
   'obligation-tr',
   'obligation-en',
@@ -45,10 +45,19 @@ export const RULE_KEYS = [
   'table-row',
   'table-requirement-column',
   'placeholder',
+  'word-table',
+  'xlsx-appendix',
+  'sgd-row',
+  'sgd-number',
+  'sgd-untyped',
+  'tad-word',
+  'test-revision',
 ]
 export function ruleLabel(rule, t) {
   if (!rule) return ''
-  return RULE_KEYS.includes(rule) ? t(`chain.rule.${rule}`) : rule
+  // Projenin kendi kuralı ("user:…") kural deneme ekranında kimliğiyle aranır.
+  if (String(rule).startsWith('user:')) return rule
+  return t(`chain.rule.${RULE_KEYS.includes(rule) ? rule : 'other'}`)
 }
 
 /** Aday süzgeci (saf): { undecided, lowConf, cls, query, minConf } -> aday listesi. */
@@ -132,6 +141,10 @@ export function applyLocalOps(candidates, ops) {
       const c = byId.get(op.id)
       if (!c) continue
       if (op.decision !== undefined) c.decision = op.decision
+      if (op.replaceRich !== undefined) {
+        if (op.replaceRich === null) delete c.replaceRich
+        else c.replaceRich = op.replaceRich
+      }
       if (op.title !== undefined) c.title = String(op.title).trim()
       if (op.text !== undefined) {
         if (c.originalText === undefined) c.originalText = c.text
@@ -248,7 +261,7 @@ export function rowGaps(row) {
     noSystem: !row.system,
     emptyClause: empty,
     noSubsystem: Boolean(row.system) && !row.subsystemRequirement && !row.test,
-    noTest: !row.test && Boolean(row.subsystemRequirement || row.system),
+    noTest: !row.test && !row.testLinked && Boolean(row.subsystemRequirement || row.system),
   }
 }
 
@@ -262,10 +275,11 @@ export function rowSeverity(row) {
 
 // --- Bağlantılar ---------------------------------------------------------------
 /** Şartname görünümüne bağlantı (06 / ajan A sözleşmesi). */
-export function specLink(projectId, documentId, requirementId) {
+export function specLink(projectId, documentId, requirementId, nodeId) {
   const q = new URLSearchParams()
   if (documentId) q.set('doc', documentId)
   if (requirementId) q.set('item', requirementId)
+  else if (nodeId) q.set('node', nodeId)
   const s = q.toString()
   return `/p/${encodeURIComponent(projectId)}/spec-document${s ? `?${s}` : ''}`
 }
@@ -279,6 +293,7 @@ export const CHAIN_ERROR_CODES = [
   'DOCX_DESTINATION_CLEARANCE',
   'OCR_REQUIRED',
   'SOURCE_NOT_FOUND',
+  'FILE_EMPTY',
   'DOCUMENT_NOT_FOUND',
   'UNSUPPORTED_FORMAT',
   'EXTRACT_FAILED',
@@ -328,6 +343,12 @@ export function chainErrorText(err, t, fallback = '') {
   const code = err?.code
   if (code && CHAIN_ERROR_CODES.includes(code)) return t(`chain.err.${code}`)
   return err?.message || fallback
+}
+
+/** Destek için istek kimliği. İletinin kendisine eklenmez, beklenen biçimde değilse boş döner. */
+export function requestRef(err) {
+  const ref = err?.requestId
+  return typeof ref === 'string' && /^[a-z0-9_.-]{1,96}$/i.test(ref) ? ref : ''
 }
 
 // --- Yöntem / durum etiketleri -------------------------------------------------
@@ -397,9 +418,28 @@ export function buildCommitPayload(f, { revision, version }) {
   if (revision) {
     // The comparison threshold belongs to the reviewed proposal.
     if (f.createChangeRequest) out.createChangeRequest = true
+    if (f.dropRemoved) out.dropRemoved = true
   }
-  if (!revision) {
-    if (f.typeKey) out.typeKey = f.typeKey
+  if (!revision && !f.append) {
+    // Genel dokümanın şablonu yoktur: yanında dil, dönem, eşleme ya da kapak alanı gönderilmez.
+    if (f.purposeKey === 'general') out.purposeKey = 'general'
+    else if (f.purposeKey) {
+      out.purposeKey = f.purposeKey
+      out.purposeLanguage = f.purposeLanguage
+      if (f.purposeKey === 'tdk38' && f.purposePeriod) {
+        const { periodStart, periodEnd } = f.purposePeriod
+        out.purposePeriod = { periodStart, periodEnd }
+      }
+      if (f.purposeKey !== 'tdk21' && f.purposeMapping) out.purposeMapping = { ...f.purposeMapping }
+      if (f.importCover) {
+        const cover = {}
+        for (const key of ['contractName', 'contractNumber', 'cdrl']) {
+          const value = f.importCover[key]
+          if (typeof value === 'string' && value.trim()) cover[key] = value.trim()
+        }
+        if (Object.keys(cover).length) out.importCover = cover
+      }
+    } else if (f.typeKey) out.typeKey = f.typeKey
     if (f.title?.trim()) out.title = f.title.trim()
     if (f.code?.trim()) out.code = f.code.trim()
     if (f.clearanceLevel) out.clearanceLevel = Number(f.clearanceLevel)
@@ -446,6 +486,27 @@ export const REQ_TYPE_VALUES = ['Requirement']
 export const TEST_TYPE_VALUES = ['Test']
 export const TYPE_KEY_RE = /^[a-z0-9][a-z0-9-]{1,47}$/
 
+/**
+ * Yeni türün anahtarı adından üretilir (sunucudaki `customKeyBase` ile aynı dönüşüm). Addan anahtar
+ * çıkmazsa `tur-1`, kullanılmışsa sonuna `-2`, `-3` eklenir.
+ */
+export function typeKeyFrom(name, taken = []) {
+  const used = new Set(taken)
+  const base = String(name || '')
+    .replace(/[ıİ]/g, 'i')
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .slice(0, 40)
+    .replace(/^-+|-+$/g, '')
+  const own = TYPE_KEY_RE.test(base)
+  let n = 1
+  let key = own ? base : 'tur-1'
+  while (used.has(key)) key = `${own ? base : 'tur'}-${++n}`
+  return key
+}
+
 /** Belge tipi formundan istek gövdesi (create: key dahil; update: key hariç). */
 export function buildTypeBody(f, { create }) {
   const body = {
@@ -463,7 +524,7 @@ export function buildTypeBody(f, { create }) {
     isActive: Boolean(f.isActive),
   }
   if (f.sortIndex !== '' && f.sortIndex != null && Number.isFinite(Number(f.sortIndex)))
-    body.sortIndex = Number(f.sortIndex)
+    body.sortIndex = Math.round(Number(f.sortIndex))
   if (create) body.key = f.key.trim()
   return body
 }
@@ -478,7 +539,8 @@ export const emptyTypeForm = () => ({
   reqTypes: [],
   testTypes: [],
   idPrefix: '',
-  repeatable: false,
+  // Yeni tür birden çok dokümanda kullanılabilir. Kapalı olsaydı ilk dokümandan sonra seçilemezdi.
+  repeatable: true,
   optional: false,
   generated: false,
   isActive: true,

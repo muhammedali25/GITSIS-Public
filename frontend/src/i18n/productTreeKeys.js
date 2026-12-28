@@ -5,7 +5,7 @@
 // ============================================================================
 export const PRODUCT_TREE_STRINGS = {
   tr: {
-    'pt.nav': 'Ürün ağacı',
+    'pt.nav': 'Ürün Ağacı',
     'pt.sub': 'Ürünün kırılımı: alt sistemler, birimler, parçalar ve bağlı dokümanları',
     'pt.treeLabel': 'Ürün ağacı',
     'pt.loading': 'Ürün ağacı yükleniyor',
@@ -74,6 +74,8 @@ export const PRODUCT_TREE_STRINGS = {
     'pt.drop.pending': 'Kalem henüz kaydediliyor; biraz sonra deneyin.',
 
     'pt.err.cycle': 'Kalem kendi alt kalemine taşınamaz.',
+    'pt.restore.skipped':
+      'Parça geri geldi. {n} kayıt arada kilitlendiği, silindiği ya da başka parçaya bağlandığı için yeniden bağlanmadı.',
     'pt.err.depth': 'Ağaç en çok 20 seviye derin olabilir.',
     'pt.err.pending': 'Kalem henüz kaydediliyor; biraz sonra deneyin.',
     'pt.undo.reason': 'Ekleme geri alındı',
@@ -81,11 +83,10 @@ export const PRODUCT_TREE_STRINGS = {
     'pt.history.failed': 'Adım uygulanamadı; geçmişten kaldırıldı.',
     'pt.history.addBusy':
       'Ekleme geri alınamadı: kaleme sonradan alt kalem, doküman ya da gereksinim bağlandı.',
-    'pt.history.partNoChanged': 'Stok no değişti: {from} yerine {to} verildi.',
-    'pt.history.partNoKept': 'Eski stok no ({no}) yeniden verilemez; diğer alanlar geri alındı.',
 
     'pt.empty.title': 'İlk ürünü ekleyin',
-    'pt.empty.readOnly': 'Bu projede henüz ürün ağacı yok.',
+    'pt.empty.readOnly':
+      'Bu projede ürün ağacı yok. Ağaç, sistem ve parça listesi tutan projeler içindir, ofis dokümanlarında gerekmez.',
 
     'pt.sc.group': 'Ürün ağacı',
     'pt.sc.nav': 'Kalemler arasında gez',
@@ -104,7 +105,7 @@ export const PRODUCT_TREE_STRINGS = {
     'pt.sc.zoom': 'Yakınlaştır / uzaklaştır',
   },
   en: {
-    'pt.nav': 'Product tree',
+    'pt.nav': 'Product Tree',
     'pt.sub': 'Product breakdown: subsystems, units, parts and their linked documents',
     'pt.treeLabel': 'Product tree',
     'pt.loading': 'Loading the product tree',
@@ -173,6 +174,8 @@ export const PRODUCT_TREE_STRINGS = {
     'pt.drop.pending': 'The item is still being saved; try again shortly.',
 
     'pt.err.cycle': 'An item cannot be moved under its own sub-item.',
+    'pt.restore.skipped':
+      'The part is back. {n} records were not linked again because they were locked, deleted or linked to another part.',
     'pt.err.depth': 'The tree can be at most 20 levels deep.',
     'pt.err.pending': 'The item is still being saved; try again shortly.',
     'pt.undo.reason': 'Addition undone',
@@ -180,12 +183,10 @@ export const PRODUCT_TREE_STRINGS = {
     'pt.history.failed': 'The step could not be applied; it was removed from the history.',
     'pt.history.addBusy':
       'The addition could not be undone: sub-items, documents or requirements were linked to it since.',
-    'pt.history.partNoChanged': 'Stock no. changed: {to} was assigned instead of {from}.',
-    'pt.history.partNoKept':
-      'The previous stock no. ({no}) cannot be reused; the other fields were restored.',
 
     'pt.empty.title': 'Add the first product',
-    'pt.empty.readOnly': 'This project has no product tree yet.',
+    'pt.empty.readOnly':
+      'This project has no product tree. The tree is for projects that keep a list of systems and parts. Office documents do not need it.',
 
     'pt.sc.group': 'Product tree',
     'pt.sc.nav': 'Move between items',

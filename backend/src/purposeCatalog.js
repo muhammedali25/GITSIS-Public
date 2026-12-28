@@ -1769,9 +1769,9 @@ export const purposeCatalog = {
         tr: 'Test Hazırlıkları',
         en: 'Test Preparations',
         helpTr:
-          'Her test kodu için hazırlık sırasını belirleyin. Emniyet uyarılarını ve gizlilik önlemlerini ilgili işlemden önce verin.',
+          'Hazırlık başlıklarına yalnızca ad verin. Kategori ve test kimlikleri 4. bölümde yer alır. Emniyet uyarılarını ve gizlilik önlemlerini ilgili işlemden önce belirtin.',
         helpEn:
-          'Define the preparation sequence for each test ID. Place safety warnings and handling precautions before the affected operation.',
+          'Use titles only for preparations. Category and test IDs appear in Section 4. Place safety warnings and handling precautions before the relevant operation.',
       },
       {
         key: 'ortak',
@@ -1779,8 +1779,9 @@ export const purposeCatalog = {
         tr: 'Ortak Test Hazırlıkları',
         en: 'Common Preparations',
         helpTr:
-          'Birden fazla durumun kullandığı başlangıç düzenini ve hazır olduğunu gösteren işaretleri tanımlayın. İstisnaları test koduyla belirtin.',
-        helpEn: 'Describe the shared starting setup and signs of readiness. Identify exceptions by test ID.',
+          'Ortak başlangıç düzenini ve sistemin teste hazır olduğunu gösteren işaretleri açıklayın. Tek bir teste özgü koşulları ilgili testin ön koşullarına yazın.',
+        helpEn:
+          'Describe the shared setup and signs of readiness. Record case-specific conditions in the preconditions for the relevant test.',
       },
       {
         key: 'donanim',
@@ -1788,9 +1789,9 @@ export const purposeCatalog = {
         tr: 'Donanım Hazırlığı',
         en: 'Hardware Preparation',
         helpTr:
-          'Cihaz kodlarını, kabloları ve anahtar konumlarını bağlantı şemasında gösterin. Donanımı hazır duruma getiren adımları sıralayın.',
+          'Cihaz bağlantılarını, kabloları ve anahtar konumlarını şemada gösterin. Donanımı hazır duruma getiren adımları sıralayın.',
         helpEn:
-          'Show equipment IDs, cabling and switch settings on a connection diagram. List the steps to bring the hardware to readiness.',
+          'Show equipment connections, cabling and switch settings on a diagram. List the steps to prepare the hardware for testing.',
         action: 'diagram',
       },
       {
@@ -1820,9 +1821,9 @@ export const purposeCatalog = {
         tr: 'Test Tanımları',
         en: 'Test Descriptions',
         helpTr:
-          'Her testi kod ve amaçla tanıtın. Ortak varsayımları, kısıtları ve testi durdurmayı gerektiren koşulları belirtin.',
+          'Ortak amaç, varsayım ve kısıtları açıklayın. Test ID’leri yalnızca Test Durumları bölümündeki testlere verilir.',
         helpEn:
-          'Introduce each test by ID and objective. State shared assumptions, constraints and conditions for stopping the test.',
+          'Describe the shared objective, assumptions and constraints. Only individual cases in Test Cases receive a test ID.',
         action: 'tests',
       },
       {
@@ -1831,7 +1832,7 @@ export const purposeCatalog = {
         tr: 'Test Durumları',
         en: 'Test Cases',
         helpTr:
-          'Her durum için gereksinimleri bağlayın. Önkoşulları, girdileri ve kısıtları yazın. Her adımı beklenen sonuç, tolerans ve geçme ölçütüyle eşleştirin.',
+          'Her bağımsız test için bir test durumu ekleyin ve gereksinimlerini bağlayın. Ön koşullar, girdiler, kısıtlar ve prosedür aynı test ID’sine aittir. Her adımı beklenen sonuç ve geçme ölçütüyle eşleştirin.',
         helpEn:
           'Link requirements for each case. Give prerequisites, inputs and constraints. Pair each step with its expected result, tolerance and pass criterion.',
         action: 'tests',

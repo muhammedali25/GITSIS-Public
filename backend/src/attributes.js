@@ -193,7 +193,7 @@ export function normalizeDefinitionInput(body) {
       })
       .filter(Boolean);
     if (options.length === 0)
-      throw bad('Seçim (select) tipi öznitelik için en az bir seçenek gerekli.', 'INVALID_ATTRIBUTE_DEFINITION');
+      throw bad('Seçim türündeki öznitelik için en az bir seçenek gerekli.', 'INVALID_ATTRIBUTE_DEFINITION');
     if (options.some((o) => o.value.length > OPTION_MAX || o.label.length > OPTION_MAX)) {
       throw bad(`Seçenek en fazla ${OPTION_MAX} karakter olabilir.`, 'INVALID_ATTRIBUTE_DEFINITION');
     }

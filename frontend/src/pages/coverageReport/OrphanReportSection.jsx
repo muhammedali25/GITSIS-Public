@@ -1,3 +1,6 @@
+import { canExportDocumentScope } from '../../utils/documentExportScope.js'
+import { useSafeAuth } from '../../hooks/useSafeAuth.js'
+import { useSpecDocuments } from '../../components/spec/useSpecResources.js'
 import HeadingHelp from '../../components/common/HeadingHelp.jsx'
 // ============================================================================
 //  OrphanReportSection.jsx — 50 madde (34): Bağsız maddeler (Test Kapsamı Raporu sayfasının bölümü).
@@ -16,7 +19,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useInRouterContext, useNavigate, useSearchParams } from 'react-router-dom'
 import { useApp } from '../../context/AppContext.jsx'
 import { useLang } from '../../context/LanguageContext.jsx'
-import { Button } from '../../components/ui/index.js'
+import { Button, Select } from '../../components/ui/index.js'
+import { TABLE, TD, TH } from '../../components/common/pageClasses.js'
 import * as chain from '../../services/chainService.js'
 import { getOrphanReport, orphanExportPath } from '../../services/approvalTraceService.js'
 import { saveBlob } from '../../utils/download.js'
@@ -28,8 +32,6 @@ import '../../styles/approval-trace.css'
 export const ORPHAN_CATEGORIES = ['noUpstream', 'noDownstream', 'unverified']
 /** Rapor türü -> bağ tezgâhının eksik türü. */
 export const ORPHAN_GAP = { noUpstream: 'noParent', noDownstream: 'noChild', unverified: 'noTest' }
-const FIELD =
-  'ui-focus h-8 rounded-md border border-ui-field bg-ui-surface px-2 text-[13px] text-ui-text'
 const ROW_LINK = 'ui-focus rounded font-semibold text-ui-accent-soft-fg hover:underline'
 
 /** `?orphans=` yalnız yönlendirici içinde okunur (sayfa tek başına da çizilebilir). */
@@ -60,6 +62,9 @@ function OrphanReport({ linked, navigate = null }) {
   const { t, lang } = useLang()
   const { projectId } = useApp()
   const [docId, setDocId] = useState(linked)
+  const auth = useSafeAuth()
+  const { documents } = useSpecDocuments(projectId, Boolean(docId))
+  const canExport = !docId || canExportDocumentScope(projectId, [docId], documents, auth)
   const [category, setCategory] = useState('')
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
@@ -174,69 +179,59 @@ function OrphanReport({ linked, navigate = null }) {
     <section
       ref={ref}
       tabIndex={-1}
-      className={`card p-5 outline-none ${linked && docId === linked ? 'at-focus' : ''}`}
+      className={`card p-4 outline-none ${linked && docId === linked ? 'at-focus' : ''}`}
       aria-labelledby="orphan-report-title"
       data-testid="orphan-report"
     >
-      <div className="flex flex-wrap items-end gap-3">
+      <div className="flex flex-wrap items-center gap-2">
         <div className="mr-auto min-w-0">
           <HeadingHelp title={t('at.orph.title')} help={t('at.orph.desc')}>
-            <h3
-              id="orphan-report-title"
-              className="text-sm font-bold text-slate-700 dark:text-slate-200"
-            >
+            <h3 id="orphan-report-title" className="text-sm font-bold text-ui-text">
               {t('at.orph.title')}
             </h3>
           </HeadingHelp>
         </div>
-        <label className="block">
-          <span className="mb-1 block text-xs font-semibold text-ui-text-2">
-            {t('at.orph.document')}
-          </span>
-          <select
-            className={`${FIELD} w-48`}
-            value={docId}
-            onChange={(e) => setDocId(e.target.value)}
-            data-testid="orphan-doc"
-          >
-            <option value="">{t('at.orph.allDocs')}</option>
-            {docId && !docs.some((d) => d.documentId === docId) && (
-              <option value={docId}>{data?.byDocument?.[0]?.documentCode || docId}</option>
-            )}
-            {docs.map((d) => (
-              <option key={d.documentId} value={d.documentId}>
-                {d.documentCode} — {d.documentTitle}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="block">
-          <span className="mb-1 block text-xs font-semibold text-ui-text-2">
-            {t('at.orph.kind')}
-          </span>
-          <select
-            className={`${FIELD} w-44`}
-            value={category}
-            onChange={(e) => setCategory(e.target.value)}
-            data-testid="orphan-category"
-          >
-            <option value="">{t('at.orph.allKinds')}</option>
-            {ORPHAN_CATEGORIES.map((k) => (
-              <option key={k} value={k}>
-                {t(`at.orph.cat.${k}`)}
-              </option>
-            ))}
-          </select>
-        </label>
-        <Button
-          size="sm"
-          disabled={busy || !data}
-          loading={busy}
-          onClick={exportXlsx}
-          data-testid="orphan-xlsx"
+        <Select
+          aria-label={t('at.orph.document')}
+          className="!w-48"
+          value={docId}
+          onChange={(e) => setDocId(e.target.value)}
+          data-testid="orphan-doc"
         >
-          XLSX
-        </Button>
+          <option value="">{t('at.orph.allDocs')}</option>
+          {docId && !docs.some((d) => d.documentId === docId) && (
+            <option value={docId}>{data?.byDocument?.[0]?.documentCode || docId}</option>
+          )}
+          {docs.map((d) => (
+            <option key={d.documentId} value={d.documentId}>
+              {d.documentCode} — {d.documentTitle}
+            </option>
+          ))}
+        </Select>
+        <Select
+          aria-label={t('at.orph.kind')}
+          className="!w-44"
+          value={category}
+          onChange={(e) => setCategory(e.target.value)}
+          data-testid="orphan-category"
+        >
+          <option value="">{t('at.orph.allKinds')}</option>
+          {ORPHAN_CATEGORIES.map((k) => (
+            <option key={k} value={k}>
+              {t(`at.orph.cat.${k}`)}
+            </option>
+          ))}
+        </Select>
+        {canExport && (
+          <Button
+            disabled={busy || !data}
+            loading={busy}
+            onClick={exportXlsx}
+            data-testid="orphan-xlsx"
+          >
+            XLSX
+          </Button>
+        )}
       </div>
 
       {error && (
@@ -265,20 +260,30 @@ function OrphanReport({ linked, navigate = null }) {
       )}
       {rows.length > 0 && (
         <div className="mt-3 max-h-[28rem] overflow-auto">
-          <table className="w-full text-sm" data-testid="orphan-table">
+          <table className={TABLE} data-testid="orphan-table">
             <thead>
-              <tr className="border-b border-slate-200 bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:border-slate-800 dark:bg-slate-800/50 dark:text-slate-400">
-                <th className="px-3 py-2">{t('at.orph.th.document')}</th>
-                <th className="px-3 py-2">{t('at.orph.th.item')}</th>
-                <th className="px-3 py-2">{t('at.orph.th.title')}</th>
-                <th className="px-3 py-2">{t('at.orph.th.missing')}</th>
-                <th className="px-3 py-2">{t('at.orph.th.expected')}</th>
-                <th className="px-3 py-2">
+              <tr className="h-9 border-b border-ui-line text-xs">
+                <th scope="col" className={TH}>
+                  {t('at.orph.th.document')}
+                </th>
+                <th scope="col" className={TH}>
+                  {t('at.orph.th.item')}
+                </th>
+                <th scope="col" className={TH}>
+                  {t('at.orph.th.title')}
+                </th>
+                <th scope="col" className={TH}>
+                  {t('at.orph.th.missing')}
+                </th>
+                <th scope="col" className={TH}>
+                  {t('at.orph.th.expected')}
+                </th>
+                <th scope="col" className={TH}>
                   <span className="sr-only">{t('ec.orph.th.action')}</span>
                 </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+            <tbody className="divide-y divide-ui-line">
               {rows.map((r) => {
                 const openHref = r.documentId
                   ? specDocumentPath(projectId, r.documentId, { item: r.id })
@@ -289,10 +294,8 @@ function OrphanReport({ linked, navigate = null }) {
                     key={`${r.category}:${r.id}`}
                     data-testid={`orphan-row-${r.category}-${r.id}`}
                   >
-                    <td className="whitespace-nowrap px-3 py-2 font-mono text-xs">
-                      {r.documentCode}
-                    </td>
-                    <td className="whitespace-nowrap px-3 py-2 font-mono text-xs font-bold">
+                    <td className={`whitespace-nowrap font-mono ${TD}`}>{r.documentCode}</td>
+                    <td className={`whitespace-nowrap font-mono ${TD}`}>
                       {openHref ? (
                         <a
                           href={openHref}
@@ -307,16 +310,14 @@ function OrphanReport({ linked, navigate = null }) {
                         r.text_id
                       )}
                     </td>
-                    <td className="px-3 py-2">{r.title}</td>
-                    <td className="px-3 py-2">
+                    <td className={TD}>{r.title}</td>
+                    <td className={TD}>
                       <span className={`at-chip at-chip--${r.category}`}>
                         {t(`at.orph.cat.${r.category}`)}
                       </span>
                     </td>
-                    <td className="px-3 py-2 font-mono text-xs">
-                      {r.expectedDocuments.join(', ')}
-                    </td>
-                    <td className="whitespace-nowrap px-3 py-2 text-xs">
+                    <td className={`font-mono ${TD}`}>{r.expectedDocuments.join(', ')}</td>
+                    <td className={`whitespace-nowrap ${TD}`}>
                       {linkHref && (
                         <a
                           href={linkHref}

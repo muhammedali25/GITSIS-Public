@@ -1,11 +1,23 @@
 // ============================================================================
 //  MapToolbar.jsx — Haritanın tek küçük yüzen araç kümesi. Birincil: "Yeni belge". Simgeler:
-//  geri al, yinele (sessiz; yapılacak adım yoksa kapalı), bul, süz (etkinse nokta), bağ listesi,
-//  sığdır ve "…" menüsü (yakınlaştır / uzaklaştır, otomatik düzenle, dışa aktar SVG / PNG,
-//  tam ekran, kısayollar). Yetkisi olmayan eylem hiç çizilmez (salt okur yalnız gezinir).
+//  geri al, yinele (sessiz; yapılacak adım yoksa kapalı), bul, süz (etkinse nokta), bağ listesi
+//  ve "…" menüsü (çerçeve çiz, otomatik düzenle, dışa aktar, tam ekran, kısayollar).
+//  Yakınlaştırma ve sığdırma MapZoom.jsx içindedir; telefonda (`zoom`) köşe kartlara kalsın diye
+//  "Tümünü Göster" bu kümeye, öbürleri menüye gelir. `pageMenu`: sayfanın seyrek işleri.
+//  Yetkisi olmayan eylem hiç çizilmez.
 // ============================================================================
-import { Button, IconButton, Menu } from '../ui/index.js'
-import { IconFilter, IconMore, IconPanelRight, IconPlus, IconSearch } from '../common/Icons.jsx'
+import { useThemeTraits } from '../../utils/themeTraits.js'
+import { TOOL_ICONS } from '../common/actionIcons.js'
+import { Button, IconButton, Menu, ToolbarActions } from '../ui/index.js'
+import {
+  IconFilter,
+  IconFit,
+  IconMinus,
+  IconMore,
+  IconPlus,
+  IconQuestion,
+} from '../common/Icons.jsx'
+import { MAX_ZOOM, MIN_ZOOM } from './engine/index.js'
 
 const svg = {
   width: 16,
@@ -19,24 +31,19 @@ const svg = {
   'aria-hidden': true,
   focusable: false,
 }
-const IconFit = () => (
-  <svg {...svg}>
-    <path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" />
-  </svg>
-)
 const IconUndo = () => (
-  <svg {...svg}>
+  <svg {...svg} data-move="left left">
     <path d="M9 14L4 9l5-5" />
     <path d="M4 9h10a6 6 0 010 12h-3" />
   </svg>
 )
 const IconRedo = () => (
-  <svg {...svg}>
+  <svg {...svg} data-move="right right">
     <path d="M15 14l5-5-5-5" />
     <path d="M20 9H10a6 6 0 000 12h3" />
   </svg>
 )
-const Sep = () => <span aria-hidden="true" className="mx-0.5 h-5 w-px bg-ui-line" />
+const Sep = (props) => <span aria-hidden="true" className="mx-0.5 h-5 w-px bg-ui-line" {...props} />
 
 export default function MapToolbar({
   embedded = false,
@@ -46,31 +53,44 @@ export default function MapToolbar({
   onRedo,
   canUndo = false,
   canRedo = false,
-  onSearch,
-  searchOpen = false,
   onFilter,
   filterOn = false,
   filterOpen = false,
   onLinks,
   linksOpen = false,
-  onFit,
-  onZoomIn,
-  onZoomOut,
   onArrange,
   onDrawFrame,
-  onExport,
   onExportOptions,
   onFull,
   full = false,
   onHelp,
+  onRestoreSteps,
+  zoom = null,
+  pageMenu = null,
 }) {
+  const { glyphs } = useThemeTraits()
   const items = [
-    { key: 'zin', label: t('dmap.toolbar.zoomIn'), onSelect: onZoomIn, testId: 'dm-zoom-in' },
-    { key: 'zout', label: t('dmap.toolbar.zoomOut'), onSelect: onZoomOut, testId: 'dm-zoom-out' },
+    zoom && {
+      key: 'zoomIn',
+      label: t('dmap.toolbar.zoomIn'),
+      icon: <IconPlus size={15} />,
+      disabled: zoom.scale >= MAX_ZOOM,
+      onSelect: zoom.onIn,
+      testId: 'dm-zoom-in',
+    },
+    zoom && {
+      key: 'zoomOut',
+      label: t('dmap.toolbar.zoomOut'),
+      icon: <IconMinus size={15} />,
+      disabled: zoom.scale <= MIN_ZOOM,
+      onSelect: zoom.onOut,
+      testId: 'dm-zoom-out',
+    },
     onDrawFrame && {
       key: 'drawFrame',
       label: t('dmap.menu.addFrame'),
       onSelect: onDrawFrame,
+      separatorBefore: Boolean(zoom),
       testId: 'dm-draw-frame',
     },
     onArrange && {
@@ -78,7 +98,6 @@ export default function MapToolbar({
       label: t('dmap.toolbar.arrange'),
       onSelect: onArrange,
       testId: 'dm-arrange',
-      separatorBefore: true,
     },
     {
       key: 'export-options',
@@ -88,33 +107,52 @@ export default function MapToolbar({
       separatorBefore: true,
     },
     {
-      key: 'svg',
-      label: t('dmap.toolbar.exportSvg'),
-      onSelect: () => onExport('svg'),
-      testId: 'dm-export-svg',
-    },
-    {
-      key: 'png',
-      label: t('dmap.toolbar.exportPng'),
-      onSelect: () => onExport('png'),
-      testId: 'dm-export-png',
-    },
-    {
       key: 'full',
       label: t(full ? 'dmap.toolbar.fullExit' : 'dmap.toolbar.full'),
       onSelect: onFull,
       shortcut: 'F',
       testId: 'dm-full',
-      separatorBefore: true,
+    },
+    onRestoreSteps && {
+      key: 'restoreSteps',
+      label: t('gs.restore'),
+      onSelect: () => {
+        if (full) onFull()
+        onRestoreSteps()
+      },
+      testId: 'dm-restore-steps',
     },
     {
       key: 'help',
       label: t('dmap.toolbar.help'),
+      icon: <IconQuestion size={15} />,
       onSelect: onHelp,
       shortcut: '?',
       testId: 'dm-help',
     },
+    ...(pageMenu?.items || []),
   ].filter(Boolean)
+  const filterDot = filterOn && (
+    <span
+      aria-hidden="true"
+      data-testid="dm-filter-dot"
+      className="pointer-events-none absolute right-1 top-1 h-2 w-2 rounded-full bg-ui-accent ring-2 ring-ui-surface"
+    />
+  )
+  const filterButton = (
+    <IconButton
+      label={t(filterOn ? 'dmap.toolbar.filterOn' : 'dmap.toolbar.filter')}
+      onClick={onFilter}
+      aria-expanded={filterOpen}
+      aria-haspopup="dialog"
+      data-testid="dm-filter-btn"
+      data-toolbar-keep="icon"
+      className={glyphs ? 'relative' : ''}
+    >
+      <IconFilter size={16} />
+      {glyphs && filterDot}
+    </IconButton>
+  )
   return (
     <div
       role="group"
@@ -127,85 +165,81 @@ export default function MapToolbar({
           : 'absolute right-3 top-3 z-20 flex items-center gap-0.5 rounded-xl border border-ui-line bg-ui-surface p-1 shadow-e2'
       }
     >
-      {onNew && (
-        <Button
-          variant="primary"
-          size={embedded ? 'sm' : 'md'}
-          className="mr-1"
-          onClick={onNew}
-          data-testid="new-document"
-        >
-          <IconPlus size={14} /> {t('dmap.newDoc')}
-        </Button>
-      )}
-      {onUndo && (
-        <>
-          <IconButton
-            label={t('dmap.toolbar.undo')}
-            shortcut="Ctrl+Z"
-            onClick={onUndo}
-            disabled={!canUndo}
-            data-testid="dm-undo"
-          >
-            <IconUndo />
-          </IconButton>
-          <IconButton
-            label={t('dmap.toolbar.redo')}
-            shortcut="Ctrl+Y"
-            onClick={onRedo}
-            disabled={!canRedo}
-            data-testid="dm-redo"
-          >
-            <IconRedo />
-          </IconButton>
-          <Sep />
-        </>
-      )}
-      <IconButton
-        label={t('dmap.toolbar.search')}
-        shortcut="Ctrl+F"
-        onClick={onSearch}
-        aria-pressed={searchOpen}
-        data-testid="dm-search-btn"
-      >
-        <IconSearch size={16} />
-      </IconButton>
-      <span className="relative inline-flex">
-        <IconButton
-          label={t(filterOn ? 'dmap.toolbar.filterOn' : 'dmap.toolbar.filter')}
-          onClick={onFilter}
-          aria-expanded={filterOpen}
-          aria-haspopup="dialog"
-          data-testid="dm-filter-btn"
-        >
-          <IconFilter size={16} />
-        </IconButton>
-        {filterOn && (
-          <span
-            aria-hidden="true"
-            data-testid="dm-filter-dot"
-            className="pointer-events-none absolute right-1 top-1 h-2 w-2 rounded-full bg-ui-accent ring-2 ring-ui-surface"
+      <ToolbarActions
+        menu={
+          <Menu
+            label={t('dmap.toolbar.more')}
+            trigger={<IconMore size={16} />}
+            items={items}
+            header={pageMenu?.header}
+            buttonProps={{ 'data-testid': 'dm-more' }}
           />
-        )}
-      </span>
-      <IconButton
-        label={t('dmap.toolbar.links')}
-        onClick={onLinks}
-        aria-pressed={linksOpen}
-        data-testid="dm-links-btn"
+        }
       >
-        <IconPanelRight size={16} />
-      </IconButton>
-      <Sep />
-      <IconButton label={t('dmap.toolbar.fit')} onClick={onFit} data-testid="dm-fit">
-        <IconFit />
-      </IconButton>
-      <Menu
-        label={t('dmap.toolbar.more')}
-        trigger={<IconMore size={16} />}
-        items={items}
-        buttonProps={{ 'data-testid': 'dm-more' }}
-      />
+        {onNew && (
+          <Button
+            variant="primary"
+            size={embedded ? 'sm' : 'md'}
+            className="mr-1"
+            onClick={onNew}
+            data-testid="new-document"
+          >
+            <IconPlus size={14} /> {t('dmap.newDoc')}
+          </Button>
+        )}
+        {onUndo && (
+          <>
+            <IconButton
+              label={t('dmap.toolbar.undo')}
+              shortcut="Ctrl+Z"
+              onClick={onUndo}
+              disabled={!canUndo}
+              data-toolbar-keep="icon"
+              data-testid="dm-undo"
+            >
+              <IconUndo />
+            </IconButton>
+            <IconButton
+              label={t('dmap.toolbar.redo')}
+              shortcut="Ctrl+Y"
+              onClick={onRedo}
+              disabled={!canRedo}
+              data-toolbar-keep="icon"
+              data-testid="dm-redo"
+            >
+              <IconRedo />
+            </IconButton>
+            <Sep data-toolbar-separator="" />
+          </>
+        )}
+        {glyphs ? (
+          filterButton
+        ) : (
+          <span className="relative inline-flex">
+            {filterButton}
+            {filterDot}
+          </span>
+        )}
+        <IconButton
+          label={t('dmap.toolbar.links')}
+          onClick={onLinks}
+          aria-pressed={linksOpen}
+          data-toolbar-keep="icon"
+          data-testid="dm-links-btn"
+        >
+          <TOOL_ICONS.mapLinks size={16} />
+        </IconButton>
+        {zoom && (
+          <IconButton
+            label={t('dmap.toolbar.fit')}
+            onClick={zoom.onFit}
+            data-toolbar-keep="icon"
+            data-testid="dm-fit"
+          >
+            <IconFit size={16} />
+          </IconButton>
+        )}
+      </ToolbarActions>
     </div>
   )
 }

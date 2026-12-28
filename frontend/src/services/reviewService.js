@@ -141,6 +141,10 @@ export const getMyWorkCounts = (pid) =>
   cachedRead(`${base(pid)}/my-work/counts`, null, () => api.get(`${base(pid)}/my-work/counts`))
 export const getAllMyWork = (params) => api.get('/me/work', params)
 export const getAllMyWorkCounts = () => api.get('/me/work/counts')
+export const getProjectAccessRoles = (pid, requestId) =>
+  api.get(`/project-access/${enc(pid)}/roles`, { requestId })
+export const decideProjectAccess = (pid, requestId, body) =>
+  api.post(`/project-access/${enc(pid)}/${enc(requestId)}/decide`, body)
 
 // --- Politika ---------------------------------------------------------------------------------------------
 export const REVIEW_ERROR_CODES = [

@@ -1,0 +1,336 @@
+/* ============================================================================
+   admin-shell.css — Yönetim konsolunun yerleşimi (AdminLayout.jsx). Ölçüler uygulama
+   kabuğununkidir ve iki temada aynıdır; cam ve renk theme-modern-glass.css bölüm 5g'dedir.
+   ========================================================================== */
+/* Marka, sayfa başlığıyla aynı satırdadır; menü paneli ilk içerik satırıyla aynı çizgide başlar. */
+.gx-admin-head {
+  padding: 0.75rem 0.75rem 0;
+}
+.gx-admin-head > .gx-bar-brand {
+  min-height: 2.75rem;
+}
+#admin-menu > nav {
+  scrollbar-width: none;
+}
+@media (min-width: 768px) {
+  .gx-admin > .gx-admin-rail {
+    margin-top: 3.5rem;
+  }
+}
+@media not all and (pointer: coarse) {
+  .gx-admin .gx-admin-rail .gx-rail .gx-rail-button {
+    min-height: 2rem;
+    padding-block: 0.25rem;
+  }
+}
+/* Alçak pencerede satırlar sıklaşır; menünün tamamı kaydırmadan görünür. */
+@media (min-width: 768px) and (max-height: 735px) and (pointer: fine) {
+  .gx-admin .gx-admin-rail .gx-rail .gx-rail-button {
+    min-height: 1.75rem;
+    margin-top: 0;
+    padding-block: 0.125rem;
+  }
+  .gx-admin .gx-admin-rail .gx-rail > section + section {
+    margin-top: 0.5rem;
+  }
+}
+
+/* Kaydırınca satırlar başlığın altında bıçak gibi kesilmez, 12 px'lik aralıkta söner. Pencereler
+   sayfanın içinde çizilir; açıkken maske kalkar, yoksa pencereyi de keser. */
+:is(.gx-admin, .gx-projects) #main-content {
+  scroll-padding-block: 0.75rem;
+}
+:is(.gx-admin, .gx-projects) #main-content:not(:has([role='dialog'])) {
+  mask-image: linear-gradient(transparent, black 0.75rem);
+}
+
+/* Liste sayfası: süzgeç satırı yerinde kalır, tablo kartının içinde kayar. */
+.gx-admin-page {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+@media (min-width: 768px) {
+  .gx-admin-page {
+    flex: 1 1 0;
+    min-height: 24rem;
+  }
+  .gx-admin-list {
+    display: flex;
+    min-height: 0;
+    flex-direction: column;
+  }
+  .gx-admin-scroll {
+    min-height: 0;
+    overflow-y: auto;
+    /* Son satır kart kenarında kesilmez, söner. */
+    mask-image: linear-gradient(black calc(100% - 0.75rem), transparent);
+  }
+}
+.gx-admin-list {
+  overflow: hidden;
+}
+/* Çubuğun payı iki yanda eşittir: çizgiler ve seçili satır kartın iki kenarından aynı uzaklıkta biter. */
+.gx-admin-scroll {
+  --gx-gutter: 0px;
+  --gx-head: 2.25rem;
+  position: relative;
+}
+@media (min-width: 768px) and (hover: hover) and (pointer: fine) {
+  @supports selector(::-webkit-scrollbar) {
+    .gx-admin-scroll {
+      --gx-gutter: 10px;
+      scrollbar-gutter: stable both-edges;
+    }
+    .gx-admin-scroll:has(thead)::-webkit-scrollbar-track {
+      margin-block: var(--gx-head) 0.75rem;
+    }
+    .gx-admin-scroll:not(:has(thead))::-webkit-scrollbar-track {
+      margin-block: 0.75rem;
+    }
+  }
+}
+.gx-admin-table {
+  width: 100%;
+  text-align: left;
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+/* 44 px satır: bütün hücreler satırın ortasında, iki satıra inen yazı satırı büyütmez. */
+@media (min-width: 1024px) {
+  .gx-admin-table {
+    table-layout: fixed;
+  }
+  .gx-admin-scroll:has(thead) {
+    background-image: linear-gradient(
+      rgb(var(--ui-surface-2)) calc(var(--gx-head) - 1px),
+      rgb(var(--ui-line)) calc(var(--gx-head) - 1px) var(--gx-head),
+      transparent var(--gx-head)
+    );
+  }
+  .gx-admin-table thead th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    height: var(--gx-head);
+    padding: 0 0.75rem;
+    background: rgb(var(--ui-surface-2));
+    box-shadow: inset 0 -1px rgb(var(--ui-line));
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .gx-admin-table td {
+    height: 2.75rem;
+    padding: 0.25rem 0.75rem;
+    vertical-align: middle;
+    line-height: 1.125rem;
+  }
+  .gx-admin-table tr > :first-child,
+  .gx-admin-table tbody tr[data-group] > th {
+    padding-left: calc(1rem - var(--gx-gutter));
+  }
+  .gx-admin-table tr > :last-child {
+    padding-right: calc(1rem - var(--gx-gutter));
+  }
+  /* İki satır düğmesi: simge kullanan temada iki göz, yazılı temada yazı kadar. */
+  .gx-admin-table .gx-actions-1 {
+    width: 8.5rem;
+  }
+  [data-palette='modern'] .gx-admin-table .gx-actions-1 {
+    width: 4.25rem;
+  }
+  .gx-admin-table .gx-actions-2,
+  .gx-admin-table .gx-actions-3 {
+    width: 21rem;
+  }
+  [data-palette='modern'] .gx-admin-table .gx-actions-3 {
+    width: 8.5rem;
+  }
+  [data-palette='modern'] .gx-admin-table .gx-actions-2 {
+    width: 6rem;
+  }
+  .gx-admin-table tbody tr + tr > td {
+    border-top: 1px solid rgb(var(--ui-line));
+  }
+}
+/* Dar ekranda satır karttır: yazılar alt alta, işlemler sağda. */
+@media (max-width: 1023.98px) {
+  .gx-admin-table,
+  .gx-admin-table tbody,
+  .gx-admin-table td {
+    display: block;
+  }
+  .gx-admin-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .gx-admin-table tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: 0.75rem;
+    row-gap: 0.125rem;
+    padding: 0.625rem calc(1rem - var(--gx-gutter));
+  }
+  .gx-admin-table tbody tr + tr {
+    border-top: 1px solid rgb(var(--ui-line));
+  }
+  .gx-admin-table td {
+    grid-column: 1;
+    line-height: 1.25rem;
+  }
+  .gx-admin-table td[data-side] {
+    grid-column: 2;
+    grid-row: 1 / span 4;
+  }
+}
+@media (hover: hover) {
+  .gx-admin-table tbody tr:hover > td {
+    background-color: rgb(var(--ui-surface-2));
+    background-clip: padding-box;
+  }
+}
+/* Grup başlığı satırların arasında sakin bir ara başlıktır. */
+.gx-admin-table tbody tr[data-group] > th {
+  background-color: transparent;
+  color: rgb(var(--ui-text-2));
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+@media (min-width: 1024px) {
+  .gx-admin-table tbody tr[data-group] > th {
+    height: 2.25rem;
+    padding-top: 0.75rem;
+  }
+  .gx-admin-table tbody + tbody tr[data-group] > th {
+    border-top: 1px solid rgb(var(--ui-line));
+  }
+}
+/* Açılan ayrıntı üstündeki satırın devamıdır. */
+.gx-admin-table tbody tr[data-detail] > td {
+  border-top-color: transparent;
+}
+.gx-admin-table tbody tr[data-highlight] > td {
+  background-color: rgb(var(--ui-accent-soft));
+}
+.gx-admin-table tbody td:first-child {
+  border-radius: 0.625rem 0 0 0.625rem;
+}
+.gx-admin-table tbody td:last-child {
+  border-radius: 0 0.625rem 0.625rem 0;
+}
+
+/* Üst satır tek yüzeydir; marka ve başlık aynı çizgide durur. */
+.gx-projects > header > .gx-page-bar {
+  min-height: 2.25rem;
+  padding: 0;
+  background: none;
+}
+.gx-projects > header .gx-bar-brand {
+  min-height: 2.25rem;
+}
+/* Arama satırındaki simge düğmesi alanla aynı boydadır. */
+@media not all and (pointer: coarse) {
+  [data-palette='modern'] .gx-project-tools > button[data-icon-only][data-icon-only] {
+    width: 2rem;
+    min-width: 2rem;
+    height: 2rem;
+    min-height: 2rem;
+  }
+}
+
+/* Dokunmatikte arama satırı 40 px'tir; büyüyen ⋯ düğmesi kart başlığını itmez. */
+@media (pointer: coarse) {
+  .gx-projects .gx-project-tools > :is(input, button, .gx-seg, :has(> input)),
+  .gx-projects .gx-project-tools input {
+    height: 2.5rem;
+  }
+  .gx-project-more {
+    margin-block: -0.375rem;
+  }
+  html:not([data-palette='modern']) .gx-project-more {
+    margin-right: -0.875rem;
+  }
+}
+
+/* Proje seçimi: açık ve kilitli projeler aynı sütunlarda, aynı iç boşlukta. */
+.gx-project-grid {
+  display: grid;
+  flex-shrink: 0;
+  gap: 0.75rem;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
+}
+@media (min-width: 1024px) {
+  .gx-project-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+.gx-project-card {
+  display: flex;
+  min-width: 0;
+  cursor: pointer;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 0.625rem 1rem 1rem;
+  text-align: left;
+  transition: border-color 150ms ease;
+}
+.gx-project-card > :first-child {
+  margin-bottom: -0.375rem;
+}
+@media (hover: hover) {
+  .gx-project-card:hover {
+    border-color: rgb(var(--ui-field));
+  }
+}
+.gx-seg {
+  height: 2rem;
+  border-radius: var(--ui-r-md, 0.5rem);
+  padding: 0.1875rem;
+  background: rgb(var(--ui-surface-3));
+}
+.gx-seg > button {
+  border-radius: calc(var(--ui-r-md, 0.5rem) - 0.1875rem);
+  padding-inline: 0.75rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  white-space: nowrap;
+  color: rgb(var(--ui-text-2));
+}
+.gx-seg > button[aria-pressed='true'] {
+  background: rgb(var(--ui-surface));
+  color: rgb(var(--ui-text));
+}
+
+/* Başlık satırındaki sistem uyarısı: sayıyla aynı yazı, üzerine gelince zemin. */
+.gx-page-bar .gx-admin-warning {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 0.5rem;
+  height: 2rem;
+  min-width: 0;
+  border-radius: 9999px;
+  padding-inline: 0.5rem;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  white-space: nowrap;
+  color: rgb(var(--ui-text));
+}
+.gx-page-bar .gx-admin-warning:hover {
+  background: rgb(var(--ui-surface-3));
+}
+@media (max-width: 639px) {
+  .gx-page-bar .gx-admin-warning {
+    flex: none;
+    justify-content: center;
+    width: 2.5rem;
+    height: 2.5rem;
+    margin-inline: -0.5rem;
+    padding: 0;
+  }
+}

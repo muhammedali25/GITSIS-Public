@@ -111,7 +111,7 @@ function difference(before, after) {
 }
 
 function Digits({ before, after, change }) {
-  const { lang } = useLang()
+  const { t, lang } = useLang()
   const { fromWhole, toWhole, sign, integer, fraction } = change
   // The lightweight fallback rolls only equal-width strings.
   const roll =
@@ -119,7 +119,7 @@ function Digits({ before, after, change }) {
     before.length === after.length &&
     before.startsWith('-') === after.startsWith('-')
   const amount = sign + integer + (fraction ? (lang === 'en' ? '.' : ',') + fraction : '')
-  const label = (lang === 'en' ? 'Difference ' : 'Fark ') + amount
+  const label = t('spec.s.difference') + amount
   const places = after.split(/[.,]/)[1]?.length || 0
   const locale = after.includes(',') ? 'tr' : 'en'
   const value = Number(after.replace(',', '.'))

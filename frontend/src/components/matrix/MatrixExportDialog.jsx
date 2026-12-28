@@ -5,6 +5,7 @@
 //  Gövde matris isteğinin aynısıdır + { format, columns (sıralı), lang }. Hücre değeri istemciden
 //  gitmez; dosya salt okunurdur. Yanıtın gizlilik seviyesi (X-Classification-Level) kullanıcıya söylenir.
 // ============================================================================
+import Mark from '../common/Mark.jsx'
 import { useEffect, useMemo, useState } from 'react'
 import Modal from '../common/Modal.jsx'
 import { Button } from '../ui/index.js'
@@ -17,9 +18,11 @@ import {
 import { saveBlob } from '../../utils/download.js'
 import { clearanceDisplay } from '../../utils/clearance.js'
 import { columnLabelOf } from './matrixModel.js'
+import { windowTitle } from '../../utils/uiHeading.js'
 
 export default function MatrixExportDialog({
   open,
+  documentTable = false,
   onClose,
   projectId,
   body,
@@ -68,6 +71,7 @@ export default function MatrixExportDialog({
     return m
   }, [catalogueColumns, columns, lang])
   const screenKeys = useMemo(() => columns.map((c) => c.key), [columns])
+  const hasHidden = visibleKeys?.length > 0 && visibleKeys.length < screenKeys.length
   const sourceKeys =
     order ||
     (source === 'visible'
@@ -135,7 +139,7 @@ export default function MatrixExportDialog({
         )
       setDone(parts.join(' '))
     } catch (e) {
-      if (!config.signal?.aborted) setError(matrixErrorText(e, t))
+      if (!config.signal?.aborted) setError(matrixErrorText(e, t, '', (key) => labels.get(key)))
     } finally {
       if (!config.signal?.aborted) setBusy(false)
     }
@@ -145,7 +149,7 @@ export default function MatrixExportDialog({
     <Modal
       open={open}
       onClose={onClose}
-      title={t('matrix.export.title')}
+      title={windowTitle(t(documentTable ? 'matrix.exportTable' : 'matrix.export.title'))}
       subtitle={t('matrix.export.readOnly')}
       maxWidth="max-w-lg"
       footer={
@@ -260,16 +264,18 @@ export default function MatrixExportDialog({
 
         <fieldset>
           <legend className="text-[12px] font-bold text-ui-text-2">
-            {t('matrix.export.columns')}
+            {t('matrix.export.columns')} · {chosen.length}/{sourceKeys.length}
           </legend>
-          {(presetColumns?.length > 0 ||
-            (visibleKeys?.length > 0 && visibleKeys.length < screenKeys.length)) && (
+          <p className="text-xs text-ui-text-2">
+            {lang === 'en'
+              ? 'Select and reorder columns for this file. The table stays unchanged.'
+              : 'Bu dosya için sütunları seçip sıralayın. Tablodaki düzen değişmez.'}
+          </p>
+          {(presetColumns?.length > 0 || hasHidden) && (
             <div className="mt-1 flex flex-wrap gap-4">
               {[
                 'screen',
-                ...(visibleKeys?.length > 0 && visibleKeys.length < screenKeys.length
-                  ? ['visible']
-                  : []),
+                ...(hasHidden ? ['visible'] : []),
                 ...(presetColumns?.length ? ['preset'] : []),
               ].map((s) => (
                 <label key={s} className="flex items-center gap-1.5 text-[13px] text-ui-text">
@@ -281,7 +287,11 @@ export default function MatrixExportDialog({
                     onChange={() => pickSource(s)}
                     data-testid={`export-source-${s}`}
                   />
-                  {t(`matrix.export.source.${s}`)}
+                  {s === 'screen' && (hasHidden || (documentTable && !visibleKeys))
+                    ? lang === 'en'
+                      ? 'All columns in this view (including hidden empty columns)'
+                      : 'Görünümdeki tüm sütunlar (gizlenen boşlar dahil)'
+                    : t(`matrix.export.source.${s}`)}
                 </label>
               ))}
             </div>
@@ -314,7 +324,7 @@ export default function MatrixExportDialog({
                       setDone('')
                     }}
                   >
-                    {by === 1 ? '↓' : '↑'}
+                    <Mark>{by === 1 ? '↓' : '↑'}</Mark>
                   </button>
                 ))}
               </li>

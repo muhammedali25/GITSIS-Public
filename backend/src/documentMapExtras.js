@@ -12,6 +12,7 @@
 // ============================================================================
 import { documentClassFor } from './documentClassification.js';
 import { copyPurpose } from './documentPurpose.js';
+import { copyTadGroups } from './tadCategories.js';
 import { readWordCover } from './wordCover.js';
 import { isNativeOffice, readOfficeArtifact } from './euroOfficeArtifact.js';
 import express from 'express';
@@ -86,7 +87,7 @@ function num(v, label, min, max) {
   return Math.max(min, Math.min(max, v));
 }
 const coord = (v, label) => num(v, label, -ANNOTATION_COORD_LIMIT, ANNOTATION_COORD_LIMIT);
-const size = (v, label) => num(v, label, ANNOTATION_SIZE_MIN, ANNOTATION_SIZE_MAX);
+export const annotationSize = (v, label) => num(v, label, ANNOTATION_SIZE_MIN, ANNOTATION_SIZE_MAX);
 
 function textOf(v) {
   if (typeof v !== 'string') throw bad('text metin olmalı.', 400, 'INVALID_FIELD');
@@ -143,8 +144,8 @@ export function documentMapExtrasRouter() {
         kind: b.kind,
         x: coord(b.x, 'x'),
         y: coord(b.y, 'y'),
-        w: size(b.w, 'w'),
-        h: size(b.h, 'h'),
+        w: annotationSize(b.w, 'w'),
+        h: annotationSize(b.h, 'h'),
         text: b.text === undefined ? '' : textOf(b.text),
         color: b.color === undefined ? '' : colorOf(b.color),
       };
@@ -178,8 +179,8 @@ export function documentMapExtrasRouter() {
       const data = {};
       if (b.x !== undefined) data.x = coord(b.x, 'x');
       if (b.y !== undefined) data.y = coord(b.y, 'y');
-      if (b.w !== undefined) data.w = size(b.w, 'w');
-      if (b.h !== undefined) data.h = size(b.h, 'h');
+      if (b.w !== undefined) data.w = annotationSize(b.w, 'w');
+      if (b.h !== undefined) data.h = annotationSize(b.h, 'h');
       if (b.text !== undefined) data.text = textOf(b.text);
       if (b.color !== undefined) data.color = colorOf(b.color);
       const changed = Object.keys(data).filter((k) => data[k] !== before[k]);
@@ -240,6 +241,7 @@ export function documentMapExtrasRouter() {
       const duplicateTx = async (tx, fresh) => {
         await assertPerm(fresh, 'manage_documents');
         const src = await loadDocument(pid, fresh.params.docId, tx);
+        if (src.cloudUrl) throw bad('Bulut bağlantısı çoğaltılamaz.', 409, 'CLOUD_LINK_ONLY');
         await documentClassFor(tx, pid, src.clearanceLevel, src.clearanceLevel);
         const total = await tx.documentNode.count({ where: { documentId: src.id } });
         if (total > DUPLICATE_NODE_MAX)
@@ -251,7 +253,7 @@ export function documentMapExtrasRouter() {
         const srcType = await tx.documentType.findUnique({
           where: { projectId_key: { projectId: pid, key: src.typeKey } },
         });
-        if (!srcType) throw bad('Belge tipi bulunamadı.', 404, 'DOCUMENT_TYPE_NOT_FOUND');
+        if (!srcType) throw bad('Doküman türü bulunamadı.', 404, 'DOCUMENT_TYPE_NOT_FOUND');
         if (
           (isNativeOffice(src) || srcType.authoringPurpose === 'text') &&
           (!src.ownerId || src.ownerId !== actorOf(fresh))
@@ -265,7 +267,7 @@ export function documentMapExtrasRouter() {
           );
         if (!srcType.dedicated) {
           if (srcType.generated) throw bad('Üretilen rapor tipleri için belge oluşturulamaz.', 400, 'GENERATED_TYPE');
-          if (!srcType.isActive) throw bad('Belge tipi pasif.', 400, 'DOCUMENT_TYPE_INACTIVE');
+          if (!srcType.isActive) throw bad('Doküman türü pasif.', 400, 'DOCUMENT_TYPE_INACTIVE');
           await assertTypeRepeatable(tx, pid, srcType, false); // 409 DOCUMENT_TYPE_NOT_REPEATABLE
         }
         const title = (b.title ?? '').trim() || `${src.title} (kopya)`.slice(0, 300);
@@ -308,7 +310,7 @@ export function documentMapExtrasRouter() {
           const readable = out.length
             ? await tx.document.findMany({
                 where: { projectId: pid, id: { in: [...new Set(out.map((l) => l.toDocumentId))] } },
-                select: { id: true, code: true },
+                select: { id: true, code: true, typeKey: true, cloudUrl: true },
               })
             : [];
           const rm = new Map(readable.map((d) => [d.id, d]));
@@ -396,6 +398,11 @@ export function documentMapExtrasRouter() {
         }
 
         if (nodes.some((n) => n.requirement || n.testCase)) await ensureCopiedFromDef(tx, pid, actor);
+        const sourceCover = src.euroOfficeFormat === 'xlsx' ? null : await readWordCover(tx, src.id);
+        const groups =
+          sourceCover?.purposeKey === 'tdk21'
+            ? await copyTadGroups(tx, d, ordered, sourceCover.purposeNodes)
+            : new Map();
         const nodeMap = new Map();
         let items = 0;
         for (const n of ordered) {
@@ -423,6 +430,7 @@ export function documentMapExtrasRouter() {
           } else if (n.testCase) {
             const s = n.testCase;
             const c = await createTestCaseTx(tx, pid, {
+              textId: groups.get(n.id)?.textId,
               type: s.type,
               title: s.title,
               description: s.description,
@@ -444,6 +452,9 @@ export function documentMapExtrasRouter() {
               projectId: pid,
               documentId: d.id,
               parentNodeId: n.parentNodeId ? (nodeMap.get(n.parentNodeId) ?? null) : null,
+              ...(groups.get(n.id)?.tadCategory && { attributes: groups.get(n.id) }),
+              ...(n.kind === 'text' &&
+                n.attributes?.abbreviationList === true && { attributes: { abbreviationList: true } }),
               sortKey: n.sortKey,
               kind: n.kind,
               requirementId,
@@ -457,10 +468,10 @@ export function documentMapExtrasRouter() {
           });
           nodeMap.set(n.id, created.id);
         }
-        if (src.euroOfficeFormat !== 'xlsx') await copyPurpose(tx, await readWordCover(tx, src.id), d.id, nodeMap);
+        if (sourceCover) await copyPurpose(tx, sourceCover, d.id, nodeMap);
         for (const { link, to } of linkTargets)
           await createDocumentLinkTx(tx, pid, {
-            from: { id: d.id, code: d.code },
+            from: d,
             to,
             kind: link.kind,
             customName: link.customName,
@@ -474,7 +485,7 @@ export function documentMapExtrasRouter() {
           entityId: d.id,
           textId: d.code,
           actor,
-          message: `Belge çoğaltıldı: ${src.code} -> ${d.code} (${ordered.length} düğüm, ${items} madde${linkTargets.length ? `, ${linkTargets.length} belge bağı` : ''}).`,
+          message: `Belge çoğaltıldı: ${src.code} -> ${d.code} (${ordered.length} düğüm, ${items} madde${linkTargets.length ? `, ${linkTargets.length} belge bağlantısı` : ''}).`,
         });
         d.parentDocumentId =
           (await tx.document.findUnique({ where: { id: d.id }, select: { parentDocumentId: true } }))

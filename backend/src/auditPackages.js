@@ -428,6 +428,16 @@ const ingestionAt = (scope, pkg = Prisma.sql`p`) => Prisma.sql`gitsis_ingestion_
   ${pkg}, ${scope.actorId}, ${scope.level}::int, ${scope.types}::text[], ${scope.components}::text[],
   ${scope.canReadIngestion}, ${scope.tokenVersion}::int, ${scope.expiresAt}::double precision)`;
 
+async function assertPackageExport(db, req, pkg) {
+  const { assertDocumentExport } = await import('./documentExportAccess.js');
+  const ids = new Set(pkg.documentIds ?? []);
+  for (const file of pkg.manifest?.files ?? []) {
+    if (file.kind === 'documents') ids.add(file.documentId);
+  }
+  // Archive contents can outlive a transfer or a project membership change.
+  if (ids.size) await assertDocumentExport(db, req, [...ids]);
+}
+
 async function loadPackage(req, pid, id, db) {
   const read = async (tx) => {
     const perms = await userPermissions(tx, req);
@@ -659,7 +669,7 @@ async function openReadyPackageChunks(tx, pkg) {
   await tx.$executeRaw`DECLARE audit_package_chunks NO SCROLL CURSOR FOR
     SELECT c.seq, c.data, bounds.* FROM "AuditPackageChunk" c CROSS JOIN (
       SELECT count(*)::int AS count, COALESCE(sum(octet_length(data)), 0)::int AS bytes,
-        min(seq) AS first, max(seq) AS last
+        min(seq) AS first, max(seq) AS last, bool_and(octet_length(data) > 0) AS nonempty
       FROM "AuditPackageChunk" WHERE "packageId" = ${pkg.id}
     ) bounds WHERE c."packageId" = ${pkg.id} ORDER BY c.seq`;
   const [row] = await tx.$queryRaw`FETCH NEXT FROM audit_package_chunks`;
@@ -670,6 +680,7 @@ async function openReadyPackageChunks(tx, pkg) {
   }
   if (
     !row ||
+    !row.nonempty ||
     row.count !== pkg.chunkCount ||
     row.bytes !== pkg.size ||
     row.first !== 0 ||
@@ -677,6 +688,15 @@ async function openReadyPackageChunks(tx, pkg) {
   )
     throw bad('Paket parçaları eksik.', 422, 'PACKAGE_CORRUPT');
   return row;
+}
+
+function setDownloadHeaders(res, pkg) {
+  res.setHeader('Content-Type', 'application/zip');
+  res.setHeader('Content-Disposition', `attachment; filename="${pkg.fileName}"`);
+  res.setHeader('Content-Length', String(pkg.size));
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('X-Content-Hash', pkg.contentHash);
+  res.setHeader('X-Classification-Level', String(pkg.clearanceLevel));
 }
 
 function waitForDrain(res) {
@@ -726,6 +746,7 @@ export function auditPackageRouter() {
           { lock: true },
         );
         await packageSourceGuard(plan).validate(tx, current, pid);
+        await assertPackageExport(tx, req, { documentIds: [...plan.merged.docs.keys()] });
         const active = await activeProjectJob(tx, pid, 'auditPackage', actorId);
         const old = await tx.$queryRaw`SELECT 1 FROM "AuditPackage"
           WHERE "projectId" = ${pid} AND status IN ('queued', 'generating') LIMIT 1`;
@@ -832,14 +853,15 @@ export function auditPackageRouter() {
       try {
         // The cursor keeps a stable chunk snapshot. Other statements on the
         // same READ COMMITTED connection see current authority after waits.
-        await prisma.$transaction(
+        const last = await prisma.$transaction(
           async (tx) => {
             const pkg = await loadPackage(req, req.params.pid, req.params.id, tx);
             if (pkg.status !== 'ready') throw bad('Paket henüz hazır değil.', 409, 'PACKAGE_NOT_READY');
+            await assertPackageExport(tx, req, pkg);
             const scope = await packageScope(req, tx);
             let chunk = await openReadyPackageChunks(tx, pkg);
             await assertLegacyPackageAccess(tx, pkg, scope);
-            await audit(tx, pkg.projectId, {
+            const receipt = await audit(tx, pkg.projectId, {
               action: 'AUDIT_PACKAGE_DOWNLOAD',
               entityType: 'auditPackage',
               entityId: pkg.id,
@@ -850,12 +872,6 @@ export function auditPackageRouter() {
               message: `Denetim paketi indirildi: ${pkg.code}.`,
             });
             await assertLegacyPackageAccess(tx, pkg, scope);
-            res.setHeader('Content-Type', 'application/zip');
-            res.setHeader('Content-Disposition', `attachment; filename="${pkg.fileName}"`);
-            res.setHeader('Content-Length', String(pkg.size));
-            res.setHeader('Cache-Control', 'no-store');
-            res.setHeader('X-Content-Hash', pkg.contentHash);
-            res.setHeader('X-Classification-Level', String(pkg.clearanceLevel));
             for (let seq = 0; seq < pkg.chunkCount && !res.destroyed; seq++) {
               if (seq > 0) {
                 await assertLegacyPackageAccess(tx, pkg, scope);
@@ -863,12 +879,35 @@ export function auditPackageRouter() {
                 await assertLegacyPackageAccess(tx, pkg, scope);
               }
               if (chunk?.seq !== seq) throw bad('Paket parçaları eksik.', 422, 'PACKAGE_CORRUPT');
+              await assertPackageExport(tx, req, pkg);
+              // A client can finish at Content-Length without waiting for res.end().
+              // Keep the last chunk (and single-chunk headers) until the audit commits.
+              if (seq === pkg.chunkCount - 1) return { pkg, scope, data: chunk.data, auditId: receipt.id };
+              if (seq === 0) setDownloadHeaders(res, pkg);
               if (!res.write(Buffer.from(chunk.data))) await waitForDrain(res);
             }
+            return null;
           },
           { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted, timeout: 180_000 },
         );
-        res.end();
+        if (!last || res.destroyed) return;
+        // A deferred database constraint can still roll back a successful INSERT.
+        // Confirm this exact receipt from outside the download transaction.
+        const committed = await prisma.auditLog.findFirst({
+          where: {
+            id: last.auditId,
+            projectId: last.pkg.projectId,
+            entityId: last.pkg.id,
+            action: 'AUDIT_PACKAGE_DOWNLOAD',
+          },
+          select: { id: true },
+        });
+        if (!committed) throw bad('İndirme kaydı doğrulanamadı.', 500, 'AUDIT_DOWNLOAD_NOT_RECORDED');
+        await assertLegacyPackageAccess(prisma, last.pkg, last.scope);
+        await assertPackageExport(prisma, req, last.pkg);
+        if (res.destroyed) return;
+        if (!res.headersSent) setDownloadHeaders(res, last.pkg);
+        res.end(Buffer.from(last.data));
       } catch (error) {
         if (!res.headersSent && !res.destroyed) throw error;
         if (!res.destroyed) res.destroy();

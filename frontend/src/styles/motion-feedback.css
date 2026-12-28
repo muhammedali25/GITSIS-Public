@@ -104,94 +104,23 @@ html[data-theme-reveal='css']::view-transition-new(root) {
   }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .gx-rail-button:is(:hover, :focus-visible):not([data-glyph='review'], [data-glyph='download'])
-    .gx-rail-icon
-    svg {
-    animation: gx-glyph-tilt 550ms ease-out;
+  html:not([data-motion='reduced']) .gx-tab-slide {
+    transform-origin: left center;
+    animation: gx-tab-slide 180ms ease-out;
   }
-  .gx-rail-button:is(:hover, :focus-visible):is([data-glyph='settings'], [data-glyph='history'])
-    .gx-rail-icon
-    svg {
-    animation-name: gx-glyph-turn;
-  }
-  .gx-rail-button:is(:hover, :focus-visible):is(
-      [data-glyph='layers'],
-      [data-glyph='subnav-spec-documents']
-    )
-    .gx-rail-icon
-    svg
-    > :first-child,
-  .gx-rail-button:is(:hover, :focus-visible)[data-glyph='trash']
-    .gx-rail-icon
-    svg
-    > :is(:first-child, :last-child) {
-    animation: gx-glyph-lift 580ms ease-out;
-  }
-  .gx-rail-button:is(:hover, :focus-visible)[data-glyph='review'] .gx-rail-icon svg > :first-child,
-  .gx-rail-button:is(:hover, :focus-visible)[data-glyph='doc'] .gx-rail-icon svg > line {
-    animation: gx-glyph-ink 620ms ease-out;
-  }
-  .gx-rail-button:is(:hover, :focus-visible)[data-glyph='download']
-    .gx-rail-icon
-    svg
-    > :not(:first-child) {
-    animation: gx-glyph-drop 600ms ease-out;
-  }
-  .gx-rail-button:is(:hover, :focus-visible):is(
-      [data-glyph='dashboard'],
-      [data-glyph='matrix'],
-      [data-glyph='list']
-    )
-    .gx-rail-icon
-    svg
-    > * {
-    transform-box: fill-box;
-    transform-origin: bottom;
-    animation: gx-glyph-draw 560ms ease-out;
-  }
-  .gx-rail-button:is(:hover, :focus-visible):not([data-glyph='download'])
-    .gx-rail-icon
-    svg
-    > :nth-child(2) {
-    animation-delay: 32ms;
-  }
-  @keyframes gx-glyph-tilt {
-    50% {
-      transform: translateY(-1px) rotate(-8deg);
-    }
-  }
-  @keyframes gx-glyph-turn {
-    55% {
-      transform: rotate(24deg);
-    }
-  }
-  @keyframes gx-glyph-lift {
-    50% {
-      transform: translateY(-2px);
-    }
-  }
-  @keyframes gx-glyph-ink {
+  @keyframes gx-tab-slide {
     from {
-      stroke-dasharray: 24;
-      stroke-dashoffset: 24;
-    }
-    to {
-      stroke-dasharray: 24;
-      stroke-dashoffset: 0;
+      transform: var(--gx-tab-from);
     }
   }
-  @keyframes gx-glyph-drop {
-    30% {
-      transform: translateY(-2px);
-    }
-    64% {
-      transform: translateY(2.5px);
-    }
-  }
-  @keyframes gx-glyph-draw {
-    35% {
-      transform: scaleY(0.68);
-    }
+}
+/* Waiting text stays hidden while the wait is short, so quick loads do not flicker. */
+.gx-wait {
+  animation: gx-wait 200ms ease 400ms both;
+}
+@keyframes gx-wait {
+  from {
+    opacity: 0;
   }
 }
 html[data-motion='reduced'] *,
@@ -203,6 +132,9 @@ html[data-motion='reduced'] *::after {
   transition-duration: 0.01ms !important;
   transition-delay: 0s !important;
   scroll-behavior: auto !important;
+}
+html[data-motion='reduced'] .gx-wait {
+  animation-delay: 400ms !important;
 }
 @media (prefers-reduced-motion: reduce), print {
   .gx-motion-bridge,

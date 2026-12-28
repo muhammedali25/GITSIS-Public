@@ -6,7 +6,6 @@
 // ============================================================================
 import { useCallback, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { confirmLeave, hasUnsavedChanges } from '../../utils/unsavedChanges.js'
 import {
   IconDashboard,
   IconList,
@@ -331,11 +330,7 @@ export default function Sidebar({ active, onNavigate, open = false, onClose }) {
             </div>
           </div>
           <button
-            onClick={() => {
-              // FE-09: kaydedilmemis form varsa proje degisiminden once sor.
-              if (!hasUnsavedChanges()) return closeProject()
-              confirmLeave().then((ok) => ok && closeProject())
-            }}
+            onClick={closeProject}
             className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 py-1.5 text-[11px] font-semibold text-slate-500 transition-colors hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-400 dark:hover:bg-slate-800"
           >
             <IconChevron size={12} className="rotate-180" /> {t('nav.projects')}

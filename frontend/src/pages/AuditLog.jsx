@@ -6,17 +6,39 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useApp } from '../context/AppContext.jsx'
 import useLoadMoreSentinel from '../hooks/useLoadMoreSentinel.js'
 import { useLang } from '../context/LanguageContext.jsx'
-import { formatDateTime, humanizeIds, normalizePage } from '../utils/format.js'
+import {
+  formatDateTime,
+  humanizeIds,
+  normalizePage,
+  stripHtml,
+  withoutOperationIds,
+} from '../utils/format.js'
 import * as data from '../services/dataService.js'
 import { saveBlob } from '../utils/download.js'
-import { IconSearch, IconHistory } from '../components/common/Icons.jsx'
-import { fieldLabel } from '../components/baselines/baselineUtils.js'
-import { actionLabel, auditText, auditValueLabel, isItemRefField } from '../utils/serverText.js'
+import { errorText } from '../utils/errors.js'
+import { componentKeyOf } from '../utils/permissions.js'
+import { groupAudit } from '../utils/auditGroups.js'
+import { IconChevron, IconDownload, IconHistory } from '../components/common/Icons.jsx'
+import FilterFoldButton, { useFilterFold } from '../components/common/FilterFold.jsx'
+import LoadError from '../components/common/LoadError.jsx'
+import HeadSlot from '../components/common/HeadSlot.jsx'
+import { TABLE, TD, TH } from '../components/common/pageClasses.js'
+import { Button, EmptyState, Input, Menu, Select, SkeletonRows } from '../components/ui/index.js'
+import { fieldLabel, rawFieldName } from '../components/baselines/baselineUtils.js'
+import {
+  actionLabel,
+  auditSentence,
+  auditText,
+  auditValueLabel,
+  counted,
+  fixedReason,
+  isItemRefField,
+  splitBatch,
+  withoutKeys,
+} from '../utils/serverText.js'
 
-const DELETE_STYLE = 'bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-300'
-
-// Veriyi GERCEKTEN silen tum action turleri — hepsi ayni (rose) renkle
-// gosterilir ve gerekce (reason) alani bunlarda anlamlidir.
+// Veriyi GERCEKTEN silen tum action turleri: yalniz bunlar renkle yazilir
+// ve gerekce (reason) alani bunlarda anlamlidir.
 const DELETE_ACTIONS = [
   'DELETE',
   'UNLINK',
@@ -25,16 +47,9 @@ const DELETE_ACTIONS = [
   'FIELD_DELETE',
   'PERSONNEL_DELETE',
   'SNAPSHOT_DELETE',
+  'NODE_DELETE',
+  'NODE_ITEM_TRASHED',
 ]
-
-const ACTION_STYLES = {
-  CREATE: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300',
-  UPDATE: 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300',
-  LINK: 'bg-brand-100 text-brand-700 dark:bg-brand-900/40 dark:text-brand-300',
-  SEED: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300',
-  RESET: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300',
-  ...Object.fromEntries(DELETE_ACTIONS.map((a) => [a, DELETE_STYLE])),
-}
 
 // Backend'in urettigi diger eylemler (filtre listesi).
 const OTHER_ACTIONS = [
@@ -71,6 +86,12 @@ const OTHER_ACTIONS = [
   'PARTNO_CHANGE',
   'COMMENT_CREATE',
   'COMMENT_DELETE',
+  'NODE_ADD',
+  'NODE_MOVE',
+  'NODE_RESTORE',
+  'DOCUMENT_CREATE',
+  'DOCTYPE_CREATE',
+  'PROJECT_CREATE',
   'DOCUMENT_UPLOAD',
   'DOCUMENT_UPDATE',
   'MEMBER_ADD',
@@ -78,61 +99,278 @@ const OTHER_ACTIONS = [
 ]
 const ACTIONS = ['CREATE', 'UPDATE', 'LINK', ...DELETE_ACTIONS, ...OTHER_ACTIONS]
 
-const FIELD_CHIP =
-  'rounded bg-slate-100 px-1.5 py-0.5 font-mono text-slate-500 dark:bg-slate-800 dark:text-slate-400'
+// Yer ve sıra anahtarları, dosya biçimi ve sistemin iç kaydı: cümle zaten söyler, satırı yazılmaz.
+const INTERNAL_FIELD =
+  /^(?:parentNodeId|sortKey|suspectDirection|suspectCauses|impactAnalysis|(?:history-)?(?:docx|xlsx|pdf|html|csv|json|zip|reqif|png))$/
+const HASH = /\b(?:sha(?:1|256|384|512):)?[a-f0-9]{32,128}\b/gi
+const technical = (text) => /<\/?[a-z][^>]*>|&(?:nbsp|amp|lt|gt|quot|#\d+);/i.test(text)
+const plain = (value) => {
+  const raw = String(value ?? '')
+  return (technical(raw) ? stripHtml(raw) : raw).replace(HASH, '…')
+}
 
-function OldNew({ oldV, newV }) {
+function auditField(field, entityType, t, lang) {
+  if (field === 'documents') return t('spec.group.documents')
+  if (field === 'text') return t('bl.field.text')
+  if (field === 'stockNumber') return t('ptp.f.stockNo')
+  if (field === 'partNo') return t('tpl.col.partNo')
+  if (field === 'roleKey') return t('review.access.role')
+  if (/hash$/i.test(field)) return lang === 'en' ? 'Content fingerprint' : 'İçerik özeti'
+  return fieldLabel(field, t, entityType)
+}
+
+function auditFields(fields, entityType, t, lang) {
+  return fields
+    .split(',')
+    .map((field) => auditField(field.trim(), entityType, t, lang))
+    .join(', ')
+}
+
+/** "Diğer alan" yazılan alanların ham adları, ipucu için. Yoksa ipucu da yoktur. */
+const rawFields = (fields, entityType) =>
+  fields
+    .split(',')
+    .map((field) => (/hash$/i.test(field) ? '' : rawFieldName(field.trim(), entityType)))
+    .filter(Boolean)
+    .join(', ') || undefined
+
+// Match the action and the generated message shape. Never run translations on
+// a name, title, filename, free-form reason or arbitrary historical text.
+function auditDescription(row, t, lang) {
+  const sentence = auditSentence(row, t, lang)
+  if (sentence) return sentence
+  const split = splitBatch(row.message)
+  const message = split.message && withoutKeys(split.message, row.action)
+  const text = recordedText({ ...row, message }, t, lang)
+  // İngilizce karşılığı olmayan kayıtta Türkçe cümle yerine işlemin adı ve kaydın kodu yazılır.
+  if (lang === 'en' && message && text === message)
+    return [actionLabel(row.displayAction || row.action, t), row.textId].filter(Boolean).join(' · ')
+  return text
+}
+
+function recordedText({ action, entityType, field, message }, t, lang) {
+  if (typeof message !== 'string') return message
+  // Only translate the generated prefix. The quoted heading and item code are user data.
+  if (action === 'NODE_ADD' || action === 'NODE_UPDATE') {
+    return message.replace(
+      /^(?:Dokümana eklendi|Belgeye eklendi|Doküman düğümü güncellendi) (\([^)]+\)): (text|baslik|heading|requirement|clause|testItem)(?=[ .]|$)/,
+      (_, code, kind) => {
+        const label = t(`spec.kind.${kind === 'baslik' ? 'heading' : kind}`)
+        return `${actionLabel(action, t)} ${code}: ${label}`
+      },
+    )
+  }
+  if (action === 'UPDATE' || action === 'DOCUMENT_UPDATE') {
+    const update = /^(Doküman|Proje|Gereksinim|Sözlük terimi) güncellendi \(([\w., ]+)\): /.exec(
+      message,
+    )
+    if (update) {
+      const names = {
+        Doküman: 'Document',
+        Proje: 'Project',
+        Gereksinim: 'Requirement',
+        'Sözlük terimi': 'Glossary term',
+      }
+      const title = lang === 'en' ? names[update[1]] + ' updated' : update[1] + ' güncellendi'
+      return `${title} (${auditFields(update[2], entityType, t, lang)}): ${message.slice(update[0].length)}`
+    }
+  }
+  if (lang === 'en') {
+    const label = actionLabel(action, t)
+    switch (action) {
+      case 'PROJECT_CREATE':
+        return message.replace(
+          /^Proje oluşturuldu: (".*") \(kod öneki ([^()]+)\)(?: ve proje şablonu: (.*?))?(?:; madde tipi önekleri: (.*?))?(?:; doküman adları: (.*))?\.$/,
+          (_, name, prefix, template, prefixes, documents) =>
+            `${label}: ${name} (code prefix ${prefix})` +
+            (template ? ` and project template: ${template}` : '') +
+            (prefixes ? `; item type prefixes: ${prefixes}` : '') +
+            (documents ? `; document names: ${documents}` : '') +
+            '.',
+        )
+      case 'DOCTYPE_CREATE':
+        return message.replace(/^Doküman tipi eklendi( \(dokümana özel\))?: /, (_, dedicated) =>
+          dedicated ? `${label} (document-specific): ` : `${label}: `,
+        )
+      case 'DOCTYPE_UPDATE':
+        return message.replace(/^Doküman tipi güncellendi: /, `${label}: `)
+      case 'DOCTYPE_DELETE':
+        return message.replace(/^Doküman tipi silindi: /, `${label}: `)
+      case 'DOCUMENT_CREATE':
+        return message.replace(/^Doküman oluşturuldu: /, `${label}: `)
+      case 'DOCUMENT_UPLOAD':
+        if (message === 'Diyagram görseli yüklendi.') return 'Diagram image uploaded.'
+        return message.replace(
+          /^Dosya yüklendi: (".*") \((\d+) bayt\)\.$/,
+          'File uploaded: $1 ($2 bytes).',
+        )
+      case 'DOCUMENT_DOWNLOAD':
+        return message.replace(/^Dosya indirildi: /, 'File downloaded: ')
+      case 'DOCUMENT_UPDATE':
+        if (message.startsWith('Dosyanın gizlilik etiketi değişti: '))
+          return message.replace(
+            /^Dosyanın gizlilik etiketi değişti: /,
+            'File classification changed: ',
+          )
+        break
+      case 'MEMBER_ADD':
+        return message
+          .replace(
+            /^Üye eklendi: (".*") \(proje lideri ve projeyi oluşturan kullanıcı\)\.$/,
+            '$1 added as project lead and project creator.',
+          )
+          .replace(/^Üye eklendi: (".*") — rol /, 'Member added: $1 — role ')
+      case 'MEMBER_ROLE_CHANGE':
+        return message.replace(/^Üye rolü değişti: /, `${label}: `)
+      case 'MEMBER_REMOVE':
+        return message.replace(/^Üye çıkarıldı: (".*") \(rol /, 'Member removed: $1 (role ')
+      case 'CREATE':
+        if (entityType === 'component')
+          return message.replace(/^Bileşen oluşturuldu: /, 'Component created: ')
+        if (entityType === 'glossary')
+          return message.replace(/^Sözlük terimi eklendi: /, 'Glossary term added: ')
+        if (entityType === 'requirement')
+          return message.replace(
+            /^Yeni gereksinim: (".*") (\([^()]+\))(?: — (doküman |kaynak: )(.*))?\.$/,
+            (_, title, type, source, name) =>
+              `New requirement: ${title} ${type}` +
+              (source ? ` — ${source === 'doküman ' ? 'document ' : 'source: '}${name}` : '') +
+              '.',
+          )
+        break
+      case 'UPDATE':
+        if (entityType === 'component' && message.startsWith('Bileşen güncellendi: '))
+          return message.replace(/^Bileşen güncellendi: /, 'Component updated: ')
+        break
+    }
+    if (field === 'partNo' || action === 'PARTNO_ASSIGN' || action === 'PARTNO_CHANGE')
+      return message
+        .replace(/^Parça No atandı: /, 'Part number assigned: ')
+        .replace(/^Parça No değişti: /, 'Part number changed: ')
+  }
+  return auditText(message, t, lang)
+}
+
+/** Kaydın açılabildiği yer: [sayfa, arama] ya da null (silinmiş, bu projede yüklü olmayan kayıt). */
+function recordTarget(row, items) {
+  if (row.entityType === 'spec-document' && row.entityId && row.action !== 'DELETE')
+    return ['spec-document', `?doc=${row.entityId}`]
+  const item = items.get(row.entityId)
+  const page = item && componentKeyOf(item.kind, item.type)
+  return page && page !== 'unknown-item-type' ? [page, `?item=${row.entityId}`] : null
+}
+
+function AuditRow({ entry: e, more = false, labels, target, onNavigate, t, lang }) {
+  const action = e.displayAction || e.action
+  const code = humanizeIds(e.textId, labels)
+  const reason = e.reason
+    ? humanizeIds(fixedReason(e.reason, t), labels)
+    : action === 'NODE_DELETE' && t('audit.deletedInDraft')
   return (
-    <>
-      <span className="rounded bg-rose-50 px-1.5 py-0.5 text-rose-600 line-through dark:bg-rose-950/30 dark:text-rose-400">
-        {oldV}
-      </span>
-      <span className="text-slate-400">→</span>
-      <span className="rounded bg-emerald-50 px-1.5 py-0.5 font-semibold text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-400">
-        {newV}
-      </span>
-    </>
+    <tr data-more={more || undefined}>
+      <td className={`whitespace-nowrap tabular-nums ${TD}`}>
+        <time dateTime={e.createdAt}>{formatDateTime(e.createdAt)}</time>
+      </td>
+      <td className={TD}>{resolveActorRow(e, labels, t('audit.actorDeleted'))}</td>
+      <td className={`${TD} ${DELETE_ACTIONS.includes(action) ? 'text-ui-err' : ''}`}>
+        {actionLabel(action, t)}
+      </td>
+      <td className={TD}>
+        {code && target && onNavigate ? (
+          <button
+            type="button"
+            className="ui-focus rounded text-left font-mono text-ui-accent-soft-fg underline-offset-2 hover:underline"
+            aria-label={t('audit.openRecord', { code })}
+            onClick={() => onNavigate(...target)}
+          >
+            {code}
+          </button>
+        ) : code ? (
+          <span className="font-mono">{code}</span>
+        ) : (
+          '—'
+        )}
+      </td>
+      <td className={TD}>
+        <div className="text-ui-text">
+          {humanizeIds(withoutOperationIds(plain(auditDescription(e, t, lang))), labels)}
+        </div>
+        {reason && (
+          <div className="mt-1 whitespace-pre-wrap text-xs">
+            {t('audit.reason')}: <span className="text-ui-text">{reason}</span>
+          </div>
+        )}
+        <AuditChange entry={e} labels={labels} t={t} lang={lang} />
+      </td>
+    </tr>
   )
 }
 
-/** Satirin "alan: eski -> yeni" bolumu; alan ve sabit deger adlari burada (yalniz gorunumde) cevrilir. */
-function AuditChange({ entry: e, labels, t }) {
-  if (!e.field) return null
-  // Yorum satirlarinda `field` ogenin kimligidir: alan adi diye gosterilmez, yalniz metin kalir.
+function AuditChange({ entry: e, labels, t, lang }) {
+  if (!e.field || (!e.oldValue && !e.newValue)) return null
   const itemRef = isItemRefField(e.field)
-  if (itemRef && !e.oldValue && !e.newValue) return null
-  const lines = itemRef ? null : diffLines(e, labels)
-  if (lines)
-    return (
-      <div className="mt-1 space-y-1 text-xs">
-        {lines.map((l) => (
-          <div key={l.field} className="flex flex-wrap items-center gap-1.5">
-            <span className={FIELD_CHIP}>{fieldLabel(l.field, t, e.entityType)}:</span>
-            <OldNew
-              oldV={auditValueLabel(e.entityType, l.field, l.oldV, t)}
-              newV={auditValueLabel(e.entityType, l.field, l.newV, t)}
-            />
-          </div>
-        ))}
-      </div>
-    )
-  const value = (v) => {
-    const raw = String(v ?? '—')
-    return itemRef
-      ? humanizeIds(raw, labels)
-      : humanizeIds(auditValueLabel(e.entityType, e.field, raw, t), labels)
+  const raw = [e.oldValue, e.newValue].map((v) => String(v ?? ''))
+  const showDetails = raw.some((v) => v.length > MAX_VAL || plain(v) !== v)
+  const parsed = !itemRef && diffLines(e, labels)
+  const lines = (
+    parsed || [{ field: e.field, ...previewPair(e.oldValue, e.newValue, labels) }]
+  ).filter((line) => !INTERNAL_FIELD.test(line.field) && !(line.oldV === '—' && line.newV === '—'))
+  if (!lines.length && !showDetails) return null
+  const en = lang === 'en'
+  const value = (field, v) => {
+    if (itemRef) return v
+    if (field === 'roleKey' && /^[\w-]+$/.test(v)) {
+      const key = `role.${v}`
+      const translated = t(key)
+      return translated === key ? v : translated
+    }
+    return auditValueLabel(e.entityType, field, v, t)
   }
   return (
-    <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs">
-      {!itemRef && (
-        <span className={FIELD_CHIP}>
-          {String(e.field)
-            .split(',')
-            .map((f) => fieldLabel(f.trim(), t, e.entityType))
-            .join(', ')}
-        </span>
+    <div className="mt-1 space-y-1 text-xs" data-testid="audit-change">
+      {lines.map(({ field, oldV, newV }) => (
+        <div key={field}>
+          {!itemRef && (
+            <span className="mr-2" title={rawFields(field, e.entityType)}>
+              {auditFields(field, e.entityType, t, lang)}
+              {parsed ? ':' : ''}
+            </span>
+          )}
+          {oldV === newV && raw[0] !== raw[1] && showDetails ? (
+            <span>{en ? 'Changed · see details' : 'Değişti · ayrıntılara bakın'}</span>
+          ) : (
+            <>
+              <span>
+                <span className="sr-only">{en ? 'Before' : 'Önce'} </span>
+                <span>{value(field, oldV)}</span>
+              </span>
+              <span aria-hidden="true" className="mx-2">
+                →
+              </span>
+              <span className="text-ui-text">
+                <span className="sr-only">{en ? 'After' : 'Sonra'} </span>
+                <span>{value(field, newV)}</span>
+              </span>
+            </>
+          )}
+        </div>
+      ))}
+      {showDetails && (
+        <details className="group">
+          <summary className="ui-focus -mb-[3px] -ml-1 -mt-1 flex w-fit cursor-pointer list-none items-center gap-1 rounded hover:text-ui-text">
+            <IconChevron size={12} className="group-open:rotate-90" />
+            {en ? 'Recorded values' : 'Kayıtlı değerler'}
+          </summary>
+          {raw.map((v, i) => (
+            <div key={i} className="mt-2">
+              {(en ? ['Before', 'After'] : ['Önce', 'Sonra'])[i]}
+              <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap rounded-md bg-ui-surface-2 p-2 text-xs text-ui-text">
+                {v || '—'}
+              </pre>
+            </div>
+          ))}
+        </details>
       )}
-      <OldNew oldV={value(e.oldValue)} newV={value(e.newValue)} />
     </div>
   )
 }
@@ -156,10 +394,21 @@ const ENTITY_TYPES = [
 const MAX_VAL = 80
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
-const clip = (v, labels) => {
+function previewText(v, labels) {
   const raw = v == null || v === '' ? '—' : typeof v === 'string' ? v : JSON.stringify(v)
-  const s = labels ? humanizeIds(raw, labels) : raw
-  return s.length > MAX_VAL ? `${s.slice(0, MAX_VAL)}…` : s
+  return humanizeIds(plain(raw), labels) || '—'
+}
+
+// For long paragraphs, keep the first actual change inside the preview.
+function previewPair(before, after, labels) {
+  const a = previewText(before, labels)
+  const b = previewText(after, labels)
+  let i = 0
+  while (i < a.length && a[i] === b[i]) i++
+  const start = i >= MAX_VAL && a !== b ? i - 22 : 0
+  const clip = (s) =>
+    (start ? '…' : '') + s.slice(start, start + MAX_VAL) + (s.length > start + MAX_VAL ? '…' : '')
+  return { oldV: clip(a), newV: clip(b) }
 }
 
 function parseObj(raw) {
@@ -187,8 +436,7 @@ export function diffLines(e, labels) {
     : [...new Set([...Object.keys(oldO || {}), ...Object.keys(newO || {})])]
   return keys.map((k) => ({
     field: k,
-    oldV: clip(oldO?.[k], labels),
-    newV: clip(newO?.[k], labels),
+    ...previewPair(oldO?.[k], newO?.[k], labels),
   }))
 }
 
@@ -230,7 +478,78 @@ export function dateRangeParams(fromDay, toDay) {
   return p
 }
 
-export default function AuditLogPage() {
+// The native date hint follows the browser locale even when the UI is Turkish.
+// Keep the calendar and the ISO query, but show and accept local day-first text.
+function AuditDate({ label, testId, day, setDay, onDraft, min, max }) {
+  const { lang } = useLang()
+  const en = lang === 'en'
+  const [draft, setDraft] = useState(null)
+  const [invalid, setInvalid] = useState(false)
+  const hint = en ? 'dd/mm/yyyy' : 'gg.aa.yyyy'
+  const display = day
+    .split('-')
+    .reverse()
+    .join(en ? '/' : '.')
+  function keepDraft(text) {
+    setDraft(text)
+    onDraft(text !== null)
+  }
+  function change(input) {
+    const iso = input.replace(/^(\d{2})[./](\d{2})[./](\d{4})$/, '$3-$2-$1')
+    const date = new Date(iso)
+    const valid =
+      /^\d{4}-\d{2}-\d{2}$/.test(iso) &&
+      Number.isFinite(+date) &&
+      date.toISOString().slice(0, 10) === iso &&
+      (!min || iso >= min) &&
+      (!max || iso <= max)
+    keepDraft(input && !valid ? input : null)
+    setInvalid(Boolean(input && !valid && input.length >= 10))
+    if (!input || valid) setDay(iso)
+  }
+  return (
+    <div className="relative min-w-0 sm:flex-[0_1_7.25rem]">
+      <Input
+        type="text"
+        lang={en ? 'en-GB' : 'tr-TR'}
+        aria-label={label}
+        title={label}
+        placeholder={hint}
+        value={draft ?? display}
+        aria-invalid={invalid}
+        maxLength={10}
+        className="!pr-8 tabular-nums"
+        onChange={(event) => change(event.target.value)}
+        onBlur={() => setInvalid(draft !== null)}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape') {
+            keepDraft(null)
+            setInvalid(false)
+          }
+        }}
+        data-testid={testId}
+      />
+      <input
+        type="date"
+        lang={en ? 'en-GB' : 'tr-TR'}
+        aria-label={label + (en ? ' · Calendar' : ' · Takvim')}
+        title={label}
+        min={min || undefined}
+        max={max || undefined}
+        value={day}
+        onChange={(event) => change(event.target.value)}
+        className="ui-focus absolute right-1 top-4 h-7 w-7 -translate-y-1/2 cursor-pointer rounded bg-transparent px-1 [color-scheme:light] dark:[color-scheme:dark] [&::-webkit-datetime-edit]:hidden"
+      />
+      {invalid && (
+        <p role="alert" className="mt-1 text-xs text-ui-err">
+          {en ? 'Check date range' : 'Tarih aralığını kontrol edin'} ({hint})
+        </p>
+      )}
+    </div>
+  )
+}
+
+export default function AuditLogPage({ onNavigate }) {
   const { assignees, projectId, requirements, testCases, glossary, components } = useApp()
   const { t, lang } = useLang()
   const [q, setQ] = useState('')
@@ -240,15 +559,44 @@ export default function AuditLogPage() {
   const [actorId, setActorId] = useState('')
   const [fromDay, setFromDay] = useState('')
   const [toDay, setToDay] = useState('')
+  const [dateReset, setDateReset] = useState(0)
+  const [drafts, setDrafts] = useState({ from: false, to: false })
   const [rows, setRows] = useState([])
   const [total, setTotal] = useState(null)
   const [nextCursor, setNextCursor] = useState(null)
-  const [loading, setLoading] = useState(false)
+  const [loading, setLoading] = useState(true)
   const [loadingMore, setLoadingMore] = useState(false)
-  const [error, setError] = useState('')
+  const [error, setError] = useState(null)
   const [exportMsg, setExportMsg] = useState(null) // { kind: 'error' | 'info', text }
   const [exporting, setExporting] = useState('')
+  const [openGroups, setOpenGroups] = useState(() => new Set())
+  const fold = useFilterFold()
   const epoch = useRef(0)
+
+  const clearFilters = () => {
+    setQ('')
+    setQApplied('')
+    setAction('')
+    setEntityType('')
+    setActorId('')
+    setFromDay('')
+    setToDay('')
+    // A partial or invalid date is kept locally until it can be submitted.
+    setDateReset((n) => n + 1)
+    setDrafts({ from: false, to: false })
+  }
+
+  // Server filtering uses the same effective action as the row badge.
+  // Keep the selection even when the current filter returns no matches.
+  const actions = useMemo(() => {
+    const options = new Set(ACTIONS)
+    if (action) options.add(action)
+    for (const row of rows) {
+      const code = row.displayAction || row.action
+      if (code) options.add(code)
+    }
+    return [...options]
+  }, [rows, action])
 
   // Arama kutusu: yazim durunca (debounce) sunucuya sor.
   useEffect(() => {
@@ -266,6 +614,18 @@ export default function AuditLogPage() {
     return m
   }, [requirements, testCases, glossary, components, assignees])
 
+  // Kaydın bağlantısı yalnız uygulamada yüklü maddeye verilir. Silinen madde bağlantısız kalır.
+  const items = useMemo(() => {
+    const m = new Map()
+    for (const [kind, list] of [
+      ['requirement', requirements],
+      ['test', testCases],
+    ])
+      for (const r of list || []) if (r?.id) m.set(r.id, { kind, type: r.type })
+    return m
+  }, [requirements, testCases])
+  const groups = useMemo(() => groupAudit(rows), [rows])
+
   const filterParams = useMemo(() => {
     const p = {}
     if (qApplied) p.q = qApplied
@@ -281,7 +641,7 @@ export default function AuditLogPage() {
     if (!projectId) return
     const my = ++epoch.current
     setLoading(true)
-    setError('')
+    setError(null)
     try {
       const page = normalizePage(
         await data.listAuditPage(projectId, { ...filterParams, limit: AUDIT_PAGE }),
@@ -295,7 +655,7 @@ export default function AuditLogPage() {
       setRows([])
       setTotal(null)
       setNextCursor(null)
-      setError(e?.message || String(e))
+      setError(e)
     } finally {
       if (my === epoch.current) setLoading(false)
     }
@@ -309,6 +669,7 @@ export default function AuditLogPage() {
     if (!nextCursor || loadingMore) return
     const my = epoch.current
     setLoadingMore(true)
+    setError(null)
     try {
       const page = normalizePage(
         await data.listAuditPage(projectId, {
@@ -321,7 +682,7 @@ export default function AuditLogPage() {
       setRows((cur) => [...cur, ...page.data])
       setNextCursor(page.nextCursor)
     } catch (e) {
-      if (my === epoch.current) setError(e?.message || String(e))
+      if (my === epoch.current) setError(e)
     } finally {
       setLoadingMore(false)
     }
@@ -337,13 +698,16 @@ export default function AuditLogPage() {
     setExportMsg(null)
     setExporting(format)
     try {
-      const { blob, filename } = await data.exportAudit(projectId, format, filterParams)
+      const { blob, filename } = await data.exportAudit(projectId, format, {
+        ...filterParams,
+        lang,
+      })
       saveBlob(blob, filename)
     } catch (e) {
       setExportMsg(
         e?.status === 404
           ? { kind: 'info', text: t('audit.exportUnavailable') }
-          : { kind: 'error', text: e?.message || t('audit.exportFailed') },
+          : { kind: 'error', text: errorText(e, t, t('audit.exportFailed')) },
       )
     } finally {
       setExporting('')
@@ -352,54 +716,94 @@ export default function AuditLogPage() {
 
   const shownCount = rows.length
   const totalLabel = total != null && total > shownCount ? ` / ${total}` : ''
+  const activeFilters = [action, entityType, actorId, fromDay, toDay].filter(Boolean).length
+  const filtered = activeFilters > 0 || q !== '' || drafts.from || drafts.to
 
   return (
-    <div className="space-y-4">
-      {/* Filtre cubugu (sunucu tarafli) */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="text-sm text-slate-500 dark:text-slate-400" aria-live="polite">
-          <span className="font-bold text-slate-800 dark:text-slate-100" data-testid="audit-count">
-            {shownCount}
-            {totalLabel}
-          </span>{' '}
-          {t('audit.recordsSuffix')}
+    <div className="space-y-3">
+      <HeadSlot>
+        <span className="text-[13px] tabular-nums text-ui-text-2 max-sm:sr-only" aria-live="polite">
+          {!loading && (rows.length > 0 || !error) && (
+            <>
+              <span data-testid="audit-count">
+                {shownCount}
+                {totalLabel}
+              </span>{' '}
+              {t('audit.recordsSuffix')}
+            </>
+          )}
+        </span>
+        {filtered && (
+          <Button variant="ghost" onClick={clearFilters} data-testid="audit-clear">
+            {t('docHistory.clear')}
+          </Button>
+        )}
+        <div className="ml-auto flex items-center gap-2">
+          <FilterFoldButton fold={fold} count={activeFilters} />
+          <Menu
+            label={t('audit.export')}
+            tooltip={false}
+            trigger={
+              <>
+                <IconDownload size={16} />
+                {t('audit.export')}
+              </>
+            }
+            triggerClassName="btn-secondary"
+            buttonProps={{
+              'data-testid': 'audit-export',
+              'data-icon-only': '',
+              disabled: Boolean(exporting),
+            }}
+            items={[
+              ['xlsx', t('audit.export.xlsx')],
+              ['csv', t('audit.export.raw', { format: 'CSV' })],
+              ['jsonl', t('audit.export.raw', { format: 'JSONL' })],
+            ].map(([format, label]) => ({
+              key: format,
+              label,
+              separatorBefore: format === 'csv',
+              testId: `audit-export-${format}`,
+              onSelect: () => doExport(format),
+            }))}
+          />
         </div>
-        <div
-          role="search"
-          aria-label={t('audit.filtersLabel')}
-          className="flex flex-wrap items-center gap-2.5"
-        >
-          <div className="relative min-w-[220px]">
-            <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400">
-              <IconSearch size={17} />
-            </span>
-            <input
-              type="search"
-              aria-label={t('audit.searchPh')}
-              className="input !py-1.5 pl-9 text-sm"
-              placeholder={t('audit.searchPh')}
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              data-testid="audit-search"
-            />
-          </div>
-          <select
+      </HeadSlot>
+
+      {/* Sunucu tarafı süzgeçleri: dar ekranda arama görünür, öbür alanlar düğmenin arkasındadır. */}
+      <div
+        role="search"
+        aria-label={t('audit.filtersLabel')}
+        className="grid min-w-0 grid-cols-2 gap-2 sm:flex sm:flex-wrap"
+      >
+        <Input
+          type="search"
+          aria-label={t('audit.searchPh')}
+          className="min-w-0 max-sm:col-span-2 sm:flex-[3_1_12rem]"
+          placeholder={lang === 'en' ? 'Message, code or reason' : 'Mesaj, kod veya gerekçe'}
+          maxLength={500}
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          data-testid="audit-search"
+        />
+        <div id={fold.id} className={`contents ${fold.className}`}>
+          <Select
             aria-label={t('audit.allActions')}
-            className="input !py-1.5 text-sm"
+            className="min-w-0 sm:flex-[1_1_9rem]"
             value={action}
             onChange={(e) => setAction(e.target.value)}
             data-testid="audit-action"
           >
             <option value="">{t('audit.allActions')}</option>
-            {ACTIONS.map((a) => (
+            {actions.map((a) => (
               <option key={a} value={a}>
                 {actionLabel(a, t)}
               </option>
             ))}
-          </select>
-          <select
+          </Select>
+          <Select
             aria-label={t('audit.allEntities')}
-            className="input !py-1.5 text-sm"
+            className="min-w-0 sm:flex-[1_1_9rem]"
             value={entityType}
             onChange={(e) => setEntityType(e.target.value)}
             data-testid="audit-entity"
@@ -410,10 +814,10 @@ export default function AuditLogPage() {
                 {t(`audit.entity.${x}`)}
               </option>
             ))}
-          </select>
-          <select
+          </Select>
+          <Select
             aria-label={t('eke.audit.allUsers')}
-            className="input !py-1.5 text-sm"
+            className="min-w-0 sm:flex-[1_1_9rem]"
             value={actorId}
             onChange={(e) => setActorId(e.target.value)}
             data-testid="audit-actor"
@@ -424,42 +828,25 @@ export default function AuditLogPage() {
                 {a.name || a.username || a.id}
               </option>
             ))}
-          </select>
-          <input
-            type="date"
-            aria-label={t('eke.audit.from')}
-            className="input !py-1.5 text-sm"
-            value={fromDay}
-            max={toDay || undefined}
-            onChange={(e) => setFromDay(e.target.value)}
-            data-testid="audit-from"
+          </Select>
+          <AuditDate
+            key={`from-${dateReset}`}
+            label={t('eke.audit.from')}
+            testId="audit-from"
+            day={fromDay}
+            max={toDay}
+            setDay={setFromDay}
+            onDraft={(on) => setDrafts((d) => ({ ...d, from: on }))}
           />
-          <input
-            type="date"
-            aria-label={t('eke.audit.to')}
-            className="input !py-1.5 text-sm"
-            value={toDay}
-            min={fromDay || undefined}
-            onChange={(e) => setToDay(e.target.value)}
-            data-testid="audit-to"
+          <AuditDate
+            key={`to-${dateReset}`}
+            label={t('eke.audit.to')}
+            testId="audit-to"
+            day={toDay}
+            min={fromDay}
+            setDay={setToDay}
+            onDraft={(on) => setDrafts((d) => ({ ...d, to: on }))}
           />
-          <span className="flex items-center gap-1.5">
-            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-              {t('audit.export')}:
-            </span>
-            {['csv', 'jsonl'].map((f) => (
-              <button
-                key={f}
-                type="button"
-                className="btn-secondary btn-sm"
-                disabled={Boolean(exporting)}
-                onClick={() => doExport(f)}
-                data-testid={`audit-export-${f}`}
-              >
-                {f.toUpperCase()}
-              </button>
-            ))}
-          </span>
         </div>
       </div>
 
@@ -468,121 +855,110 @@ export default function AuditLogPage() {
           role={exportMsg.kind === 'error' ? 'alert' : 'status'}
           data-testid="audit-export-msg"
           className={
-            'rounded-lg px-3 py-2 text-xs font-medium ' +
+            'rounded-xl border px-4 py-3 text-[13px] ' +
             (exportMsg.kind === 'error'
-              ? 'bg-rose-50 text-rose-700 dark:bg-rose-950/30 dark:text-rose-300'
-              : 'bg-sky-50 text-sky-800 dark:bg-sky-950/30 dark:text-sky-300')
+              ? 'border-ui-err/40 bg-ui-err-bg text-ui-err'
+              : 'border-ui-line bg-ui-surface-2 text-ui-text')
           }
         >
           {exportMsg.text}
         </p>
       )}
 
-      {error && (
-        <p
-          role="alert"
-          data-testid="audit-error"
-          className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700 dark:bg-rose-950/30 dark:text-rose-300"
-        >
-          {error}
-        </p>
-      )}
-
       {/* Zaman cizelgesi tablosu */}
       <div className="card overflow-hidden">
         {loading ? (
-          <div className="py-16 text-center text-sm text-slate-400" data-testid="audit-loading">
-            {t('trash.loading')}
+          <div data-testid="audit-loading">
+            <SkeletonRows label={t('trash.loading')} />
           </div>
+        ) : error && rows.length === 0 ? (
+          <LoadError
+            error={error}
+            title={t('eksikD.err.load')}
+            onRetry={loadFirst}
+            testId="audit-error"
+          />
         ) : rows.length === 0 ? (
-          <div className="flex flex-col items-center justify-center gap-2 py-16 text-slate-400">
-            <IconHistory size={30} />
-            <p className="text-sm font-medium">{t('audit.noMatch')}</p>
-          </div>
+          <EmptyState icon={<IconHistory size={32} />} title={t('audit.noMatch')} />
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-slate-200 bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:border-slate-800 dark:bg-slate-800/50 dark:text-slate-400">
-                  <th scope="col" className="px-4 py-3">
-                    {t('audit.th.datetime')}
-                  </th>
-                  <th scope="col" className="px-4 py-3">
-                    {t('audit.th.user')}
-                  </th>
-                  <th scope="col" className="px-4 py-3">
-                    {t('audit.th.action')}
-                  </th>
-                  <th scope="col" className="px-4 py-3">
-                    {t('audit.th.object')}
-                  </th>
-                  <th scope="col" className="px-4 py-3">
-                    {t('audit.th.detail')}
-                  </th>
+          <div className="relative overflow-x-auto">
+            <table className={`min-w-[52rem] table-fixed [overflow-wrap:anywhere] ${TABLE}`}>
+              <thead className="border-b border-ui-line text-xs">
+                <tr className="h-9">
+                  {[
+                    ['datetime', 'w-40'],
+                    ['user', 'w-[18%]'],
+                    ['action', 'w-[15%]'],
+                    ['object', 'w-[15%]'],
+                    ['detail', ''],
+                  ].map(([key, width]) => (
+                    <th key={key} scope="col" className={`${TH} ${width}`}>
+                      {t(`audit.th.${key}`)}
+                    </th>
+                  ))}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {rows.map((e) => (
-                  <tr key={e.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
-                    <td className="whitespace-nowrap px-4 py-3 align-top text-xs text-slate-500 dark:text-slate-400">
-                      {formatDateTime(e.createdAt)}
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3 align-top">
-                      <span className="font-semibold text-slate-700 dark:text-slate-200">
-                        {resolveActorRow(e, labels, t('audit.actorDeleted'))}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 align-top">
-                      <span
-                        className={`rounded px-2 py-0.5 text-xs font-bold ${ACTION_STYLES[e.action] || ACTION_STYLES.SEED}`}
-                      >
-                        {actionLabel(e.action, t)}
-                      </span>
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3 align-top">
-                      <span className="font-mono text-xs font-bold text-brand-600 dark:text-brand-400">
-                        {humanizeIds(e.textId, labels) || '—'}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 align-top">
-                      <div className="text-slate-700 dark:text-slate-200">
-                        {humanizeIds(auditText(e.message, t, lang), labels)}
-                      </div>
-                      {e.reason && (
-                        <div className="mt-1 rounded bg-rose-50 px-2 py-1 text-xs text-rose-700 dark:bg-rose-950/30 dark:text-rose-300">
-                          <span className="font-semibold">{t('audit.reason')}:</span>{' '}
-                          {humanizeIds(e.reason, labels)}
-                        </div>
-                      )}
-                      <AuditChange entry={e} labels={labels} t={t} />
-                    </td>
-                  </tr>
-                ))}
+              <tbody className="divide-y divide-ui-line">
+                {groups.map(({ row, more }) => {
+                  const cells = (e, below) => (
+                    <AuditRow
+                      key={e.id}
+                      entry={e}
+                      more={below}
+                      labels={labels}
+                      target={recordTarget(e, items)}
+                      onNavigate={onNavigate}
+                      t={t}
+                      lang={lang}
+                    />
+                  )
+                  const open = openGroups.has(row.id)
+                  return [
+                    cells(row),
+                    more.length > 0 && (
+                      <tr key={`${row.id}-more`}>
+                        <td colSpan={5} className="px-4 py-1.5">
+                          <button
+                            type="button"
+                            className="ui-focus min-h-8 rounded underline-offset-2 hover:text-ui-text hover:underline"
+                            aria-expanded={open}
+                            data-testid="audit-same-operation"
+                            onClick={() =>
+                              setOpenGroups((cur) => {
+                                const next = new Set(cur)
+                                if (!next.delete(row.id)) next.add(row.id)
+                                return next
+                              })
+                            }
+                          >
+                            {counted(t, 'audit.sameOperation', more.length)}
+                          </button>
+                        </td>
+                      </tr>
+                    ),
+                    ...(open ? more.map((e) => cells(e, true)) : []),
+                  ]
+                })}
               </tbody>
             </table>
           </div>
         )}
+        {rows.length > 0 && <LoadError error={error} testId="audit-error" />}
         {nextCursor && !loading && (
-          <div className="border-t border-slate-200 p-3 text-center dark:border-slate-800">
+          <div className="border-t border-ui-line px-4 py-3 text-center">
             <div
               ref={sentinelRef}
               aria-hidden="true"
               data-testid="audit-sentinel"
               className="h-px"
             />
-            <button
-              type="button"
-              className="btn-secondary btn-sm"
-              data-testid="audit-show-more"
-              disabled={loadingMore}
-              onClick={loadMore}
-            >
+            <Button data-testid="audit-show-more" disabled={loadingMore} onClick={loadMore}>
               {loadingMore
                 ? t('trash.loading')
                 : total != null
                   ? t('audit.showMore', { n: Math.min(AUDIT_PAGE, total - shownCount), total })
                   : t('audit.showMoreNoTotal')}
-            </button>
+            </Button>
           </div>
         )}
       </div>

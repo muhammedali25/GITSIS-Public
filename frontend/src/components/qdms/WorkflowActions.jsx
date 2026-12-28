@@ -61,6 +61,7 @@ export default function WorkflowActions({
   run,
   disabled,
   editing,
+  onSave,
 }) {
   const [template, setTemplate] = useState(uuid.test(data.templateId) ? data.templateId : '')
   const [destination, setDestination] = useState('')
@@ -175,7 +176,16 @@ export default function WorkflowActions({
           />
         </label>
       )}
-      {action && editing && <p role="status">{q('finish')}</p>}
+      {action && editing && (
+        <div role="status" className="flex flex-wrap items-center gap-2">
+          {q(onSave ? 'officeUnsaved' : 'finish')}
+          {onSave && (
+            <Button size="sm" disabled={disabled} onClick={onSave}>
+              {q('officeSave')}
+            </Button>
+          )}
+        </div>
+      )}
       {action && (
         <Button type="submit" variant="primary" disabled={blocked}>
           {label(action)}

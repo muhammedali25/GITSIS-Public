@@ -47,6 +47,7 @@ import {
 } from './quality.js';
 import { runExtractTask } from './extractWorker.js';
 import { XlsxStreamWriter, XLSX_STYLE } from './xlsxStream.js';
+import { localDay } from './localTime.js';
 import { richPlainText } from './richText.js';
 import { linkedAcceptanceFindings } from './qualityAcceptanceFindings.js';
 import {
@@ -1187,6 +1188,10 @@ export function qualityRouter() {
         status: ['open', 'waived', 'all'].includes(req.query.status) ? req.query.status : 'open',
       };
       if (q.documentId) assertUuid(q.documentId, 'documentId');
+      if (req.query.format === 'xlsx' && q.documentId) {
+        const { assertDocumentExport } = await import('./documentExportAccess.js');
+        await assertDocumentExport(prisma, req, q.documentId);
+      }
       const { findings, stale, items } = await scopeFindings(pid, perms, q);
       if (req.query.format === 'xlsx') return writeFindingsXlsx(req, res, pid, findings, req.query.lang);
       const offset = Math.max(0, Number.parseInt(req.query.offset, 10) || 0);
@@ -1419,7 +1424,7 @@ async function writeFindingsXlsx(req, res, pid, findings, langRaw) {
   res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   res.setHeader(
     'Content-Disposition',
-    `attachment; filename="Kalite_Bulgulari_${safeFileName(project?.name)}_${new Date().toISOString().slice(0, 10)}.xlsx"`,
+    `attachment; filename="Kalite_Bulgulari_${safeFileName(project?.name)}_${localDay()}.xlsx"`,
   );
   res.setHeader('Cache-Control', 'no-store');
   const sheet = lang === 'en' ? 'Quality findings' : 'Kalite bulguları';

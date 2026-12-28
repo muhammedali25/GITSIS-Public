@@ -4,6 +4,7 @@
 //  dahil; kimlikler adlarıyla) ve bekleyen değişikliklerin kararları (yönetici: ✓ / ✕; yazar:
 //  Geri çek). Kişi kendi değişikliğini kabul edemez: düğme hiç çizilmez.
 // ============================================================================
+import Mark from '../../common/Mark.jsx'
 import { useLang } from '../../../context/LanguageContext.jsx'
 import { formatDateTime } from '../../../utils/format.js'
 import { Badge, Tooltip } from '../../ui/index.js'
@@ -75,7 +76,9 @@ export function PendingActions({ p, nodeId, onAction }) {
               onClick={click('reject')}
               data-testid={`tc-reject-${p.id}`}
             >
-              <span aria-hidden="true">✕</span>
+              <span aria-hidden="true">
+                <Mark>✕</Mark>
+              </span>
             </button>
           </Tooltip>
         </>

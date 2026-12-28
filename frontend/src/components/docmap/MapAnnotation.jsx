@@ -165,6 +165,7 @@ function MapAnnotation({
       className={editing ? 'dm-ann z-10 min-h-[11rem] min-w-[14rem]' : 'dm-ann'}
       data-ann-id={ann.id}
       data-kind="note"
+      data-editing={editing ? '' : undefined}
       data-color={ann.color || undefined}
       data-selected={selected ? 'true' : undefined}
       data-testid={`dm-note-${ann.id}`}

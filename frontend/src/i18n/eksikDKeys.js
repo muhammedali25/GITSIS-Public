@@ -21,23 +21,23 @@ export const EKSIK_D_STRINGS = {
       'Kayıt onaya gönderildi ama bildirim giden kimse yok: onaylayabilecek başka üye bulunmuyor. Projeye üye ekleyin.',
     // U30 / C45: tek dört göz cümlesi
     'eksikD.fourEyes':
-      'Dört göz ilkesi: yazdığınız ya da son değiştirdiğiniz kaydı siz onaylayamazsınız; onu başka biri onaylamalı.',
+      'Yazdığınız ya da son değiştirdiğiniz kaydı siz onaylayamazsınız. Başka biri onaylamalı.',
     'ap.info.author':
-      'Dört göz ilkesi: yazdığınız ya da son değiştirdiğiniz kaydı siz onaylayamazsınız; onu başka biri onaylamalı.',
+      'Yazdığınız ya da son değiştirdiğiniz kaydı siz onaylayamazsınız. Başka biri onaylamalı.',
     'err.FOUR_EYES':
-      'Dört göz ilkesi: yazdığınız ya da son değiştirdiğiniz kaydı siz onaylayamazsınız; onu başka biri onaylamalı.',
+      'Yazdığınız ya da son değiştirdiğiniz kaydı siz onaylayamazsınız. Başka biri onaylamalı.',
     'apm.bulk.blockedRow':
-      'Dört göz ilkesi: yazdığınız ya da son değiştirdiğiniz kaydı siz onaylayamazsınız; onu başka biri onaylamalı.',
+      'Yazdığınız ya da son değiştirdiğiniz kaydı siz onaylayamazsınız. Başka biri onaylamalı.',
     'apm.bulk.blocked':
-      'Dört göz ilkesi: {n} kaydı siz yazdınız ya da son değiştirdiniz; bunları başka biri onaylamalı, bu yüzden atlanacak.',
-    'apm.fourEyes.lock': 'Dört göz ilkesi kilidi',
+      '{n} kaydı siz yazdınız ya da son değiştirdiniz. Bunları başka biri onaylamalı, bu yüzden atlanacak.',
+    'apm.fourEyes.lock': 'Kendi kaydınızı onaylayamazsınız',
     'eksikD.approve.checking': 'Hangi maddeleri onaylayabileceğiniz denetleniyor…',
     'eksikD.approve.noneOpen':
       'Bu dokümanda onaylanacak açık madde yok: hepsi onaylandı ya da kilitli.',
     'eksikD.approve.openCount': 'Dokümanda onay bekleyen {n} madde var.',
     'eksikD.approve.eligible': 'Onay oyunuz {total} açık maddeden {n} maddeye gider.',
     'eksikD.approve.own':
-      '{n} maddeyi siz yazdınız ya da son değiştirdiniz; dört göz ilkesi gereği bunları başka biri onaylamalı.',
+      '{n} maddeyi siz yazdınız ya da son değiştirdiniz. Bunları başka biri onaylamalı.',
     'eksikD.approve.noneEligible':
       'Onaylayabileceğiniz madde yok. Dokümanın onaylayan listesine başka bir kişi ekleyin.',
     'eksikD.approve.why': 'Neden onaylayamıyorum?',
@@ -51,6 +51,7 @@ export const EKSIK_D_STRINGS = {
       'Onay şu an kapalı: yukarıdaki gözden geçirme şartı karşılanınca açılır.',
     // U37: sade hata metinleri
     'eksikD.retry': 'Yeniden dene',
+    'eksikD.err.load': 'Liste yüklenemedi.',
     'eksikD.err.campaigns': 'Gözden geçirmeler yüklenemedi.',
     'eksikD.err.notifications': 'Bildirimler yüklenemedi.',
     'eksikD.err.timeout': 'Sunucu zamanında yanıt vermedi. Biraz sonra yeniden deneyin.',
@@ -72,28 +73,34 @@ export const EKSIK_D_STRINGS = {
     // U38: bildirim tür etiketleri
     'eksikD.notif.kind.approval': 'Onay',
     'eksikD.notif.kind.review': 'Gözden geçirme',
-    'eksikD.notif.kind.discussion': 'Tartışma',
+    'eksikD.notif.kind.discussion': 'Yorum',
     'eksikD.notif.kind.proposal': 'Öneri',
     // U40: yardım
     'eksikD.help.go': 'Oraya git',
     'eksikD.help.goAria': 'Oraya git: {place}',
     'eksikD.help.status.title': 'Doküman onayı durumları',
-    'eksikD.help.term.draft': 'Taslak',
-    'eksikD.help.term.open': 'Onayda',
-    'eksikD.help.term.changes': 'Düzeltme istendi',
-    'eksikD.help.term.completed': 'Onaylandı',
-    'eksikD.help.term.obsolete': 'Geçersiz',
-    'eksikD.help.status.draft': 'Doküman yazılıyor; henüz onaya gönderilmedi.',
-    'eksikD.help.status.open': 'Doküman onaya gönderildi; onaylayanların kararı bekleniyor.',
-    'eksikD.help.status.changes':
-      'Bir onaylayan düzeltme istedi; düzeltmeler yapılınca doküman yöneticisi yeniden bakılmasını ister.',
-    'eksikD.help.status.completed':
-      'Bütün onaylayanlar onayladı; doküman ve maddeleri kilitlidir, değiştirmek için yeniden açılır.',
-    'eksikD.help.status.obsolete': 'Doküman artık kullanılmıyor; geçmişte kalır.',
+    'eksikD.help.status.draft': 'Doküman hazırlanıyor. Henüz onaya gönderilmedi.',
+    'eksikD.help.status.review': 'Gözden geçirme sürüyor. Katılımcılar görüşlerini iletebilir.',
+    'eksikD.help.status.review_comments': 'Henüz sonuçlandırılmamış görüşler var.',
+    'eksikD.help.status.review_closed': 'Görüş bildirme süresi doldu.',
+    'eksikD.help.status.reviewed': 'Gözden geçirme aşaması tamamlandı.',
+    'eksikD.help.status.control': 'Kontrol edenler dokümanı inceliyor.',
+    'eksikD.help.status.control_comments': 'Henüz sonuçlandırılmamış kontrol yorumları var.',
+    'eksikD.help.status.control_closed': 'Kontrol için ayrılan süre doldu.',
+    'eksikD.help.status.checked': 'Kontrol aşaması tamamlandı.',
+    'eksikD.help.status.preparing': 'Doküman onaya gönderilmek üzere hazırlanıyor.',
+    'eksikD.help.status.approval':
+      'Doküman onaya gönderildi. Turda “{open}” görünür. Bir onaylayan “{changes}” kararını verdiyse düzeltmelerden sonra yeniden değerlendirme istenir.',
+    'eksikD.help.status.approved':
+      'Tüm onaylayanlar onay verdi. Doküman ve maddeleri kilitlidir. Değişiklik için doküman yeniden açılır.',
+    'eksikD.help.status.publishing': 'Onaylanan doküman yayımlanıyor.',
+    'eksikD.help.status.published': 'Doküman yayımlandı, yürürlükteki sürüm budur.',
+    'eksikD.help.status.obsolete': 'Doküman artık kullanılmıyor. Geçmişte saklanır.',
+    'eksikD.help.status.archive':
+      'Proje “{archive}” durumundayken dokümanlar salt okunur. Onay durumları korunur.',
     // U34: içe aktarma merkezi
     'eksikD.imp.accepted': 'Kabul edilen biçimler',
     'eksikD.imp.noPerm': 'Bu yol için “{perm}” izni gerekir. Proje Yürütücünüzden isteyin.',
-    'eksikD.imp.perm.ingest': 'Müşteri dokümanından madde çıkarma',
     'eksikD.imp.perm.addRequirement': 'Gereksinim ekleme',
     'eksikD.imp.perm.write': 'Yazma / düzenleme',
     'eksikD.imp.perm.doors': 'Müşteri dokümanından madde çıkarma (ya da Proje Yürütücüsü)',
@@ -131,23 +138,22 @@ export const EKSIK_D_STRINGS = {
     'eksikD.ap.sentNobody':
       'The record was sent for approval but nobody was notified: no other member can approve it. Add members to the project.',
     'eksikD.fourEyes':
-      'Four-eyes principle: you cannot approve a record you wrote or last changed; someone else must approve it.',
+      'You cannot approve a record you wrote or last changed. Someone else must approve it.',
     'ap.info.author':
-      'Four-eyes principle: you cannot approve a record you wrote or last changed; someone else must approve it.',
+      'You cannot approve a record you wrote or last changed. Someone else must approve it.',
     'err.FOUR_EYES':
-      'Four-eyes principle: you cannot approve a record you wrote or last changed; someone else must approve it.',
+      'You cannot approve a record you wrote or last changed. Someone else must approve it.',
     'apm.bulk.blockedRow':
-      'Four-eyes principle: you cannot approve a record you wrote or last changed; someone else must approve it.',
+      'You cannot approve a record you wrote or last changed. Someone else must approve it.',
     'apm.bulk.blocked':
-      'Four-eyes principle: you wrote or last changed {n} record(s); someone else must approve them, so they will be skipped.',
-    'apm.fourEyes.lock': 'Four-eyes principle lock',
+      'Records you wrote or last changed: {n}. Someone else must approve them, so they will be skipped.',
+    'apm.fourEyes.lock': 'You cannot approve your own record',
     'eksikD.approve.checking': 'Checking which items you can approve…',
     'eksikD.approve.noneOpen':
       'This document has no open items to approve: all are approved or locked.',
     'eksikD.approve.openCount': '{n} item(s) in the document are waiting for approval.',
     'eksikD.approve.eligible': 'Your approval vote goes to {n} of {total} open item(s).',
-    'eksikD.approve.own':
-      'You wrote or last changed {n} item(s); under the four-eyes principle someone else must approve them.',
+    'eksikD.approve.own': 'Items you wrote or last changed: {n}. Someone else must approve them.',
     'eksikD.approve.noneEligible':
       'There are no items you can approve. Add another person to the document approver list.',
     'eksikD.approve.why': 'Why can I not approve?',
@@ -159,6 +165,7 @@ export const EKSIK_D_STRINGS = {
     'eksikD.gate.approveOff':
       'Approval is off for now: it opens once the review requirement above is met.',
     'eksikD.retry': 'Try again',
+    'eksikD.err.load': 'The list could not be loaded.',
     'eksikD.err.campaigns': 'Reviews could not be loaded.',
     'eksikD.err.notifications': 'Notifications could not be loaded.',
     'eksikD.err.timeout': 'The server did not answer in time. Try again shortly.',
@@ -179,27 +186,32 @@ export const EKSIK_D_STRINGS = {
     'eksikD.audit.leadCreates': 'The project manager creates audit packages.',
     'eksikD.notif.kind.approval': 'Approval',
     'eksikD.notif.kind.review': 'Review',
-    'eksikD.notif.kind.discussion': 'Discussion',
+    'eksikD.notif.kind.discussion': 'Comment',
     'eksikD.notif.kind.proposal': 'Proposal',
     'eksikD.help.go': 'Go there',
     'eksikD.help.goAria': 'Go there: {place}',
     'eksikD.help.status.title': 'Document approval states',
-    'eksikD.help.term.draft': 'Draft',
-    'eksikD.help.term.open': 'In approval',
-    'eksikD.help.term.changes': 'Changes requested',
-    'eksikD.help.term.completed': 'Approved',
-    'eksikD.help.term.obsolete': 'Obsolete',
-    'eksikD.help.status.draft': 'The document is being written; it has not been sent for approval.',
-    'eksikD.help.status.open':
-      'The document was sent for approval; the approvers’ decision is awaited.',
-    'eksikD.help.status.changes':
-      'An approver asked for changes; once they are made, a document manager asks for another look.',
-    'eksikD.help.status.completed':
-      'All approvers approved; the document and its items are locked and must be reopened to change.',
-    'eksikD.help.status.obsolete': 'The document is no longer used; it stays in the history.',
+    'eksikD.help.status.draft': 'The document has not yet been sent for approval.',
+    'eksikD.help.status.review': 'Reviewers can comment on the document.',
+    'eksikD.help.status.review_comments': 'Some review comments are still unresolved.',
+    'eksikD.help.status.review_closed': 'The review period has ended.',
+    'eksikD.help.status.reviewed': 'The review is complete.',
+    'eksikD.help.status.control': 'Checkers are examining the document.',
+    'eksikD.help.status.control_comments': 'Some control comments are still unresolved.',
+    'eksikD.help.status.control_closed': 'The control period has ended.',
+    'eksikD.help.status.checked': 'The control stage is complete.',
+    'eksikD.help.status.preparing': 'The document is being prepared for submission.',
+    'eksikD.help.status.approval':
+      'The document was sent for approval. The round shows “{open}”. If an approver chose “{changes}”, request another review after making the changes.',
+    'eksikD.help.status.approved':
+      'All approvers have approved. Reopen the document to edit it or its locked items.',
+    'eksikD.help.status.publishing': 'The approved document is being published.',
+    'eksikD.help.status.published': 'The document is published. This is the version in effect.',
+    'eksikD.help.status.obsolete': 'The document is no longer in use. It remains in the history.',
+    'eksikD.help.status.archive':
+      'When a project is marked “{archive}”, its documents are read-only and keep their approval states.',
     'eksikD.imp.accepted': 'Accepted formats',
     'eksikD.imp.noPerm': 'This way needs the “{perm}” permission. Ask your project manager.',
-    'eksikD.imp.perm.ingest': 'Extract items from customer documents',
     'eksikD.imp.perm.addRequirement': 'Add requirement',
     'eksikD.imp.perm.write': 'Write / edit',
     'eksikD.imp.perm.doors': 'Extract items from customer documents (or project manager)',

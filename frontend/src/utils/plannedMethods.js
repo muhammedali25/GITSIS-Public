@@ -7,7 +7,7 @@
 // ============================================================================
 
 /** Kanonik sıra (her yerde bu sıra kullanılır). */
-export const PLANNED_METHOD_KEYS = Object.freeze(['T', 'D', 'A', 'C', 'I'])
+export const PLANNED_METHOD_KEYS = Object.freeze(['T', 'D', 'A', 'C', 'I', 'E'])
 
 const DEFS = Object.freeze({
   T: { tr: ['T', 'Test'], en: ['T', 'Test'] },
@@ -15,6 +15,10 @@ const DEFS = Object.freeze({
   A: { tr: ['A', 'Analiz'], en: ['A', 'Analysis'] },
   C: { tr: ['UB', 'Uygunluk Belgesi'], en: ['CoC', 'Certificate of Conformance'] },
   I: { tr: ['M', 'Muayene'], en: ['I', 'Inspection'] },
+  E: {
+    tr: ['ÇBE', 'Çizimler, Bağlantılar, Ekipman'],
+    en: ['DCE', 'Drawings, Connections, Equipment'],
+  },
 })
 
 const langOf = (lang) => (lang === 'en' ? 'en' : 'tr')

@@ -25,8 +25,10 @@
 //    'docx-roundtrip' { buffer }               -> Word gidis-donus cozumlemesi (docxRoundTrip.js)
 //    'docx-template-analyze' { buffer, fileName } -> Word sablonu dogrulama raporu (docxTemplate.js)
 // ============================================================================
+import { orderedLabel } from './orderedLists.js';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { fileURLToPath } from 'node:url';
+import { maxCoverLines } from './importCover.js';
 
 const limitError = (msg) => Object.assign(new Error(msg), { code: 'EXTRACT_LIMIT' });
 
@@ -70,6 +72,7 @@ export async function runExtractTask(task, payload, opts = {}) {
     return await new Promise((resolve, reject) => {
       let settled = false;
       let timer;
+      let response;
       const worker = new Worker(fileURLToPath(import.meta.url), {
         workerData: { task, payload },
         resourceLimits: { maxOldGenerationSizeMb: maxMemoryMb },
@@ -80,25 +83,31 @@ export async function runExtractTask(task, payload, opts = {}) {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
-        worker.terminate().catch(() => {});
         fn(value);
       };
-      timer = setTimeout(() => finish(reject, limitError('İşlem zaman aşımına uğradı.')), timeoutMs);
+      // A posted result does not mean that native callbacks have finished.
+      // Keep the pool slot through normal shutdown. Only a timeout forces termination.
+      timer = setTimeout(() => {
+        worker.terminate().catch(() => {});
+        finish(reject, limitError('İşlem zaman aşımına uğradı.'));
+      }, timeoutMs);
       timer.unref?.();
       worker.once('message', (msg) => {
-        if (msg?.ok) return finish(resolve, msg.value);
-        const e = Object.assign(new Error(msg?.error?.message || 'Worker hatasi.'), {
-          code: msg?.error?.code,
-          status: msg?.error?.status,
-        });
-        finish(reject, e);
+        response = msg;
       });
       worker.once('error', (e) => {
         const oom = e?.code === 'ERR_WORKER_OUT_OF_MEMORY';
         finish(reject, oom ? limitError('İşlem bellek sınırını aştı.') : e);
       });
       worker.once('exit', (code) => {
-        finish(reject, new Error(`Worker beklenmedik sekilde sonlandi (kod ${code}).`));
+        const msg = response;
+        if (code !== 0 || !msg) return finish(reject, new Error(`Worker beklenmedik sekilde sonlandi (kod ${code}).`));
+        if (msg?.ok) return finish(resolve, msg.value);
+        const e = Object.assign(new Error(msg?.error?.message || 'Worker hatasi.'), {
+          code: msg?.error?.code,
+          status: msg?.error?.status,
+        });
+        finish(reject, e);
       });
     });
   } finally {
@@ -177,7 +186,7 @@ async function docxToText(
   const { openDocxParts } = await import('./docxSafePackage.js');
   const { readSourceXml: read } = openDocxParts(buffer);
   const { visibleSourceXml } = await import('./docxSourceContent.js');
-  const documentXml = read('word/document.xml');
+  const documentXml = read('word/document.xml', true);
   if (!documentXml) throw new Error('Geçersiz Word belgesi. Belge gövdesi bulunamadı.');
   const sourceWarnings = new Set();
   const main = visibleSourceXml(documentXml, sourceWarnings);
@@ -195,6 +204,7 @@ async function docxToText(
       if (pattern.length > 256) throw structureLimit();
       levels.set(Number(l[1]), {
         fmt: /<w:numFmt\b[^>]*w:val="([^"]+)"/.exec(l[2])?.[1] || 'decimal',
+        padded: /<w:numFmt\b[^>]*w:format="001,\s*002,\s*003,\s*\.{3}"/.test(l[2]),
         text: pattern,
         start: Number(/<w:start\b[^>]*w:val="(\d{1,9})"/.exec(l[2])?.[1] ?? 1),
       });
@@ -261,6 +271,14 @@ async function docxToText(
     if (outline !== undefined) styleOutline.set(m[1], Number(outline));
   }
   const HEADING_STYLE = /^(?:heading|ba[sş]l[ıiİ]k|title)\s*([1-9])?$/i;
+  // Dokuman adi stili: baslik duzeyi degismez, yalniz "bu satir dokuman adidir" ipucu tasinir.
+  const TITLE_STYLES = new Set(['title', 'konubasligi', 'dokumanbasligi']);
+  const titleKey = (name) =>
+    String(name || '')
+      .toLocaleLowerCase('tr-TR')
+      .normalize('NFD')
+      .replace(/ı/g, 'i')
+      .replace(/[^a-z]/g, '');
   const TOC_STYLE =
     /^(?:toc\s*\d*|toc heading|table of contents|i[çc]indekiler(?:\s*\d+)?(?:\s*ba[sş]l[ıi][gğ][ıi])?)$/i;
   const styleIdOf = (pXml) => /<w:pStyle\b[^>]*w:val="([^"]+)"/.exec(pXml)?.[1] || '';
@@ -331,12 +349,19 @@ async function docxToText(
       else if (i === ilvl) state[i]++;
     }
     target.set(num, state);
-    if (!def || def.fmt !== 'decimal' || !def.text) {
+    const padded = !old && def?.fmt === 'custom' && def.padded && /^\[[^\]]+-%1\]$/.test(def.text);
+    if (!old && def?.text) {
+      const type = { upperLetter: 'A', lowerLetter: 'a', upperRoman: 'I', lowerRoman: 'i' }[def.fmt];
+      if (typeof type === 'string' && state[ilvl] > 0 && state[ilvl] <= 3999 && def.text === '%' + (ilvl + 1) + '.')
+        return orderedLabel({ n: state[ilvl], type });
+      if (def.fmt === 'bullet' && ['•', '–', '▪'].includes(def.text)) return def.text;
+    }
+    if (!def || (def.fmt !== 'decimal' && !padded) || !def.text) {
       if (!old) sourceWarnings.add('DOCX_NUMBERING_PARTIAL');
       return '';
     }
     // lvlText: "%1.%2.%3" -> sayaclar
-    const label = def.text.replace(/%(\d)/g, (_, n) => String(state[Number(n) - 1] ?? 1));
+    const label = def.text.replace(/%(\d)/g, (_, n) => String(state[Number(n) - 1] ?? 1).padStart(padded ? 3 : 1, '0'));
     return label.trim();
   };
   // 2.3: tablo okuma iç içe tabloyu bilir. Önceden tablo "ilk </w:tbl>'a kadar" kesiliyordu: hücrede iç tablo
@@ -346,7 +371,10 @@ async function docxToText(
   // atlanır. Hücre içi sekme / satır sonu boşluk olur (fazladan sütun ya da satır üretmez).
   // Çözülmüş hücre metnini XML olarak tekrar tarama. "<T>" gibi teknik
   // ifadeler de kullanıcı metnidir. Yer tutucular yalnız iç dizilere işaret eder.
-  const cellText = (tcXml, depth) => {
+  // The plain projection and the rich reader must agree on the exact
+  // paragraph. Keep labels local to this extraction, never in client hints.
+  const cellLabels = new Map();
+  const cellText = (tcXml, depth, hint, column, previous) => {
     if (depth > 12) throw structureLimit();
     const nested = [];
     const xml = replaceTopLevel(tcXml, 'w:tbl', (inner) => {
@@ -354,16 +382,70 @@ async function docxToText(
       const value = rows.map((tr) => rowCells(tr, depth + 1).join(' | ')).join(' ');
       return `<w:p>\u0003${nested.push(value) - 1}</w:p>`;
     });
-    return (xml.match(PARA_RE) || [])
-      .map((p) => {
-        const index = p.startsWith('<w:p>\u0003') && /^(\d+)<\/w:p>$/.exec(p.slice(6));
-        return index ? nested[Number(index[1])] : paragraphText(p).replace(/\s+/g, ' ').trim();
-      })
-      .filter(Boolean)
-      .join(' ');
+    const parts = [];
+    const original = [];
+    let paragraph = 0;
+    for (const p of xml.match(PARA_RE) || []) {
+      const index = p.startsWith('<w:p>\u0003') && /^(\d+)<\/w:p>$/.exec(p.slice(6));
+      if (index) {
+        const value = nested[Number(index[1])];
+        if (value) parts.push(value);
+        if (value && previous) original.push(value);
+        continue;
+      }
+      paragraph++;
+      const value = paragraphText(p).replace(/\s+/g, ' ').trim();
+      const label = hint ? numberOf(p) : '';
+      if (!value) continue;
+      if (previous) original.push(value);
+      if (label && withRich) cellLabels.set([hint.tableIndex, hint.rowIndex, column, paragraph].join(':'), label);
+      parts.push(label ? label + ' ' + value : value);
+    }
+    if (previous) previous.push(original.join(' '));
+    return parts.join(' ');
   };
   const hasImage = (xml) => /<(?:[\w.-]+:)?(?:blip\b[^>]*\s[\w.-]+:embed|imagedata\b[^>]*\s[\w.-]+:id)\s*=/.test(xml);
-  const rowCells = (trXml, depth, hint) => {
+  // A TAD operator can accept the cached text of internal REF fields.
+  // Never execute instructions, resolve targets or treat other objects as text.
+  function cachedReferences(xml) {
+    if (
+      !xml.includes('<w:instrText') ||
+      /<w:(?:drawing|object|pict|tbl|vanish|webHidden|fldSimple|del|hMerge|txbxContent|altChunk|sym|footnoteReference|endnoteReference|embeddedObject|sdt|moveFrom|headerReference|footerReference)\b|<m:oMath|<w:hyperlink\b[^>]*\br:id=/.test(
+        xml,
+      )
+    )
+      return false;
+    let phase = '',
+      instruction = '',
+      visible = false,
+      count = 0;
+    for (const m of xml.matchAll(
+      /<w:fldChar\b[^>]*>|<w:instrText\b[^>]*>([^<]*)<\/w:instrText>|<w:t(?:\s[^>]*)?>([^<]+)<\/w:t>|<\/w:tc>/g,
+    )) {
+      if (m[1] !== undefined) {
+        if (phase !== 'begin') return false;
+        instruction += m[1];
+      } else if (m[2] !== undefined) {
+        if (phase === 'separate' && m[2].trim()) visible = true;
+      } else if (m[0] === '</w:tc>') {
+        if (phase) return false;
+      } else {
+        const kind = /\bw:fldCharType="([^"]+)"/.exec(m[0])?.[1];
+        if (kind === 'begin' && !phase) {
+          phase = kind;
+          instruction = '';
+          visible = false;
+        } else if (kind === 'separate' && phase === 'begin' && /^\s*REF\s+\S+/i.test(instruction)) {
+          phase = kind;
+        } else if (kind === 'end' && phase === 'separate' && visible) {
+          phase = '';
+          count++;
+        } else return false;
+      }
+    }
+    return !phase && count > 0;
+  }
+  const rowCells = (trXml, depth, hint, previous) => {
     const cells = [];
     const grid = [];
     const pictures = [];
@@ -376,11 +458,25 @@ async function docxToText(
       if (!span || span > 64 || col + span > 128) throw structureLimit();
       grid.push(col);
       if (hint && hasImage(tc)) pictures.push(cells.length + 1);
-      cells.push(cellText(tc, depth));
+      if (hint && cells.length === 1) {
+        const level = headingLevelOf(tc);
+        if (level) hint.secondColumnLevel = level;
+        // A TDK 15 title is a separate visible paragraph, not part of the
+        // statement. Only trust the style on the first paragraph of this cell.
+        if (tc.includes('GitsisSgdTitle')) {
+          const first = tc.match(PARA_RE)?.[0];
+          if (first && styleIdOf(first) === 'GitsisSgdTitle' && !hasImage(first)) {
+            const title = paragraphText(first).replace(/\s+/g, ' ').trim();
+            if (title && title.length <= 500) hint.sgdTitle = title;
+          }
+        }
+      }
+      cells.push(cellText(tc, depth, hint, cells.length + 1, previous));
       col += span;
     }
     if (hint && col !== cells.length) hint.grid = grid;
     if (hint && pictures.length) hint.tableImages = pictures;
+    if (hint && !pictures.length && cachedReferences(trXml)) hint.cachedReference = true;
     return cells;
   };
   const tables = [];
@@ -399,7 +495,8 @@ async function docxToText(
       if (!rows.length) push('', { table: true, tableIndex, rowIndex: 1 });
       rows.forEach((tr, index) => {
         const hint = { table: true, tableIndex, rowIndex: index + 1 };
-        const cells = rowCells(tr, 0, hint);
+        const previous = usePrevious ? [] : null;
+        const cells = rowCells(tr, 0, hint, previous);
         const row = cells.join('\t');
         if (!row && cells.length === 1 && hint.tableImages) {
           hint.imageOnly = true;
@@ -407,9 +504,12 @@ async function docxToText(
         } else {
           // Eski okuyucu XML'e geri yerleştirdiği "<...>" parçalarını
           // siliyordu. Yalnız eski metnin tamamı eşleşirse bu izdüşümü kullan.
-          const close = row.lastIndexOf('>');
+          const prior = previous ? previous.join('\t') : row;
+          const close = prior.lastIndexOf('>');
           const old =
-            usePrevious && close >= 0 ? row.slice(0, close + 1).replace(/<[^>]*>/g, '') + row.slice(close + 1) : row;
+            usePrevious && close >= 0
+              ? prior.slice(0, close + 1).replace(/<[^>]*>/g, '') + prior.slice(close + 1)
+              : prior;
           push(row, hint, row, old);
         }
       });
@@ -421,15 +521,32 @@ async function docxToText(
     const lvl = headingLevelOf(raw);
     const styleId = styleIdOf(raw);
     const m = {};
+    // A Word cover typically ends in an otherwise empty paragraph carrying
+    // section properties. Keep this hint separate from the source text.
+    if (withMeta && out.length < maxCoverLines) {
+      const section = /<w:sectPr\b/.test(raw) && !/<w:type\b[^>]*w:val="(?:continuous|nextColumn)"/.test(raw);
+      const br = /<w:br\b[^>]*w:type="page"[^>]*\/>/.exec(raw);
+      if (/<w:pageBreakBefore\b(?![^>]*w:val="(?:0|off|false)")/.test(raw)) m.pageBefore = true;
+      if (section) m.pageAfter = true;
+      if (br) {
+        if (!paragraphText(raw.slice(0, br.index)).trim()) m.pageBefore = true;
+        else if (!paragraphText(raw.slice(br.index + br[0].length)).trim()) m.pageAfter = true;
+      }
+    }
     // 2.3: içindekiler satırı madde değildir (ayıklayıcı atlar); başlık düzeyi de verilmez.
     if (isTocStyle(raw)) m.toc = true;
     else if (lvl) m.headingLevel = lvl;
     else if (lvl === 0) m.bodyLevel = true;
+    if (m.headingLevel === 4) {
+      const slot = /<w:bookmarkStart\b[^>]*\bw:name="GitsisTadH([1-7])_\d+"/.exec(raw)?.[1];
+      if (slot) m.tadHeading = Number(slot);
+    }
     if (label) m.wordNumber = label;
     if (/<w:(?:b|i|u|strike|vertAlign|color|sz|rFonts|jc|br|cr)\b/.test(raw)) m.wordFormat = true;
     if (styleId) {
       m.styleId = styleId;
       m.style = styleNames.get(styleId) || styleId;
+      if (TITLE_STYLES.has(titleKey(styleId)) || TITLE_STYLES.has(titleKey(m.style))) m.titleStyle = true;
     }
     // A drawing on its own line needs a unique nonempty source range. This is
     // only a position hint. The rich reader still verifies the XML, relation
@@ -437,7 +554,10 @@ async function docxToText(
     if (!m.toc && hasImage(raw)) {
       m.wordImage = true;
       if (!text) {
-        push(`[Görsel ${++imageOrdinal}]`, { wordImage: true, imageOnly: true }, '');
+        const image = { wordImage: true, imageOnly: true };
+        if (m.pageBefore) image.pageBefore = true;
+        if (m.pageAfter) image.pageAfter = true;
+        push(`[Görsel ${++imageOrdinal}]`, image, '');
         continue;
       }
     }
@@ -456,6 +576,7 @@ async function docxToText(
       const lines = legacy.map((line) => (omitImages && line.imageOnly ? '' : line.previous));
       const previous = lines.join('\n');
       if (previous.replace(/\r\n/g, '\n') !== storedText) continue;
+      cellLabels.clear();
       text = previous;
       lines.forEach((line, i) => {
         if (out[i] !== line && meta[i]) delete meta[i].wordNumber;
@@ -481,8 +602,14 @@ async function docxToText(
     );
     if (meta[k]?.wordImage) meta[k].wordImageLines = parts.length - first;
     if (meta[k]?.wordFormat) meta[k].wordLines = parts.length - first;
-    for (let x = 0; x < parts.length; x++)
-      lineMeta.push(x === first || meta[k]?.table || meta[k]?.toc ? meta[k] : null);
+    for (let x = 0; x < parts.length; x++) {
+      let hint = x === first || meta[k]?.table || meta[k]?.toc ? meta[k] : null;
+      if (meta[k]?.pageAfter && parts.length > 1) {
+        if (x === parts.length - 1) hint = { ...hint, pageAfter: true };
+        else if (hint) hint = { ...hint, pageAfter: false };
+      }
+      lineMeta.push(hint);
+    }
   });
   if (!withRich) return { text, lineMeta };
   // Gizli içeriği kapsayan eski aralığa yeni bir görsel bağlama. Saklı
@@ -496,7 +623,13 @@ async function docxToText(
   }
   try {
     const { docxSourceAdjunct } = await import('./docxIngestionRich.js');
-    const rich = docxSourceAdjunct(Buffer.from(buffer), legacy, { selected, withMedia, sourceWarnings });
+    const bytes = Buffer.from(buffer);
+    let preparedPackage;
+    if (/\bVisio\.Drawing\b/i.test(main) && /n[iİı]tel[iİı]k/iu.test(text)) {
+      const { prepareVisioPackage } = await import('./docxVisioPreview.js');
+      preparedPackage = await prepareVisioPackage(bytes);
+    }
+    const rich = docxSourceAdjunct(bytes, legacy, { selected, withMedia, sourceWarnings, preparedPackage, cellLabels });
     return { text, lineMeta, rich };
   } catch (error) {
     return {
@@ -549,10 +682,16 @@ async function runTask({ task, payload }) {
       const { parseJunitResults } = await import('./junitResultParser.js');
       return parseJunitResults(payload.buffer);
     }
+    case 'split-sgd': {
+      const { readSgd } = await import('./sgdImport.js');
+      const result = readSgd(payload.text, payload.lineMeta, payload.maxCandidates);
+      return payload.summaryOnly ? (result?.summary ?? null) : result;
+    }
     case 'split-clauses': {
       // 7a: kullanici duzenli ifadeleri olay dongusunu kilitleyemesin diye bolme worker'da.
       const { splitClauses } = await import('./clauseSplitter.js');
       return splitClauses(payload.text, {
+        xlsx: payload.xlsx === true,
         lineMeta: payload.lineMeta,
         pageStarts: payload.pageStarts,
         maxCandidates: payload.maxCandidates,

@@ -3,11 +3,12 @@ import { currentClearance, getScopeValue, setScopeValue, withAccessScope } from 
 import { archivedProjectGuard, projectArchiveRefusal } from './adminPlus.js';
 import { assertCurrentAdmin } from './adminMutationGuard.js';
 import { getApprovalPolicy } from './approvals.js';
-import { audit, bad, fail, prisma, projectTx, wrap } from './chainCommon.js';
+import { audit, authorNameOf, bad, fail, prisma, projectTx, wrap } from './chainCommon.js';
 import { dataModelScope } from './dataModel.js';
 import { documentRoundsRouter, openRoundOf } from './documentRounds.js';
 import { addTxFinalizer } from './txHooks.js';
 import { assertLegacyDocumentAllowed } from './qdmsGuard.js';
+import { assertNoOpenDraft, notifyNewOwner } from './specDocuments.js';
 
 const documentNotFound = () => bad('Belge bulunamadı.', 404, 'DOCUMENT_NOT_FOUND');
 const projectNotFound = () => bad('Proje bulunamadı.', 404, 'NOT_FOUND');
@@ -210,7 +211,9 @@ export function adminDocumentPermissionsRouter(activeAdmin) {
           (doc.approverIds.includes(ownerId) || (await openRoundOf(tx, docId))?.approverIds.includes(ownerId))
         )
           throw bad('Onaylayan belge sahibi olamaz.', 409, 'FOUR_EYES');
-        await tx.document.update({ where: { id: docId, projectId: pid }, data: { ownerId } });
+        await assertNoOpenDraft(tx, doc);
+        const moved = await tx.document.update({ where: { id: docId, projectId: pid }, data: { ownerId } });
+        await notifyNewOwner(tx, moved, actor, await authorNameOf(req, tx));
         await audit(tx, pid, {
           action: 'DOCUMENT_UPDATE',
           entityType: 'spec-document',

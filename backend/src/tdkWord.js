@@ -1,50 +1,102 @@
 import { extensions, formatsForKinds } from './tdkExtensions.js';
+import { wordReferenceBlock } from './documentReferences.js';
 // TDK Ek A: controlled, language-specific Word outputs. Only uses the readable export stream.
 // A report describes the test document. It is not a new approved revision of it.
 import { readFile } from 'node:fs/promises';
 import { TDK_MARKERS } from './docxTemplate.js';
 import { xmlEscape } from './xlsxStream.js';
+import { LOCAL_ZONE } from './localTime.js';
 import { plannedMethodsLabel } from './chainCommon.js';
 import { repeatForm, valueForm } from './tdkForms.js';
-import { contentHashSql, legacyContentHashSql } from './testRuns.js';
+import { bookmarkHeading } from './tdkIndexXml.js';
+import { tadHeadings, tadHeadingText } from './tadFields.js';
+import { TadWordCell } from './tadWordCell.js';
+import { titleRepeatsText } from './itemTitle.js';
+import { plainTextOf } from './richText.js';
+import { requirementTraceXml, sgdFields, sgdWriter, sgdVerification } from './sgdWord.js';
+import { runCurrentSql, effectiveResultSql } from './testRuns.js';
 
 const modes = Object.keys(TDK_MARKERS);
 export const isTdk = (mode) => modes.includes(mode);
-export function readTdk(mode, language = 'tr') {
+export async function readTdk(mode, language = 'tr') {
   if (!isTdk(mode)) throw new Error('Bilinmeyen Word biçimi.');
-  return readFile(
-    new URL('./wordFormats/' + mode.toUpperCase() + (language === 'en' ? '.en' : '') + '.docx', import.meta.url),
-  );
+  const file = mode.toUpperCase() + (language === 'en' ? '.en' : '') + '.docx';
+  try {
+    return await readFile(new URL('./wordFormats/' + file, import.meta.url));
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+    // Match the existing error contract for an unavailable Word template.
+    throw Object.assign(new Error('Yerleşik Word şablonu bulunamadı.'), {
+      status: 404,
+      code: 'TEMPLATE_NOT_FOUND',
+    });
+  }
 }
 export function tdkOf(pkg) {
   const fields = new Set(pkg.report?.placeholders?.map((p) => p.name));
   return modes.find((mode) => fields.has(TDK_MARKERS[mode]));
 }
 const dash = '—';
+// TAD import stores original step positions as "n. value". Never infer a
+// step-level link from the requirements associated with the entire case.
+function stepNotes(value, length) {
+  const entries = new Map();
+  // One Word cell may list several requirements on separate lines.
+  // Split only on the next numbered entry. Other lines stay in the same cell.
+  for (const line of String(value || '').split(/\r?\n(?=[1-9]\d*\. )/)) {
+    const match = /^([1-9]\d*)\. (.+)$/s.exec(line);
+    if (!match || +match[1] > length || entries.has(+match[1])) return new Map();
+    entries.set(+match[1], match[2]);
+  }
+  return entries;
+}
 const join = (items) => items?.filter(Boolean).join(', ') || dash;
 const day = (date) =>
   new Date(date).toLocaleDateString('tr-TR', {
-    timeZone: 'Europe/Istanbul',
+    timeZone: LOCAL_ZONE,
     day: '2-digit',
     month: '2-digit',
     year: 'numeric',
   });
 const time = (date) =>
   new Date(date).toLocaleString('tr-TR', {
-    timeZone: 'Europe/Istanbul',
+    timeZone: LOCAL_ZONE,
     hour12: false,
     dateStyle: 'short',
     timeStyle: 'medium',
   });
-const turkish = { Passed: 'Geçti', Failed: 'Kaldı', Blocked: 'Engelli', Stale: 'Eski tanım', 'Not Run': 'Koşulmadı' };
-const paragraph = (s, bold = false, keep = false) =>
+const turkish = {
+  Passed: 'Geçti',
+  Provisional: 'Ön koşum',
+  Failed: 'Kaldı',
+  Blocked: 'Engelli',
+  Stale: 'Eski tanım',
+  'Not Run': 'Koşulmadı',
+};
+const paragraph = (s, bold = false, keep = false, outlineLevel) =>
   '<w:p><w:pPr><w:pStyle w:val="TDKBody"/>' +
   (keep ? '<w:keepNext/>' : '') +
+  (outlineLevel === undefined ? '' : '<w:outlineLvl w:val="' + outlineLevel + '"/>') +
   '</w:pPr><w:r>' +
   (bold ? '<w:rPr><w:b/></w:rPr>' : '') +
   '<w:t xml:space="preserve">' +
   xmlEscape(String(s || dash)) +
   '</w:t></w:r></w:p>';
+// Heading1–4 share the template's native multilevel numbering. Literal
+// numbers would go stale when the author moves a case in Word.
+function wordHeading(title, level) {
+  return (
+    '<w:p><w:pPr><w:pStyle w:val="Heading' +
+    (level + 1) +
+    '"/><w:keepNext/>' +
+    '<w:outlineLvl w:val="' +
+    level +
+    '"/></w:pPr><w:r><w:t xml:space="preserve">' +
+    xmlEscape(title) +
+    '</w:t></w:r></w:p>'
+  );
+}
+const clauseLabel = (id) => paragraph(id, true, true).replace('w:val="TDKBody"', 'w:val="GitsisSgdClause"');
 function reject(message) {
   throw Object.assign(new Error(message), { status: 422, code: 'TDK_SOURCE' });
 }
@@ -62,33 +114,6 @@ export function checkTdk(mode, ordered, q, testTypes, purposeKey) {
     reject('Şablon bu dokümanın içeriğine uygun değil. Kapak Bilgileri bölümünden uygun bir şablon seçin.');
 }
 
-async function references(db, ctx, table) {
-  const id = ctx.docRow.id,
-    projectId = ctx.projectId,
-    en = ctx.lang === 'en';
-  let docs = ctx.wordPublication ? ctx.docRow.wordReferences || [] : [];
-  if (!ctx.preview && !ctx.source.snapshot && !ctx.qdms) {
-    const links = await db.documentLink.findMany({
-      where: { projectId, OR: [{ fromDocumentId: id }, { toDocumentId: id }] },
-      select: { fromDocumentId: true, toDocumentId: true },
-    });
-    const ids = [...new Set(links.flatMap((x) => [x.fromDocumentId, x.toDocumentId]))].filter((x) => x !== id);
-    if (ids.length)
-      docs = await db.document.findMany({
-        where: { projectId, id: { in: ids }, clearanceLevel: { lte: ctx.marking } },
-        select: { code: true, documentNumber: true, title: true },
-        orderBy: { code: 'asc' },
-      });
-  }
-  const rows = docs.map((x) => [x.code, x.documentNumber || dash, x.title]);
-  if (ctx.tdk === 'tdk22')
-    rows.unshift([ctx.docRow.code, ctx.docRow.documentNumber || dash, ctx.docRow.title + ' (' + ctx.wordVersion + ')']);
-  return table(
-    [15, 25, 60],
-    en ? ['Code', 'Document no', 'Document name'] : ['Kod', 'Doküman no', 'Doküman adı'],
-    rows,
-  );
-}
 // Scope is limited to test items actually emitted after document, role and classification filters.
 // Never use a frozen export to query current runs. One result per test; retries stay in the log.
 async function results(db, ctx, tests) {
@@ -97,9 +122,9 @@ async function results(db, ctx, tests) {
   const rows = ctx.wordPublication
     ? await ctx.source.lastRuns(ids, true)
     : await db.$queryRaw`
-    SELECT r."testCaseId", r."testVersion", r."result", r."executedAt", r."executedByName",
+    SELECT r."testCaseId", r."testVersion", ${effectiveResultSql} AS result, r."executedAt", r."executedByName",
       r."environment", r."build", r."notes", r."seq", r."stepResults",
-      (r."contentHash" IN (${contentHashSql('t')},${legacyContentHashSql('t')})) AS current
+      ${runCurrentSql('t')} AS current
     FROM "TestRun" r
     JOIN "TestCase" t ON t."id" = r."testCaseId" AND r."projectId" = t."projectId"
     WHERE t."projectId"=${ctx.projectId} AND t."id"=ANY(${ids}::text[])
@@ -171,18 +196,37 @@ export function tdkBlocks(ctx, { db, remap, docxTable, docxDescription, forEachB
   const { tdk, media, t, forms = {} } = ctx;
   const en = ctx.lang === 'en',
     l = (tr, eng) => (en ? eng : tr);
+  const sgd = tdk === 'tdk15' && forms.sgd ? sgdWriter(ctx, { remap, docxDescription }) : null;
   const label = en
-    ? { Passed: 'Passed', Failed: 'Failed', Blocked: 'Blocked', Stale: 'Outdated', 'Not Run': 'Not run' }
+    ? {
+        Passed: 'Passed',
+        Provisional: 'Preliminary',
+        Failed: 'Failed',
+        Blocked: 'Blocked',
+        Stale: 'Outdated',
+        'Not Run': 'Not run',
+      }
     : turkish;
-  const table = (widths, heading, rows) => {
-    if (!rows.length) return purpose ? '' : paragraph(dash);
-    return docxTable(
+  const table = (widths, heading, rows, { trace = false } = {}) => {
+    if (!rows.length && !trace) return purpose ? '' : paragraph(dash);
+    let xml = docxTable(
       widths.map((w) => Math.floor(w * 96.38)),
       [heading, ...rows],
-      { headerRow: true, style: 'TDKCell' },
+      { headerRow: true, style: sgd ? 'TableText' : 'TDKCell', maxRows: trace ? 500 : Infinity },
     )
       .replaceAll('w:fill="D9E2F3"', 'w:fill="D9D9D9"')
       .replaceAll('<w:tr><w:tc>', '<w:tr><w:trPr><w:cantSplit/></w:trPr><w:tc>');
+    // Keep only the header with the first data row. A repeated header at the
+    // foot of a Writer page can otherwise hide the first non-splittable row.
+    if (tdk === 'tdk21') {
+      xml = xml.replace(/<w:tr>[\s\S]*?<\/w:tr>/, (header) =>
+        header.replaceAll('<w:pStyle w:val="TDKCell"/>', '$&<w:keepNext/>'),
+      );
+    }
+    if (!sgd) return xml;
+    return xml
+      .replace('<w:tblLayout', '<w:jc w:val="center"/><w:tblLayout')
+      .replace(/<w:p><w:pPr><w:pStyle w:val="Spacer"\/><\/w:pPr><\/w:p>$/, '');
   };
   const tests = [],
     reqs = [],
@@ -196,70 +240,88 @@ export function tdkBlocks(ctx, { db, remap, docxTable, docxDescription, forEachB
   let log = [],
     group = '';
   const section = (s) => paragraph(s, true, true);
+  const mappedHeading = (title, level, clauseNo) =>
+    sgd
+      ? (clauseNo ? clauseLabel(clauseNo) : '') + remap(wordHeading(title, level))
+      : remap(paragraph(title, true, true, level));
   const status = (x) => label[x.status] || dash;
   const issues = () => tests.filter((x) => ['Blocked', 'Failed'].includes(x.status));
   const itemLines = (b) => docxDescription(b.description, media, t, { style: 'TDKBody' });
+  // Metinden türetilmiş başlık, hemen altındaki metni ikinci kez yazmasın.
+  const itemHead = (b) =>
+    b.title && !(b.description && titleRepeatsText(b.title, plainTextOf(b.description)))
+      ? b.code + '   ' + b.title
+      : b.code;
   const numbered = (name, headings, widths, rows) => {
     if (purpose && !rows.length) return '';
     return forms[name] ? repeatForm(forms[name], 1, rows) : table(widths, headings, rows);
   };
-  const render = async (b, w, purposePath, sectionKey) => {
+  const render = async (b, w, purposePath, sectionKey, caseNumber) => {
     if (b.kind === 'testItem') {
       if (tdk !== 'tdk22' && group) {
-        await w(section(group));
+        await w(remap(section(group)));
         group = '';
       }
       const n = tests.length + 1;
       tests.push({ id: b.testCaseId, code: b.code, title: b.title, attempts: 0, addressed: b.addressed || [] });
       if (tdk === 'tdk22') {
-        if (purpose && b.description?.blocks?.length) await w(remap(section(b.code + '   ' + b.title) + itemLines(b)));
+        if (purpose && b.description?.blocks?.length) await w(remap(section(itemHead(b)) + itemLines(b)));
         return;
       }
-      const steps = b.steps || [],
-        unmapped = new Map(b.attributes || []);
+      const numberedCase = tdk === 'tdk21' && purpose;
+      const cell = (value, rich) => (rich ? new TadWordCell((opts) => docxDescription(rich, media, t, opts)) : value);
+      const steps = b.steps || [];
+      const unmapped = new Map(
+        (b.attributes || []).map(([name, value]) => [name, cell(value, b.richTad?.[b.tadKeys?.[name]])]),
+      );
       function attribute(tr, eng) {
         const v = unmapped.get(tr) || unmapped.get(eng) || dash;
         unmapped.delete(tr);
         unmapped.delete(eng);
         return v;
       }
-      const title = (tdk === 'tdk21' ? '4.1.' + n + '.   ' : '') + b.code + '   ' + b.title;
+      const no = caseNumber || '4.1.' + n;
+      const title = (tdk === 'tdk21' ? no + '.   ' : '') + b.code + '   ' + b.title;
       const info = [
-        b.preconditions || dash,
+        cell(b.preconditions || dash, b.richTad?.preconditions),
         attribute('Test Girdileri', 'Test Inputs'),
         attribute('Varsayım ve Kısıtlar', 'Assumptions and Constraints'),
         attribute('Değerlendirme Kriteri', 'Evaluation Criteria'),
       ];
+      const attr = numberedCase ? (b.tad ?? {}) : {};
+      const stepRefs = stepNotes(attr.tad_steprefs, steps.length);
+      const groupTitles = stepNotes(attr.tad_groups, steps.length);
       const actionRows = steps.map((s, i) => [
         i + 1,
-        s.action || dash,
-        s.expected || dash,
-        dash,
+        cell(s.action || dash, s.actionRich),
+        cell(s.expected || dash, s.expectedRich),
+        stepRefs.get(i + 1) || dash,
         label[s.lastResult] || '',
       ]);
       const procedure = l('Test Prosedürleri', 'Test Procedures');
       // Addressed links are test-level only. Do not invent a per-step assignment.
-      const head =
-        (forms.case
-          ? valueForm(forms.case, info, 1, title)
-          : section(title) +
-            table(
-              [34, 66],
-              l(['Bilgi', 'Değer'], ['Property', 'Value']),
-              info.map((v, i) => [
-                l(
-                  ['Önkoşullar', 'Girdiler', 'Kısıtlar', 'Kriter'],
-                  ['Preconditions', 'Inputs', 'Constraints', 'Criterion'],
-                )[i],
-                v,
-              ]),
-            )) +
-        itemLines(b) +
-        paragraph(l('Adreslenen gereksinimler    ', 'Requirements covered    ') + join(b.addressed), false, true) +
-        (unmapped.size ? table([32, 68], l(['Test bilgisi', 'Değer'], ['Property', 'Value']), [...unmapped]) : '');
+      const head = numberedCase
+        ? ''
+        : (forms.case
+            ? valueForm(forms.case, info, 1, title)
+            : section(title) +
+              table(
+                [34, 66],
+                l(['Bilgi', 'Değer'], ['Property', 'Value']),
+                info.map((v, i) => [
+                  l(
+                    ['Önkoşullar', 'Girdiler', 'Kısıtlar', 'Kriter'],
+                    ['Preconditions', 'Inputs', 'Constraints', 'Criterion'],
+                  )[i],
+                  v,
+                ]),
+              )) +
+          itemLines(b) +
+          paragraph(l('Adreslenen gereksinimler    ', 'Requirements covered    ') + join(b.addressed), false, true) +
+          (unmapped.size ? table([32, 68], l(['Test bilgisi', 'Değer'], ['Property', 'Value']), [...unmapped]) : '');
       const actions =
         forms.steps && (!purpose || actionRows.length)
-          ? repeatForm(forms.steps, 2, actionRows, [b.code + '   ' + procedure])
+          ? repeatForm(forms.steps, 2, actionRows, [numberedCase ? procedure : b.code + '   ' + procedure], groupTitles)
           : table(
               [10, 30, 30, 18, 12],
               l(
@@ -270,7 +332,63 @@ export function tdkBlocks(ctx, { db, remap, docxTable, docxDescription, forEachB
             );
       // Short test cases should not leave the step table alone on the next page.
       let groupXml = head + actions;
-      if (steps.length <= 4 && groupXml.length < 70000) {
+      if (numberedCase) {
+        const sub = (index) => {
+          const { key, tr, en: english } = tadHeadings[index - 1];
+          const title = tadHeadingText(attr[key]);
+          if (!title) return wordHeading(l(tr, english), 3);
+          // Match the field on re-import even when its title names another section.
+          // Keep IDs above the caption/list range and names independent of user text.
+          const id = 2_000_000 + (n - 1) * tadHeadings.length + index;
+          return bookmarkHeading(wordHeading(title, 3), id, 'GitsisTadH' + index + '_' + n);
+        };
+        const text = (key, value) => {
+          const rich = b.richTad?.[key];
+          if (rich) return docxDescription(rich, media, t, { style: 'TDKBody' });
+          return String(value || '')
+            .split(/\r?\n/)
+            .filter((s) => s.trim())
+            .map((s) => paragraph(s))
+            .join('');
+        };
+        const refs = [];
+        if (attr.tad_addressed)
+          refs.push([l('Kaynak Gereksinim Numaraları', 'Source Requirement IDs'), attr.tad_addressed]);
+        if (b.addressed?.length) refs.push([l('GİTSİS Bağları', 'GİTSİS Links'), b.addressed.join(', ')]);
+        const rendered = new Set([
+          'tad_expected',
+          'tad_procedure',
+          'tad_refs',
+          'tad_addressed',
+          'test_inputs',
+          'evaluation_criteria',
+          'assumptions_constraints',
+        ]);
+        if (forms.steps && groupTitles.size) rendered.add('tad_groups');
+        if (stepRefs.size) rendered.add('tad_steprefs');
+        const more = [...unmapped].filter(([label]) => !rendered.has(b.tadKeys?.[label]));
+        groupXml =
+          wordHeading('[' + b.code + '] ' + b.title, 2) +
+          itemLines(b) +
+          sub(1) +
+          text('tad_refs', attr.tad_refs) +
+          table([32, 68], l(['Referans Türü', 'Gereksinim Numaraları'], ['Reference Type', 'Requirement IDs']), refs) +
+          sub(2) +
+          text('preconditions', b.preconditions) +
+          sub(3) +
+          text('test_inputs', attr.test_inputs || info[1]) +
+          sub(4) +
+          text('tad_expected', attr.tad_expected) +
+          sub(5) +
+          text('evaluation_criteria', attr.evaluation_criteria || info[3]) +
+          sub(6) +
+          text('tad_procedure', attr.tad_procedure) +
+          actions +
+          sub(7) +
+          text('assumptions_constraints', attr.assumptions_constraints || info[2]) +
+          (more.length ? table([32, 68], l(['Test bilgisi', 'Değer'], ['Property', 'Value']), more) : '');
+      }
+      if (!numberedCase && steps.length <= 4 && groupXml.length < 70000) {
         groupXml = groupXml
           .replace(/<w:p(?: [^>]*)?>(?!<w:pPr[ />])/g, (tag) => (tag.endsWith('/>') ? tag : tag + '<w:pPr></w:pPr>'))
           .replace(/<w:pPr>([\s\S]*?)<\/w:pPr>/g, (all, props) =>
@@ -283,8 +401,28 @@ export function tdkBlocks(ctx, { db, remap, docxTable, docxDescription, forEachB
       return;
     }
     if (tdk === 'tdk22' && !purpose) return;
+    // Imported SGDs already own their headings. Keep the actual hierarchy
+    // rather than reducing it to the path of the next requirement.
+    if (sgd && !purpose && (b.kind === 'heading' || b.kind === 'text')) {
+      // Preserve the original cell as a single information row. Splitting its
+      // Word paragraphs after a separate label detaches all but the first.
+      if (b.kind === 'text' && b.clauseNo && b.description?.blocks?.length > 1) {
+        sgd.add(b, { code: b.clauseNo }, w);
+        return;
+      }
+      if (b.kind === 'heading') {
+        headings.length = b.depth;
+        headings.push(b.title);
+        // The unbound TDK15 content slot belongs to section 3.2 (Heading 2).
+        await w(mappedHeading(b.title, Math.min(8, 2 + b.depth), b.clauseNo));
+      } else {
+        if (b.clauseNo) await w(clauseLabel(b.clauseNo));
+        await w(remap(itemLines(b)));
+      }
+      return;
+    }
     if (b.kind === 'heading') {
-      if (group && b.depth < headings.length) await w(section(group) + paragraph(dash));
+      if (group && b.depth < headings.length) await w(remap(section(group) + paragraph(dash)));
       headings.length = b.depth;
       headings.push(b.title);
       group = headings.filter(Boolean).join(' / ');
@@ -292,7 +430,7 @@ export function tdkBlocks(ctx, { db, remap, docxTable, docxDescription, forEachB
     }
     const path = purposePath ?? headings.slice(0, b.depth).filter(Boolean).join(' / ');
     if (group) {
-      await w(section(group) + (path === group ? '' : paragraph(dash)));
+      await w(remap(section(group) + (path === group ? '' : paragraph(dash))));
       group = '';
     }
     if (b.kind === 'text') {
@@ -301,6 +439,8 @@ export function tdkBlocks(ctx, { db, remap, docxTable, docxDescription, forEachB
     }
     reqs.push({
       code: b.code,
+      traceCode: b.code,
+      ...(sgd && sgdFields(b)),
       sectionKey,
       group: path,
       links: b.links || [],
@@ -308,7 +448,8 @@ export function tdkBlocks(ctx, { db, remap, docxTable, docxDescription, forEachB
       method: plannedMethodsLabel(b.row?.plannedVerificationMethod, ctx.lang) || dash,
       priority: priorityText(b.attributes?.find(([name]) => /öncelik|priority/i.test(name))?.[1]),
     });
-    await w(remap(section(b.code + '   ' + b.title) + itemLines(b)));
+    if (sgd) sgd.add(b, reqs.at(-1), w);
+    else await w(remap(section(itemHead(b)) + itemLines(b)));
   };
 
   const formatted = (fn) => async (w) => w(remap(await fn()));
@@ -426,21 +567,27 @@ export function tdkBlocks(ctx, { db, remap, docxTable, docxDescription, forEachB
   };
   return {
     icerik: async (w) => {
-      const emit = purpose ? (b) => purpose.emit(b, render, section, w) : (b) => render(b, w);
+      const emit = async (b) => {
+        // Flush while the current heading stack still belongs to this group.
+        if (sgd) await sgd.before(b);
+        if (purpose) await purpose.emit(b, render, mappedHeading, w);
+        else await render(b, w);
+      };
       if (ctx.preview) {
         for (const b of ctx.preview) await emit(b);
       } else await forEachBlock({ source: ctx.source, ordered: ctx.ordered, ctx, emit });
-      if (group && tdk !== 'tdk22') await w(section(group) + paragraph(dash));
+      if (sgd) await sgd.flush();
+      if (group && tdk !== 'tdk22') await w(remap(section(group) + paragraph(dash)));
       if (ctx.tdkData?.retired?.length) {
-        await w(section(l('Silinen Gereksinimler', 'Deleted Requirements')));
-        for (const code of ctx.tdkData.retired) await w(paragraph(code + l('   Silindi', '   Deleted')));
+        await w(remap(section(l('Silinen Gereksinimler', 'Deleted Requirements'))));
+        for (const code of ctx.tdkData.retired) await w(remap(paragraph(code + l('   Silindi', '   Deleted'))));
       }
       if (tdk === 'tdk22' && (!purpose || tests.length)) {
         log = await results(db, ctx, tests);
         await w(remap(totals()));
       }
     },
-    'tdk.referanslar': formatted(() => references(db, ctx, table)),
+    'tdk.referanslar': formatted(() => wordReferenceBlock(db, ctx, table)),
     'tdk04.muayene': formatted(
       () =>
         table(
@@ -449,16 +596,17 @@ export function tdkBlocks(ctx, { db, remap, docxTable, docxDescription, forEachB
           reqs.map((x) => [x.code, x.method, codes(x.links.filter((y) => y.dir === 'down')), codes(x.tests)]),
         ) + (reqs.some((x) => [...x.links, ...x.tests].some((y) => y.suspect)) ? paragraph(linkNote) : ''),
     ),
-    'tdk15.yontem': formatted(
-      () =>
-        table(
-          [24, 24, 30, 22],
-          l(
-            ['Madde', 'Planlı yöntem', 'Doğrulayan test', 'Son durum'],
-            ['Item', 'Planned method', 'Verifying test', 'Status'],
-          ),
-          reqs.map((x) => [x.code, x.method, codes(x.tests), join(x.tests.map((y) => y.verification))]),
-        ) + (reqs.some((x) => x.tests.some((y) => y.suspect)) ? paragraph(linkNote) : ''),
+    'tdk15.yontem': formatted(() =>
+      sgd
+        ? sgdVerification(reqs, { table, l, codes, linkNote, paragraph, section })
+        : table(
+            [24, 24, 30, 22],
+            l(
+              ['Madde', 'Planlı yöntem', 'Doğrulayan test', 'Son durum'],
+              ['Item', 'Planned method', 'Verifying test', 'Status'],
+            ),
+            reqs.map((x) => [x.code, x.method, codes(x.tests), join(x.tests.map((y) => y.verification))]),
+          ) + (reqs.some((x) => x.tests.some((y) => y.suspect)) ? paragraph(linkNote) : ''),
     ),
     'tdk.emniyet': formatted(() => {
       const ids = reqs
@@ -472,40 +620,22 @@ export function tdkBlocks(ctx, { db, remap, docxTable, docxDescription, forEachB
     'tdk.oncelik': formatted(() =>
       table(
         [42, 58],
-        l(['Madde', 'Kayıtlı öncelik'], ['Item', 'Priority']),
+        sgd
+          ? l(['SGD Kimliği', 'Öncelik'], ['SGD ID', 'Priority'])
+          : l(['Madde', 'Kayıtlı öncelik'], ['Item', 'Priority']),
         reqs.filter((x) => x.priority).map((x) => [x.code, x.priority]),
       ),
     ),
-    izlenebilirlik: formatted(
-      () =>
-        table(
-          [25, 25, 25, 25],
-          l(
-            ['Madde', 'Üst madde', 'Alt madde', 'Doğrulayan test'],
-            ['Item', 'Parent item', 'Child item', 'Verifying test'],
-          ),
-          reqs.map((x) => [
-            x.code,
-            codes(x.links.filter((y) => y.dir === 'up')),
-            codes(x.links.filter((y) => y.dir === 'down')),
-            codes(x.tests),
-          ]),
-        ) + (reqs.some((x) => [...x.links, ...x.tests].some((y) => y.suspect)) ? paragraph(linkNote) : ''),
+    izlenebilirlik: formatted(() =>
+      requirementTraceXml(reqs, { lang: ctx.lang, sgd: Boolean(sgd), section, table, paragraph }),
     ),
-    'tdk21.izler': formatted(() => {
+    'tdk21.izler': formatted(async () => {
       if (purpose && !tests.length) return '';
+      const { documentTraceMatrix } = await import('./documentTraceMatrix.js');
+      const { tables, note } = documentTraceMatrix(tests, ctx.lang, { tdk21: true });
       return (
-        table(
-          [28, 44, 28],
-          l(['Test no', 'Test adı', 'Gereksinim'], ['Test no', 'Test name', 'Requirement']),
-          tests.map((x) => [x.code, x.title, join(x.addressed)]),
-        ) +
-        paragraph(
-          l(
-            'Bağlantılar test durumu düzeyindedir. Tek tek adımlara gereksinim ataması yapılmamıştır.',
-            'Links apply to test cases. Individual steps have no assigned requirements.',
-          ),
-        )
+        tables.map((t) => section(t.caption) + table([50, 50], t.headers, t.rows, { trace: true })).join('') +
+        (note ? paragraph(note) : '')
       );
     }),
     'tdk22.sonuclar': formatted(() =>
@@ -567,6 +697,10 @@ export function tdkBlocks(ctx, { db, remap, docxTable, docxDescription, forEachB
               Failed: l('Bulguyu inceleyin ve testi tekrarlayın.', 'Review the finding and repeat the test.'),
               Blocked: l('Engeli kaldırıp testi uygulayın.', 'Remove the obstacle and execute the test.'),
               Stale: l('Güncel tanımla tekrar koşun.', 'Repeat with the current definition.'),
+              Provisional: l(
+                'Onaylı tanımla kanıtlı koşum yapın.',
+                'Repeat with the approved definition and evidence.',
+              ),
               'Not Run': l('İlk koşumu planlayın.', 'Plan the first run.'),
             }[x.status] || dash,
           ]),

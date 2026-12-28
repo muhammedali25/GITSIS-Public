@@ -10,19 +10,24 @@
 //  bağlar" buradaki düğmeden açılır. "Bağ kur" yeni kabukta sekmedir, burada yalnız klasik
 //  görünümde düğme olarak durur (her iş tek yerde).
 // ============================================================================
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
 import { useApp } from '../context/AppContext.jsx'
+import { useAuth } from '../context/AuthContext.jsx'
 import { useLang } from '../context/LanguageContext.jsx'
 import { fieldLabel } from '../components/baselines/baselineUtils.js'
 import { useProject } from '../context/ProjectContext.jsx'
-import { Badge, Button, EmptyState, SkeletonRows } from '../components/ui/index.js'
+import { Badge, Button, EmptyState, Select, Skeleton } from '../components/ui/index.js'
 import { getAllMyWork, getMyWork } from '../services/reviewService.js'
 import { CheckDraw } from '../components/approval/MotionBits.jsx'
 import { useDataWritten } from '../utils/dataEvents.js'
+import { useSuspectTotal } from '../hooks/useSuspectTotal.js'
 import { releaseLock } from '../services/specDocumentsService.js'
 import { PriorityChip, StatusChip } from '../components/changes/CrBadges.jsx'
-import { openNotification } from '../components/review/notificationNav.js'
+import { localTaskLabel, openNotification } from '../components/review/notificationNav.js'
+import ProjectAccessRequest from '../components/review/ProjectAccessRequest.jsx'
+import { isAssignedTo } from '../utils/assignees.js'
 import { formatDateTime } from '../utils/format.js'
 import { emitApiError, emitNotice } from '../utils/notify.js'
 import useHazardModule from '../hooks/useHazardModule.js'
@@ -31,6 +36,10 @@ import { useVisiblePolling } from '../hooks/useVisiblePolling.js'
 import { visibleWorkTotal } from '../hooks/useWorkCounts.js'
 import MyAssignments from './MyAssignments.jsx'
 import { INBOX_ICONS } from '../components/common/actionIcons.js'
+import HeadingHelp from '../components/common/HeadingHelp.jsx'
+import LoadError from '../components/common/LoadError.jsx'
+import { IconFilter, IconLayers } from '../components/common/Icons.jsx'
+import { IconDiff, IconLinkBreak } from '../components/common/glyphs.jsx'
 import { useShell } from '../components/shell/ShellContext.jsx'
 import NotificationBell from '../components/shell/NotificationBell.jsx'
 import { DueTag } from '../components/approval/ApprovalDue.jsx'
@@ -40,6 +49,7 @@ import { copyToClipboard } from '../utils/unsavedText.js'
 export const INBOX_SECTIONS = [
   'documentApprovals',
   'documentChangesRequested',
+  'projectAccessRequests',
   'proposalsAwaitingDecision',
   'retestsToDo',
   'needsReview',
@@ -55,31 +65,43 @@ export const INBOX_SECTIONS = [
 ]
 // Belge onayı bölümlerinin metinleri bo.inbox.* altındadır.
 const DOC_SECTIONS = new Set(['documentApprovals', 'documentChangesRequested'])
+const DOCUMENT_WORK = [...DOC_SECTIONS, 'baselineSignaturesRequested']
 const titleKey = (k) => (DOC_SECTIONS.has(k) ? `bo.inbox.${k}` : `review.inbox.${k}`)
+const SECTION_ICONS = {
+  ...INBOX_ICONS,
+  documentApprovals: INBOX_ICONS.approvalVotesRequested,
+  documentChangesRequested: INBOX_ICONS.approvalsReturned,
+}
 
 // İşlerim sayfası boş bölümleri çizmez; diğer kullanımlar değişmez.
 const HideEmptyContext = createContext(false)
 
-function Card({ id, title, count, className = '', children }) {
+// Kartlar alt alta ve tam genişliktedir. Başlık boyu yandaki bildirim panelininkiyle aynıdır.
+const CARD = 'min-w-0 overflow-hidden rounded-xl border border-ui-line bg-ui-surface shadow-e1'
+const CARD_HEAD = 'border-b border-ui-line px-4 py-2'
+
+function Card({ id, title, count, children }) {
   const hideEmpty = useContext(HideEmptyContext)
   if (hideEmpty && !count) return null
-  const Icon = INBOX_ICONS[id]
+  const Icon = SECTION_ICONS[id]
   return (
     <section
       aria-labelledby={`inbox-${id}`}
       data-testid={`inbox-${id}`}
       data-count={count}
-      className={`rounded-xl border border-ui-line bg-ui-surface shadow-e1 ${className}`}
+      className={CARD}
     >
-      <header className="flex items-center justify-between gap-2 border-b border-ui-line px-4 py-2.5">
+      <header className={CARD_HEAD}>
         <h2
           id={`inbox-${id}`}
-          className="flex items-center gap-1.5 text-[13px] font-semibold text-ui-text"
+          className="flex min-h-7 items-center gap-2 text-[13px] font-semibold text-ui-text"
         >
-          {Icon && <Icon size={15} className="shrink-0 text-ui-text-3" />}
-          {title}{' '}
-          <span className="tabular-nums text-ui-text-3" data-testid={`inbox-count-${id}`}>
-            ({count})
+          {Icon && <Icon size={16} className="shrink-0 text-ui-text-3" />}
+          <span className="min-w-0">
+            {title}{' '}
+            <span className="tabular-nums text-ui-text-3" data-testid={`inbox-count-${id}`}>
+              ({count})
+            </span>
           </span>
         </h2>
       </header>
@@ -88,23 +110,84 @@ function Card({ id, title, count, className = '', children }) {
   )
 }
 
-function RowBtn({ onClick, children, testId, layout = 'items-center gap-3', context = false }) {
+/** Liste gelene kadar aynı ölçüde boş kart: gelince üstteki satır yerinden oynamaz. */
+function CardSkeleton() {
+  const { t } = useLang()
+  return (
+    <div role="status" aria-busy="true" aria-label={t('app.loading')} className={CARD}>
+      <div className={CARD_HEAD}>
+        <div className="flex min-h-7 items-center gap-2">
+          <Skeleton className="h-4 w-4" />
+          <Skeleton className="h-4 w-48" />
+        </div>
+      </div>
+      <div className="divide-y divide-ui-line">
+        {[0, 1, 2].map((i) => (
+          <div key={i} className="flex gap-3 px-4 py-2.5">
+            <div className="w-20 shrink-0 sm:w-24">
+              <Skeleton className="h-4 w-20" />
+            </div>
+            <div className="min-w-0 flex-1 space-y-2">
+              <Skeleton className={i % 2 ? 'h-4 w-1/3' : 'h-4 w-1/2'} />
+              <Skeleton className="h-4 w-1/4" />
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+/** Yandaki bildirim kartıyla aynı boydadır. */
+function AllClear({ testId }) {
+  const { t } = useLang()
+  return (
+    <div className={`flex-1 content-center ${CARD}`} data-testid={testId}>
+      <EmptyState icon={<CheckDraw size={32} />} title={t('sn.work.allClear')} />
+    </div>
+  )
+}
+
+// Kod sütununun genişliği (--code) listedeki en uzun koda göredir ve bütün kartlarda aynıdır:
+// başlıklar sayfa boyunca aynı hizada başlar. Telefonda uzun kod başlığa yer bırakmıyorsa başlık
+// alta iner.
+const LIST = 'grid grid-cols-[auto_minmax(0,1fr)_auto] divide-y divide-ui-line'
+const ROW = 'col-span-full grid grid-cols-subgrid items-start hover:bg-ui-surface-2'
+
+/**
+ * Bütün satır türlerinin düzeni: üstte kod ve başlık, altta (`children`) durum, tarih ve neden.
+ * Başlık iki satıra kadar açılır, tamamı ipucundadır; alttaki parçalar sığmayınca alta geçer.
+ */
+function RowBtn({ onClick, code, title, children, testId, context = false }) {
   return (
     <button
       type="button"
       data-context-delegate={context ? '' : undefined}
       onClick={onClick}
       data-testid={testId}
-      className={`ui-focus flex min-w-0 w-full ${layout} px-4 py-2 text-left text-[13px] hover:bg-ui-surface-2`}
+      className="ui-focus col-span-2 flex min-w-0 flex-wrap items-baseline gap-x-3 px-4 py-2 text-left focus-visible:ring-inset focus-visible:ring-offset-0 sm:grid sm:grid-cols-subgrid"
     >
-      {children}
+      <span className="min-w-20 whitespace-nowrap font-mono text-xs font-semibold leading-5 text-ui-accent-soft-fg sm:min-w-[var(--code,6rem)]">
+        {code}
+      </span>
+      <span className="min-w-0 grow basis-48">
+        <span
+          data-row-title=""
+          title={title}
+          className="line-clamp-2 break-words text-[13px] font-semibold leading-5 text-ui-text"
+        >
+          {title}
+        </span>
+        <span className="mt-1 flex min-h-5 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ui-text-3">
+          {children}
+        </span>
+      </span>
     </button>
   )
 }
 
-const Code = ({ children }) => (
-  <span className="shrink-0 font-mono text-xs font-bold text-ui-accent-soft-fg">{children}</span>
-)
+const When = ({ at }) =>
+  at ? <span className="whitespace-nowrap tabular-nums">{formatDateTime(at)}</span> : null
 
 /**
  * Belge satırının hedefi: belge sayfası onay paneliyle (`approval=1`); bekleyen değişiklik
@@ -116,10 +199,24 @@ export function documentRowTarget(row, { changes = false } = {}) {
     page: 'document',
     projectId: row.projectId || row.target?.projectId,
     documentId: row.documentId,
-    approval: true,
+    ...(row.localStage ? { localStage: row.localStage } : { approval: true }),
     ...(changes ? { changes: true } : {}),
   }
 }
+
+// Doküman solda beklerken aynı işi haber veren bildirim sağda yinelenmez.
+const TASK_NOTICES = new Set([
+  'local_document_task',
+  'approval_requested',
+  'document_turn',
+  'approval_changes_requested',
+  'approval_resubmitted',
+  'campaign_due_soon',
+  'campaign_overdue',
+])
+/** `waiting`: soldaki listede bekleyen doküman kimlikleri. */
+export const isListedTask = (n, waiting) =>
+  !n.redacted && TASK_NOTICES.has(n.type) && waiting.has(n.target?.documentId)
 
 /** Onaylayanın bu turdaki durumu: rozet anahtarı, tonu ve glifi. */
 export function myDocumentState(row) {
@@ -137,13 +234,17 @@ function PendingBadge({ row, testId }) {
   const { t } = useLang()
   if (!(row.pendingChangeCount > 0)) return null
   return (
-    <Badge tone="warn" className="shrink-0 tabular-nums" data-testid={testId}>
+    <Badge tone="warn" className="tabular-nums" data-testid={testId}>
       {t('bo.inbox.pendingChanges', { n: row.pendingChangeCount })}
     </Badge>
   )
 }
 
-/** Bölüm satırlarını çizen saf bileşen; `go(target)` ve `release(lock)` dışarıdan gelir. */
+/**
+ * Bölüm satırlarını çizen saf bileşen; `go(target)` ve `release(lock)` dışarıdan gelir.
+ * `filterSlot`: doküman süzgecinin çizileceği başlık satırı (öğe; null: henüz yok). Verilmezse süzgeç
+ * listenin üstünde durur.
+ */
 export function InboxSections({
   data,
   go,
@@ -151,48 +252,81 @@ export function InboxSections({
   projectId = null,
   hideEmpty = false,
   onProject,
+  onReload,
+  allClear = true,
+  filterSlot,
 }) {
   const { t, lang } = useLang()
   const en = lang === 'en'
   const documentActions = (row) => (
-    <ContextActions
-      label={row.code || row.title}
-      items={[
-        {
-          key: 'review',
-          label: en ? 'Open Review Panel' : 'İnceleme Panelini Aç',
-          onSelect: () => go(documentRowTarget(row)),
-        },
-        row.pendingChangeCount > 0 && {
-          key: 'pending',
-          label: en ? 'Show Pending Changes' : 'Bekleyen Değişiklikleri Göster',
-          onSelect: () => go(documentRowTarget(row, { changes: true })),
-        },
-        row.code && {
-          key: 'copy',
-          label: en ? 'Copy Document Code' : 'Doküman Kodunu Kopyala',
-          onSelect: async () => {
-            const ok = await copyToClipboard(row.code)
-            emitNotice('toast.raw', ok ? 'success' : 'error', {
-              text: ok
-                ? en
-                  ? 'Code copied.'
-                  : 'Kod kopyalandı.'
-                : en
-                  ? 'Could not copy the code.'
-                  : 'Kod kopyalanamadı.',
-            })
+    <span className="mt-2 flex h-5 items-center pr-2">
+      <ContextActions
+        label={row.code || row.title}
+        items={[
+          {
+            key: 'review',
+            label: en ? 'Open review panel' : 'Gözden geçirme panelini aç',
+            onSelect: () => go(documentRowTarget(row)),
           },
-        },
-        onProject && {
-          key: 'project',
-          label: en ? 'Show Work for This Project' : 'Bu Projenin İşlerini Göster',
-          onSelect: onProject,
-        },
-      ]}
-    />
+          row.pendingChangeCount > 0 && {
+            key: 'pending',
+            icon: <IconDiff size={16} />,
+            label: en ? 'Show pending changes' : 'Bekleyen değişiklikleri göster',
+            onSelect: () => go(documentRowTarget(row, { changes: true })),
+          },
+          row.code && {
+            key: 'copy',
+            label: en ? 'Copy document code' : 'Doküman kodunu kopyala',
+            onSelect: async () => {
+              const ok = await copyToClipboard(row.code)
+              emitNotice('toast.raw', ok ? 'success' : 'error', {
+                text: ok
+                  ? en
+                    ? 'Code copied.'
+                    : 'Kod kopyalandı.'
+                  : en
+                    ? 'Could not copy the code.'
+                    : 'Kod kopyalanamadı.',
+              })
+            },
+          },
+          onProject && {
+            key: 'project',
+            icon: <IconFilter size={16} />,
+            label: en ? 'Show work for this project' : 'Bu projenin işlerini göster',
+            onSelect: onProject,
+          },
+        ]}
+      />
+    </span>
   )
-  const counts = data?.counts || {}
+  const [selectedDoc, setSelectedDoc] = useState('')
+  // Use only document rows returned for this inbox. Item titles and codes are not links.
+  const documents = new Map()
+  const scope = projectId || data?.projectId
+  if (hideEmpty) {
+    for (const key of DOCUMENT_WORK) {
+      for (const row of data?.[key] || []) {
+        if (!row.documentId || row.redacted || (scope && row.projectId !== scope)) continue
+        if (!documents.has(row.documentId)) {
+          const label = DOC_SECTIONS.has(key)
+            ? [row.code, row.title]
+            : [row.documentCode, row.documentTitle]
+          if (!label.some(Boolean)) continue
+          documents.set(row.documentId, {
+            label: label.filter(Boolean).join(' · '),
+            rows: {},
+            n: 0,
+          })
+        }
+        const group = documents.get(row.documentId)
+        ;(group.rows[key] ??= []).push(row)
+        group.n++
+      }
+    }
+  }
+  const selected = documents.get(selectedDoc)
+  const counts = selected ? {} : data?.counts || {}
   const hazardsOn = useHazardModule().enabled
   const mine = (rows) =>
     projectId ? rows.filter((r) => !r.projectId || r.projectId === projectId) : rows
@@ -202,61 +336,82 @@ export function InboxSections({
     </p>
   )
   const list = (rows, render) =>
-    rows.length === 0 ? null : <ul className="divide-y divide-ui-line">{rows.map(render)}</ul>
-  const sec = (k) => mine(data?.[k] || [])
+    rows.length === 0 ? null : <ul className={LIST}>{rows.map(render)}</ul>
+  const sec = (k) => (selected ? selected.rows[k] || [] : mine(data?.[k] || []))
   const body = (k, render) => list(sec(k), render) || empty(k)
+  const longestCode = Math.max(
+    ...INBOX_SECTIONS.flatMap(sec).map(
+      (r) => (r.code || r.itemCode || r.documentCode || '').length,
+    ),
+    0,
+  )
+  const accessRows = sec('projectAccessRequests')
+  const accessCount = counts.projectAccessRequests ?? accessRows.length
   const roundLine = (r, extra) => (
-    <span className="block text-xs text-ui-text-3">
+    <span>
       {t('bo.inbox.round', { n: r.roundNo ?? '-' })}
       {extra ? ` · ${extra}` : ''}
     </span>
   )
   const grid = (
-    <div className="grid grid-cols-1 gap-4 xl:grid-cols-2" data-testid="inbox-sections">
-      {/* Belge onayı en üstte ve tam genişlikte: tur başına tek satır; karar belgede verilir. */}
+    <div
+      className="space-y-3 empty:hidden"
+      data-testid="inbox-sections"
+      style={{ '--code': `max(6rem, ${Math.min(longestCode, 24)}ch)` }}
+    >
+      {/* Belge onayı en üsttedir: tur başına tek satır; karar belgede verilir. */}
       <Card
         id="documentApprovals"
-        title={t('bo.inbox.documentApprovals')}
+        title={
+          sec('documentApprovals').some((row) => row.localStage)
+            ? en
+              ? 'Document tasks'
+              : 'Doküman görevleri'
+            : t('bo.inbox.documentApprovals')
+        }
         count={counts.documentApprovals ?? sec('documentApprovals').length}
-        className="xl:col-span-2"
       >
         {body('documentApprovals', (a) => {
           const st = myDocumentState(a)
           return (
             <li
               {...actionTarget}
-              className="flex items-center gap-1 pr-2"
-              key={`${a.projectId}:${a.documentId}:${a.roundId}`}
+              className={ROW}
+              key={`${a.projectId}:${a.documentId}:${a.roundId ?? a.ownerStep ?? ''}`}
             >
               <RowBtn
                 context
                 onClick={() => go(documentRowTarget(a))}
                 testId={`inbox-docapproval-${a.documentId}`}
-                layout="flex-col items-start gap-1 sm:flex-row sm:items-center sm:gap-3"
+                code={a.code}
+                title={a.title}
               >
-                <Code>{a.code}</Code>
-                <span className="w-full min-w-0 sm:w-auto sm:flex-1">
-                  <span className="block truncate font-semibold text-ui-text">{a.title}</span>
-                  {roundLine(
-                    a,
-                    a.sentBy?.name ? t('bo.inbox.sentBy', { name: a.sentBy.name }) : '',
-                  )}
-                  {a.dueAt && (
-                    <DueTag
-                      dueAt={a.dueAt}
-                      overdue={a.overdue}
-                      testId={`inbox-docdue-${a.documentId}`}
-                    />
-                  )}
-                </span>
-                <PendingBadge row={a} testId={`inbox-docapproval-pending-${a.documentId}`} />
                 <Badge
-                  tone={st.tone}
-                  glyph={st.glyph}
+                  tone={a.ownerStep ? 'warn' : st.tone}
+                  glyph={a.ownerStep ? '→' : st.glyph}
                   data-testid={`inbox-docstate-${a.documentId}`}
                 >
-                  {t(st.key)}
+                  {a.ownerStep
+                    ? t(`bo.inbox.owner.${a.ownerStep}`)
+                    : a.localStage
+                      ? localTaskLabel(a.localStage, lang)
+                      : t(st.key)}
                 </Badge>
+                <PendingBadge row={a} testId={`inbox-docapproval-pending-${a.documentId}`} />
+                {!a.localStage &&
+                  roundLine(a, a.sentBy?.name ? t('bo.inbox.sentBy', { name: a.sentBy.name }) : '')}
+                {a.dueAt && (
+                  <DueTag
+                    dueAt={a.dueAt}
+                    overdue={a.overdue}
+                    testId={`inbox-docdue-${a.documentId}`}
+                  />
+                )}
+                {a.overdue && a.ownerName && (
+                  <span className="text-ui-text-2">
+                    {t('bo.inbox.extendBy', { name: a.ownerName })}
+                  </span>
+                )}
               </RowBtn>
               {documentActions(a)}
             </li>
@@ -267,75 +422,77 @@ export function InboxSections({
         id="documentChangesRequested"
         title={t('bo.inbox.documentChangesRequested')}
         count={counts.documentChangesRequested ?? sec('documentChangesRequested').length}
-        className="xl:col-span-2"
       >
         {body('documentChangesRequested', (d) => (
-          <li
-            {...actionTarget}
-            className="flex items-center gap-1 pr-2"
-            key={`${d.projectId}:${d.documentId}:${d.roundId}`}
-          >
+          <li {...actionTarget} className={ROW} key={`${d.projectId}:${d.documentId}:${d.roundId}`}>
             <RowBtn
               context
               onClick={() => go(documentRowTarget(d))}
               testId={`inbox-docchanges-${d.documentId}`}
+              code={d.code}
+              title={d.title}
             >
-              <Code>{d.code}</Code>
-              <span className="min-w-0 flex-1">
-                <span className="block truncate font-semibold text-ui-text">{d.title}</span>
-                {roundLine(d)}
-                {(d.requests || []).map((q) => (
-                  <span
-                    key={q.userId}
-                    className="block break-words text-xs text-ui-text-2"
-                    data-testid={`inbox-docrequest-${d.documentId}-${q.userId}`}
-                  >
-                    <span className="font-semibold text-ui-warn">{q.name}</span>
-                    {q.comment ? `: ${q.comment}` : ''}
-                  </span>
-                ))}
-              </span>
               <PendingBadge row={d} testId={`inbox-docchanges-pending-${d.documentId}`} />
+              {roundLine(d)}
+              {(d.requests || []).map((q) => (
+                <span
+                  key={q.userId}
+                  className="min-w-0 basis-full break-words text-ui-text-2"
+                  data-testid={`inbox-docrequest-${d.documentId}-${q.userId}`}
+                >
+                  <span className="gx-requester font-semibold">{q.name}</span>
+                  {q.comment ? `: ${q.comment}` : ''}
+                </span>
+              ))}
             </RowBtn>
             {documentActions(d)}
           </li>
         ))}
       </Card>
       <Card
+        id="projectAccessRequests"
+        title={t('review.inbox.projectAccessRequests')}
+        count={accessCount}
+      >
+        {list(accessRows, (row) => (
+          <ProjectAccessRequest key={`${row.projectId}:${row.id}`} row={row} onReload={onReload} />
+        ))}
+        {accessCount === 0 && empty('projectAccessRequests')}
+        {accessCount > accessRows.length && (
+          <p className="px-4 py-2 text-xs text-ui-text-2">
+            {accessRows.length
+              ? t('review.access.limited', { shown: accessRows.length, total: accessCount })
+              : t('review.access.outsidePage')}
+          </p>
+        )}
+      </Card>
+      <Card
         id="retestsToDo"
         title={t('review.inbox.retestsToDo')}
         count={counts.retestsToDo ?? sec('retestsToDo').length}
-        className="xl:col-span-2"
       >
         {body('retestsToDo', (r) => (
-          <li key={`${r.projectId}:${r.entityId}`}>
+          <li key={`${r.projectId}:${r.entityId}`} className={ROW}>
             <RowBtn
               onClick={() => go(r.target)}
               testId={`inbox-retest-${r.entityId}`}
-              layout="flex-col items-start gap-1 sm:flex-row sm:items-center sm:gap-3"
+              code={r.itemCode}
+              title={r.title}
             >
-              <Code>{r.itemCode}</Code>
-              <span className="w-full min-w-0 sm:w-auto sm:flex-1">
-                <span className="block truncate text-ui-text">{r.title}</span>
-                <span className="block truncate text-xs text-ui-text-2">
-                  {r.reason === 'requirementChanged'
-                    ? t('retest.reason.requirement', {
-                        codes: (r.requirementCodes || []).join(', '),
-                      })
-                    : t('retest.reason.test')}
-                </span>
-              </span>
               <Badge
                 tone={r.phase === 'confirm' ? 'info' : 'warn'}
                 glyph={r.phase === 'confirm' ? '✓' : '↻'}
               >
                 {t(`retest.phase.${r.phase}`)}
               </Badge>
-              {r.changedAt && (
-                <span className="shrink-0 text-xs text-ui-text-3">
-                  {formatDateTime(r.changedAt)}
-                </span>
-              )}
+              <span className="min-w-0 break-words">
+                {r.reason === 'requirementChanged'
+                  ? t('retest.reason.requirement', {
+                      codes: (r.requirementCodes || []).join(', '),
+                    })
+                  : t('retest.reason.test')}
+              </span>
+              <When at={r.changedAt} />
             </RowBtn>
           </li>
         ))}
@@ -346,15 +503,14 @@ export function InboxSections({
         count={counts.proposalsAwaitingDecision ?? sec('proposalsAwaitingDecision').length}
       >
         {body('proposalsAwaitingDecision', (p) => (
-          <li key={p.proposalId}>
-            <RowBtn onClick={() => go(p.target)} testId={`inbox-proposal-${p.proposalId}`}>
-              <Code>{p.code}</Code>
-              <span className="min-w-0 flex-1 truncate text-ui-text">
-                {p.itemCode} · {p.proposer?.name}
-              </span>
-              <span className="shrink-0 text-xs text-ui-text-3">
-                {fieldLabel(p.field, t, p.entityType)}
-              </span>
+          <li key={p.proposalId} className={ROW}>
+            <RowBtn
+              onClick={() => go(p.target)}
+              testId={`inbox-proposal-${p.proposalId}`}
+              code={p.code}
+              title={[p.itemCode, p.proposer?.name].filter(Boolean).join(' · ')}
+            >
+              <span>{fieldLabel(p.field, t, p.entityType)}</span>
             </RowBtn>
           </li>
         ))}
@@ -365,18 +521,22 @@ export function InboxSections({
         count={counts.needsReview ?? sec('needsReview').length}
       >
         {body('needsReview', (r) => (
-          <li key={r.entityId}>
-            <RowBtn onClick={() => go(r.target)} testId={`inbox-needs-${r.entityId}`}>
-              <Code>{r.itemCode}</Code>
-              <span className="min-w-0 flex-1 truncate text-ui-text">{r.title}</span>
-              <span className="shrink-0 text-xs text-ui-text-3">
-                {r.suspect?.fromChildren
-                  ? t('review.reason.children', { n: r.suspect.fromChildren })
-                  : ''}
-                {r.suspect?.fromParent
-                  ? t('review.reason.parent', { n: r.suspect.fromParent })
-                  : ''}
-                {r.suspect?.linked ? t('review.reason.linked', { n: r.suspect.linked }) : ''}
+          <li key={r.entityId} className={ROW}>
+            <RowBtn
+              onClick={() => go(r.target)}
+              testId={`inbox-needs-${r.entityId}`}
+              code={r.itemCode}
+              title={r.title}
+            >
+              <span>
+                {[
+                  ['children', r.suspect?.fromChildren],
+                  ['parent', r.suspect?.fromParent],
+                  ['linked', r.suspect?.linked],
+                ]
+                  .filter(([, n]) => n)
+                  .map(([why, n]) => t(`review.reason.${why}`, { n }))
+                  .join(' · ')}
               </span>
             </RowBtn>
           </li>
@@ -388,7 +548,7 @@ export function InboxSections({
         count={counts.baselineSignaturesRequested ?? sec('baselineSignaturesRequested').length}
       >
         {body('baselineSignaturesRequested', (b) => (
-          <li key={b.signatoryId || `${b.baselineId}:${b.meaning}`}>
+          <li key={b.signatoryId || `${b.baselineId}:${b.meaning}`} className={ROW}>
             <RowBtn
               onClick={() =>
                 go(
@@ -401,19 +561,16 @@ export function InboxSections({
                 )
               }
               testId={`inbox-baseline-${b.baselineId}-${b.meaning}`}
+              code={b.documentCode}
+              title={[b.name, b.versionLabel].filter(Boolean).join(' · ')}
             >
-              <Code>{b.documentCode}</Code>
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-ui-text">
-                  {b.name}
-                  {b.versionLabel ? ` · ${b.versionLabel}` : ''}
-                </span>
-                <span className="block truncate text-xs text-ui-text-3">{b.documentTitle}</span>
-              </span>
               <Badge tone="warn" glyph="✎">
                 {b.meaningLabel || b.meaning}
               </Badge>
-              <span className="shrink-0 text-xs text-ui-text-3">{formatDateTime(b.createdAt)}</span>
+              <When at={b.createdAt} />
+              {b.documentTitle && (
+                <span className="min-w-0 basis-full break-words">{b.documentTitle}</span>
+              )}
             </RowBtn>
           </li>
         ))}
@@ -431,7 +588,7 @@ export function InboxSections({
           count={counts[key] ?? sec(key).length}
         >
           {body(key, (c) => (
-            <li key={c.changeRequestId}>
+            <li key={[c.changeRequestId, c.documentId].filter(Boolean).join('-')} className={ROW}>
               <RowBtn
                 onClick={() =>
                   go(
@@ -442,15 +599,22 @@ export function InboxSections({
                     },
                   )
                 }
-                testId={`inbox-cr-${key}-${c.changeRequestId}`}
+                testId={['inbox-cr', key, c.changeRequestId, c.documentId]
+                  .filter(Boolean)
+                  .join('-')}
+                code={c.code}
+                title={c.title}
               >
-                <Code>{c.code}</Code>
-                <span className="min-w-0 flex-1 truncate text-ui-text">{c.title}</span>
                 <StatusChip status={c.status} />
                 <PriorityChip priority={c.priority} />
-                <span className="shrink-0 text-xs text-ui-text-3">
-                  {formatDateTime(c.updatedAt)}
-                </span>
+                <When at={c.updatedAt} />
+                {c.documentCode && (
+                  <span className="line-clamp-2 min-w-0 basis-full break-words">
+                    {[c.documentCode, c.intendedChange || c.documentTitle]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </span>
+                )}
               </RowBtn>
             </li>
           ))}
@@ -462,23 +626,20 @@ export function InboxSections({
         count={counts.workflowTransitionsToDo ?? sec('workflowTransitionsToDo').length}
       >
         {body('workflowTransitionsToDo', (w) => (
-          <li key={`${w.entityType}:${w.entityId}`}>
-            <RowBtn onClick={() => go(w.target)} testId={`inbox-workflow-${w.entityId}`}>
-              <Code>{w.code}</Code>
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-ui-text">{w.title}</span>
-                <span className="mt-0.5 flex flex-wrap items-center gap-1.5">
-                  <Badge tone="info" glyph="◉" data-testid="inbox-workflow-state">
-                    {w.stateName || w.state}
-                  </Badge>
-                  {(w.transitions || []).map((x) => (
-                    <span key={x.key} className="text-xs text-ui-text-3">
-                      → {x.name}
-                    </span>
-                  ))}
-                </span>
-              </span>
-              <span className="shrink-0 text-xs text-ui-text-3">{formatDateTime(w.updatedAt)}</span>
+          <li key={`${w.entityType}:${w.entityId}`} className={ROW}>
+            <RowBtn
+              onClick={() => go(w.target)}
+              testId={`inbox-workflow-${w.entityId}`}
+              code={w.code}
+              title={w.title}
+            >
+              <Badge tone="info" glyph="◉" data-testid="inbox-workflow-state">
+                {w.stateName || w.state}
+              </Badge>
+              {(w.transitions || []).map((x) => (
+                <span key={x.key}>→ {x.name}</span>
+              ))}
+              <When at={w.updatedAt} />
             </RowBtn>
           </li>
         ))}
@@ -493,19 +654,20 @@ export function InboxSections({
             count={counts[key] ?? sec(key).length}
           >
             {body(key, (h) => (
-              <li key={`${h.projectId}:${h.hazardId}`}>
-                <RowBtn onClick={() => go(h.target)} testId={`inbox-hazard-${key}-${h.hazardId}`}>
-                  <Code>{h.code}</Code>
-                  <span className="min-w-0 flex-1 truncate text-ui-text">{h.title}</span>
+              <li key={`${h.projectId}:${h.hazardId}`} className={ROW}>
+                <RowBtn
+                  onClick={() => go(h.target)}
+                  testId={`inbox-hazard-${key}-${h.hazardId}`}
+                  code={h.code}
+                  title={h.title}
+                >
+                  <HazardStatusBadge status={h.status} />
                   {h.riskClassLabel && (
                     <Badge tone="warn" glyph="▲" data-testid="inbox-hazard-class">
                       {h.riskClassLabel}
                     </Badge>
                   )}
-                  <HazardStatusBadge status={h.status} />
-                  <span className="shrink-0 text-xs text-ui-text-3">
-                    {formatDateTime(h.updatedAt)}
-                  </span>
+                  <When at={h.updatedAt} />
                 </RowBtn>
               </li>
             ))}
@@ -519,23 +681,28 @@ export function InboxSections({
         {body('myLocks', (l) => (
           <li
             key={`${l.entityType}:${l.entityId}`}
-            className="flex items-center gap-3 px-4 py-2 text-[13px]"
+            className="col-span-full flex items-start gap-3 px-4 py-2 hover:bg-ui-surface-2"
             data-testid={`inbox-lock-${l.entityId}`}
           >
-            <span className="min-w-0 flex-1 truncate text-ui-text">
-              {t(`review.entity.${l.entityType}`)} · {formatDateTime(l.since)}
-            </span>
-            <span className="shrink-0 text-xs text-ui-text-3">
-              {t('review.inbox.lockUntil', { at: formatDateTime(l.expiresAt) })}
+            <span className="min-w-0 flex-1">
+              <span className="block text-[13px] font-semibold leading-5 text-ui-text">
+                {t(`review.entity.${l.entityType}`)} · {formatDateTime(l.since)}
+              </span>
+              <span className="mt-1 block text-xs text-ui-text-3">
+                {t('review.inbox.lockUntil', { at: formatDateTime(l.expiresAt) })}
+              </span>
             </span>
             {l.entityType !== 'documentNode' && (
-              <Button
-                size="sm"
-                onClick={() => release(l)}
-                data-testid={`inbox-release-${l.entityId}`}
-              >
-                {t('review.inbox.release')}
-              </Button>
+              <span className="-mr-2 flex h-5 shrink-0 items-center">
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => release(l)}
+                  data-testid={`inbox-release-${l.entityId}`}
+                >
+                  {t('review.inbox.release')}
+                </Button>
+              </span>
             )}
           </li>
         ))}
@@ -543,16 +710,34 @@ export function InboxSections({
     </div>
   )
   if (!hideEmpty) return grid
+  const filter = documents.size > 0 && (
+    <>
+      {selected && (
+        <p role="status" className="text-xs text-ui-text-2">
+          {t('review.inbox.documentMatches', { n: selected.n })}
+        </p>
+      )}
+      <Select
+        value={selected ? selectedDoc : ''}
+        onChange={(event) => setSelectedDoc(event.target.value)}
+        aria-label={t('review.inbox.byDocument')}
+        className="max-sm:basis-full sm:max-w-56"
+      >
+        <option value="">{t('review.inbox.allDocuments')}</option>
+        {[...documents].map(([id, { label }]) => (
+          <option key={id} value={id}>
+            {label}
+          </option>
+        ))}
+      </Select>
+    </>
+  )
   return (
     <HideEmptyContext.Provider value>
-      {!INBOX_SECTIONS.some((k) => (counts[k] ?? sec(k).length) > 0) && (
-        <p
-          className="flex flex-col items-center gap-2 rounded-lg border border-dashed border-ui-line px-4 py-6 text-center text-sm text-ui-text-2"
-          data-testid="inbox-all-clear"
-        >
-          <CheckDraw />
-          {t('sn.work.allClear')}
-        </p>
+      {filter &&
+        (filterSlot === undefined ? filter : filterSlot && createPortal(filter, filterSlot))}
+      {allClear && !INBOX_SECTIONS.some((k) => (counts[k] ?? sec(k).length) > 0) && (
+        <AllClear testId="inbox-all-clear" />
       )}
       {grid}
     </HideEmptyContext.Provider>
@@ -560,23 +745,14 @@ export function InboxSections({
 }
 
 /** Tüm projeler görünümü (madde 25): işler projeye göre gruplanır; her satır kendi projesinde açılır. */
-export function AllProjectsWork({ data, goFor, release }) {
+export function AllProjectsWork({ data, goFor, release, onReload, allClear = true }) {
   const { t } = useLang()
   const [projectFilter, setProjectFilter] = useState(null)
   const groups = (data?.byProject || []).filter(
     (p) => visibleWorkTotal(p.counts) > 0 || (p.counts?.myLocks ?? 0) > 0,
   )
   const filtered = groups.find((project) => project.projectId === projectFilter)
-  if (groups.length === 0)
-    return (
-      <p
-        className="flex flex-col items-center gap-2 rounded-lg border border-dashed border-ui-line px-4 py-6 text-center text-sm text-ui-text-2"
-        data-testid="allwork-clear"
-      >
-        <CheckDraw />
-        {t('sn.work.allClear')}
-      </p>
-    )
+  if (groups.length === 0) return !allClear ? null : <AllClear testId="allwork-clear" />
   return (
     <div className="space-y-6" data-testid="allwork">
       {filtered && (
@@ -585,49 +761,79 @@ export function AllProjectsWork({ data, goFor, release }) {
         </Button>
       )}
       {(filtered ? [filtered] : groups).map((p) => (
-        <section
+        <ProjectWork
           key={p.projectId}
-          aria-labelledby={`allwork-${p.projectId}`}
-          data-testid={`allwork-project-${p.projectId}`}
-          className="space-y-3"
-        >
-          <h2 id={`allwork-${p.projectId}`} className="text-sm font-bold text-ui-text">
-            {p.name}{' '}
-            <span className="tabular-nums font-normal text-ui-text-3">
-              ({visibleWorkTotal(p.counts)})
-            </span>
-          </h2>
-          <InboxSections
-            data={{ ...data, counts: p.counts }}
-            projectId={p.projectId}
-            go={goFor(p.projectId)}
-            onProject={
-              !filtered && groups.length > 1 ? () => setProjectFilter(p.projectId) : undefined
-            }
-            release={(l) => release(p.projectId, l)}
-            hideEmpty
-          />
-        </section>
+          project={p}
+          data={data}
+          go={goFor(p.projectId)}
+          onReload={onReload}
+          onProject={
+            !filtered && groups.length > 1 ? () => setProjectFilter(p.projectId) : undefined
+          }
+          release={(l) => release(p.projectId, l)}
+        />
       ))}
     </div>
   )
 }
 
-export default function ReviewHome({ onNavigate }) {
-  const shell = useShell()
-  if (!shell?.v2) return <Tasks onNavigate={onNavigate} />
+function ProjectWork({ project: p, data, ...rest }) {
+  const [filterSlot, setFilterSlot] = useState(null)
   return (
-    <div className="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(320px,32%)]">
-      <div className="min-w-0">
-        <Tasks onNavigate={onNavigate} />
+    <section
+      aria-labelledby={`allwork-${p.projectId}`}
+      data-testid={`allwork-project-${p.projectId}`}
+      className="space-y-3"
+    >
+      <div className="flex min-h-8 flex-wrap items-center gap-2">
+        <h2
+          id={`allwork-${p.projectId}`}
+          className="mr-auto min-w-0 text-sm font-bold text-ui-text max-sm:basis-full"
+        >
+          {p.name}{' '}
+          <span className="tabular-nums font-normal text-ui-text-3">
+            ({visibleWorkTotal(p.counts)})
+          </span>
+        </h2>
+        <div ref={setFilterSlot} className="contents" />
       </div>
-      <NotificationBell inline refresh={shell.notificationSeq} onNavigate={onNavigate} />
-    </div>
+      <InboxSections
+        data={{ ...data, counts: p.counts }}
+        projectId={p.projectId}
+        filterSlot={filterSlot}
+        hideEmpty
+        {...rest}
+      />
+    </section>
   )
 }
 
-function Tasks({ onNavigate }) {
+export default function ReviewHome({ onNavigate }) {
   const { t } = useLang()
+  const shell = useShell()
+  const [waiting, setWaiting] = useState(() => new Set())
+  if (!shell?.v2) return <Tasks onNavigate={onNavigate} />
+  return (
+    <Tasks
+      onNavigate={onNavigate}
+      onDocuments={setWaiting}
+      aside={
+        <NotificationBell
+          inline
+          refresh={shell.notificationSeq}
+          onNavigate={onNavigate}
+          help={t('review.inbox.noticesHelp')}
+          hide={(n) => isListedTask(n, waiting)}
+        />
+      }
+    />
+  )
+}
+
+/** Başlık satırında iş sayısı ve düğmeler; altında solda işler, sağda `aside` (bildirimler). */
+function Tasks({ onNavigate, onDocuments, aside = null }) {
+  const { t } = useLang()
+  const { currentUser } = useAuth()
   const app = useApp()
   const { projectId } = app
   const { activeProject } = useProject()
@@ -635,26 +841,34 @@ function Tasks({ onNavigate }) {
   // Yeni kabukta bu iki ekran sekme olarak zaten görünür.
   const classic = !useShell()?.v2
   const [state, setState] = useState({ loading: true, data: null, error: null })
+  // A poll started before a decision must not restore the old request or count.
+  const singleRead = useRef(0)
   const load = useCallback(async () => {
     if (!projectId) return
+    const read = ++singleRead.current
     try {
-      setState({ loading: false, data: await getMyWork(projectId, { limit: 50 }), error: null })
+      const data = await getMyWork(projectId, { limit: 50 })
+      if (read === singleRead.current) setState({ loading: false, data, error: null })
     } catch (error) {
-      setState((s) => ({ ...s, loading: false, error }))
+      if (read === singleRead.current) setState((s) => ({ ...s, loading: false, error }))
     }
   }, [projectId])
   useEffect(() => {
     setState({ loading: true, data: null, error: null })
     load()
   }, [load])
+  const [filterSlot, setFilterSlot] = useState(null)
   // Tüm projeler anahtarı (madde 25): varsayılan tek proje; açıkken GET /me/work.
   const [all, setAll] = useState(false)
   const [allState, setAllState] = useState({ loading: true, data: null, error: null })
+  const allRead = useRef(0)
   const loadAll = useCallback(async () => {
+    const read = ++allRead.current
     try {
-      setAllState({ loading: false, data: await getAllMyWork({ limit: 200 }), error: null })
+      const data = await getAllMyWork({ limit: 200 })
+      if (read === allRead.current) setAllState({ loading: false, data, error: null })
     } catch (error) {
-      setAllState((s) => ({ ...s, loading: false, error }))
+      if (read === allRead.current) setAllState((s) => ({ ...s, loading: false, error }))
     }
   }, [])
   useEffect(() => {
@@ -665,7 +879,15 @@ function Tasks({ onNavigate }) {
   useVisiblePolling(load, 60 * 1000, { enabled: Boolean(projectId) && !all })
   useVisiblePolling(loadAll, 60 * 1000, { enabled: all })
   // Onay, karar, kilit açma gibi bir yazmadan sonra liste yoklamayı beklemez (sessiz okuma).
-  useDataWritten(() => (all ? loadAll() : load()))
+  // Access decisions refresh the affected lists immediately below. The shell
+  // still receives the apiClient write event for its independent work badge.
+  useDataWritten(() => (all ? loadAll() : load()), {
+    only: /^(?!\/project-access\/[^/]+\/[^/]+\/decide$)/,
+  })
+  const refreshAccess = (pid) => {
+    if (all) loadAll()
+    if (pid === projectId) load()
+  }
 
   const go = useCallback(
     (target) =>
@@ -710,53 +932,87 @@ function Tasks({ onNavigate }) {
   const cur = all ? allState : state
   const total = visibleWorkTotal(cur.data?.counts)
   const sections = useMemo(() => state.data, [state.data])
-  // Şüpheli bağ taşıyan gereksinim sayısı (yüklü liste; görünürlük sunucuda uygulanmıştır).
-  const suspectCount = useMemo(
+  useEffect(() => {
+    onDocuments?.(
+      new Set([...DOC_SECTIONS].flatMap((key) => (sections?.[key] || []).map((r) => r.documentId))),
+    )
+  }, [sections, onDocuments])
+  // Koleksiyon henüz gelmediyse sayı gösterilmez (0 ≠ bilinmiyor).
+  const loaded = !app.loading && Array.isArray(app.requirements) && Array.isArray(app.testCases)
+  const suspectCount = useSuspectTotal(projectId, state.data) || 0
+  const assigned = useMemo(
     () =>
-      // Koleksiyon henüz gelmediyse sayı gösterilmez (0 ≠ bilinmiyor).
-      !app.loading && Array.isArray(app.requirements)
-        ? app.requirements.filter((r) => r.needsReview).length
+      loaded
+        ? [...app.requirements, ...app.testCases].filter((r) => isAssignedTo(r, currentUser?.id))
+            .length
         : 0,
-    [app.requirements, app.loading],
+    [loaded, app.requirements, app.testCases, currentUser?.id],
   )
 
-  if (cur.loading) return <SkeletonRows rows={6} label={t('app.loading')} />
-  if (cur.error && !cur.data)
-    return (
-      <EmptyState
-        title={cur.error.message}
-        action={<Button onClick={all ? loadAll : load}>{t('app.retry')}</Button>}
-      />
+  const failed = !cur.loading && cur.error && !cur.data
+  const ready = !cur.loading && !failed
+  // "Bekleyen iş yok" yalnız atanmış madde de yoksa yazılır.
+  const summary = [
+    total > 0 && t('review.inbox.total', { n: total }),
+    assigned > 0 && t('review.inbox.assigned', { n: assigned }),
+  ].filter(Boolean)
+  if (!summary.length)
+    summary.push(
+      app.loading
+        ? t('app.loading')
+        : suspectCount > 0 && !all
+          ? t('review.inbox.noneButSuspect', { n: suspectCount })
+          : t('review.inbox.none'),
     )
-  return (
-    <div className="space-y-4" data-testid="review-home">
-      <div className="flex flex-wrap items-center gap-3">
-        <p className="text-[13px] text-ui-text-2" data-testid="inbox-total">
-          {total ? t('review.inbox.total', { n: total }) : t('review.inbox.none')}
-        </p>
+  const allClear = !assigned && !app.loading
+  // Satır yüklenirken de durur, sayılar gelince düğmeler yerinden oynamaz.
+  const bar = (
+    <div className="gx-page-bar">
+      {!classic && (
+        <HeadingHelp title={t('sn.ws.work')} help={t('sn.work.sub')}>
+          <h1 className="text-base font-bold tracking-tight text-ui-text">{t('sn.ws.work')}</h1>
+        </HeadingHelp>
+      )}
+      <div>
+        {ready && (
+          <p className="gx-page-count text-[13px] text-ui-text-2" data-testid="inbox-total">
+            {summary.join(' ')}
+          </p>
+        )}
+        {cur.loading && <Skeleton className="h-4 w-40" />}
+      </div>
+      <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+        <div ref={setFilterSlot} className="contents" />
         <Button
-          size="sm"
-          variant={all ? 'primary' : 'secondary'}
-          aria-pressed={all}
-          onClick={() => setAll((v) => !v)}
-          data-testid="inbox-all-projects"
+          onClick={() => onNavigate('suspect')}
+          data-testid="review-open-suspect"
+          data-icon-only=""
+          // Sayı simgenin köşesine binmez, sağında durur.
+          className={suspectCount > 0 ? '!w-auto !gap-1.5 !px-3' : ''}
         >
-          {t('inbox.allProjects')}
-        </Button>
-        <Button size="sm" onClick={() => onNavigate('suspect')} data-testid="review-open-suspect">
-          {t('review.openSuspect')}
+          <IconLinkBreak size={16} />
+          <span className="max-sm:sr-only">{t('review.openSuspect')}</span>{' '}
           {suspectCount > 0 && (
             <span
-              className="ml-1 rounded-full bg-ui-warn-bg px-1.5 text-xs font-bold tabular-nums text-ui-warn"
+              className="gx-suspect-count !static text-xs font-semibold tabular-nums text-ui-warn"
               data-testid="review-suspect-count"
             >
               {suspectCount}
             </span>
           )}
         </Button>
+        <Button
+          variant={all ? 'soft' : 'secondary'}
+          aria-pressed={all}
+          onClick={() => setAll((v) => !v)}
+          data-testid="inbox-all-projects"
+          data-icon-only=""
+        >
+          <IconLayers size={16} />
+          <span className="max-sm:sr-only">{t('inbox.allProjects')}</span>
+        </Button>
         {classic && (
           <Button
-            size="sm"
             onClick={() => onNavigate('link-workbench')}
             data-testid="review-open-link-workbench"
           >
@@ -764,29 +1020,68 @@ function Tasks({ onNavigate }) {
           </Button>
         )}
       </div>
+    </div>
+  )
+  const work = cur.loading ? (
+    <CardSkeleton />
+  ) : failed ? (
+    <div className={`flex-1 ${CARD}`}>
+      <LoadError
+        error={cur.error}
+        title={t('review.inbox.loadFailed')}
+        onRetry={all ? loadAll : load}
+        testId="inbox-error"
+      />
+    </div>
+  ) : (
+    <>
       {all ? (
-        <AllProjectsWork data={allState.data} goFor={goFor} release={releaseIn} />
+        <AllProjectsWork
+          data={allState.data}
+          allClear={allClear}
+          goFor={goFor}
+          release={releaseIn}
+          onReload={refreshAccess}
+        />
       ) : (
-        <InboxSections data={sections} go={go} release={release} hideEmpty />
+        <InboxSections
+          key={projectId}
+          data={sections}
+          go={go}
+          release={release}
+          onReload={refreshAccess}
+          allClear={allClear}
+          filterSlot={filterSlot}
+          hideEmpty
+        />
       )}
-      {/* "Bana atananlar" proje koleksiyonlarından okunur; arka planda gelirken boş liste
-          gösterilmez (yanıltıcı "atanan yok"). */}
-      {all ? null : app.loading ? (
-        <p
-          role="status"
-          data-testid="work-assigned-loading"
-          className="border-t border-ui-line pt-4 text-[13px] text-ui-text-3"
-        >
-          {t('app.loading')}
-        </p>
-      ) : (
-        Array.isArray(app.requirements) &&
-        Array.isArray(app.testCases) && (
-          <section data-testid="work-assigned" className="border-t border-ui-line pt-4">
-            <MyAssignments embedded />
-          </section>
-        )
-      )}
+    </>
+  )
+  // Tablo iki sütunun altında bütün genişliği kullanır. Proje kayıtları arka planda gelirken boş liste
+  // gösterilmez (yanıltıcı "atanan yok").
+  const assignedBlock =
+    cur.loading || failed || all ? null : app.loading ? (
+      <p role="status" data-testid="work-assigned-loading" className="sr-only">
+        {t('app.loading')}
+      </p>
+    ) : (
+      Array.isArray(app.requirements) && Array.isArray(app.testCases) && <MyAssignments embedded />
+    )
+  return (
+    <div className="space-y-3" data-testid="review-home">
+      {bar}
+      {!classic && <h2 className="sr-only">{t('review.inbox.waiting')}</h2>}
+      <div
+        className={
+          aside
+            ? 'grid min-w-0 gap-3 xl:grid-cols-[minmax(0,1fr)_22rem] 2xl:grid-cols-[minmax(0,1fr)_26rem]'
+            : undefined
+        }
+      >
+        <div className="flex min-w-0 flex-col gap-3">{work}</div>
+        {aside}
+      </div>
+      {assignedBlock}
     </div>
   )
 }

@@ -6,13 +6,14 @@ export default function ActionMark({ state = 'idle', children }) {
   return (
     <span className="gx-action-mark" data-state={state} aria-hidden="true">
       <span className="gx-action-original">{children}</span>
+      {/* Match Icons.jsx at the same rendered size (1.8 / 24 = 1.5 / 20). */}
       <svg
         width="16"
         height="16"
         viewBox="0 0 20 20"
         fill="none"
         stroke="currentColor"
-        strokeWidth="2.15"
+        strokeWidth="1.5"
         strokeLinecap="round"
         strokeLinejoin="round"
       >

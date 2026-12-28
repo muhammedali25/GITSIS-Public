@@ -25,6 +25,8 @@
 // ============================================================================
 
 import { compileRules } from './captureRules.js';
+import { deriveTitle, squash } from './itemTitle.js';
+import { workbookColumns, workbookOutline, workbookRoles } from './xlsxRequirementColumns.js';
 
 const I = '[iİıI]';
 // Turkce zorunluluk: -malidir/-melidir (olumsuz -mamalidir dahil), zorundadir,
@@ -49,16 +51,11 @@ const MEASURE_RE =
 const CLAUSE_RE = /^(\d+(?:\.\d+)+\.?|\d+[.)]|\(\d+\)|\(?[a-zçğıöşü][.)]|[-•*·▪◦–])\s+(\S.*)$/;
 const ID_CLAUSE_RE = /^\[?([A-Z]{2,8}(?:[-_][A-Z0-9İÇĞÖŞÜ]{1,10})*[-_]\d{1,6})\]?\s*[:.\-–)]?\s+(\S.*)$/;
 const NUMBERED_HEADING_RE = /^(\d+(?:\.\d+){0,8}\.?)\s+(\S.{0,120})$/;
-const KEYWORD_HEADING_RE = /^(BÖLÜM|BOLUM|KISIM|SECTION|CHAPTER|PART|EK|ANNEX|APPENDIX)(?:\s+|[-–])[\dA-ZIVX]/i;
+export const KEYWORD_HEADING_RE = /^(BÖLÜM|BOLUM|KISIM|SECTION|CHAPTER|PART|EK|ANNEX|APPENDIX)(?:\s+|[-–])[\dA-ZIVX]/i;
 const WORD_ID_LINE = /^\[?([A-Z]{2,8}(?:[-_][A-Z0-9İÇĞÖŞÜ]{1,10})*[-_]\d{1,6}|\d{1,6}(?:\.\d{1,6}){2,8})\]?$/;
 const SENTENCE_SPLIT = /(?<=[.!?])\s+(?=[A-ZÇĞİÖŞÜ0-9"“(])/g;
 const BULLET_RE = /^[-•*·▪◦–]$/;
 const EMPTY_SET = new Set();
-
-const squash = (s) =>
-  String(s || '')
-    .replace(/\s+/g, ' ')
-    .trim();
 
 const isHeadingText = (s) => {
   const t = s.trim();
@@ -145,14 +142,8 @@ export function classifyText(text, { numbered = false, tableRow = false } = {}, 
   return { classification: cls, confidence: Math.round(conf * 100) / 100, rule, rules };
 }
 
-/** Maddenin onerilen basligi: metnin ilk kelimeleri (<= 9 kelime / 90 karakter). */
-export function deriveTitle(text) {
-  let t = squash(text).replace(/[.;:]+$/, '');
-  const words = t.split(' ');
-  if (words.length > 9) t = `${words.slice(0, 9).join(' ')}…`;
-  if (t.length > 90) t = `${t.slice(0, 87)}…`;
-  return t ? t.charAt(0).toLocaleUpperCase('tr') + t.slice(1) : '';
-}
+// Başlık kuralı itemTitle.js'de durur, içe aktaranlar buradan almayı sürdürür.
+export { deriveTitle };
 
 function toLines(text) {
   const out = [];
@@ -223,7 +214,9 @@ const kindValue = (v) => {
 
 // 7a: kullanici tablo eslemesi: { columns: { id, text, kind, section, attributes:[{column,key}] },
 // headerRow, rowsAreClauses } — sutun ya baslik adi (harf/aksan duyarsiz) ya da 1-tabanli sira no.
-function mapTableRule(rows, rule) {
+function mapTableRule(rows, rule, xlsx) {
+  const extra = workbookRoles.filter((key) => rule.columns[key] != null);
+  if (extra.length && !xlsx) return null;
   const colOf = (spec, heads) => {
     if (spec === undefined || spec === null || spec === '') return -1;
     if (typeof spec === 'number') return spec - 1;
@@ -233,6 +226,7 @@ function mapTableRule(rows, rule) {
   let header = -1;
   let heads = null;
   const named = [rule.columns.text, rule.columns.id, rule.columns.kind, rule.columns.section]
+    .concat(extra.map((key) => rule.columns[key]))
     .concat((rule.columns.attributes || []).map((a) => a.column))
     .filter((v) => typeof v === 'string' && !/^\d+$/.test(v));
   if (rule.headerRow !== false) {
@@ -256,6 +250,7 @@ function mapTableRule(rows, rule) {
       .map((a) => ({ key: a.key, target: a.target, label: a.label, col: colOf(a.column, heads) }))
       .filter((a) => a.col >= 0),
   };
+  for (const key of extra) cols[key] = colOf(rule.columns[key], heads);
   if (cols.text < 0) return null;
   return { header, cols, rule };
 }
@@ -272,6 +267,34 @@ function tableRow(line) {
 }
 
 const physicalColumn = (r, column) => (r.line.word?.grid ? r.line.word.grid.indexOf(column) : column);
+
+// Word'de bir sayının benzersiz olması onu madde kimliği yapmaz. Açık
+// kimlik başlığı ve elle eşleme bu sezgiden önce değerlendirilir.
+function inferredId(body, column, header) {
+  const vals = body.map((r) => r.cells[column]).filter(Boolean);
+  if (body[0]?.line.word?.tableIndex) {
+    if (/^(adet|miktar|qty|quantity|count)$/.test(norm(header))) return false;
+    if (!vals.every((v) => WORD_ID_LINE.test(v) || (/\p{L}/u.test(v) && /\d/.test(v)))) return false;
+  }
+  return (
+    vals.length >= Math.max(1, body.length * 0.5) &&
+    vals.every((v) => v.length <= 24 && /^[\p{L}\p{N}_.\-/()]+$/u.test(v)) &&
+    vals.filter((v) => /\d/.test(v)).length >= vals.length * 0.5 &&
+    new Set(vals).size === vals.length
+  );
+}
+
+// Keep ordinary Word grids as one information block. Use the same decision
+// for the suggested column map so the UI cannot silently opt back into rows.
+function supportingWordTable(rows) {
+  if (!rows[0]?.line.word?.tableIndex) return false;
+  if (rows.length === 1 && rows[0].line.word.imageOnly) return false;
+  const heads = rows.slice(0, 3).flatMap((r) => r.cells.map(norm));
+  if (heads.some((h) => REQ_TEXT_HEAD.test(h) || ID_HEAD.test(h))) return false;
+  if (heads.some((h) => TEXT_HEAD.test(h)) && heads.some((h) => KIND_HEAD.test(h) || SECTION_HEAD.test(h)))
+    return false;
+  return !rows.some((r) => r.cells.some((v) => WORD_ID_LINE.test(v) || ID_CLAUSE_RE.test(v) || OBLIGATION_RE.test(v)));
+}
 
 function sectionRange(row, column) {
   const { raw, start } = row.line;
@@ -290,10 +313,14 @@ function tableBlock(block, ctx) {
   let cols = null;
   let userMap = null;
   for (const rule of ctx.tableRules || []) {
-    userMap = mapTableRule(rows, rule);
+    userMap = mapTableRule(rows, rule, ctx.xlsx);
     if (userMap) break;
   }
   const tableRule = userMap?.rule || null;
+  if (!userMap && supportingWordTable(rows)) {
+    ctx.table(block[0], block.at(-1));
+    return;
+  }
   if (userMap) {
     header = userMap.header;
     cols = userMap.cols;
@@ -310,6 +337,10 @@ function tableBlock(block, ctx) {
         kind: heads.findIndex((x) => KIND_HEAD.test(x)),
         section: heads.findIndex((x) => SECTION_HEAD.test(x)),
       };
+      if (ctx.xlsx && !ctx.tableRules.length && REQ_TEXT_HEAD.test(heads[textCol])) {
+        Object.assign(cols, workbookColumns(heads));
+        if (cols.title === cols.section) cols.section = -1;
+      }
       break;
     }
   }
@@ -329,16 +360,9 @@ function tableBlock(block, ctx) {
   if (!cols) {
     const totals = Array.from({ length: width }, (_, c) => body.reduce((s, r) => s + (r.cells[c]?.length || 0), 0));
     const textCol = totals.indexOf(Math.max(...totals));
-    const idCol = Array.from({ length: width }, (_, c) => c).find((c) => {
-      if (c === textCol) return false;
-      const vals = body.map((r) => r.cells[c]).filter(Boolean);
-      return (
-        vals.length >= Math.max(1, body.length * 0.5) &&
-        vals.every((v) => v.length <= 24 && /^[\p{L}\p{N}_.\-/()]+$/u.test(v)) &&
-        vals.filter((v) => /\d/.test(v)).length >= vals.length * 0.5 &&
-        new Set(vals).size === vals.length
-      );
-    });
+    const idCol = Array.from({ length: width }, (_, c) => c).find(
+      (c) => c !== textCol && inferredId(body, c, rows[headerIndex]?.cells[c]),
+    );
     const kindCol = Array.from({ length: width }, (_, c) => c).find(
       (c) =>
         c !== textCol &&
@@ -347,13 +371,16 @@ function tableBlock(block, ctx) {
     );
     cols = { text: textCol, id: idCol ?? -1, kind: kindCol ?? -1, section: -1 };
   }
+  const outline = ctx.xlsx && workbookOutline(cols, ctx.outlineLevel, ctx.heading, sectionRange);
+  const sourceId = ctx.xlsx && cols.sourceId >= 0;
   for (const r of body) {
     const text = r.cells[cols.text] || '';
-    const number = cols.id >= 0 ? r.cells[cols.id] || '' : '';
+    const number = r.cells[sourceId ? cols.sourceId : cols.id] || '';
     const hint = r.line.word;
     const column = physicalColumn(r, cols.text) + 1;
     const withImage = hint?.tableImages?.includes(column);
-    if (cols.section >= 0 && r.cells[cols.section] && r.cells[cols.section] !== ctx.section())
+    if (outline) outline(r);
+    else if (cols.section >= 0 && r.cells[cols.section] && r.cells[cols.section] !== ctx.section())
       ctx.setSection(r.cells[cols.section], sectionRange(r, cols.section));
     const declared = cols.kind >= 0 ? kindValue(r.cells[cols.kind]) : null;
     const unknownKind = !declared && cols.kind >= 0 && Boolean(r.cells[cols.kind]);
@@ -362,6 +389,7 @@ function tableBlock(block, ctx) {
     if (!text) {
       const only = r.cells.filter(Boolean);
       if (
+        !outline &&
         !unknownKind &&
         only.length === 1 &&
         only[0] !== ctx.section() &&
@@ -421,6 +449,9 @@ function tableBlock(block, ctx) {
       kind: 'row',
       wordCell,
       clauseNo: number,
+      xlsxSourceId: sourceId && Boolean(number),
+      externalNo: r.cells[cols.external],
+      title: r.cells[cols.title],
       text,
       start: r.line.start,
       end: r.line.end,
@@ -480,6 +511,7 @@ export function splitClauses(text, opts = {}) {
   // stil yoksa (elle numaralandirilmis Word belgesi) metin sezgileri devrede.
   const styleHeadings = Boolean(lineMeta?.some((m) => m?.headingLevel));
   const wordBoundary = (k) =>
+    lineMeta?.[k]?.frontBoundary ||
     lineMeta?.[k]?.wordImage ||
     lineMeta?.[k]?.wordFormat ||
     lineMeta?.[k]?.toc ||
@@ -501,6 +533,10 @@ export function splitClauses(text, opts = {}) {
     if (out.length >= max)
       throw Object.assign(new Error(`Aday madde sınırı aşıldı (${max}).`), { code: 'TOO_MANY_CANDIDATES' });
     if (cr && c.classification !== 'heading') applyUserRules(c, cr, lineMeta?.[lineIndexOf(lines, c.start)]);
+    if (c.externalNo) {
+      c.attributes = { ...c.attributes, external_id: c.externalNo };
+      c.attributeLabels = { ...c.attributeLabels, external_id: 'Harici No' };
+    }
     const body = src.slice(c.start, c.end);
     const end = c.start + body.trimEnd().length;
     const lead = body.length - body.trimStart().length;
@@ -514,27 +550,36 @@ export function splitClauses(text, opts = {}) {
       headingPath: c.headingPath ?? headingPath(),
       section: (c.headingPath ?? headingPath()).at(-1) || '',
       page: pageOf(opts.pageStarts, c.start + lead),
-      text: squash(c.text),
+      text: c.wordTable ? c.text : squash(c.text),
       start: c.start + lead,
       end,
-      title: c.classification === 'heading' ? squash(c.text).slice(0, 500) : deriveTitle(c.text),
+      title: c.title || (c.classification === 'heading' ? squash(c.text).slice(0, 500) : deriveTitle(c.text)),
+      ...(c.title ? { explicitTitle: true } : {}),
+      ...(c.xlsxSourceId ? { xlsxSourceId: true } : {}),
       classification: c.classification,
       confidence: c.confidence,
       rule: c.rule,
       rules: c.rules || [c.rule],
       decision: null,
+      ...(c.docTitle ? { docTitle: true } : {}),
+      ...(c.list ? { list: c.list } : {}),
       ...(c.wordCell ? { wordCell: c.wordCell } : {}),
+      ...(c.wordTable ? { wordTable: c.wordTable } : {}),
       ...(c.attributes ? { attributes: c.attributes } : {}),
       ...(c.attributeLabels ? { attributeLabels: c.attributeLabels } : {}),
       ...(c.plannedVerificationMethod ? { plannedVerificationMethod: c.plannedVerificationMethod } : {}),
       ...(c.capturedBy ? { capturedBy: c.capturedBy } : {}),
     });
   };
-  const openHeading = ({ text: t, clauseNo = '', level, start, end, rule }) => {
-    const num = String(clauseNo || '').replace(/[.)]$/, '');
+  const openHeading = ({ text: t, clauseNo = '', level, start, end, rule, docTitle }) => {
+    const workbookHeading = opts.xlsx && rule === 'table-section';
+    const num = workbookHeading ? clauseNo : String(clauseNo || '').replace(/[.)]$/, '');
     const lvl = level ?? (num && /^\d+(\.\d+)*$/.test(num) ? num.split('.').length : Math.min(headings.length + 1, 6));
     while (headings.length && headings[headings.length - 1].level >= lvl) headings.pop();
-    const textOnly = squash(t).replace(new RegExp(`^${num.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[.)]?\\s+`), '');
+    const textOnly =
+      workbookHeading && level
+        ? squash(t)
+        : squash(t).replace(new RegExp(`^${num.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[.)]?\\s+`), '');
     push({
       kind: 'heading',
       clauseNo: num,
@@ -543,12 +588,13 @@ export function splitClauses(text, opts = {}) {
       start,
       end,
       headingPath: headingPath(),
+      docTitle,
       classification: 'heading',
       confidence: rule === 'docx-style' || rule === 'sheet' || rule === 'markdown' ? 0.95 : 0.85,
       rule,
     });
     headings.push({ level: lvl, text: textOnly || squash(t), clauseNo: num });
-    if (num) lastClauseNo = num;
+    if (num && !workbookHeading) lastClauseNo = num;
   };
   const fullNo = (number) => {
     const n = String(number || '')
@@ -573,8 +619,12 @@ export function splitClauses(text, opts = {}) {
     captured = null,
     capturedLabels = null,
     wordCell,
+    title,
+    xlsxSourceId,
+    externalNo,
     absolute = false,
     rule = null,
+    list,
   }) => {
     const numbered = Boolean(clauseNo);
     const c = classifyText(t, { numbered, tableRow: kind === 'row' }, cr);
@@ -596,12 +646,27 @@ export function splitClauses(text, opts = {}) {
       c.rule = rule;
       c.rules = [rule, ...c.rules];
     }
-    const n = String(clauseNo || '')
-      .replace(/[.)]$/, '')
-      .replace(/^\(/, '');
-    const full = absolute ? n : fullNo(clauseNo);
-    push({ kind, clauseNo: n, fullClauseNo: full, text: t, start, end, wordCell, ...c });
-    if (n && /^\d+(\.\d+)+$/.test(n)) lastClauseNo = n;
+    const n = xlsxSourceId
+      ? clauseNo
+      : String(clauseNo || '')
+          .replace(/[.)]$/, '')
+          .replace(/^\(/, '');
+    const full = absolute || xlsxSourceId ? n : fullNo(clauseNo);
+    push({
+      kind,
+      clauseNo: n,
+      fullClauseNo: full,
+      text: t,
+      start,
+      end,
+      wordCell,
+      title,
+      xlsxSourceId,
+      externalNo,
+      list,
+      ...c,
+    });
+    if (!xlsxSourceId && n && /^\d+(\.\d+)+$/.test(n)) lastClauseNo = n;
   };
 
   // Bir Word paragrafında satır sonu olabilir. Adayın kaynaktaki aralığını
@@ -620,6 +685,7 @@ export function splitClauses(text, opts = {}) {
     item({
       kind: id || custom?.rule.idLike ? 'id-clause' : custom || match ? 'clause' : 'paragraph',
       clauseNo: BULLET_RE.test(no) ? '' : no,
+      ...(BULLET_RE.test(no) ? { list: 'bullet' } : {}),
       text: custom?.body ?? match?.[2] ?? text,
       start,
       end,
@@ -709,6 +775,19 @@ export function splitClauses(text, opts = {}) {
       }
       const first = out.length;
       const header = tableBlock(block, {
+        xlsx: opts.xlsx === true,
+        outlineLevel: headings.length ? 2 : 1,
+        table: (a, b) =>
+          push({
+            kind: 'row',
+            text: src.slice(a.start, b.end),
+            start: a.start,
+            end: b.end,
+            classification: 'information',
+            confidence: 1,
+            rule: 'word-table',
+            wordTable: { index: a.word.tableIndex, first: a.word.rowIndex, last: b.word.rowIndex, whole: true },
+          }),
         section: () => headings.at(-1)?.text,
         setSection: (t, range) =>
           openHeading({
@@ -717,7 +796,7 @@ export function splitClauses(text, opts = {}) {
             ...range,
             rule: 'table-section',
           }),
-        heading: (h) => openHeading({ ...h, level: undefined }),
+        heading: openHeading,
         item,
         tableRules: cr?.tables || [],
         cr,
@@ -744,6 +823,7 @@ export function splitClauses(text, opts = {}) {
         start: line.start,
         end: line.end,
         rule: 'docx-style',
+        docTitle: Boolean(meta.titleStyle),
       });
       i++;
       continue;
@@ -857,6 +937,7 @@ export function splitClauses(text, opts = {}) {
       item({
         kind: idm || uc?.rule.idLike ? 'id-clause' : 'clause',
         clauseNo: BULLET_RE.test(number) ? '' : number,
+        ...(BULLET_RE.test(number) ? { list: 'bullet' } : {}),
         text: body,
         start: line.start,
         end,
@@ -1063,10 +1144,13 @@ const METHOD_KEYS = [
   ['A', /^(a|analiz|analysis|analizi)$/i],
   ['C', /^(c|ub|coc|uygunluk belgesi|certificate of conformance)$/i],
   ['I', /^(i|m|muayene|inspection|inceleme|denetim)$/i],
+  ['E', /^(e|çbe|cbe|dce)$/i],
 ];
 /** "T, A" / "Test/Analiz" -> "T,A" (kanonik sirada); taninmayan parca yok sayilir. */
-function methodKey(v) {
-  const whole = String(v).trim();
+export function methodKey(v) {
+  const whole = String(v)
+    .trim()
+    .replace(/çizimler\s*,\s*bağlantılar\s*,\s*ekipman|drawings\s*,\s*connections\s*,\s*equipment/giu, 'E');
   const parts = METHOD_KEYS.some(([, re]) => re.test(whole)) ? [whole] : whole.split(/[,;/|+]/);
   const found = METHOD_KEYS.filter(([, re]) => parts.some((part) => re.test(part.trim()))).map(([k]) => k);
   return found.length ? found.join(',') : null;
@@ -1093,7 +1177,7 @@ export const attributeKeyOf = (header, index = 0) =>
     .replace(/^_+|_+$/g, '')
     .slice(0, 64) || `sutun_${index + 1}`;
 
-function proposeColumns(rows) {
+function proposeColumns(rows, xlsx) {
   let header = -1;
   for (let h = 0; h < Math.min(3, rows.length - 1); h++) {
     const heads = rows[h].cells.map(norm);
@@ -1125,25 +1209,19 @@ function proposeColumns(rows) {
   const text = pool.sort((a, b) => avg(b) - avg(a) || a - b)[0];
   if (text === undefined) return null;
   roles[text] = 'text';
+  const { external = -1, ...workbook } = xlsx && REQ_TEXT_HEAD.test(heads[text]) ? workbookColumns(heads) : {};
+  for (const [role, i] of Object.entries(workbook)) roles[i] = role;
+  if (external >= 0 && !roles[external]) roles[external] = 'attribute';
   const pick = (re, role) => {
     const i = heads.findIndex((h, k) => roles[k] === null && re.test(h));
     if (i >= 0) roles[i] = role;
   };
-  pick(ID_HEAD, 'id');
+  if (!roles.includes('sourceId')) pick(ID_HEAD, 'id');
   pick(KIND_HEAD, 'kind');
-  pick(SECTION_HEAD, 'section');
+  if (workbook.parentHeading == null && workbook.childHeading == null) pick(SECTION_HEAD, 'section');
   pick(METHOD_HEAD, 'method');
-  if (!roles.includes('id')) {
-    const idCol = heads.findIndex((h, c) => {
-      if (roles[c] !== null) return false;
-      const vals = body.map((r) => r.cells[c]).filter(Boolean);
-      return (
-        vals.length >= Math.max(1, body.length * 0.5) &&
-        vals.every((v) => v.length <= 24 && /^[\p{L}\p{N}_.\-/()]+$/u.test(v)) &&
-        vals.filter((v) => /\d/.test(v)).length >= vals.length * 0.5 &&
-        new Set(vals).size === vals.length
-      );
-    });
+  if (!roles.includes('id') && !roles.includes('sourceId') && external < 0) {
+    const idCol = heads.findIndex((h, c) => roles[c] === null && inferredId(body, c, h));
     if (idCol >= 0) roles[idCol] = 'id';
   }
   for (let i = 0; i < width; i++) if (roles[i] === null) roles[i] = filled(i) ? 'attribute' : 'ignore';
@@ -1158,7 +1236,9 @@ function proposeColumns(rows) {
       // Sütun başlıkla anılır; boş ya da yinelenen başlıkta 1-tabanlı sıra kullanılır.
       ref: unique ? label : i + 1,
       role,
-      ...(role === 'attribute' ? { key: attributeKeyOf(label, i), label: label || `Sütun ${i + 1}` } : {}),
+      ...(role === 'attribute'
+        ? { key: i === external ? 'external_id' : attributeKeyOf(label, i), label: label || `Sütun ${i + 1}` }
+        : {}),
     };
   });
   const revisionLike = heads.filter((h) => REVISION_HEAD.test(h)).length >= 2;
@@ -1195,7 +1275,7 @@ export function describeTables(text, opts = {}) {
     i--;
     if (block.length > 500) truncated = true;
     const rows = block.slice(0, 500).map(tableRow);
-    const p = proposeColumns(rows);
+    const p = proposeColumns(rows, opts.xlsx === true);
     if (!p) continue;
     const g = groups.get(p.signature);
     if (g) {
@@ -1215,7 +1295,7 @@ export function describeTables(text, opts = {}) {
       columns: p.columns,
       bodyRows: p.bodyRows,
       sample: p.sample,
-      suggested: !p.revisionLike && p.columns.some((c) => c.role === 'text'),
+      suggested: !p.revisionLike && !supportingWordTable(rows) && p.columns.some((c) => c.role === 'text'),
       revisionLike: p.revisionLike,
     });
   }

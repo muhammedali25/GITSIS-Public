@@ -4,12 +4,15 @@
 //  gruplu liste, süzgeçler (grup, arama), sayfalama (nextOffset), dışa aktarma (DOCX / HTML / XLSX)
 //  ve toplu dönüş (seçili maddeleri baseline'a döndür / belgeyi bu baseline'a döndür).
 // ============================================================================
+import { useSafeAuth } from '../../hooks/useSafeAuth.js'
+import { canExportStructured } from '../../utils/documentOwnership.js'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { linkTypeLabel } from '../../utils/valueLabels.js'
 import { baselineName } from '../../utils/baselineLabels.js'
-import { Badge, Button, Select, SkeletonRows } from '../ui/index.js'
-import { SummaryTile } from '../chain/ChainUi.jsx'
+import { versionNumber } from '../../utils/docRevision.js'
+import { Badge, Button, IconButton, Select, SkeletonRows } from '../ui/index.js'
+import { IconSort } from '../common/glyphs.jsx'
 import { LIVE, exportDocDiff, getDocDiff } from '../../services/docBaselineService.js'
 import BlExportMenu from './BlExportMenu.jsx'
 import BaselineImpactReport from './BaselineImpactReport.jsx'
@@ -27,6 +30,7 @@ import {
   sectionTrail,
 } from './baselineUtils.js'
 import { formatDateTime } from '../../utils/format.js'
+import { foldLoose } from '../../utils/search.js'
 
 const PAGE = 200
 const GROUP_TONE = {
@@ -40,17 +44,6 @@ const GROUP_TONE = {
   compliance: 'warn',
   document: 'neutral',
 }
-const GROUP_GLYPH = {
-  added: '+',
-  removed: '−',
-  moved: '↔',
-  content: '✎',
-  attributes: '≡',
-  links: '⛓',
-  approval: '✓',
-  compliance: '§',
-  document: '▤',
-}
 
 export function ChangeRow({ c, selectable, selected, onToggle, projectId }) {
   const { t } = useLang()
@@ -59,15 +52,10 @@ export function ChangeRow({ c, selectable, selected, onToggle, projectId }) {
   const trail = sectionTrail(c)
   const key = changeKey(c)
   return (
-    <li
-      data-testid="change-row"
-      data-group={g}
-      data-key={key}
-      className="rounded-lg border border-ui-line bg-ui-surface px-3 py-2"
-    >
+    <li data-testid="change-row" data-group={g} data-key={key} className="py-3">
       <div className="flex flex-wrap items-center gap-2">
         {selectable && target && (
-          <label className="ui-check-hit">
+          <label className="ui-check-hit -ml-1">
             <input
               type="checkbox"
               checked={selected}
@@ -77,7 +65,7 @@ export function ChangeRow({ c, selectable, selected, onToggle, projectId }) {
             />
           </label>
         )}
-        <Badge tone={GROUP_TONE[g]} glyph={GROUP_GLYPH[g]} data-testid="change-badge">
+        <Badge tone={GROUP_TONE[g]} data-testid="change-badge">
           {t(`bl.group.${g}`)}
         </Badge>
         {c.nodeKind && c.kind === 'node' && (
@@ -117,11 +105,23 @@ export function ChangeRow({ c, selectable, selected, onToggle, projectId }) {
               projectId={projectId}
             />
           ))}
-          <AttributeChanges version attributes={c.attributes} />
+          <AttributeChanges version attributes={c.attributes} entityType={c.entityType} />
           <ApprovalChange approval={c.approval} />
         </div>
       )}
     </li>
+  )
+}
+
+/** Birden çok sayı, etiketteki sırayla yazılır (eklenen / çıkan / değişen). */
+function Tile({ testId, label, value }) {
+  return (
+    <div data-testid={testId} className="min-w-0">
+      <div className="text-[15px] font-semibold tabular-nums text-ui-text">
+        {[value].flat().join(' / ')}
+      </div>
+      <div className="text-xs text-ui-text-2">{label}</div>
+    </div>
   )
 }
 
@@ -130,7 +130,7 @@ function SideLabel({ meta, t }) {
   return (
     <span className="text-xs text-ui-text-3">
       {meta.live ? t('bl.cmp.live') : baselineName(meta.name, t)}
-      {meta.versionLabel ? ` · ${meta.versionLabel}` : ''}
+      {meta.versionLabel ? ` · ${versionNumber(meta.versionLabel)}` : ''}
       {meta.createdAt ? ` · ${formatDateTime(meta.createdAt)}` : ''}
     </span>
   )
@@ -138,6 +138,7 @@ function SideLabel({ meta, t }) {
 
 export default function CompareView({
   projectId,
+  doc,
   docId,
   baselines,
   initialFrom = '',
@@ -148,6 +149,8 @@ export default function CompareView({
   onError,
 }) {
   const { t, lang } = useLang()
+  const auth = useSafeAuth()
+  const canExport = Boolean(docId && doc?.id === docId && canExportStructured(doc, projectId, auth))
   const [from, setFrom] = useState(initialFrom)
   const [to, setTo] = useState(initialTo)
   const [state, setState] = useState({ loading: false, error: '', res: null, changes: [] })
@@ -209,9 +212,9 @@ export default function CompareView({
   // Appending a page should not replay the first visible words.
   const diffRoot = useDeltaMotion(changes === res?.changes ? res : null)
   const grouped = useMemo(() => groupChanges(changes), [changes])
-  const q = query.trim().toLowerCase()
+  const q = foldLoose(query).trim()
   const matches = useCallback(
-    (c) => !q || `${changeLabel(c)} ${c.label || ''} ${c.entityId || ''}`.toLowerCase().includes(q),
+    (c) => !q || foldLoose(`${changeLabel(c)} ${c.label || ''} ${c.entityId || ''}`).includes(q),
     [q],
   )
   const visible = useMemo(
@@ -238,15 +241,15 @@ export default function CompareView({
   const targets = [from, to].filter((x) => x && x !== LIVE && byId.has(x)).map((x) => byId.get(x))
   const sum = res?.summary
   const optionLabel = (b) =>
-    `${baselineName(b.name, t)}${b.versionLabel ? ` · ${b.versionLabel}` : ''}${b.kind === 'safety' ? ` (${t('bl.kind.safety')})` : ''}`
+    `${baselineName(b.name, t)}${b.versionLabel ? ` · ${versionNumber(b.versionLabel)}` : ''}${b.kind === 'safety' ? ` (${t('bl.kind.safety')})` : ''}`
   const picker = (id, label, value, set) => (
-    <label className="text-xs font-semibold text-ui-text-2">
+    <label className="min-w-0 text-xs font-semibold text-ui-text-2">
       {label}
       <Select
         value={value}
         onChange={(e) => set(e.target.value)}
         data-testid={id}
-        className="mt-1 min-w-[220px]"
+        className="mt-1 w-full"
       >
         <option value="" disabled>
           {t('bl.cmp.pick')}
@@ -262,7 +265,7 @@ export default function CompareView({
   )
 
   const list = (rows) => (
-    <ul className="space-y-2" data-testid="change-list">
+    <ul className="divide-y divide-ui-line" data-testid="change-list">
       {rows.map((c) => (
         <ChangeRow
           key={changeKey(c) + (c.field || '')}
@@ -288,6 +291,7 @@ export default function CompareView({
     >
       {reportOpen && (
         <BaselineImpactReport
+          canExport={canExport}
           open
           onClose={() => setReportOpen(false)}
           projectId={projectId}
@@ -296,14 +300,10 @@ export default function CompareView({
           to={to}
         />
       )}
-      <div className="flex flex-wrap items-end gap-3">
+      <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-end gap-2">
         {picker('cmp-from', t('bl.cmp.from'), from, setFrom)}
-        <span aria-hidden="true" className="pb-2 text-ui-text-3">
-          →
-        </span>
-        {picker('cmp-to', t('bl.cmp.to'), to, setTo)}
-        <Button
-          size="sm"
+        <IconButton
+          label={t('bl.cmp.swap')}
           onClick={() => {
             setFrom(to)
             setTo(from)
@@ -311,9 +311,12 @@ export default function CompareView({
           disabled={!from || !to}
           data-testid="cmp-swap"
         >
-          {t('bl.cmp.swap')}
-        </Button>
-        <div className="ml-auto flex flex-wrap items-center gap-2">
+          <IconSort size={16} className="rotate-90" />
+        </IconButton>
+        {picker('cmp-to', t('bl.cmp.to'), to, setTo)}
+      </div>
+      {from && to && (
+        <div className="flex flex-wrap items-center justify-end gap-2">
           <Button
             size="sm"
             disabled={!res}
@@ -322,24 +325,28 @@ export default function CompareView({
           >
             {t('ie.report.open')}
           </Button>
-          <BlExportMenu
-            formats={['docx', 'html', 'xlsx']}
-            label={t('bl.cmp.export')}
-            testId="cmp-export"
-            disabled={!res}
-            onExport={(format) => exportDocDiff(projectId, docId, { from, to, format, lang })}
-            onError={(e) => onError?.(e)}
-          />
+          {canExport && (
+            <BlExportMenu
+              formats={['docx', 'html', 'xlsx']}
+              label={t('bl.cmp.export')}
+              testId="cmp-export"
+              disabled={!res}
+              onExport={(format) => exportDocDiff(projectId, docId, { from, to, format, lang })}
+              onError={(e) => onError?.(e)}
+            />
+          )}
           {isLead && (
             <>
-              <Button
-                size="sm"
-                disabled={selected.size === 0 || targets.length === 0}
-                onClick={() => setRevertOpen(true)}
-                data-testid="cmp-revert-selected"
-              >
-                {t('bl.cmp.revertSelected', { n: selected.size })}
-              </Button>
+              {selected.size > 0 && (
+                <Button
+                  size="sm"
+                  disabled={targets.length === 0}
+                  onClick={() => setRevertOpen(true)}
+                  data-testid="cmp-revert-selected"
+                >
+                  {t('bl.cmp.revertSelected', { n: selected.size })}
+                </Button>
+              )}
               <Button
                 size="sm"
                 variant="danger"
@@ -352,7 +359,7 @@ export default function CompareView({
             </>
           )}
         </div>
-      </div>
+      )}
 
       {res && (
         <p className="flex flex-wrap items-center gap-x-3 gap-y-1" data-testid="cmp-sides">
@@ -384,39 +391,51 @@ export default function CompareView({
               ✓ {t('bl.cmp.identical')}
             </p>
           ) : (
-            <div className="flex flex-wrap gap-2" data-testid="cmp-summary">
-              <SummaryTile testId="sum-total" label={t('bl.sum.total')} value={sum?.total ?? 0} />
-              <SummaryTile
+            <div
+              className="grid grid-cols-2 gap-x-6 gap-y-3 border-y border-ui-line py-3 xl:grid-cols-4"
+              data-testid="cmp-summary"
+            >
+              <Tile testId="sum-total" label={t('bl.sum.total')} value={sum?.total ?? 0} />
+              <Tile
                 testId="sum-nodes"
                 label={t('bl.sum.nodes')}
-                value={`+${sum?.nodes?.added ?? 0} −${sum?.nodes?.removed ?? 0} ↔${sum?.nodes?.moved ?? 0} ✎${sum?.nodes?.changed ?? 0}`}
+                value={[
+                  sum?.nodes?.added ?? 0,
+                  sum?.nodes?.removed ?? 0,
+                  sum?.nodes?.moved ?? 0,
+                  sum?.nodes?.changed ?? 0,
+                ]}
               />
-              <SummaryTile
+              <Tile
                 testId="sum-items"
                 label={t('bl.sum.items')}
-                value={`+${sum?.items?.added ?? 0} −${sum?.items?.removed ?? 0} ✎${sum?.items?.changed ?? 0}`}
+                value={[sum?.items?.added ?? 0, sum?.items?.removed ?? 0, sum?.items?.changed ?? 0]}
               />
-              <SummaryTile
+              <Tile
                 testId="sum-attributes"
                 label={t('bl.sum.attributes')}
                 value={sum?.attributes?.changed ?? 0}
               />
-              <SummaryTile
+              <Tile
                 testId="sum-links"
                 label={t('bl.sum.links')}
-                value={`+${sum?.links?.added ?? 0} −${sum?.links?.removed ?? 0}`}
+                value={[sum?.links?.added ?? 0, sum?.links?.removed ?? 0]}
               />
-              <SummaryTile
+              <Tile
                 testId="sum-approval"
                 label={t('bl.sum.approval')}
                 value={sum?.approval?.changed ?? 0}
               />
-              <SummaryTile
+              <Tile
                 testId="sum-compliance"
                 label={t('bl.sum.compliance')}
-                value={`+${sum?.compliance?.added ?? 0} −${sum?.compliance?.removed ?? 0} ✎${sum?.compliance?.changed ?? 0}`}
+                value={[
+                  sum?.compliance?.added ?? 0,
+                  sum?.compliance?.removed ?? 0,
+                  sum?.compliance?.changed ?? 0,
+                ]}
               />
-              <SummaryTile
+              <Tile
                 testId="sum-documents"
                 label={t('bl.sum.documents')}
                 value={sum?.documents?.changed ?? 0}
@@ -441,7 +460,7 @@ export default function CompareView({
                       aria-pressed={group === g}
                       onClick={() => setGroup(g)}
                       data-testid={`cmp-filter-${g}`}
-                      className={`ui-focus inline-flex h-7 items-center gap-1 rounded-full border px-2.5 text-xs font-semibold ${
+                      className={`ui-focus inline-flex h-8 items-center gap-1 rounded-full border px-2.5 text-xs font-semibold ${
                         group === g
                           ? 'border-ui-accent bg-ui-accent-soft text-ui-accent-soft-fg'
                           : 'border-ui-field text-ui-text-2 hover:bg-ui-surface-2'
@@ -460,38 +479,41 @@ export default function CompareView({
                 placeholder={t('bl.cmp.search')}
                 aria-label={t('bl.cmp.search')}
                 data-testid="cmp-search"
-                className="ui-focus h-7 w-48 rounded-md border border-ui-field bg-ui-surface px-2 text-xs"
+                className="ui-focus h-8 min-w-48 flex-1 rounded-md border border-ui-field bg-ui-surface px-2.5 text-[13px]"
               />
-              <div
-                role="group"
-                aria-label={t('bl.cmp.view')}
-                className="ml-auto inline-flex rounded-md bg-ui-surface-3 p-0.5"
-              >
-                {['order', 'grouped'].map((v) => (
-                  <button
-                    key={v}
-                    type="button"
-                    aria-pressed={view === v}
-                    onClick={() => setView(v)}
-                    data-testid={`cmp-view-${v}`}
-                    className={`ui-focus h-6 rounded px-2 text-[11px] font-semibold ${
-                      view === v ? 'bg-ui-surface text-ui-text shadow-e1' : 'text-ui-text-2'
-                    }`}
-                  >
-                    {t(`bl.cmp.view.${v}`)}
-                  </button>
-                ))}
-              </div>
-              {isLead && selectableIds.length > 0 && (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => setSelected(new Set(selectableIds))}
-                  data-testid="cmp-select-all"
+              <div className="flex w-full items-center justify-between gap-2">
+                <div
+                  role="group"
+                  aria-label={t('bl.cmp.view')}
+                  className="inline-flex h-8 items-center rounded-md bg-ui-surface-3 p-0.5"
                 >
-                  {t('bl.cmp.selectAll', { n: selectableIds.length })}
-                </Button>
-              )}
+                  {['order', 'grouped'].map((v) => (
+                    <button
+                      key={v}
+                      type="button"
+                      aria-pressed={view === v}
+                      onClick={() => setView(v)}
+                      data-testid={`cmp-view-${v}`}
+                      className={`ui-focus h-7 rounded px-2 text-xs font-semibold ${
+                        view === v ? 'bg-ui-surface text-ui-text shadow-e1' : 'text-ui-text-2'
+                      }`}
+                    >
+                      {t(`bl.cmp.view.${v}`)}
+                    </button>
+                  ))}
+                </div>
+                {isLead && selectableIds.length > 0 && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="-mr-[9px]"
+                    onClick={() => setSelected(new Set(selectableIds))}
+                    data-testid="cmp-select-all"
+                  >
+                    {t('bl.cmp.selectAll', { n: selectableIds.length })}
+                  </Button>
+                )}
+              </div>
             </div>
           )}
 

@@ -16,19 +16,29 @@
 //  (DOORS davranışı). Geri yükleme yalnızca baseline'ın kapsamına dokunur;
 //  önizlemeden seçilen kayıtlarla KISMİ geri yükleme de yapılabilir.
 // ============================================================================
+import Mark from '../components/common/Mark.jsx'
+import { BAR_ICONS } from '../components/common/actionIcons.js'
 import { typeLabel, statusLabel, linkTypeLabel } from '../utils/valueLabels.js'
+import { localizeBuiltinAttributes } from '../utils/attributeLabels.js'
 import HeadingHelp from '../components/common/HeadingHelp.jsx'
 import { useState, useMemo, useRef, useContext } from 'react'
+import { useInRouterContext, useSearchParams } from 'react-router-dom'
 import ContextActions, { actionTarget } from '../components/ui/ContextActions.jsx'
 import { ClassificationProject } from '../context/documentClassification.js'
 import { useApp } from '../context/AppContext.jsx'
 import { useLang } from '../context/LanguageContext.jsx'
-import { fieldLabel } from '../components/baselines/baselineUtils.js'
-import { auditValueLabel } from '../utils/serverText.js'
+import { fieldLabel, rawFieldName } from '../components/baselines/baselineUtils.js'
+import { auditValueLabel, fixedReason } from '../utils/serverText.js'
 import EnTerm from '../components/common/EnTerm.jsx'
-import { baselineName } from '../utils/baselineLabels.js'
+import { baselineName, snapshotModuleLabel, snapshotTypeLabel } from '../utils/baselineLabels.js'
 import { useAuth } from '../context/AuthContext.jsx'
-import { formatDateTime, getDisplayLabel, humanizeIds } from '../utils/format.js'
+import {
+  formatDateTime,
+  getDisplayLabel,
+  humanizeIds,
+  localDay,
+  truncate,
+} from '../utils/format.js'
 import {
   IconHistory,
   IconPlus,
@@ -36,14 +46,21 @@ import {
   IconEye,
   IconReset,
   IconEdit,
-  IconMatrix,
   IconDownload,
   IconLock,
   IconLoader,
 } from '../components/common/Icons.jsx'
 import Modal from '../components/common/Modal.jsx'
 import { HierarchyByCodePanel } from '../components/common/HierarchyCheckCard.jsx'
-import { TabList, tabPanelProps } from '../components/common/Tabs.jsx'
+import { TABLE, TAB_STRIP, TD, TD_TOOL, TH } from '../components/common/pageClasses.js'
+import {
+  Button,
+  EmptyState,
+  Input,
+  SkeletonRows,
+  Tabs,
+  tabPanelProps,
+} from '../components/ui/index.js'
 import { emitNotice } from '../utils/notify.js'
 import { pageNavLabel } from '../utils/pageLabels.js'
 import ReasonModal from '../components/common/ReasonModal.jsx'
@@ -90,8 +107,78 @@ function readinessLabel(key, t) {
 
 const dash = <span className="text-slate-300 dark:text-slate-600">—</span>
 
-function SnapshotDetailModal({ open, snapshot, onClose, onLoadMore, loadingMore = false }) {
+/** Proje kaydının neyi saklamadığı. Kayıt penceresinde uyarı olarak en üstte durur. */
+function ProjectScopeNote({ warn = false }) {
   const { t } = useLang()
+  return (
+    <p
+      className={
+        warn ? 'rounded-md bg-ui-warn-bg px-3 py-2 text-sm text-ui-text' : 'text-sm text-ui-text-2'
+      }
+      data-testid="snapshot-project-coverage"
+    >
+      {t('snapshot.scopeNote')} {t('snapshot.scopeNoteHistory')}
+    </p>
+  )
+}
+
+const TAB_ENTITY = {
+  requirements: 'requirement',
+  testcases: 'testcase',
+  glossary: 'glossary',
+  links: 'link',
+}
+const tabTypes = new Set(Object.values(TAB_ENTITY))
+
+function SnapshotCounts({ snapshot, total, tabCount }) {
+  const { lang, t } = useLang()
+  const en = lang === 'en'
+  const extra = total - tabCount
+  const totalLabel = t('snapshot.totalItems', { count: total })
+  if (extra === 0) return <p className="text-sm text-ui-text-2">{totalLabel}</p>
+  // Only a complete legacy response can stand in for the server's full counts.
+  const counts = new Map()
+  const add = (type, count) => {
+    if (tabTypes.has(type) || !Number.isInteger(count) || count <= 0) return
+    const label = snapshotTypeLabel(type, t)
+    counts.set(label, (counts.get(label) || 0) + count)
+  }
+  if (snapshot.itemCounts) {
+    for (const [type, count] of Object.entries(snapshot.itemCounts)) add(type, count)
+  } else if (snapshot.items?.length === total) {
+    for (const item of snapshot.items) add(item.entityType, 1)
+  }
+  if ([...counts.values()].reduce((sum, n) => sum + n, 0) !== extra) {
+    return (
+      <p className="text-sm text-ui-text-2">
+        {totalLabel} ·{' '}
+        {en
+          ? 'The full category breakdown is unavailable.'
+          : 'Tüm kategorilerin dağılımı alınamadı.'}
+      </p>
+    )
+  }
+  return (
+    <details data-testid="snapshot-counts" className="text-sm text-ui-text-2">
+      <summary className="ui-focus cursor-pointer font-medium">
+        {totalLabel} ·{' '}
+        {en
+          ? `${tabCount} in tabs · ${extra} additional records`
+          : `Sekmelerde ${tabCount} · ${extra} ek kayıt`}
+      </summary>
+      <ul className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
+        {[...counts].map(([label, count]) => (
+          <li key={label}>
+            {label} · {count}
+          </li>
+        ))}
+      </ul>
+    </details>
+  )
+}
+
+function SnapshotDetailModal({ open, snapshot, onClose, onLoadMore, loadingMore = false }) {
+  const { t, lang } = useLang()
   const [activeTab, setActiveTab] = useState('requirements')
 
   // Snapshot items'leri entityType'a göre grupla (useMemo before early return)
@@ -205,7 +292,12 @@ function SnapshotDetailModal({ open, snapshot, onClose, onLoadMore, loadingMore 
   // sekme sayaclari yuklenen satirlara degil sunucu sayilarina dayanir.
   const countOf = (type, loaded) => snapshot.itemCounts?.[type] ?? loaded
   const loadedCount = (snapshot.items || []).length
-  const totalCount = snapshot.itemsTotal ?? loadedCount
+  const totalCount =
+    snapshot.itemsTotal ??
+    snapshot.itemsPage?.total ??
+    (snapshot.itemCounts
+      ? Object.values(snapshot.itemCounts).reduce((sum, n) => sum + n, 0)
+      : loadedCount)
   const hasMore = Boolean(snapshot.itemsPage?.hasMore)
 
   const reqSectionData = buildSections((k) => Boolean(REQ_PAGES[k]), itemsByType.requirements)
@@ -344,7 +436,7 @@ function SnapshotDetailModal({ open, snapshot, onClose, onLoadMore, loadingMore 
       {thCell('title', t('snapshot.thTitle'))}
       {thCell('type', t('snapshot.thType'))}
       {thCell('status', t('snapshot.thStatus'))}
-      {reqAttrDefs.map((def) => thCell(def.id, def.label))}
+      {localizeBuiltinAttributes(reqAttrDefs, t).map((def) => thCell(def.id, def.label))}
     </>
   )
   const tcHeadCells = (
@@ -353,7 +445,7 @@ function SnapshotDetailModal({ open, snapshot, onClose, onLoadMore, loadingMore 
       {thCell('title', t('snapshot.thTitle'))}
       {thCell('type', t('snapshot.thType'))}
       {thCell('status', t('snapshot.thStatus'))}
-      {tcAttrDefs.map((def) => thCell(def.id, def.label))}
+      {localizeBuiltinAttributes(tcAttrDefs, t).map((def) => thCell(def.id, def.label))}
     </>
   )
   const glossaryHeadCells = (
@@ -380,7 +472,11 @@ function SnapshotDetailModal({ open, snapshot, onClose, onLoadMore, loadingMore 
         return (
           <div className="flex flex-col items-center justify-center gap-2 py-12 text-slate-400">
             <IconHistory size={30} />
-            <p>{t('snapshot.noItems', { type: activeTab })}</p>
+            <p>
+              {t('snapshot.noItems', {
+                type: snapshotTypeLabel(TAB_ENTITY[activeTab], t).toLocaleLowerCase(lang),
+              })}
+            </p>
           </div>
         )
       }
@@ -466,31 +562,29 @@ function SnapshotDetailModal({ open, snapshot, onClose, onLoadMore, loadingMore 
       }
     >
       <div className="space-y-4">
+        <ProjectScopeNote />
+        <SnapshotCounts
+          snapshot={snapshot}
+          total={totalCount}
+          tabCount={tabs.reduce((sum, tab) => sum + tab.count, 0)}
+        />
         {/* Sekme çubuğu */}
-        <div className="border-b border-slate-200 dark:border-slate-700">
-          <TabList
-            as="nav"
-            idPrefix="snap-detail"
-            ariaLabel={t('snapshot.tabsLabel')}
-            value={activeTab}
-            onChange={setActiveTab}
-            className="flex gap-1 -mb-px"
-            tabClassName={(active) =>
-              'flex items-center gap-1.5 px-4 py-2.5 text-sm font-semibold rounded-t-lg border-b-2 transition-colors ' +
-              (active
-                ? 'text-brand-700 border-brand-600 bg-brand-50 dark:text-brand-300 dark:border-brand-500 dark:bg-brand-900/30'
-                : 'text-slate-500 hover:text-slate-700 hover:bg-slate-50 dark:text-slate-400 dark:hover:text-slate-200 dark:hover:bg-slate-800/50')
-            }
-            tabs={tabs.map((tab) => ({
-              key: tab.key,
-              content: (
-                <>
-                  {tab.label} <Pill>{tab.count}</Pill>
-                </>
-              ),
-            }))}
-          />
-        </div>
+        <Tabs
+          as="nav"
+          idPrefix="snap-detail"
+          ariaLabel={t('snapshot.tabsLabel')}
+          value={activeTab}
+          onChange={setActiveTab}
+          className={TAB_STRIP}
+          tabs={tabs.map((tab) => ({
+            key: tab.key,
+            content: (
+              <>
+                {tab.label} <Pill>{tab.count}</Pill>
+              </>
+            ),
+          }))}
+        />
 
         <div {...tabPanelProps('snap-detail', activeTab)}>
           {/* Requirements / Test Cases: menü sayfasına göre bölünmüş görünüm —
@@ -547,7 +641,6 @@ function SnapshotDetailModal({ open, snapshot, onClose, onLoadMore, loadingMore 
 
         {/* Özet */}
         <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-slate-500 dark:text-slate-400">
-          <span>{t('snapshot.totalItems', { count: totalCount })}</span>
           <span className="font-mono text-slate-400">
             {t('snapshot.createdAt', { date: formatDateTime(snapshot.createdAt) })}
           </span>
@@ -604,7 +697,7 @@ function ScopePicker({ modules, onChange, t }) {
               {t('snapshot.scopeProject')}
             </span>
             <span className="block text-xs text-slate-500 dark:text-slate-400">
-              {t('snapshot.scopeProjectHint')}
+              {t('lang.code') === 'en' ? 'Records from all modules.' : 'Tüm modüllerdeki kayıtlar.'}
             </span>
           </span>
         </label>
@@ -661,22 +754,19 @@ function ScopePicker({ modules, onChange, t }) {
 
 /** Listedeki kapsam / sürüm / set rozetleri. */
 function ScopeBadges({ snap, t }) {
-  const modules = Array.isArray(snap.modules) ? snap.modules : null
+  const modules = Array.isArray(snap.modules) && snap.modules.length ? snap.modules : null
   // Aşama 5a: belge baseline'ı — kapsam "Belge" + belge kodu (proje geri yükleme / farkı yok).
   if (snap.scope === 'document') {
     return (
       <>
-        <span
-          data-testid={`snapshot-scope-${snap.id}`}
-          className="rounded-md bg-indigo-50 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-indigo-700 dark:bg-indigo-900/40 dark:text-indigo-300"
-        >
+        <span data-testid={`snapshot-scope-${snap.id}`} className="text-xs text-ui-text-2">
           {t('bl.snap.scopeDocument')}
           {snap.document?.code ? `: ${snap.document.code}` : ''}
         </span>
         {(snap.documentVersionLabel || snap.versionLabel) && (
           <span
             data-testid={`snapshot-docversion-${snap.id}`}
-            className="rounded-md bg-emerald-50 px-1.5 py-0.5 font-mono text-[10px] font-bold text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300"
+            className="font-mono text-xs text-ui-text-2"
           >
             {snap.documentVersionLabel || snap.versionLabel}
           </span>
@@ -686,28 +776,19 @@ function ScopeBadges({ snap, t }) {
   }
   return (
     <>
-      <span
-        data-testid={`snapshot-scope-${snap.id}`}
-        className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-slate-600 dark:bg-slate-800 dark:text-slate-300"
-      >
+      <span data-testid={`snapshot-scope-${snap.id}`} className="text-xs text-ui-text-2">
         {modules
-          ? modules.map((m) => t(`module.${m}`)).join(', ')
+          ? modules.map((m) => snapshotModuleLabel(m, t)).join(', ')
           : t('snapshot.scopeProjectBadge')}
       </span>
       {/* Surum numarasi modul bazlidir: her modulun sayaci ayri ilerler. */}
       {snap.version != null && (
-        <span
-          data-testid={`snapshot-version-${snap.id}`}
-          className="rounded-md bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300"
-        >
+        <span data-testid={`snapshot-version-${snap.id}`} className="text-xs text-ui-text-2">
           {t('snapshot.versionBadge', { n: snap.version })}
         </span>
       )}
       {snap.set?.name && (
-        <span
-          data-testid={`snapshot-set-${snap.id}`}
-          className="rounded-md bg-indigo-50 px-1.5 py-0.5 text-[10px] font-bold text-indigo-700 dark:bg-indigo-900/40 dark:text-indigo-300"
-        >
+        <span data-testid={`snapshot-set-${snap.id}`} className="text-xs text-ui-text-2">
           {snap.set.name}
         </span>
       )}
@@ -719,8 +800,7 @@ function ScopeBadges({ snap, t }) {
 const isDocBaseline = (snap) => snap?.scope === 'document'
 
 function SnapshotActions({ snap, children, onScope, onView, onRestore, onEdit, busy }) {
-  const { t, lang } = useLang()
-  const en = lang === 'en'
+  const { t } = useLang()
   const controls = useRef(null)
   const doc = isDocBaseline(snap)
   const managed =
@@ -735,30 +815,31 @@ function SnapshotActions({ snap, children, onScope, onView, onRestore, onEdit, b
       <ContextActions
         label={baselineName(snap.name, t)}
         items={[
-          { key: 'scope', label: en ? 'Show Scope' : 'Kapsamı Göster', onSelect: onScope },
+          { key: 'scope', label: t('snapshot.showScope'), onSelect: onScope },
           doc
             ? snap.documentId && {
                 key: 'document',
-                label: en ? 'Open Document Baseline' : 'Doküman Anahattını Aç',
+                label: t('bl.snap.openCompare'),
                 onSelect: () => controls.current?.querySelector('a[data-baseline-link]')?.click(),
               }
             : {
                 key: 'view',
-                label: en ? 'Open Snapshot' : 'Anlık Görüntüyü Aç',
+                label: t('snapshot.view'),
                 onSelect: onView,
                 disabled: busy,
               },
           onEdit &&
             !managed && {
               key: 'edit',
-              label: en ? 'Edit Label Details' : 'Etiket Bilgilerini Düzenle',
+              label: t('snapshot.editMeta'),
               disabled: busy,
               onSelect: onEdit,
             },
           onRestore &&
             !doc && {
               key: 'restore',
-              label: en ? 'Open Restore Preview' : 'Geri Yükleme Penceresini Aç',
+              glyph: 'toBaseline',
+              label: t('snapshot.restore'),
               disabled: busy,
               separatorBefore: true,
               danger: true,
@@ -768,6 +849,41 @@ function SnapshotActions({ snap, children, onScope, onView, onRestore, onEdit, b
       />
     </div>
   )
+}
+
+const KINDS = ['all', 'baseline', 'document', 'manual', 'safety']
+const NO_PARAMS = new URLSearchParams()
+
+/** Açık sekme. Adreste `?kind=document` gibi durur, bağlantı sayfayı o sekmeyle açar. */
+function useKindFilter() {
+  const inRouter = useInRouterContext()
+  const [local, setLocal] = useState('all')
+  // Yönlendirici bağlamı bileşenin ömrü boyunca değişmez, kanca sırası kararlıdır.
+  // eslint-disable-next-line react-hooks/rules-of-hooks
+  const [params, setParams] = inRouter ? useSearchParams() : [NO_PARAMS, null]
+  if (!setParams) return [local, setLocal]
+  const kind = params.get('kind')
+  const setKind = (next) =>
+    setParams(
+      (prev) => {
+        const query = new URLSearchParams(prev)
+        if (next === 'all') query.delete('kind')
+        else query.set('kind', next)
+        return query
+      },
+      { replace: true },
+    )
+  return [KINDS.includes(kind) ? kind : 'all', setKind]
+}
+
+/** Kaydı kimin alabildiği. Kişi listesi okunamadıysa ad da "atanmamış" da yazılmaz. */
+function whoSaves(people, t) {
+  const names = people.filter((p) => p.roleKey === 'pm' && p.name).map((p) => p.name)
+  if (names.length === 0) return t(people.length ? 'snapshot.onlyLeadNone' : 'snapshot.onlyLeadAny')
+  const shown = names.slice(0, 3).join(', ')
+  return t('snapshot.onlyLead', {
+    names: names.length > 3 ? t('spec.waiting.more', { names: shown, n: names.length - 3 }) : shown,
+  })
 }
 
 export default function SnapshotsPage() {
@@ -781,7 +897,7 @@ export default function SnapshotsPage() {
     projectId,
     assignees,
   } = useApp()
-  const { t, lang } = useLang()
+  const { t } = useLang()
   const { isProjectLead } = useAuth()
   const project = useContext(ClassificationProject)
   const [scopeId, setScopeId] = useState(null)
@@ -807,7 +923,7 @@ export default function SnapshotsPage() {
   const [restoreResult, setRestoreResult] = useState(null)
   const [diffOpen, setDiffOpen] = useState(false)
   // BSL-29: tur suzgeci (hepsi | baseline | elle | guvenlik kopyasi).
-  const [kindFilter, setKindFilter] = useState('all')
+  const [kindFilter, setKindFilter] = useKindFilter()
   const [documentSearch, setDocumentSearch] = useState('')
   // DOM-15: baseline sonrasi onkosul ozeti (engellemez uyari).
   const [readiness, setReadiness] = useState(null)
@@ -967,17 +1083,17 @@ export default function SnapshotsPage() {
           ).includes(query)),
     )
   }, [kindFilter, documentTab, documentSearch, snapshots])
-  const searchHint =
-    lang === 'en' ? 'Search by document name, code or version' : 'Doküman adı, kodu veya sürümü ara'
+  const projectRecords = snapshots.filter((sn) => !isDocBaseline(sn))
+  const nothingToCompare = !loading && projectRecords.length === 0
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-3">
       {scope && (
         <Modal
           open
           onClose={() => setScopeId(null)}
           title={baselineName(scope.name, t)}
-          subtitle={lang === 'en' ? 'Record Scope' : 'Kayıt Kapsamı'}
+          subtitle={t('snapshot.recordScope')}
         >
           <div className="space-y-2 break-words text-sm text-ui-text">
             <p>
@@ -991,7 +1107,7 @@ export default function SnapshotsPage() {
                     .filter(Boolean)
                     .join(' · ')
                 : [
-                    t('snapshot.scopeProject'),
+                    t(scope.modules?.length ? 'snapshot.scopeModule' : 'snapshot.scopeProject'),
                     project?.id === projectId && project?.name,
                     scope.version != null && t('snapshot.versionBadge', { n: scope.version }),
                   ]
@@ -1003,48 +1119,69 @@ export default function SnapshotsPage() {
                 .filter(Boolean)
                 .join(' · ')}
             </p>
-            {Array.isArray(scope.modules) && (
-              <p>{scope.modules.map((m) => t(`module.${m}`)).join(', ')}</p>
+            {Array.isArray(scope.modules) && scope.modules.length > 0 && (
+              <p>{scope.modules.map((m) => snapshotModuleLabel(m, t)).join(', ')}</p>
             )}
+            {!isDocBaseline(scope) && <ProjectScopeNote />}
           </div>
         </Modal>
       )}
       {/* Başlık + Yeni snapshot butonu */}
       <div className="gx-page-bar">
-        <HeadingHelp title={t('page.snapshots.title')} help={t('page.snapshots.sub')}>
-          <h1 className="text-base font-bold text-slate-900 dark:text-white">
+        <HeadingHelp
+          title={t('page.snapshots.title')}
+          help={t(canManageSnapshots ? 'page.snapshots.sub' : 'page.snapshots.subMember')}
+        >
+          <h1 className="text-base font-bold tracking-tight text-ui-text">
             {t('page.snapshots.title')}
           </h1>
         </HeadingHelp>
-        <div className="ml-auto flex flex-wrap items-center gap-2">
-          {/* Fark raporu okuma yetkisi gerektirmez: denetim gorunumudur. */}
-          <button
-            onClick={() => setDiffOpen(true)}
-            className="btn-secondary"
-            disabled={snapshots.filter((x) => !isDocBaseline(x)).length === 0}
-            data-testid="snapshot-compare"
-          >
-            <IconMatrix size={18} className="mr-2" /> {t('snapshot.compare')}
-          </button>
-          {canManageSnapshots && (
-            <button
-              onClick={() => setModalOpen(true)}
-              className="btn-primary"
-              disabled={loading}
-              data-testid="snapshot-new"
+        {/* Hiç kayıt yokken tek iş kaydetmektir; düğmesi boş durumun içindedir. */}
+        {snapshots.length > 0 && (
+          <div className="ml-auto flex items-center gap-2">
+            {/* Fark raporu okuma yetkisi gerektirmez: denetim gorunumudur. */}
+            {nothingToCompare && (
+              <span id="snapshot-compare-why" className="text-[13px] text-ui-text-2 max-sm:sr-only">
+                {t('snapshot.compareNeedsOne')}
+              </span>
+            )}
+            <Button
+              onClick={() => setDiffOpen(true)}
+              disabled={projectRecords.length === 0}
+              aria-describedby={nothingToCompare ? 'snapshot-compare-why' : undefined}
+              data-testid="snapshot-compare"
+              data-icon-only=""
             >
-              <IconPlus size={18} className="mr-2" /> {t('snapshot.new')}
-            </button>
-          )}
-        </div>
+              <BAR_ICONS.compare size={16} />
+              <span className="max-sm:sr-only">{t('snapshot.compare')}</span>
+            </Button>
+            {canManageSnapshots && (
+              <Button
+                variant="soft"
+                onClick={() => setModalOpen(true)}
+                disabled={loading}
+                data-testid="snapshot-new"
+                data-icon-only=""
+              >
+                <IconPlus size={16} />
+                <span className="max-sm:sr-only">{t('snapshot.new')}</span>
+              </Button>
+            )}
+          </div>
+        )}
       </div>
+      {!canManageSnapshots && (
+        <p className="text-[13px] text-ui-text-2" data-testid="snapshot-only-lead">
+          {whoSaves(assignees || [], t)}
+        </p>
+      )}
 
       {/* DOM-15: baseline on kosul ozeti — engellemez, yalnizca bilgilendirir. */}
       {readiness && (
         <div
           role="status"
           data-testid="snapshot-readiness"
-          className="flex items-start justify-between gap-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200"
+          className="flex items-start justify-between gap-3 rounded-xl bg-ui-warn-bg px-4 py-3 text-[13px] text-ui-text"
         >
           <div>
             <p className="font-semibold">{t('snapshot.readinessTitle')}</p>
@@ -1055,7 +1192,7 @@ export default function SnapshotsPage() {
                 </li>
               ))}
             </ul>
-            <p className="mt-1 text-xs opacity-80">{t('snapshot.readinessHint')}</p>
+            <p className="mt-1 text-xs text-ui-text-2">{t('snapshot.readinessHint')}</p>
           </div>
           <button
             type="button"
@@ -1063,36 +1200,26 @@ export default function SnapshotsPage() {
             aria-label={t('common.close')}
             onClick={() => setReadiness(null)}
           >
-            ×
+            <Mark>×</Mark>
           </button>
         </div>
       )}
 
       {/* Tur suzgeci (BSL-29) */}
       {snapshots.length > 0 && (
-        <TabList
+        <Tabs
           idPrefix="snap-kind"
           ariaLabel={t('snapshot.kindFilterLabel')}
           value={kindFilter}
           onChange={setKindFilter}
-          className="flex flex-wrap gap-2"
+          className={TAB_STRIP}
           testIdPrefix="snapshot-filter-"
-          tabClassName={(active) =>
-            'inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold transition-colors ' +
-            (active
-              ? 'border-brand-500 bg-brand-50 text-brand-700 dark:border-brand-400 dark:bg-brand-900/30 dark:text-brand-300'
-              : 'border-slate-200 text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800')
-          }
-          tabs={['all', 'baseline', 'document', 'manual', 'safety'].map((k) => ({
+          tabs={KINDS.map((k) => ({
             key: k,
             content: (
               <>
-                {k === 'document'
-                  ? lang === 'en'
-                    ? 'Documents'
-                    : 'Dokümanlar'
-                  : t(`snapshot.kind.${k}`)}
-                <Pill>{kindCounts[k]}</Pill>
+                {t(`snapshot.kind.${k}`)}
+                <span className="ml-2 tabular-nums">{kindCounts[k]}</span>
               </>
             ),
           }))}
@@ -1101,81 +1228,78 @@ export default function SnapshotsPage() {
 
       {/* Snapshot listesi */}
       <div className="card overflow-hidden">
-        {documentTab && (
-          <div className="flex flex-wrap items-center gap-3 border-b border-ui-line px-4 py-3">
-            <input
+        {documentTab && snapshots.length > 0 && (
+          <div className="flex min-h-11 flex-wrap items-center gap-3 border-b border-ui-line px-4 py-1.5">
+            <Input
               type="search"
-              className="min-w-0 w-full max-w-sm rounded-lg border border-ui-line bg-ui-bg px-3 py-2 text-sm"
-              aria-label={searchHint}
-              placeholder={searchHint}
+              className="min-w-0 sm:max-w-xs"
+              aria-label={t('snapshot.docSearch')}
+              placeholder={t('snapshot.docSearch')}
               value={documentSearch}
               onChange={(event) => setDocumentSearch(event.target.value)}
             />
-            <span className="text-xs text-ui-text-2" role="status">
-              {visibleSnapshots.length}{' '}
-              {lang === 'en' ? 'saved document versions' : 'kayıtlı doküman sürümü'}
+            <span className="ml-auto text-[13px] text-ui-text-2" role="status">
+              {t('snapshot.docCount', { n: visibleSnapshots.length })}
             </span>
           </div>
         )}
-        {snapshots.length === 0 ? (
-          <div className="flex flex-col items-center justify-center gap-3 py-16 text-slate-400">
-            <IconHistory size={40} />
-            <h3 className="text-lg font-semibold text-slate-600 dark:text-slate-300">
-              {t('snapshot.emptyTitle')}
-            </h3>
-            <p className="text-sm max-w-md text-center">{t('snapshot.emptyDesc')}</p>
-            {canManageSnapshots && (
-              <button onClick={() => setModalOpen(true)} className="btn-primary mt-4">
-                <IconPlus size={18} className="mr-2" /> {t('snapshot.new')}
-              </button>
-            )}
-          </div>
+        {snapshots.length === 0 && loading ? (
+          <SkeletonRows label={t('app.loading')} />
+        ) : snapshots.length === 0 ? (
+          <EmptyState
+            icon={<IconHistory size={32} />}
+            title={t('snapshot.emptyTitle')}
+            hint={t(canManageSnapshots ? 'snapshot.emptyDesc' : 'snapshot.emptyDescMember')}
+            action={
+              canManageSnapshots && (
+                <Button variant="primary" onClick={() => setModalOpen(true)}>
+                  <IconPlus size={16} /> {t('snapshot.new')}
+                </Button>
+              )
+            }
+          />
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full">
-              <thead className="bg-slate-50 dark:bg-slate-800/50 border-b border-slate-200 dark:border-slate-700">
-                <tr>
-                  <th className="px-6 py-3 text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+          <div className="relative overflow-x-auto">
+            <table className={TABLE}>
+              <thead className="border-b border-ui-line text-xs">
+                <tr className="h-9">
+                  <th scope="col" className={TH}>
                     {t('snapshot.thName')}
                   </th>
-                  <th className="px-6 py-3 text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+                  <th scope="col" className={TH}>
                     <EnTerm text={t('snapshot.thLabel')} />
                   </th>
-                  <th className="px-6 py-3 text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+                  <th scope="col" className={TH}>
                     {t('snapshot.thCreatedBy')}
                   </th>
-                  <th className="px-6 py-3 text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+                  <th scope="col" className={TH}>
                     {t('snapshot.thCreatedAt')}
                   </th>
-                  <th className="px-6 py-3 text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+                  <th scope="col" className={TH}>
                     {t('snapshot.thItems')}
                   </th>
-                  <th className="px-6 py-3 text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider text-right pr-6">
+                  <th scope="col" className={`text-right ${TH}`}>
                     {t('snapshot.thActions')}
                   </th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-200 dark:divide-slate-700">
+              <tbody className="divide-y divide-ui-line">
                 {visibleSnapshots.length === 0 && (
                   <tr>
                     <td
                       colSpan={6}
                       data-testid="snapshot-filter-empty"
-                      className="px-6 py-8 text-center text-sm text-slate-400"
+                      className="px-4 py-10 text-center text-[13px] text-ui-text-2"
                     >
                       {t('snapshot.filterEmpty')}
                     </td>
                   </tr>
                 )}
                 {visibleSnapshots.map((snap) => (
-                  <tr
-                    {...actionTarget}
-                    key={snap.id}
-                    className="hover:bg-slate-50 dark:hover:bg-slate-800/50"
-                  >
-                    <td className="px-6 py-4">
+                  <tr {...actionTarget} key={snap.id} className="hover:bg-ui-surface-2">
+                    <td className={TD}>
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-medium text-slate-900 dark:text-white">
+                        <span className="font-semibold text-ui-text">
                           {baselineName(snap.name, t)}
                         </span>
                         {/* Baseline ROZETI: resmi kayitlari siradan ara
@@ -1183,13 +1307,18 @@ export default function SnapshotsPage() {
                         {snap.isBaseline && (
                           <span
                             data-testid={`snapshot-baseline-${snap.id}`}
-                            className="inline-flex items-center gap-1 rounded-md bg-brand-50 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-brand-700 dark:bg-brand-900/40 dark:text-brand-300"
+                            className="inline-flex items-center gap-1 text-xs text-ui-text-2"
                           >
                             <IconLock size={11} /> <EnTerm text={t('snapshot.baselineBadge')} />
                           </span>
                         )}
+                        {kindOf(snap) === 'manual' && (
+                          <span className="text-xs text-ui-text-2">
+                            {t('snapshot.kind.manual')}
+                          </span>
+                        )}
                         {snap.kind === 'safety' && (
-                          <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+                          <span className="text-xs text-ui-text-2">
                             {t('snapshot.safetyBadge')}
                           </span>
                         )}
@@ -1203,49 +1332,41 @@ export default function SnapshotsPage() {
                             tab: 'detail',
                           })}
                           newTab={false}
-                          className="mt-1 inline-block text-sm font-semibold text-ui-accent-soft-fg hover:underline"
+                          className="mt-1 inline-block text-[13px] text-ui-accent-soft-fg hover:underline"
                         >
-                          {snap.document?.title ||
-                            (lang === 'en' ? 'Open Saved Version' : 'Kayıtlı Sürümü Aç')}
+                          {snap.document?.title || t('snapshot.openVersion')}
                         </BlLink>
                       )}
                       {snap.description && (
-                        <div className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                          {snap.description}
-                        </div>
+                        <div className="mt-0.5 text-xs text-ui-text-2">{snap.description}</div>
                       )}
                       {snap.reason && (
-                        <div className="mt-0.5 text-xs italic text-slate-400">
-                          {t('snapshot.reasonPrefix')}: {snap.reason}
+                        <div className="mt-0.5 text-xs text-ui-text-2">
+                          {t('snapshot.reasonPrefix')}: {fixedReason(snap.reason, t)}
                         </div>
                       )}
-                      <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                      <div className="text-xs text-ui-text-2 mt-0.5">
                         {t('snapshot.snapshotId', { id: snap.id.slice(0, 8) })}
                       </div>
                     </td>
-                    <td className="px-6 py-4 text-sm">
-                      {snap.label ? (
-                        <span className="font-mono font-semibold text-brand-700 dark:text-brand-300">
-                          {snap.label}
-                        </span>
-                      ) : (
-                        dash
-                      )}
+                    <td className={TD}>
+                      {snap.label ? <span className="font-mono">{snap.label}</span> : dash}
                     </td>
-                    <td className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">
-                      {creatorName(snap.createdBy)}
+                    <td className={TD}>
+                      {/* Yayımlayanın adını sürümün kendi sayfası, görebilene yazar. */}
+                      {isDocBaseline(snap) && snap.kind !== 'safety'
+                        ? dash
+                        : creatorName(snap.createdBy)}
                     </td>
-                    <td className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400 whitespace-nowrap">
-                      {formatDateTime(snap.createdAt)}
-                    </td>
-                    <td className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">
+                    <td className={`whitespace-nowrap ${TD}`}>{formatDateTime(snap.createdAt)}</td>
+                    <td className={TD}>
                       {typeof (snap.itemsTotal ?? snap.items?.length) === 'number' ? (
-                        <Pill>{snap.itemsTotal ?? snap.items.length}</Pill>
+                        <span className="tabular-nums">{snap.itemsTotal ?? snap.items.length}</span>
                       ) : (
                         dash
                       )}
                     </td>
-                    <td className="px-6 py-4 text-right pr-6">
+                    <td className={TD_TOOL}>
                       <SnapshotActions
                         snap={snap}
                         busy={busy || viewing}
@@ -1282,7 +1403,7 @@ export default function SnapshotsPage() {
                             className="btn-ghost btn-sm"
                             title={t('snapshot.view')}
                           >
-                            <IconEye size={17} />
+                            <IconEye size={16} />
                           </button>
                         )}
                         {canRestore && !isDocBaseline(snap) && (
@@ -1293,7 +1414,7 @@ export default function SnapshotsPage() {
                             data-testid={`snapshot-restore-${snap.id}`}
                             disabled={busy || viewing}
                           >
-                            <IconReset size={17} />
+                            <IconReset size={16} />
                           </button>
                         )}
                         {canManageSnapshots && (
@@ -1303,19 +1424,19 @@ export default function SnapshotsPage() {
                             title={t('snapshot.editMeta')}
                             data-testid={`snapshot-edit-${snap.id}`}
                           >
-                            <IconEdit size={17} />
+                            <IconEdit size={16} />
                           </button>
                         )}
                         {canManageSnapshots && (
                           <button
                             onClick={() => handleDelete(snap)}
-                            className="btn-ghost btn-sm text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-900/20"
+                            className="btn-ghost btn-sm"
                             title={
                               snap.isBaseline ? t('snapshot.deleteBaseline') : t('snapshot.delete')
                             }
                             data-testid={`snapshot-delete-${snap.id}`}
                           >
-                            <IconTrash size={17} />
+                            <IconTrash size={16} />
                           </button>
                         )}
                       </SnapshotActions>
@@ -1339,21 +1460,22 @@ export default function SnapshotsPage() {
         maxWidth="max-w-lg"
         footer={
           <div className="flex items-center justify-end gap-3">
-            <button onClick={closeForm} className="btn-secondary">
-              {t('common.cancel')}
-            </button>
             <button
               onClick={handleCreate}
               disabled={busy || !form.name.trim()}
               className="btn-primary"
               data-testid="snapshot-create-submit"
             >
-              {t('common.create')}
+              {t(form.isBaseline ? 'snapshot.createLocked' : 'snapshot.new')}
+            </button>
+            <button onClick={closeForm} className="btn-secondary">
+              {t('common.cancel')}
             </button>
           </div>
         }
       >
         <div className="space-y-4">
+          <ProjectScopeNote warn />
           <div>
             <label
               htmlFor="snap-f1"
@@ -1525,7 +1647,7 @@ export default function SnapshotsPage() {
       <DiffModal
         open={diffOpen}
         onClose={() => setDiffOpen(false)}
-        snapshots={snapshots.filter((x) => !isDocBaseline(x))}
+        snapshots={projectRecords}
         projectId={projectId}
         t={t}
       />
@@ -1747,13 +1869,7 @@ function BaselineMetaModal({ open, snapshot, onClose, onSave, t }) {
 //  Uygulamadan ONCE ne olacagini gosterir: kac kayit eklenecek / guncellenecek
 //  / silinecek. Onizleme sunucuda da SALT OKUNURDUR (hicbir sey yazmaz).
 // ============================================================================
-const PREVIEW_ROWS = [
-  { key: 'requirement', labelKey: 'diff.entity.requirement' },
-  { key: 'testcase', labelKey: 'diff.entity.testcase' },
-  { key: 'link', labelKey: 'diff.entity.link' },
-  { key: 'glossary', labelKey: 'diff.entity.glossary' },
-  { key: 'attributeDef', labelKey: 'diff.entity.attributeDef' },
-]
+const PREVIEW_ROWS = ['requirement', 'testcase', 'link', 'glossary', 'attributeDef', 'component']
 
 // Onizleme SALT OKUNURDUR: kullanici onaylamadan hicbir sey yazilmaz.
 // "Yalnizca secili kayitlar" secenegi KISMI geri yuklemedir — o durumda
@@ -1767,14 +1883,53 @@ function notRestoredReasonText(reason, t) {
   return text === key ? String(reason) : text
 }
 
+/** Kodu ya da parça numarasını tutan kaydın tanınacağı ad. */
+function holderName({ field, holder }, t) {
+  const title = holder.title ? `“${truncate(holder.title, 60)}”` : ''
+  if (field !== 'text_id' && holder.label) return [holder.label, title].filter(Boolean).join(' ')
+  // Kod çakışmasında öteki kaydın kodu da aynıdır, kaydı başlığı tanıtır.
+  const type = snapshotTypeLabel(holder.entityType, t).toLocaleLowerCase(t('lang.code'))
+  return title || t('snapshot.conflict.other', { type })
+}
+
+function RestoreConflicts({ conflicts, partial, t }) {
+  return (
+    <div
+      id="restore-conflicts"
+      role="status"
+      data-testid="restore-conflicts"
+      className="rounded-md border border-ui-warn/40 bg-ui-warn-bg px-3 py-2 text-[13px] text-ui-text"
+    >
+      <p className="font-semibold">
+        {t(partial ? 'snapshot.conflict.picked' : 'snapshot.conflict.all')}
+      </p>
+      <ul className="mt-1 max-h-40 list-disc space-y-1 overflow-y-auto pl-5">
+        {conflicts.map((c) => (
+          <li key={`${c.entityId}-${c.field}-${c.holder.id}`} data-testid="restore-conflict">
+            {t(
+              `snapshot.conflict.${c.field === 'text_id' ? 'code' : 'part'}${c.holder.inTrash ? 'InTrash' : ''}`,
+              { value: c.value, record: c.label, holder: holderName(c, t) },
+            )}
+          </li>
+        ))}
+      </ul>
+      {!partial && (
+        <p className="mt-1">
+          {t('snapshot.conflict.skip', { option: t('snapshot.restorePartial') })}
+        </p>
+      )}
+    </div>
+  )
+}
+
 function RestorePreviewModal({ open, data, onClose, onConfirm, t }) {
   const [partial, setPartial] = useState(false)
   const [picked, setPicked] = useState([])
-  const [loadedId, setLoadedId] = useState(null)
+  const [loaded, setLoaded] = useState(null)
 
-  // Modal her yeni snapshot icin sifirdan acilir.
-  if (open && data && loadedId !== data.snap.id) {
-    setLoadedId(data.snap.id)
+  // Pencere her açılışta sıfırdan gelir. Önceki önizlemenin seçimi yeni plana taşınmaz.
+  if (open && data && loaded !== data) {
+    setLoaded(data)
     setPartial(false)
     setPicked([])
   }
@@ -1787,7 +1942,16 @@ function RestorePreviewModal({ open, data, onClose, onConfirm, t }) {
   const selectable = (plan.entries || []).filter((e) => e.action !== 'delete')
   const toggle = (id) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]))
   const totals = partial ? { added: 0, updated: picked.length, deleted: 0 } : plan.totals
-  const confirmDisabled = partial && picked.length === 0
+  // Uygulama bu kayıtlarda 409 verir. Kısmi seçimde yalnız işaretli kayıtlar sayılır, çakıştığı kayıt da
+  // seçilince numarasını bırakan satır düşer.
+  const conflicts = partial
+    ? (plan.partialConflicts || []).filter(
+        (c) => picked.includes(c.entityId) && !(c.freedIfPicked && picked.includes(c.holder.id)),
+      )
+    : plan.conflicts || []
+  const blocked = conflicts.length > 0
+  const confirmDisabled = plan.empty === true || blocked || (partial && picked.length === 0)
+  const en = t('lang.code') === 'en'
 
   return (
     <Modal
@@ -1805,6 +1969,7 @@ function RestorePreviewModal({ open, data, onClose, onConfirm, t }) {
             onClick={() => onConfirm(partial ? picked : null)}
             className="btn-primary disabled:opacity-60"
             disabled={confirmDisabled}
+            aria-describedby={blocked ? 'restore-conflicts' : undefined}
             data-testid="restore-confirm"
           >
             {t('snapshot.restoreContinue')}
@@ -1816,6 +1981,7 @@ function RestorePreviewModal({ open, data, onClose, onConfirm, t }) {
       }
     >
       <div className="space-y-4">
+        {blocked && !partial && <RestoreConflicts conflicts={conflicts} t={t} />}
         <p className="text-sm text-slate-600 dark:text-slate-300">{t('snapshot.restoreExplain')}</p>
 
         {/* Geri yukleme sonrasi hiyerarsi tutarsizligi onizlemesi (uyari) */}
@@ -1826,15 +1992,23 @@ function RestorePreviewModal({ open, data, onClose, onConfirm, t }) {
           className="rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600 dark:bg-slate-800 dark:text-slate-300"
           data-testid="restore-scope"
         >
-          {Array.isArray(plan.modules)
+          {Array.isArray(plan.modules) && plan.modules.length
             ? t('snapshot.restoreScopeModule', {
-                modules: plan.modules.map((m) => t(`module.${m}`)).join(', '),
+                modules: plan.modules.map((m) => snapshotModuleLabel(m, t)).join(', '),
               })
             : t('snapshot.restoreScopeProject')}
           {plan.externalLinks > 0 &&
             ` · ${t('snapshot.restoreExternalLinks', { n: plan.externalLinks })}`}
+          <ProjectScopeNote />
         </div>
 
+        {plan.empty === true && (
+          <p role="status" data-testid="restore-empty">
+            {en
+              ? 'No changes to restore within this scope.'
+              : 'Bu kapsamda geri yüklenecek değişiklik yok.'}
+          </p>
+        )}
         <div className="grid grid-cols-3 gap-2 text-center" data-testid="restore-totals">
           <div className="rounded-lg bg-emerald-50 px-3 py-2 dark:bg-emerald-900/30">
             <div className="text-lg font-bold text-emerald-700 dark:text-emerald-300">
@@ -1873,12 +2047,13 @@ function RestorePreviewModal({ open, data, onClose, onConfirm, t }) {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {PREVIEW_ROWS.map((row) => {
-                const cell = plan.summary[row.key] || { added: 0, updated: 0, deleted: 0 }
+              {PREVIEW_ROWS.map((type) => {
+                if (type === 'component' && !plan.summary[type]) return null
+                const cell = plan.summary[type] || { added: 0, updated: 0, deleted: 0 }
                 return (
-                  <tr key={row.key} data-testid={`restore-row-${row.key}`}>
+                  <tr key={type} data-testid={`restore-row-${type}`}>
                     <td className="px-3 py-1.5 text-slate-700 dark:text-slate-200">
-                      {t(row.labelKey)}
+                      {snapshotTypeLabel(type, t)}
                     </td>
                     <td className="px-3 py-1.5 text-center tabular-nums">{cell.added}</td>
                     <td className="px-3 py-1.5 text-center tabular-nums">{cell.updated}</td>
@@ -1897,6 +2072,7 @@ function RestorePreviewModal({ open, data, onClose, onConfirm, t }) {
               type="checkbox"
               className="mt-0.5"
               checked={partial}
+              disabled={plan.empty === true}
               onChange={(e) => setPartial(e.target.checked)}
               data-testid="restore-partial-toggle"
             />
@@ -1932,7 +2108,7 @@ function RestorePreviewModal({ open, data, onClose, onConfirm, t }) {
                       data-testid={`restore-pick-${entry.entityId}`}
                     />
                     <span className="font-mono text-xs font-semibold text-slate-500 dark:text-slate-400">
-                      {t(`diff.entity.${entry.entityType}`)}
+                      {snapshotTypeLabel(entry.entityType, t)}
                     </span>
                     <span className="min-w-0 truncate text-slate-700 dark:text-slate-200">
                       {entry.label}
@@ -1943,6 +2119,11 @@ function RestorePreviewModal({ open, data, onClose, onConfirm, t }) {
                   </label>
                 ))
               )}
+            </div>
+          )}
+          {blocked && partial && (
+            <div className="mt-2">
+              <RestoreConflicts conflicts={conflicts} partial t={t} />
             </div>
           )}
         </div>
@@ -1973,11 +2154,13 @@ function RestorePreviewModal({ open, data, onClose, onConfirm, t }) {
                 >
                   {entry.entityType && (
                     <span className="font-mono font-semibold text-rose-700 dark:text-rose-300">
-                      {t(`diff.entity.${entry.entityType}`)}
+                      {snapshotTypeLabel(entry.entityType, t)}
                     </span>
                   )}
                   <span className="text-slate-800 dark:text-slate-100">
-                    {entry.label || entry.text_id || entry.entityId || entry.id}
+                    {entry.label === entry.entityType && !entry.entityId
+                      ? null
+                      : entry.label || entry.text_id || entry.entityId || entry.id}
                   </span>
                   <span className="text-rose-700 dark:text-rose-300">
                     {notRestoredReasonText(entry.reason, t)}
@@ -2058,12 +2241,20 @@ function DiffModal({ open, onClose, snapshots, projectId, t }) {
     () => filterEntries(diff?.entries, { status, entityType, query }),
     [diff, status, entityType, query],
   )
+  const comparedTypes = useMemo(
+    () => [
+      ...new Set([
+        ...DIFF_ENTITY_TYPES.map((e) => e.key),
+        ...(diff?.entries || []).map((e) => e.entityType),
+      ]),
+    ],
+    [diff],
+  )
 
-  const labelOf = (key) => {
-    const entity = DIFF_ENTITY_TYPES.find((e) => e.key === key)
-    if (entity) return t(entity.labelKey)
-    return t(`diff.status.${key}`)
-  }
+  const labelOf = (key) =>
+    ['added', 'removed', 'changed'].includes(key)
+      ? t(`diff.status.${key}`)
+      : snapshotTypeLabel(key, t)
 
   const summaryText = diff
     ? t('diff.summary', {
@@ -2074,13 +2265,12 @@ function DiffModal({ open, onClose, snapshots, projectId, t }) {
     : ''
 
   const headers = [t('diff.thEntity'), t('diff.thRecord'), t('diff.thStatus'), t('diff.thChanges')]
+  const fieldName = (key, type) => fieldLabel(key, t, type)
   const baseName = () =>
-    `fark-${slugifyLabel(nameOf(from))}-${slugifyLabel(nameOf(to))}-${new Date()
-      .toISOString()
-      .slice(0, 10)}`
+    `fark-${slugifyLabel(nameOf(from))}-${slugifyLabel(nameOf(to))}-${localDay()}`
 
   const exportCsv = () => {
-    const csv = diffToCsv(diff, { headers, labelOf, emptyLabel: t('diff.empty') })
+    const csv = diffToCsv(diff, { headers, labelOf, fieldName, emptyLabel: t('diff.empty') })
     download(new Blob([csv], { type: 'text/csv;charset=utf-8;' }), `${baseName()}.csv`)
   }
 
@@ -2094,6 +2284,7 @@ function DiffModal({ open, onClose, snapshots, projectId, t }) {
       headers,
       diff,
       labelOf,
+      fieldName,
       emptyLabel: t('diff.empty'),
     })
     const win = window.open('', '_blank')
@@ -2119,6 +2310,7 @@ function DiffModal({ open, onClose, snapshots, projectId, t }) {
   return (
     <Modal open={open} onClose={onClose} title={t('diff.title')} help={t('diff.sub')} fullScreen>
       <div className="space-y-4">
+        <ProjectScopeNote />
         {/* Taraf secimi */}
         <div className="flex flex-wrap items-end gap-3">
           <label className="flex-1 min-w-[12rem]">
@@ -2207,15 +2399,16 @@ function DiffModal({ open, onClose, snapshots, projectId, t }) {
                 data-testid="diff-entity-filter"
               >
                 <option value="all">{t('diff.allEntities')}</option>
-                {DIFF_ENTITY_TYPES.map((e) => (
-                  <option key={e.key} value={e.key}>
-                    {t(e.labelKey)}
+                {comparedTypes.map((type) => (
+                  <option key={type} value={type}>
+                    {snapshotTypeLabel(type, t)}
                   </option>
                 ))}
               </select>
               <input
                 className="input !py-1 text-xs"
                 placeholder={t('diff.search')}
+                aria-label={t('diff.search')}
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 data-testid="diff-search"
@@ -2255,7 +2448,11 @@ function DiffModal({ open, onClose, snapshots, projectId, t }) {
                         className="px-3 py-10 text-center text-slate-500 dark:text-slate-400"
                         data-testid="diff-empty"
                       >
-                        {t('diff.noChanges')}
+                        {diff.entries?.length
+                          ? t('diff.noChanges')
+                          : t('lang.code') === 'en'
+                            ? 'No differences in the compared records.'
+                            : 'Karşılaştırılan kayıtlarda fark yok.'}
                       </td>
                     </tr>
                   )}
@@ -2294,21 +2491,34 @@ function DiffModal({ open, onClose, snapshots, projectId, t }) {
                         ) : (
                           <ul className="space-y-0.5">
                             {entry.fields.map((f) => (
-                              <li key={f.field}>
-                                <span className="font-semibold">
-                                  {fieldLabel(f.field, t, entry.entityType)}
+                              <li key={f.field} className="break-words">
+                                <span
+                                  className="font-semibold"
+                                  title={rawFieldName(f.field, entry.entityType)}
+                                >
+                                  {fieldName(f.field, entry.entityType)}
                                 </span>
                                 :{' '}
-                                <span className="text-rose-600 line-through dark:text-rose-400">
-                                  {formatDiffValue(auditValueLabel(null, f.field, f.from, t), {
-                                    emptyLabel: t('diff.empty'),
-                                  })}
-                                </span>{' '}
-                                <span className="text-emerald-600 dark:text-emerald-400">
-                                  {formatDiffValue(auditValueLabel(null, f.field, f.to, t), {
-                                    emptyLabel: t('diff.empty'),
-                                  })}
-                                </span>
+                                {entry.status !== 'added' && (
+                                  <span
+                                    className={
+                                      entry.status === 'changed'
+                                        ? 'text-rose-600 line-through dark:text-rose-400'
+                                        : 'text-rose-700 dark:text-rose-300'
+                                    }
+                                  >
+                                    {formatDiffValue(auditValueLabel(null, f.field, f.from, t), {
+                                      emptyLabel: t('diff.empty'),
+                                    })}
+                                  </span>
+                                )}{' '}
+                                {entry.status !== 'removed' && (
+                                  <span className="text-emerald-700 dark:text-emerald-400">
+                                    {formatDiffValue(auditValueLabel(null, f.field, f.to, t), {
+                                      emptyLabel: t('diff.empty'),
+                                    })}
+                                  </span>
+                                )}
                               </li>
                             ))}
                           </ul>

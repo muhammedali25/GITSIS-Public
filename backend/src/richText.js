@@ -102,6 +102,10 @@ function parseAttrs(src) {
   return out;
 }
 
+// Inert Word table metadata only. No arbitrary CSS or source XML is stored.
+export const validDocxFill = (v) => typeof v === 'string' && /^[A-F0-9]{6}$/.test(v);
+export const validDocxGrid = (v) => typeof v === 'string' && /^(?:[2-9]|[1-8]\d|9[0-6]):[A-F0-9]{6}$/.test(v);
+
 function parseStyle(src) {
   const out = {};
   for (const decl of String(src || '').split(';')) {
@@ -250,6 +254,7 @@ function refLabel(ctx, kind, id, nodeId) {
 /**
  * @param {string} input  sanitize edilmis (veya duz metin) aciklama
  * @param {{ images?: { count:number, bytes:number, maxCount:number, maxBytes:number },
+ *           captionIndexOnly?: boolean,
  *           files?: Map<string, { data: Buffer } | null>,
  *           refs?: { items?: Map, docs?: Map, nodes?: Map } }} [ctx]
  *   images: tum export boyunca PAYLASILAN gorsel butcesi (asilirsa gorsel yerine metin).
@@ -389,6 +394,7 @@ export function parseRichText(input, ctx = {}) {
       else {
         flush();
         const t = { caption: null, colWidths: [], rows: [] };
+        if (validDocxGrid(attrs['data-docx-grid'])) t.docxGrid = attrs['data-docx-grid'];
         tables.push({ table: t, section: 'tbody', row: null, outer: sink() });
       }
     } else if (
@@ -400,14 +406,27 @@ export function parseRichText(input, ctx = {}) {
       flush();
       const s = sink();
       if (closing) s.listStack.pop();
-      else s.listStack.push({ ordered: tag === 'ol', count: Number(attrs.start) > 0 ? Number(attrs.start) - 1 : 0 });
+      else
+        s.listStack.push({
+          ordered: tag === 'ol',
+          type: /^[aAiI]$/.test(attrs.type || '') ? attrs.type : null,
+          restart: Number(attrs.start) > 1,
+          count: /^\d{1,4}$/.test(attrs.start || '') && Number(attrs.start) > 0 ? Number(attrs.start) - 1 : 0,
+        });
     } else if (tag === 'li') {
       flush();
       const s = sink();
       if (!closing) {
         const top = s.listStack[s.listStack.length - 1] || { ordered: false, count: 0 };
         top.count += 1;
-        s.pendingList = { ordered: top.ordered, level: Math.max(1, s.listStack.length), n: top.count };
+        s.pendingList = {
+          ordered: top.ordered,
+          level: Math.max(1, s.listStack.length),
+          n: top.count,
+          ...(top.ordered && top.type ? { type: top.type } : {}),
+          ...(top.ordered && top.restart ? { restart: true } : {}),
+        };
+        top.restart = false;
       } else {
         s.pendingList = null;
       }
@@ -507,12 +526,13 @@ export function parseRichText(input, ctx = {}) {
     const cell = {
       header: tag === 'th',
       colspan: Math.min(100, Math.max(1, Number(attrs.colspan) || 1)),
-      rowspan: Math.min(100, Math.max(1, Number(attrs.rowspan) || 1)),
+      rowspan: Math.min(2000, Math.max(1, Number(attrs.rowspan) || 1)),
       blocks: [],
     };
     if (st['text-align'] && /^(left|right|center|justify)$/.test(st['text-align'])) cell.align = st['text-align'];
     if (st['vertical-align'] && /^(top|middle|bottom)$/.test(st['vertical-align'])) cell.valign = st['vertical-align'];
     if (st.width) cell.width = st.width;
+    if (validDocxFill(attrs['data-docx-fill'])) cell.docxFill = attrs['data-docx-fill'];
     top.row.cells.push(cell);
     top.cell = cell;
     sinks.push(newSink());
@@ -529,7 +549,10 @@ export function parseRichText(input, ctx = {}) {
   }
 
   function handleImage(attrs) {
-    const placeholder = (label = '[görsel]') => pushRun({ text: label, italic: true });
+    // A caption still belongs to this position when the image is unavailable.
+    // The outline pass needs only the position, never the file or its bytes.
+    const placeholder = (label = '[görsel]') => pushRun({ text: label, italic: true, imagePlaceholder: true });
+    if (ctx.captionIndexOnly) return placeholder();
     let data;
     let fileId = null;
     if (attrs['data-file-id']) {
@@ -566,7 +589,7 @@ export function parseRichText(input, ctx = {}) {
     }
     const image = { ext: info.ext, mime: info.mime, data, cx: Math.max(1, w), cy: Math.max(1, h) };
     if (fileId) image.fileId = fileId;
-    if (attrs['data-gitsis-diagram'] && attrs.alt) image.alt = attrs.alt.slice(0, 300);
+    if (attrs.alt) image.alt = attrs.alt.slice(0, 300).replace(/[\ud800-\udbff]$/, '');
     pushRun({ image });
   }
 }

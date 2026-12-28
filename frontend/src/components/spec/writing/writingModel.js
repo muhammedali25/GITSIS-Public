@@ -5,9 +5,14 @@
 //  YENİDEN YAZILMAZ: yalnız önceden bilinen nedenler (onay kilidi, başkasının düzenleme kilidi,
 //  `POST /editability` yanıtı) blok atlatmak için kullanılır; asıl sınır yazma isteğidir.
 // ============================================================================
+import { tadOutline } from '../tadModel.js'
+import { attachStepFields, stepAttributes } from '../tadSteps.js'
+import { isTadRich, tadHtml, tadStored } from '../tadText.js'
+import { textIdChange } from '../../../utils/textIdChange.js'
 import { insertPlacement, placementAllowsKind, insertTypesFor } from '../documentModel.js'
-import { DEFAULT_VERIFICATION_METHOD } from '../../../utils/testVerification.js'
+import { DEFAULT_VERIFICATION_METHOD, stepsToForm } from '../../../utils/testVerification.js'
 import { canonicalPlannedMethods, joinPlannedMethods } from '../../../utils/plannedMethods.js'
+import { isBlankHtml } from '../../../utils/richDom.js'
 
 export const WRITING_KINDS = ['heading', 'text', 'clause', 'requirement', 'testItem']
 
@@ -52,13 +57,20 @@ export function versionOfNode(node, reqRow = null) {
  * Kayıttan hemen sonra, belge yeniden yüklenene kadar bloğun anlık görüntüsü: kaydedilen alanlar ve yeni sürüm.
  * Hemen geri dönülen bloğun eski sürümle açılıp kendi kaydına karşı 409 almasını önler.
  */
-export function applyFieldsToNode(node, fields, version) {
+export function applyFieldsToNode(node, input, version) {
+  const fields = { ...input }
+  delete fields.expectedTextId
   if (!node) return node
   const v = version === undefined ? {} : { version }
   if (node.kind === 'requirement')
     return { ...node, requirement: { ...(node.requirement || {}), ...fields, ...v } }
-  if (node.kind === 'testItem')
-    return { ...node, testCase: { ...(node.testCase || {}), ...fields, ...v } }
+  if (node.kind === 'testItem') {
+    const tc = { ...node.testCase, ...fields, ...v }
+    // Notes are a patch. Link operations and their tokens are never test fields.
+    if (fields.attributes) tc.attributes = { ...node.testCase?.attributes, ...fields.attributes }
+    delete tc.tadLinks
+    return { ...node, testCase: tc }
+  }
   return { ...node, ...fields, ...v }
 }
 
@@ -165,8 +177,114 @@ export function initialValues(node) {
     description: node?.kind === 'testItem' ? tc?.description || '' : r?.description || '',
     method: canonicalPlannedMethods(r?.plannedVerificationMethod),
     testMethod: tc?.verificationMethod || DEFAULT_VERIFICATION_METHOD,
+    preconditions: tc?.preconditions || '',
+    ...(node?.tadNumber ? { tad: { ...tc?.attributes } } : {}),
     steps: tc?.steps || [],
   }
+}
+
+/** Düzenleyici açıldığı andaki değerler. Sonradan eklenen test alanları boşa döner. */
+export function openedValues(opened, current) {
+  const base = initialValues(opened || current)
+  if (!current?.tadNumber) return base
+  const blank = Object.fromEntries(
+    Object.keys(current.testCase?.attributes || {}).map((key) => [key, '']),
+  )
+  return { ...base, tad: { ...blank, ...base.tad } }
+}
+
+// --- İki kişinin değişikliğini birleştirme ----------------------------------------------------
+const BLOCK_TAGS = /^(?:P|DIV|UL|OL|TABLE|H[1-6]|BLOCKQUOTE|PRE|FIGURE|HR)$/
+
+/** HTML'in üst düzey blokları. Bloksuz duran yazı bir paragraf sayılır. */
+function htmlBlocks(html) {
+  const doc = new DOMParser().parseFromString(`<body>${html || ''}</body>`, 'text/html')
+  const out = []
+  let line = null
+  for (const n of [...doc.body.childNodes]) {
+    if (BLOCK_TAGS.test(n.nodeName)) {
+      line = null
+      out.push(n)
+    } else {
+      if (!line) out.push((line = doc.createElement('p')))
+      line.append(n)
+    }
+  }
+  return out.map((n) => n.outerHTML).filter((block) => !isBlankHtml(block))
+}
+
+/**
+ * Karşı tarafın metni aynen kalır, sizin yazdığınız bloklar altına eklenir. Dokunmadığınız eski
+ * bloklar (`base`) eklenmez: karşı tarafın değiştirdiği ya da sildiği metin geri gelmesin.
+ */
+function combineRich(theirs, mine, base) {
+  const known = new Set([...htmlBlocks(theirs), ...htmlBlocks(base)])
+  return (
+    theirs +
+    htmlBlocks(mine)
+      .filter((block) => !known.has(block))
+      .join('')
+  )
+}
+
+function combineStored(theirs, mine, base) {
+  if (!theirs || !mine) return theirs || mine
+  if (!isTadRich(theirs) && !isTadRich(mine)) return `${theirs}\n${mine}`
+  const rich = (value) => (isTadRich(value) ? tadHtml(value) : `<p>${tadHtml(value)}</p>`)
+  return tadStored(combineRich(rich(theirs), rich(mine), rich(base || '')))
+}
+
+const STEP_FIELDS = ['tad_steprefs', 'tad_groups'] // Adım numarasına bağlıdır, adımlarla birlikte gider.
+const same = (a, b) => JSON.stringify(a ?? '') === JSON.stringify(b ?? '')
+
+/**
+ * Üç yönlü birleştirme: tek tarafta değişen alan alınır, iki tarafta değişen metin alt alta konur.
+ * Üçü de `initialValues` biçimindedir. Bağ değişiklikleri ve kod birleşmez, sizinki korunur.
+ */
+export function mergeValues(base, theirs, mine) {
+  const pick = (b, t, m, both) => (same(m, b) ? t : same(t, b) || same(t, m) ? m : both(t, m, b))
+  const keepMine = (_t, m) => m
+  const out = { ...mine }
+  for (const key of ['heading', 'title', 'clauseNo', 'method', 'testMethod'])
+    out[key] = pick(base[key], theirs[key], mine[key], keepMine)
+  for (const key of ['description', 'body'])
+    out[key] = pick(base[key], theirs[key], mine[key], (t, m, b) =>
+      t && m ? combineRich(t, m, b || '') : t || m,
+    )
+  out.preconditions = pick(
+    base.preconditions,
+    theirs.preconditions,
+    mine.preconditions,
+    combineStored,
+  )
+  if (mine.tad) {
+    out.tad = { ...mine.tad }
+    for (const key of new Set([...Object.keys(theirs.tad || {}), ...Object.keys(mine.tad)]))
+      if (!STEP_FIELDS.includes(key))
+        out.tad[key] = pick(base.tad?.[key], theirs.tad?.[key], mine.tad[key], combineStored) ?? ''
+  }
+  const stepsOf = (v) => [v.steps || [], ...STEP_FIELDS.map((key) => v.tad?.[key] || '')]
+  const side = pick(stepsOf(base), stepsOf(theirs), stepsOf(mine), () => null)
+  if (side) {
+    out.steps = side[0]
+    if (out.tad)
+      STEP_FIELDS.forEach((key, i) => {
+        if (side[i + 1] || out.tad[key]) out.tad[key] = side[i + 1]
+      })
+  } else {
+    const known = new Set(
+      [...(theirs.steps || []), ...(base.steps || [])].map((step) => JSON.stringify(step)),
+    )
+    const added = (_row, i) => !known.has(JSON.stringify(mine.steps[i]))
+    out.steps = [...(theirs.steps || []), ...(mine.steps || []).filter(added)]
+    if (out.tad) {
+      const theirRows = attachStepFields(stepsToForm(theirs.steps), theirs.tad)
+      const myRows = attachStepFields(stepsToForm(mine.steps), mine.tad).filter(added)
+      for (const key of STEP_FIELDS) out.tad[key] = theirs.tad?.[key] || ''
+      out.tad = stepAttributes(out.tad, [...theirRows, ...myRows], theirRows)
+    }
+  }
+  return out
 }
 
 /**
@@ -174,7 +292,7 @@ export function initialValues(node) {
  * @returns {{ kind: 'requirement'|'testcase'|'node', fields: object }} fields boşsa değişiklik yoktur.
  */
 export function diffOfValues(node, values) {
-  const fields = {}
+  const fields = textIdChange(node.requirement?.text_id || node.testCase?.text_id, values.text_id)
   if (node.kind === 'requirement') {
     const r = node.requirement || {}
     if (norm(values.title) !== norm(r.title)) fields.title = norm(values.title)
@@ -195,6 +313,19 @@ export function diffOfValues(node, values) {
     // Yöntemi boş kayıtta seçicinin varsayılanı tek başına değişiklik sayılmaz.
     if (values.testMethod !== (tc.verificationMethod || DEFAULT_VERIFICATION_METHOD))
       fields.verificationMethod = values.testMethod
+    if (
+      typeof values.preconditions === 'string' &&
+      values.preconditions !== (tc.preconditions || '')
+    )
+      fields.preconditions = values.preconditions
+    if (node.tadNumber && values.tad) {
+      const changes = Object.entries(values.tad).filter(
+        ([key, value]) => value !== (tc.attributes?.[key] ?? ''),
+      )
+      if (changes.length) fields.attributes = Object.fromEntries(changes)
+    }
+    const links = values.tadLinks
+    if (node.tadNumber && (links?.add?.length || links?.remove?.length)) fields.tadLinks = links
     if (JSON.stringify(values.steps || []) !== JSON.stringify(tc.steps || []))
       fields.steps = values.steps || []
     return { kind: 'testcase', fields }
@@ -210,6 +341,15 @@ export function diffOfValues(node, values) {
 }
 
 export const isDirty = (node, values) => Object.keys(diffOfValues(node, values).fields).length > 0
+
+// Editing a reference can create a real link. Wait for an explicit save, so
+// that a pause in the middle of a code cannot accidentally link another item.
+export const changesTadLinks = (fields) =>
+  Boolean(
+    fields.tadLinks ||
+    fields.attributes?.tad_refs?.trim() ||
+    fields.attributes?.tad_steprefs?.trim(),
+  )
 
 // --- "Sonrasına yeni madde" --------------------------------------------------------------------
 /**
@@ -246,6 +386,9 @@ export function newItemAfter(node, env, dir = 'new') {
     if (node.kind === 'requirement') return { ok: false, reason: 'wr.new.notAllowed' }
   }
   if (node.kind === 'testItem') {
+    const outline = tadOutline(env.doc, env.byId)
+    if (outline && !outline.caseIds.has(node.parentNodeId))
+      return { ok: false, reason: 'wr.new.notAllowed' }
     const [type] = insertTypesFor(docType, 'test', { can: env.can })
     if (type && fits('testItem'))
       return { ok: true, body: { kind: 'testItem', ...placement, testCase: { type, title: '' } } }
@@ -261,17 +404,20 @@ export function newItemAfter(node, env, dir = 'new') {
 const requirementDocument = (doc) =>
   !doc?.type?.authoringPurpose || doc.type.authoringPurpose === 'requirement'
 
-export function canQuickInsert(env) {
+/** Dokümana artıyla gereksinim eklenebiliyor mu? Düzenleme sürerken de değişmez. */
+export function offersQuickInsert(env) {
   return Boolean(
-    env.ready &&
     env.canManage &&
     env.onInsert &&
     !env.reviewActive &&
     !env.docLocked &&
-    !env.busy &&
     requirementDocument(env.doc) &&
     insertTypesFor(env.doc?.type, 'requirement', { can: env.can }).length,
   )
+}
+
+export function canQuickInsert(env) {
+  return Boolean(env.ready && !env.busy && offersQuickInsert(env))
 }
 
 const placementsByKind = {
@@ -305,6 +451,8 @@ export function fieldValuesOf(node) {
       title: tc.title || '',
       description: tc.description || '',
       verificationMethod: tc.verificationMethod || '',
+      preconditions: tc.preconditions || '',
+      ...(node.tadNumber ? { attributes: tc.attributes || {} } : {}),
       steps: tc.steps || [],
     }
   }
@@ -342,4 +490,35 @@ export function scrollWithin(container, el, block = 'nearest') {
   else if (r.bottom > c.bottom) delta = Math.min(r.bottom - c.bottom, r.top - c.top)
   if (delta) container.scrollTop += delta
   return delta
+}
+
+/**
+ * Ekran dışındaki blokların boyu tahminidir, görünür olunca değişir ve hedef kayar. Birkaç kare
+ * izlenir, hedef yerinden oynadıysa yeniden kaydırılır. Dönen işlev izlemeyi bırakır.
+ */
+export function holdScroll(container, el, block, onMove, frames = 8) {
+  let left = frames
+  let top = el.getBoundingClientRect().top
+  let id = 0
+  const stop = () => {
+    cancelAnimationFrame(id)
+    container.removeEventListener('wheel', stop)
+    container.removeEventListener('pointerdown', stop)
+  }
+  const check = () => {
+    if (!el.isConnected) return stop()
+    if (Math.abs(el.getBoundingClientRect().top - top) > 1) {
+      scrollWithin(container, el, block)
+      top = el.getBoundingClientRect().top
+      onMove?.()
+    }
+    left -= 1
+    if (left > 0) id = requestAnimationFrame(check)
+    else stop()
+    return undefined
+  }
+  container.addEventListener('wheel', stop, { passive: true })
+  container.addEventListener('pointerdown', stop)
+  id = requestAnimationFrame(check)
+  return stop
 }

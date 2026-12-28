@@ -43,10 +43,10 @@ export function useCmsNumber({ open, projectId, level, shortCode, doc }) {
       ? '/projects/' + encodeURIComponent(projectId) + '/cms/document-numbers'
       : null
 
+  useEffect(() => setEdit(null), [scope, path])
   useEffect(() => {
     let active = true
     setResponse(null)
-    setEdit(null)
     setRecent([])
     setConfig(null)
     if (path) {
@@ -70,10 +70,16 @@ export function useCmsNumber({ open, projectId, level, shortCode, doc }) {
 
   const settings = !path ? local : config?.scope === scope ? config : null
   const code = settings?.projectCode || ''
+  const flexible = settings?.flexible === true
+  const example = flexible ? 'LIB.01' : 'EH-' + (code || 'XXXX') + '-SGD'
   const short = ascii(shortCode)
+  // CMS köprüsü: numara serbest biçimli; yalnız proje kodu biliniyorsa öneri olarak başa konur.
   const preferred =
     settings?.enabled && code && !doc
-      ? 'EH-' + code + '-' + (/^[A-Z0-9]{3}$/.test(short) ? short : '')
+      ? 'EH-' +
+        code +
+        '-' +
+        ((flexible ? /^[A-Z0-9]{2,10}$/ : /^[A-Z0-9]{3}$/).test(short) ? short : '')
       : initial
   const number = edit?.scope === scope ? edit.number : preferred
   const current = Boolean(doc && number === initial)
@@ -81,7 +87,9 @@ export function useCmsNumber({ open, projectId, level, shortCode, doc }) {
   // A lower classification takes effect only after the document has been saved.
   const clearanceLevel = Math.max(Number(level) || 1, Number(doc?.clearanceLevel) || 1)
   const key = JSON.stringify([scope, number, clearanceLevel])
-  const valid = /^EH-[A-Z0-9]{4}-[A-Z0-9]{3}$/.test(number) && number.slice(3, 7) === code
+  const valid = flexible
+    ? /^[A-Z0-9][A-Z0-9._-]{1,98}[A-Z0-9]$/.test(number)
+    : /^EH-[A-Z0-9]{4}-[A-Z0-9]{3}$/.test(number) && number.slice(3, 7) === code
   const obstacle = fixed
     ? 'fixed'
     : !settings
@@ -92,7 +100,7 @@ export function useCmsNumber({ open, projectId, level, shortCode, doc }) {
           ? 'local'
           : current
             ? 'original'
-            : !code
+            : !flexible && !code
               ? 'project'
               : settings.ready !== true
                 ? 'config'
@@ -169,6 +177,9 @@ export function useCmsNumber({ open, projectId, level, shortCode, doc }) {
     number,
     fixed,
     code,
+    flexible,
+    example,
+    typed: edit?.scope === scope,
     status,
     result,
     canSave,
@@ -179,10 +190,13 @@ export function useCmsNumber({ open, projectId, level, shortCode, doc }) {
     run,
     recent,
     cms: settings?.enabled,
-    preview: Boolean(path && settings && (!settings.enabled || settings.ready !== true)),
+    preview: Boolean(path && settings?.enabled && settings.ready !== true),
     failed: settings?.failed,
     reload: () => setReload((n) => n + 1),
-    error: (err) => codeErrors[err?.code] && t(`cms.${codeErrors[err.code]}`),
+    error(err) {
+      const key = codeErrors[err?.code]
+      return key && t(`cms.${key}`) + (key === 'format' ? ' ' + example : '')
+    },
     body:
       !applies || (!number.trim() && !doc)
         ? {}
@@ -193,8 +207,35 @@ export function useCmsNumber({ open, projectId, level, shortCode, doc }) {
   }
 }
 
-export default function CmsDocumentNumber({ model, disabled, testId = 'new-doc-number' }) {
-  const { t, status, result, code, number, change, busy, run } = model
+/** CMS kapalıysa yalnız numara kutusu çizilir. Açıksa durum ve talep düğmeleri de görünür. */
+export default function CmsDocumentNumber({ model, disabled, testId = 'new-doc-number', label }) {
+  const { t, status, result, number, change, busy, run } = model
+  const plain = status === 'local' || status === 'loading'
+  const field = (
+    <Field
+      label={label || t(status === 'local' ? 'cms.numberOptional' : 'cms.label')}
+      help={plain && t('spec.field.documentNumber.help')}
+    >
+      <Input
+        value={number}
+        onChange={(e) => change(e.target.value)}
+        data-testid={testId}
+        className="font-mono"
+        placeholder={plain ? undefined : model.example}
+        disabled={disabled || status === 'sending' || status === 'loading' || Boolean(model.failed)}
+        readOnly={model.fixed}
+        maxLength={model.cms ? (model.flexible ? 100 : 11) : 120}
+        autoComplete="off"
+      />
+    </Field>
+  )
+  if (plain) return field
+
+  const message = model.failed
+    ? 'numberFailed'
+    : status === 'format' && !number.trim()
+      ? 'numberEmpty'
+      : status
   const warning = [
     'error',
     'taken',
@@ -203,6 +244,7 @@ export default function CmsDocumentNumber({ model, disabled, testId = 'new-doc-n
     'project',
     'clearance',
     'requesting',
+    'stale',
   ].includes(status)
   const tone = warning
     ? 'text-ui-err'
@@ -212,28 +254,14 @@ export default function CmsDocumentNumber({ model, disabled, testId = 'new-doc-n
   const canSuggest = ['available', 'taken', 'rejected'].includes(status)
   return (
     <div className="space-y-2 rounded-lg border border-ui-line p-3">
-      <Field label={t('cms.label')}>
-        <Input
-          value={number}
-          onChange={(e) => change(e.target.value)}
-          data-testid={testId}
-          className="font-mono"
-          placeholder={'EH-' + (code || 'XXXX') + '-SGD'}
-          disabled={
-            disabled || status === 'sending' || status === 'loading' || Boolean(model.failed)
-          }
-          readOnly={model.fixed}
-          maxLength={model.cms ? 11 : 120}
-          autoComplete="off"
-        />
-      </Field>
+      {field}
       <div
         role="status"
         aria-live="polite"
         className={'space-y-1 text-xs [overflow-wrap:anywhere] ' + tone}
       >
         <p>
-          {t(`cms.${status}`)} {status === 'format' && <strong>EH-{code}-SGD</strong>}
+          {t(`cms.${message}`)} {message === 'format' && <strong>{model.example}</strong>}
         </p>
         {result?.requestId && (
           <p>
@@ -277,7 +305,7 @@ export default function CmsDocumentNumber({ model, disabled, testId = 'new-doc-n
             {t('cms.suggest')}
           </Button>
         )}
-        {['error', 'pending', 'allocated'].includes(status) && (
+        {['error', 'pending', 'allocated', 'stale'].includes(status) && (
           <Button
             type="button"
             size="sm"

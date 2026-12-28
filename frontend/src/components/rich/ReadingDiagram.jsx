@@ -35,7 +35,7 @@ export default function ReadingDiagram({ root, html, onComments }) {
       image.setAttribute('role', 'button')
       image.setAttribute('aria-haspopup', 'menu')
       image.setAttribute('aria-keyshortcuts', 'ContextMenu Shift+F10')
-      const label = en ? 'Diagram Actions' : 'Diyagram İşlemleri'
+      const label = en ? 'Diagram actions' : 'Diyagram işlemleri'
       image.title = label
       image.setAttribute('aria-label', [label, image.alt].filter(Boolean).join(' · '))
       image.classList.add('ui-focus', 'cursor-pointer')
@@ -132,7 +132,7 @@ export default function ReadingDiagram({ root, html, onComments }) {
           ? [
               {
                 key: 'comments',
-                label: en ? 'Open Comments' : 'Yorumları Aç',
+                label: en ? 'Open comments' : 'Yorumları aç',
                 onSelect: onComments,
               },
             ]

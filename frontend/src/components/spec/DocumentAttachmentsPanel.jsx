@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { windowTitle } from '../../utils/uiHeading.js'
 import { useAuth } from '../../context/AuthContext.jsx'
 import { useLang } from '../../context/LanguageContext.jsx'
 import Modal from '../common/Modal.jsx'
@@ -23,6 +24,8 @@ import {
   scanImage,
 } from '../../services/fileIntentService.js'
 import { specDocumentPath } from '../../utils/routes.js'
+import { corruptText, packageState } from '../../utils/corruptFile.js'
+import { libraryFile } from '../../utils/libraryFile.js'
 
 export default function DocumentAttachmentsPanel(props) {
   if (!props.open || !props.projectId || !props.doc?.id) return null
@@ -82,6 +85,20 @@ function Panel({
     }
   }, [projectId, doc.id, reload, canEdit, t])
 
+  // Seçilen ya da devralınan dosya açılamıyorsa bağlama düğmeleri çıkmadan bırakılır.
+  useEffect(() => {
+    if (!file) return undefined
+    let current = true
+    packageState(file).then((state) => {
+      if (!current || state !== 'corrupt') return
+      setFile(null)
+      setError(corruptText(t, file.name))
+    })
+    return () => {
+      current = false
+    }
+  }, [file, t])
+
   const documents = data?.map?.documents || []
   const appendices = (data?.map?.links || []).filter(
     (l) =>
@@ -93,7 +110,7 @@ function Panel({
   const canUpload = can('write')
   const canUse = Boolean(selected || (file && canUpload))
   const requirements = nodes.filter((node) => node.requirementId && node.requirement)
-  const name = file?.name || selected?.fileName
+  const name = file?.name || (selected && libraryFile(selected, t).fileName)
   const choose = (next) => {
     if (!next || busy || !canEdit || !canUpload) return
     if (!libraryAccept.split(',').some((ext) => next.name.toLowerCase().endsWith(ext))) {
@@ -124,6 +141,12 @@ function Panel({
       } else {
         let saved = selected
         if (file) {
+          if ((await packageState(file)) === 'corrupt') {
+            if (!live.current) return
+            setFile(null)
+            setError(corruptText(t, file.name))
+            return
+          }
           saved = await uploadDocument(projectId, file, '', undefined, level)
           if (!live.current) return
           if (!saved?.id) throw new Error()
@@ -150,7 +173,7 @@ function Panel({
       onChanged?.()
     } catch (e) {
       if (kind === 'remove') throw new Error(fileError(t, e), { cause: e })
-      if (live.current) setError(fileError(t, e))
+      if (live.current) setError(fileError(t, e, name))
     } finally {
       if (live.current) setBusy(false)
     }
@@ -184,7 +207,7 @@ function Panel({
       open
       persistent
       onClose={() => !busy && onClose()}
-      title={t('fileIntent.attachments')}
+      title={windowTitle(t('fileIntent.attachments'))}
       subtitle={doc.title}
     >
       <div className="space-y-4 text-sm" data-testid="document-attachments">
@@ -206,24 +229,28 @@ function Panel({
           <>
             <h3 className="font-semibold">{t('fileIntent.files')}</h3>
             {!data.links.length && <p>{t('fileIntent.empty')}</p>}
-            {data.links.map(({ id, file: row, headingId }) => (
-              <div
-                key={id}
-                className="flex flex-wrap items-center gap-2 border-b border-ui-line pb-2"
-              >
-                <button
-                  className="min-w-0 flex-1 break-all text-left underline"
-                  onClick={() => setPreview(row)}
+            {data.links.map(({ id, file: linked, headingId }) => {
+              // Seçerken görünen ad, bağlandıktan sonra da aynı kalır.
+              const row = libraryFile(data.files.find((f) => f.id === linked.id) || linked, t)
+              return (
+                <div
+                  key={id}
+                  className="flex flex-wrap items-center gap-2 border-b border-ui-line pb-2"
                 >
-                  {row.fileName}
-                </button>
-                <span>{nodes.find((n) => n.id === headingId)?.heading}</span>
-                <button className="btn-ghost btn-sm" onClick={() => download(row)}>
-                  {t('docs.download')}
-                </button>
-                {canEdit && unlink(id, row.fileName)}
-              </div>
-            ))}
+                  <button
+                    className="min-w-0 flex-1 break-all text-left underline"
+                    onClick={() => setPreview(row)}
+                  >
+                    {row.fileName}
+                  </button>
+                  <span>{nodes.find((n) => n.id === headingId)?.heading}</span>
+                  <button className="btn-ghost btn-sm" onClick={() => download(row)}>
+                    {t('docs.download')}
+                  </button>
+                  {canEdit && unlink(id, row.fileName)}
+                </div>
+              )
+            })}
             {canEdit && (
               <fieldset disabled={busy} className="space-y-3 rounded-lg border border-ui-line p-3">
                 <label className="block">
@@ -241,7 +268,7 @@ function Panel({
                     <option value="">{t('fileIntent.choose')}</option>
                     {data.files.map((f) => (
                       <option key={f.id} value={f.id}>
-                        {f.fileName}
+                        {libraryFile(f, t).fileName}
                       </option>
                     ))}
                   </select>

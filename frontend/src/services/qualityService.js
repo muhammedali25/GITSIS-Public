@@ -91,6 +91,8 @@ export const getGlossaryOccurrences = (pid, { entityType, id, documentId }) =>
   api.get(`${P(pid)}/glossary-usage/occurrences`, documentId ? { documentId } : { entityType, id })
 export const getTermUsage = (pid, termId) =>
   api.get(`${P(pid)}/glossary-usage/terms/${enc(termId)}`)
+/** { counts: { terimId: öğe sayısı }, scannedItems }; hiç geçmeyen terim `counts` içinde yoktur. */
+export const getTermUsageCounts = (pid) => api.get(`${P(pid)}/glossary-usage/counts`)
 export const getUnusedTerms = (pid) => api.get(`${P(pid)}/glossary-usage/unused`)
 export const getTermCandidates = (pid, minCount = 3) =>
   api.get(`${P(pid)}/glossary-usage/candidates`, { minCount })

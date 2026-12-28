@@ -313,20 +313,20 @@ export default function RulesSection({ projectId, model, canManage, mutate }) {
             <div className="flex gap-2">
               <Button
                 size="sm"
-                onClick={() => setPending({})}
-                disabled={busy}
-                data-testid="rules-discard"
-              >
-                {t('dm.rules.discard')}
-              </Button>
-              <Button
-                size="sm"
-                variant="primary"
+                variant="soft"
                 loading={busy}
                 onClick={save}
                 data-testid="rules-apply"
               >
                 {t('dm.rules.apply')}
+              </Button>
+              <Button
+                size="sm"
+                onClick={() => setPending({})}
+                disabled={busy}
+                data-testid="rules-discard"
+              >
+                {t('dm.rules.discard')}
               </Button>
             </div>
           </div>

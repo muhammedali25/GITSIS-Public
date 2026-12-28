@@ -3,17 +3,22 @@
 //  beyaz ekrana dusurmesin: basit, iki dilli bir hata ekrani + "Yeniden yukle".
 //  LanguageProvider'in ICINDE kullanilir (metinler t() ile gelir).
 // ============================================================================
-import { Component } from 'react'
+import { Component, useLayoutEffect } from 'react'
 import { useLang } from '../../context/LanguageContext.jsx'
+import { readPref, themeOf } from '../../utils/uiPrefs.js'
 
 function Fallback() {
   const { t } = useLang()
+  // Uygulama kaldırılınca tema da silinir; hata ekranı son oturumun temasıyla çizilir.
+  useLayoutEffect(() => {
+    document.documentElement.dataset.palette ||= themeOf(readPref(null, 'palette'))
+  }, [])
   return (
     <div
       role="alert"
       className="flex h-screen items-center justify-center bg-slate-100 p-6 dark:bg-slate-950"
     >
-      <div className="card max-w-md space-y-3 text-center">
+      <div className="card max-w-md space-y-3 p-5 text-center">
         <h1 className="text-lg font-extrabold text-slate-900 dark:text-white">
           {t('error.title')}
         </h1>

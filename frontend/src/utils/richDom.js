@@ -203,13 +203,20 @@ function serialize(node, out, o = {}) {
     }
     case 'ol': {
       const start = intAttr(node, 'start', 1, 9999)
-      out.push(`<ol${start && start !== 1 ? ` start="${start}"` : ''}>`)
+      const type = node.getAttribute('type')
+      const style = /^[aAiI]$/.test(type || '') ? ` type="${type}"` : ''
+      out.push(`<ol${start && start !== 1 ? ` start="${start}"` : ''}${style}>`)
       kids()
       out.push('</ol>')
       return
     }
     case 'table': {
-      out.push(`<table${keepStyle(node, 'table')}>`)
+      const grid = node.getAttribute('data-docx-grid')
+      const border =
+        !o.paste && /^(?:[2-9]|[1-8]\d|9[0-6]):[A-F0-9]{6}$/.test(grid || '')
+          ? ` data-docx-grid="${grid}"`
+          : ''
+      out.push(`<table${border}${keepStyle(node, 'table')}>`)
       kids()
       out.push('</table>')
       return
@@ -222,10 +229,12 @@ function serialize(node, out, o = {}) {
     case 'th':
     case 'td': {
       const cs = intAttr(node, 'colspan', 1, 100)
-      const rs = intAttr(node, 'rowspan', 1, 100)
+      const rs = intAttr(node, 'rowspan', 1, 2000)
       let attrs = ''
       if (cs && cs > 1) attrs += ` colspan="${cs}"`
       if (rs && rs > 1) attrs += ` rowspan="${rs}"`
+      const fill = node.getAttribute('data-docx-fill')
+      if (!o.paste && /^[A-F0-9]{6}$/.test(fill || '')) attrs += ` data-docx-fill="${fill}"`
       const scope = node.getAttribute('scope')
       if (tag === 'th' && ['row', 'col', 'rowgroup', 'colgroup'].includes(scope))
         attrs += ` scope="${scope}"`

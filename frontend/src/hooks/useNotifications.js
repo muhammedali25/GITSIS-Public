@@ -42,8 +42,10 @@ export function useNotifications({ enabled = true, pollMs = NOTIFICATION_POLL_MS
     return n
   }, [])
   useVisiblePolling(pollCount, pollMs, { enabled })
-  // Zil ve Bildirimler sayfası ayrı örneklerdir: okundu yazması hepsinin sayısını tazeler.
-  useDataWritten(() => (enabled ? pollCount() : null), { only: /\/me\/notifications/ })
+  // Yerel görevi bitirmek veya geri göndermek de bildirimi sunucuda okundu yapar.
+  useDataWritten(() => (enabled ? pollCount() : null), {
+    only: /\/me\/notifications|\/spec-documents\/[^/?]+\/qdms\/local\/(?:finish|recheck|approve|publish|return)(?:\?|$)/,
+  })
 
   const load = useCallback(async ({ unreadOnly = false, cursor = null, reset = true } = {}) => {
     const revision = readRevision.current

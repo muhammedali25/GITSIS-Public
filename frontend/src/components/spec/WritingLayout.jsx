@@ -3,8 +3,13 @@ import { useLang } from '../../context/LanguageContext.jsx'
 import { formatDate } from '../../utils/format.js'
 import { plannedMethodsLabel } from '../../utils/plannedMethods.js'
 import { normalizeField, priorityLabel } from '../../utils/valueLabels.js'
+import { numberWidth } from './documentModel.js'
 import { presentationText } from './writingPresentationModel.js'
 import './writingPresentation.css'
+
+/** Sütundaki kutu: madde kartlarıyla aynı kenar, köşe ve iç boşluk. */
+export const SPEC_BOX =
+  'spec-column rounded-lg bg-ui-surface px-4 pb-1.5 pt-3 text-sm text-ui-text shadow-e1 ring-1 ring-ui-line'
 
 function displayValue(record, key, lang, t) {
   const raw = key === 'priority' ? (record.attributes?.priority ?? record.priority) : record[key]
@@ -53,7 +58,7 @@ export function RequirementFields({ record, fields }) {
 }
 
 // The outline already carries the authoritative numbers and order, including collapsed sections.
-export function HeadingDirectory({ nodes, onJump, print = false }) {
+export function HeadingDirectory({ nodes, onJump, print = false, inPanel = false }) {
   const { lang, t } = useLang()
   const titleId = useId()
   const headings = useMemo(() => nodes?.filter((n) => n.kind === 'heading' && n.id), [nodes])
@@ -61,14 +66,11 @@ export function HeadingDirectory({ nodes, onJump, print = false }) {
   const Frame = print ? 'section' : 'nav'
   return (
     <Frame
-      className={
-        print
-          ? 'writing-print-toc'
-          : 'writing-toc mx-auto mb-4 max-w-[880px] rounded-lg border border-ui-line bg-ui-surface p-4 text-ui-text'
-      }
+      className={print ? 'writing-print-toc' : `writing-toc ${SPEC_BOX}`}
+      data-in-panel={inPanel ? '' : undefined}
       aria-labelledby={titleId}
     >
-      <h2 id={titleId} className="mb-2 font-semibold">
+      <h2 id={titleId} className={print ? 'mb-2 font-semibold' : 'mb-1 font-semibold leading-6'}>
         {presentationText(lang).contents}
       </h2>
       <ol>
@@ -76,7 +78,14 @@ export function HeadingDirectory({ nodes, onJump, print = false }) {
           const headingText = heading?.trim() || t('spec.heading.empty')
           const label = (
             <>
-              {number && <span className="font-semibold tabular-nums">{number}</span>}
+              {number && (
+                <span
+                  style={print ? undefined : numberWidth(depth)}
+                  className={print ? 'font-semibold tabular-nums' : 'tabular-nums text-ui-text-2'}
+                >
+                  {number}
+                </span>
+              )}
               <span>{headingText}</span>
             </>
           )
@@ -91,7 +100,7 @@ export function HeadingDirectory({ nodes, onJump, print = false }) {
                 <button
                   type="button"
                   aria-label={number ? `${number} ${headingText}` : headingText}
-                  className="writing-toc-entry ui-focus rounded px-2 py-1.5 text-left text-sm hover:bg-ui-surface-2 hover:text-ui-accent-soft-fg"
+                  className="writing-toc-entry ui-focus rounded-md px-2 py-1.5 text-left text-sm hover:bg-ui-surface-3"
                   onClick={() => onJump(id)}
                 >
                   {label}

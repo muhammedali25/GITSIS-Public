@@ -105,10 +105,25 @@ function adoptionMarkerSql(lastMigration) {
 }
 
 // db push creates the models but cannot install PostgreSQL triggers. Execute the
-// same guard before the adoption marker, never mark an unprotected table as migrated.
+// same guards in order before the adoption marker, never mark an unprotected table as migrated.
+// `from` skips the tables that db push has made. ldap-abac.sql installs the remaining triggers.
+// The project address also names the existing projects. The reason gate also dates the documents
+// that were submitted before the upgrade.
+const guards = [
+  { name: '20261217120000_qdms_guard' },
+  { name: '20261219100000_project_address', from: 'CREATE OR REPLACE FUNCTION gitsis_project_address' },
+  { name: '20261221110000_tdk28_deleted_requirements', from: 'CREATE FUNCTION gitsis_tdk28_remember' },
+  { name: '20261226100000_reason_gate' },
+];
+function guardSql(dir, { name, from }) {
+  if (!from) return migrationData(dir, name, '');
+  // The adoption has its own transaction, and an interrupted one may run this again.
+  return migrationData(dir, name, from)
+    .replace(/^COMMIT;$/m, '')
+    .replace(/^CREATE (FUNCTION|TRIGGER)/gm, 'CREATE OR REPLACE $1');
+}
 function qdmsGuards(dir, lastMigration) {
-  const name = '20261217120000_qdms_guard';
-  return lastMigration >= name ? [readFileSync(path.join(dir, name, 'migration.sql'), 'utf8')] : [];
+  return guards.filter(({ name }) => lastMigration >= name).map((guard) => guardSql(dir, guard));
 }
 
 // An unknown boundary is not proof that the CMS table exists.

@@ -20,6 +20,7 @@ export const METRIC_KEYS = [
   'testsPassed',
   'testsFailed',
   'testsBlocked',
+  'testsProvisional',
   'testsNotRun',
   'testsStale',
   'openDefects',

@@ -1,0 +1,199 @@
+// ============================================================================
+//  DocumentListFilters.jsx — Dokümanlar listesinin tek süzgeç satırı: arama, durum, tür, sahip ve
+//  gruplama. Seçim sayfanındır ve kayıtlı görünümle saklanır ({ q, status, type, assignee });
+//  gruplama kişinin tercihidir. Saf yardımcılar (süzme, seçenekler, çerçeve grupları) da buradadır.
+// ============================================================================
+import { useLang } from '../../context/LanguageContext.jsx'
+import { Button, SearchInput, Select } from '../ui/index.js'
+import FilterFoldButton, { useFilterFold } from '../common/FilterFold.jsx'
+import { frameMembers } from '../docmap/mapTools.js'
+import { foldLoose } from '../../utils/search.js'
+import { isDedicatedType } from '../../utils/docTypeFeatures.js'
+import { stageOf, stages, stageText } from './docStage.js'
+
+export const NO_LIST_FILTER = { q: '', status: '', type: '', assignee: '' }
+export const LIST_GROUPS = ['type', 'frame', 'none']
+/** "Bana ait": görünüm paylaşılınca her kişi kendi dokümanlarını görür. */
+export const MINE = 'me'
+
+export const activeFilterCount = (filter) =>
+  Object.keys(NO_LIST_FILTER).filter((key) => String(filter[key] || '').trim()).length
+
+/** Tür grubu ve süzgeç anahtarı: dokümana özel türler tek, bilinmeyen türler tek anahtarda. */
+export function typeGroupOf(doc, byType) {
+  const type = byType.get(doc.typeKey)
+  if (isDedicatedType(type || doc.type)) return '_dedicated'
+  return type ? type.key : '_other'
+}
+
+/** Seçeneklerde yalnız listede bulunan değerler vardır: [{ value, label }]. */
+export function listFilterOptions(docs, { types, ownerOf, filter, t }) {
+  const byType = new Map(types.map((type) => [type.key, type]))
+  const used = new Set(docs.map((d) => typeGroupOf(d, byType)))
+  const onList = new Set(docs.filter((d) => !d.cloudUrl).map(stageOf))
+  // Kayıtlı görünümün durumu bugün boş olabilir: seçim kaybolmaz, liste boş kalır.
+  if (stages.includes(filter.status)) onList.add(filter.status)
+  const owners = new Map()
+  for (const d of docs) if (d.ownerId && ownerOf(d)) owners.set(d.ownerId, ownerOf(d))
+  return {
+    status: stages
+      .filter((stage) => onList.has(stage))
+      .map((value) => ({ value, label: stageText(value, t) })),
+    type: [
+      ...[...byType.values()]
+        .filter((type) => used.has(type.key))
+        .sort((a, b) => (a.sortIndex ?? 0) - (b.sortIndex ?? 0))
+        .map((type) => ({ value: type.key, label: type.name })),
+      ...(used.has('_dedicated')
+        ? [{ value: '_dedicated', label: t('spec.list.customTypes') }]
+        : []),
+      ...(used.has('_other') ? [{ value: '_other', label: t('spec.group.other') }] : []),
+    ],
+    assignee: [
+      { value: MINE, label: t('spec.list.owner.me') },
+      ...[...owners]
+        .map(([value, label]) => ({ value, label }))
+        .sort((a, b) => a.label.localeCompare(b.label)),
+    ],
+  }
+}
+
+/** Listede karşılığı kalmamış seçim (ör. ayrılan sahip) süzmez; kutu da "Tümü" gösterir. */
+export function usableFilter(filter, options) {
+  const next = { ...NO_LIST_FILTER, q: filter.q || '' }
+  for (const key of ['status', 'type', 'assignee'])
+    if (options[key].some((o) => o.value === filter[key])) next[key] = filter[key]
+  return next
+}
+
+export function filterDocuments(docs, filter, { types, ownerOf, userId }) {
+  if (!activeFilterCount(filter)) return docs
+  const byType = new Map(types.map((type) => [type.key, type]))
+  const needle = foldLoose(filter.q.trim())
+  const owner = filter.assignee === MINE ? userId : filter.assignee
+  return docs.filter(
+    (d) =>
+      (!needle ||
+        foldLoose(
+          [d.code, d.title, d.documentNumber, ownerOf(d)].filter(Boolean).join(' '),
+        ).includes(needle)) &&
+      (!filter.status || (!d.cloudUrl && stageOf(d) === filter.status)) &&
+      (!filter.type || typeGroupOf(d, byType) === filter.type) &&
+      (!filter.assignee || Boolean(owner && d.ownerId === owner)),
+  )
+}
+
+/** Harita yanıtından çerçeveler ve üyeleri. İç içe çerçevede doküman en küçüğüne yazılır. */
+export function mapFrames(map) {
+  const at = (p) => Number.isFinite(p.x) && Number.isFinite(p.y)
+  const positions = new Map(
+    (map?.documents || [])
+      .filter(at)
+      .map((d) => [d.id, { x: d.x, y: d.y, outsideFrames: d.outsideFrames }]),
+  )
+  const frames = (map?.annotations || []).filter((a) => a.kind === 'frame' && at(a))
+  const frameOf = new Map()
+  for (const frame of [...frames].sort((a, b) => a.w * a.h - b.w * b.h))
+    for (const id of frameMembers(frame, positions).keys())
+      if (!frameOf.has(id)) frameOf.set(id, frame.id)
+  return { frames: [...frames].sort((a, b) => a.y - b.y || a.x - b.x), frameOf }
+}
+
+/** Dokümanları haritadaki çerçevelere göre gruplar; çerçevesizler sonda. */
+export function groupByFrame(docs, { frames, frameOf }) {
+  return [
+    ...frames.map((frame) => ({
+      key: `frame-${frame.id}`,
+      name: (frame.text || '').trim(),
+      docs: docs.filter((d) => frameOf.get(d.id) === frame.id),
+    })),
+    { key: '_outside', docs: docs.filter((d) => !frameOf.has(d.id)) },
+  ].filter((group) => group.docs.length)
+}
+
+export default function DocumentListFilters({
+  filter,
+  options,
+  onChange,
+  group,
+  onGroup,
+  searchRef,
+}) {
+  const { t } = useLang()
+  const fold = useFilterFold()
+  const set = (key) => (e) => onChange({ ...filter, [key]: e.target.value })
+  const picked = activeFilterCount({ ...filter, q: '' })
+  const box = (key, label, all, testId) => (
+    <Select
+      className="sm:w-[9.75rem]"
+      aria-label={t(label)}
+      value={filter[key]}
+      onChange={set(key)}
+      data-testid={testId}
+    >
+      <option value="">{t(all)}</option>
+      {options[key].map((o) => (
+        <option key={o.value} value={o.value}>
+          {o.label}
+        </option>
+      ))}
+    </Select>
+  )
+  const boxes = (
+    <>
+      {box('status', 'spec.list.status', 'spec.list.allStatuses', 'doc-list-status')}
+      {box('type', 'spec.list.type', 'spec.list.allTypes', 'doc-list-type')}
+      {box('assignee', 'spec.list.owner', 'spec.list.allOwners', 'doc-list-owner')}
+      <Select
+        className="sm:w-[9.75rem]"
+        aria-label={t('spec.list.group')}
+        value={group}
+        onChange={(e) => onGroup(e.target.value)}
+        data-testid="doc-list-group"
+      >
+        {LIST_GROUPS.map((key) => (
+          <option key={key} value={key}>
+            {t(`spec.list.group.${key}`)}
+          </option>
+        ))}
+      </Select>
+    </>
+  )
+  const clear = activeFilterCount(filter) > 0 && (
+    <Button
+      size="sm"
+      variant="ghost"
+      onClick={() => {
+        onChange(NO_LIST_FILTER)
+        // Düğme kaybolur, odak süzgeçlerin başına döner.
+        searchRef?.current?.focus()
+      }}
+      data-testid="doc-list-clear"
+    >
+      {t('spec.list.clear')}
+    </Button>
+  )
+  return (
+    <div
+      role="search"
+      aria-label={t('spec.nav.documents')}
+      className="gx-view-filters flex min-w-0 flex-1 flex-wrap items-center gap-2"
+      data-testid="doc-list-filters"
+    >
+      <SearchInput
+        ref={searchRef}
+        className="min-w-[10rem] max-w-md flex-1"
+        value={filter.q}
+        onChange={set('q')}
+        placeholder={t('spec.list.search')}
+        aria-label={t('spec.list.search')}
+        data-testid="doc-list-search"
+      />
+      <FilterFoldButton fold={fold} count={picked} testId="doc-list-fold" />
+      <div id={fold.id} className={`grid w-full gap-2 sm:contents ${fold.className}`}>
+        {boxes}
+      </div>
+      {clear}
+    </div>
+  )
+}

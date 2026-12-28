@@ -1,0 +1,261 @@
+/* Dokümanın gövdesi. Bağlı dokümanlar, İçindekiler ve maddeler tek sütundur: kutuların iki kenarı aynı
+   yerde biter, içlerindeki yazı kutunun 16 px içindeki aynı çizgide başlar. */
+@media screen {
+  .spec-page {
+    --spec-column: 880px;
+    padding: 0.25rem 0.75rem 1.5rem;
+    scroll-padding-block: 0.25rem 1.5rem;
+  }
+  .spec-page[data-focus-column] {
+    --spec-column: 46rem;
+  }
+  /* Kaydırma çubuğu dış boşlukta durur; kutular üst satırla aynı sağ kenarda biter. */
+  @media (hover: hover) and (pointer: fine) {
+    @supports selector(::-webkit-scrollbar) {
+      .spec-page {
+        padding-inline-end: 2px;
+        scrollbar-gutter: stable;
+      }
+    }
+  }
+  .spec-page .spec-column,
+  .spec-page > [role='tree'] {
+    --side: max(0px, (100% - var(--spec-column)) / 2);
+    max-width: none;
+    margin-block: 0;
+    margin-inline: calc(var(--side) - min(var(--spec-shift, 0px), var(--side)))
+      calc(var(--side) + min(var(--spec-shift, 0px), var(--side)));
+  }
+  .spec-page [role='tree'] .spec-column {
+    margin-inline: 0;
+  }
+  .spec-page > .spec-column + .spec-column {
+    margin-top: 0.75rem;
+  }
+  .spec-page > .spec-column ~ [role='tree'],
+  .spec-page > [role='tree'] ~ .spec-column {
+    margin-top: 1.5rem;
+  }
+
+  /* Bölüm başlığı kendinden sonrakine yakın, öncekinden uzaktır. */
+  .spec-page [role='tree'] > [data-kind='heading']:not(:first-child) {
+    margin-top: 1.25rem;
+  }
+  .spec-page [role='tree'] > [data-kind='heading'] + [data-kind='heading'] {
+    margin-top: 0.5rem;
+  }
+  /* Değişiklik çizgisi, taşıma çizgisi ve ipuçları kutunun dışında durur; ekran dışı blokları çizmeyen
+     kural onları kırpmasın. */
+  .spec-page [role='treeitem'][data-node-id] {
+    overflow-clip-margin: 1.5rem;
+  }
+
+  /* Satır yüksekliği tam sayıdır: kutuların kenar çizgisi yarım piksele düşmez. */
+  .spec-page .rte-content {
+    line-height: 1.5rem;
+  }
+  /* Madde adları her satırda aynı yerde başlar. */
+  .spec-page .spec-code {
+    min-width: calc(var(--spec-code, 0) * 1ch);
+  }
+}
+@media screen and (hover: hover) and (pointer: fine) {
+  .spec-page [data-testid^='block-actions-'] > .context-trigger {
+    width: 1.5rem;
+    height: 1.5rem;
+  }
+}
+@media (pointer: coarse) {
+  /* Parmak için büyüyen düğme ilk satırın ortasında kalır, satırı uzatmaz. */
+  .spec-page [data-testid^='block-actions-'] > .context-trigger {
+    margin: -0.625rem -0.75rem -0.625rem -0.25rem;
+  }
+}
+
+/* Sol bölme (SpecOutline.jsx): bütün yazılar soldan ve sağdan 12 px içerideki aynı iki çizgide durur.
+   Göstergeler listenin hemen altındadır; uzun listede altta kalır, liste iki ucunda solar. */
+@media screen {
+  .spec-outline-scroll {
+    padding: 0.5rem 0.75rem 0.75rem;
+    mask-image: linear-gradient(transparent, black 0.5rem calc(100% - 0.75rem), transparent);
+  }
+  .spec-outline-scroll .sx-toc-slider {
+    inset-inline: -0.375rem;
+  }
+  /* Panelin kaydırma çubuğu iç boşluğun içindedir; yazının iki yanı çubuk varken de eşittir. */
+  .spec-panel-scroll {
+    padding-inline: 0.75rem;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    @supports selector(::-webkit-scrollbar) {
+      .spec-outline-scroll {
+        padding-inline-end: 0.375rem;
+        scrollbar-gutter: stable;
+      }
+      .spec-outline-scroll::-webkit-scrollbar {
+        width: 0.375rem;
+      }
+      .spec-panel-scroll {
+        padding-inline-end: 0.125rem;
+        scrollbar-gutter: stable;
+      }
+      .spec-outline-scroll::-webkit-scrollbar-thumb {
+        border-width: 1px;
+      }
+    }
+  }
+}
+
+/* Modern'de iki yan panel aynı yuvarlak karttır: üst satırın 12 px altında başlar, sayfanın alt ve sağ
+   çizgisinde biter. İçerik ikisine de eşit uzaklıktadır. */
+@media screen and (min-width: 640px) {
+  [data-palette='modern'] .gx-doc-window [data-testid='split-side'] {
+    margin-block: 0.25rem 0.75rem;
+    margin-inline-end: 0.75rem;
+    overflow: hidden;
+    border: 1px solid rgb(var(--ui-line));
+    border-radius: 1.375rem;
+    box-shadow: var(--ui-glass-lift);
+  }
+}
+@media screen and (min-width: 1024px) {
+  [data-palette='modern'] .gx-doc-window [data-testid='history-baselines'] {
+    margin-block: 0.25rem 0.75rem;
+    margin-inline-end: 0.75rem;
+    overflow: hidden;
+    border: 1px solid rgb(var(--ui-line));
+    border-radius: 1.375rem;
+    box-shadow: var(--ui-glass-lift);
+  }
+  [data-palette='modern']
+    .gx-doc-window
+    [data-testid='split-main']
+    [data-testid='spec-outline'].w-full {
+    height: calc(100% - 1rem);
+    margin-top: 0.25rem;
+    border: 1px solid rgb(var(--ui-line));
+  }
+}
+@media screen and (hover: hover) and (pointer: fine) {
+  /* Ayırıcı panelin kenarındadır ve yer kaplamaz; çizgisi üzerine gelince belirir. */
+  [data-palette='modern']
+    .gx-doc-window
+    :is([data-testid='outline-resize'], [data-testid='split-handle']) {
+    width: 0.5rem;
+    margin-inline: -0.125rem -0.375rem;
+  }
+  [data-palette='modern']
+    .gx-doc-window
+    :is([data-testid='outline-resize'], [data-testid='split-handle'])::before {
+    right: 0;
+  }
+  [data-palette='modern']
+    .gx-doc-window
+    :is([data-testid='outline-resize'], [data-testid='split-handle'])
+    > span {
+    inset-block: 1.625rem 2.125rem;
+    border-radius: 999px;
+    opacity: 0;
+    transition: opacity 150ms ease;
+  }
+  [data-palette='modern']
+    .gx-doc-window
+    :is([data-testid='outline-resize'], [data-testid='split-handle'])
+    > span
+    + span {
+    display: none;
+  }
+  [data-palette='modern']
+    .gx-doc-window
+    :is([data-testid='outline-resize'], [data-testid='split-handle']):is(
+      :hover,
+      :focus-visible,
+      :active
+    )
+    > span {
+    opacity: 1;
+  }
+  /* Sağda yan panel yokken sütun, sol panel ile sayfanın sağ çizgisinin tam ortasındadır. */
+  [data-palette='modern']
+    .gx-doc-window
+    [data-testid='split-pane']:not(:has(> [data-testid='split-side'][data-mode='docked']))
+    :has(> [data-testid='outline-resize'])
+    ~ .spec-page {
+    --spec-shift: 0.375rem;
+  }
+}
+
+/* Modern'de test sonucu rozeti yalnız başarısız ve geçersiz sonuçta renk taşır. */
+@media screen {
+  [data-palette='modern']
+    .spec-page
+    [data-testid='test-verification-badge']:not([data-state='Failed'], [data-state='Stale']) {
+    background-color: rgb(var(--ui-neutral-bg));
+    color: rgb(var(--ui-text-2));
+    box-shadow: none;
+  }
+}
+
+/* Tablo, öbür sayfaların ilk kutusuyla aynı yükseklikte başlar. */
+@media screen and (min-width: 640px) {
+  [data-palette='modern'] .gx-doc-window [data-testid='doc-table-mode'] {
+    padding-top: 0.25rem;
+  }
+}
+
+@media screen {
+  .spec-page > .spec-bulk-bar {
+    position: sticky;
+    z-index: 10;
+    bottom: 0.75rem;
+    display: flex;
+    justify-content: center;
+    margin-top: 0.75rem;
+    pointer-events: none;
+  }
+  .spec-bulk-bar > * {
+    display: flex;
+    max-width: 100%;
+    min-height: 2.25rem;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.25rem 0.25rem 0.25rem 1rem;
+    border-radius: 999px;
+    pointer-events: auto;
+  }
+}
+
+/* Geçmiş: içerik üst satırın iki kenarıyla aynı yerde başlar ve biter. */
+@media screen and (min-width: 640px) {
+  [data-palette='modern'] [data-gs-history-scroll] {
+    padding: 0.25rem 0.75rem 0.75rem;
+  }
+  [data-palette='modern'] [data-gs-history-scroll] > * {
+    max-width: none;
+    padding: 0;
+  }
+  [data-palette='modern'] [data-gs-history-scroll] > * + * {
+    margin-top: 0.75rem;
+  }
+}
+@media screen and (min-width: 640px) and (hover: hover) and (pointer: fine) {
+  @supports selector(::-webkit-scrollbar) {
+    [data-palette='modern'] [data-gs-history-scroll] {
+      padding-inline-end: 2px;
+      scrollbar-gutter: stable;
+    }
+  }
+}
+
+/* Modern'de arama ve gösterge eşleşmesi uyarı değildir: kart sarıya değil hafif vurguya boyanır. */
+@media screen {
+  [data-palette='modern'] .spec-page [role='treeitem'] > .bg-ui-warn-bg\/40 {
+    background-color: rgb(var(--ui-accent) / 0.14);
+  }
+}
+
+@media screen {
+  .spec-page > .writing-toc[data-in-panel] {
+    display: none;
+  }
+}

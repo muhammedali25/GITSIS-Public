@@ -1,0 +1,45 @@
+/* İşaretli yazdırma açık değilken sayfanın içeriği kâğıda çıkmaz, yerine nedeni yazılır. */
+@media print {
+  html:not(.ep-printing):not(.doc-printing) [data-print-guard] > * {
+    display: none !important;
+  }
+  html:not(.ep-printing):not(.doc-printing) [data-print-guard]::before {
+    content: attr(data-print-guard);
+  }
+}
+
+/* Şartname görünümü: kâğıtta yalnız içerik ve her sayfanın üstünde, altında gizlilik derecesi bulunur. */
+.doc-print-mark {
+  display: none;
+}
+@media print {
+  html.doc-printing .skip-link,
+  html.doc-printing .sx-page-head {
+    display: none !important;
+  }
+  /* Esnek ve kaydırmalı kutular sayfalara bölününce son maddeler kesiliyordu. */
+  html.doc-printing #root :has(.doc-view),
+  html.doc-printing .doc-view > .flex:not(.no-print) {
+    display: block !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+  html.doc-printing .doc-view {
+    display: table;
+    width: 100%;
+  }
+  html.doc-printing .doc-print-mark {
+    display: table-header-group;
+    break-inside: avoid;
+  }
+  html.doc-printing .doc-print-mark ~ .doc-print-mark {
+    display: table-footer-group;
+  }
+  .doc-print-mark > div {
+    padding: 4pt 0;
+    text-align: center;
+    font-size: 12pt;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+  }
+}

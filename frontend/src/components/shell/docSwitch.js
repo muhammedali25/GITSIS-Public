@@ -2,6 +2,7 @@
 //  docSwitch.js — Belge değiştirici (2b-3, Y-8): çok belgeli projede her belgenin ayrı sekmesi yerine
 //  aranabilir, belge tipine göre gruplu bir liste + son açılanlar. Saf yardımcılar (test edilir).
 // ============================================================================
+import { isDedicatedType } from '../../utils/docTypeFeatures.js'
 import { foldLoose } from '../../utils/search.js'
 
 export const DOC_TAB_ID = 'spec-doc:'
@@ -50,7 +51,8 @@ export function groupDocItems(
   if (recent.length && !q) groups.push({ id: 'recent', name: null, items: recent })
   const byType = new Map()
   for (const d of list) {
-    const k = d.typeKey || ''
+    // Dokümana özel türün adı dokümanın adıdır, grup başlığı olmaz.
+    const k = isDedicatedType(d.type) ? '' : d.typeKey || ''
     if (!byType.has(k)) byType.set(k, [])
     byType.get(k).push(d)
   }

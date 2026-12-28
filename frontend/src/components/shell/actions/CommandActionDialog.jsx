@@ -66,6 +66,7 @@ function selectedRow(candidates, choice, link) {
 export default function CommandActionDialog({
   projectId,
   intent,
+  allowDefects = true,
   onClose,
   onOpenRecord,
   onChanged,
@@ -84,14 +85,16 @@ export default function CommandActionDialog({
     const { signal } = controller
     resolveCodes(projectId, codes, { signal }).then(
       (response) => {
-        if (!signal.aborted) setResolution({ groups: groupResolvedCodes(codes, response) })
+        if (signal.aborted) return
+        const items = response?.items?.filter((row) => allowDefects || row.entityType !== 'defect')
+        setResolution({ groups: groupResolvedCodes(codes, { items }) })
       },
       () => {
         if (!signal.aborted) setResolution({ failed: true })
       },
     )
     return () => controller.abort()
-  }, [attempt, codes, projectId])
+  }, [attempt, codes, projectId, allowDefects])
 
   const groups = resolution?.groups || []
   const selected = groups.map(({ candidates }, i) => selectedRow(candidates, choices[i], link))
@@ -130,10 +133,10 @@ export default function CommandActionDialog({
       title={t(link ? 'cmd.link.title' : 'cmd.open.title')}
       footer={
         <>
-          <Button onClick={onClose}>{t('form.cancel')}</Button>
           <Button onClick={proceed} disabled={!mayContinue} variant="primary">
             {t(link ? 'cmd.link.check' : 'cmd.open.confirm')}
           </Button>
+          <Button onClick={onClose}>{t('form.cancel')}</Button>
         </>
       }
     >

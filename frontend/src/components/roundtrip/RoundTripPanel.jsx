@@ -84,6 +84,7 @@ export default function RoundTripPanel(props) {
 function DocumentReview({
   projectId,
   doc,
+  canExport = false,
   canApply = false,
   baselines = [],
   initialFile = null,
@@ -137,6 +138,7 @@ function DocumentReview({
   }, [initialFile])
 
   const doExport = async () => {
+    if (!canExport || exporting) return
     setExporting(true)
     setError('')
     try {
@@ -213,6 +215,8 @@ function DocumentReview({
       else emitNotice(`tpl.rt.result.${outcome}`, 'info')
       await loadExports()
     } catch (e) {
+      // Gerekçe penceresinden vazgeçildi: hiçbir şey yazılmadı, plan ve seçim olduğu gibi kalır.
+      if (e?.cancelled) return
       setConfirming(false)
       if (e?.code === 'ROUNDTRIP_PLAN_CHANGED') {
         // Seçim korunmaz: eski plan geçersiz; kullanıcı kuru çalıştırmayı tek eylemle yeniler.
@@ -270,7 +274,9 @@ function DocumentReview({
         </p>
       )}
 
-      <section
+      <fieldset
+        hidden={!canExport}
+        disabled={!canExport}
         aria-labelledby="rt-exp-h"
         className="rounded-lg border border-ui-line bg-ui-surface p-4"
       >
@@ -336,11 +342,11 @@ function DocumentReview({
               </Select>
             </div>
           )}
-          <Button variant="primary" loading={exporting} onClick={doExport} data-testid="rt-export">
+          <Button variant="soft" loading={exporting} onClick={doExport} data-testid="rt-export">
             {t('tpl.rt.export.run')}
           </Button>
         </div>
-      </section>
+      </fieldset>
 
       <section
         aria-labelledby="rt-imp-h"
@@ -375,7 +381,7 @@ function DocumentReview({
             <div className="flex flex-wrap items-center gap-2">
               <Button
                 ref={refreshRef}
-                variant="primary"
+                variant="soft"
                 loading={busy}
                 onClick={() => pick(file)}
                 data-testid="rt-plan-refresh"
@@ -524,6 +530,11 @@ function DocumentReview({
                 </label>
               </fieldset>
             )}
+            {mode === 'apply' && dry.reasonRequired && !nothing && (
+              <p className="text-[12px] text-ui-text-2" data-testid="rt-reason-note">
+                {t('imp.rt.reason')}
+              </p>
+            )}
             {selectable && selectedN === 0 && !nothing && (
               <p className="text-[12px] text-ui-text-2" data-testid="rt-select-empty">
                 {t('rtSelect.import.empty')}
@@ -563,7 +574,7 @@ function DocumentReview({
                 </p>
                 <div className="flex flex-wrap gap-2">
                   <Button
-                    variant="primary"
+                    variant="soft"
                     loading={busy}
                     onClick={doImport}
                     data-testid="rt-confirm-ok"
@@ -578,7 +589,7 @@ function DocumentReview({
             ) : (
               <Button
                 ref={importRef}
-                variant="primary"
+                variant="soft"
                 disabled={
                   nothing || (mode === 'apply' && !canApply) || (selectable && selectedN === 0)
                 }

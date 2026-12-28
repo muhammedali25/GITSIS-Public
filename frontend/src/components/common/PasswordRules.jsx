@@ -3,16 +3,23 @@
 //  (`GET /api/auth/password-policy`) okunur; politika gelmediyse bugünkü tek satırlık ipucu gösterilir.
 // ============================================================================
 import { useLang } from '../../context/LanguageContext.jsx'
-import { CLASS_TESTS, MAX_PASSWORD_BYTES, policyRuleList } from '../../utils/passwordPolicy.js'
+import {
+  CLASS_TESTS,
+  isSimplePassword,
+  MAX_PASSWORD_BYTES,
+  policyRuleList,
+} from '../../utils/passwordPolicy.js'
 
 /** Kural, yazılan parolada karşılanıyor mu? Bilgi kuralları (geçmiş, süre) için null. */
-export function ruleMet(rule, value, policy) {
+export function ruleMet(rule, value, policy, user) {
   const s = String(value || '')
   switch (rule.key) {
     case 'minLength':
       return [...s].length >= rule.params.n
     case 'maxBytes':
       return new TextEncoder().encode(s).length <= (policy?.maxBytes || MAX_PASSWORD_BYTES)
+    case 'notSimple':
+      return !isSimplePassword(s, user?.username)
     case 'minClasses':
       return CLASS_TESTS.filter(([, test]) => test(s)).length >= rule.params.n
     case 'requireUppercase':
@@ -31,30 +38,31 @@ export function ruleMet(rule, value, policy) {
  */
 export default function PasswordRules({ policy, user, fallbackMin, value }) {
   const { t } = useLang()
-  const rules = policyRuleList(policy, user)
   const live = value !== undefined
-  if (!rules.length)
-    return (
-      <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-        {t('pwChange.policy', { n: fallbackMin })}
-      </p>
-    )
+  const all = policyRuleList(policy, user)
+  // Uzunluk üst sınırı teknik bir kuraldır; yalnız yazılan parola onu aşınca görünür.
+  const rules = all.filter((r) => r.key !== 'maxBytes' || (live && !ruleMet(r, value, policy)))
+  if (!all.length)
+    return <p className="mt-1 text-xs text-ui-text-3">{t('pwChange.policy', { n: fallbackMin })}</p>
   return (
     <ul
-      className={`mt-1 space-y-0.5 text-xs text-slate-500 dark:text-slate-400 ${live ? 'list-none' : 'list-disc pl-4'}`}
+      className={`mt-1 space-y-0.5 text-xs text-ui-text-3 ${live ? 'list-none' : 'list-disc pl-4'}`}
       data-testid="password-rules"
     >
       {rules.map((r) => {
-        const met = live ? ruleMet(r, value, policy) : null
+        const state = live ? ruleMet(r, value, policy, user) : null
+        // Boş kutuda hiçbir kural karşılanmış ya da karşılanmamış sayılmaz; işaretin yeri korunur.
+        const met = value ? state : null
         return (
           <li
             key={r.key}
             data-rule={r.key}
             data-met={met === null ? undefined : String(met)}
-            className={met ? 'text-ui-ok' : undefined}
+            className={`${state === null ? '' : 'relative pl-4'} ${met ? 'text-ui-ok' : ''}`}
           >
-            {met !== null && (
-              <span aria-hidden="true" className="mr-1 inline-block w-3">
+            {/* İkinci satıra taşan kural işaretin altına değil yazının altına iner. */}
+            {state !== null && (
+              <span aria-hidden="true" className="absolute left-0">
                 {met ? '✓' : '○'}
               </span>
             )}

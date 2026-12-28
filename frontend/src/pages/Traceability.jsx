@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useApp } from '../context/AppContext.jsx'
 import { useAuth } from '../context/AuthContext.jsx'
 import { useLang } from '../context/LanguageContext.jsx'
@@ -8,10 +8,19 @@ import { LINK_TYPE } from '../utils/constants.js'
 import { componentKeyOf } from '../utils/permissions.js'
 import { PRESETS, buildMatrix } from '../utils/traceMatrix.js'
 import { checkLink } from '../services/dataModelService.js'
+import { saveVerification } from '../services/verifiesLinkWrite.js'
 import { IconMatrix, IconMindMap } from '../components/common/Icons.jsx'
 
 export default function Traceability({ onNavigate }) {
-  const { requirements: allReqs, testCases: allTests, links, link, unlink, projectId } = useApp()
+  const {
+    requirements: allReqs,
+    testCases: allTests,
+    links,
+    link,
+    unlink,
+    projectId,
+    refresh,
+  } = useApp()
   const { can } = useAuth()
   const requirements = useMemo(
     () => allReqs.filter((r) => can('read', componentKeyOf('requirement', r.type))),
@@ -27,6 +36,11 @@ export default function Traceability({ onNavigate }) {
   const [editMode, setEditMode] = useState(false)
   const [notice, setNotice] = useState(null) // { kind:'ok'|'err', text }
   const [removing, setRemoving] = useState(null) // { row, col, cell }
+  const pendingAdds = useRef(new Map())
+  useEffect(() => {
+    const pending = pendingAdds.current
+    return () => pending.clear()
+  }, [projectId, colLevel, editMode])
 
   const model = useMemo(
     () => buildMatrix({ requirements, testCases, links, rowLevel, colLevel }),
@@ -67,24 +81,46 @@ export default function Traceability({ onNavigate }) {
     if (row.id === col.id || !permitFor(row, col)) return
     setNotice(null)
     if (cell) {
-      setRemoving({ row, col, cell })
+      setRemoving({ row, col, cell, isVerifies, projectId })
       return
     }
+    // A second click must not start another write while this pair is being checked.
+    // Ignore a late check if the user left this matrix or stopped editing.
+    const body = { fromId: row.id, toId: col.id, type: model.linkType }
+    const key = JSON.stringify([projectId, body.type, row.id, col.id])
+    const pending = pendingAdds.current
+    if (pending.has(key)) return
+    pending.set(key, body)
+    const active = () => pending.get(key) === body
     try {
-      const body = { fromId: row.id, toId: col.id, type: model.linkType }
       const decision = await checkLink(projectId, body)
-      if (!decision?.allowed || decision.permitted === false || decision.duplicate) {
+      if (!active()) return
+      if (decision?.allowed !== true || decision.permitted !== true || decision.duplicate) {
         setNotice({ kind: 'err', text: decision?.error || t('dm.check.forbidden') })
         return
       }
-      await link(body)
+      if (isVerifies) {
+        await saveVerification(projectId, col.id, { add: [{ requirementId: row.id }] })
+        await refresh()
+      } else await link(body)
+      if (!active()) return
       setNotice({ kind: 'ok', text: t('trace.created', { a: row.text_id, b: col.text_id }) })
     } catch (err) {
-      setNotice({ kind: 'err', text: err?.message || t('form.saveError') })
+      if (active()) setNotice({ kind: 'err', text: err?.message || t('form.saveError') })
+    } finally {
+      if (active()) pending.delete(key)
     }
   }
   const confirmRemove = async (reason) => {
-    await unlink(removing.cell.linkId, reason)
+    if (removing.projectId !== projectId || !permitFor(removing.row, removing.col))
+      throw new Error(t('dm.check.forbidden'))
+    if (removing.isVerifies) {
+      await saveVerification(projectId, removing.col.id, {
+        remove: [{ requirementId: removing.row.id, linkId: removing.cell.linkId }],
+        reason,
+      })
+      await refresh()
+    } else await unlink(removing.cell.linkId, reason)
     setNotice({
       kind: 'ok',
       text: t('trace.removed', { a: removing.row.text_id, b: removing.col.text_id }),
@@ -111,6 +147,7 @@ export default function Traceability({ onNavigate }) {
             type="button"
             onClick={() => onNavigate('requirement-map')}
             data-testid="trace-open-map"
+            data-icon-only=""
             className="btn-secondary btn-sm"
           >
             <IconMindMap size={15} />

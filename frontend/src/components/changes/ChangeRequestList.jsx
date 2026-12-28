@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useApp } from '../../context/AppContext.jsx'
 import { useLang } from '../../context/LanguageContext.jsx'
-import { Button, EmptyState, SearchInput, Select, SkeletonRows } from '../ui/index.js'
+import { Button, EmptyState, SearchInput, Select, Skeleton } from '../ui/index.js'
 import {
   CR_CATEGORIES,
   CR_PRIORITIES,
@@ -15,13 +15,41 @@ import {
   listChangeRequests,
 } from '../../services/changeService.js'
 import { formatDateTime } from '../../utils/format.js'
-import { errorText } from '../../utils/errors.js'
+import LoadError from '../common/LoadError.jsx'
+import { IconFilter, IconReset } from '../common/Icons.jsx'
+import { IconDocPen } from '../common/glyphs.jsx'
 import { PriorityChip, StatusChip } from './CrBadges.jsx'
 import ContextActions, { actionTarget } from '../ui/ContextActions.jsx'
 import { copyToClipboard } from '../../utils/unsavedText.js'
 import { emitNotice } from '../../utils/notify.js'
 
 const PAGE = 50
+const day = (iso) => formatDateTime(iso).split(/,? /)[0]
+const CARD = 'rounded-xl border border-ui-line bg-ui-surface shadow-e1'
+
+/** Tabloyla aynı ölçüler: başlık şeridi ve 44 px satırlar. */
+function ListSkeleton() {
+  const { t } = useLang()
+  return (
+    <div
+      role="status"
+      aria-busy="true"
+      aria-label={t('app.loading')}
+      className={`overflow-hidden ${CARD}`}
+    >
+      <div className="h-[35px] border-b border-ui-line bg-ui-surface-2" />
+      <div className="divide-y divide-ui-line">
+        {[0, 1, 2, 3].map((i) => (
+          <div key={i} className="flex h-11 items-center gap-4 px-4">
+            <Skeleton className="h-4 w-12" />
+            <Skeleton className={i % 2 ? 'h-4 w-1/4' : 'h-4 w-1/3'} />
+            <Skeleton className="ml-auto h-4 w-24" />
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
 
 export default function ChangeRequestList({
   projectId,
@@ -31,7 +59,6 @@ export default function ChangeRequestList({
   onCreate,
   canCreate,
   reloadKey = 0,
-  headerExtra = null,
 }) {
   const { t, lang } = useLang()
   const en = lang === 'en'
@@ -106,7 +133,7 @@ export default function ChangeRequestList({
     }
   }
   const actions = (r) => [
-    { key: 'open', label: en ? 'Open Request' : 'Talebi Aç', onSelect: () => onOpen(r.id) },
+    { key: 'open', label: en ? 'Open request' : 'Talebi aç', onSelect: () => onOpen(r.id) },
     r.code && {
       key: 'copy',
       label: en ? 'Copy Request Code' : 'Talep Kodunu Kopyala',
@@ -125,150 +152,139 @@ export default function ChangeRequestList({
     },
     CR_STATUSES.includes(r.status) && {
       key: 'status',
+      icon: <IconFilter size={16} />,
       separatorBefore: true,
-      label: en ? 'Show Same Status' : 'Aynı Durumdakileri Göster',
+      label: en ? 'Show same status' : 'Aynı durumdakileri göster',
       disabled: more,
       onSelect: () => filterFromRow({ status: r.status, open: false, mine: false }),
     },
     CR_PRIORITIES.includes(r.priority) && {
       key: 'priority',
-      label: en ? 'Filter Loaded Rows by Priority' : 'Yüklenen Satırları Önceliğe Göre Süz',
+      icon: <IconFilter size={16} />,
+      label: en ? 'Filter loaded rows by priority' : 'Yüklenen satırları önceliğe göre süz',
       onSelect: () => filterFromRow({ priority: r.priority }),
     },
     CR_CATEGORIES.includes(r.category) && {
       key: 'category',
-      label: en ? 'Filter Loaded Rows by Category' : 'Yüklenen Satırları Kategoriye Göre Süz',
+      icon: <IconFilter size={16} />,
+      label: en ? 'Filter loaded rows by category' : 'Yüklenen satırları kategoriye göre süz',
       onSelect: () => filterFromRow({ category: r.category }),
     },
     {
       key: 'reset',
-      label: en ? 'Clear Filters' : 'Süzgeçleri Temizle',
+      icon: <IconReset size={16} />,
+      label: en ? 'Clear filters' : 'Süzgeçleri temizle',
       disabled: more,
       onSelect: () => filterFromRow(null),
     },
   ]
-  const th = 'px-3 py-2 font-semibold'
+  const th = 'whitespace-nowrap px-3 py-2 font-semibold first:pl-4'
+  // Başlık birkaç satıra inerse öbür hücreler ilk satırının hizasında kalır.
+  const td = 'px-3 py-3 align-top leading-5 first:pl-4'
   const scope = filters.mine ? 'mine' : filters.open ? 'open' : filters.status ? 'status' : 'all'
 
   return (
     <div className="space-y-3" data-testid="cr-list">
-      <div className="flex flex-wrap items-end gap-3">
-        <label className="text-xs font-semibold text-ui-text-2">
-          {t('cr.filter.scope')}
-          <Select
-            value={scope === 'status' ? `s:${filters.status}` : scope}
-            onChange={(e) => {
-              const v = e.target.value
-              const base = { ...filters, status: '', open: false, mine: false }
-              if (v === 'open') onFilters({ ...base, open: true })
-              else if (v === 'mine') onFilters({ ...base, mine: true })
-              else if (v.startsWith('s:')) onFilters({ ...base, status: v.slice(2) })
-              else onFilters(base)
-            }}
-            data-testid="cr-filter-scope"
-            className="mt-1 w-52"
-          >
-            <option value="all">{t('cr.filter.all')}</option>
-            <option value="open">{t('cr.filter.open')}</option>
-            <option value="mine">{t('cr.filter.mine')}</option>
-            {CR_STATUSES.map((s) => (
-              <option key={s} value={`s:${s}`}>
-                {t(`cr.status.${s}`)}
-              </option>
-            ))}
-          </Select>
-        </label>
-        <label className="text-xs font-semibold text-ui-text-2">
-          {t('cr.field.priority')}
-          <Select
-            value={filters.priority}
-            onChange={(e) => onFilters({ ...filters, priority: e.target.value })}
-            data-testid="cr-filter-priority"
-            className="mt-1 w-36"
-          >
-            <option value="">{t('cr.filter.all')}</option>
-            {CR_PRIORITIES.map((p) => (
-              <option key={p} value={p}>
-                {t(`cr.priority.${p}`)}
-              </option>
-            ))}
-          </Select>
-        </label>
-        <label className="text-xs font-semibold text-ui-text-2">
-          {t('cr.field.category')}
-          <Select
-            value={filters.category}
-            onChange={(e) => onFilters({ ...filters, category: e.target.value })}
-            data-testid="cr-filter-category"
-            className="mt-1 w-40"
-          >
-            <option value="">{t('cr.filter.all')}</option>
-            {CR_CATEGORIES.map((c) => (
-              <option key={c} value={c}>
-                {t(`cr.category.${c}`)}
-              </option>
-            ))}
-          </Select>
-        </label>
-        <label className="text-xs font-semibold text-ui-text-2">
-          {t('cr.filter.owner')}
-          <Select
-            value={filters.ownerId}
-            onChange={(e) => onFilters({ ...filters, ownerId: e.target.value })}
-            data-testid="cr-filter-owner"
-            className="mt-1 w-44"
-          >
-            <option value="">{t('cr.filter.all')}</option>
-            {(personnel || []).map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </Select>
-        </label>
-        <div className="min-w-[200px] flex-1">
-          <label className="mb-1 block text-xs font-semibold text-ui-text-2" htmlFor="cr-search">
-            {t('cr.filter.search')}
-          </label>
-          <SearchInput
-            id="cr-search"
-            value={q}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder={t('cr.filter.searchPh')}
-            data-testid="cr-search"
-          />
-        </div>
-        <div className="ml-auto flex items-center gap-2">
-          {headerExtra}
-          {canCreate && (
-            <Button variant="primary" onClick={onCreate} data-testid="cr-new">
-              {t('cr.new')}
-            </Button>
-          )}
-        </div>
+      <div className="grid grid-cols-2 gap-2 md:grid-cols-[minmax(12rem,1fr)_repeat(4,minmax(0,11rem))]">
+        <SearchInput
+          value={q}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder={t('cr.filter.searchPh')}
+          aria-label={t('cr.filter.search')}
+          data-testid="cr-search"
+          className="col-span-2 md:col-span-1"
+        />
+        <Select
+          value={scope === 'status' ? `s:${filters.status}` : scope}
+          onChange={(e) => {
+            const v = e.target.value
+            const base = { ...filters, status: '', open: false, mine: false }
+            if (v === 'open') onFilters({ ...base, open: true })
+            else if (v === 'mine') onFilters({ ...base, mine: true })
+            else if (v.startsWith('s:')) onFilters({ ...base, status: v.slice(2) })
+            else onFilters(base)
+          }}
+          aria-label={t('cr.filter.scope')}
+          data-testid="cr-filter-scope"
+        >
+          <option value="all">{t('cr.filter.allRequests')}</option>
+          <option value="open">{t('cr.filter.open')}</option>
+          <option value="mine">{t('cr.filter.mine')}</option>
+          {CR_STATUSES.map((s) => (
+            <option key={s} value={`s:${s}`}>
+              {t(`cr.status.${s}`)}
+            </option>
+          ))}
+        </Select>
+        <Select
+          value={filters.priority}
+          onChange={(e) => onFilters({ ...filters, priority: e.target.value })}
+          aria-label={t('cr.field.priority')}
+          data-testid="cr-filter-priority"
+        >
+          <option value="">{t('cr.filter.allPriorities')}</option>
+          {CR_PRIORITIES.map((p) => (
+            <option key={p} value={p}>
+              {t(`cr.priority.${p}`)}
+            </option>
+          ))}
+        </Select>
+        <Select
+          value={filters.category}
+          onChange={(e) => onFilters({ ...filters, category: e.target.value })}
+          aria-label={t('cr.field.category')}
+          data-testid="cr-filter-category"
+        >
+          <option value="">{t('cr.filter.allCategories')}</option>
+          {CR_CATEGORIES.map((c) => (
+            <option key={c} value={c}>
+              {t(`cr.category.${c}`)}
+            </option>
+          ))}
+        </Select>
+        <Select
+          value={filters.ownerId}
+          onChange={(e) => onFilters({ ...filters, ownerId: e.target.value })}
+          aria-label={t('cr.filter.owner')}
+          data-testid="cr-filter-owner"
+        >
+          <option value="">{t('cr.filter.allOwners')}</option>
+          {(personnel || []).map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.name}
+            </option>
+          ))}
+        </Select>
       </div>
 
-      {state.loading && rows.length === 0 ? (
-        <SkeletonRows rows={6} label={t('app.loading')} />
+      {state.loading && !state.res ? (
+        <ListSkeleton />
       ) : state.error ? (
-        <EmptyState
-          title={errorText(state.error, t)}
-          action={<Button onClick={load}>{t('app.retry')}</Button>}
-        />
+        <div className={CARD}>
+          <LoadError
+            error={state.error}
+            title={t('cr.list.loadFailed')}
+            onRetry={load}
+            testId="cr-list-error"
+          />
+        </div>
       ) : rows.length === 0 ? (
-        <EmptyState
-          title={t('cr.list.empty')}
-          hint={t('cr.list.emptyHint')}
-          action={
-            canCreate ? (
-              <Button variant="primary" onClick={onCreate}>
-                {t('cr.new')}
-              </Button>
-            ) : null
-          }
-        />
+        <div className={CARD}>
+          <EmptyState
+            icon={<IconDocPen size={32} />}
+            title={t('cr.list.empty')}
+            hint={t(canCreate ? 'cr.list.emptyHint' : 'cr.list.emptyHintReader')}
+            action={
+              canCreate ? (
+                <Button variant="primary" onClick={onCreate} data-testid="cr-empty-new">
+                  {t('cr.new')}
+                </Button>
+              ) : null
+            }
+          />
+        </div>
       ) : (
-        <div className="overflow-x-auto rounded-lg border border-ui-line bg-ui-surface">
+        <div className={`relative overflow-x-auto ${CARD}`}>
           <table className="w-full min-w-[980px] text-left text-[13px]">
             <caption className="sr-only">{t('cr.title')}</caption>
             <thead className="border-b border-ui-line bg-ui-surface-2 text-[11px] uppercase tracking-wide text-ui-text-3">
@@ -289,7 +305,7 @@ export default function ChangeRequestList({
                   {t('cr.field.category')}
                 </th>
                 <th scope="col" className={th}>
-                  {t('cr.field.origin')}
+                  {t('cr.col.origin')}
                 </th>
                 <th scope="col" className={th}>
                   {t('cr.field.owner')}
@@ -299,6 +315,9 @@ export default function ChangeRequestList({
                 </th>
                 <th scope="col" className={th}>
                   {t('cr.col.updated')}
+                </th>
+                <th scope="col" className="w-px">
+                  <span className="sr-only">{t('tbl.th.actions')}</span>
                 </th>
               </tr>
             </thead>
@@ -310,39 +329,59 @@ export default function ChangeRequestList({
                   data-testid={`cr-row-${r.id}`}
                   className="hover:bg-ui-surface-2"
                 >
-                  <td className="px-3 py-2">
+                  <td className={td}>
                     <button
                       type="button"
                       data-context-delegate=""
                       onClick={() => onOpen(r.id)}
-                      className="whitespace-nowrap ui-focus rounded font-mono text-xs font-bold text-ui-accent-soft-fg hover:underline"
+                      className="ui-focus -my-0.5 block h-6 whitespace-nowrap rounded font-mono text-xs font-semibold text-ui-accent-soft-fg hover:underline"
                     >
                       {r.code}
                     </button>
                   </td>
-                  <td className="max-w-[320px] px-3 py-2 text-ui-text">
+                  <td className={`${td} w-full min-w-[12rem] text-ui-text`}>
                     <button
                       type="button"
                       data-context-delegate=""
                       onClick={() => onOpen(r.id)}
-                      className="ui-focus block max-w-full truncate rounded text-left hover:underline"
+                      title={r.title}
+                      className="ui-focus -my-0.5 block rounded py-0.5 text-left hover:underline"
                     >
-                      {r.title}
+                      <span data-row-title="" className="line-clamp-3 break-words">
+                        {r.title}
+                      </span>
                     </button>
                   </td>
-                  <td className="px-3 py-2">
-                    <StatusChip status={r.status} />
+                  <td className={td}>
+                    <div className="flex">
+                      <StatusChip status={r.status} />
+                    </div>
                   </td>
-                  <td className="px-3 py-2">
-                    <PriorityChip priority={r.priority} />
+                  <td className={td}>
+                    <div className="flex">
+                      <PriorityChip priority={r.priority} />
+                    </div>
                   </td>
-                  <td className="px-3 py-2 text-ui-text-2">{t(`cr.category.${r.category}`)}</td>
-                  <td className="px-3 py-2 text-ui-text-2">{t(`cr.origin.${r.originKind}`)}</td>
-                  <td className="px-3 py-2 text-ui-text-2">{names.get(r.ownerId) || '—'}</td>
-                  <td className="px-3 py-2 text-right tabular-nums">{r.targetCount ?? 0}</td>
-                  <td className="px-3 py-2 text-xs text-ui-text-3">
-                    <ContextActions label={r.code || r.title} items={actions(r)} />
-                    {formatDateTime(r.updatedAt)}
+                  <td className={`${td} whitespace-nowrap text-ui-text-2`}>
+                    {t(`cr.category.${r.category}`)}
+                  </td>
+                  <td className={`${td} whitespace-nowrap text-ui-text-2`}>
+                    {t(`cr.origin.${r.originKind}`)}
+                  </td>
+                  <td className={`${td} text-ui-text-2`}>
+                    <div className="w-max max-w-[12rem]">{names.get(r.ownerId) || '—'}</div>
+                  </td>
+                  <td className={`${td} text-right tabular-nums`}>{r.targetCount ?? 0}</td>
+                  <td className={`${td} whitespace-nowrap tabular-nums text-ui-text-2`}>
+                    {/* Saat ipucundadır: satır tek satırda kalır. */}
+                    <time dateTime={r.updatedAt} title={formatDateTime(r.updatedAt)}>
+                      {day(r.updatedAt)}
+                    </time>
+                  </td>
+                  <td className="py-2 pr-2 align-top">
+                    <div className="flex h-7 items-center">
+                      <ContextActions label={r.code || r.title} items={actions(r)} />
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -351,9 +390,11 @@ export default function ChangeRequestList({
         </div>
       )}
       {state.res?.nextOffset != null && (
-        <Button loading={more} onClick={loadMore} data-testid="cr-more">
-          {t('ie.table.more')}
-        </Button>
+        <div className="text-center">
+          <Button loading={more} onClick={loadMore} data-testid="cr-more">
+            {t('ie.table.more')}
+          </Button>
+        </div>
       )}
     </div>
   )

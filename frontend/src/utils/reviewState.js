@@ -63,3 +63,14 @@ export function suspectGroupOf(link) {
   const d = suspectDirectionOf(link)
   return d === 'target' || d === 'both' ? 'up' : 'down'
 }
+
+/** Görünür ve şüpheli bağı olan kayıtlar. İki uç da sayılır (çipler ve Bağlantılar sekmesiyle aynı). */
+export function suspectItemIds(links, known) {
+  const out = new Set()
+  for (const l of links || [])
+    if (l.isSuspect && known(l.fromId) && known(l.toId)) {
+      out.add(l.fromId)
+      out.add(l.toId)
+    }
+  return out
+}

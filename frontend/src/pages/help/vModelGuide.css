@@ -19,12 +19,14 @@
   font-size: 14px;
   isolation: isolate;
   max-width: 1540px;
-  margin-inline: auto;
   border: 1px solid var(--guide-line);
   border-radius: 20px;
   background: rgb(var(--ui-surface));
   overflow: clip;
   container-type: inline-size;
+}
+.vmg-dialog > .vmg {
+  margin-inline: auto;
 }
 .vmg :where(h2, h3, p) {
   margin: 0;
@@ -36,7 +38,7 @@
   line-height: 1.25;
 }
 .vmg h2 {
-  font-size: 20px;
+  font-size: 16px;
 }
 .vmg h3 {
   font-size: 18px;
@@ -47,16 +49,17 @@
   text-wrap: pretty;
 }
 .vmg header {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 14px;
-  padding: 18px 22px;
+  column-gap: 14px;
+  padding: 8px 16px 10px;
 }
 .vmg header p {
-  margin-top: 5px;
   font-size: 13px;
+}
+.vmg-tools {
+  grid-area: 1 / 2 / span 2;
 }
 .vmg-tools,
 .vmg-zoom,
@@ -320,6 +323,12 @@
   padding: 0;
 }
 @container (max-width: 740px) {
+  .vmg header > p {
+    grid-column: 1 / -1;
+  }
+  .vmg-tools {
+    grid-row: 1;
+  }
   .vmg-info,
   .vmg-legend,
   .vmg-list {
@@ -329,7 +338,6 @@
     border: none;
     padding: 0;
   }
-  .vmg header,
   .vmg-info,
   .vmg-legend {
     padding: 14px;

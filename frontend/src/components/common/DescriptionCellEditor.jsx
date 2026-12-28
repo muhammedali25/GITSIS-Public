@@ -7,6 +7,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useLang } from '../../context/LanguageContext.jsx'
+import useUnsavedGuard from '../../hooks/useUnsavedGuard.jsx'
 import RichTextEditor from './RichTextEditor.jsx'
 import CellFailure from './CellFailure.jsx'
 import { cellFailureOf } from '../../utils/cellEdit.js'
@@ -31,6 +32,26 @@ export default function DescriptionCellEditor({
   const [fail, setFail] = useState(null)
   const [pos, setPos] = useState({ top: 80, left: 80 })
   const box = useRef(null)
+  // Düzenleyici açılışta metni kendi biçimine çevirebilir; ancak kullanıcı yazınca değişmiş sayılır.
+  const [typed, setTyped] = useState(false)
+  const { requestClose, dialog } = useUnsavedGuard({
+    open: true,
+    dirty: typed && html !== (row.description || ''),
+    onClose: () => onClose(false),
+  })
+  const outside = useRef(null)
+  outside.current = busy ? null : requestClose
+  // Dışarı basınca kutu kapanır; yazılmış metin varsa önce sorulur.
+  useEffect(() => {
+    const down = (e) => {
+      if (box.current?.contains(e.target)) return
+      if (e.target.closest?.('[role="dialog"], [role="alertdialog"], [role="menu"], .gx-toast'))
+        return
+      outside.current?.()
+    }
+    document.addEventListener('pointerdown', down, true)
+    return () => document.removeEventListener('pointerdown', down, true)
+  }, [])
 
   useLayoutEffect(() => {
     const r = anchorEl?.getBoundingClientRect?.()
@@ -56,9 +77,10 @@ export default function DescriptionCellEditor({
     }
   }
 
-  return createPortal(
+  const panel = createPortal(
     <div
       ref={box}
+      onInputCapture={() => setTyped(true)}
       role="dialog"
       aria-modal="false"
       aria-label={label}
@@ -126,5 +148,11 @@ export default function DescriptionCellEditor({
       </div>
     </div>,
     document.body,
+  )
+  return (
+    <>
+      {panel}
+      {dialog}
+    </>
   )
 }

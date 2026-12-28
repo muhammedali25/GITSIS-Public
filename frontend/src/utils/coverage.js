@@ -78,7 +78,7 @@ export function computeCoverage(requirements, links, testCases = null) {
  */
 export function computeSatisfyCoverage(requirements, links) {
   const needing = requirements.filter(
-    (r) => !getModel().canBeRoot(r.type) && getModel().hasType(r.type),
+    (r) => getModel().expectsParent(r.type) && getModel().hasType(r.type),
   )
   const hasParent = new Set()
   for (const l of links) {

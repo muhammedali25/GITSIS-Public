@@ -12,6 +12,7 @@ import { useMatrixMotion } from '../matrix/useMatrixMotion.js'
 import { IconCheck, IconDownload, IconAlert } from '../common/Icons.jsx'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { getDisplayLabel } from '../../utils/format.js'
+import { foldLoose } from '../../utils/search.js'
 import { matrixToCsv } from '../../utils/traceMatrix.js'
 import { formatPercent } from '../../utils/percent.js'
 
@@ -37,9 +38,8 @@ export default function TraceabilityMatrix({
   const [onlyGaps, setOnlyGaps] = useState(false)
   const [query, setQuery] = useState('')
   const { rows: allRows, cols: allCols, rowCount, colCount, stats } = model
-  const q = query.trim().toLocaleLowerCase('tr')
-  const match = (r) =>
-    !q || `${r.text_id} ${getDisplayLabel(r).text}`.toLocaleLowerCase('tr').includes(q)
+  const q = foldLoose(query).trim()
+  const match = (r) => !q || foldLoose(`${r.text_id} ${getDisplayLabel(r).text}`).includes(q)
   const rows = useMemo(
     () => allRows.filter((r) => match(r) && (!onlyGaps || !(rowCount.get(r.id) > 0))),
     // eslint-disable-next-line react-hooks/exhaustive-deps

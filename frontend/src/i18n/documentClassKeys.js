@@ -9,7 +9,7 @@ export const DOCUMENT_CLASS_KEYS = {
       'Varsayılan dereceyi kaldırmak için önce başka bir varsayılan seçin. Mevcut dokümanlar değişmez.',
     'docClass.choose': 'Gizlilik derecesi seçin',
     'docClass.noImport':
-      'Projedeki dereceler kaynak dosyayı kapsamıyor. Proje ayarlarını kontrol edin.',
+      'Projedeki dereceler kaynak dosyayı kapsamıyor. Proje Ayarları’nı kontrol edin.',
     'docClass.notAllowed':
       'Bu derece proje ayarlarında açık değil. Projeyi yenileyip yeniden seçin.',
   },

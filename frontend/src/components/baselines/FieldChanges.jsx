@@ -2,20 +2,30 @@
 //  FieldChanges.jsx — Sunucunun alan farklarını (FieldChange[] + öznitelik + onay) kırmızı çizgiyle çizer.
 //  Metin alanlarında kelime düzeyi fark (Redline, mevcut bileşen); diğer alanlarda eski → yeni değer.
 // ============================================================================
+import { useAppOptional } from '../../context/AppContext.jsx'
 import { useLang } from '../../context/LanguageContext.jsx'
+import { namedAttributeChanges } from '../../utils/attributeLabels.js'
 import Redline from '../review/Redline.jsx'
 import { changedValue, isReferenceField } from '../spec/history/versionMotion.jsx'
 import DiagramComparison, { DiagramNotice } from './DiagramComparison.jsx'
-import { fieldLabel, redlineOf, showFieldValue, showValue } from './baselineUtils.js'
+import { componentName, fieldLabel, redlineOf, showFieldValue, showValue } from './baselineUtils.js'
 
 export function FieldChangeView({ fc, entityType, projectId, version = false }) {
   const { t, lang } = useLang()
-  // Planlanan yöntem bir kod listesidir: kelime farkı yerine eski → yeni değer okunur biçimde gösterilir.
-  const red = fc.field === 'plannedVerificationMethod' ? null : redlineOf(fc)
+  const components = useAppOptional()?.components
+  // Kod ve kimlik taşıyan alanda kelime farkı yerine eski → yeni değer okunur biçimde gösterilir.
+  const coded = fc.field === 'plannedVerificationMethod' || fc.field === 'componentId'
+  const red = coded ? null : redlineOf(fc)
+  const value = (v) =>
+    fc.field === 'componentId' && v
+      ? componentName(v, components, t)
+      : showFieldValue(fc.field, v, t('bl.empty'), lang)
   const rich = fc.field === 'body' || fc.field === 'description'
   const hasImages = [fc.from, fc.to].some(
     (value) => typeof value === 'string' && value.includes('data-gitsis-diagram='),
   )
+  // Dosya özeti okunur bir değer değildir.
+  const note = fc.note || (fc.field === 'euroOfficeHash' ? 'unavailable' : null)
   return (
     <div
       data-testid={`field-change-${fc.field}`}
@@ -24,18 +34,25 @@ export function FieldChangeView({ fc, entityType, projectId, version = false }) 
       <p className="mb-1 text-[11px] font-bold uppercase tracking-wide text-ui-text-3">
         {fieldLabel(fc.field, t, entityType)}
       </p>
-      <Redline
-        compact
-        version={
-          version && !isReferenceField(fc.field) && !Array.isArray(fc.from) && !Array.isArray(fc.to)
-        }
-        diff={red}
-        before={showFieldValue(fc.field, fc.from, t('bl.empty'), lang)}
-        after={showFieldValue(fc.field, fc.to, t('bl.empty'), lang)}
-        tables={fc.tables}
-        tableComparisonIncomplete={fc.tableComparisonIncomplete}
-        formattingOnly={fc.formattingOnly}
-      />
+      {note ? (
+        <p className="text-[13px] text-ui-text-2">{t(`bl.office.diff.${note}`)}</p>
+      ) : (
+        <Redline
+          compact
+          version={
+            version &&
+            !isReferenceField(fc.field) &&
+            !Array.isArray(fc.from) &&
+            !Array.isArray(fc.to)
+          }
+          diff={red}
+          before={value(fc.from)}
+          after={value(fc.to)}
+          tables={fc.tables}
+          tableComparisonIncomplete={fc.tableComparisonIncomplete}
+          formattingOnly={fc.formattingOnly}
+        />
+      )}
       {rich &&
         !fc.formattingOnly &&
         (hasImages && projectId ? (
@@ -47,18 +64,21 @@ export function FieldChangeView({ fc, entityType, projectId, version = false }) 
   )
 }
 
-export function AttributeChanges({ attributes, version = false }) {
+/** Öznitelik farkları, projedeki ad ve değerleriyle. */
+export function AttributeChanges({ attributes, entityType, version = false }) {
   const { t } = useLang()
+  const defs = useAppOptional()?.attributeDefs
   if (!attributes?.length) return null
+  const names = new Map(attributes.map((a) => [a.key, a.label]))
   return (
     <ul className="space-y-1" data-testid="attribute-changes">
-      {attributes.map((a) => (
+      {namedAttributeChanges(attributes, t, defs, entityType).map((a) => (
         <li
           key={a.key}
           className="rounded-md border border-ui-line bg-ui-surface px-2.5 py-1.5 text-[13px]"
         >
           <span className="mr-2 text-[11px] font-bold uppercase tracking-wide text-ui-text-3">
-            {a.label || a.key}
+            {(a.label === a.key && names.get(a.key)) || a.label}
           </span>
           <del className="gs-diff-piece rounded-sm bg-ui-err-bg px-0.5 text-ui-err line-through">
             {showValue(a.from, t('bl.empty'), 120)}

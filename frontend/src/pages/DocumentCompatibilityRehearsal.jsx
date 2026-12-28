@@ -100,7 +100,7 @@ export default function DocumentCompatibilityRehearsal({ preview }) {
   if (template) visible.sort((a, b) => rank(a) - rank(b))
   const unmatched = rows.length - matched
   const unit = headingsOnly ? (en ? 'Headings' : 'Başlıklar') : en ? 'Items' : 'Maddeler'
-  const show = en ? 'Show matches' : 'Eşleşmeyi Göster'
+  const show = en ? 'Show matches' : 'Eşleşmeyi göster'
   const previous = en ? 'Previous layout' : 'Önceki Düzen'
   const untitled = en ? 'Untitled heading' : 'Adsız Başlık'
   const currentLabel = headingsOnly ? unit : en ? 'No parent heading' : 'Üst Başlık Yok'
@@ -184,7 +184,7 @@ export default function DocumentCompatibilityRehearsal({ preview }) {
       {rows.length > PAGE_SIZE && (
         <div className="dc-between mt-2">
           <Button size="sm" disabled={!page} onClick={() => setPage(page - 1)}>
-            {en ? 'Previous page' : 'Önceki Sayfa'}
+            {en ? 'Previous page' : 'Önceki sayfa'}
           </Button>
           <Button
             size="sm"

@@ -2,27 +2,93 @@
 //  Dosya ve doküman arşivleri yalnız tekil, gerekçeli geri yüklemeyi destekler.
 // ============================================================================
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useInRouterContext, useNavigate } from 'react-router-dom'
 import { useApp } from '../context/AppContext.jsx'
 import useLoadMoreSentinel from '../hooks/useLoadMoreSentinel.js'
 import { useAuth } from '../context/AuthContext.jsx'
 import { useLang } from '../context/LanguageContext.jsx'
 import { moveToBin } from '../utils/navigationMotion.js'
+import { restoreNotes } from '../utils/restoreNotes.js'
 import { typeLabel } from '../utils/valueLabels.js'
+import { projectPath } from '../utils/routes.js'
 import * as data from '../services/dataService.js'
 import * as api from '../services/apiClient.js'
 import { invalidateSpecDocuments } from '../components/spec/useSpecResources.js'
 import { formatDateTime, humanizeIds, normalizePage } from '../utils/format.js'
 import ReasonModal from '../components/common/ReasonModal.jsx'
-import { TabList, tabPanelProps } from '../components/common/Tabs.jsx'
-import { IconTrash, IconReset } from '../components/common/Icons.jsx'
+import HeadingHelp from '../components/common/HeadingHelp.jsx'
+import HeadSlot from '../components/common/HeadSlot.jsx'
+import LoadError from '../components/common/LoadError.jsx'
+import {
+  LIST_HEAD,
+  TABLE,
+  TAB_STRIP,
+  TD,
+  TD_TOOL,
+  TEXTAREA,
+  TH,
+} from '../components/common/pageClasses.js'
+import { IconTrash } from '../components/common/Icons.jsx'
 import Modal from '../components/common/Modal.jsx'
 import ContextActions, { actionTarget } from '../components/ui/ContextActions.jsx'
 import { explicitSubmit } from '../components/ui/explicitSubmit.js'
+import {
+  Button,
+  EmptyState,
+  Field,
+  Input,
+  SkeletonRows,
+  Tabs,
+  tabPanelProps,
+} from '../components/ui/index.js'
 import { trashBulk, plusErrorText } from '../admin/adminPlusService.js'
-import '../styles/admin-plus.css'
 
 function hasSkippedLinks(result) {
   return Boolean(result?.skippedLinks?.length || result?.skippedParents?.length)
+}
+
+/** Geri yüklenen maddenin nerede olduğu ve oradan yapılacak tek iş. Eski yanıtta bilgi yoksa null. */
+function placementNotice(row, res, tab, t) {
+  if (!res || !Object.hasOwn(res, 'placement')) return null
+  const code = row?.text_id || res.code || ''
+  const { placement, unfiledFrom } = res
+  if (placement?.hidden) return { text: t('trash.restoredPlacedHidden', { code }) }
+  if (placement)
+    return {
+      text: t('trash.restoredPlaced', { code, doc: placement.code }),
+      link: {
+        label: t('trash.openDocument'),
+        page: 'spec-document',
+        search: `doc=${encodeURIComponent(placement.documentId)}`,
+      },
+    }
+  return {
+    text: unfiledFrom?.code
+      ? t('trash.restoredApproved', { code, doc: unfiledFrom.code })
+      : t('trash.restoredUnfiled', { code }),
+    link: {
+      label: t('trash.placeLink'),
+      page: 'spec-documents',
+      // Adres yalnız gereksinimi satırına kadar götürür, test aynı sayfada elle seçilir.
+      search: tab === 'requirement' && row ? `unfiled=${encodeURIComponent(row.id)}` : '',
+    },
+  }
+}
+
+function NoticeLink({ projectId, link }) {
+  const navigate = useNavigate()
+  return (
+    <button
+      type="button"
+      className="ui-focus ml-2 rounded font-semibold underline underline-offset-2"
+      data-testid="trash-notice-link"
+      onClick={() =>
+        navigate(projectPath(projectId, link.page) + (link.search ? `?${link.search}` : ''))
+      }
+    >
+      {link.label}
+    </button>
+  )
 }
 
 // Madde 44: toplu kalıcı silme — gerekçe + seçilen kayıt sayısının elle yazılması.
@@ -51,47 +117,49 @@ function BulkPurgeModal({ count, onClose, onConfirm }) {
       onClose={busy ? () => {} : onClose}
       title={t('adp.trash.purgeTitle', { n: count })}
       maxWidth="max-w-md"
-    >
-      <form {...explicitSubmit(submit)} className="space-y-3" data-testid="trash-bulk-purge">
-        <div className="ap-note ap-note--error">{t('adp.trash.purgeWarn', { n: count })}</div>
-        {error && (
-          <div role="alert" className="ap-note ap-note--error">
-            {error}
-          </div>
-        )}
-        <label className="label" htmlFor="ap-bulk-reason">
-          {t('adp.trash.reason')}
-        </label>
-        <textarea
-          id="ap-bulk-reason"
-          className="input"
-          rows={2}
-          maxLength={1000}
-          value={reason}
-          onChange={(e) => setReason(e.target.value)}
-          required
-          data-modal-initial-focus=""
-        />
-        <label className="label" htmlFor="ap-bulk-count">
-          {t('adp.trash.typeCount', { n: count })}
-        </label>
-        <input
-          id="ap-bulk-count"
-          className="input"
-          inputMode="numeric"
-          autoComplete="off"
-          value={typed}
-          onChange={(e) => setTyped(e.target.value)}
-          required
-        />
-        <div className="ui-dialog-actions">
-          <button type="submit" className="btn-danger" disabled={busy || !ready}>
+      footer={
+        <>
+          <Button type="submit" form="ap-purge-form" variant="danger" disabled={busy || !ready}>
             {t('adp.trash.purgeN', { n: count })}
-          </button>
-          <button type="button" className="btn-secondary" onClick={onClose} disabled={busy}>
+          </Button>
+          <Button onClick={onClose} disabled={busy}>
             {t('common.cancel')}
-          </button>
-        </div>
+          </Button>
+        </>
+      }
+    >
+      <form
+        id="ap-purge-form"
+        {...explicitSubmit(submit)}
+        className="space-y-3"
+        data-testid="trash-bulk-purge"
+      >
+        <p className="text-[13px] text-ui-text">{t('adp.trash.purgeWarn', { n: count })}</p>
+        <Field label={t('adp.trash.reason')}>
+          <textarea
+            className={TEXTAREA}
+            rows={2}
+            maxLength={1000}
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            required
+            data-modal-initial-focus=""
+          />
+        </Field>
+        <Field label={t('adp.trash.typeCount', { n: count })}>
+          <Input
+            inputMode="numeric"
+            autoComplete="off"
+            value={typed}
+            onChange={(e) => setTyped(e.target.value)}
+            required
+          />
+        </Field>
+        {error && (
+          <p role="alert" className="text-[13px] text-ui-err">
+            {error}
+          </p>
+        )}
       </form>
     </Modal>
   )
@@ -106,15 +174,34 @@ const TABS = [
 // Sunucu tarafli sayfalama: tek istekte bu kadar kayit.
 export const TRASH_PAGE = 50
 
-export default function TrashPage() {
+export default function TrashPage({ initialTab } = {}) {
   const { projectId } = useApp()
   const { currentUser, projectAccess, can } = useAuth()
   const { t } = useLang()
-  const [selectedTab, setTab] = useState('requirement')
+  const [selectedTab, setTab] = useState(initialTab || null)
+  const [counts, setCounts] = useState(null)
+  const loadCounts = useCallback(async () => {
+    if (!projectId) return
+    // Sayı yalnız kolaylıktır: okunamazsa sekmeler adlarıyla çalışır.
+    const res = await Promise.resolve(api.get(`/projects/${projectId}/trash/counts`)).catch(
+      () => null,
+    )
+    if (res?.counts) setCounts({ projectId, ...res.counts })
+  }, [projectId])
+  useEffect(() => {
+    loadCounts()
+  }, [loadCounts])
+  const known = counts?.projectId === projectId ? counts : null
   const tabs = [...TABS]
   if (can('read') && can('delete')) tabs.push({ key: 'file', labelKey: 'trashPlus.files' })
   if (can('read') && can('manage_documents'))
     tabs.push({ key: 'document', labelKey: 'trashPlus.documents' })
+  if (can('read')) tabs.push({ key: 'node', labelKey: 'trashPlus.nodes' })
+  // Adres ya da kişi sekme seçmediyse kaydı olan ilk sekme açılır. Sonradan kendiliğinden değişmez.
+  const firstFilled = known && tabs.find((item) => known[item.key] > 0)?.key
+  useEffect(() => {
+    if (firstFilled) setTab((cur) => cur ?? firstFilled)
+  }, [firstFilled])
   const tab = tabs.some((item) => item.key === selectedTab) ? selectedTab : 'requirement'
   const scope = JSON.stringify([
     projectId,
@@ -124,49 +211,63 @@ export default function TrashPage() {
     tab,
   ])
   return (
-    <div className="space-y-4">
-      <TabList
-        idPrefix="trash"
-        ariaLabel={t('trash.tabsLabel')}
-        value={tab}
-        onChange={setTab}
-        className="flex flex-wrap gap-2"
-        tabClassName={(active) => (active ? 'btn-primary' : 'btn-secondary')}
-        tabs={tabs.map((x) => ({ key: x.key, label: t(x.labelKey) }))}
-      />
-      <TrashRows key={scope} tab={tab} />
-    </div>
+    <>
+      <HeadSlot>
+        <Tabs
+          idPrefix="trash"
+          ariaLabel={t('trash.tabsLabel')}
+          value={tab}
+          onChange={setTab}
+          className={TAB_STRIP}
+          tabs={tabs.map((x) => ({
+            key: x.key,
+            label: known?.[x.key]
+              ? t('trash.tabCount', { label: t(x.labelKey), n: known[x.key] })
+              : t(x.labelKey),
+          }))}
+        />
+      </HeadSlot>
+      <TrashRows key={scope} tab={tab} onChanged={loadCounts} />
+    </>
   )
 }
 
 function archiveError(error, t) {
   if (error?.status === 404) return t('trashPlus.missing')
   if (error?.status === 403) return t('trashPlus.denied')
+  if (error?.code === 'DOCUMENT_APPROVED') return t('trashPlus.approved')
   if ([409, 423].includes(error?.status)) return t('trashPlus.conflict')
   return t('trashPlus.failed')
 }
 
-function TrashRows({ tab }) {
+function TrashRows({ tab, onChanged }) {
   const { projectId, refresh, assignees } = useApp()
   const { can, isProjectLead } = useAuth()
   const { t, lang } = useLang()
+  const inRouter = useInRouterContext()
   const en = lang === 'en'
   const [reasonId, setReasonId] = useState(null)
-  const archived = tab === 'file' || tab === 'document'
+  const archived = ['file', 'document', 'node'].includes(tab)
   const [restoreTarget, setRestoreTarget] = useState(null)
   const [rows, setRows] = useState([])
   const [total, setTotal] = useState(null)
   const [nextCursor, setNextCursor] = useState(null)
-  const [loading, setLoading] = useState(false)
+  const [loading, setLoading] = useState(true)
   const [loadingMore, setLoadingMore] = useState(false)
   const [unavailable, setUnavailable] = useState(false)
   const [error, setError] = useState('')
+  const [loadError, setLoadError] = useState(null)
   const [purgeTarget, setPurgeTarget] = useState(null)
   // 409 HAS_EVIDENCE: { row, reason, runs } — kosum kayitlari (kanit) imha onayi.
   const [evidence, setEvidence] = useState(null)
   // Gereksinim geri yuklemede: cascade ile birlikte silinen alt agaci da getir.
   const [withChildren, setWithChildren] = useState(false)
-  const [notice, setNotice] = useState('')
+  // { text, link? }: tek satır, en çok bir bağlantı.
+  const [notice, setNotice] = useState(null)
+  const noticeRef = useRef(null)
+  useEffect(() => {
+    if (notice) noticeRef.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [notice])
   const epoch = useRef(0)
   // Madde 44: çoklu seçim (yalnız yüklenmiş satırlar) ve toplu işlem sonucu.
   const [selected, setSelected] = useState(() => new Set())
@@ -174,7 +275,7 @@ function TrashRows({ tab }) {
   const [bulkBusy, setBulkBusy] = useState(false)
   const [bulkFailures, setBulkFailures] = useState([])
   const canSelect = !archived && (can('delete') || isProjectLead)
-  const canRestore = archived ? tab === 'document' || can('write') : can('delete')
+  const canRestore = archived ? tab !== 'file' || can('write') : can('delete')
 
   const list = useCallback(
     (params) =>
@@ -195,6 +296,7 @@ function TrashRows({ tab }) {
     const my = ++epoch.current
     setLoading(true)
     setError('')
+    setLoadError(null)
     setUnavailable(false)
     try {
       const page = normalizePage(await list({ limit: TRASH_PAGE }))
@@ -209,11 +311,11 @@ function TrashRows({ tab }) {
       setTotal(null)
       setNextCursor(null)
       if (e?.status === 404) setUnavailable(true)
-      else setError(archived ? archiveError(e, t) : e?.message || String(e))
+      else setLoadError(e)
     } finally {
       if (my === epoch.current) setLoading(false)
     }
-  }, [archived, list, projectId, t])
+  }, [list, projectId])
 
   useEffect(() => {
     load()
@@ -226,6 +328,7 @@ function TrashRows({ tab }) {
     if (!nextCursor || loadingMore) return
     const my = epoch.current
     setLoadingMore(true)
+    setError('')
     try {
       const page = normalizePage(await list({ limit: TRASH_PAGE, cursor: nextCursor }))
       if (my !== epoch.current) return
@@ -246,43 +349,50 @@ function TrashRows({ tab }) {
 
   const restoreArchive = async (reason) => {
     const my = epoch.current
+    let out
     try {
-      await api.post(`/projects/${projectId}/trash-plus/${restoreTarget.id}/restore`, { reason })
+      out = await api.post(`/projects/${projectId}/trash-plus/${restoreTarget.id}/restore`, {
+        reason,
+      })
     } catch (error) {
       if (error?.code === 'REASON_REQUIRED' || error?.code === 'REASON_TOO_LONG') throw error
       throw new Error(archiveError(error, t), { cause: error })
     }
-    if (tab === 'document') invalidateSpecDocuments(projectId)
+    if (tab !== 'file') invalidateSpecDocuments(projectId)
     if (my !== epoch.current) return
     moveToBin(restoreTarget.id, true, tab === 'file')
     setRestoreTarget(null)
-    setNotice(t('trashPlus.restored'))
+    setNotice({ text: [t('trashPlus.restored'), ...restoreNotes(out, t)].join(' ') })
+    onChanged()
     await load()
     if (epoch.current === my + 1) await refresh?.()
   }
 
   const restore = async (row) => {
     if (archived) {
-      setNotice('')
+      setNotice(null)
       setRestoreTarget(row)
       return
     }
     setError('')
-    setNotice('')
+    setNotice(null)
     try {
       const useChildren = tab === 'requirement' && withChildren
       const res = useChildren
         ? await data.restoreTrashItem(projectId, tab, row.id, { withChildren: true })
         : await data.restoreTrashItem(projectId, tab, row.id)
       const n = Array.isArray(res?.restoredChildren) ? res.restoredChildren.length : 0
-      const notices = []
+      const placed = placementNotice(row, res, tab, t)
+      const notices = placed ? [placed.text] : []
       if (useChildren) notices.push(t('trash.restoredChildren', { count: n }))
       if (hasSkippedLinks(res)) notices.push(t('trashPlus.linksSkipped'))
-      setNotice(notices.join(' '))
+      setNotice(notices.length ? { text: notices.join(' '), link: placed?.link } : null)
+      if (placed) invalidateSpecDocuments(projectId)
+      onChanged()
       await load()
       await refresh?.()
     } catch (e) {
-      setError(e?.message || String(e))
+      if (!e?.cancelled) setError(e?.message || String(e))
     }
   }
 
@@ -301,6 +411,7 @@ function TrashRows({ tab }) {
       throw e
     }
     setPurgeTarget(null)
+    onChanged()
     await load()
   }
 
@@ -318,7 +429,7 @@ function TrashRows({ tab }) {
     const items = rows.filter((r) => selected.has(r.id)).map((r) => ({ entityType: tab, id: r.id }))
     if (!items.length) return
     setError('')
-    setNotice('')
+    setNotice(null)
     setBulkFailures([])
     const res = await trashBulk(projectId, { action, items, ...extra })
     const byId = new Map(rows.map((r) => [r.id, r]))
@@ -337,8 +448,21 @@ function TrashRows({ tab }) {
         failed: res?.failed ?? 0,
       },
     )
-    const partial = action === 'restore' && res?.results?.some(hasSkippedLinks)
-    setNotice(partial ? `${summary} ${t('trashPlus.linksSkipped')}` : summary)
+    const restored = action === 'restore' ? (res?.results || []).filter((x) => x.ok) : []
+    const placeKnown = restored.filter((x) => Object.hasOwn(x, 'placement'))
+    const unfiled = placeKnown.filter((x) => !x.placement).length
+    setNotice({
+      text: [
+        summary,
+        unfiled > 0 && t('trash.bulkUnfiled', { n: unfiled }),
+        restored.some(hasSkippedLinks) && t('trashPlus.linksSkipped'),
+      ]
+        .filter(Boolean)
+        .join(' '),
+      link: unfiled > 0 ? { label: t('trash.openUnfiled'), page: 'spec-documents' } : undefined,
+    })
+    if (placeKnown.length) invalidateSpecDocuments(projectId)
+    onChanged()
     await load()
     if (action === 'restore') await refresh?.()
   }
@@ -347,7 +471,7 @@ function TrashRows({ tab }) {
     try {
       await runBulk('restore', tab === 'requirement' && withChildren ? { withChildren: true } : {})
     } catch (e) {
-      setError(plusErrorText(e, t, e?.message || String(e)))
+      if (!e?.cancelled) setError(plusErrorText(e, t, e?.message || String(e)))
     } finally {
       setBulkBusy(false)
     }
@@ -360,43 +484,48 @@ function TrashRows({ tab }) {
   const purgeWithEvidence = async (reason) => {
     await data.purgeTrashItem(projectId, tab, evidence.row.id, reason, { purgeEvidence: true })
     setEvidence(null)
+    onChanged()
     await load()
   }
   const reasonRow = reasonId && rows.find((r) => r.id === reasonId)
   const rowLabel = (r) => r.text_id || r.title || r.term || t('trash.th.actions')
+  const blockText = (r) =>
+    ['owner', 'stage'].includes(r.restoreBlock) ? t(`trash.block.${r.restoreBlock}`) : null
   const rowActions = (r) => {
     const inSelection = canSelect && selected.has(r.id)
     return [
       canRestore && {
         key: 'restore',
-        label: en ? 'Restore' : 'Geri Yükle',
-        disabled: bulkBusy,
+        glyph: 'fromTrash',
+        label: en ? 'Restore' : 'Geri yükle',
+        disabled: bulkBusy || Boolean(blockText(r)),
+        reason: blockText(r) || undefined,
         onSelect: () => restore(r),
       },
       r.deleteReason && {
         key: 'reason',
-        label: en ? 'Show Deletion Reason' : 'Silme Gerekçesini Göster',
+        label: en ? 'Show deletion reason' : 'Silme gerekçesini göster',
         onSelect: () => setReasonId(r.id),
       },
       inSelection &&
         selected.size > 1 &&
         can('delete') && {
           key: 'bulk',
-          label: (en ? 'Restore Selected' : 'Seçilenleri Geri Yükle') + ' (' + selected.size + ')',
+          label: (en ? 'Restore selected' : 'Seçilenleri geri yükle') + ' (' + selected.size + ')',
           separatorBefore: true,
           disabled: bulkBusy,
           onSelect: bulkRestore,
         },
       inSelection && {
         key: 'clear',
-        label: en ? 'Clear Selection' : 'Seçimi Temizle',
+        label: en ? 'Clear selection' : 'Seçimi temizle',
         disabled: bulkBusy,
         onSelect: () => setSelected(new Set()),
       },
       !archived &&
         isProjectLead && {
           key: 'purge',
-          label: en ? 'Review Permanent Deletion' : 'Kalıcı Silme İsteğini Aç',
+          label: t('trash.purge'),
           danger: true,
           separatorBefore: true,
           disabled: bulkBusy,
@@ -406,7 +535,7 @@ function TrashRows({ tab }) {
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       {reasonRow && (
         <Modal
           open
@@ -418,34 +547,24 @@ function TrashRows({ tab }) {
           <p className="mt-2 whitespace-pre-wrap break-words">{reasonRow.deleteReason}</p>
         </Modal>
       )}
-      {tab === 'requirement' && can('delete') && (
-        <label className="flex items-center gap-2 text-sm text-slate-700 dark:text-slate-200">
-          <input
-            type="checkbox"
-            checked={withChildren}
-            onChange={(e) => setWithChildren(e.target.checked)}
-            data-testid="trash-with-children"
-            className="h-4 w-4 rounded border-slate-300"
-          />
-          <span>
-            <span className="font-semibold">{t('trash.withChildren')}</span>
-            <span className="ml-1 text-xs text-slate-500">{t('trash.withChildrenHint')}</span>
-          </span>
-        </label>
-      )}
-
       {notice && (
         <div
+          ref={noticeRef}
           role="status"
           data-testid="trash-notice"
-          className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-300"
+          className="rounded-xl bg-ui-ok-bg px-4 py-3 text-[13px] text-ui-ok"
         >
-          {notice}
+          {notice.text}
+          {notice.link && inRouter && <NoticeLink projectId={projectId} link={notice.link} />}
         </div>
       )}
 
       {bulkFailures.length > 0 && (
-        <div role="alert" className="ap-note ap-note--warn" data-testid="trash-bulk-failures">
+        <div
+          role="alert"
+          className="rounded-xl bg-ui-warn-bg px-4 py-3 text-[13px] text-ui-warn"
+          data-testid="trash-bulk-failures"
+        >
           <p className="font-semibold">
             {t('adp.trash.failuresTitle', { n: bulkFailures.length })}
           </p>
@@ -459,192 +578,209 @@ function TrashRows({ tab }) {
         </div>
       )}
 
-      {selected.size > 0 && (
-        <div
-          className="ap-bulkbar"
-          role="region"
-          aria-label={t('adp.trash.barLabel')}
-          data-testid="trash-bulkbar"
-        >
-          <span className="flex-1 font-semibold" aria-live="polite">
-            {t('adp.trash.selected', { n: selected.size })}
-          </span>
-          {can('delete') && (
-            <button
-              type="button"
-              className="btn-secondary btn-sm"
-              disabled={bulkBusy}
-              onClick={bulkRestore}
-            >
-              <IconReset size={14} /> {t('adp.trash.restoreN', { n: selected.size })}
-            </button>
-          )}
-          {isProjectLead && (
-            <button
-              type="button"
-              className="btn-secondary btn-sm text-rose-600"
-              disabled={bulkBusy}
-              onClick={() => setBulkPurgeOpen(true)}
-            >
-              <IconTrash size={14} /> {t('adp.trash.purgeN', { n: selected.size })}
-            </button>
-          )}
-          <button type="button" className="btn-ghost btn-sm" onClick={() => setSelected(new Set())}>
-            {t('adp.trash.clear')}
-          </button>
-        </div>
-      )}
-
       {error && (
-        <div
-          role="alert"
-          className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700 dark:bg-rose-950/30 dark:text-rose-300"
-        >
+        <div role="alert" className="rounded-xl bg-ui-err-bg px-4 py-3 text-[13px] text-ui-err">
           {error}
         </div>
       )}
 
       <div className="card overflow-hidden" {...tabPanelProps('trash', tab)}>
-        {unavailable ? (
-          <div className="flex flex-col items-center gap-2 py-16 text-slate-400">
-            <IconTrash size={30} />
-            <p className="text-sm font-medium">{t('trash.unavailable')}</p>
-          </div>
-        ) : loading ? (
-          <div className="py-16 text-center text-sm text-slate-400" role="status">
-            {t('trash.loading')}
-          </div>
+        {loading ? (
+          <SkeletonRows label={t('trash.loading')} />
+        ) : unavailable || loadError ? (
+          <LoadError
+            fill
+            error={loadError || { status: 404 }}
+            title={unavailable ? t('trash.unavailable') : t('eksikD.err.load')}
+            onRetry={unavailable ? null : load}
+          />
         ) : rows.length === 0 ? (
-          <div className="flex flex-col items-center gap-2 py-16 text-slate-400">
-            <IconTrash size={30} />
-            <p className="text-sm font-medium">{t('trash.empty')}</p>
-          </div>
+          <EmptyState icon={<IconTrash size={32} />} title={t('trash.empty')} />
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-slate-200 bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:border-slate-800 dark:bg-slate-800/50 dark:text-slate-400">
-                  {canSelect && (
-                    <th scope="col" className="w-10 px-4 py-3">
-                      <input
-                        type="checkbox"
-                        className="h-4 w-4 rounded border-slate-300"
-                        checked={allSelected}
-                        onChange={toggleAll}
-                        aria-label={t('adp.trash.selectAll')}
-                        data-testid="trash-select-all"
-                      />
-                    </th>
-                  )}
-                  {tab !== 'file' && (
-                    <th scope="col" className="px-4 py-3">
-                      {t('trash.th.code')}
-                    </th>
-                  )}
-                  <th scope="col" className="px-4 py-3">
-                    {t('trash.th.title')}
-                  </th>
-                  {tab !== 'document' && (
-                    <th scope="col" className="px-4 py-3">
-                      {t('trash.th.type')}
-                    </th>
-                  )}
-                  <th scope="col" className="px-4 py-3">
-                    {t('trash.th.deletedBy')}
-                  </th>
-                  <th scope="col" className="px-4 py-3">
-                    {t('trash.th.deletedAt')}
-                  </th>
-                  <th scope="col" className="px-4 py-3">
-                    {t('trash.th.reason')}
-                  </th>
-                  <th scope="col" className="px-4 py-3">
-                    <span className="sr-only">{t('trash.th.actions')}</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {rows.map((r) => (
-                  <tr key={r.id} data-motion-doc={archived ? r.id : undefined} {...actionTarget}>
-                    {canSelect && (
-                      <td className="px-4 py-3">
+          <>
+            {canSelect && (
+              <div className={`text-[13px] text-ui-text-2 ${LIST_HEAD}`}>
+                <label className="flex min-h-6 cursor-pointer items-center gap-3">
+                  <input
+                    type="checkbox"
+                    className="h-4 w-4 cursor-pointer"
+                    checked={allSelected}
+                    ref={(el) => {
+                      if (el) el.indeterminate = selected.size > 0 && !allSelected
+                    }}
+                    onChange={toggleAll}
+                    aria-label={t('adp.trash.selectAll')}
+                    data-testid="trash-select-all"
+                  />
+                  {selected.size === 0 && t('bulk.selectAll')}
+                </label>
+                {selected.size > 0 && (
+                  <div
+                    className="flex flex-wrap items-center gap-x-1"
+                    role="region"
+                    aria-label={t('adp.trash.barLabel')}
+                    data-testid="trash-bulkbar"
+                  >
+                    <span className="mr-2 text-ui-text" aria-live="polite">
+                      {t('adp.trash.selected', { n: selected.size })}
+                    </span>
+                    {can('delete') && (
+                      <Button
+                        variant="ghost"
+                        disabled={bulkBusy}
+                        onClick={bulkRestore}
+                        aria-label={t('adp.trash.restoreN', { n: selected.size })}
+                      >
+                        {t('trash.restore')}
+                      </Button>
+                    )}
+                    {isProjectLead && (
+                      <Button
+                        variant="ghost"
+                        className="hover:!text-ui-err"
+                        disabled={bulkBusy}
+                        onClick={() => setBulkPurgeOpen(true)}
+                        aria-label={t('adp.trash.purgeN', { n: selected.size })}
+                      >
+                        {t('trash.purge')}
+                      </Button>
+                    )}
+                    <Button variant="ghost" onClick={() => setSelected(new Set())}>
+                      {t('adp.trash.clear')}
+                    </Button>
+                  </div>
+                )}
+                {tab === 'requirement' && can('delete') && (
+                  <div className="sm:ml-auto">
+                    <HeadingHelp
+                      title={t('trash.withChildren')}
+                      help={t('trash.withChildrenHint').replace(/^\(|\)$/g, '')}
+                    >
+                      <label className="flex min-h-6 cursor-pointer items-center gap-3">
                         <input
                           type="checkbox"
-                          className="h-4 w-4 rounded border-slate-300"
-                          checked={selected.has(r.id)}
-                          onChange={() => toggle(r.id)}
-                          aria-label={t('adp.trash.selectRow', { code: r.text_id })}
-                          data-testid={`trash-select-${r.id}`}
+                          className="h-4 w-4 cursor-pointer"
+                          checked={withChildren}
+                          onChange={(e) => setWithChildren(e.target.checked)}
+                          data-testid="trash-with-children"
                         />
-                      </td>
-                    )}
-                    {tab !== 'file' && (
-                      <td className="whitespace-nowrap px-4 py-3 font-mono text-xs font-bold text-brand-600 dark:text-brand-400">
-                        {r.text_id}
-                      </td>
-                    )}
-                    <td className="px-4 py-3">{r.title || r.term || '—'}</td>
-                    {tab !== 'document' && (
-                      <td className="px-4 py-3">
-                        {r.ext || (r.type ? typeLabel(r.type, t) : '—')}
-                      </td>
-                    )}
-                    <td className="whitespace-nowrap px-4 py-3">
-                      {r.deletedByName || userName(r.deletedBy)}
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3 text-xs text-slate-500">
-                      {formatDateTime(r.deletedAt)}
-                    </td>
-                    <td className="px-4 py-3 text-xs">{r.deleteReason || '—'}</td>
-                    <td className="whitespace-nowrap px-4 py-3 text-right">
-                      <div className="flex items-center justify-end gap-2">
-                        <ContextActions label={rowLabel(r)} items={rowActions(r)} />
-                        {canRestore && (
-                          <button
-                            data-context-delegate=""
-                            className="btn-secondary !py-1 text-xs"
-                            onClick={() => restore(r)}
-                          >
-                            <IconReset size={14} /> {t('trash.restore')}
-                          </button>
-                        )}
-                        {!archived && isProjectLead && (
-                          <button
-                            className="btn-secondary !py-1 text-xs text-rose-600"
-                            onClick={() => setPurgeTarget(r)}
-                          >
-                            <IconTrash size={14} /> {t('trash.purge')}
-                          </button>
-                        )}
-                      </div>
-                    </td>
+                        {t('trash.withChildren')}
+                      </label>
+                    </HeadingHelp>
+                  </div>
+                )}
+              </div>
+            )}
+            <div className="relative overflow-x-auto">
+              <table className={TABLE}>
+                <thead className="border-b border-ui-line text-xs">
+                  <tr className="h-9">
+                    {canSelect && <td className="w-11" />}
+                    {[
+                      tab !== 'file' && 'code',
+                      'title',
+                      tab !== 'document' && tab !== 'node' && 'type',
+                      'deletedBy',
+                      'deletedAt',
+                      'reason',
+                    ]
+                      .filter(Boolean)
+                      .map((key) => (
+                        <th
+                          key={key}
+                          scope="col"
+                          className={`${key === 'title' ? 'min-w-[12rem]' : ''} ${TH} ${canSelect && key === 'code' ? '!pl-0' : ''}`}
+                        >
+                          {t(`trash.th.${key}`)}
+                        </th>
+                      ))}
+                    <th scope="col" className={TH}>
+                      <span className="sr-only">{t('trash.th.actions')}</span>
+                    </th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-ui-line">
+                  {rows.map((r) => (
+                    <tr key={r.id} data-motion-doc={archived ? r.id : undefined} {...actionTarget}>
+                      {canSelect && (
+                        <td className="w-11 py-3 pl-4 pr-3 align-top">
+                          <input
+                            type="checkbox"
+                            className="mt-0.5 block h-4 w-4 cursor-pointer"
+                            checked={selected.has(r.id)}
+                            onChange={() => toggle(r.id)}
+                            aria-label={t('adp.trash.selectRow', { code: r.text_id })}
+                            data-testid={`trash-select-${r.id}`}
+                          />
+                        </td>
+                      )}
+                      {tab !== 'file' && (
+                        <td className={`whitespace-nowrap ${TD} ${canSelect ? '!pl-0' : ''}`}>
+                          <span className="font-mono">{r.text_id}</span>
+                        </td>
+                      )}
+                      <td className={TD}>
+                        <span className="text-ui-text">
+                          {r.title || r.term || r.excerpt || '—'}
+                        </span>
+                        {canRestore && blockText(r) && (
+                          <p id={`trash-block-${r.id}`} className="text-xs">
+                            {blockText(r)}
+                          </p>
+                        )}
+                      </td>
+                      {tab !== 'document' && tab !== 'node' && (
+                        <td className={TD}>{r.ext || (r.type ? typeLabel(r.type, t) : '—')}</td>
+                      )}
+                      <td className={`whitespace-nowrap ${TD}`}>
+                        {r.deletedByName || userName(r.deletedBy)}
+                      </td>
+                      <td className={`whitespace-nowrap tabular-nums ${TD}`}>
+                        {formatDateTime(r.deletedAt)}
+                      </td>
+                      <td className={TD}>{r.deleteReason || '—'}</td>
+                      <td className={`whitespace-nowrap text-right ${TD_TOOL}`}>
+                        <div className="flex items-center justify-end gap-1">
+                          {canRestore && (
+                            <Button
+                              variant="ghost"
+                              data-context-delegate=""
+                              disabled={Boolean(blockText(r))}
+                              aria-describedby={blockText(r) ? `trash-block-${r.id}` : undefined}
+                              onClick={() => restore(r)}
+                            >
+                              {t('trash.restore')}
+                            </Button>
+                          )}
+                          <ContextActions
+                            label={rowLabel(r)}
+                            items={rowActions(r)}
+                            className="-mr-[9px]"
+                          />
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
         {nextCursor && !loading && !unavailable && (
-          <div className="border-t border-slate-200 p-3 text-center dark:border-slate-800">
+          <div className="border-t border-ui-line px-4 py-3 text-center">
             <div
               ref={sentinelRef}
               aria-hidden="true"
               data-testid="trash-sentinel"
               className="h-px"
             />
-            <button
-              type="button"
-              className="btn-secondary btn-sm"
-              data-testid="trash-load-more"
-              disabled={loadingMore}
-              onClick={loadMore}
-            >
+            <Button data-testid="trash-load-more" disabled={loadingMore} onClick={loadMore}>
               {loadingMore
                 ? t('trash.loading')
                 : total != null
                   ? t('trash.showMore', { shown: rows.length, total })
                   : t('trash.showMoreNoTotal')}
-            </button>
+            </Button>
           </div>
         )}
       </div>
@@ -658,6 +794,7 @@ function TrashRows({ tab }) {
         hint={t('trashPlus.restoreHint')}
         placeholder={t('trashPlus.restorePlaceholder')}
         confirmLabel={t('trash.restore')}
+        initialReason={t('trash.restoreReason')}
         tone="primary"
       />
 

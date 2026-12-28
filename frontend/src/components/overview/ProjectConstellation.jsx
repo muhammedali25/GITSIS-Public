@@ -3,6 +3,7 @@ import { useLang } from '../../context/LanguageContext.jsx'
 import { useReducedMotion } from '../../hooks/useMotionValue.js'
 import { IconChevron } from '../common/Icons.jsx'
 import { docName, LINK_KINDS, relationLabel } from '../../utils/documentRelations.js'
+import { foldLoose } from '../../utils/search.js'
 import { connections } from './OverviewRelations.jsx'
 
 const orbit = [
@@ -61,9 +62,9 @@ export default function ProjectConstellation({ data, title, onNavigate }) {
   const docs = useMemo(() => data.documents || [], [data.documents])
   const byId = useMemo(() => new Map(docs.map((doc) => [doc.id, doc])), [docs])
   const choices = useMemo(() => {
-    const term = query.trim().toLocaleLowerCase(lang)
-    return term ? docs.filter((doc) => docName(doc).toLocaleLowerCase(lang).includes(term)) : docs
-  }, [docs, query, lang])
+    const term = foldLoose(query).trim()
+    return term ? docs.filter((doc) => foldLoose(docName(doc)).includes(term)) : docs
+  }, [docs, query])
   const index = useMemo(() => {
     const target =
       centerId ||
@@ -178,16 +179,16 @@ export default function ProjectConstellation({ data, title, onNavigate }) {
             type="search"
             className="input min-w-0 flex-1"
             value={query}
-            aria-label={en ? 'Search documents' : 'Doküman Ara'}
-            placeholder={en ? 'Search documents' : 'Doküman Ara'}
+            aria-label={en ? 'Search documents' : 'Doküman ara'}
+            placeholder={en ? 'Search documents' : 'Doküman ara'}
             onChange={(event) => {
               setQuery(event.target.value)
               focus(null)
             }}
           />
           <Pager
-            previous={en ? 'Previous document' : 'Önceki Doküman'}
-            next={en ? 'Next document' : 'Sonraki Doküman'}
+            previous={en ? 'Previous document' : 'Önceki doküman'}
+            next={en ? 'Next document' : 'Sonraki doküman'}
             index={index}
             total={choices.length}
             partial={partial}
@@ -200,8 +201,8 @@ export default function ProjectConstellation({ data, title, onNavigate }) {
           </strong>
           {pages > 1 && (
             <Pager
-              previous={en ? 'Previous neighbors' : 'Önceki Komşular'}
-              next={en ? 'Next neighbors' : 'Sonraki Komşular'}
+              previous={en ? 'Previous neighbors' : 'Önceki komşular'}
+              next={en ? 'Next neighbors' : 'Sonraki komşular'}
               index={current}
               total={pages}
               partial={partial}
@@ -271,7 +272,7 @@ export default function ProjectConstellation({ data, title, onNavigate }) {
                 onNavigate('spec-document', 'doc=' + encodeURIComponent((active?.doc || center).id))
               }
             >
-              {en ? 'Open Document' : 'Dokümanı Aç'}
+              {en ? 'Open document' : 'Dokümanı aç'}
             </button>
           )}
         </div>

@@ -28,12 +28,7 @@
   padding: 0 0.625rem;
   font-size: 0.8125rem;
 }
-.eow-controls .eow-details {
-  width: 1.875rem;
-  padding: 0;
-}
 .eow-actions,
-.eow-footer,
 .eow-status {
   display: flex;
   flex-wrap: wrap;
@@ -45,7 +40,6 @@
   padding: 0.15rem 0.65rem;
   font-size: 0.75rem;
   color: rgb(var(--ui-text-2));
-  justify-content: space-between;
   border-top: 1px solid rgb(var(--ui-line));
 }
 .eow-stage {
@@ -116,6 +110,25 @@
   margin-top: 0.65rem;
   line-height: 1.55;
   color: rgb(var(--ui-text-2));
+}
+.eow-choices label {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  margin-top: 0.65rem;
+  line-height: 1.45;
+}
+.eow-choices input {
+  flex: none;
+  margin-top: 0.25rem;
+}
+.eow-choices span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.eow-choices small {
+  display: block;
+  color: rgb(var(--ui-text-3));
 }
 .eow-actions {
   margin-top: 1.25rem;

@@ -153,6 +153,21 @@ function artifactInfo(artifact, folders) {
 }
 
 // İç kayıtları veya istemcinin fazladan alanlarını JSON gövdesine yayma.
+function appendixLinks(payload, config) {
+  if (payload.appendices === undefined) return {};
+  const rows = payload.appendices;
+  if (timed.has(payload.eventType) || !Array.isArray(rows) || rows.length > 100) invalid();
+  const seen = new Set([payload.documentId]);
+  const appendices = rows.map((item) => {
+    if (!task(item?.documentId) || seen.has(item.documentId) || !clean(item.versionLabel)) invalid();
+    seen.add(item.documentId);
+    const { documentId, versionLabel, documentUrl } = item;
+    documentLink({ projectId: payload.projectId, documentId, documentUrl }, config.publicUrl);
+    return { documentId, versionLabel, documentUrl };
+  });
+  return appendices.length ? { appendices } : {};
+}
+
 function eventBody(payload, config, review) {
   if (!payload || !events.has(payload.eventType)) invalid();
   const { eventId, eventType, projectId, documentId, documentCode, revision, previousTaskId, deadlineAt, baselineId } =
@@ -178,6 +193,7 @@ function eventBody(payload, config, review) {
     revision,
     actor: identity(payload.actor),
     documentUrl: documentLink(payload, config.publicUrl),
+    ...appendixLinks(payload, config),
     participants: payload.participants.map(identity),
     previousTaskId,
     deadlineAt,

@@ -1,10 +1,11 @@
+import { useSafeAuth } from '../../hooks/useSafeAuth.js'
+import { canExportStructured } from '../../utils/documentOwnership.js'
 import { versionNumber } from '../../utils/docRevision.js'
 // ============================================================================
-//  BaselineList.jsx — Belgenin baseline'ları: ad, sürüm etiketi, tarih, oluşturan, imza durumu,
-//  bütünlük, "imzanız bekleniyor" rozeti ve eylemler (Karşılaştır, İmzala / imza durumu, Dışa aktar,
+//  BaselineList.jsx — Belgenin baseline'ları: ad, sürüm etiketi, tarih, oluşturan ya da yayımlayan,
+//  onay ve imza durumu, bütünlük, "imzanız bekleniyor" rozeti ve eylemler (Karşılaştır, İmzala / imza durumu, Dışa aktar,
 //  Belgeyi bu baseline'a döndür, Zincir uyumu). Güvenlik kopyaları ayrı etiketlidir.
 // ============================================================================
-import { useEffect, useState } from 'react'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { baselineName } from '../../utils/baselineLabels.js'
 import { nativeDocumentFormat } from '../../utils/documentView.js'
@@ -12,19 +13,23 @@ import { Badge, Button, Menu } from '../ui/index.js'
 import { useExportAccess } from '../templates/ExportChoices.jsx'
 import { IconMore } from '../common/Icons.jsx'
 import { formatDateTime } from '../../utils/format.js'
+import { fixedReason } from '../../utils/serverText.js'
 import BlExportMenu from './BlExportMenu.jsx'
 import {
   SIGNATURE_STATUS_GLYPH,
   SIGNATURE_STATUS_TONE,
+  approvalText,
   pendingSignaturesOf,
   baselineSignaturesReadOnly,
 } from './baselineUtils.js'
 import { exportBaselineDocument } from '../../services/docBaselineService.js'
-import { getSpecDocument } from '../../services/specDocumentsService.js'
+import { useBaselineExportDocument } from './useBaselineExportDocument.js'
 
-export function SignatureStatusBadge({ summary, className = '' }) {
+/** Süreçte onaylanan sürümde imzacı yoksa eksik imza değil, onay yazar. */
+export function SignatureStatusBadge({ summary, approval = null, className = '' }) {
   const { t } = useLang()
-  const s = summary?.status || 'unsigned'
+  const approved = Boolean(approval) && !summary?.total
+  const s = approved ? 'approved' : summary?.status || 'unsigned'
   return (
     <Badge
       tone={SIGNATURE_STATUS_TONE[s]}
@@ -33,9 +38,11 @@ export function SignatureStatusBadge({ summary, className = '' }) {
       data-testid="signature-status"
       data-status={s}
       title={
-        summary?.total
-          ? t('bl.sig.progress', { n: summary.signed, m: summary.total })
-          : t('bl.sig.noSignatories')
+        approved
+          ? approvalText(approval, t)
+          : summary?.total
+            ? t('bl.sig.progress', { n: summary.signed, m: summary.total })
+            : t('bl.sig.noSignatories')
       }
     >
       {t(`bl.sig.status.${s}`)}
@@ -84,33 +91,18 @@ export default function BaselineList({
 }) {
   const { t, lang } = useLang()
   const { denied } = useExportAccess()
-  // A deep link can point beyond the project list limit. Resolve the document
-  // once for the whole list, without loading each snapshot's outline.
-  const [found, setFound] = useState(null)
-  useEffect(() => {
-    if (!lookupDocument || !projectId || !docId) return
-    let live = true
-    getSpecDocument(projectId, docId)
-      .then(({ document }) => {
-        if (live && document?.id === docId) setFound({ projectId, currentUserId, document })
-      })
-      .catch((error) => {
-        if (live) onError?.(error)
-      })
-    return () => {
-      live = false
-    }
-  }, [lookupDocument, projectId, docId, currentUserId, onError])
-  const candidate =
-    lookupDocument &&
-    found &&
-    found.projectId === projectId &&
-    found.currentUserId === currentUserId
-      ? found.document
-      : doc
-  const currentDoc = candidate?.id === docId ? candidate : null
+  const auth = useSafeAuth()
+  const currentDoc = useBaselineExportDocument({
+    projectId,
+    docId,
+    doc,
+    currentUserId,
+    lookupDocument,
+    onError,
+  })
   const missingDoc = !projectId || !docId || ((lookupDocument || doc !== undefined) && !currentDoc)
   const liveFormat = nativeDocumentFormat(currentDoc)
+  const canExport = currentDoc && canExportStructured(currentDoc, projectId, auth)
   // Even for a snapshot the download belongs to the current document owner.
   const ownerDenied = currentUserId && currentDoc?.ownerId !== currentUserId
   return (
@@ -125,16 +117,21 @@ export default function BaselineList({
         const signaturesReadOnly = baselineSignaturesReadOnly(readOnly, qdmsBaselineId, b.id)
         const mine = signaturesReadOnly ? [] : pendingSignaturesOf(b, currentUserId)
         const checked = selected.includes(b.id)
+        // Sunucu bu adları görme hakkı olmayana göndermez, o zaman yalnız tarih kalır.
+        const publisher = b.approval?.publishedBy
+        const person = publisher
+          ? t('bl.approval.published', { name: publisher })
+          : !b.approval && b.createdByName
         return (
           <li
             key={b.id}
             data-testid={`baseline-row-${b.id}`}
             data-active={activeId === b.id ? 'true' : undefined}
-            className={`px-3 py-2.5 ${activeId === b.id ? 'bg-ui-accent-soft/40' : ''}`}
+            className={`px-4 pb-2 pt-3 ${activeId === b.id ? 'bg-ui-accent-soft/40' : ''}`}
           >
             <div className="flex items-start gap-2">
               {onToggleSelect && (
-                <label className="ui-check-hit -mt-0.5">
+                <label className="ui-check-hit -ml-1 -mt-0.5">
                   <input
                     type="checkbox"
                     checked={checked}
@@ -179,10 +176,13 @@ export default function BaselineList({
                   )}
                 </div>
                 <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ui-text-3">
-                  <span>{formatDateTime(b.createdAt)}</span>
-                  <span>· {b.createdByName || t('common.unknown')}</span>
-                  {!safety && <SignatureStatusBadge summary={b.signature} />}
-                  <IntegrityBadge integrity={b.integrity} />
+                  <span>
+                    {formatDateTime(b.createdAt)}
+                    {person && ` · ${person}`}
+                  </span>
+                  {!safety && <SignatureStatusBadge summary={b.signature} approval={b.approval} />}
+                  {/* Sağlam kayıt ayrıntıda yazar, listede yalnız bozulan göze çarpar. */}
+                  {b.integrity?.ok === false && <IntegrityBadge integrity={b.integrity} />}
                   {mine.length > 0 && (
                     <Badge tone="warn" glyph="!" data-testid={`baseline-awaiting-${b.id}`}>
                       {t('bl.list.awaitingYou')}
@@ -190,15 +190,16 @@ export default function BaselineList({
                   )}
                 </div>
                 {b.reason && !compact && (
-                  <p className="mt-0.5 line-clamp-2 text-xs italic text-ui-text-3">
-                    {t('bl.list.reason')}: {b.reason}
+                  <p className="mt-0.5 line-clamp-2 text-xs text-ui-text-3">
+                    {t('bl.list.reason')}: {fixedReason(b.reason, t)}
                   </p>
                 )}
               </div>
             </div>
-            <div className="mt-2 flex flex-wrap items-center gap-1.5 pl-6">
+            <div className="mt-1 flex flex-wrap items-center gap-1 pl-[1.1875rem]">
               <Button
                 size="sm"
+                variant="ghost"
                 onClick={() => onCompare?.(b)}
                 data-testid={`baseline-compare-${b.id}`}
               >
@@ -207,27 +208,30 @@ export default function BaselineList({
               {!safety && !signaturesReadOnly && (
                 <Button
                   size="sm"
-                  variant={mine.length ? 'primary' : 'secondary'}
+                  variant={mine.length ? 'soft' : 'ghost'}
                   onClick={() => onSign?.(b)}
                   data-testid={`baseline-sign-${b.id}`}
                 >
                   {mine.length ? t('bl.act.sign') : t('bl.act.signStatus')}
                 </Button>
               )}
-              <BlExportMenu
-                testId={`baseline-export-${b.id}`}
-                nativeFormat={nativeFormat}
-                disabled={missingDoc || (nativeFormat === 'xlsx' && (denied || ownerDenied))}
-                onExport={(format) =>
-                  exportBaselineDocument(projectId, {
-                    baselineId: b.id,
-                    documentId: docId,
-                    format,
-                    lang,
-                  })
-                }
-                onError={onError}
-              />
+              {(nativeFormat || canExport || (lookupDocument && missingDoc)) && (
+                <BlExportMenu
+                  testId={`baseline-export-${b.id}`}
+                  quiet
+                  nativeFormat={nativeFormat}
+                  disabled={missingDoc || (Boolean(nativeFormat) && (denied || ownerDenied))}
+                  onExport={(format) =>
+                    exportBaselineDocument(projectId, {
+                      baselineId: b.id,
+                      documentId: docId,
+                      format,
+                      lang,
+                    })
+                  }
+                  onError={onError}
+                />
+              )}
               <Menu
                 label={t('bl.act.more')}
                 items={[
@@ -238,6 +242,7 @@ export default function BaselineList({
                   },
                   {
                     key: 'restore',
+                    glyph: 'toBaseline',
                     label: t('bl.act.restore'),
                     onSelect: () => onRestore?.(b),
                     hidden: readOnly || !isLead,

@@ -39,7 +39,10 @@ function DayChange({ row }) {
   const { t } = useLang()
   return (
     <li className="space-y-2 rounded-md border border-ui-line p-2">
-      <ChangeTitle change={row.change} label={row.code || t(`spec.kind.${row.kind}`)} />
+      <ChangeTitle
+        change={row.change}
+        label={row.code || row.label || t(`spec.kind.${row.kind}`)}
+      />
       <VersionChange row={row} />
       {Object.entries(row.fields || {}).map(([field, diff]) => (
         <div key={field} className="min-w-0 rounded-md bg-ui-surface-2 p-2">
@@ -77,7 +80,7 @@ function BaselineChange({ row, projectId }) {
           projectId={projectId}
         />
       ))}
-      <AttributeChanges version attributes={row.attributes} />
+      <AttributeChanges version attributes={row.attributes} entityType={row.entityType} />
       <ApprovalChange approval={row.approval} />
     </li>
   )
@@ -116,7 +119,11 @@ export default function HistoryComparison({ state, kind, fromLabel, toLabel, pro
           {t('docHistory.comparisonDirection', { from: fromLabel, to: toLabel })}
         </p>
         {kind === 'at' && data?.summary && (
-          <p className="text-xs text-ui-text-2">{t('docHistory.changeCounts', data.summary)}</p>
+          <p className="text-xs text-ui-text-2">
+            {data.summary.moved == null
+              ? `${t('docHistory.changeCountsNoMoves', data.summary)} · ${t('docHistory.movesUnknown')}`
+              : t('docHistory.changeCounts', data.summary)}
+          </p>
         )}
         {(data?.from?.partial || data?.to?.partial) && (
           <p className="text-xs text-ui-text-2">{t('bl.cmp.partialHint')}</p>
@@ -137,9 +144,11 @@ export default function HistoryComparison({ state, kind, fromLabel, toLabel, pro
               : rows.map((row) => <DayChange key={row.nodeId} row={row} />)}
           </ul>
         ) : (
-          <p role="status" className="text-sm text-ui-text-3">
-            {t('docHistory.emptyDiff')}
-          </p>
+          !data.officeContent && (
+            <p role="status" className="text-sm text-ui-text-3">
+              {t('docHistory.emptyDiff')}
+            </p>
+          )
         ))}
       {(data?.nextOffset != null || state.pages > 1) && (
         <HistoryMore

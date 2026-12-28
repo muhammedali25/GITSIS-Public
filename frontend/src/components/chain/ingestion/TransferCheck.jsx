@@ -6,6 +6,8 @@ const messages = {
   DOCX_RICH_UNVERIFIED: 'verify',
   DOCX_RICH_PARTIAL: 'partialWord',
   DOCX_CONTENT_UNSUPPORTED: 'content',
+  DOCX_TAD_TEXT_SKIPPED: 'tadTextSkipped',
+  DOCX_TAD_TEXT_LIMIT: 'tadTextLimit',
   DOCX_RICH_UNANCHORED_IMAGE: 'unplaced',
   DOCX_REVIEW_MARKUP: 'markup',
   DOCX_LINK_FLATTENED: 'link',
@@ -29,6 +31,43 @@ export function needsAttention(receipt) {
       receipt.conflicts ||
       receipt.savedImages < receipt.images ||
       receipt.savedTables < receipt.tables),
+  )
+}
+
+// Source tables and saved table blocks have different units. Only compare
+// eligible blocks with saved blocks. Image placements use the same unit.
+function TransferSummary({ plan, source }) {
+  const { lang } = useLang()
+  const en = lang === 'en'
+  const count = (n) => Number.isSafeInteger(n) && n >= 0
+  const images = count(source.images) && source.images > 0 && count(plan.savedImages)
+  const tables = count(source.tables) && source.tables > 0
+  const blocks = count(plan.tables) && (plan.tables > 0 || tables) && count(plan.savedTables)
+  if (!images && !tables && !blocks) return null
+  return (
+    <div className="space-y-1 text-[13px]" data-testid="transfer-summary">
+      {images && (
+        <p>
+          {en
+            ? `Saved ${plan.savedImages} of ${source.images} image placements from the source.`
+            : `Kaynaktaki ${source.images} görsel kullanımından ${plan.savedImages} tanesi kaydedildi.`}
+        </p>
+      )}
+      {(tables || blocks) && (
+        <p>
+          {tables &&
+            (en ? `Source tables · ${source.tables}. ` : `Kaynakta ${source.tables} tablo vardı. `)}
+          {blocks &&
+            !plan.tables &&
+            (en ? 'No table blocks were eligible.' : 'Aktarıma uygun tablo bloğu yoktu.')}
+          {blocks &&
+            plan.tables > 0 &&
+            (en
+              ? `Saved ${plan.savedTables} of ${plan.tables} eligible table blocks.`
+              : `Aktarıma uygun ${plan.tables} tablo bloğundan ${plan.savedTables} tanesi kaydedildi.`)}
+        </p>
+      )}
+    </div>
   )
 }
 
@@ -79,10 +118,19 @@ export default function TransferCheck({
     ['skipped', completed ? plan.skipped : 0],
     ['ignored', plan.ignored],
   ].filter(
-    ([k, n]) => n > 0 || (k === 'saved' && plan.images) || (k === 'savedRows' && plan.tables),
+    // Kaydedilen sayısı ancak kayıttan sonra vardır. O zaman sıfır da yazılır.
+    ([k, n]) =>
+      n > 0 || (n === 0 && ((k === 'saved' && plan.images) || (k === 'savedRows' && plan.tables))),
   )
   const warnings = source.warnings || []
-  if (!rows.length && !plan.requiresReview && !source.pdf && !warnings.length) return null
+  if (
+    !rows.length &&
+    !plan.requiresReview &&
+    !source.pdf &&
+    !warnings.length &&
+    !(completed && source.tables > 0)
+  )
+    return null
   const pdf = source.pdf
   return (
     <section
@@ -90,6 +138,7 @@ export default function TransferCheck({
       className="space-y-2 rounded-lg border border-ui-line bg-ui-surface-2 p-3 text-xs text-ui-text"
     >
       <h3 className="font-bold">{t('transfer.counts')}</h3>
+      {completed && <TransferSummary plan={plan} source={source} />}
       {!!rows.length && (
         <dl className="space-y-1">
           {rows.map(([key, n]) => (
@@ -100,7 +149,10 @@ export default function TransferCheck({
           ))}
         </dl>
       )}
-      {(plan.images > 0 || plan.tables > 0 || source.images > 0) && (
+      {(plan.images > 0 ||
+        plan.tables > 0 ||
+        source.images > 0 ||
+        (completed && source.tables > 0)) && (
         <p className="text-ui-text-2">{t('transfer.unique')}</p>
       )}
       {pdf && !pdf.imageSource && <p>{t('transfer.pdf')}</p>}
@@ -120,8 +172,36 @@ export default function TransferCheck({
           })}
         </p>
       )}
+      <SourceWarnings source={source} expanded={plan.requiresReview} />
+      {delta && (
+        <p role="status" className="font-semibold">
+          {t('transfer.mismatch')}
+        </p>
+      )}
+      {!completed && plan.requiresReview && (
+        <label className="flex cursor-pointer items-start gap-2 rounded-md bg-ui-warn-bg p-2 font-semibold text-ui-warn">
+          <input
+            type="checkbox"
+            className="mt-0.5 shrink-0"
+            checked={checked}
+            disabled={busy}
+            onChange={(e) => onCheck(e.target.checked)}
+          />
+          {t('transfer.consent')}
+        </label>
+      )}
+    </section>
+  )
+}
+
+export function SourceWarnings({ source, expanded = false }) {
+  const { t } = useLang()
+  const warnings = source?.warnings || []
+  return (
+    <>
+      {' '}
       {warnings.length > 0 && (
-        <details open={plan.requiresReview || undefined}>
+        <details open={expanded || undefined}>
           <summary className="cursor-pointer font-semibold">{t('transfer.details')}</summary>
           {source.issues?.length >= 100 && <p>{t('transfer.issueLimit')}</p>}
           <ul className="mt-1 max-h-48 list-disc space-y-1 overflow-auto pl-4">
@@ -141,23 +221,6 @@ export default function TransferCheck({
           </ul>
         </details>
       )}
-      {delta && (
-        <p role="status" className="font-semibold">
-          {t('transfer.mismatch')}
-        </p>
-      )}
-      {!completed && plan.requiresReview && (
-        <label className="flex cursor-pointer items-start gap-2 rounded-md bg-ui-warn-bg p-2 font-semibold text-ui-warn">
-          <input
-            type="checkbox"
-            className="mt-0.5 shrink-0"
-            checked={checked}
-            disabled={busy}
-            onChange={(e) => onCheck(e.target.checked)}
-          />
-          {t('transfer.consent')}
-        </label>
-      )}
-    </section>
+    </>
   )
 }

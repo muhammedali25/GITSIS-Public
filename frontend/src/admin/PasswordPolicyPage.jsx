@@ -1,4 +1,3 @@
-import HeadingHelp from '../components/common/HeadingHelp.jsx'
 // ============================================================================
 //  PasswordPolicyPage.jsx — Yönetim konsolu "Parola politikası" kartı (Adım 10, 16 §2): en az uzunluk
 //  (kullanıcı / yönetici), karakter türü zorunlulukları, en az tür sayısı, parola geçmişi, azami yaş ve
@@ -7,13 +6,17 @@ import HeadingHelp from '../components/common/HeadingHelp.jsx'
 // ============================================================================
 import { useCallback, useEffect, useState } from 'react'
 import { useLang } from '../context/LanguageContext.jsx'
-import { Badge, Button, Field, Input } from '../components/ui/index.js'
+import { Button, Field, Input } from '../components/ui/index.js'
+import FormCard from '../components/common/FormCard.jsx'
+import { FORM_GRID } from '../components/common/pageClasses.js'
 import ReasonModal from '../components/common/ReasonModal.jsx'
 import { getPasswordPolicy, savePasswordPolicy } from '../services/adminService.js'
 import { errorText } from '../utils/errors.js'
+import { policyRuleList } from '../utils/passwordPolicy.js'
+import { AdminCheck, AdminFormBar, AdminLoading, AdminNote } from './AdminParts.jsx'
 
 const NUMBERS = [
-  ['minLength', 10, 64],
+  ['minLength', 8, 64],
   ['adminMinLength', 12, 64],
   ['minClasses', 0, 4],
   ['historyCount', 0, 24],
@@ -62,12 +65,12 @@ export default function PasswordPolicyPage() {
     load()
   }, [load])
 
-  if (st.loading) return <p className="text-sm text-slate-500">{t('app.loading')}</p>
+  if (st.loading) return <AdminLoading text={t('app.loading')} />
   if (st.error)
     return (
-      <p role="alert" className="text-sm text-rose-600" data-testid="pol-error">
+      <AdminNote tone="err" role="alert" data-testid="pol-error">
         {st.error}
-      </p>
+      </AdminNote>
     )
   const { data } = st
   const changes = policyChanges(form, data.policy)
@@ -99,101 +102,100 @@ export default function PasswordPolicyPage() {
   }
 
   return (
-    <div className="mx-auto max-w-3xl space-y-4" data-testid="password-policy-page">
-      <section className="card space-y-4">
-        <div className="flex flex-wrap items-center gap-2">
-          <HeadingHelp title={t('s10.pol.title')} help={t('s10.pol.intro')}>
-            <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-              {t('s10.pol.title')}
-            </h2>
-          </HeadingHelp>
-          <Badge tone={data.isDefault ? 'neutral' : 'info'} data-testid="pol-default-badge">
-            {data.isDefault ? t('s10.pol.isDefault') : t('s10.pol.isCustom')}
-          </Badge>
-        </div>
-        {notice && (
-          <p
-            role="status"
-            className="text-[13px] font-medium text-emerald-700 dark:text-emerald-300"
-            data-testid="pol-notice"
-          >
-            {notice}
-          </p>
-        )}
-        {fieldError && (
-          <p
-            role="alert"
-            className="text-[13px] font-medium text-rose-600"
-            data-testid="pol-field-error"
-          >
-            {t('s10.err.INVALID_PASSWORD_POLICY')} ({t(`s10.pol.f.${fieldError}`)})
-          </p>
-        )}
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {NUMBERS.map(([k, lo, hi]) => (
-            <Field
-              key={k}
-              label={t(`s10.pol.f.${k}`)}
-              help={`${lo}–${hi}${k === 'maxAgeDays' || k === 'historyCount' ? ` · ${t('s10.pol.zeroOff')}` : ''}`}
-              error={bad === k ? t('s10.pol.invalid') : null}
-            >
-              <Input
-                type="number"
-                min={lo}
-                max={hi}
-                value={form[k]}
-                onChange={(e) => set(k, e.target.value)}
-                data-testid={`pol-${k}`}
-              />
-            </Field>
-          ))}
-        </div>
-        <fieldset>
-          <legend className="mb-1 text-xs font-semibold text-slate-600 dark:text-slate-300">
-            {t('s10.pol.classes')}
-          </legend>
-          <div className="flex flex-wrap gap-x-5 gap-y-1">
-            {FLAGS.map((k) => (
-              <label
+    <div className="space-y-3" data-testid="password-policy-page">
+      <div className={FORM_GRID}>
+        <FormCard id="pol-numbers-title" title={t('adp.pol.numbers')}>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {NUMBERS.map(([k, lo, hi]) => (
+              <Field
                 key={k}
-                className="inline-flex items-center gap-1.5 text-[13px] text-slate-700 dark:text-slate-200"
+                label={t(`s10.pol.f.${k}`)}
+                help={`${lo}–${hi}${k === 'maxAgeDays' || k === 'historyCount' ? ` · ${t('s10.pol.zeroOff')}` : ''}`}
+                error={bad === k ? t('s10.pol.invalid') : null}
               >
-                <input
-                  type="checkbox"
-                  className="h-4 w-4 rounded border-slate-300 accent-brand-600"
-                  checked={Boolean(form[k])}
-                  onChange={(e) => set(k, e.target.checked)}
+                <Input
+                  type="number"
+                  min={lo}
+                  max={hi}
+                  value={form[k]}
+                  onChange={(e) => set(k, e.target.value)}
                   data-testid={`pol-${k}`}
                 />
-                {t(`s10.pw.rule.${k}`)}
-              </label>
+              </Field>
             ))}
           </div>
-        </fieldset>
-        <div className="flex flex-wrap gap-2">
-          <Button
-            variant="primary"
-            disabled={!dirty || Boolean(bad)}
-            onClick={() => setAsk('save')}
-            data-testid="pol-save"
+        </FormCard>
+        <FormCard id="pol-classes-title" title={t('s10.pol.classes')}>
+          <div
+            role="group"
+            aria-labelledby="pol-classes-title"
+            className="grid gap-x-3 sm:grid-cols-2"
           >
-            {t('s10.pol.save')}
-          </Button>
-          <Button disabled={data.isDefault} onClick={() => setAsk('reset')} data-testid="pol-reset">
-            {t('s10.pol.reset')}
-          </Button>
-        </div>
-      </section>
-      <section className="card" data-testid="pol-rules">
-        <h3 className="mb-1 text-sm font-bold text-slate-900 dark:text-white">
-          {t('s10.pol.rules')}
-        </h3>
-        <ul className="list-disc space-y-0.5 pl-5 text-[13px] text-slate-600 dark:text-slate-300">
-          {(data.rules || []).map((r) => (
-            <li key={r}>{r}</li>
-          ))}
-        </ul>
-      </section>
+            {FLAGS.map((k) => (
+              <AdminCheck
+                key={k}
+                checked={Boolean(form[k])}
+                onChange={(e) => set(k, e.target.checked)}
+                data-testid={`pol-${k}`}
+              >
+                {t(`s10.pw.rule.${k}`)}
+              </AdminCheck>
+            ))}
+          </div>
+          <div className="border-t border-ui-line pt-3" data-testid="pol-rules">
+            <h3 className="text-sm font-bold text-ui-text">{t('s10.pol.rules')}</h3>
+            <ul className="mt-2 list-disc space-y-1 pl-4 text-[13px] text-ui-text-2">
+              <li>
+                {t('s10.pol.lengths', {
+                  n: data.policy.minLength,
+                  admin: data.policy.adminMinLength,
+                })}
+              </li>
+              {policyRuleList(data.policy)
+                .filter((r) => !['minLength', 'maxBytes'].includes(r.key))
+                .map((r) => (
+                  <li key={r.key}>{t(`s10.pw.rule.${r.key}`, r.params)}</li>
+                ))}
+            </ul>
+          </div>
+        </FormCard>
+      </div>
+      <AdminFormBar
+        status={
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-1">
+            <span data-testid="pol-default-badge">
+              {data.isDefault ? t('s10.pol.isDefault') : t('s10.pol.isCustom')}
+            </span>
+            {notice && (
+              <AdminNote tone="ok" inline role="status" data-testid="pol-notice">
+                {notice}
+              </AdminNote>
+            )}
+            {fieldError && (
+              <AdminNote tone="err" inline role="alert" data-testid="pol-field-error">
+                {t('s10.err.INVALID_PASSWORD_POLICY')} ({t(`s10.pol.f.${fieldError}`)})
+              </AdminNote>
+            )}
+          </div>
+        }
+      >
+        <Button
+          variant="ghost"
+          disabled={data.isDefault}
+          onClick={() => setAsk('reset')}
+          data-testid="pol-reset"
+        >
+          {t('s10.pol.reset')}
+        </Button>
+        <Button
+          variant="soft"
+          disabled={!dirty || Boolean(bad)}
+          onClick={() => setAsk('save')}
+          data-testid="pol-save"
+        >
+          {t('s10.pol.save')}
+        </Button>
+      </AdminFormBar>
       <ReasonModal
         open={Boolean(ask)}
         onClose={() => setAsk(null)}

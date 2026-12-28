@@ -3,6 +3,7 @@ import { actorOf, assertPerm, audit, auditValue, bad, projectTx, wrap } from './
 import { currentClearance } from './access.js';
 import { analyseCompatibility } from './compatibilityAnalysis.js';
 import { wordCoverState, writeCoverRevision } from './wordCover.js';
+import { publicationFieldLabels, wordPublicationIssues } from './wordPublicationValidation.js';
 import { purposeCatalog } from './purposeCatalog.js';
 import { formatsForKinds, validPeriod } from './tdkExtensions.js';
 
@@ -14,7 +15,7 @@ const digest = (value) => createHash('sha256').update(JSON.stringify(value)).dig
 const record = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
 
 function choicesFor(type, doc, counts) {
-  if (!type || doc.euroOfficeHash || type.authoringPurpose === 'text') return [];
+  if (!type || doc.cloudUrl || doc.euroOfficeHash || ['text', 'cloud'].includes(type.authoringPurpose)) return [];
   const { requirements, tests } = counts;
   if (requirements || tests) return formatsForKinds(requirements > 0, tests > 0);
   // A prose-only design or analysis can use a structured template. An empty
@@ -35,7 +36,7 @@ async function inventory(db, req, docs, types, maxNodes, withTitles = false) {
   const ids = docs.map((d) => d.id);
   const level = currentClearance() ?? 1;
   const meta = await db.$queryRaw`
-    SELECT d.id, u.name AS "ownerName", p."archivedAt", c."wordCover" AS cover,
+    SELECT d.id, u.name AS "ownerName", p."archivedAt", p.name AS "projectName", c."wordCover" AS cover,
       q.stage, (q.pending IS NOT NULL OR q."approvedAt" IS NOT NULL OR q."publishedAt" IS NOT NULL OR
         q."baselineId" IS NOT NULL OR q."sourceHash" IS NOT NULL) AS frozen,
       EXISTS (SELECT FROM "DocumentPendingChange" pc WHERE pc."documentId"=d.id AND pc.status='pending') AS pending,
@@ -60,7 +61,7 @@ async function inventory(db, req, docs, types, maxNodes, withTitles = false) {
         )
       )`;
   const byId = new Map(meta.map((m) => [m.id, m]));
-  const visible = docs.filter((d) => byId.has(d.id));
+  const visible = docs.filter((d) => !d.cloudUrl && byId.has(d.id));
   const kinds = await db.documentType.findMany({
     where: { projectId: pid, key: { in: [...new Set(visible.map((d) => d.typeKey))] } },
     select: {
@@ -126,10 +127,11 @@ async function inventory(db, req, docs, types, maxNodes, withTitles = false) {
     }
     const isOwner = Boolean(doc.ownerId && doc.ownerId === actorOf(req) && req.projectAccess?.memberId);
     const formats = choicesFor(type, doc, counts);
+    const freeDocument = Boolean(doc.euroOfficeHash || type?.authoringPurpose === 'text');
     let reason = null;
     if (cover.purposeKey) reason = 'Dokümanın amacı zaten belirlenmiş.';
-    else if (doc.euroOfficeHash || type?.authoringPurpose === 'text')
-      reason = 'Serbest metin özgün Word dosyasıyla kullanılır.';
+    else if (freeDocument)
+      reason = 'Serbest dokümanlara burada şablon uygulanmaz. İçeriği Doküman Haritası’ndan açabilirsiniz.';
     else if (m.archivedAt) reason = 'Arşivdeki proje değiştirilemez.';
     else if (
       doc.approvalCompletedAt ||
@@ -163,10 +165,11 @@ async function inventory(db, req, docs, types, maxNodes, withTitles = false) {
       language: cover.language || 'tr',
       ...counts,
       blockedReason: reason,
+      ...(freeDocument && !cover.purposeKey && { freeDocument }),
       canApply: !reason,
       ...(canPrepare && { prepareRoundId: m.openRoundId }),
     };
-    return { doc, type, nodes, cover, formats, document };
+    return { doc, type, nodes, cover, formats, document, projectName: m.projectName };
   });
 }
 
@@ -242,8 +245,20 @@ function validateMapping(mapping, format, nodes) {
 
 function projectRow(entry) {
   const { document, doc, type, nodes, cover, formats } = entry;
-  // Bound documents never need a second template recommendation.
-  if (document.purposeKey) return { ...document, recommendation: null, choices: [], warnings: [] };
+  if (document.purposeKey) {
+    // Check only the template and cover, with the same live Turkish name as publicationCover.
+    // Project field labels only after whole-document access has been checked in inventory.
+    const selected = { ...cover, language: document.language };
+    if (selected.language === 'tr') selected.projectName = entry.projectName;
+    const issues = wordPublicationIssues(doc, selected);
+    return {
+      ...document,
+      recommendation: null,
+      choices: [],
+      warnings: [],
+      missingCover: publicationFieldLabels(issues, 'tr'),
+    };
+  }
   const { recommendation, choices, warnings } = analyseCompatibility({
     doc,
     type,

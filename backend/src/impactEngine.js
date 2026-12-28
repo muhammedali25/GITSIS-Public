@@ -28,12 +28,13 @@
 //  (bilesen) olmayan ogeler de ayni bicimde sayilir.
 // ============================================================================
 import { currentClearance } from './access.js';
-import { getModel, hopDirection } from './dataModel.js';
+import { componentKeyOf, getModel, hopDirection } from './dataModel.js';
 import { permits } from './permissions.js';
 import { buildOutline } from './specDocuments.js';
 import { itemOwnersBulk } from './reviewCommon.js';
 import { signatureRolesOf, signatureSummary } from './docBaselines.js';
 import { hazardsEnabled, hazardsTouching } from './hazardQueries.js';
+import { itemRichHtml } from './tadRich.js';
 
 export const IMPACT_DIRECTIONS = ['up', 'down', 'both'];
 export const IMPACT_DEFAULT_DEPTH = 10;
@@ -69,11 +70,71 @@ export function linkEnds(model) {
 
 export { hopDirection };
 
-async function linksTouching(db, pid, ids, types) {
+// A section selected directly or through a change request has the same roots.
+// Resolve document placements in bulk, then check each underlying item's read component.
+export async function impactOrigins(db, pid, targets, perms) {
+  const candidates = new Map();
+  let originLimitReached = false;
+  const add = (kind, id) => candidates.set(id, { kind, id });
+  const collect = (node) => {
+    if (node.requirementId) add('requirement', node.requirementId);
+    else if (node.testCaseId) add('testcase', node.testCaseId);
+  };
+  const nodeIds = [];
+  for (const t of targets) {
+    if (t.entityType === 'documentNode') nodeIds.push(t.entityId);
+    else if (t.entityType === 'requirement' || t.entityType === 'testcase') add(t.entityType, t.entityId);
+  }
+  if (nodeIds.length && permits(perms, 'read')) {
+    const fields = { id: true, documentId: true, parentNodeId: true, requirementId: true, testCaseId: true };
+    const nodes = await findIn(db, 'documentNode', { projectId: pid }, fields, uniq(nodeIds));
+    const sections = nodes.filter((n) => !n.requirementId && !n.testCaseId);
+    for (const node of nodes) collect(node);
+    if (sections.length) {
+      const docs = uniq(sections.map((n) => n.documentId));
+      const children = new Map();
+      for (const n of await findIn(db, 'documentNode', { projectId: pid }, fields, docs, 'documentId')) {
+        if (!children.has(n.parentNodeId)) children.set(n.parentNodeId, []);
+        children.get(n.parentNodeId).push(n);
+      }
+      const stack = [...sections];
+      const seen = new Set();
+      const limit = candidates.size + 2000;
+      while (stack.length) {
+        const n = stack.pop();
+        if (seen.has(n.id)) continue;
+        seen.add(n.id);
+        const itemId = n.requirementId || n.testCaseId;
+        if (itemId && !candidates.has(itemId) && candidates.size >= limit) {
+          originLimitReached = true;
+          break;
+        }
+        collect(n);
+        for (const child of children.get(n.id) || []) if (child.documentId === n.documentId) stack.push(child);
+      }
+    }
+  }
+  const all = [...candidates.values()];
+  // Only type/visibility metadata is needed before the component check.
+  const items = await nodeInfo(db, pid, [...candidates.keys()], currentClearance() ?? 1);
+  const origins = all.filter((o) => {
+    const item = items.get(o.id);
+    return (
+      item?.visible &&
+      !item.trashed &&
+      item.kind === o.kind &&
+      permits(perms, 'read', componentKeyOf(o.kind, item.type))
+    );
+  });
+  return { origins, hiddenOrigins: all.length - origins.length, originLimitReached };
+}
+
+async function linksTouching(db, pid, ids, types, level) {
   const out = [];
   for (const part of chunks(ids)) {
     const rows = await db.$queryRaw`
-      SELECT l.id, l."fromId", l."toId", l.type, l."isSuspect", l."suspectFromSource", l."suspectFromTarget"
+      SELECT l.id, l."fromId", l."toId", l.type, l."isSuspect", l."suspectFromSource", l."suspectFromTarget",
+             (l."clearanceLevel" <= ${level}::int) AS "withinClearance"
         FROM "TraceabilityLink" l
        WHERE l."projectId" = ${pid} AND l.type = ANY(${types}::text[])
          AND (l."fromId" = ANY(${part}::text[]) OR l."toId" = ANY(${part}::text[]))`;
@@ -128,7 +189,7 @@ export async function walkGraph(db, pid, origins, opts = {}) {
   let queries = 1;
   for (let depth = 1; depth <= maxDepth + 1 && frontier.length; depth++) {
     const ids = uniq(frontier.map((f) => f.id));
-    const links = opts.overlay ? opts.overlay.linksAt(ids, types) : await linksTouching(db, pid, ids, types);
+    const links = opts.overlay ? opts.overlay.linksAt(ids, types) : await linksTouching(db, pid, ids, types, level);
     queries += 1;
     const byEnd = new Map();
     for (const l of links) {
@@ -156,6 +217,9 @@ export async function walkGraph(db, pid, origins, opts = {}) {
         } else if (hop !== f.dir) continue;
         const n = info.get(other);
         if (!n || n.trashed) continue;
+        // Preserve the redacted-hop contract, but never reveal a classified
+        // relationship solely because its two endpoints are visible.
+        if (l.withinClearance === false && n.visible && info.get(f.id)?.visible) continue;
         const key = `${hop}:${other}`;
         if (res.reached.has(key)) continue;
         if (depth > maxDepth) {
@@ -520,8 +584,11 @@ export async function computeImpact(db, pid, origins, opts = {}) {
     for (const e of res.reached.values()) {
       if (originIds.has(e.id)) continue;
       const cur = merged.get(e.key);
-      if (!cur || e.depth < cur.depth) merged.set(e.key, { ...e, origins: [res.origin.id], originIdx: res });
-      else if (!cur.origins.includes(res.origin.id)) cur.origins.push(res.origin.id);
+      if (!cur) merged.set(e.key, { ...e, origins: [res.origin.id], originIdx: res });
+      else {
+        if (!cur.origins.includes(res.origin.id)) cur.origins.push(res.origin.id);
+        if (e.depth < cur.depth) merged.set(e.key, { ...e, origins: cur.origins, originIdx: res });
+      }
     }
   });
   const perms = opts.perms;
@@ -702,18 +769,19 @@ export async function computeImpact(db, pid, origins, opts = {}) {
     if (!isOrigin) {
       const l = lt(e.linkType);
       const s = sentence(l, e.walkerIsFrom);
-      const fromCode = codeOf(e.parentId) ?? (originIds.has(e.parentId) ? codeOf(e.parentId) : null);
+      const fromCode = codeOf(e.parentId);
+      const parentVisible = rows.has(e.parentId);
       v.reason = {
-        linkId: e.linkId,
+        linkId: parentVisible ? e.linkId : null,
         linkType: e.linkType,
         linkTypeNameTr: l ? l.forwardNameTr : e.linkType,
         category: l?.category ?? null,
         ...s,
-        fromId: e.parentId,
+        fromId: parentVisible ? e.parentId : null,
         fromCode: fromCode,
         sentenceTr: `${fromCode ?? '[gizli]'} ${s.verbTr} ${row.text_id}`,
         sentenceEn: `${fromCode ?? '[hidden]'} ${s.verbEn} ${row.text_id}`,
-        linkSuspect: e.linkSuspect,
+        linkSuspect: parentVisible && e.linkSuspect,
       };
     }
     if (include.has('baselines'))
@@ -811,7 +879,14 @@ export async function computeImpact(db, pid, origins, opts = {}) {
       const shownCur = isShown(cur);
       steps.unshift(
         shownCur
-          ? { id: cur.id, code: codeOf(cur.id), entityType: cur.kind, linkId: cur.linkId, linkType: cur.linkType, ...s }
+          ? {
+              id: cur.id,
+              code: codeOf(cur.id),
+              entityType: cur.kind,
+              linkId: rows.has(cur.parentId) ? cur.linkId : null,
+              linkType: cur.linkType,
+              ...s,
+            }
           : { redacted: true, linkType: cur.linkType, ...s },
       );
       cur = cur.parentKey ? reached?.get(cur.parentKey) : null;
@@ -900,7 +975,9 @@ export async function computeImpact(db, pid, origins, opts = {}) {
 
   // Yanal ozet: sahipler, baseline'lar, kampanyalar.
   const ownerCount = new Map();
-  for (const v of [...originViews, ...views.values()])
+  // A cycle can place one item on both sides. Keep both paths, count the item once.
+  const allViews = [...new Map([...views.values()].map((v) => [v.id, v])).values()];
+  for (const v of [...originViews, ...allViews])
     for (const u of v.owners || []) ownerCount.set(u, (ownerCount.get(u) || 0) + 1);
   const ownerIds = [...ownerCount.keys()];
   const users = ownerIds.length
@@ -920,7 +997,6 @@ export async function computeImpact(db, pid, origins, opts = {}) {
       });
   for (const x of reviewItems) campaigns.get(x.campaign.id).items += 1;
 
-  const allViews = [...views.values()];
   const totals = {
     nodes: shown.length,
     up: shown.filter((e) => e.dir === 'up').length,
@@ -954,10 +1030,14 @@ export async function computeImpact(db, pid, origins, opts = {}) {
       textRefs.redacted += inc.redacted;
       const src = await (o.kind === 'requirement' ? db.requirement : db.testCase).findFirst({
         where: { id: o.id, projectId: pid },
-        select: { description: true },
+        select: {
+          description: true,
+          ...(o.kind === 'testcase' ? { preconditions: true, steps: true, attributes: true } : {}),
+        },
       });
-      if (src?.description?.includes('data-item-id')) {
-        const out = await outgoingReferences(db, pid, src.description, perms);
+      const html = itemRichHtml(src);
+      if (html.some((part) => part?.includes('data-item-id'))) {
+        const out = await outgoingReferences(db, pid, html, perms);
         textRefs.outgoing.push(...out.references.map((r) => ({ ...r, originId: o.id })));
         textRefs.unavailable += out.unavailable;
       }
@@ -977,6 +1057,7 @@ export async function computeImpact(db, pid, origins, opts = {}) {
   const page = shown.slice(offset, offset + limit).map((e) => ({ ...views.get(e.key), key: e.key, path: pathOf(e) }));
   return {
     origins: originViews,
+    visibleItemCount: allViews.length,
     direction: walk.direction,
     depth: walk.maxDepth,
     linkTypes: opts.linkTypes ?? null,

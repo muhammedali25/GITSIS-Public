@@ -4,6 +4,7 @@ import { useLang } from '../context/LanguageContext.jsx'
 import { useProject } from '../context/ProjectContext.jsx'
 import CopyButton from '../components/ui/CopyButton.jsx'
 import HeadingHelp from '../components/common/HeadingHelp.jsx'
+import FilterFoldButton, { useFilterFold } from '../components/common/FilterFold.jsx'
 import LoadError from '../components/common/LoadError.jsx'
 import {
   IconAlert,
@@ -63,13 +64,13 @@ function InterfaceRow({ row, options, canManage, open }) {
             size="sm"
             variant="ghost"
             className="ifm-copy"
-            title={lang === 'en' ? 'Copy interface code' : 'Arayüz Kodunu Kopyala'}
+            title={lang === 'en' ? 'Copy interface code' : 'Arayüz kodunu kopyala'}
             onCopy={async () => {
               await navigator.clipboard.writeText(row.code)
               return true
             }}
           >
-            {(lang === 'en' ? 'Copy code · ' : 'Kodu Kopyala · ') + row.code}
+            {(lang === 'en' ? 'Copy code · ' : 'Kodu kopyala · ') + row.code}
           </CopyButton>
         </div>
         <button
@@ -156,6 +157,7 @@ function Registry({ projectId, prefix }) {
   const [query, setQuery] = useState('')
   const [kind, setKind] = useState('')
   const [pending, setPending] = useState(false)
+  const fold = useFilterFold()
   const reset = () => {
     setQuery('')
     setKind('')
@@ -210,26 +212,30 @@ function Registry({ projectId, prefix }) {
   }
 
   return (
-    <div className="ifm-registry flex h-full min-h-[320px] flex-col overflow-hidden rounded-xl border border-ui-line bg-ui-surface text-ui-text">
-      <header className="flex shrink-0 flex-wrap items-center gap-2 border-b border-ui-line px-3 py-2">
+    <div className="flex h-full min-h-[320px] flex-col gap-3 text-ui-text">
+      <header className="gx-page-bar">
         <HeadingHelp title={t('ifm.nav')} help={t('ifm.help')}>
-          <h1 className="text-base font-bold tracking-tight">{t('ifm.nav')}</h1>
+          <h1 className="text-base font-bold tracking-tight text-ui-text">{t('ifm.nav')}</h1>
         </HeadingHelp>
-        {data && (
-          <>
-            <div className="min-w-36 max-w-72 flex-1">
-              <SearchInput
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder={t('ifm.search')}
-                aria-label={t('ifm.search')}
-              />
-            </div>
-            <div>
+        {rows.length > 0 && (
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 max-sm:order-last max-sm:basis-full lg:flex-nowrap">
+            <SearchInput
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={t('ifm.search')}
+              aria-label={t('ifm.search')}
+              className="min-w-0 flex-1 basis-40 sm:max-w-72"
+            />
+            <FilterFoldButton fold={fold} count={(kind ? 1 : 0) + (pending ? 1 : 0)} />
+            <div
+              id={fold.id}
+              className={`grid w-full grid-cols-2 gap-2 sm:contents ${fold.className}`}
+            >
               <Select
                 aria-label={t('ifm.kind')}
                 value={kind}
                 onChange={(e) => setKind(e.target.value)}
+                className="sm:!w-36"
               >
                 <option value="">{t('ifm.allKinds')}</option>
                 {KINDS.map((k) => (
@@ -238,38 +244,55 @@ function Registry({ projectId, prefix }) {
                   </option>
                 ))}
               </Select>
+              <Button
+                aria-pressed={pending}
+                onClick={() => setPending(!pending)}
+                variant={pending ? 'ghost' : 'secondary'}
+                className={
+                  'min-w-0 ' + (pending ? '!border-ui-warn !bg-ui-warn-bg !text-ui-warn' : '')
+                }
+              >
+                <IconAlert size={14} className="shrink-0" />
+                <span className="truncate">{t('ifm.pending')}</span> ({forReview.length})
+              </Button>
             </div>
-            <Button
-              size="sm"
-              aria-pressed={pending}
-              onClick={() => setPending(!pending)}
-              variant={pending ? 'primary' : 'secondary'}
+          </div>
+        )}
+        {data && (
+          <div className="ml-auto flex items-center gap-2">
+            {rows.length > 0 && (
+              <span role="status" className="text-xs tabular-nums text-ui-text-2">
+                {matches.length} / {rows.length}
+              </span>
+            )}
+            <IconButton
+              label={t('ifm.reload')}
+              variant="secondary"
+              onClick={reload}
+              data-icon-only=""
             >
-              <IconAlert size={14} />
-              {t('ifm.pending')} ({forReview.length})
-            </Button>
-            <span role="status" className="text-xs tabular-nums text-ui-text-2">
-              {matches.length} / {rows.length}
-            </span>
-            <div className="flex-1" />
-            <IconButton label={t('ifm.reload')} onClick={reload}>
-              <IconRefresh size={15} />
+              <IconRefresh size={16} />
             </IconButton>
             {data.canManage && (
-              <Button size="sm" variant="primary" disabled={needsComponents} onClick={create}>
-                <IconPlus size={14} /> {t('ifm.create')}
+              <Button variant="soft" disabled={needsComponents} onClick={create} data-icon-only="">
+                <IconPlus size={16} />
+                <span className="max-sm:sr-only">{t('ifm.create')}</span>
               </Button>
             )}
-          </>
+          </div>
         )}
       </header>
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div
+        className="ifm-registry min-h-0 flex-1 overflow-y-auto rounded-xl border border-ui-line bg-ui-surface"
+        data-testid="ifm-body"
+      >
         {error ? (
-          <LoadError error={error} onRetry={reload} />
+          <LoadError error={error} title={t('eksikD.err.load')} onRetry={reload} />
         ) : !data ? (
           <SkeletonRows label={t('app.loading')} />
         ) : !rows.length ? (
           <EmptyState
+            className="min-h-full"
             title={t('ifm.empty')}
             hint={t(needsComponents ? 'ifm.needComponents' : 'ifm.help')}
             action={
@@ -285,6 +308,7 @@ function Registry({ projectId, prefix }) {
           />
         ) : !matches.length ? (
           <EmptyState
+            className="min-h-full"
             illustration="search"
             title={t('ifm.noResults')}
             action={<Button onClick={reset}>{t('ifm.reset')}</Button>}

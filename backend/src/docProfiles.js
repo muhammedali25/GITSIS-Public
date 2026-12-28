@@ -206,7 +206,7 @@ export const PROJECT_PROFILES = Object.freeze({
   empty: {
     key: 'empty',
     name: 'Boş',
-    description: 'Proje Yürütücüsü belge tiplerini kendisi tanımlar.',
+    description: 'Proje Yürütücüsü doküman türlerini kendisi tanımlar.',
     documentTypes: [],
     attributeDefs: [],
     notes: [],

@@ -49,6 +49,8 @@ import {
 import { withDocxWriteScope } from './docxWriteScope.js';
 import { assertMapItemLink } from './mapItemLinks.js';
 import { keyAfter, keyBetween } from './sortKey.js';
+import { assertReviewReasonTx } from './changeNotePolicy.js';
+import { assertItemReviewReasonTx } from './placementHistory.js';
 
 export const DERIVE_MAX_SOURCES = 200;
 export const DERIVE_MAX_CHILDREN = 500;
@@ -74,7 +76,7 @@ async function linkSatisfiesTx(tx, pid, from, to, actor, batchId) {
     entityId: link.id,
     textId: `${from.text_id} -> ${to.text_id}`,
     actor,
-    message: `Bağ kuruldu (türetme [${batchId.slice(0, 8)}]): ${from.text_id} «Satisfies» ${to.text_id}.`,
+    message: `Bağlantı kuruldu (türetme [${batchId.slice(0, 8)}]): ${from.text_id} «Satisfies» ${to.text_id}.`,
   });
   return true;
 }
@@ -118,7 +120,7 @@ export function derivationRouter() {
         const model = currentModel();
         const type = b.type || defaultDerivedType(ordered[0].type, model);
         if (!model.isCreatableType('requirement', type))
-          throw bad('Geçersiz hedef gereksinim tipi.', 400, 'INVALID_TYPE');
+          throw bad('Geçersiz hedef gereksinim türü.', 400, 'INVALID_TYPE');
         await assertPerm(req, 'add_requirement', componentKeyOf('requirement', type));
         // Bag izinleri: Satisfies (cocugun ya da kaynagin bileseni) — server.js kuraliyla ayni.
         const perms = await userPermissions(tx, req);
@@ -133,7 +135,7 @@ export function derivationRouter() {
           const ok =
             permits(perms, 'link_satisfies', childComp) ||
             permits(perms, 'link_satisfies', componentKeyOf('requirement', s.type));
-          if (!ok) throw bad('Satisfies bağı kurma yetkiniz yok (link_satisfies).', 403, 'PERMISSION_DENIED');
+          if (!ok) throw bad('Satisfies bağlantısı kurma yetkiniz yok (link_satisfies).', 403, 'PERMISSION_DENIED');
           if (s.locked && !isProjectLead(req))
             throw bad(
               `Kaynak “${s.text_id}” onaylandı ve kilitli. Bu kaynaktan yalnızca Proje Yürütücüsü gereksinim türetebilir.`,
@@ -193,6 +195,9 @@ export function derivationRouter() {
             },
           };
         });
+        // Türetme hedef dokümanı değiştirir, kaynak maddeye de bağ ekler. Gerekçe bir kez sorulur.
+        await assertReviewReasonTx(tx, doc.id);
+        await assertItemReviewReasonTx(tx, ids);
         const author = await authorNameOf(req, tx);
         const actor = actorOf(req);
         const batchId = randomUUID();
@@ -269,7 +274,7 @@ export function derivationRouter() {
             sources: ordered.map((s) => s.text_id),
             created: created.map((c) => c.text_id),
           }),
-          message: `Türetme [${batchId}]: ${ordered.length} kaynaktan ${created.length} ${type} -> ${doc.code}. ${links} Satisfies bağı kuruldu.`,
+          message: `Türetme [${batchId}]: ${ordered.length} kaynaktan ${created.length} ${type} -> ${doc.code}. ${links} Satisfies bağlantısı kuruldu.`,
         });
         await ensureRulesAfterPlacementTx(tx, req, pid, doc.id);
         return { batchId, type, targetDocumentId: doc.id, created, links };

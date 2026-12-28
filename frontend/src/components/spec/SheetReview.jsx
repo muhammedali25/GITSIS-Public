@@ -8,10 +8,10 @@ import { activeCell, cellBounds, locateCell, sheetEditor } from './sheetSelectio
 
 const labels = {
   tr: {
-    attach: 'Etkin Hücreyi Ekle',
-    remove: 'Hücreyi Kaldır',
-    go: 'Hücreye Git',
-    back: 'Yoruma Dön',
+    attach: 'Etkin hücreyi ekle',
+    remove: 'Hücreyi kaldır',
+    go: 'Hücreye git',
+    back: 'Yoruma dön',
     selected: 'Seçilen hücre',
     select: 'Tabloda bir hücre seçin ve tekrar deneyin.',
     stale: 'Çalışma kitabı değişti. Bu başvuru önceki sürüme ait.',
@@ -20,8 +20,8 @@ const labels = {
       'Hücre bağlantısı için tabloyu editörde açın. Bağlantı kullanılamıyorsa sayfa ve hücre adresine bakın.',
   },
   en: {
-    attach: 'Attach Active Cell',
-    remove: 'Remove Cell',
+    attach: 'Attach active cell',
+    remove: 'Remove cell',
     go: 'Go to Cell',
     back: 'Return to Comment',
     selected: 'Selected cell',

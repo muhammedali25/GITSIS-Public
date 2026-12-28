@@ -40,22 +40,23 @@ export function partActions(
     hasKids &&
       onExplode && {
         key: 'explode',
-        label: en ? 'Exploded View' : 'Patlatılmış Görünüm',
+        label: en ? 'Exploded view' : 'Patlatılmış görünüm',
         onSelect: () => onExplode(id),
       },
     onGroup && {
       key: 'group',
       label: groupedCount
-        ? (en ? 'Show Grouped Parts' : 'Toplanan Parçaları Göster') + ` (+${groupedCount})`
+        ? (en ? 'Show grouped parts' : 'Toplanan parçaları göster') + ` (+${groupedCount})`
         : en
-          ? 'Group Leaf Parts'
-          : 'Alt Dalı Olmayan Parçaları Topla',
+          ? 'Group leaf parts'
+          : 'Alt dalı olmayan parçaları topla',
       onSelect: () => onGroup(id),
     },
-    change('add', label.child, onAddChild),
     change('docs', label.docs, onRequestLinkDocs),
+    change('add', label.child, onAddChild),
     change('reqs', label.reqs, onRequestLinkReqs),
     change('edit', label.editPart, onEdit),
+    tree.canArrange && change('move', en ? 'Move Branch…' : 'Bileşeni Taşı…', tree.openMove),
     hasKids &&
       onToggle && {
         key: 'toggle',

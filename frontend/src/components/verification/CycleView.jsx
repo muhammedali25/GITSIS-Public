@@ -236,12 +236,12 @@ function CycleRuns({ cycleId, canManage, canExecute, canImport, onBack, onOpenDe
                         items={[
                           r.latestRun && {
                             key: 'info',
-                            label: en ? 'Show Latest Run' : 'Son Koşum Bilgilerini Göster',
+                            label: en ? 'Show latest run' : 'Son koşum bilgilerini göster',
                             onSelect: () => setInfoId(r.testCaseId),
                           },
                           run && {
                             key: 'run',
-                            label: en ? 'Open Run Form' : 'Koşum Formunu Aç',
+                            label: en ? 'Open run form' : 'Koşum formunu aç',
                             onSelect: showRun,
                             disabled: !definition,
                             reason: !definition
@@ -252,7 +252,7 @@ function CycleRuns({ cycleId, canManage, canExecute, canImport, onBack, onOpenDe
                           },
                           defect && {
                             key: 'defect',
-                            label: en ? 'Open Defect Form' : 'Hata Kaydı Formunu Aç',
+                            label: en ? 'Open defect form' : 'Hata kaydı formunu aç',
                             onSelect: showDefect,
                           },
                           visibleCodeAction(

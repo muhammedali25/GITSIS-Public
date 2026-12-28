@@ -10,6 +10,7 @@
 //  Hepsi test edilir (tests: components/spec/__tests__/documentModel.test.js).
 // ============================================================================
 import { stripHtml } from '../../utils/format.js'
+import { foldLoose } from '../../utils/search.js'
 import { needsReview, suspectCounts } from '../../utils/reviewState.js'
 import { getModel } from '../../utils/dataModelStore.js'
 import { featuresOf } from '../../utils/docTypeFeatures.js'
@@ -28,6 +29,35 @@ export function childrenMap(nodes) {
 }
 
 export const indexById = (nodes) => new Map(nodes.map((n) => [n.id, n]))
+
+const NUMBER_LEVELS = 6
+const textWidth = (text) => {
+  const parts = String(text).split('.')
+  return parts.join('').length + (parts.length - 1) / 2
+}
+
+/**
+ * Bölüm numarası ve madde kodu sütunlarının eni (ch): aynı düzeydeki başlıklar ve bütün madde adları
+ * her satırda aynı yerde başlar. Tek bir uzun kod sütunu açmasın diye en çok 16 karakter ayrılır.
+ */
+export function labelWidths(nodes) {
+  const vars = {}
+  const widen = (name, width) => {
+    if (width > (vars[name] || 0)) vars[name] = width
+  }
+  for (const n of nodes || []) {
+    const number = n.tadNumber || (n.kind === 'heading' && n.number)
+    const code = !number && (n.requirement || n.testCase)?.text_id
+    if (number) widen(`--no-${Math.min(n.depth || 0, NUMBER_LEVELS - 1)}`, textWidth(number))
+    else if (code) widen('--spec-code', Math.min(String(code).length, 16))
+  }
+  return vars
+}
+
+/** O düzeydeki bölüm numarasının eni (labelWidths ile). */
+export const numberWidth = (depth) => ({
+  minWidth: `calc(var(--no-${Math.min(depth || 0, NUMBER_LEVELS - 1)}, 0) * 1ch)`,
+})
 
 /** Bir düğümün üstlerinin kimlikleri (en yakın üst önce). */
 export function ancestorsOf(byId, id) {
@@ -81,21 +111,45 @@ export function outlineOf(nodes) {
 /**
  * Düğümün tek başına göstergeleri. `req`: AppContext'teki canlı gereksinim satırı
  * (needsReview / suspect). Kaynak değişti/kaldırıldı düğüm özniteliğinden gelir.
+ * `sets.suspectIds`: görünür ve şüpheli bağı olan kayıtların kimlikleri. Verilmezse satırın
+ * kendi sayaçları kullanılır. sectionStats ve documentStats aynı nesneyi alır.
+ * `sets.changedIds`: süreç panelindeki "Değişenler" ile aynı maddeler (düğüm kimlikleri).
  */
-export function nodeIndicators(node, req = null) {
+export function nodeIndicators(node, req = null, { suspectIds, changedIds } = {}) {
   const a = node.attributes || {}
-  const sc = req ? suspectCounts(req) : null
-  const suspect = sc ? sc.fromChildren + sc.fromParent + sc.verifies + sc.linked : 0
+  const sc = req && !suspectIds ? suspectCounts(req) : null
+  const suspect = suspectIds
+    ? suspectIds.has(node.requirementId || node.testCaseId)
+    : Boolean(sc && sc.fromChildren + sc.fromParent + sc.verifies + sc.linked > 0)
   return {
-    changed: Boolean(a.sourceChanged),
+    changed: Boolean(a.sourceChanged) || Boolean(changedIds?.has(node.id)),
     removed: Boolean(a.sourceRemoved),
     review: Boolean(req && needsReview(req)),
-    suspect: suspect > 0,
+    suspect,
   }
 }
 
+/**
+ * Eksik bağ çipi hangi yönlerde yazılır: dokümanın o yönde komşusu varsa ya da dokümanda o tür bağ
+ * zaten kullanılıyorsa. İkisi de yoksa madde eksik sayılmaz. `references`: `document.linkedReferences`,
+ * ilişkiler gelmediyse yalnız kullanılan bağlara bakılır.
+ */
+export function traceUseOf(nodes, linkIndex, references) {
+  const use = { parents: false, children: false, tests: false }
+  for (const { relations } of references || [])
+    for (const { kind, outgoing } of relations || []) {
+      if (kind === 'satisfies') use[outgoing ? 'parents' : 'children'] = true
+      if (kind === 'verifies' && !outgoing) use.tests = true
+    }
+  for (const n of nodes) {
+    const links = n.requirementId && linkIndex.get(n.requirementId)
+    if (links) for (const key of Object.keys(use)) if (links[key]?.length) use[key] = true
+  }
+  return use
+}
+
 /** Başlık kimliği -> { changed, review, suspect, total } (alt ağaçtaki gereksinimler). */
-export function sectionStats(nodes, reqOf) {
+export function sectionStats(nodes, reqOf, sets) {
   const byId = indexById(nodes)
   const stats = new Map()
   const bump = (id, key) => {
@@ -109,7 +163,7 @@ export function sectionStats(nodes, reqOf) {
   for (const n of nodes) {
     if (n.kind === 'heading') continue
     const req = n.requirementId ? reqOf(n.requirementId) : null
-    const ind = nodeIndicators(n, req)
+    const ind = nodeIndicators(n, req, sets)
     const counted = n.kind === 'requirement' || n.kind === 'clause' || n.kind === 'testItem'
     if (!counted && !ind.changed) continue
     for (const anc of ancestorsOf(byId, n.id)) {
@@ -124,11 +178,11 @@ export function sectionStats(nodes, reqOf) {
 }
 
 /** Belge özeti: tüm belgedeki göstergeler. */
-export function documentStats(nodes, reqOf) {
+export function documentStats(nodes, reqOf, sets) {
   const out = { changed: 0, review: 0, suspect: 0, requirements: 0, clauses: 0, removed: 0 }
   for (const n of nodes) {
     const req = n.requirementId ? reqOf(n.requirementId) : null
-    const ind = nodeIndicators(n, req)
+    const ind = nodeIndicators(n, req, sets)
     if (n.kind === 'requirement') out.requirements += 1
     if (n.kind === 'clause') out.clauses += 1
     if (ind.changed) out.changed += 1
@@ -140,16 +194,11 @@ export function documentStats(nodes, reqOf) {
 }
 
 // --- Arama ---------------------------------------------------------------------
-const fold = (s) =>
-  String(s || '')
-    .toLocaleLowerCase('tr')
-    .replace(/İ/g, 'i')
-
-/** Düğümün aranabilir düz metni. */
+/** Yalnız arama için sadeleştir. Değiştirme, özgün metin ve sorguyla çalışır. */
 export function searchTextOf(node) {
   const r = node.requirement
   const tc = node.testCase
-  return fold(
+  return foldLoose(
     [
       node.number,
       node.heading,
@@ -168,7 +217,7 @@ export function searchTextOf(node) {
 
 /** Eşleşen düğüm kimlikleri (boş sorguda null = süzgeç yok). */
 export function searchNodes(nodes, query) {
-  const q = fold(query).trim()
+  const q = foldLoose(query).trim()
   if (!q) return null
   const out = new Set()
   for (const n of nodes) if (searchTextOf(n).includes(q)) out.add(n.id)
@@ -349,6 +398,18 @@ export function insertPlacement(node, where, byId, kind) {
 // Önceki editörle iç içe kaydedilmiş maddeleri değiştirmeden, yeni maddeyi
 // bölümdeki en dış maddenin yanına ekle. Eksik üst veya döngüde izin verme.
 function insertionAnchor(node, where, byId, kind) {
+  // Başlık, içinde durulan metnin değil bölümün yanına (after) ya da içine (lastChild) eklenir.
+  if (
+    byId &&
+    kind === 'heading' &&
+    node.kind !== 'heading' &&
+    ['after', 'lastChild'].includes(where)
+  ) {
+    let up = node
+    for (let i = 0; up && up.kind !== 'heading' && i < MAX_DEPTH; i++)
+      up = byId.get(up.parentNodeId)
+    return up || node
+  }
   if (!byId || !['requirement', 'testItem'].includes(kind) || !['before', 'after'].includes(where))
     return node
   let current = node
@@ -358,6 +419,24 @@ function insertionAnchor(node, where, byId, kind) {
     current = parent
   }
   return current
+}
+
+/** Eklenecek başlığın alacağı numara. Bilinmiyorsa ''. */
+export function nextHeadingNumber(nodes, byId, node, where) {
+  const numbersIn = (pid) =>
+    nodes
+      .filter((n) => n.kind === 'heading' && (n.parentNodeId ?? null) === pid)
+      .map((n) => n.number || '')
+  if (!node) {
+    const roots = numbersIn(null)
+    return roots.every((number) => /^\d+$/.test(number)) ? String(roots.length + 1) : ''
+  }
+  const at = insertionAnchor(node, where, byId, 'heading')
+  if (at.kind !== 'heading' || !/^\d+(?:\.\d+)*$/.test(at.number || '')) return ''
+  if (where === 'lastChild') return `${at.number}.${numbersIn(at.id).filter(Boolean).length + 1}`
+  const parts = at.number.split('.')
+  parts.push(String(Number(parts.pop()) + 1))
+  return parts.join('.')
 }
 
 /** Yeni `kind` düğümü bu yerleşimde geçerli mi? (menüde seçenekleri kapatmak için) */
@@ -374,6 +453,13 @@ export function placementAllowsKind(nodesOrIndex, node, where, kind) {
 }
 
 /** Bir düğümün gösterilen başlığı (ikincil metin). */
+/** Eski sürümden kalan metin parçası: yeni dosyada yok, dokümanda duruyor, bir madde taşımıyor. */
+export function leftover(node) {
+  return (
+    Boolean(node?.attributes?.sourceRemoved) && (node.kind === 'text' || node.kind === 'clause')
+  )
+}
+
 export function nodeTitleOf(node) {
   if (node.kind === 'heading') return node.heading || ''
   if (node.kind === 'requirement') return node.requirement?.title || node.requirement?.text_id || ''

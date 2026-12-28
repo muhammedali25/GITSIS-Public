@@ -5,9 +5,8 @@
 //  ayni kilit), ayni transaction'da denetim satiri, makine-okur hata kodlari.
 // ============================================================================
 import { createPrismaClient } from './db.js';
-import { lockProject } from './baselines.js';
+import { bindRequestTx, lockProject } from './baselines.js';
 import { finalizeProjectTx } from './txHooks.js';
-import { getScopeValue } from './access.js';
 import { logger } from './logger.js';
 import { userPermissions, permits, resolveRequestRole, isProjectLead } from './permissions.js';
 import { STATUS, VERIFICATION_METHOD } from './constants.js';
@@ -17,8 +16,17 @@ import { ensurePrimaryLinkTx } from './hierarchy.js';
 import { resolveProjectRole } from './projectRoles.js';
 import { getModel } from './dataModel.js';
 import { labelOf } from './label.js';
-import { requireReason } from './reason.js';
+import { requireReason, scopeReason } from './reason.js';
 import { bulkBatchStore, batchTag } from './batchContext.js';
+import { PLANNED_METHODS, METHOD_LABELS, METHOD_CODES, canonicalMethods } from './plannedMethods.js';
+export {
+  PLANNED_METHODS,
+  METHOD_LABELS,
+  METHOD_CODES,
+  plannedMethodKeys,
+  plannedMethodIncludes,
+  plannedMethodsLabel,
+} from './plannedMethods.js';
 
 export const prisma = createPrismaClient();
 export { labelOf, isProjectLead, resolveRequestRole };
@@ -35,8 +43,12 @@ export function qdmsWriteError(e) {
     return null;
   const reason = [e?.meta?.database_error, e?.meta?.message, e?.message]
     .join(' ')
-    .match(/\bQDMS_(OWNER_ONLY|CONTENT_LOCKED|MANAGED|COMMENT_CLOSED)\b/)?.[0];
+    .match(/\bQDMS_(OWNER_ONLY|CONTENT_LOCKED|MANAGED|COMMENT_CLOSED|REASON_REQUIRED)\b/)?.[0];
   if (!reason) return null;
+  if (reason === 'QDMS_REASON_REQUIRED')
+    return bad('Doküman gözden geçirmeye gönderildi. Değişikliğin nedenini yazın.', 400, 'CHANGE_NOTE_REQUIRED', {
+      policy: 'review',
+    });
   return bad('Belge süreci bu değişikliğe izin vermiyor.', reason === 'QDMS_OWNER_ONLY' ? 403 : 409, reason);
 }
 
@@ -91,8 +103,7 @@ export async function projectTx(pid, fn, isolationLevel) {
       async (tx) => {
         const [lock] = await tx.$queryRaw`SELECT pg_try_advisory_xact_lock(hashtext(${pid})) AS held`;
         if (!lock.held) return busy;
-        const actor = getScopeValue('readerId');
-        if (actor) await tx.$executeRaw`SELECT set_config('gitsis.actor', ${actor}, true)`;
+        await bindRequestTx(tx);
         const out = await fn(tx);
         await finalizeProjectTx(tx);
         return out;
@@ -139,7 +150,7 @@ export function reasonOf(req, label) {
 export function audit(tx, pid, entry) {
   // 7a: toplu islem baglami (batchContext.js) varsa mesaja "[toplu:<kimlik>]" eklenir (server.js audit ile ayni).
   const batch = bulkBatchStore.getStore();
-  const data = { projectId: pid, ...entry, actor: entry.actor ?? null };
+  const data = { projectId: pid, ...entry, actor: entry.actor ?? null, reason: entry.reason || scopeReason() };
   if (batch?.batchId && data.message && !data.message.includes(batchTag(batch.batchId)))
     data.message = `${data.message} ${batchTag(batch.batchId)}`;
   return tx.auditLog.create({ data });
@@ -201,21 +212,6 @@ export function optString(v, label, max = 500) {
 //  Bir gereksinim BIR YA DA BIRKAC yontem tasiyabilir; saklanan deger anahtarlarin kanonik sirada
 //  (PLANNED_METHODS) virgulle birlesimidir: "T", "T,A", "D,C,I". Tek degerli eski kayitlar aynen gecerlidir.
 //  Gosterim kodlari dile gore degisir (TR: T, G, A, UB, M — EN: T, D, A, CoC, I); anahtarlar degismez.
-export const PLANNED_METHODS = ['T', 'D', 'A', 'C', 'I'];
-export const METHOD_LABELS = {
-  T: { tr: 'Test', en: 'Test' },
-  D: { tr: 'Gösterim', en: 'Demonstration' },
-  A: { tr: 'Analiz', en: 'Analysis' },
-  C: { tr: 'Uygunluk Belgesi', en: 'Certificate of Conformance' },
-  I: { tr: 'Muayene', en: 'Inspection' },
-};
-export const METHOD_CODES = {
-  T: { tr: 'T', en: 'T' },
-  D: { tr: 'G', en: 'D' },
-  A: { tr: 'A', en: 'A' },
-  C: { tr: 'UB', en: 'CoC' },
-  I: { tr: 'M', en: 'I' },
-};
 const METHOD_OF_TEST = {
   [VERIFICATION_METHOD.TEST]: 'T',
   [VERIFICATION_METHOD.ANALYSIS]: 'A',
@@ -228,7 +224,7 @@ const TEST_OF_METHOD = Object.fromEntries(Object.entries(METHOD_OF_TEST).map(([n
 export const testMethodOfKey = (k) => TEST_OF_METHOD[k] || null;
 
 const METHOD_ERROR =
-  'Doğrulama yöntemi (plannedVerificationMethod) T, D, A, C, I anahtarlarından biri ya da birkaçı olmalıdır.';
+  'Doğrulama yöntemi (plannedVerificationMethod) T, D, A, C, I, E anahtarlarından biri ya da birkaçı olmalıdır.';
 // Turkce I / İ / ı farki eslesmeyi bozmasin: hepsi "i" sayilir ("i", "I", "Inspection", "İnceleme").
 const foldTr = (s) => s.trim().replace(/[İIı]/g, 'i').toLowerCase();
 // Tek bir sozcugu anahtara cevirir: anahtar, gosterim kodu (G, M, UB, CoC), test yontemi adi ya da uzun ad.
@@ -255,22 +251,6 @@ for (const [word, k] of [
 function methodKeyOfToken(token) {
   return METHOD_ALIASES.get(foldTr(token)) || null;
 }
-const canonicalMethods = (keys) => PLANNED_METHODS.filter((k) => keys.includes(k));
-
-/** Saklanan deger -> anahtar dizisi (kanonik sirada; bilinmeyen parca atilir). */
-export function plannedMethodKeys(value) {
-  if (!value || typeof value !== 'string') return [];
-  return canonicalMethods(value.split(','));
-}
-/** Saklanan deger bu anahtari tasiyor mu? */
-export const plannedMethodIncludes = (value, key) => plannedMethodKeys(value).includes(key);
-/** Saklanan deger -> okunur metin: "Test, Analiz" (codes: "T – Test, A – Analiz"). */
-export function plannedMethodsLabel(value, lang = 'tr', { codes = false } = {}) {
-  const l = lang === 'en' ? 'en' : 'tr';
-  return plannedMethodKeys(value)
-    .map((k) => (codes ? `${METHOD_CODES[k][l]} – ${METHOD_LABELS[k][l]}` : METHOD_LABELS[k][l]))
-    .join(', ');
-}
 /**
  * Istek degerini dogrular ve kanonik saklama bicimine cevirir. Kabul edilenler: anahtar dizisi, virgul /
  * noktali virgul / egik cizgi / + / | ile ayrilmis metin, tek anahtar, gosterim kodu ya da uzun ad
@@ -281,8 +261,13 @@ export function normalizePlannedMethod(v) {
   if (v === null || v === '') return null;
   let tokens;
   if (Array.isArray(v)) tokens = v;
-  else if (typeof v === 'string') tokens = methodKeyOfToken(v) ? [v] : v.split(/[,;/|+]/);
-  else throw bad(METHOD_ERROR, 400, 'INVALID_METHOD');
+  else if (typeof v === 'string') {
+    const methods = v.replace(
+      /çizimler\s*,\s*bağlantılar\s*,\s*ekipman|drawings\s*,\s*connections\s*,\s*equipment/giu,
+      'E',
+    );
+    tokens = methodKeyOfToken(methods) ? [methods] : methods.split(/[,;/|+]/);
+  } else throw bad(METHOD_ERROR, 400, 'INVALID_METHOD');
   const keys = [];
   for (const raw of tokens) {
     if (typeof raw !== 'string') throw bad(METHOD_ERROR, 400, 'INVALID_METHOD');

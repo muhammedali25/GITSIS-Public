@@ -3,9 +3,12 @@
 //  yerleşik), sürükle-bırak yükleme + doğrulama raporu, sürüm listesi (etkinleştir / yerleşiğe dön /
 //  indir), başlangıç şablonu, yer tutucu başvurusu ve örnek belgeyle önizleme dışa aktarma.
 //  Yükleme, sürüm etkinleştirme ve yerleşiğe dönme proje lideri + manage_documents ister
-//  (sunucu yine denetler); doğrulama, indirme ve önizleme her üye içindir.
+//  (sunucu yine denetler). Örnek belgeyle önizleme, belgeyi dışa aktarma yetkisi ister.
 // ============================================================================
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useSafeAuth } from '../../hooks/useSafeAuth.js'
+import { canDownloadDocument } from '../../utils/documentOwnership.js'
+import { useExportAccess } from './ExportChoices.jsx'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import ContextActions, { actionTarget } from '../ui/ContextActions.jsx'
 import Modal from '../common/Modal.jsx'
 import { useLang } from '../../context/LanguageContext.jsx'
@@ -17,11 +20,13 @@ import { emitNotice } from '../../utils/notify.js'
 import { formatDateTime } from '../../utils/format.js'
 import * as svc from '../../services/templateService.js'
 import { listSpecDocuments } from '../../services/specDocumentsService.js'
+import { TDK_FORMATS } from '../../services/wordCoverService.js'
 import { reportSummary, tplErrorText } from '../../utils/templateUtils.js'
 import FileDrop from './FileDrop.jsx'
 import ValidationReport from './ValidationReport.jsx'
 import PlaceholderHelp from './PlaceholderHelp.jsx'
 import { reviewWord } from './wordReview.jsx'
+import { exportedTemplateLabel } from './exportTemplate.js'
 
 const EXT_RE = /\.(docx|dotx)$/i
 
@@ -39,22 +44,38 @@ function TemplateDetails({ projectId, typeKey, typeName, canUpload = false }) {
   const [validating, setValidating] = useState(false)
   const [uploading, setUploading] = useState(false)
   const [sampling, setSampling] = useState(false)
+  const [sampleLanguage, setSampleLanguage] = useState('')
   const [note, setNote] = useState('')
   const [level, setLevel] = useState('1')
   const [openReport, setOpenReport] = useState(null) // sürüm no
   const [reason, setReason] = useState(null) // { kind: 'activate'|'reset', version? }
-  const [docs, setDocs] = useState([])
+  const [availableDocs, setDocs] = useState([])
+  const auth = useSafeAuth()
+  const { denied } = useExportAccess()
+  const docs = availableDocs.filter(
+    (doc) => !denied && canDownloadDocument(doc, projectId, auth, 'docx'),
+  )
   const [docId, setDocId] = useState('')
   const [previewBusy, setPreviewBusy] = useState(false)
+  const previewReasonId = useId()
+  const uploadReasonId = useId()
+  const hasSample = docs.some((doc) => doc.id === docId)
   const [previewInfo, setPreviewInfo] = useState(null)
   const [previewLang, setPreviewLang] = useState('')
   const [starterLang, setStarterLang] = useState(lang === 'en' ? 'en' : 'tr')
   const uploadArea = useRef(null)
   const previewArea = useRef(null)
+  const previewRequest = useRef(null)
   const [reportView, setReportView] = useState(null)
   const en = lang === 'en'
+  const sampleLang = sampleLanguage || lang
+  useLayoutEffect(() => () => previewRequest.current?.abort(), [])
 
   const load = useCallback(async () => {
+    previewRequest.current?.abort()
+    previewRequest.current = null
+    setPreviewBusy(false)
+    setPreviewInfo(null)
     try {
       setData(await svc.getTemplate(projectId, typeKey))
     } catch (e) {
@@ -150,7 +171,10 @@ function TemplateDetails({ projectId, typeKey, typeName, canUpload = false }) {
   }
 
   const preview = async () => {
-    if (!docId || previewBusy) return
+    const sample = docs.find((doc) => doc.id === docId)
+    if (!sample || previewRequest.current) return
+    const controller = new AbortController()
+    previewRequest.current = controller
     setPreviewBusy(true)
     setError('')
     setPreviewInfo(null)
@@ -160,27 +184,30 @@ function TemplateDetails({ projectId, typeKey, typeName, canUpload = false }) {
         format: 'docx',
         ...(previewLang && { overrides: { lang: previewLang } }),
       })
-      if (await reviewWord(r, t)) {
+      if ((await reviewWord(r, t, controller.signal)) && !controller.signal.aborted) {
         saveBlob(r.blob, r.filename)
-        const sample = docs.find((doc) => doc.id === docId)
         setPreviewInfo({
           filename: r.filename,
-          source: r.templateSource,
+          template: exportedTemplateLabel(r, t),
           sample: [
             typeName || typeKey,
-            previewLang.toUpperCase() || (en ? 'Profile Language' : 'Profil Dili'),
-            sample?.code,
-            sample?.title,
-            r.templateSource === 'uploaded' && active && 'v' + active.version,
+            TDK_FORMATS.includes(r.templateSource)
+              ? t('tpl.preview.coverLang')
+              : previewLang.toUpperCase() || t('tpl.preview.profileLang'),
+            sample.code,
+            sample.title,
           ]
             .filter(Boolean)
             .join(' · '),
         })
       }
     } catch (e) {
-      setError(tplErrorText(e, t))
+      if (!controller.signal.aborted) setError(tplErrorText(e, t))
     } finally {
-      setPreviewBusy(false)
+      if (!controller.signal.aborted) {
+        previewRequest.current = null
+        setPreviewBusy(false)
+      }
     }
   }
 
@@ -189,7 +216,7 @@ function TemplateDetails({ projectId, typeKey, typeName, canUpload = false }) {
     if (!file || !report?.ok || validating || sampling || uploading) return
     setSampling(true)
     try {
-      await download(svc.previewTemplate, typeKey, file, lang)
+      await download(svc.previewTemplate, typeKey, file, sampleLang)
     } finally {
       setSampling(false)
     }
@@ -197,29 +224,34 @@ function TemplateDetails({ projectId, typeKey, typeName, canUpload = false }) {
   const reportAction = (result, title) =>
     result && {
       key: 'report',
-      label: en ? 'Open Validation Report' : 'Doğrulama Raporunu Aç',
+      label: en ? 'Open validation report' : 'Doğrulama raporunu aç',
       onSelect: () => setReportView({ report: result, title }),
     }
   const downloadVersion = (v) => ({
     key: 'download',
-    label: en ? 'Download Template' : 'Şablonu İndir',
+    label: en ? 'Download template' : 'Şablonu indir',
     onSelect: () => download(svc.downloadTemplate, typeKey, v.version),
   })
   const pickVersion = canUpload && {
     key: 'pick',
-    label: en ? 'Upload New Version' : 'Yeni Sürüm Yükle',
+    label: en ? 'Upload new version' : 'Yeni sürüm yükle',
     disabled: validating || uploading || sampling,
+    reason: validating ? t('tpl.upload.validating') : t('docView.export.busy'),
     onSelect: () => uploadArea.current?.querySelector('input[type=file]')?.click(),
   }
   const previewAction = {
     key: 'preview',
-    label: en ? 'Preview with Sample Document' : 'Örnek Dokümanla Önizle',
+    label: en ? 'Preview with sample document' : 'Örnek dokümanla önizle',
     disabled: previewBusy || !docs.length,
-    reason: !docs.length ? t('tpl.preview.none') : undefined,
+    reason: !docs.length
+      ? t('tpl.preview.none')
+      : previewBusy
+        ? t('docView.export.busy')
+        : undefined,
     onSelect: () => {
       const area = previewArea.current
       area?.scrollIntoView?.({ block: 'nearest' })
-      if (docId && docs.some((doc) => doc.id === docId)) return preview()
+      if (hasSample) return preview()
       area?.querySelector('select')?.focus()
     },
   }
@@ -291,7 +323,7 @@ function TemplateDetails({ projectId, typeKey, typeName, canUpload = false }) {
                 active &&
                   canUpload && {
                     key: 'reset',
-                    label: en ? 'Restore Default' : 'Varsayılana Dön',
+                    label: en ? 'Restore default' : 'Varsayılana dön',
                     danger: true,
                     separatorBefore: true,
                     onSelect: () => setReason({ kind: 'reset' }),
@@ -357,6 +389,103 @@ function TemplateDetails({ projectId, typeKey, typeName, canUpload = false }) {
         <p className="mt-2 text-[12px] text-ui-text-3">{t('tpl.starter.hint')}</p>
       </section>
 
+      <section
+        ref={previewArea}
+        aria-labelledby="tpl-prev-h"
+        className="rounded-lg border border-ui-line bg-ui-surface p-3"
+      >
+        <h3 id="tpl-prev-h" className="text-[13px] font-bold text-ui-text">
+          {t('tpl.preview.title')}
+        </h3>
+        <p className="text-[12px] text-ui-text-3">
+          {t('tpl.preview.hint', { name: typeName || typeKey })}
+        </p>
+        {docs.length === 0 ? (
+          <p className="mt-2 text-[12px] text-ui-text-3" data-testid="preview-none">
+            {t('tpl.preview.none')}
+          </p>
+        ) : (
+          <div className="mt-2 flex flex-wrap items-end gap-2">
+            <div className="min-w-0 flex-auto">
+              <label
+                htmlFor="tpl-prev-doc"
+                className="mb-1 block text-xs font-semibold text-ui-text-2"
+              >
+                {t('tpl.preview.doc')}
+              </label>
+              <Select
+                id="tpl-prev-doc"
+                value={docId}
+                onChange={(e) => {
+                  setDocId(e.target.value)
+                  setPreviewInfo(null)
+                }}
+                disabled={previewBusy}
+                className="max-w-full"
+                data-testid="preview-doc"
+              >
+                <option value="">{t('tpl.preview.pick')}</option>
+                {docs.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.code} — {d.title}
+                  </option>
+                ))}
+              </Select>
+            </div>
+            <label className="text-xs font-semibold text-ui-text-2">
+              {t('tpl.preview.lang')}
+              <Select
+                className="mt-1 block"
+                disabled={previewBusy}
+                value={previewLang}
+                onChange={(e) => {
+                  setPreviewLang(e.target.value)
+                  setPreviewInfo(null)
+                }}
+              >
+                <option value="">{t('tpl.preview.profileLang')}</option>
+                <option value="tr">Türkçe</option>
+                <option value="en">English</option>
+              </Select>
+            </label>
+            <Button
+              variant="primary"
+              disabled={!hasSample}
+              aria-describedby={!hasSample || previewBusy ? previewReasonId : undefined}
+              loading={previewBusy}
+              onClick={preview}
+              data-testid="preview-run"
+            >
+              {t('tpl.preview.run')}
+            </Button>
+          </div>
+        )}
+        {docs.length > 0 && (!hasSample || previewBusy) && (
+          <div className="mt-2 flex items-center gap-2 text-xs text-ui-text-2">
+            <span id={previewReasonId} role="status">
+              {previewBusy ? t('docView.export.busy') : t('tpl.preview.pick')}
+            </span>
+            {!previewBusy && (
+              <button type="button" className="ui-focus underline" onClick={previewAction.onSelect}>
+                {en ? 'Go to field' : 'Alana git'}
+              </button>
+            )}
+          </div>
+        )}
+        <div aria-live="polite">
+          {previewInfo && (
+            <p className="mt-2 text-[13px] text-ui-ok" data-testid="preview-result">
+              {t('tpl.preview.done', {
+                file: previewInfo.filename,
+                template: previewInfo.template,
+              })}
+              {' · '}
+              {previewInfo.sample}
+            </p>
+          )}
+        </div>
+      </section>
+
       <PlaceholderHelp />
 
       <section
@@ -377,14 +506,14 @@ function TemplateDetails({ projectId, typeKey, typeName, canUpload = false }) {
                 report?.ok &&
                 !validating && {
                   key: 'sample',
-                  label: t('transfer.sample') + ' · ' + lang.toUpperCase(),
+                  label: t('transfer.sample') + ' · ' + sampleLang.toUpperCase(),
                   disabled: sampling || uploading,
                   onSelect: sampleFile,
                 },
               file &&
                 canUpload && {
                   key: 'prepare',
-                  label: en ? 'Review Upload Settings' : 'Yükleme Ayarlarını İncele',
+                  label: en ? 'Review upload settings' : 'Yükleme ayarlarını incele',
                   disabled: !canSubmit || uploading,
                   reason: !canSubmit
                     ? t(validating ? 'tpl.upload.validating' : 'tpl.upload.blocked')
@@ -407,20 +536,31 @@ function TemplateDetails({ projectId, typeKey, typeName, canUpload = false }) {
         <div aria-live="polite">
           {validating && <p className="text-[13px] text-ui-text-3">{t('tpl.upload.validating')}</p>}
         </div>
-        {report && <ValidationReport report={report} title={reportTitle} />}
         {file && report?.ok && !validating && (
-          <Button
-            type="button"
-            size="sm"
-            loading={sampling}
-            disabled={sampling || uploading}
-            data-context-delegate=""
-            onClick={sampleFile}
-            data-testid="template-sample"
-          >
-            {t('transfer.sample')}
-          </Button>
+          <div className="flex flex-wrap items-end gap-2">
+            <label className="text-xs font-semibold text-ui-text-2">
+              {t('tpl.preview.sampleLang')}
+              <Select
+                className="mt-1 block"
+                value={sampleLang}
+                onChange={(e) => setSampleLanguage(e.target.value)}
+                disabled={sampling || uploading}
+              >
+                <option value="tr">Türkçe</option>
+                <option value="en">English</option>
+              </Select>
+            </label>
+            <Button
+              loading={sampling}
+              disabled={sampling || uploading}
+              onClick={sampleFile}
+              data-testid="template-sample"
+            >
+              {t('transfer.sample')}
+            </Button>
+          </div>
         )}
+        {report && <ValidationReport report={report} title={reportTitle} />}
         {file && report && (
           <div className="grid gap-3 border-t border-ui-line pt-3 md:grid-cols-[1fr_220px_auto] md:items-end">
             <div>
@@ -454,6 +594,7 @@ function TemplateDetails({ projectId, typeKey, typeName, canUpload = false }) {
               variant="primary"
               loading={uploading}
               disabled={!canSubmit}
+              aria-describedby={!canSubmit ? uploadReasonId : undefined}
               onClick={upload}
               data-context-delegate=""
               data-testid="template-upload"
@@ -463,11 +604,19 @@ function TemplateDetails({ projectId, typeKey, typeName, canUpload = false }) {
           </div>
         )}
         {file && report && !reportSummary(report).ok && (
-          <p className="text-[12px] text-ui-err" data-testid="template-blocked">
+          <p
+            className="text-[12px] text-ui-err"
+            data-testid="template-blocked"
+            id={canUpload ? uploadReasonId : undefined}
+          >
             {t('tpl.upload.blocked')}
           </p>
         )}
-        {!canUpload && <p className="text-[12px] text-ui-text-3">{t('tpl.upload.leadOnly')}</p>}
+        {!canUpload && (
+          <p id={uploadReasonId} className="text-[12px] text-ui-text-3">
+            {t('tpl.upload.leadOnly')}
+          </p>
+        )}
       </section>
 
       <section
@@ -553,7 +702,7 @@ function TemplateDetails({ projectId, typeKey, typeName, canUpload = false }) {
                                 !v.isActive &&
                                 v.version !== active?.version && {
                                   key: 'activate',
-                                  label: en ? 'Activate This Version' : 'Bu Sürümü Etkinleştir',
+                                  label: en ? 'Activate this version' : 'Bu sürümü etkinleştir',
                                   onSelect: () =>
                                     setReason({ kind: 'activate', version: v.version }),
                                 },
@@ -607,90 +756,6 @@ function TemplateDetails({ projectId, typeKey, typeName, canUpload = false }) {
               ))}
           </div>
         )}
-      </section>
-
-      <section
-        ref={previewArea}
-        aria-labelledby="tpl-prev-h"
-        className="rounded-lg border border-ui-line bg-ui-surface p-3"
-      >
-        <h3 id="tpl-prev-h" className="text-[13px] font-bold text-ui-text">
-          {t('tpl.preview.title')}
-        </h3>
-        <p className="text-[12px] text-ui-text-3">
-          {t('tpl.preview.hint', { name: typeName || typeKey })}
-        </p>
-        {docs.length === 0 ? (
-          <p className="mt-2 text-[12px] text-ui-text-3" data-testid="preview-none">
-            {t('tpl.preview.none')}
-          </p>
-        ) : (
-          <div className="mt-2 flex flex-wrap items-end gap-2">
-            <div>
-              <label
-                htmlFor="tpl-prev-doc"
-                className="mb-1 block text-xs font-semibold text-ui-text-2"
-              >
-                {t('tpl.preview.doc')}
-              </label>
-              <Select
-                id="tpl-prev-doc"
-                value={docId}
-                onChange={(e) => {
-                  setDocId(e.target.value)
-                  setPreviewInfo(null)
-                }}
-                disabled={previewBusy}
-                className="max-w-full sm:max-w-72"
-                data-testid="preview-doc"
-              >
-                <option value="">{t('tpl.preview.pick')}</option>
-                {docs.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.code} — {d.title}
-                  </option>
-                ))}
-              </Select>
-            </div>
-            <label className="text-xs font-semibold text-ui-text-2">
-              {en ? 'Preview Language' : 'Önizleme Dili'}
-              <Select
-                className="mt-1 block"
-                disabled={previewBusy}
-                value={previewLang}
-                onChange={(e) => {
-                  setPreviewLang(e.target.value)
-                  setPreviewInfo(null)
-                }}
-              >
-                <option value="">{en ? 'Profile Language' : 'Profil Dili'}</option>
-                <option value="tr">Türkçe</option>
-                <option value="en">English</option>
-              </Select>
-            </label>
-            <Button
-              variant="primary"
-              disabled={!docId}
-              loading={previewBusy}
-              onClick={preview}
-              data-testid="preview-run"
-            >
-              {t('tpl.preview.run')}
-            </Button>
-          </div>
-        )}
-        <div aria-live="polite">
-          {previewInfo && (
-            <p className="mt-2 text-[13px] text-ui-ok" data-testid="preview-result">
-              {t('tpl.preview.done', {
-                file: previewInfo.filename,
-                template: previewInfo.source ? t(`tpl.source.${previewInfo.source}`) : '—',
-              })}
-              {' · '}
-              {previewInfo.sample}
-            </p>
-          )}
-        </div>
       </section>
 
       {reportView && (

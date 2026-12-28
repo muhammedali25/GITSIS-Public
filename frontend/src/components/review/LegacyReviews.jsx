@@ -4,6 +4,9 @@
 //  kampanya varsa: kod + başlık, durum, tarihler, karar özeti; kapanmış olanın değişmez kaydı
 //  Word olarak indirilir. Eski kampanya ve bulgu bağları ilgili kaydı salt okunur açar.
 // ============================================================================
+import { canExportDocumentScope } from '../../utils/documentExportScope.js'
+import { useSafeAuth } from '../../hooks/useSafeAuth.js'
+import { useSpecDocuments } from '../spec/useSpecResources.js'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useInRouterContext, useMatch, useSearchParams } from 'react-router-dom'
 import { useLang } from '../../context/LanguageContext.jsx'
@@ -13,6 +16,8 @@ import Modal from '../common/Modal.jsx'
 import { copyToClipboard } from '../../utils/unsavedText.js'
 import { IconDownload } from '../common/Icons.jsx'
 import LoadError from '../common/LoadError.jsx'
+import HeadingHelp from '../common/HeadingHelp.jsx'
+import { LIST_HEAD } from '../common/pageClasses.js'
 import {
   downloadReport,
   getCampaign,
@@ -21,13 +26,15 @@ import {
 } from '../../services/reviewService.js'
 import { saveBlob } from '../../utils/download.js'
 import { emitApiError, emitNotice } from '../../utils/notify.js'
-import { formatDate } from '../../utils/format.js'
+import { formatDateTime } from '../../utils/format.js'
 
 const STATUSES = ['open', 'in_disposition', 'closed', 'cancelled']
 
 /** Taslak (hiç başlamamış) kampanya kayıt değildir; yalnız başlamış olanlar listelenir. */
 export const legacyRows = (rows) =>
   (Array.isArray(rows) ? rows : []).filter((c) => c?.id && STATUSES.includes(c.status))
+
+const formatDate = (iso) => formatDateTime(iso).split(/,? /)[0]
 
 function dateRange(c) {
   const start = c.openedAt || c.createdAt
@@ -64,9 +71,17 @@ function RoutedLegacyReviews({ projectId }) {
   )
 }
 
+const hasDocumentScope = (c) => ['document', 'nodes'].includes(c.scope?.type)
+
 function LegacyReviewRecords({ projectId, campaignId, findingId, allSearch }) {
   const { t, lang } = useLang()
   const [rows, setRows] = useState(null)
+  const auth = useSafeAuth()
+  const { documents } = useSpecDocuments(projectId, Boolean(rows?.some(hasDocumentScope)))
+  const canDownload = (c) =>
+    c.status === 'closed' &&
+    (!hasDocumentScope(c) ||
+      canExportDocumentScope(projectId, [c.scope.documentId], documents, auth))
   const [campaignError, setCampaignError] = useState(null)
   const [findingResult, setFindingResult] = useState(null)
   const [busy, setBusy] = useState([])
@@ -139,7 +154,7 @@ function LegacyReviewRecords({ projectId, campaignId, findingId, allSearch }) {
   if (!projectId || (!hasTarget && !rows?.length)) return null
 
   const download = async (c) => {
-    if (c.status !== 'closed' || busy.includes(c.id)) return
+    if (!canDownload(c) || busy.includes(c.id)) return
     setBusy((ids) => [...ids, c.id])
     try {
       const { blob, filename } = await downloadReport(projectId, c.id, { format: 'docx', lang })
@@ -152,28 +167,39 @@ function LegacyReviewRecords({ projectId, campaignId, findingId, allSearch }) {
   }
 
   return (
-    <section aria-labelledby="out-legacy-reviews" data-testid="outputs-legacy-reviews">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2
-          id="out-legacy-reviews"
-          ref={headingRef}
-          tabIndex={hasTarget ? -1 : undefined}
-          className="text-sm font-bold text-ui-text"
-          title={t('bo.legacy.hint')}
-        >
-          {t('bo.legacy.title')}
-        </h2>
-        {hasTarget && (
-          <Link to={{ search: allSearch }} className="ui-focus text-sm text-ui-accent underline">
-            {t('review.back')}
-          </Link>
-        )}
+    <section
+      aria-labelledby="out-legacy-reviews"
+      className="card overflow-hidden"
+      data-testid="outputs-legacy-reviews"
+    >
+      <div className={LIST_HEAD}>
+        <HeadingHelp title={t('bo.legacy.title')} help={t('bo.legacy.hint')}>
+          <h2
+            id="out-legacy-reviews"
+            ref={headingRef}
+            tabIndex={hasTarget ? -1 : undefined}
+            className="text-sm font-bold text-ui-text"
+          >
+            {t('bo.legacy.title')}
+          </h2>
+        </HeadingHelp>
+        <div className="ml-auto flex items-center gap-2">
+          {status && (
+            <Button size="sm" onClick={() => setStatus(null)}>
+              {t(`bo.legacy.status.${status}`)} ·{' '}
+              {lang === 'en' ? 'Clear filter' : 'Süzgeci temizle'}
+            </Button>
+          )}
+          {hasTarget && (
+            <Link
+              to={{ search: allSearch }}
+              className="ui-focus rounded text-[13px] text-ui-accent-soft-fg hover:underline"
+            >
+              {t('review.back')}
+            </Link>
+          )}
+        </div>
       </div>
-      {status && (
-        <Button size="sm" onClick={() => setStatus(null)}>
-          {t(`bo.legacy.status.${status}`)} · {lang === 'en' ? 'Clear Filter' : 'Filtreyi Temizle'}
-        </Button>
-      )}
       {summary && (
         <Modal open onClose={() => setSummary(null)} title={summary.title}>
           <ul className="space-y-2 text-sm text-ui-text">
@@ -183,119 +209,124 @@ function LegacyReviewRecords({ projectId, campaignId, findingId, allSearch }) {
           </ul>
         </Modal>
       )}
-      {rows === null && <p role="status">{t('eksikD.loading.campaign')}</p>}
+      {rows === null && (
+        <p role="status" className="p-4 text-[13px] text-ui-text-2">
+          <span className="gx-wait">{t('eksikD.loading.campaign')}</span>
+        </p>
+      )}
       {campaignError && <LoadError error={campaignError} />}
-      {rows?.length === 0 && !campaignError && <p role="alert">{t('eksikD.err.notFound')}</p>}
+      {rows?.length === 0 && !campaignError && (
+        <p role="alert" className="p-4 text-[13px] text-ui-text-2">
+          {t('eksikD.err.notFound')}
+        </p>
+      )}
       {Boolean(rows?.length) && (
-        <div className="mt-2 overflow-hidden rounded-lg border border-ui-line bg-ui-surface shadow-e1">
-          <ul>
-            {rows
-              .filter((c) => !status || c.status === status)
-              .map((c) => {
-                const counts = c.counts || {}
-                const participants = c.participants?.filter((p) => !p.removed)
-                const openFindings =
-                  counts.openFindings ??
-                  Object.values(counts.openFindingsBySeverity || {}).reduce(
-                    (total, n) => total + n,
-                    0,
-                  )
-                const title = [c.code, c.title].filter(Boolean).join(' · ') || t('bo.legacy.title')
-                const lines = [
-                  t(`bo.legacy.status.${c.status}`),
-                  dateRange(c),
-                  t('bo.legacy.verdicts', {
-                    n: counts.verdicts ?? participants?.filter((p) => p.verdict).length ?? 0,
-                    m: counts.reviewers ?? participants?.length ?? 0,
-                  }),
-                  t('bo.legacy.findings', { n: counts.findings ?? 0, open: openFindings }),
-                ]
-                return (
-                  <li
-                    {...actionTarget}
-                    key={c.id}
-                    data-testid={`legacy-review-${c.id}`}
-                    className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-ui-line px-4 py-3 first:border-t-0"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <CampaignTitle
-                        ref={campaignId ? campaignRef : undefined}
-                        tabIndex={campaignId ? -1 : undefined}
-                        className="flex min-w-0 items-baseline gap-2 text-[13px] font-semibold text-ui-text"
-                      >
-                        {c.code && (
-                          <span className="shrink-0 font-mono text-xs font-bold text-ui-accent-soft-fg">
-                            {c.code}
-                          </span>
-                        )}
-                        <span className="truncate" title={c.title}>
-                          {c.title}
-                        </span>
-                      </CampaignTitle>
-                      <p
-                        className="text-xs text-ui-text-3"
-                        data-testid={`legacy-review-meta-${c.id}`}
-                      >
-                        {lines.join(' · ')}
-                      </p>
-                    </div>
-                    {c.status === 'closed' && (
-                      <Button
-                        size="sm"
-                        loading={busy.includes(c.id)}
-                        data-context-delegate=""
-                        onClick={() => download(c)}
-                        aria-label={t('bo.legacy.downloadOf', { code: c.code || c.title || '' })}
-                        title={t('bo.legacy.downloadHint')}
-                        data-testid={`legacy-review-download-${c.id}`}
-                      >
-                        <IconDownload size={14} /> {t('bo.legacy.download')}
-                      </Button>
-                    )}
-                    <ContextActions
-                      label={title}
-                      items={[
-                        {
-                          key: 'summary',
-                          label: lang === 'en' ? 'Show Review Summary' : 'İnceleme Özetini Göster',
-                          onSelect: () => setSummary({ title, lines }),
-                        },
-                        c.status === 'closed' && {
-                          key: 'word',
-                          label: lang === 'en' ? 'Download Word Report' : 'Word Raporunu İndir',
-                          disabled: busy.includes(c.id),
-                          onSelect: () => download(c),
-                        },
-                        c.code && {
-                          key: 'copy',
-                          label: lang === 'en' ? 'Copy Review Code' : 'İnceleme Kodunu Kopyala',
-                          onSelect: async () => {
-                            const ok = await copyToClipboard(c.code)
-                            emitNotice(
-                              ok ? 'tpl.reimp.copied' : 'tpl.reimp.copyFailed',
-                              ok ? 'success' : 'error',
-                            )
-                          },
-                        },
-                        !hasTarget &&
-                          !status &&
-                          rows.some((row) => row.status !== c.status) && {
-                            key: 'filter',
-                            label: lang === 'en' ? 'Show Same Status' : 'Aynı Durumdakileri Göster',
-                            onSelect: () => setStatus(c.status),
-                          },
-                      ]}
-                    />
-                  </li>
+        <ul className="divide-y divide-ui-line">
+          {rows
+            .filter((c) => !status || c.status === status)
+            .map((c) => {
+              const counts = c.counts || {}
+              const participants = c.participants?.filter((p) => !p.removed)
+              const openFindings =
+                counts.openFindings ??
+                Object.values(counts.openFindingsBySeverity || {}).reduce(
+                  (total, n) => total + n,
+                  0,
                 )
-              })}
-          </ul>
-        </div>
+              const title = [c.code, c.title].filter(Boolean).join(' · ') || t('bo.legacy.title')
+              const lines = [
+                t(`bo.legacy.status.${c.status}`),
+                dateRange(c),
+                t('bo.legacy.verdicts', {
+                  n: counts.verdicts ?? participants?.filter((p) => p.verdict).length ?? 0,
+                  m: counts.reviewers ?? participants?.length ?? 0,
+                }),
+                t('bo.legacy.findings', { n: counts.findings ?? 0, open: openFindings }),
+              ]
+              return (
+                <li
+                  {...actionTarget}
+                  key={c.id}
+                  data-testid={`legacy-review-${c.id}`}
+                  className="flex min-h-11 items-center gap-4 px-4 py-1.5 text-[13px] hover:bg-ui-surface-2"
+                >
+                  <div className="min-w-0 flex-1 items-center gap-4 lg:flex">
+                    <CampaignTitle
+                      ref={campaignId ? campaignRef : undefined}
+                      tabIndex={campaignId ? -1 : undefined}
+                      className="flex min-w-0 flex-1 items-center gap-4 font-semibold text-ui-text"
+                    >
+                      {c.code && (
+                        <span className="min-w-20 shrink-0 font-mono text-xs text-ui-accent-soft-fg">
+                          {c.code}
+                        </span>
+                      )}
+                      <span className="truncate" title={c.title}>
+                        {c.title}
+                      </span>
+                    </CampaignTitle>
+                    <p className="text-ui-text-2" data-testid={`legacy-review-meta-${c.id}`}>
+                      {lines.join(' · ')}
+                    </p>
+                  </div>
+                  {canDownload(c) && (
+                    <Button
+                      variant="ghost"
+                      loading={busy.includes(c.id)}
+                      data-context-delegate=""
+                      onClick={() => download(c)}
+                      aria-label={t('bo.legacy.downloadOf', { code: c.code || c.title || '' })}
+                      title={t('bo.legacy.downloadHint')}
+                      data-testid={`legacy-review-download-${c.id}`}
+                    >
+                      <IconDownload size={14} /> {t('bo.legacy.download')}
+                    </Button>
+                  )}
+                  <ContextActions
+                    label={title}
+                    items={[
+                      {
+                        key: 'summary',
+                        label: lang === 'en' ? 'Show review summary' : 'İnceleme özetini göster',
+                        onSelect: () => setSummary({ title, lines }),
+                      },
+                      canDownload(c) && {
+                        key: 'word',
+                        label: lang === 'en' ? 'Download Word report' : 'Word raporunu indir',
+                        disabled: busy.includes(c.id),
+                        onSelect: () => download(c),
+                      },
+                      c.code && {
+                        key: 'copy',
+                        label: lang === 'en' ? 'Copy review code' : 'İnceleme kodunu kopyala',
+                        onSelect: async () => {
+                          const ok = await copyToClipboard(c.code)
+                          emitNotice(
+                            ok ? 'tpl.reimp.copied' : 'tpl.reimp.copyFailed',
+                            ok ? 'success' : 'error',
+                          )
+                        },
+                      },
+                      !hasTarget &&
+                        !status &&
+                        rows.some((row) => row.status !== c.status) && {
+                          key: 'filter',
+                          label: lang === 'en' ? 'Show same status' : 'Aynı durumdakileri göster',
+                          onSelect: () => setStatus(c.status),
+                        },
+                    ]}
+                  />
+                </li>
+              )
+            })}
+        </ul>
       )}
       {Boolean(rows?.length) && findingId && (
-        <div className="mt-2 rounded-lg border border-ui-line bg-ui-surface px-4 py-3 text-sm">
+        <div className="border-t border-ui-line px-4 py-3 text-[13px]">
           {findingResult === null ? (
-            <p role="status">{t('app.loading')}</p>
+            <p role="status">
+              <span className="gx-wait">{t('app.loading')}</span>
+            </p>
           ) : findingResult.error ? (
             <LoadError error={findingResult.error} />
           ) : findingResult.finding ? (
@@ -316,7 +347,7 @@ function LegacyFinding({ finding, headingRef }) {
       <h3 ref={headingRef} tabIndex={-1} className="font-semibold">
         {t('review.finding.text')} {finding.code}
       </h3>
-      <p className="text-xs text-ui-text-3">
+      <p className="text-ui-text-2">
         {[
           finding.itemCode,
           t(`review.findingStatus.${finding.status}`),

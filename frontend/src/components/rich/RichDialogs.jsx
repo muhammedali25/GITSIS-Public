@@ -5,8 +5,9 @@
 //   ImageDialog — görsel: Belge Kütüphanesinden seç ya da yükle (PNG / JPEG), `<img data-file-id>`
 //                 (yükleme ve seviye sınırı richImageUpload.js; yapıştırma / bırakma da onu kullanır)
 // ============================================================================
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import Modal from '../common/Modal.jsx'
+import FileField from '../common/FileField.jsx'
 import { Button, Input } from '../ui/index.js'
 import { searchProject } from '../../services/searchService.js'
 import { listDocuments } from '../../services/dataService.js'
@@ -18,6 +19,7 @@ import {
   richImageUploadFile,
   uploadRichImage,
 } from './richImageUpload.js'
+import { libraryFile } from '../../utils/libraryFile.js'
 import { useT } from './useT.js'
 
 const ALLOWED_SCHEME = /^(https?:|mailto:|file:)/i
@@ -218,6 +220,7 @@ export function ImageDialog({ open, projectId, documentId, itemClearance, onSubm
   const [width, setWidth] = useState('')
   const [picked, setPicked] = useState(null)
   const [thumbs, setThumbs] = useState({})
+  const widthHint = useId()
 
   useEffect(() => {
     if (!open || !projectId) return undefined
@@ -325,6 +328,7 @@ export function ImageDialog({ open, projectId, documentId, itemClearance, onSubm
                   <button
                     type="button"
                     role="option"
+                    title={libraryFile(d, t).fileName}
                     aria-selected={picked === d.id}
                     onClick={() => {
                       setPicked(d.id)
@@ -338,7 +342,9 @@ export function ImageDialog({ open, projectId, documentId, itemClearance, onSubm
                     ) : (
                       <span className="h-16 w-full" />
                     )}
-                    <span className="w-full truncate text-ui-text-2">{d.fileName || d.name}</span>
+                    <span className="w-full truncate text-ui-text-2">
+                      {libraryFile(d, t).fileName || d.name}
+                    </span>
                     <span
                       className={`text-[10px] font-semibold ${itemClearance && d.clearanceLevel > itemClearance ? 'text-ui-err' : 'text-ui-text-3'}`}
                       data-testid="image-option-level"
@@ -367,16 +373,17 @@ export function ImageDialog({ open, projectId, documentId, itemClearance, onSubm
           <h3 className="text-xs font-bold uppercase tracking-wide text-ui-text-3">
             {t('rte.img.upload')}
           </h3>
-          <input
-            type="file"
+          <FileField
             accept=".png,.jpg,.jpeg,image/png,image/jpeg"
-            aria-label={t('rte.img.upload')}
-            data-testid="image-file"
+            ariaLabel={t('rte.img.upload')}
+            testId="image-file"
+            selectedFiles={file ? [file] : []}
             onChange={(e) => {
               setFile(e.target.files?.[0] || null)
               setPicked(null)
+              // Kütüphaneden görsel seçildikten sonra aynı dosya yeniden seçilebilsin.
+              e.target.value = ''
             }}
-            className="block w-full text-[13px]"
           />
           {file && !validFile && (
             <p role="alert" className="text-xs text-ui-err">
@@ -397,15 +404,20 @@ export function ImageDialog({ open, projectId, documentId, itemClearance, onSubm
               data-testid="image-alt"
             />
           </label>
-          <label className="block text-xs font-semibold text-ui-text-2">
-            {t('rte.img.width')}
-            <Input
-              value={width}
-              onChange={(e) => setWidth(e.target.value.replace(/\D/g, ''))}
-              placeholder="320"
-              data-testid="image-width"
-            />
-          </label>
+          <div>
+            <label className="block text-xs font-semibold text-ui-text-2">
+              {t('rte.img.width')}
+              <Input
+                value={width}
+                onChange={(e) => setWidth(e.target.value.replace(/\D/g, ''))}
+                aria-describedby={widthHint}
+                data-testid="image-width"
+              />
+            </label>
+            <p id={widthHint} className="mt-1 text-xs text-ui-text-3">
+              {t('rte.img.widthHint')}
+            </p>
+          </div>
         </div>
       </div>
     </Modal>

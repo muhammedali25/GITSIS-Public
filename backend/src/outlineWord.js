@@ -2,6 +2,7 @@ import { parentPort, workerData } from 'node:worker_threads';
 import { analyzeTemplate, readPackage } from './docxTemplate.js';
 import { attribute, firstChild, elementText, readDocxXml } from './docxSafePackage.js';
 import { outlineFormat } from './outlineFormat.js';
+import { coverLineCount, maxCoverLines } from './importCover.js';
 
 function reject(code) {
   throw Object.assign(new Error(code), { code });
@@ -83,12 +84,44 @@ export function parseOutlineWord(buffer, dotx) {
   const rows = [];
   const stack = [];
   let blocks = 0;
+  const sequence = [];
   const visit = (node) => {
     if (node.name === 'w:sdt' || node.name === 'w:sdtContent') {
       node.children.forEach(visit);
       return;
     }
-    if (node.name !== 'w:p' && node.name !== 'w:tbl') return;
+    if (node.name === 'w:p' || node.name === 'w:tbl') sequence.push(node);
+  };
+  body.children.forEach(visit);
+  // A title given Heading 1 on a cover must not become an outline item.
+  // Read only visible text, with the same field and hidden-run exclusions.
+  const hints = [];
+  const prefix = sequence.slice(0, maxCoverLines).map((node) => {
+    if (node.name === 'w:tbl') {
+      hints.push({ table: true });
+      return node.children
+        .filter((n) => n.name === 'w:tr')
+        .flatMap((tr) => tr.children.filter((n) => n.name === 'w:tc'))
+        .flatMap((cell) => cell.children.filter((n) => n.name === 'w:p').map(paragraph))
+        .join('\t');
+    }
+    const props = child(node, 'pPr');
+    const section = child(props, 'sectPr');
+    const page = node.children.some(
+      (n) => n.name === 'w:r' && n.children.some((r) => r.name === 'w:br' && attribute(r, 'w:type') === 'page'),
+    );
+    const title = paragraph(node);
+    hints.push({
+      styleId: value(props, 'pStyle'),
+      headingLevel: heading(node),
+      pageBefore: child(props, 'pageBreakBefore') && !/^(0|false|off)$/.test(value(props, 'pageBreakBefore')),
+      pageAfter: (section && !['continuous', 'nextColumn'].includes(value(section, 'type'))) || (page && !title),
+    });
+    return title;
+  });
+  const start = coverLineCount(prefix, hints);
+  for (let i = start; i < sequence.length; i++) {
+    const node = sequence[i];
     const title = node.name === 'w:p' ? paragraph(node) : '';
     const depth = title && heading(node);
     if (depth) {
@@ -104,8 +137,7 @@ export function parseOutlineWord(buffer, dotx) {
         rows.at(-1).parts.push(part);
       }
     }
-  };
-  body.children.forEach(visit);
+  }
   if (!rows.length) reject('OUTLINE_EMPTY');
   if (Buffer.byteLength(JSON.stringify(rows)) > 1024 * 1024) reject('OUTLINE_LIMIT');
   let format = null;

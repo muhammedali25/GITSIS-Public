@@ -66,3 +66,23 @@ html[data-fs] .text-\[18px\] {
     animation: none;
   }
 }
+
+/* Klasik'in renkleri sabittir: İşlerim'de düzeltme isteyenin adı ve şüpheli sayısı orada sarı, talep
+   kapsamındaki "Çıkar" kırmızıdır; Modern'de sade kalırlar. */
+[data-palette='classic'] .gx-requester {
+  color: rgb(var(--ui-warn));
+}
+[data-palette='classic'] .gx-suspect-count {
+  padding-inline: 0.375rem;
+  border-radius: 9999px;
+  background: rgb(var(--ui-warn-bg));
+}
+[data-palette='classic'] .gx-remove-target,
+[data-palette='classic'] .gx-remove-target:hover {
+  border-color: rgb(var(--ui-err) / 0.5);
+  background: rgb(var(--ui-err-bg));
+  color: rgb(var(--ui-err));
+}
+[data-palette='classic'] .gx-remove-target:hover {
+  filter: brightness(0.95);
+}

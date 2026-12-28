@@ -9,8 +9,8 @@ export const SIMPLE_NAV_STRINGS = {
     // Sol menü
     'sn.ws.docs': 'Dokümanlar',
     'sn.ws.work': 'İşlerim',
-    'sn.ws.outputs': 'Aktarım Ve Kayıtlar',
-    'sn.ws.expert': 'Uzman ekranlar',
+    'sn.ws.outputs': 'Aktarım ve Kayıtlar',
+    'sn.ws.expert': 'Uzman Ekranlar',
     'sn.nav.files': 'Dosya kütüphanesi',
     'sn.nav.work': 'İşlerim',
     'sn.nav.outputs': 'Dışa Aktar',
@@ -19,11 +19,11 @@ export const SIMPLE_NAV_STRINGS = {
     'sn.work.sub': 'Sizden beklenen gözden geçirme, karar, onay ve imzalar.',
     'sn.work.assignedNone': 'Size atanmış gereksinim ya da test yok.',
     'sn.work.allClear': 'Şu an sizden beklenen bir iş yok.',
-    'page.outputs.title': 'Çıktılar',
+    'page.outputs.title': 'Dışa Aktar',
     'page.outputs.sub': 'Müşteriye ve kuruma giden dokümanlar ve matrisler',
 
     // Çıktılar sayfası
-    'sn.out.title': 'Çıktılar',
+    'sn.out.title': 'Dışa Aktar',
     'sn.out.sub': 'Müşteriye ve kuruma giden her şey buradan alınır.',
     'sn.out.open': 'Aç',
     'sn.out.docs.title': 'Dokümanlar',
@@ -31,30 +31,30 @@ export const SIMPLE_NAV_STRINGS = {
       'Serbest dokümanları özgün Word veya Excel biçiminde indirebilirsiniz. Diğer dokümanlar için Word ve Excel tablosu seçeneklerini kullanın.',
     'sn.out.docs.empty': 'Henüz doküman yok',
     'sn.out.docs.emptyHint': 'Çıktı almak için önce doküman haritasında bir doküman oluşturun.',
-    'sn.out.docs.toChain': 'Doküman haritasına git',
+    'sn.out.docs.toChain': 'Doküman Haritası’na git',
     'sn.out.docs.version': 'sürüm {v}',
     'sn.out.docs.word': 'Word',
     'sn.out.docs.wordOf': '{code} dokümanını Word olarak indir',
     'sn.out.docs.excelOf': '{code} dokümanını Excel tablosu olarak indir',
-    'sn.out.docs.baselines': 'Baseline’lar',
-    'sn.out.docs.baselinesOf': '{code} dokümanının Baseline’ları',
+    'sn.out.docs.baselines': 'Kayıtlı sürümler',
+    'sn.out.docs.baselinesOf': '{code} dokümanının kayıtlı sürümleri',
     'sn.out.mx.title': 'Matrisler',
-    'sn.out.mx.desc': 'Dokümanlar arasındaki bağları Excel tablosu olarak indirin.',
+    'sn.out.mx.desc': 'Dokümanlar arasındaki bağlantıları Excel tablosu olarak indirin.',
     'sn.out.mx.compliance':
       'Müşteri isterlerinin hangi sistem gereksinimleriyle karşılandığını gösterir; müşteriye sunulur.',
     'sn.out.mx.verification':
       'Her gereksinimin hangi yöntemle ve hangi testle doğrulandığını, sonucuyla birlikte gösterir.',
     'sn.out.mx.trace':
-      'Müşteri isterinden sisteme, alt sisteme ve teste kadar bağları tek tabloda gösterir.',
+      'Müşteri isterinden sisteme, alt sisteme ve teste kadar bağlantıları tek tabloda gösterir.',
     'sn.out.more.title': 'Baseline’lar ve şablonlar',
     'sn.out.more.desc':
       'Dondurulmuş sürümler ve Word çıktı ayarları. Baseline’lara ilgili dokümanın satırından ulaşabilirsiniz.',
     'sn.out.more.snapshots': 'Proje Baseline’ları',
     'sn.out.more.snapshotsDesc':
       'Projenin tümünün dondurulmuş kopyaları: alma, karşılaştırma ve geri yükleme.',
-    'sn.out.more.templates': 'Word şablonları',
+    'sn.out.more.templates': 'Word şablonları ve çıktı profilleri',
     'sn.out.more.templatesDesc':
-      'Her doküman tipinin Word çıktısında kullanılan kurum şablonu ve çıktı ayarları.',
+      'Her doküman türünün Word çıktısında kullanılan kurum şablonu ve çıktı ayarları.',
     'sn.out.more.auditDesc':
       'Bir Baseline’ın dokümanlarını, matrislerini ve kanıtlarını tek ZIP dosyasında toplar.',
 
@@ -72,12 +72,12 @@ export const SIMPLE_NAV_STRINGS = {
       'Aradığınız gereksinim henüz bir dokümana yerleştirilmemiş ya da bu listede görünmüyor. Dokümansız maddeler aşağıdadır.',
 
     // Proje ayarları
-    'sn.set.tab.doctypes': 'Doküman tipleri ve şablonlar',
-    'sn.set.tab.approval': 'Onay ve imza',
-    'sn.set.tab.modules': 'Uzman modüller',
+    'sn.set.tab.doctypes': 'Doküman Türleri ve Şablonlar',
+    'sn.set.tab.approval': 'Onay ve İmza',
+    'sn.set.tab.modules': 'Uzman Modüller',
     'sn.mod.title': 'Uzman modüller',
     'sn.mod.desc':
-      'Günlük işte gerekmeyen ekranlar, proje profili gerektirmedikçe kapalı gelir. Açtığınız modülün ekranları sol menüde “Uzman ekranlar” altında, ayarları bu sayfada yeni sekme olarak görünür; kapatınca kaybolur, verisi silinmez.',
+      'Günlük işte gerekmeyen ekranlar kapalı gelir. Açtığınız ekranın sol menüdeki yeri burada yazar. Kapatınca ekran gizlenir, verisi silinmez.',
     'sn.mod.storage':
       'Bu seçim şimdilik yalnız sizin tarayıcınızda ve bu proje için saklanır; diğer üyelerin menüsünü değiştirmez.',
     'sn.mod.count': 'Açık modül: {n} / {total}',
@@ -92,10 +92,10 @@ export const SIMPLE_NAV_STRINGS = {
     'shell.palette.group.modules': 'Kapalı modüller',
     'sn.mod.tables.name': 'Tablolar ve eski izlenebilirlik ekranları',
     'sn.mod.tables.desc':
-      'Tipe göre gereksinim ve test tabloları, seviye matrisi, gereksinim haritası, kapsam raporu, izlenebilirlik dışa aktarımı ve eski ağaç görünümü. Açıkken kayıt bağlantıları doküman yerine tabloyu açar.',
+      'Türe göre gereksinim ve test tabloları, seviye matrisi, gereksinim haritası, kapsam raporu, izlenebilirlik dışa aktarımı ve eski ağaç görünümü. Açıkken kayıt bağlantıları doküman yerine tabloyu açar.',
     'sn.mod.productTree.name': 'Gereksinim hiyerarşisi',
     'sn.mod.productTree.desc':
-      'Karşılama bağlarıyla kurulan gereksinim kırılımı ve parça numarası tutarlılık denetimi.',
+      'Karşılama bağlantılarıyla kurulan gereksinim kırılımı ve parça numarası tutarlılık denetimi.',
     'sn.mod.testPlans.name': 'Test planları ve kusurlar',
     'sn.mod.testPlans.desc':
       'Kodlu test planları, test döngüleri, test ortamları ve kusur kayıtları.',
@@ -111,16 +111,17 @@ export const SIMPLE_NAV_STRINGS = {
     'sn.mod.whatIf.name': 'Ya şöyle olsaydı',
     'sn.mod.whatIf.desc': 'Canlı kayıtlara dokunmadan bir değişikliği dener ve etkisini gösterir.',
     'sn.mod.metrics.name': 'Panolar, ölçümler ve zamanlanmış raporlar',
-    'sn.mod.metrics.desc': 'Genel bakış’a Panolar, Ölçümler ve Raporlar sekmelerini ekler.',
+    'sn.mod.metrics.desc':
+      'Projenin durumunu gösteren panoları, sayıları ve düzenli raporları açar.',
     'sn.mod.openproject.name': 'OpenProject bağlantıları',
     'sn.mod.openproject.desc':
       'Gereksinim ve kusurları kurum içi OpenProject iş paketlerine bağlar; “Bağlantılar” ayar sekmesini açar.',
     'sn.mod.lifecycle.name': 'Durum akışı düzenleyici',
     'sn.mod.lifecycle.desc':
       'Kayıtların ve dokümanların hangi durumlardan geçeceğini ve geçiş koşullarını tanımlar.',
-    'sn.mod.dataModel.name': 'Madde ve bağ türleri düzenleyici',
+    'sn.mod.dataModel.name': 'Madde ve bağlantı türleri düzenleyici',
     'sn.mod.dataModel.desc':
-      'Madde tipleri, bağ kuralları, özel öznitelikler ve konu alanları ayar sekmelerini açar.',
+      'Madde türleri, bağlantı kuralları, özel öznitelikler ve konu alanları ayar sekmelerini açar.',
     'sn.mod.consistency.name': 'Tutarlılık adayları ve yazım kalitesi kuralları',
     'sn.mod.consistency.desc':
       'Doküman kalite sayfasında tutarsızlık adaylarını tarar; yazım kalitesi kurallarının ayar sekmesini açar.',
@@ -132,24 +133,30 @@ export const SIMPLE_NAV_STRINGS = {
     'sn.mod.ai.name': 'Yapay zekâ yardımcısı',
     'sn.mod.ai.desc':
       'Yüzen yardımcı düğmesi, yapay zekâ ile doküman analizi ve soru sorma. Yerel model kurulu değilse çalışmaz.',
+    'sn.mod.place': 'Sol menüde: {group} › {page}',
+    'sn.mod.placeSettings': 'Proje Ayarları › {tab}',
+    'sn.mod.go': 'Sayfaya git',
+    'sn.mod.goSettings': 'Ayarına git',
+    'sn.mod.engineering.name': 'Mühendislik ekranları',
+    'sn.mod.engineering.desc': 'Ürün ağacı, arayüz yönetimi, V-Model rehberi ve test sayıları.',
   },
   en: {
     'sn.ws.docs': 'Documents',
-    'sn.ws.work': 'My work',
-    'sn.ws.outputs': 'Transfers And Records',
-    'sn.ws.expert': 'Expert screens',
+    'sn.ws.work': 'My Work',
+    'sn.ws.outputs': 'Transfers and Records',
+    'sn.ws.expert': 'Expert Screens',
     'sn.nav.files': 'File library',
-    'sn.nav.work': 'My work',
+    'sn.nav.work': 'My Work',
     'sn.nav.outputs': 'Export',
     'sn.nav.templates': 'Templates',
     'sn.nav.reviews': 'Reviews',
     'sn.work.sub': 'Reviews, decisions, approvals and signatures waiting for you.',
     'sn.work.assignedNone': 'No requirement or test is assigned to you.',
     'sn.work.allClear': 'Nothing is waiting for you right now.',
-    'page.outputs.title': 'Outputs',
+    'page.outputs.title': 'Export',
     'page.outputs.sub': 'Documents and matrices delivered to the customer and the organisation',
 
-    'sn.out.title': 'Outputs',
+    'sn.out.title': 'Export',
     'sn.out.sub': 'Everything delivered to the customer and the organisation is taken from here.',
     'sn.out.open': 'Open',
     'sn.out.docs.title': 'Documents',
@@ -162,8 +169,8 @@ export const SIMPLE_NAV_STRINGS = {
     'sn.out.docs.word': 'Word',
     'sn.out.docs.wordOf': 'Download {code} as Word',
     'sn.out.docs.excelOf': 'Download {code} as an Excel table',
-    'sn.out.docs.baselines': 'Baselines',
-    'sn.out.docs.baselinesOf': 'Baselines of {code}',
+    'sn.out.docs.baselines': 'Saved versions',
+    'sn.out.docs.baselinesOf': 'Saved versions of {code}',
     'sn.out.mx.title': 'Matrices',
     'sn.out.mx.desc': 'Tables that show the links between documents; each downloads as Excel.',
     'sn.out.mx.compliance':
@@ -177,7 +184,7 @@ export const SIMPLE_NAV_STRINGS = {
       'Frozen versions and the layout of the Word output. The baselines of a document are in its row above.',
     'sn.out.more.snapshots': 'Project baselines',
     'sn.out.more.snapshotsDesc': 'Frozen copies of the whole project: take, compare and restore.',
-    'sn.out.more.templates': 'Word templates',
+    'sn.out.more.templates': 'Word templates and export profiles',
     'sn.out.more.templatesDesc':
       'The organisation template and output settings used for each document type.',
     'sn.out.more.auditDesc':
@@ -194,12 +201,12 @@ export const SIMPLE_NAV_STRINGS = {
     'sn.unfiled.focusMissing':
       'The requirement you are looking for is not placed in a document yet or is not visible in this list. Unfiled items are below.',
 
-    'sn.set.tab.doctypes': 'Document types and templates',
-    'sn.set.tab.approval': 'Approval and signature',
-    'sn.set.tab.modules': 'Expert modules',
+    'sn.set.tab.doctypes': 'Document Types and Templates',
+    'sn.set.tab.approval': 'Approval and Signature',
+    'sn.set.tab.modules': 'Expert Modules',
     'sn.mod.title': 'Expert modules',
     'sn.mod.desc':
-      'Screens that daily work does not need start switched off unless the project profile needs them. When you switch a module on, its screens appear under “Expert screens” in the left menu and its settings as a new tab on this page; switching it off hides them again without deleting data.',
+      'Screens that daily work does not need start switched off. When you switch one on, its place in the left menu is shown here. Switching it off hides the screen without deleting data.',
     'sn.mod.storage':
       'For now this choice is stored only in your browser for this project; it does not change the menu of other members.',
     'sn.mod.count': 'Modules on: {n} / {total}',
@@ -232,7 +239,7 @@ export const SIMPLE_NAV_STRINGS = {
     'sn.mod.whatIf.name': 'What if',
     'sn.mod.whatIf.desc': 'Tries a change without touching live records and shows its effect.',
     'sn.mod.metrics.name': 'Dashboards, metrics and scheduled reports',
-    'sn.mod.metrics.desc': 'Adds the Dashboards, Metrics and Reports tabs to the Overview.',
+    'sn.mod.metrics.desc': 'Opens dashboards, figures and regular reports about the project.',
     'sn.mod.openproject.name': 'OpenProject connections',
     'sn.mod.openproject.desc':
       'Links requirements and defects to in-house OpenProject work packages; opens the “Connections” settings tab.',
@@ -253,5 +260,11 @@ export const SIMPLE_NAV_STRINGS = {
     'sn.mod.ai.name': 'AI assistant',
     'sn.mod.ai.desc':
       'Floating assistant button, AI document analysis and asking questions. Does not work unless a local model is installed.',
+    'sn.mod.place': 'In the left menu: {group} › {page}',
+    'sn.mod.placeSettings': 'Project Settings › {tab}',
+    'sn.mod.go': 'Go to page',
+    'sn.mod.goSettings': 'Go to setting',
+    'sn.mod.engineering.name': 'Engineering screens',
+    'sn.mod.engineering.desc': 'Product tree, interface management, V-Model guide and test counts.',
   },
 }

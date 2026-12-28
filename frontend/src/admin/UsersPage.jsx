@@ -3,33 +3,34 @@
 //  AdminLayout altında çalışır; /api/admin/users uçlarını kullanır.
 //  Proje ekranlarından tamamen ayrıktır (admin persona ayrımı).
 // ============================================================================
+import { IconEdit } from '../components/common/Icons.jsx'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useAuth } from '../context/AuthContext.jsx'
 import { useLang } from '../context/LanguageContext.jsx'
 import ContextActions, { actionTarget } from '../components/ui/ContextActions.jsx'
-import { roleDisplayName } from '../utils/roles.js'
+import { emitNotice } from '../utils/notify.js'
+import { roleDisplayName, roleErrorText, roleKeysOf } from '../utils/roles.js'
+import { Badge, Button, EmptyState, SearchInput, Select } from '../components/ui/index.js'
 import { useConfirm } from '../hooks/useDialogs.jsx'
 import useUnsavedGuard from '../hooks/useUnsavedGuard.jsx'
 import {
   createUser,
   listUsers,
+  ownedDocuments,
   unlockUser,
   updateUser,
   deleteUser,
   listSystemRoles,
 } from '../services/adminService.js'
 import Modal from '../components/common/Modal.jsx'
-import usePasswordPolicy from '../hooks/usePasswordPolicy.js'
-import PasswordRules from '../components/common/PasswordRules.jsx'
-import { policyViolation } from '../utils/passwordPolicy.js'
+import RolePicker from '../components/roles/RolePicker.jsx'
+import { usePasswordPolicyState } from '../hooks/usePasswordPolicy.js'
+import { MIN_PASSWORD_LENGTH, policyViolation, violationText } from '../utils/passwordPolicy.js'
+import { AdminAction, AdminCount, AdminList, AdminNote, RowButton } from './AdminParts.jsx'
 import PasswordResetRequests from './PasswordResetRequests.jsx'
-
-// Issue #101: rol `<select>` sabit ROLE_OPTIONS yerine aktif SystemRole
-// listesinden beslenir; backend `roleKey`'den display adi turettigi icin
-// forma ayrica `role` gonderilmez.
+import TempPasswordDialog, { TempPasswordField } from './TempPasswordDialog.jsx'
 
 // Yalnız politika sunucudan gelene dek yedek alt sınır (sunucu asıl denetimi yapar; madde 45).
-const MIN_PASSWORD_LENGTH = 10
 // UI-04: bosluksuz, makul uzunlukta kullanici adi / ad (tablo 9000 px'e genislemesin).
 export const MAX_USERNAME_LENGTH = 64
 export const MAX_NAME_LENGTH = 120
@@ -40,110 +41,200 @@ export function statusOf(u) {
   return 'active'
 }
 
-/** Arama (kullanıcı adı, ad, e-posta, rol) + durum süzgeci (active | inactive | locked). */
-export function filterUsers(users, query, status) {
+/** Kişinin bütün rollerinin ekran adları, birincil rol önce. */
+function userRoleNames(user, t, roles = []) {
+  const keys = roleKeysOf(user)
+  // Anahtarı olmayan çok eski kayıtlarda yalnız serbest metin rol vardır.
+  if (!keys.length) return user.role ? [roleDisplayName(null, user.role, t)] : []
+  return keys.map((key) =>
+    roleDisplayName(
+      key,
+      roles.find((r) => r.key === key)?.name || (key === user.roleKey ? user.role : ''),
+      t,
+    ),
+  )
+}
+
+/** Arama (kullanıcı adı, ad, e-posta, rol) + durum (active | inactive | locked) ve rol süzgeci. */
+export function filterUsers(users, query, status, t, { role = '', roles = [] } = {}) {
   const q = (query || '').trim().toLocaleLowerCase('tr-TR')
   return users.filter((u) => {
     if (status && statusOf(u) !== status) return false
+    if (role && !roleKeysOf(u).includes(role)) return false
     if (!q) return true
-    return [u.username, u.name, u.email, u.role]
+    return [u.username, u.name, u.email, u.role, ...(t ? userRoleNames(u, t, roles) : [])]
       .filter(Boolean)
       .some((v) => String(v).toLocaleLowerCase('tr-TR').includes(q))
   })
 }
 
+/** Olağan durum düz yazıdır; yalnız kapalı ve kilitli hesap rozet alır. */
 function StatusBadge({ u, t }) {
   const s = statusOf(u)
-  const cls =
-    s === 'locked'
-      ? 'bg-rose-100 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300'
-      : s === 'inactive'
-        ? 'bg-slate-200 text-slate-600 dark:bg-slate-700 dark:text-slate-300'
-        : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
-  const label =
-    s === 'locked' ? t('admin.locked') : s === 'inactive' ? t('admin.inactive') : t('admin.active')
-  return <span className={`rounded-full px-2 py-0.5 text-xs font-bold ${cls}`}>{label}</span>
+  if (s === 'locked') return <Badge tone="warn">{t('admin.locked')}</Badge>
+  if (s === 'inactive') return <Badge>{t('eke.users.disabled')}</Badge>
+  return t('admin.active')
 }
 
+/** Roller hücresi: ilk ikisi ve kalanın sayısı. Tam liste ipucunda ve ekran okuyucudadır. */
+function UserRoles({ names, t }) {
+  if (names.length <= 2) return names.join(', ')
+  const all = names.join(', ')
+  return (
+    <span title={all}>
+      <span aria-hidden="true">
+        {names.slice(0, 2).join(', ')} {t('admin.user.moreRoles', { n: names.length - 2 })}
+      </span>
+      <span className="sr-only">{all}</span>
+    </span>
+  )
+}
+
+const sameKeys = (a, b) => a.length === b.length && a.every((k) => b.includes(k))
+
 // ---- Kullanici olusturma/duzenleme formu (modal) ---------------------------
-//  Issue #101: rol secimi SystemRole listesinden beslenir; forma `roleKey`
-//  gonderilir, backend display `role` adini kendisi tureter.
-function UserForm({ mode, user, roles, onClose, onSaved }) {
+//  Roller RolePicker ile secilir ve `roleKeys` tam liste olarak yalniz secim degistiyse
+//  gonderilir. Alinan rol projelerde kullaniliyorsa sunucu 409 ile projeleri bildirir, onaydan
+//  sonra ayni istek o projelerin kimlikleriyle yinelenir. Parola yalniz hesap acilirken
+//  buradadir; var olan hesapta satir menusundeki "Parolayı sıfırla" kullanilir.
+function UserForm({ mode, user, presetRole, roles, onClose, onSaved }) {
   const { t } = useLang()
   const { currentUser } = useAuth()
   const isEdit = mode === 'edit'
   const isDirectory = isEdit && user?.authProvider === 'ldap'
   const isSelf = isEdit && user?.id === currentUser?.id
+  const held = roleKeysOf(user)
   const [form, setForm] = useState({
     username: user?.username || '',
     password: '',
     name: user?.name || '',
     email: user?.email || '',
-    // Olusturmada rol BOS baslar (alfabetik ilk rol = Admin varsayilani olmasin).
-    roleKey: user?.roleKey || '',
+    // Hesap acarken rol BOS baslar (ilk kurulum listesinden gelinirse Proje Yurutucusu secilidir).
+    roleKeys: presetRole ? [presetRole] : held,
+    grants: [],
   })
   const [error, setError] = useState('')
+  // Tek alanı ilgilendiren hata o alanda yazar: { field: 'username' | 'email', text }.
+  const [fieldError, setFieldError] = useState(null)
   const [saving, setSaving] = useState(false)
-  const policy = usePasswordPolicy(!isDirectory && !isSelf)
-  const initial = useRef(JSON.stringify(form))
+  const errorRef = useRef(null)
+  const { ask: askConfirm, dialog: confirmDialog } = useConfirm()
+  const policyState = usePasswordPolicyState(!isEdit)
+  const passwordRole = form.roleKeys.includes('admin') ? 'admin' : ''
+  // Pencere uzundur, hata en üstte yazar.
+  useEffect(() => {
+    if (error) errorRef.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [error])
+  useEffect(() => {
+    if (fieldError) document.getElementById(`user-${fieldError.field}`)?.focus()
+  }, [fieldError])
+  // Rolün işaretlenme sırası değişiklik sayılmaz.
+  const snapshot = JSON.stringify({ ...form, roleKeys: [...form.roleKeys].sort() })
+  const initial = useRef(snapshot)
   const { requestClose, dialog: guardDialog } = useUnsavedGuard({
     open: true,
-    dirty: JSON.stringify(form) !== initial.current,
+    dirty: snapshot !== initial.current,
     onClose,
   })
-  const set = (k, v) => setForm((f) => ({ ...f, [k]: v }))
+  const set = (k, v) => {
+    setForm((f) => ({ ...f, [k]: v }))
+    setFieldError((e) => (e?.field === k ? null : e))
+  }
+  const fieldProps = (field) =>
+    fieldError?.field === field
+      ? { 'aria-invalid': true, 'aria-describedby': `user-${field}-error` }
+      : {}
+  const fieldMessage = (field) =>
+    fieldError?.field === field && (
+      <p id={`user-${field}-error`} role="alert" className="mt-1 text-xs font-medium text-ui-err">
+        {fieldError.text}
+      </p>
+    )
+
+  // Kayıt tamamlandıysa sunucunun döndürdüğü hesap, yönetici projelerden çıkarmayı
+  // onaylamadıysa false.
+  const send = async (body) => {
+    try {
+      return (await (isEdit ? updateUser(user.id, body) : createUser(body))) || {}
+    } catch (err) {
+      const projects = err.data?.projects
+      if (err.code !== 'ROLE_USED_IN_PROJECTS' || !projects?.length) throw err
+      // Çok eski üyelikte rol yazmaz: alınan bir rol yoktur, kişi projeye yeni rolüyle yeniden eklenir.
+      const unset = projects.every((p) => !p.roleKey)
+      const text = (key) =>
+        t(`admin.user.${unset ? 'roleUnset' : 'roleUsed'}${key}`, {
+          name: user?.name || form.name,
+          projects: projects.map((p) => p.name).join(', '),
+        })
+      const ok = await askConfirm({
+        title: text('Title'),
+        message: unset ? text('Body') : `${text('Body')}\n\n${text('Keep')}`,
+        confirmLabel: text('Confirm'),
+      })
+      // Yalnız pencerede yazılan projeler gider. Arada yenisi eklendiyse sunucu listeyle yeniden sorar.
+      return ok ? send({ ...body, removeMemberships: projects.map((p) => p.id) }) : false
+    }
+  }
 
   const submit = async (e) => {
     e.preventDefault()
     setError('')
+    setFieldError(null)
+    const rolesChanged = !sameKeys(form.roleKeys, held)
     if (!isEdit && !/^\S+$/.test(form.username.trim())) {
-      setError(t('admin.usernameInvalid'))
+      setFieldError({ field: 'username', text: t('admin.usernameInvalid') })
       return
     }
-    if (!isDirectory && !isSelf && !form.roleKey) {
-      setError(t('admin.roleRequired'))
+    if ((!isEdit || rolesChanged) && !form.roleKeys.length) {
+      setError(t('admin.user.rolesRequired'))
       return
     }
-    if (!isDirectory && !isSelf && form.password) {
+    if (!isEdit) {
       // Sunucudaki yönetici politikası (madde 45); politika gelmediyse eski alt sınır.
-      const v = policyViolation(form.password, policy, { roleKey: form.roleKey })
+      const v = policyViolation(form.password, policyState.policy, {
+        roleKey: passwordRole,
+        username: form.username,
+      })
       if (v) {
-        setError(
-          v.key === 'missing'
-            ? t('s10.pw.err.missing', {
-                list: v.params.list.map((k) => t(`s10.pw.rule.${k}`)).join(', '),
-              })
-            : t(`s10.pw.err.${v.key}`, v.params),
-        )
+        setError(violationText(v, t))
         return
       }
-      if (!policy && form.password.length < MIN_PASSWORD_LENGTH) {
+      if (!policyState.policy && form.password.length < MIN_PASSWORD_LENGTH) {
         setError(t('admin.passwordTooShort', { min: MIN_PASSWORD_LENGTH }))
         return
       }
     }
     setSaving(true)
     try {
-      const body = isDirectory
-        ? { roleKey: form.roleKey }
-        : {
-            name: form.name.trim(),
-            roleKey: form.roleKey,
-          }
+      const body = isDirectory ? {} : { name: form.name.trim() }
+      if (!isEdit || rolesChanged) body.roleKeys = form.roleKeys
+      const grants = form.grants.filter((k) => form.roleKeys.includes(k))
+      if (grants.length) body.grantRoleKeys = grants
       // E-posta (Aşama 2, isteğe bağlı): yalnız değiştiyse gönderilir; boş bırakmak temizler.
       if (!isDirectory && form.email.trim() !== (user?.email || ''))
         body.email = form.email.trim() || null
-      if (!isDirectory && form.password) body.password = form.password
-      if (isEdit) {
-        await updateUser(user.id, body)
-      } else {
+      if (!isEdit) {
         body.username = form.username.trim()
         body.password = form.password
-        await createUser(body)
       }
-      onSaved()
+      if (!Object.keys(body).length) return onClose()
+      const saved = await send(body)
+      if (saved)
+        onSaved({
+          name: form.name.trim(),
+          username: form.username.trim(),
+          roleKeys: form.roleKeys,
+          isActive: true,
+          ...saved,
+        })
+      else setSaving(false)
     } catch (err) {
-      setError(err.message)
+      // Hesapta yalnız kullanıcı adı benzersizdir.
+      if (!isEdit && err.code === 'UNIQUE_VIOLATION')
+        setFieldError({ field: 'username', text: t('admin.user.usernameTaken') })
+      else if (err.code === 'INVALID_EMAIL')
+        setFieldError({ field: 'email', text: t('review.prefs.invalidEmail') })
+      else setError(roleErrorText(err, t))
       setSaving(false)
     }
   }
@@ -154,25 +245,24 @@ function UserForm({ mode, user, roles, onClose, onSaved }) {
       open
       onClose={saving ? () => {} : requestClose}
       title={isEdit ? t('admin.editTitle') : t('admin.createTitle')}
-      maxWidth="max-w-md"
+      maxWidth="max-w-2xl"
       footer={
         <>
-          <button type="button" className="btn-secondary" onClick={requestClose} disabled={saving}>
-            {t('admin.cancel')}
-          </button>
           <button type="submit" form="user-form" className="btn-primary" disabled={saving}>
             {isEdit ? t('admin.save') : t('admin.create')}
+          </button>
+          <button type="button" className="btn-secondary" onClick={requestClose} disabled={saving}>
+            {t('admin.cancel')}
           </button>
         </>
       }
     >
       <form id="user-form" onSubmit={submit} className="space-y-4">
         {error && (
-          <div
-            role="alert"
-            className="rounded-lg border border-rose-300 bg-rose-50 px-3 py-2 text-sm font-medium text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300"
-          >
-            {error}
+          <div ref={errorRef} role="alert">
+            <AdminNote tone="err" inline>
+              {error}
+            </AdminNote>
           </div>
         )}
         {!isEdit && (
@@ -187,8 +277,10 @@ function UserForm({ mode, user, roles, onClose, onSaved }) {
               autoComplete="off"
               value={form.username}
               onChange={(e) => set('username', e.target.value)}
+              {...fieldProps('username')}
               required
             />
+            {fieldMessage('username')}
           </div>
         )}
         <div>
@@ -218,75 +310,61 @@ function UserForm({ mode, user, roles, onClose, onSaved }) {
               autoComplete="off"
               value={form.email}
               onChange={(e) => set('email', e.target.value)}
+              {...fieldProps('email')}
             />
-            <p className="mt-1 text-xs text-slate-400">{t('admin.emailHint')}</p>
+            {fieldMessage('email')}
+            <p className="mt-1 text-xs text-ui-text-3">{t('admin.emailHint')}</p>
           </div>
         )}
         {isDirectory ? (
-          <p className="text-sm text-slate-500">{t('admin.directoryManaged')}</p>
+          <p className="text-[13px] text-ui-text-2">{t('admin.directoryManaged')}</p>
         ) : isSelf ? (
-          <p className="text-sm text-slate-500">{t('admin.account.selfHint')}</p>
+          <p className="text-[13px] text-ui-text-2">{t('admin.account.selfHint')}</p>
         ) : (
-          <div>
-            <label className="label" htmlFor="user-password">
-              {t('admin.password')}
-            </label>
-            <input
-              id="user-password"
-              className="input"
-              type="password"
-              value={form.password}
-              onChange={(e) => set('password', e.target.value)}
-              required={!isEdit}
-              autoComplete="new-password"
-            />
-            {isEdit && <p className="mt-1 text-xs text-slate-400">{t('admin.passwordHint')}</p>}
-            {(!isEdit || form.password) && (
-              <PasswordRules
-                policy={policy}
-                user={{ roleKey: form.roleKey }}
-                fallbackMin={MIN_PASSWORD_LENGTH}
+          !isEdit && (
+            <div className="space-y-1">
+              <TempPasswordField
+                id="user-password"
+                label={t('admin.password')}
                 value={form.password}
+                onChange={(v) => set('password', v)}
+                policyState={policyState}
+                roleKey={passwordRole}
+                disabled={saving}
               />
-            )}
-          </div>
+              <p className="text-xs text-ui-text-3">{t('admin.user.createEffect')}</p>
+            </div>
+          )
         )}
-        <div>
-          <label className="label" htmlFor="user-role">
-            {t('admin.role')}
-          </label>
-          <select
-            id="user-role"
-            className="input"
-            value={form.roleKey}
-            onChange={(e) => set('roleKey', e.target.value)}
-          >
-            <option value="">{t('admin.rolePlaceholder')}</option>
-            {[
-              ...new Set([
-                ...(roles || []).filter((r) => r.isActive).map((r) => r.key),
-                form.roleKey,
-              ]),
-            ]
-              .filter(Boolean)
-              .map((k) => {
-                const found = (roles || []).find((r) => r.key === k)
-                return (
-                  <option key={k} value={k}>
-                    {found ? roleDisplayName(null, found.name, t) : k}
-                  </option>
-                )
-              })}
-          </select>
-        </div>
+        <RolePicker
+          id="user-roles"
+          roles={roles}
+          value={form.roleKeys}
+          onChange={(v) => set('roleKeys', v)}
+          held={held}
+          carried={user?.carriedRoleKeys}
+          grants={form.grants}
+          onGrantsChange={(v) => set('grants', v)}
+        />
       </form>
+      {confirmDialog}
       {guardDialog}
     </Modal>
   )
 }
 
 // ---- Kullanici tablosu ------------------------------------------------------
-export default function UsersPage({ initialStatus = '' }) {
+const NEW_ROW_MS = 3000
+const NO_PROJECT_ROLES = ['admin', 'yonetici']
+const notifySaved = (key, name) => emitNotice(key, 'success', { name }, { check: true })
+
+export default function UsersPage({
+  initialStatus = '',
+  initialRole = '',
+  createRequest = null,
+  onCreateRequestTaken,
+  renderOverview,
+}) {
   const { t, lang } = useLang()
   const { ask: askConfirm, dialog: confirmDialog } = useConfirm()
   const { currentUser } = useAuth()
@@ -294,9 +372,28 @@ export default function UsersPage({ initialStatus = '' }) {
   const [roles, setRoles] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const [modal, setModal] = useState(null) // { mode, user }
+  const [modal, setModal] = useState(null) // { mode: 'create' | 'edit' | 'password', user }
+  const [notice, setNotice] = useState('') // son hesap işleminin sonucu (parola hiçbir zaman yazılmaz)
+  const openModal = (next) => {
+    setNotice('')
+    setModal(next)
+  }
+  useEffect(() => {
+    if (!createRequest) return
+    openModal({ mode: 'create', user: null, presetRole: createRequest.roleKey })
+    onCreateRequestTaken?.()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [createRequest])
+  const [newRow, setNewRow] = useState(null) // yeni açılan hesabın satırı kısa süre vurgulanır
+  useEffect(() => {
+    if (!newRow) return undefined
+    const timer = setTimeout(() => setNewRow(null), NEW_ROW_MS)
+    return () => clearTimeout(timer)
+  }, [newRow])
   const [query, setQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState(initialStatus)
+  const [roleFilter, setRoleFilter] = useState(initialRole)
+  const searchRef = useRef(null)
 
   const reload = useCallback(async () => {
     setLoading(true)
@@ -316,12 +413,27 @@ export default function UsersPage({ initialStatus = '' }) {
     reload()
   }, [reload])
 
-  const onUnlock = async (id) => {
+  const onUnlock = async (u) => {
     try {
-      await unlockUser(id)
+      await unlockUser(u.id)
+      notifySaved('admin.saved.unlocked', u.name)
       await reload()
     } catch (e) {
       setError(e.message)
+    }
+  }
+
+  // Hesap kapanınca sahipsiz kalacak dokümanlar. Bilgi verir, işlemi engellemez.
+  const ownedText = async (u) => {
+    try {
+      const { total, documents } = await ownedDocuments(u.id)
+      if (!total) return ''
+      const lines = documents.map((d) => `• ${d.code} (${d.project})`)
+      const more = total - documents.length
+      if (more > 0) lines.push(t('eke.users.ownedMore', { n: more }))
+      return `\n\n${t('eke.users.owned', { n: total })}\n${lines.join('\n')}\n\n${t('eke.users.ownedEffect')}`
+    } catch {
+      return `\n\n${t('eke.users.ownedFailed')}`
     }
   }
 
@@ -330,13 +442,15 @@ export default function UsersPage({ initialStatus = '' }) {
     if (u.isActive) {
       const ok = await askConfirm({
         title: t('eke.users.deactivateTitle'),
-        message: t('eke.users.deactivateConfirm', { username: u.username }),
+        message: t('eke.users.deactivateConfirm', { username: u.username }) + (await ownedText(u)),
         confirmLabel: t('admin.deactivate'),
+        tone: 'primary', // geri açılabilir, silme değildir
       })
       if (!ok) return
     }
     try {
       await updateUser(u.id, { isActive: !u.isActive })
+      notifySaved(u.isActive ? 'admin.saved.disabled' : 'admin.saved.enabled', u.name)
       await reload()
     } catch (e) {
       setError(e.message)
@@ -347,48 +461,89 @@ export default function UsersPage({ initialStatus = '' }) {
   const onDelete = async (u) => {
     const ok = await askConfirm({
       title: t('admin.deleteTitle'),
-      message: `${t('admin.deleteConfirm', { username: u.username })} ${t('eke.users.deleteEffects')}`,
+      message: `${t('admin.deleteConfirm', { username: u.username })} ${t('eke.users.deleteEffects')}${await ownedText(u)}`,
       confirmLabel: t('common.delete'),
     })
     if (!ok) return
     try {
       await deleteUser(u.id)
+      notifySaved('admin.saved.deleted', u.name)
       await reload()
     } catch (e) {
       setError(e.message)
     }
   }
 
-  const visibleUsers = filterUsers(users, query, statusFilter)
+  const onAccountSaved = (user, created) => {
+    setModal(null)
+    if (!created) notifySaved('admin.saved.item', user.name)
+    else {
+      const { name } = user
+      const keys = roleKeysOf(user)
+      // Bu iki rol projeye üye olarak eklenmez, projeyle ilgili cümle yazılmaz.
+      const noProject = keys.some((k) => NO_PROJECT_ROLES.includes(k))
+      setNotice(
+        [
+          t(noProject ? 'admin.user.createdPlain' : 'admin.user.created', { name }),
+          keys.includes('pm') && t('admin.user.createdLead', { name }),
+        ]
+          .filter(Boolean)
+          .join(' '),
+      )
+      // Süzgeç yeni hesabı gizliyorsa kalkar.
+      if (!filterUsers([user], query, statusFilter, t, { role: roleFilter, roles }).length) {
+        setQuery('')
+        setStatusFilter('')
+        setRoleFilter('')
+      }
+      setNewRow(user.id || null)
+    }
+    reload()
+  }
+
+  const visibleUsers = filterUsers(users, query, statusFilter, t, { role: roleFilter, roles })
+  // Süzgeçte yalnız birinde bulunan roller, sunucunun sırasıyla.
+  const heldKeys = new Set([...users.flatMap(roleKeysOf), ...(roleFilter ? [roleFilter] : [])])
+  const filterRoles = [
+    ...roles.filter((r) => heldKeys.has(r.key)),
+    ...[...heldKeys].filter((k) => !roles.some((r) => r.key === k)).map((key) => ({ key })),
+  ]
+  const clearFilters = () => {
+    setQuery('')
+    setStatusFilter('')
+    setRoleFilter('')
+    searchRef.current?.focus()
+  }
   const accountActions = (user) => {
     const en = lang === 'en'
     const canChange = user.roleKey !== 'admin' && user.id !== currentUser?.id
     return [
-      {
-        key: 'edit',
-        label: en ? 'Edit Account' : 'Hesabı Düzenle',
-        onSelect: () => setModal({ mode: 'edit', user }),
-      },
       statusOf(user) === 'locked' && {
         key: 'unlock',
-        label: en ? 'Unlock Account' : 'Hesap Kilidini Aç',
-        onSelect: () => onUnlock(user.id),
+        label: en ? 'Unlock account' : 'Hesap kilidini aç',
+        onSelect: () => onUnlock(user),
       },
+      // Dizin hesabının parolası kurumundadır; kendi parolası "Hesabım" bölümünden değişir.
+      user.authProvider !== 'ldap' &&
+        user.id !== currentUser?.id && {
+          key: 'password',
+          label: t('admin.user.resetPassword'),
+          onSelect: () => openModal({ mode: 'password', user }),
+        },
       canChange && {
-        key: 'toggle',
+        key: user.isActive ? 'deactivate' : 'activate',
         label: user.isActive
           ? en
-            ? 'Deactivate Account'
-            : 'Hesabı Devre Dışı Bırak'
+            ? 'Deactivate account'
+            : 'Hesabı devre dışı bırak'
           : en
-            ? 'Activate Account'
-            : 'Hesabı Etkinleştir',
-        danger: user.isActive,
+            ? 'Activate account'
+            : 'Hesabı etkinleştir',
         onSelect: () => onToggleActive(user),
       },
       canChange && {
         key: 'delete',
-        label: en ? 'Delete Account' : 'Hesabı Sil',
+        label: en ? 'Delete account' : 'Hesabı sil',
         danger: true,
         separatorBefore: true,
         onSelect: () => onDelete(user),
@@ -397,38 +552,64 @@ export default function UsersPage({ initialStatus = '' }) {
   }
 
   return (
-    <div className="space-y-4">
+    <div className="gx-admin-page">
+      <div role="status" className="empty:hidden" data-testid="users-notice">
+        {notice && <AdminNote tone="ok">{notice}</AdminNote>}
+      </div>
       {error && (
-        <div
+        <AdminNote
+          tone="err"
           role="alert"
-          className="flex items-center justify-between gap-3 rounded-lg border border-rose-300 bg-rose-50 px-3 py-2 text-sm font-medium text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300"
+          action={
+            <Button size="sm" onClick={reload}>
+              {t('app.retry')}
+            </Button>
+          }
         >
-          <span>{error}</span>
-          <button type="button" className="btn-secondary btn-sm" onClick={reload}>
-            {t('app.retry')}
-          </button>
-        </div>
+          {error}
+        </AdminNote>
       )}
+      <AdminCount
+        unit="adp.count.users"
+        shown={visibleUsers.length}
+        total={users.length}
+        data-testid="users-count"
+      />
+      <AdminAction
+        data-testid="users-create"
+        onClick={() => openModal({ mode: 'create', user: null })}
+      >
+        {t('admin.newUser')}
+      </AdminAction>
 
       {/* Madde 38: bekleyen "sifremi unuttum" istekleri (rozet + liste). */}
-      <PasswordResetRequests onChanged={reload} />
+      <PasswordResetRequests
+        onChanged={(result) => {
+          if (result?.passwordFor)
+            setNotice(t('admin.user.passwordReset', { name: result.passwordFor }))
+          reload()
+        }}
+        roleKeyOf={(id) => users.find((u) => u.id === id)?.roleKey}
+      />
+
+      {renderOverview?.(users, roles, loading || !!error)}
 
       <div
-        className="flex flex-wrap items-center gap-2.5"
+        className="grid min-w-0 shrink-0 grid-cols-2 gap-2 lg:grid-cols-[minmax(0,1fr)_11rem_14rem]"
         role="search"
         aria-label={t('eke.users.filters')}
+        data-testid="users-toolbar"
       >
-        <input
-          type="search"
-          className="input min-w-[220px] flex-1 !py-1.5 text-sm"
+        <SearchInput
+          ref={searchRef}
+          className="col-span-2 min-w-0 lg:col-span-1"
           aria-label={t('eke.users.search')}
           placeholder={t('eke.users.search')}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           data-testid="users-search"
         />
-        <select
-          className="input !py-1.5 text-sm"
+        <Select
           aria-label={t('eke.users.statusFilter')}
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value)}
@@ -438,121 +619,133 @@ export default function UsersPage({ initialStatus = '' }) {
           <option value="active">{t('admin.active')}</option>
           <option value="inactive">{t('eke.users.disabled')}</option>
           <option value="locked">{t('admin.locked')}</option>
-        </select>
-        <button className="btn-primary" onClick={() => setModal({ mode: 'create', user: null })}>
-          {t('admin.newUser')}
-        </button>
+        </Select>
+        <Select
+          aria-label={t('admin.user.roleFilter')}
+          value={roleFilter}
+          onChange={(e) => setRoleFilter(e.target.value)}
+          data-testid="users-role-filter"
+        >
+          <option value="">{t('admin.user.allRoles')}</option>
+          {filterRoles.map((r) => (
+            <option key={r.key} value={r.key}>
+              {roleDisplayName(r.key, r.name, t)}
+            </option>
+          ))}
+        </Select>
       </div>
 
-      {loading ? (
-        <div className="card text-sm text-slate-500" role="status">
+      {loading && !users.length ? (
+        <p className="gx-wait px-4 text-[13px] text-ui-text-3" role="status">
           {t('admin.loading')}
-        </div>
+        </p>
+      ) : visibleUsers.length === 0 ? (
+        !error && (
+          <div className="card" data-testid="users-empty">
+            <EmptyState
+              illustration="search"
+              title={users.length === 0 ? t('admin.noLogs') : t('eke.users.noMatch')}
+              action={
+                (query.trim() || statusFilter || roleFilter) && (
+                  <Button data-testid="users-clear-filters" onClick={clearFilters}>
+                    {t('adp.audit.clear')}
+                  </Button>
+                )
+              }
+            />
+          </div>
+        )
       ) : (
-        <div className="card overflow-x-auto p-0">
-          <table className="w-full text-sm">
-            <thead className="border-b border-slate-200 text-left text-xs uppercase tracking-wide text-slate-400 dark:border-slate-800">
+        <AdminList>
+          <table className="gx-admin-table" data-testid="users-table">
+            <thead>
               <tr>
-                <th scope="col" className="px-4 py-3">
-                  {t('admin.username')}
+                <th scope="col">{t('admin.username')}</th>
+                <th scope="col">{t('admin.name')}</th>
+                <th scope="col" className="w-[36%]">
+                  {t('admin.user.roles')}
                 </th>
-                <th scope="col" className="px-4 py-3">
-                  {t('admin.name')}
-                </th>
-                <th scope="col" className="px-4 py-3">
-                  {t('admin.role')}
-                </th>
-                <th scope="col" className="px-4 py-3">
+                <th scope="col" className="w-28">
                   {t('admin.status')}
                 </th>
-                <th scope="col" className="px-4 py-3">
-                  {t('admin.actions')}
+                <th scope="col" className="w-24">
+                  <span className="sr-only">{t('admin.actions')}</span>
                 </th>
               </tr>
             </thead>
             <tbody>
-              {visibleUsers.length === 0 && (
-                <tr>
-                  <td className="px-4 py-4 text-slate-500" colSpan={5}>
-                    {users.length === 0 ? t('admin.noLogs') : t('eke.users.noMatch')}
-                  </td>
-                </tr>
-              )}
               {visibleUsers.map((u) => (
                 <tr
                   {...actionTarget}
                   key={u.id}
-                  className="border-b border-slate-100 last:border-0 dark:border-slate-800/60"
+                  data-testid={`users-row-${u.id}`}
+                  data-highlight={newRow === u.id ? '' : undefined}
                 >
-                  <td className="px-4 py-2.5 font-semibold text-slate-800 dark:text-slate-100">
+                  <td className="text-ui-text">
                     {u.username}
                     {u.authProvider === 'ldap' && (
-                      <span className="ml-2 text-xs font-normal text-slate-500">
-                        {t('admin.directoryAccount')}
-                      </span>
+                      <span className="ml-2 text-ui-text-3">{t('admin.directoryAccount')}</span>
                     )}
                   </td>
-                  <td className="px-4 py-2.5 text-slate-600 dark:text-slate-300">{u.name}</td>
-                  <td className="px-4 py-2.5 text-slate-600 dark:text-slate-300">
-                    {roleDisplayName(null, u.role, t)}
+                  <td className="text-ui-text-2">{u.name}</td>
+                  <td className="text-ui-text-2">
+                    <UserRoles names={userRoleNames(u, t, roles)} t={t} />
+                    {u.projectCount === 0 &&
+                      !roleKeysOf(u).some((k) => NO_PROJECT_ROLES.includes(k)) && (
+                        <span className="text-ui-text-3"> · {t('admin.user.noProject')}</span>
+                      )}
                   </td>
-                  <td className="px-4 py-2.5">
+                  <td className="text-ui-text-2">
                     <StatusBadge u={u} t={t} />
                   </td>
-                  <td className="px-4 py-2.5">
-                    <div className="flex flex-wrap gap-2">
-                      <ContextActions label={u.username} items={accountActions(u)} />
-                      <button
+                  <td data-side="">
+                    {/* Menüsü olmayan hesapta da kalem öbür satırlardakiyle aynı sütunda durur. */}
+                    <div className="grid grid-cols-[repeat(2,auto)] items-center justify-end gap-1 lg:grid-cols-[1fr_2rem] lg:justify-items-end">
+                      <RowButton
+                        icon={IconEdit}
+                        label={t('admin.edit')}
+                        name={u.username}
+                        data-testid={`users-edit-${u.id}`}
                         data-context-delegate=""
-                        className="btn-secondary !px-2.5 !py-1 text-xs"
                         title={u.authProvider === 'ldap' ? t('admin.directoryManaged') : undefined}
-                        onClick={() => setModal({ mode: 'edit', user: u })}
-                      >
-                        {t('admin.edit')}
-                      </button>
-                      {statusOf(u) === 'locked' && (
-                        <button
-                          className="btn-secondary !px-2.5 !py-1 text-xs"
-                          onClick={() => onUnlock(u.id)}
-                        >
-                          {t('admin.unlock')}
-                        </button>
-                      )}
-                      {u.roleKey !== 'admin' && (
-                        <button
-                          className="btn-secondary !px-2.5 !py-1 text-xs"
-                          onClick={() => onToggleActive(u)}
-                        >
-                          {u.isActive ? t('admin.deactivate') : t('admin.activate')}
-                        </button>
-                      )}
-                      {u.roleKey !== 'admin' && u.id !== currentUser?.id && (
-                        <button
-                          className="btn-ghost !px-2.5 !py-1 text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/30"
-                          onClick={() => onDelete(u)}
-                        >
-                          {t('admin.delete')}
-                        </button>
-                      )}
+                        onClick={() => openModal({ mode: 'edit', user: u })}
+                      />
+                      <ContextActions
+                        label={`${t('admin.actions')} · ${u.username}`}
+                        header={u.username}
+                        testId={`users-actions-${u.id}`}
+                        items={accountActions(u)}
+                      />
                     </div>
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
-        </div>
+        </AdminList>
       )}
 
-      {modal && (
-        <UserForm
-          mode={modal.mode}
+      {modal?.mode === 'password' && (
+        <TempPasswordDialog
           user={modal.user}
-          roles={roles}
+          submitLabel={t('admin.user.resetPassword')}
+          onSubmit={(password) => updateUser(modal.user.id, { password })}
           onClose={() => setModal(null)}
-          onSaved={() => {
+          onDone={() => {
+            setNotice(t('admin.user.passwordReset', { name: modal.user.name }))
             setModal(null)
             reload()
           }}
+        />
+      )}
+      {modal && modal.mode !== 'password' && (
+        <UserForm
+          mode={modal.mode}
+          user={modal.user}
+          presetRole={modal.presetRole}
+          roles={roles}
+          onClose={() => setModal(null)}
+          onSaved={(user) => onAccountSaved(user, modal.mode === 'create')}
         />
       )}
       {confirmDialog}

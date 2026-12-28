@@ -8,12 +8,14 @@ import useQuestionAvailability, {
   OPEN_QUESTION_EVENT,
   registerQueryQuestion,
 } from './useQuestionAvailability.js'
+import { windowTitle } from '../../utils/uiHeading.js'
 
 const QUESTION_LIMIT = 2000
 
 export default function QueryQuestion({ projectId, entity, navKey, viewerId, enabled, onUse }) {
   const { t, lang } = useLang()
   const privacyId = useId()
+  const formId = useId()
   const available = useQuestionAvailability(projectId, entity, viewerId, enabled)
   const [open, setOpen] = useState(false)
   const [question, setQuestion] = useState('')
@@ -79,8 +81,36 @@ export default function QueryQuestion({ projectId, entity, navKey, viewerId, ena
       <Button onClick={() => setOpen(true)} data-testid="query-question-open">
         {t('localAi.ask')}
       </Button>
-      <Modal open={open} title={t('localAi.ask')} onClose={close} persistent>
-        <form onSubmit={run} className="space-y-3">
+      <Modal
+        open={open}
+        title={windowTitle(t('localAi.ask'))}
+        onClose={close}
+        persistent
+        footer={
+          <>
+            <Button
+              type="submit"
+              form={formId}
+              variant="primary"
+              loading={busy}
+              disabled={!question.trim()}
+            >
+              {t('localAi.translateQuestion')}
+            </Button>
+            {q && (
+              <Button
+                onClick={() => {
+                  close()
+                  onUse(q)
+                }}
+              >
+                {t('localAi.useQuery')}
+              </Button>
+            )}
+          </>
+        }
+      >
+        <form id={formId} onSubmit={run} className="space-y-3">
           <label className="block text-sm font-semibold">
             {t('localAi.question')}
             <textarea
@@ -100,9 +130,6 @@ export default function QueryQuestion({ projectId, entity, navKey, viewerId, ena
           <p id={privacyId} className="text-xs text-ui-text-2">
             {t('localAi.questionPrivacy')}
           </p>
-          <Button type="submit" variant="primary" loading={busy} disabled={!question.trim()}>
-            {t('localAi.translateQuestion')}
-          </Button>
           {error && (
             <p role="alert" className="text-sm text-ui-err">
               {error.code === 'AI_CLEARANCE'
@@ -124,14 +151,6 @@ export default function QueryQuestion({ projectId, entity, navKey, viewerId, ena
               <p className="text-xs text-ui-text-2">
                 {t('localAi.previewCount', { total: result.total })}
               </p>
-              <Button
-                onClick={() => {
-                  close()
-                  onUse(q)
-                }}
-              >
-                {t('localAi.useQuery')}
-              </Button>
             </div>
           )}
         </form>

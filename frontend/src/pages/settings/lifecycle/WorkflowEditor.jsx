@@ -8,7 +8,7 @@
 // ============================================================================
 import { useLang } from '../../../context/LanguageContext.jsx'
 import { Badge, Button } from '../../../components/ui/index.js'
-import { roleDisplayName } from '../../../utils/roles.js'
+import { roleDisplayName, selectableRoles } from '../../../utils/roles.js'
 import { typeLabel } from '../../../utils/valueLabels.js'
 import { isDedicatedType } from '../../../utils/docTypeFeatures.js'
 import {
@@ -475,7 +475,7 @@ export default function WorkflowEditor({
                     <fieldset className="rounded border border-dashed border-ui-line p-2">
                       <legend className={SMALL}>{t('wf.edit.stateEditRoles')}</legend>
                       <div className="flex flex-wrap gap-x-3 gap-y-0.5">
-                        {(roles || []).map((r) => (
+                        {selectableRoles(roles, s.editRoles).map((r) => (
                           <Check
                             key={r.key}
                             checked={(s.editRoles || []).includes(r.key)}
@@ -635,7 +635,7 @@ export default function WorkflowEditor({
               <div className="mt-2">
                 <span className={SMALL}>{t('wf.edit.roles')}</span>
                 <div className="flex flex-wrap gap-x-4 gap-y-1">
-                  {(roles || []).map((r) => (
+                  {selectableRoles(roles, x.roles).map((r) => (
                     <Check
                       key={r.key}
                       checked={x.roles.includes(r.key)}

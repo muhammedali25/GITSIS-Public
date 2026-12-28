@@ -17,9 +17,9 @@ export function TraceabilityPage({ projectId: propProjectId }) {
   const effectiveProjectId = propProjectId || routeProjectId || activeProjectId
 
   return (
-    <div className="p-0 sm:p-2">
+    <div>
       <div className="gx-page-bar mb-3">
-        <h1 className="text-base font-bold">{t('mx.pageTitle')}</h1>
+        <h1 className="text-base font-bold tracking-tight text-ui-text">{t('mx.pageTitle')}</h1>
       </div>
       <TraceVisualsSection />
       {/* Artık undefined kalma şansı yok! */}

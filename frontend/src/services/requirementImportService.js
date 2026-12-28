@@ -19,6 +19,7 @@ export async function sendRequirementImport(
     selectedRows,
     fingerprint,
     documentId,
+    newDocument,
     changeNote,
   },
 ) {
@@ -28,6 +29,8 @@ export async function sendRequirementImport(
   body.append('type', type)
   // Yalnız içe aktarmada: yeni maddelerin ekleneceği belge (boşsa belgesiz).
   if (documentId) body.append('documentId', documentId)
+  // Satırların gireceği yeni doküman: { title, clearanceLevel, documentNumber?, cmsRequestId? }.
+  else if (newDocument) body.append('newDocument', JSON.stringify(newDocument))
   if (sheetName) body.append('sheetName', sheetName)
   if (encoding && encoding !== 'auto') body.append('encoding', encoding)
   if (delimiter && delimiter !== 'auto') body.append('delimiter', delimiter)

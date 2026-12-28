@@ -21,6 +21,8 @@ const MAX_LEN = 500
 
 // Varsayilan metinler SILME icindir; kilit acma / geri yukleme gibi silme
 // olmayan akislar `hint`, `placeholder`, `confirmLabel` ve `tone` ile ozellestirir.
+// `children` uyarının altına çizilir. `required` false ise gerekçe alanı hiç çizilmez ve
+// `onConfirm(null)` çağrılır (kişinin kendi taslağında silme).
 export default function ReasonModal({
   open,
   onClose,
@@ -37,6 +39,8 @@ export default function ReasonModal({
   // ve gerekcenin on-dolumu (ornegin kanit imhasinda ilk gerekce).
   ackLabel,
   initialReason = '',
+  required = true,
+  children,
 }) {
   const { t } = useLang()
   const reasonId = useId()
@@ -57,14 +61,14 @@ export default function ReasonModal({
   const submit = async () => {
     if (busy || confirmDisabled || (ackLabel && !ack)) return
     const clean = reason.trim()
-    if (clean.length < MIN_LEN) {
+    if (required && clean.length < MIN_LEN) {
       setError(t('delreason.tooShort', { n: MIN_LEN }))
       return
     }
     setBusy(true)
     setError('')
     try {
-      await onConfirm(clean)
+      await onConfirm(required ? clean : null)
     } catch (err) {
       setError(errorText(err, t, t('form.saveError')))
       setBusy(false)
@@ -77,6 +81,33 @@ export default function ReasonModal({
       open={open}
       onClose={busy ? () => {} : onClose}
       title={title || t('delreason.title')}
+      footer={
+        <>
+          <button
+            type="button"
+            onClick={submit}
+            disabled={
+              busy ||
+              confirmDisabled ||
+              (required && reason.trim().length < MIN_LEN) ||
+              (Boolean(ackLabel) && !ack)
+            }
+            className={tone === 'danger' ? 'btn-danger' : 'btn-primary'}
+            data-testid="reason-modal-confirm"
+          >
+            {confirmLabel || t('delreason.confirm')}
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={busy}
+            className="btn-secondary"
+            data-testid="reason-modal-cancel"
+          >
+            {t('form.cancel')}
+          </button>
+        </>
+      }
     >
       <div className="space-y-3">
         {itemLabel && (
@@ -87,29 +118,42 @@ export default function ReasonModal({
             {warning}
           </div>
         )}
-        <p className="text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-          {hint || t('delreason.hint')}
-        </p>
-        <div>
-          <label className="sr-only" htmlFor={reasonId}>
-            {t('delreason.label')}
-          </label>
-          <textarea
-            id={reasonId}
-            aria-describedby={`${reasonId}-minimum`}
-            value={reason}
-            onChange={(e) => setReason(e.target.value)}
-            rows={3}
-            maxLength={MAX_LEN}
-            placeholder={placeholder || t('reason.placeholder')}
-            disabled={busy}
-            data-testid="reason-modal-textarea"
-            className="input"
-          />
-          <p id={`${reasonId}-minimum`} className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-            {t('ux262.a.reasonMinimum', { n: MIN_LEN })}
-          </p>
-        </div>
+        {children}
+        {required && (
+          <>
+            <p className="text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+              {hint || t('delreason.hint')}
+            </p>
+            <div>
+              <label className="sr-only" htmlFor={reasonId}>
+                {t('delreason.label')}
+              </label>
+              <textarea
+                id={reasonId}
+                aria-describedby={`${reasonId}-minimum`}
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key !== 'Enter' || !(e.ctrlKey || e.metaKey)) return
+                  e.preventDefault()
+                  if (!e.repeat) submit()
+                }}
+                rows={3}
+                maxLength={MAX_LEN}
+                placeholder={placeholder || t('reason.placeholder')}
+                disabled={busy}
+                data-testid="reason-modal-textarea"
+                className="input"
+              />
+              <p
+                id={`${reasonId}-minimum`}
+                className="mt-1 text-xs text-slate-500 dark:text-slate-400"
+              >
+                {t('ux262.a.reasonMinimum', { n: MIN_LEN })}
+              </p>
+            </div>
+          </>
+        )}
         {ackLabel && (
           <label className="flex items-start gap-2 text-sm text-slate-700 dark:text-slate-200">
             <input
@@ -131,31 +175,6 @@ export default function ReasonModal({
             {error}
           </div>
         )}
-        <div className="ui-dialog-actions pt-1">
-          <button
-            type="button"
-            onClick={submit}
-            disabled={
-              busy ||
-              confirmDisabled ||
-              reason.trim().length < MIN_LEN ||
-              (Boolean(ackLabel) && !ack)
-            }
-            className={tone === 'danger' ? 'btn-danger' : 'btn-primary'}
-            data-testid="reason-modal-confirm"
-          >
-            {confirmLabel || t('delreason.confirm')}
-          </button>
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={busy}
-            className="btn-secondary"
-            data-testid="reason-modal-cancel"
-          >
-            {t('form.cancel')}
-          </button>
-        </div>
       </div>
     </Modal>
   )

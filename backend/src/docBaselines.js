@@ -48,9 +48,19 @@ import {
   DEFAULT_DOCUMENT_VERSION_LABEL,
 } from './chainCommon.js';
 import { userPermissions, permits } from './permissions.js';
+import { assertDocumentExport } from './documentExportAccess.js';
 import { componentKeyOf, REQUIREMENT_TYPE_KEY, TEST_TYPE_KEY } from './dataModel.js';
 import { computeItemsHash, integrityOfItems } from './baselines.js';
 import { assertOfficeRestoreAllowed, isNativeOffice, readOfficeArtifact } from './euroOfficeArtifact.js';
+import {
+  addOfficeNodes,
+  describeOfficeChanges,
+  nativeDocuments,
+  officeDeadline,
+  officeLines,
+  officeNode,
+  projectOfficeText,
+} from './officeText.js';
 import {
   captureDocumentItems,
   documentScope,
@@ -72,10 +82,13 @@ import { projectMembers } from './reviewCommon.js';
 import { assertEditableMany, liveLock } from './editLocks.js';
 import { recomputeStatusesBulk } from './cascade.js';
 import { softDeleteTx } from './softDelete.js';
+import { localStamp } from './localTime.js';
 import { isMeaningfulReason, normalizeReason } from './reason.js';
 import { setVersionMeta } from './versionMeta.js';
 import { writeRedline } from './redlineExport.js';
 import { qdmsGuardsFor } from './qdmsGuard.js';
+import { readableDocuments } from './documentHistory.js';
+import { isDocumentManager } from './documentRounds.js';
 
 const ldapSettings = createLdapSettingsService(prisma);
 const LABEL_KIND = 'docVersionLabel';
@@ -313,7 +326,8 @@ export function signatureSummary(roles, signatories, signatures) {
   const sigOf = new Map(signatures.map((s) => [`${s.meaning}|${s.signerId}`, s]));
   const required = roles.filter((r) => r.required).map((r) => r.key);
   const assigned = new Set(signatories.map((s) => s.meaning));
-  const missingMeanings = required.filter((k) => !assigned.has(k));
+  const missing = roles.filter((r) => r.required && !assigned.has(r.key));
+  const missingMeanings = missing.map((r) => r.key);
   const signed = signatories.filter((s) => sigOf.has(`${s.meaning}|${s.userId}`)).length;
   const rejected = signatures.filter((s) => s.decision === 'rejected').length;
   let status;
@@ -330,11 +344,185 @@ export function signatureSummary(roles, signatories, signatures) {
     rejected,
     required,
     missingMeanings,
+    missingMeaningLabels: missing.map(({ key, label, labelEn }) => ({ key, label, labelEn })),
   };
 }
 
-async function baselineView(s, { roles, items, names, withSignatures = true }) {
-  const integrity = integrityOfItems(items ?? (await itemsOf(prisma, s.id)));
+/**
+ * Süreçteki kişilerin adını okuyabileceği dokümanlar. Onaylayan ve yayımlayanın adı yalnız dokümanın
+ * sahibine, süreç katılımcısına ve yönetici rollerine açılır. Dokümanın bütününü okuyamayan kimse ad
+ * görmez (Geçmiş ekranıyla aynı koşul). Sorgu sayısı doküman sayısıyla artmaz.
+ */
+async function namedDocuments(req, docIds, db = prisma) {
+  const ids = [...new Set(docIds.filter(Boolean))];
+  if (!ids.length) return new Set();
+  const pid = req.params.pid;
+  const level = currentClearance() ?? 1;
+  const [docs, flows] = await Promise.all([
+    db.document.findMany({ where: { id: { in: ids }, projectId: pid } }),
+    db.qdmsProcess.findMany({
+      where: { documentId: { in: ids } },
+      select: {
+        documentId: true,
+        projectId: true,
+        clearanceLevel: true,
+        reviewerIds: true,
+        controllerIds: true,
+        approverId: true,
+        publisherId: true,
+      },
+    }),
+  ]);
+  const flowOf = new Map(flows.map((flow) => [flow.documentId, flow]));
+  const actor = actorOf(req);
+  const own = docs.filter((doc) => {
+    const flow = flowOf.get(doc.id);
+    if (flow && (flow.projectId !== pid || flow.clearanceLevel > level)) return false;
+    const participants = flow ? [...flow.reviewerIds, ...flow.controllerIds, flow.approverId, flow.publisherId] : [];
+    return isDocumentManager(req, doc) || participants.includes(actor);
+  });
+  if (!own.length) return new Set();
+  const access = req.projectAccess;
+  const cfg = { projectId: pid, level, membershipId: access?.memberId || Boolean(access?.oversight) };
+  return readableDocuments(db, own, cfg, await userPermissions(db, req));
+}
+
+function approverGate(req) {
+  const seen = new Map();
+  return (docId) => {
+    if (!docId) return false;
+    if (!seen.has(docId))
+      seen.set(
+        docId,
+        namedDocuments(req, [docId]).then((named) => named.has(docId)),
+      );
+    return seen.get(docId);
+  };
+}
+
+/** Sürümün onay kanıtı hangi alanda. Süreçten geçmeyen sürümde null. */
+const proofKey = (meta) =>
+  meta?.localApproval?.decision === 'approved' ? 'localApproval' : meta?.qdms ? 'qdms' : null;
+
+/** Süreçteki kişiler, adlarını görme hakkı olmayana kimlikle de verilmez. */
+function withoutPeople(rows) {
+  return rows.map((r) => {
+    const key = r.entityType === 'captureMeta' && ['localApproval', 'qdms'].find((k) => r.data?.[k]);
+    if (!key) return r;
+    const { approvedBy: _approver, approverId: _assigned, publisherId: _publisher, ...proof } = r.data[key];
+    return { ...r, data: { ...r.data, [key]: proof } };
+  });
+}
+async function withoutProcessPeople(rows, mayName) {
+  const proof = rows.some((r) => r.entityType === 'captureMeta' && (r.data?.localApproval || r.data?.qdms));
+  return !proof || (await mayName()) ? rows : withoutPeople(rows);
+}
+
+/**
+ * Genel sürüm uçlarının (`/snapshots`) satırları. Süreçten geçen doküman sürümünü yayımlayan ve ham
+ * onay kanıtındaki kişiler yalnız adları okuyabilene verilir. Proje kaydı olduğu gibi döner.
+ */
+export async function withoutVersionPeople(req, snapshots, db = prisma) {
+  const versions = snapshots.filter((s) => s.documentId);
+  if (!versions.length) return snapshots;
+  const named = await namedDocuments(
+    req,
+    versions.map((s) => s.documentId),
+    db,
+  );
+  const closed = versions.filter((s) => !named.has(s.documentId)).map((s) => s.id);
+  if (!closed.length) return snapshots;
+  const metas = await db.snapshotItem.findMany({
+    where: { snapshotId: { in: closed }, entityType: 'captureMeta' },
+    select: { snapshotId: true, data: true },
+  });
+  const processed = new Set(metas.filter((m) => proofKey(m.data)).map((m) => m.snapshotId));
+  return snapshots.map((s) =>
+    processed.has(s.id) ? { ...s, createdBy: null, ...(s.items && { items: withoutPeople(s.items) }) } : s,
+  );
+}
+
+/** Yayımlanan sürümün onayı. `names` verilmezse kişi adları boş kalır. */
+const approvalView = (approved, names) => ({
+  by: names?.get(approved.approvedBy) ?? null,
+  at: approved.approvedAt ?? null,
+  publishedBy: names?.get(approved.publisherId) ?? null,
+  revision: approved.revision ?? null,
+});
+
+/** Birçok sürümün onayı tek seferde: sürüm kimliği -> onay. Onay kanıtı olmayan sürüm yer almaz. */
+export async function versionApprovals(req, versions) {
+  const docOf = new Map(versions.filter((v) => v.documentId).map((v) => [v.id, v.documentId]));
+  if (!docOf.size) return new Map();
+  const metas = await prisma.snapshotItem.findMany({
+    where: { snapshotId: { in: [...docOf.keys()] }, entityType: 'captureMeta' },
+    select: { snapshotId: true, data: true },
+  });
+  const rows = metas.filter((m) => proofKey(m.data) === 'localApproval');
+  const named = await namedDocuments(
+    req,
+    rows.map((m) => docOf.get(m.snapshotId)),
+  );
+  const open = rows.filter((m) => named.has(docOf.get(m.snapshotId)));
+  const names = await userNames(
+    open.flatMap(({ data: { localApproval } }) => [localApproval.approvedBy, localApproval.publisherId]),
+  );
+  return new Map(rows.map((m) => [m.snapshotId, approvalView(m.data.localApproval, open.includes(m) ? names : null)]));
+}
+
+const PROCESS_LOG = /^(?:QDMS_|DOCUMENT_REVIEW_|DOCUMENT_CHANGE_|DOCUMENT_APPROV|BASELINE_CREATE$)/;
+const PROCESS_PEOPLE = new Set([
+  'reviewerIds',
+  'controllerIds',
+  'approverId',
+  'approverIds',
+  'approvedBy',
+  'publisherId',
+  'userIds',
+]);
+const parsedJson = (raw) => {
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * Değişiklik Geçmişi satırındaki ham değerler. Süreçte bekleyenlerin ve onay kanıtındaki kişilerin
+ * kimliği aynı kurala bağlıdır. İşlemi yapan kişi satırda kalır.
+ */
+export async function withoutLoggedPeople(req, rows) {
+  const subject = new Map();
+  for (const r of rows) {
+    if (!PROCESS_LOG.test(r.action) || !(r.oldValue || r.newValue)) continue;
+    subject.set(r, r.entityType === 'snapshot' ? (parsedJson(r.newValue)?.documentId ?? null) : r.entityId);
+  }
+  if (!subject.size) return rows;
+  const named = await namedDocuments(req, [...subject.values()]);
+  const strip = (raw) => {
+    if (typeof raw !== 'string' || !/^\s*[[{]/.test(raw)) return raw;
+    const value = parsedJson(raw);
+    return value && JSON.stringify(value, (key, inner) => (PROCESS_PEOPLE.has(key) ? undefined : inner));
+  };
+  return rows.map((r) =>
+    subject.has(r) && !named.has(subject.get(r))
+      ? { ...r, oldValue: strip(r.oldValue), newValue: strip(r.newValue) }
+      : r,
+  );
+}
+
+async function baselineView(s, { roles, items, names, withSignatures = true, mayName = null }) {
+  const frozen = items ?? (await itemsOf(prisma, s.id));
+  const integrity = integrityOfItems(frozen);
+  // Onay kanıtı yayımla birlikte yazılır. Eski sürümde yoktur, o zaman onay bilgisi de dönmez.
+  const meta = frozen.find((i) => i.entityType === 'captureMeta')?.data;
+  const proof = proofKey(meta);
+  const approved = proof === 'localApproval' ? meta.localApproval : null;
+  const processed = Boolean(proof);
+  const named = processed && Boolean(mayName && (await mayName(s.documentId)));
+  // Süreçten geçen sürümü yayımlayan kaydeder, o ad da aynı kurala bağlıdır.
+  const createdBy = processed && !named ? null : s.createdBy;
   const [signatories, signatures] = withSignatures
     ? await Promise.all([
         prisma.baselineSignatory.findMany({
@@ -344,7 +532,13 @@ async function baselineView(s, { roles, items, names, withSignatures = true }) {
         prisma.baselineSignature.findMany({ where: { snapshotId: s.id }, orderBy: { signedAt: 'asc' } }),
       ])
     : [[], []];
-  const nm = names ?? (await userNames([s.createdBy, ...signatories.map((x) => x.userId)]));
+  const nm =
+    names ??
+    (await userNames([
+      createdBy,
+      ...signatories.map((x) => x.userId),
+      ...(named && approved ? [approved.approvedBy, approved.publisherId] : []),
+    ]));
   const sigOf = new Map(signatures.map((x) => [`${x.meaning}|${x.signerId}`, x]));
   const sigView = (x) => ({
     id: x.id,
@@ -378,9 +572,10 @@ async function baselineView(s, { roles, items, names, withSignatures = true }) {
     clearanceLevel: s.clearanceLevel,
     restoredFromId: s.restoredFromId,
     createdAt: s.createdAt,
-    createdBy: s.createdBy,
-    createdByName: nm.get(s.createdBy) ?? null,
+    createdBy,
+    createdByName: nm.get(createdBy) ?? null,
     integrity,
+    approval: approved && approvalView(approved, named ? nm : null),
     signature: signatureSummary(roles, signatories, signatures),
     signatories: signatories.map((x) => ({
       id: x.id,
@@ -1007,8 +1202,14 @@ export async function documentDiff(req, pid, doc, fromRef, toRef) {
   const toSnap = to === 'live' ? null : await loadBaseline(req, pid, doc.id, to);
   const A = await sideOf(req, pid, doc, from, toSnap);
   const B = await sideOf(req, pid, doc, to, fromSnap);
+  // The content hashes of both sides are already taken. Only the comparison reads the file text.
+  const office = await projectOfficeText(prisma, pid, A.st, B.st, {
+    lang: req.query?.lang,
+    perms: await userPermissions(prisma, req),
+  });
   const { changes, summary } = diffStates(A.st, B.st);
-  return { from: A, to: B, changes, summary };
+  describeOfficeChanges(changes, office);
+  return { from: A, to: B, changes, summary, officeContent: office.get(doc.id) ?? null };
 }
 
 // ---------------------------------------------------------------------------
@@ -1541,7 +1742,8 @@ export function docBaselineRouter() {
       const project = await projectRow(pid);
       const roles = signatureRolesOf(project);
       const data = [];
-      for (const s of rows) data.push(await baselineView(s, { roles }));
+      const mayName = approverGate(req);
+      for (const s of rows) data.push(await baselineView(s, { roles, mayName }));
       const status = await documentBaselineStatus(req, pid, doc);
       const rev = await documentRevisionFromStatus(pid, doc, status);
       res.json({
@@ -1631,7 +1833,7 @@ export function docBaselineRouter() {
         const docs = await documentScope(tx, pid, doc.id, b.includeDescendants === true);
         if (await hasManagedDocument(tx, docs))
           throw bad(
-            'Doküman versiyonunu yalnızca konfigürasyon sorumlusu onaydan sonra kütüphaneye aktarabilir.',
+            'Doküman sürümünü yalnızca konfigürasyon sorumlusu onaydan sonra kütüphaneye aktarabilir.',
             409,
             'QDMS_MANAGED',
           );
@@ -1653,7 +1855,7 @@ export function docBaselineRouter() {
         await addSignatoriesTx(tx, req, pid, snap, signatories, roles);
         return { snap, warnings };
       });
-      const view = await baselineView(out.snap, { roles });
+      const view = await baselineView(out.snap, { roles, mayName: approverGate(req) });
       res.status(201).json({ ...view, warnings: out.warnings });
     }),
   );
@@ -1673,14 +1875,18 @@ export function docBaselineRouter() {
       const offset = Math.max(0, Number(req.query.offset) || 0);
       const limit = Math.min(Math.max(Number(req.query.limit) || 200, 1), PAGE_MAX);
       const page = list.slice(offset, offset + limit);
+      const sides = [d.from.st, d.to.st];
+      const lines = req.query.parallel === '1' ? sides.map((st) => versionLines(st, doc.id)) : null;
+      // Two empty pages would read as two empty versions of a Word file.
+      const readable =
+        lines && (lines.some((l) => l.length) || !sides.some((st) => isNativeOffice(st.documents.get(doc.id))));
       res.json({
         documentId: doc.id,
         from: d.from.meta,
         to: d.to.meta,
         identical: d.changes.length === 0,
-        ...(req.query.parallel === '1' && {
-          parallel: parallelPage(versionLines(d.from.st, doc.id), versionLines(d.to.st, doc.id), d.changes, req.query),
-        }),
+        ...(d.officeContent && { officeContent: d.officeContent }),
+        ...(readable && { parallel: parallelPage(...lines, d.changes, req.query) }),
         summary: d.summary,
         total: list.length,
         offset,
@@ -1701,6 +1907,7 @@ export function docBaselineRouter() {
         throw bad('Çıktı biçimi (format) docx, html veya xlsx olmalıdır.', 400, 'INVALID_FORMAT');
       const lang = String(req.query?.lang || 'tr') === 'en' ? 'en' : 'tr';
       const doc = await loadDoc(pid, req.params.docId);
+      await assertDocumentExport(prisma, req, doc.id);
       const d = await documentDiff(req, pid, doc, req.query.from, req.query.to);
       const project = await projectRow(pid);
       let marking = 1;
@@ -1755,7 +1962,20 @@ export function docBaselineRouter() {
       const items = await itemsOf(prisma, s.id);
       const st = stateFromItems(items);
       const project = await projectRow(pid);
-      const view = await baselineView(s, { roles: signatureRolesOf(project), items });
+      const view = await baselineView(s, { roles: signatureRolesOf(project), items, mayName: approverGate(req) });
+      const capturedNodes = st.nodes.size;
+      const office = [];
+      const deadline = officeDeadline();
+      // The signature window needs no file text.
+      for (const d of req.query?.text === '0' ? [] : nativeDocuments(st)) {
+        const { status, lines } = await officeLines(prisma, pid, d, req.query?.lang, deadline);
+        office.push(status);
+        addOfficeNodes(
+          st,
+          d,
+          lines.map((line, i) => officeNode(d, i, line)),
+        );
+      }
       const outline = [...st.nodes.values()]
         .sort((a, b) => a.order - b.order)
         .map((n) => {
@@ -1786,8 +2006,11 @@ export function docBaselineRouter() {
         ...view,
         documents: [...st.documents.values()].sort((a, b) => (a.position ?? 0) - (b.position ?? 0)),
         outline,
+        ...(office.length && {
+          officeContent: ['unavailable', 'spreadsheet'].find((status) => office.includes(status)) ?? 'text',
+        }),
         counts: {
-          nodes: st.nodes.size,
+          nodes: capturedNodes,
           requirements: [...st.items.values()].filter((i) => i.entityType === 'requirement').length,
           tests: [...st.items.values()].filter((i) => i.entityType === 'testcase').length,
           links: [...st.links.values()].filter((l) => !l.external).length,
@@ -1831,7 +2054,7 @@ export function docBaselineRouter() {
         offset,
         limit,
         nextOffset: offset + rows.length < total ? offset + rows.length : null,
-        data: rows,
+        data: await withoutProcessPeople(rows, () => approverGate(req)(s.documentId)),
       });
     }),
   );
@@ -1878,7 +2101,8 @@ export function docBaselineRouter() {
       const list = await validateSignatories(pid, roles, req.body?.signatories);
       if (!list.length) throw bad('İmzacı listesi (signatories) boş olamaz.', 400, 'INVALID_FIELD');
       const created = await projectTx(pid, (tx) => addSignatoriesTx(tx, req, pid, s, list, roles));
-      res.status(201).json({ added: created.length, ...(await baselineView(s, { roles })) });
+      const view = await baselineView(s, { roles, mayName: approverGate(req) });
+      res.status(201).json({ added: created.length, ...view });
     }),
   );
 
@@ -1910,7 +2134,8 @@ export function docBaselineRouter() {
           message: `Baseline imzacısı kaldırıldı (${slot.meaningLabel}): “${s.name}”.`,
         });
       });
-      res.json(await baselineView(s, { roles: signatureRolesOf(await projectRow(pid)) }));
+      const roles = signatureRolesOf(await projectRow(pid));
+      res.json(await baselineView(s, { roles, mayName: approverGate(req) }));
     }),
   );
 
@@ -2018,7 +2243,7 @@ export function docBaselineRouter() {
         return { sig, summary };
       });
       res.status(201).json({
-        ...(await baselineView(s, { roles })),
+        ...(await baselineView(s, { roles, mayName: approverGate(req) })),
         newSignature: {
           id: out.sig.id,
           meaning,
@@ -2176,7 +2401,7 @@ export function docBaselineRouter() {
                 where: { projectId: pid, id: { in: scopeIds.filter((x) => x !== doc.id) } },
               })
             : [];
-        const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+        const stamp = localStamp();
         const safety = await writeDocumentBaseline(tx, req, pid, [...docs, ...extra], {
           kind: 'safety',
           name: `Guvenlik kopyasi: ${doc.code} ${stamp}`.slice(0, 200),
@@ -2188,10 +2413,24 @@ export function docBaselineRouter() {
         // 2) Ana hat: tasima ve yeniden olusturma (baseline DFS sirasiyla; ust once)
         let moved = 0;
         let recreated = 0;
+        const codeOf = new Map([...docs, ...extra].map((d) => [d.id, d.code]));
         const moveNode = async (m) => {
-          await tx.documentNode.update({
-            where: { id: m.liveNodeId },
-            data: { documentId: m.toDocumentId, parentNodeId: m.toParentNodeId, sortKey: m.sortKey },
+          const old = liveById.get(m.liveNodeId);
+          const place = { parentNodeId: m.toParentNodeId, sortKey: m.sortKey };
+          await tx.documentNode.update({ where: { id: m.liveNodeId }, data: { documentId: m.toDocumentId, ...place } });
+          // Kayıtsız kalırsa geçmişe bakma bu içeriği bugünkü yerinde gösterir. Eski doküman için de geçerli
+          // olsun diye ayrılma satırından önce yazılır.
+          await audit(tx, pid, {
+            action: 'NODE_MOVE',
+            entityType: 'document-node',
+            entityId: m.liveNodeId,
+            textId: codeOf.get(m.toDocumentId),
+            actor,
+            reason,
+            field: 'parentNodeId,sortKey',
+            oldValue: JSON.stringify({ parentNodeId: old.parentNodeId, sortKey: old.sortKey }),
+            newValue: JSON.stringify(place),
+            message: `Taşıma geri alındı, içerik eski yerine döndü (${codeOf.get(m.toDocumentId)}).`,
           });
           if (m.fromDocumentId !== m.toDocumentId)
             await audit(tx, pid, {
@@ -2200,7 +2439,7 @@ export function docBaselineRouter() {
               entityId: m.fromDocumentId,
               actor,
               reason,
-              oldValue: auditValue({ nodeId: m.liveNodeId }),
+              oldValue: JSON.stringify({ nodeId: m.liveNodeId }),
               message: 'Baseline geri yüklemesiyle blok belgeden taşındı.',
             });
           moved++;
@@ -2250,7 +2489,8 @@ export function docBaselineRouter() {
             textId: target.code,
             actor,
             reason,
-            newValue: auditValue({ moved: movedHere, recreated: recreatedHere }),
+            // Kesilirse JSON bozulur, geçmiş geri gelen içeriği bulamaz.
+            newValue: JSON.stringify({ moved: movedHere, recreated: recreatedHere }),
             message: `Belge ana hattı baseline’a döndürüldü (${target.code}). ${movedHere.length} düğüm taşındı, ${recreatedHere.length} düğüm yeniden oluşturuldu.`,
           });
         }

@@ -7,8 +7,6 @@ export const requirementTableLabels = {
     semicolon: 'Noktalı virgül',
     tab: 'Sekme',
     decoded: 'Okunan kodlama',
-    selectNew: 'Yalnızca yeni kayıtları seç',
-    selectUpdates: 'Yalnızca güncellemeleri seç',
     save: 'Eşleştirmeyi bu tarayıcıda kaydet',
     restore: 'Kayıtlı eşleştirmeyi uygula',
     saved: 'Bu proje için eşleştirme kaydedildi.',
@@ -21,7 +19,7 @@ export const requirementTableLabels = {
     sheet: 'Çalışma sayfası',
     optional: 'Otomatik seçim',
     workbook:
-      'Seçilen sayfanın hücre değerleri alınır. Gizli ve filtrelenmiş satırlar seçime dahildir. Görseller, biçimlendirme, açıklamalar ve açılır liste kuralları aktarılmaz.',
+      'Seçilen sayfanın hücre değerleri alınır. Gizli ve süzülmüş satırlar seçime dahildir. Görseller, biçimlendirme, açıklamalar ve açılır liste kuralları aktarılmaz.',
   },
   en: {
     encoding: 'CSV character encoding',
@@ -31,8 +29,6 @@ export const requirementTableLabels = {
     semicolon: 'Semicolon',
     tab: 'Tab',
     decoded: 'Detected encoding',
-    selectNew: 'Select new records only',
-    selectUpdates: 'Select updates only',
     save: 'Save mapping in this browser',
     restore: 'Apply saved mapping',
     saved: 'Mapping saved for this project.',

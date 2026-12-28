@@ -6,9 +6,10 @@
 //    POST   /ingestions                    { sourceDocumentId, previousDocumentId?, ruleSetId? | rules?, tableMaps? } -> oneri
 //    POST   /ingestion/tables              { sourceDocumentId } -> belgedeki baslikli tablolar + sutun rol onerisi (2.2)
 //    GET    /ingestions                    oneri listesi (aday maddeler olmadan; sinirli)
-//    GET    /ingestions/:id                oneri + aday maddeler
+//    GET    /ingestions/:id                oneri + aday maddeler + purposeOptions
 //    PATCH  /ingestions/:id/candidates     { ops:[...], expectedVersion? } ayiklama
 //    POST   /ingestions/:id/commit         { typeKey?, title?, code?, clearanceLevel?, versionLabel?, undecided? }
+//      Yalnız yeni hedefte: purposeKey?, purposeLanguage?, purposePeriod?, purposeMapping? (sectionKey -> aday ID | null)
 //    DELETE /ingestions/:id                oneriyi at (status=discarded)
 //
 //  Akis: kutuphanedeki dosyanin KARARLI metni (extractedText) clauseSplitter
@@ -27,7 +28,8 @@ import { documentClassFor } from './documentClassification.js';
 import { recordImportTx } from './importUndoRecord.js';
 import express from 'express';
 import { createHash } from 'node:crypto';
-import { decodeEntities } from './richText.js';
+import { decodeEntities, richPlainText } from './richText.js';
+import { titleRepeatsText } from './itemTitle.js';
 import { logger } from './logger.js';
 import {
   prisma,
@@ -45,6 +47,9 @@ import {
 } from './chainCommon.js';
 import { splitClauses, normalizeForMatch, deriveTitle, classifyText, describeTables } from './clauseSplitter.js';
 import { runExtractTask } from './extractWorker.js';
+import { proposalSource } from './importCover.js';
+import { frontMatterSummary, ingestionSource, updateFrontMatter } from './ingestionFrontMatter.js';
+import { importCoverFields } from './wordCover.js';
 import { EXTRACT_LIMITS } from './documentText.js';
 import { getOcrProvider, needsOcr } from './textProviders.js';
 import { canReplaceText, loadDocForOcr, requestOcr, ocrResultOf } from './ocrJobs.js';
@@ -56,6 +61,7 @@ import {
   siblings,
   createCustomDocumentTypeTx,
   ensureRulesAfterPlacementTx,
+  deleteNodeSubtreeTx,
   assertNarrativeEditable,
   narrativeLocks,
   assertNodeKindAllowed,
@@ -65,12 +71,36 @@ import {
 import { assertEditable, assertEditableMany } from './editLocks.js';
 import { revisionDocumentForWrite } from './revisionDocument.js';
 import { notifyAppendixRevisionTx } from './documentAppendix.js';
-import { headingForWrite, matchHeadings } from './ingestionHeadings.js';
-import { keyAfter } from './sortKey.js';
+import { headingForWrite, markDocumentTitle, matchHeadings, withDocumentTitle } from './ingestionHeadings.js';
+import {
+  blockKind,
+  blockLabel,
+  candidateKeys,
+  isUntouched,
+  plainKey,
+  plainTextKey,
+  richFileIds,
+  sameRichKey,
+  sameStoredKeys,
+  storedKeys,
+  storedPreview,
+  writtenDigests,
+  writtenNow,
+} from './revisionRich.js';
+import { filterReadableTypes } from './documentTypeAccess.js';
+import { storePurpose } from './documentPurpose.js';
+import {
+  assertPurposeType,
+  matchIngestionSections,
+  purposeDocumentType,
+  purposeOptions,
+  requestedIngestionPurpose,
+} from './ingestionPurpose.js';
+import { keyAfter, keyBetween } from './sortKey.js';
 import { createTestCaseTx } from './itemCreate.js';
 import { validateAndMergeAttributes } from './attributes.js';
-import { nextTextIdBatch } from './idGen.js';
-import { nextTdk28Ids } from './tdk28.js';
+import { nextTextIdBatch, registerTextId, validateClientTextId } from './idGen.js';
+import { documentRequirementIds, nextTdk28Ids } from './tdk28.js';
 import { componentKeyOf, currentModel, setCurrentModel } from './dataModel.js';
 import {
   captureRevisionScope,
@@ -81,8 +111,12 @@ import {
 import { withAccessScope } from './access.js';
 import { markSuspectForContentChange } from './versioning.js';
 import { recomputeStatusesBulk } from './cascade.js';
-import { wordDiff } from './wordDiff.js';
+import { dice, wordDiff } from './wordDiff.js';
 import { itemUpdater } from './itemUpdaters.js';
+import { assertReviewReasonTx } from './changeNotePolicy.js';
+import { optionalChangeNote } from './reason.js';
+import { shortCodeFromTitle } from './shortCode.js';
+import { recordRevisionTx, revisionSnapshot } from './revisionUndo.js';
 import { computeImpact } from './impactEngine.js';
 import { allowedTypes, permits, userPermissions } from './permissions.js';
 import { createDraftChangeRequest } from './changeRequests.js';
@@ -108,6 +142,11 @@ import { prepareCmsNumber, consumeCmsNumber } from './cmsNumbers.js';
 import { planPictures } from './ingestionPictures.js';
 import { effective, sourceInventory, transferPlan, transferSummary, UNDECIDED_MODES } from './ingestionTransfer.js';
 import { testRevisionRows } from './ingestionTestRows.js';
+import { appendicesFor, readWorkbookSource } from './xlsxAppendices.js';
+import { newTadCandidates, prepareTadOutline, repairTad, syncImportedTadTx, tadPosition } from './tadImport.js';
+import { tadHeadingDefs } from './tadFields.js';
+import { nextTadId } from './tadCategories.js';
+import { normalizeTestDefinition } from './testRuns.js';
 import { reviewTests, applyTestRevision } from './ingestionTestRevision.js';
 
 export const INGEST_MAX_CANDIDATES = 5000;
@@ -159,8 +198,8 @@ async function resolveBaseRules(db, pid, body, previous) {
 }
 
 /** Özel kurallar ve büyük belgeler zaman ve bellek sınırıyla işçi sürecinde ayrıştırılır. */
-export async function runSplit(text, hints, rules) {
-  const opts = { lineMeta: hints.lineMeta, pageStarts: hints.pageStarts, maxCandidates: INGEST_MAX_CANDIDATES };
+export async function runSplit(text, hints, rules, xlsx = false) {
+  const opts = { lineMeta: hints.lineMeta, pageStarts: hints.pageStarts, maxCandidates: INGEST_MAX_CANDIDATES, xlsx };
   try {
     if (!rules && text.length < 65536 && (opts.lineMeta?.length || 0) < 1000) return splitClauses(text, opts);
     return await runExtractTask(
@@ -191,6 +230,10 @@ async function ensureCapturedAttributes(tx, pid, candidates, actor, entityType =
     where: { projectId: pid, key: { in: [...keys] } },
   });
   const have = new Map(existing.map((d) => [d.key, d]));
+  // A custom TAD heading belongs to its case, not the project's attribute catalogue.
+  if (entityType === 'testcase' && candidates.some((c) => c.tad)) {
+    for (const def of tadHeadingDefs) if (keys.has(def.key) && !have.has(def.key)) have.set(def.key, def);
+  }
   for (const def of existing) {
     if (def.entityType !== 'both' && def.entityType !== entityType) {
       throw bad(
@@ -252,10 +295,15 @@ async function withRevisionLock(pid, view) {
 }
 
 const publicSummary = ({
+  frontMatter: _frontMatter,
   _docxSourceDigest,
+  _xlsxSourceDigest,
   _targetDigest,
   _revisionReadScope,
   _revisionDiscardReason,
+  _richKeys,
+  _richWritten,
+  _storedKeys,
   ...summary
 } = {}) => summary;
 const proposalView = (p, { withCandidates = false } = {}) => ({
@@ -271,6 +319,7 @@ const proposalView = (p, { withCandidates = false } = {}) => ({
   captureRuleSetVersion: p.captureRuleSetVersion ?? null,
   summary: {
     ...publicSummary(p.summary),
+    ...(withCandidates && p.summary?.frontMatter ? { frontMatter: p.summary.frontMatter } : {}),
     ...(withCandidates && p.summary?.rich && !p.summary.transfer && p.candidates
       ? transferSummary(p.candidates, { warnings: p.summary.rich.warnings })
       : {}),
@@ -282,7 +331,7 @@ const proposalView = (p, { withCandidates = false } = {}) => ({
   updatedAt: p.updatedAt,
   committedAt: p.committedAt,
   committedBy: p.committedBy,
-  ...(withCandidates ? { candidates: p.candidates } : {}),
+  ...(withCandidates ? { candidates: p.candidates, purposeOptions: purposeOptions(p) } : {}),
 });
 
 function summarize(candidates, extra = {}) {
@@ -387,6 +436,7 @@ const unverifiedDocx = () => ({ warnings: ['DOCX_RICH_UNVERIFIED'], units: [] })
  */
 async function textAndHints(file) {
   const text = String(file.extractedText || '');
+  if (file.ext === '.xlsx') return { text, hints: { workbook: await readWorkbookSource(file) } };
   const hints = await structureHints(file, text);
   const hiddenMismatch = hints.freshHints?.rich?.warnings?.includes('DOCX_HIDDEN_CONTENT');
   const hiddenError = () =>
@@ -425,20 +475,6 @@ const tokensOf = (s) =>
   normalizeForMatch(s)
     .split(' ')
     .filter((w) => w.length > 1);
-function dice(a, b) {
-  if (!a.length || !b.length) return 0;
-  const B = new Map();
-  for (const w of b) B.set(w, (B.get(w) || 0) + 1);
-  let common = 0;
-  for (const w of a) {
-    const n = B.get(w);
-    if (n) {
-      common += 1;
-      B.set(w, n - 1);
-    }
-  }
-  return (2 * common) / (a.length + b.length);
-}
 /** a'nin kelimelerinin b icinde bulunma orani. */
 function containment(a, b) {
   if (!a.length) return 0;
@@ -487,6 +523,7 @@ async function previousItems(db, docId) {
           text_id: true,
           type: true,
           title: true,
+          plannedVerificationMethod: true,
           description: true,
           clearanceLevel: true,
           locked: true,
@@ -502,6 +539,7 @@ async function previousItems(db, docId) {
     clauseNo: n.clauseNo || n.requirement?.attributes?.[CLAUSE_NO_ATTRIBUTE] || '',
     text: n.kind === 'heading' ? n.heading || '' : n.requirement ? n.requirement.description : n.body || '',
     section: n.parentNodeId ? normalizeForMatch(byId.get(n.parentNodeId)?.heading || '') : '',
+    sectionTitle: n.parentNodeId ? byId.get(n.parentNodeId)?.heading || '' : '',
   }));
 }
 
@@ -544,8 +582,11 @@ function requireSameTarget(proposal, items) {
  * (3) benzerlik >= threshold (Dice, kelime), (4) bolme: onceki madde birden cok yeni adaya,
  * (5) birlestirme: birden cok onceki madde tek adaya. Eslesen ama bolumu (ust baslik) degisen
  * madde `moved: true` tasir. Degisen her madde kelime duzeyi fark (wordDiff) icerir.
+ *
+ * Tablo ve gorsel tasiyan bloklar icerik anahtariyla karsilastirilir (revisionRich.js). `keys`: adaylarin,
+ * `stored`: saklanan bloklarin anahtari. `written`: son aktarimin yazdigi icerik; elle degisen blok bundan anlasilir.
  */
-function computeDiff(candidates, prev, { threshold = REVISION_SIMILARITY } = {}) {
+function computeDiff(candidates, prev, { threshold = REVISION_SIMILARITY, keys = {}, stored = {}, written = {} } = {}) {
   if (!Number.isFinite(threshold) || threshold <= 0 || threshold > 1)
     throw bad('Benzerlik eşiği 0’dan büyük ve en fazla 1 olmalıdır.', 400, 'INVALID_FIELD');
   const items = prev.filter((p) => p.node.kind !== 'heading' && !p.node.attributes?.sourceRemoved);
@@ -556,19 +597,50 @@ function computeDiff(candidates, prev, { threshold = REVISION_SIMILARITY } = {})
   for (const p of items) {
     p.tokens = tokensOf(flat(p.text));
     if (p.clauseNo) index(byNo, matchKey(p.clauseNo), p);
-    index(byText, matchKey('', flat(p.text)), p);
+    // Yalniz gorsel tasiyan blokta metin yoktur; bos metin eslesme sayilmaz.
+    const text = flat(p.text);
+    if (text) index(byText, matchKey('', text), p);
   }
   const matched = new Set();
   const counts = { new: 0, changed: 0, unchanged: 0, removed: 0, moved: 0, renumbered: 0, split: 0, merged: 0 };
   const eligible = (c) =>
     !(c.classification === 'heading' && !c.decision) && c.decision !== 'heading' && c.decision !== 'reject';
   const open = [];
+  const keyOf = (c) => (c.rich?.state === 'ready' ? (keys[c.id] ?? null) : null);
+  // Kaynagi tam okunamayan aday tabloyu ya da gorseli tasimaz; saklanan icerigin yerine yazilamaz.
+  const incomplete = (c) =>
+    Boolean(c.rich) && (c.rich.state !== 'ready' || (!keyOf(c) && Boolean(c.rich.images || c.rich.tables)));
+  const compareRich = (c, p) => {
+    const key = keyOf(c);
+    const old = stored[p.node.id] ?? null;
+    if (!key && !old) return null;
+    const lost = incomplete(c);
+    if (sameRichKey(key ?? (lost ? null : plainTextKey(c.text)), old ?? plainKey(p.text))) return { same: true };
+    let review = null;
+    if (old) {
+      if (lost || (!key && /<(?:table|img)\b/i.test(p.text))) review = 'partial';
+      else if (!isUntouched(p, written)) review = 'edited';
+    }
+    return {
+      same: false,
+      detail: { review, previousPreview: storedPreview(p.text), previousImages: richFileIds(p.text).slice(0, 10) },
+    };
+  };
   const setMatch = (c, p, how) => {
     matched.add(p.node.id);
     // Normalisation is useful for locating a clause but would equate ≤ with ≥,
     // +40 with -40 and engineering units such as mV and MV.
-    const same =
+    const methodChanged = Boolean(
+      ['sgd-row', 'sgd-number'].includes(c.rule) &&
+      c.plannedVerificationMethod &&
+      p.node.requirement &&
+      p.clauseNo === c.clauseNo &&
+      p.node.requirement.plannedVerificationMethod !== c.plannedVerificationMethod,
+    );
+    const sameText =
       decodeEntities(flat(p.text)).replace(/\s+/g, ' ').trim() === String(c.text).replace(/\s+/g, ' ').trim();
+    const rich = compareRich(c, p);
+    const same = (rich ? rich.same : sameText) && !methodChanged;
     const section = normalizeForMatch(c.section || '');
     const moved = Boolean(p.section && section && p.section !== section);
     const renumbered = Boolean(
@@ -581,12 +653,19 @@ function computeDiff(candidates, prev, { threshold = REVISION_SIMILARITY } = {})
       requirementId: p.node.requirementId,
       textId: p.node.requirement?.text_id ?? null,
       previousClauseNo: p.clauseNo || '',
+      ...(methodChanged
+        ? { methodChanged, previousMethod: p.node.requirement.plannedVerificationMethod, sameText }
+        : {}),
       ...(moved ? { moved: true } : {}),
       ...(renumbered ? { renumbered: true } : {}),
-      ...(how === 'similarity' ? { similarity: Math.round(dice(tokensOf(c.text), p.tokens) * 100) / 100 } : {}),
+      ...(how === 'similarity'
+        ? { similarity: Math.min(0.99, Math.round(dice(tokensOf(c.text), p.tokens) * 100) / 100) }
+        : {}),
+      ...(rich?.same ? { keepContent: true } : {}),
+      ...(rich?.detail ? { rich: rich.detail } : {}),
       previousText: same ? undefined : flat(p.text).slice(0, 2000),
       ...(!same && (flat(p.text).length > 20000 || c.text.length > 20000) ? { diffTruncated: true } : {}),
-      ...(same
+      ...(same || rich
         ? {}
         : { wordDiff: wordDiff(flat(p.text).slice(0, 20000), String(c.text).slice(0, 20000), { html: false }) }),
       locked: Boolean(p.node.requirement?.locked),
@@ -597,6 +676,7 @@ function computeDiff(candidates, prev, { threshold = REVISION_SIMILARITY } = {})
   for (const c of candidates) {
     if (eligible(c) && c.fullClauseNo) index(incoming, matchKey(c.fullClauseNo), c);
   }
+  let ranks;
   const headingReview = matchHeadings(candidates, prev);
   let ambiguous = headingReview.ambiguous;
   if (headingReview.changes.length) counts.headingChanges = headingReview.changes;
@@ -613,12 +693,19 @@ function computeDiff(candidates, prev, { threshold = REVISION_SIMILARITY } = {})
     c.retainedNodeIds = kept.filter((id) => itemIds.has(id));
     for (const id of c.retainedNodeIds) matched.add(id);
   }
+  const decided = new Map(candidates.map((c) => [c.id, c.diff?.nodeId]));
+  for (const c of candidates) c.diff = null;
+  matchByContent();
   for (const c of candidates) {
-    c.diff = null;
+    if (c.diff) continue;
     if (!eligible(c)) {
       // Rejecting a proposed replacement keeps the old placement and its links.
       if (c.decision === 'reject' && !c.retainedNodeIds.length) {
-        const keep = (c.fullClauseNo && byNo.get(matchKey(c.fullClauseNo))) || byText.get(matchKey('', c.text));
+        const key = keyOf(c);
+        const keep =
+          (c.fullClauseNo && byNo.get(matchKey(c.fullClauseNo))) ||
+          byText.get(matchKey('', c.text)) ||
+          (key && items.find((p) => !matched.has(p.node.id) && sameRichKey(key, stored[p.node.id])));
         if (keep) matched.add(keep.node.id);
       }
       continue;
@@ -636,7 +723,8 @@ function computeDiff(candidates, prev, { threshold = REVISION_SIMILARITY } = {})
       continue;
     }
     const t = byText.get(matchKey('', c.text));
-    if (t === null) {
+    // Ayni metinli tablolarin fazlasi belirsiz degil, yenidir: esleri icerik anahtariyla zaten bulundu.
+    if (t === null && !(keyOf(c) && !noKey)) {
       c.diff = { status: 'new', ambiguous: true };
       ambiguous++;
       continue;
@@ -683,7 +771,6 @@ function computeDiff(candidates, prev, { threshold = REVISION_SIMILARITY } = {})
   }
   // (4) birlestirme: birden cok onceki madde tek adayda
   const mergedAway = new Map();
-  let outlineRank;
   for (const c of remaining) {
     const ct = tokensOf(c.text);
     const parts = rest().filter((p) => p.tokens.length >= 3 && containment(p.tokens, ct) >= 0.8);
@@ -696,13 +783,10 @@ function computeDiff(candidates, prev, { threshold = REVISION_SIMILARITY } = {})
     )
       continue;
     // Keep the first placement in document order. UUID order is only for the target digest.
-    if (!outlineRank) {
-      const outline = buildOutline(prev.map((p) => p.node));
-      outlineRank = new Map(outline.map((node, i) => [node.id, i]));
-    }
-    if (parts.some((p) => !outlineRank.has(p.node.id)))
+    const rank = outlineRank();
+    if (parts.some((p) => !rank.has(p.node.id)))
       throw bad('Birleştirilecek maddelerin sırası doğrulanamadı.', 409, 'REVISION_AMBIGUOUS');
-    parts.sort((a, b) => outlineRank.get(a.node.id) - outlineRank.get(b.node.id));
+    parts.sort((a, b) => rank.get(a.node.id) - rank.get(b.node.id));
     setMatch(c, parts[0], 'merge');
     if (c.diff.previousText === undefined) counts.unchanged -= 1;
     else counts.changed -= 1;
@@ -745,9 +829,22 @@ function computeDiff(candidates, prev, { threshold = REVISION_SIMILARITY } = {})
       requirementId: p.node.requirementId,
       textId: p.node.requirement?.text_id ?? null,
       clauseNo: p.clauseNo || '',
-      text: flat(p.text).slice(0, 300),
+      ...describe(p),
       ...(mergedAway.has(p.node.id) ? { mergedInto: mergedAway.get(p.node.id) } : {}),
     }));
+  // Onceki guncellemelerden isaretli kalan metin, tablo ve gorseller: eslesmeye girmez, istenirse birlikte cikarilir.
+  const previouslyRemoved = prev
+    .filter((p) => p.node.kind === 'text' && p.node.attributes?.sourceRemoved && !p.node.attributes.mergedInto)
+    .map((p) => ({ nodeId: p.node.id, ...describe(p) }));
+  for (const c of candidates) {
+    const review = c.diff?.rich?.review;
+    if (
+      c.replaceRich !== undefined &&
+      (!review || c.diff.nodeId !== decided.get(c.id) || (c.replaceRich && review === 'partial'))
+    )
+      delete c.replaceRich;
+    if (review && c.replaceRich === undefined) counts.review = (counts.review || 0) + 1;
+  }
   // Sayaclar son durumlardan (bolme/birlestirme ara sayaclari burada kesinlesir).
   for (const k of ['new', 'changed', 'unchanged', 'split', 'merged', 'moved', 'renumbered']) counts[k] = 0;
   for (const c of candidates) {
@@ -759,7 +856,111 @@ function computeDiff(candidates, prev, { threshold = REVISION_SIMILARITY } = {})
   }
   counts.removed = removed.length;
   if (ambiguous) counts.ambiguous = ambiguous;
-  return { counts, removed };
+  return { counts, removed, previouslyRemoved };
+
+  function outlineRank() {
+    ranks ??= new Map(buildOutline(prev.map((p) => p.node)).map((node, i) => [node.id, i]));
+    return ranks;
+  }
+  function describe(p) {
+    const kind = p.node.requirementId ? 'item' : blockKind(p.node, p.text);
+    const images = richFileIds(p.text).slice(0, 3);
+    return {
+      kind,
+      section: p.sectionTitle || '',
+      text: flat(p.text).slice(0, 300),
+      ...(images.length ? { images } : {}),
+    };
+  }
+  // Ayni tabloyu tasiyan iki numarali maddede kimlikler yer degistirmesin: once numara ve icerik birlikte, sonra
+  // iki tarafta da tek olan icerik, en son yalniz numarasiz bloklar belge sirasiyla.
+  function matchByContent() {
+    const mine = candidates.filter((c) => eligible(c) && keyOf(c));
+    if (!mine.length || !Object.keys(stored).length) return;
+    const group = (rows, of) => {
+      const map = new Map();
+      for (const row of rows) {
+        const key = of(row);
+        if (key) map.set(key, [...(map.get(key) || []), row]);
+      }
+      return map;
+    };
+    const oldByKey = group(items, (p) => sameRichKey(stored[p.node.id], stored[p.node.id]) && stored[p.node.id]);
+    const newByKey = group(mine, keyOf);
+    const no = (value) => (value ? matchKey(value) : '');
+    for (const [key, fresh] of newByKey) {
+      const old = oldByKey.get(key) || [];
+      for (const c of fresh) {
+        const number = no(c.fullClauseNo);
+        const same = number ? old.filter((p) => no(p.clauseNo) === number) : [];
+        if (same.length === 1 && fresh.filter((x) => no(x.fullClauseNo) === number).length === 1)
+          if (!matched.has(same[0].node.id)) setMatch(c, same[0], 'clauseNo');
+      }
+      if (fresh.length === 1 && old.length === 1 && !fresh[0].diff && !matched.has(old[0].node.id))
+        setMatch(fresh[0], old[0], 'content');
+      const queue = old.filter((p) => !p.clauseNo && !p.node.requirementId && !matched.has(p.node.id));
+      if (!queue.length) continue;
+      const rank = outlineRank();
+      queue.sort((a, b) => (rank.get(a.node.id) ?? Infinity) - (rank.get(b.node.id) ?? Infinity));
+      const waiting = fresh.filter((c) => !c.diff && !c.fullClauseNo);
+      for (const sameSection of [true, false])
+        for (const c of waiting) {
+          if (c.diff) continue;
+          const at = queue.findIndex((p) => !sameSection || p.section === normalizeForMatch(c.section || ''));
+          if (at >= 0) setMatch(c, queue.splice(at, 1)[0], 'content');
+        }
+    }
+  }
+}
+
+/** Karsilastirmanin gizli girdileri. Saklanan anahtarlar oneride durur; yalniz kesinlestirme yeniden hesaplar. */
+async function richComparison(tx, pid, documentId, prev, summary = {}) {
+  return {
+    keys: summary._richKeys ?? {},
+    stored: summary._storedKeys ?? (await storedKeys(tx, pid, prev)),
+    written: await writtenDigests(tx, pid, documentId),
+  };
+}
+
+/** Yeni dosyadaki tablo ve gorsellerin anahtarlari. Kesinlestirmedeki okumayla ayni birimler, islem disinda. */
+async function revisionKeys(pid, file, hints, candidates) {
+  const ready = candidates.filter((c) => c.rich?.state === 'ready' && c.classification !== 'heading');
+  if (!hints.rich?.digest || !ready.length) return {};
+  try {
+    const source = { sourceDocumentId: file.id, summary: { _docxSourceDigest: hints.rich.digest } };
+    return candidateKeys(ready, (await readDocxMaterial(prisma, pid, source, ready)).units);
+  } catch (error) {
+    // Dogrulanamayan icerik "tam okunamadi" sayilir: saklanan korunur, kullanici karar verir.
+    if (error?.code !== 'DOCX_RICH_UNVERIFIED') throw error;
+    return {};
+  }
+}
+
+const diffView = ({ counts, removed, previouslyRemoved = [] }) => ({
+  ...counts,
+  removedItems: removed,
+  ...(previouslyRemoved.length ? { previouslyRemoved } : {}),
+});
+
+const rootTitles = (prev) => prev.filter((p) => p.node.kind === 'heading' && !p.node.parentNodeId).map((p) => p.text);
+
+// Gereksinim ya da musteri maddesi tutmayan dokumanda (genel dokuman) icerik metin olarak kalir.
+const fitDecision = (d, type) =>
+  (d === 'requirement' || d === 'clause') && type?.nodeKinds?.includes('text') && !type.nodeKinds.includes(d)
+    ? 'information'
+    : d;
+
+/** Onizlemedeki sayilar kesinlestirmeyle ayni kurali kullanir. */
+function fitToTarget(candidates, type) {
+  for (const c of candidates) {
+    c.classification = fitDecision(c.classification, type);
+    if (c.decision) c.decision = fitDecision(c.decision, type);
+  }
+}
+
+async function previousType(tx, pid, documentId) {
+  const doc = await tx.document.findFirst({ where: { id: documentId, projectId: pid }, select: { typeKey: true } });
+  return doc && tx.documentType.findUnique({ where: { projectId_key: { projectId: pid, key: doc.typeKey } } });
 }
 
 function loadProposal(req, pid, id) {
@@ -790,7 +991,7 @@ async function ensureClauseAttribute(tx, pid) {
 }
 
 // --- Ayiklama islemleri ------------------------------------------------------------
-function applyOps(candidates, ops, sourceText) {
+function applyOps(candidates, ops, sourceText, revision = false) {
   const list = candidates.map((c) => ({ ...c }));
   // Decisions change frequently, order changes only on split/merge.
   let positions;
@@ -811,6 +1012,14 @@ function applyOps(candidates, ops, sourceText) {
     if (op.op === 'set') {
       const c = list[find(op.id)];
       if (op.decision !== undefined) setDecision(c, op.decision);
+      if (op.replaceRich !== undefined) {
+        if (![true, false, null].includes(op.replaceRich) || !revision || !c.diff?.rich?.review)
+          throw bad('Bu içerik için eski veya yeni hali seçilemez.', 400, 'INVALID_OP');
+        if (op.replaceRich && c.diff.rich.review === 'partial')
+          throw bad('Yeni dosyadaki içerik tam okunamadı. Dokümandaki içerik korunur.', 409, 'DOCX_RICH_UNVERIFIED');
+        if (op.replaceRich === null) delete c.replaceRich;
+        else c.replaceRich = op.replaceRich;
+      }
       if (op.level !== undefined) {
         if (!Number.isInteger(op.level) || op.level < 1 || op.level > 9)
           throw bad('Başlık düzeyi 1 ile 9 arasında olmalıdır.', 400, 'INVALID_FIELD');
@@ -843,7 +1052,8 @@ function applyOps(candidates, ops, sourceText) {
       for (const id of op.ids) setDecision(list[find(id)], op.decision ?? null);
     } else if (op.op === 'acceptSuggestions') {
       const min = op.minConfidence == null ? 0 : Number(op.minConfidence);
-      for (const c of list) if (!c.decision && c.confidence >= min) c.decision = c.classification;
+      for (const c of list)
+        if (!c.decision && c.frontKind !== 'uncertain' && c.confidence >= min) c.decision = c.classification;
     } else if (op.op === 'merge') {
       const i = find(op.id);
       const a = list[i];
@@ -865,6 +1075,7 @@ function applyOps(candidates, ops, sourceText) {
         rule: cls.rule,
         rules: [...new Set([...(cls.rules || []), 'merged'])],
         merged: [...(a.merged || [a.id]), ...(b.merged || [b.id])],
+        ...(a.frontKind || b.frontKind ? { frontKind: 'uncertain', decision: null } : {}),
         ...(a.rich || b.rich ? { rich: invalidateCandidateRich(a, b) } : {}),
       });
     } else if (op.op === 'split') {
@@ -929,24 +1140,82 @@ const isTestDocType = (t) =>
 const isTestRevisionType = (type) => isTestDocType(type) || type?.authoringPurpose === 'test';
 
 // Both preview surfaces use the same physical rows, mapping and comparison.
-// A fresh import keeps its existing capture rules and creation path.
+async function detectSgd(text, hints, summaryOnly = false) {
+  if (!hints.lineMeta || !/n[iİı]tel[iİı]k|vas[ıi]fland[ıi]rma|\bnature\b/iu.test(text)) return null;
+  try {
+    return await runExtractTask(
+      'split-sgd',
+      { text, lineMeta: hints.lineMeta, maxCandidates: INGEST_MAX_CANDIDATES, summaryOnly },
+      { timeoutMs: EXTRACT_LIMITS.timeoutMs, maxMemoryMb: EXTRACT_LIMITS.maxMemoryMb },
+    );
+  } catch (e) {
+    if (e.code === 'TOO_MANY_CANDIDATES') throw bad(e.message, 413, e.code);
+    if (e.code === 'EXTRACT_LIMIT') throw bad('SGD güvenli işleme sınırını aştı.', 422, e.code);
+    throw e;
+  }
+}
+
+// Reuse the visibility-checked projection. Before applying the candidate
+// map we only know the source counts, not which blocks can be retained.
+function workbookStructure(hints) {
+  const { appendices: _pending, ...structure } = hints.workbook.structure;
+  return hints.xlsxStructure ?? structure;
+}
+
+// Only the TAD reader knows how many cover sheets it skipped. Do not
+// synthesize hints.sheetReview on a generic import (front matter uses it).
+function workbookSummary(file, hints) {
+  if (file.ext !== '.xlsx') return {};
+  return { sheetReview: hints.sheetReview ?? { structure: workbookStructure(hints) } };
+}
+
+// The TAD option is explicit. Generic imports keep their capture rules.
 async function extractCandidates(pid, previous, file, text, hints, body, preview = false) {
+  if (body.testImport === true) {
+    const workbook = file.ext === '.xlsx';
+    if (previous || body.ruleSetId || (!workbook && (file.ext !== '.docx' || !hints.lineMeta)))
+      throw bad('Yeni TAD için Word veya Excel dosyası seçin.', 400, 'TEST_REVISION_COLUMNS');
+    if (workbook) hints.newWorkbook = true;
+    else hints.newTadWord = true;
+    const rows = await testRevisionRows(file, text, hints, body.tableMaps, INGEST_MAX_CANDIDATES);
+    // Word styles can be too complex for rich previews. Even when the reader
+    // only recovered text cells, bind the proposal to the actual uploaded file.
+    if (!workbook && !hints.rich?.digest)
+      hints.rich = { ...hints.rich, digest: createHash('sha256').update(file.content).digest('hex') };
+    return { candidates: newTadCandidates(rows), testImport: true, capture: {}, split: { stats: {} } };
+  }
   if (previous && isTestRevisionType(await targetTypeRow(pid, previous.typeKey))) {
     const candidates = await testRevisionRows(file, text, hints, body.tableMaps, INGEST_MAX_CANDIDATES);
     return { candidates, testRevision: true, capture: {}, split: { stats: {} } };
   }
   const capture = await resolveCaptureRules(prisma, pid, body, previous);
-  const split = await runSplit(text, hints, capture.rules || (preview ? normalizeRules({}) : null));
+  if (!capture.rules && file.ext === '.docx') {
+    const sgd = await detectSgd(text, hints);
+    if (sgd)
+      return {
+        candidates: markRichCandidates(sgd.candidates, hints.rich),
+        capture,
+        split: { stats: { sgd: sgd.summary } },
+      };
+  }
+  const split = await runSplit(
+    text,
+    hints,
+    capture.rules || (preview ? normalizeRules({}) : null),
+    file.ext === '.xlsx',
+  );
+  if (!previous && file.ext === '.xlsx' && !body.ruleSetId && !body.rules)
+    split.candidates = appendicesFor(split, hints, INGEST_MAX_CANDIDATES);
   return { candidates: markRichCandidates(split.candidates, hints.rich), capture, split };
 }
 
 // Hedef tipin izin kontrolu: gereksinim tipi icin add_requirement bileseni; test belgesinde add_test.
-async function assertIngestPerm(req, pid, typeKey, proposalId, message, db = prisma) {
-  const t = await targetTypeRow(pid, typeKey, proposalId, db);
+async function assertIngestPerm(req, pid, typeKey, proposalId, message, db = prisma, testImport = false) {
+  const t = testImport ? { role: 'test-description' } : await targetTypeRow(pid, typeKey, proposalId, db);
   let grant;
   if (isTestDocType(t)) {
     const testType = t.testTypes?.[0] || currentModel().testTypes?.({ active: true })?.[0];
-    if (!testType) throw bad('Bu belge tipinde test türü tanımlı değil.', 400, 'INVALID_TYPE');
+    if (!testType) throw bad('Bu doküman türünde test türü tanımlı değil.', 400, 'INVALID_TYPE');
     grant = ['add_test', componentKeyOf('testcase', testType)];
   } else {
     grant = ['add_requirement', await targetReqComponent(pid, typeKey, proposalId, db)];
@@ -1000,7 +1269,7 @@ async function targetReqComponent(pid, typeKey, proposalId, db = prisma) {
 
 // --- Kesinlestirme ------------------------------------------------------------------
 async function commitNew(tx, req, pid, proposal, file, body, ctx) {
-  const { actor } = ctx;
+  const { actor, purpose } = ctx;
   const types = await tx.documentType.findMany({
     where: { projectId: pid },
     orderBy: [{ sortIndex: 'asc' }, { createdAt: 'asc' }],
@@ -1015,6 +1284,29 @@ async function commitNew(tx, req, pid, proposal, file, body, ctx) {
         (t) => t.isActive && featuresOf(t).acceptsIngestion && !LOWER_LEVEL_ROLES.includes(t.role) && !dedicated(t),
       );
   const title = (typeof body.title === 'string' && body.title.trim()) || file.fileName.replace(/\.[^.]+$/, '');
+  if (purpose && body.typeKey) {
+    if (!type || !(await filterReadableTypes(tx, pid, [type])).length)
+      throw bad('Doküman türü bulunamadı.', 404, 'DOCUMENT_TYPE_NOT_FOUND');
+    assertPurposeType(type, purpose);
+  } else if (purpose || (proposal.summary?.sgd && !body.typeKey)) {
+    const custom = purposeDocumentType(purpose?.key ?? 'tdk15', title);
+    type = await createCustomDocumentTypeTx(tx, pid, custom, actor);
+    ctx.createdTypeId = type.id;
+  } else if (proposal.summary?.testImport) {
+    if (
+      proposal.previousDocumentId ||
+      body.typeKey ||
+      !(file.ext === '.xlsx' ? proposal.summary._xlsxSourceDigest : proposal.summary._docxSourceDigest)
+    )
+      throw bad('TAD hedefi geçersiz.', 400, 'INVALID_TYPE');
+    type = await createCustomDocumentTypeTx(
+      tx,
+      pid,
+      { name: 'Test Açıklama Dokümanı', shortCode: 'TAD', content: 'test', role: 'test-description' },
+      actor,
+    );
+    ctx.createdTypeId = type.id;
+  }
   // Projede hazir (belgeye ozel olmayan) hic belge tipi yoksa hedef tip kendiliginden kurulur: icerik alinan
   // belge yalniz bir blok olur (tip secimi gerekmez). Hazir tipler olup hicbiri uygun degilse bugunku hata.
   // Kurulan tip rol 'customer' tasir: uyum takibi (compliance), musteri kapsami ve icerik alma rol
@@ -1023,13 +1315,18 @@ async function commitNew(tx, req, pid, proposal, file, body, ctx) {
     type = await createCustomDocumentTypeTx(
       tx,
       pid,
-      { name: title.slice(0, 120) || 'Müşteri Belgesi', shortCode: 'MB', content: 'requirement', role: 'customer' },
+      {
+        name: title.slice(0, 120) || 'Müşteri Belgesi',
+        shortCode: shortCodeFromTitle(title),
+        content: 'requirement',
+        role: 'customer',
+      },
       actor,
     );
     ctx.createdTypeId = type.id;
   }
   if (!type)
-    throw bad('Müşteri isterleri için belge tipi bulunamadı. typeKey değerini belirtin.', 400, 'NO_CUSTOMER_TYPE');
+    throw bad('Müşteri isterleri için doküman türü bulunamadı. typeKey değerini belirtin.', 400, 'NO_CUSTOMER_TYPE');
   // Sahip kararı 5: tekrarlanamaz tipte (varsayılan müşteri tipi) ikinci belge içe almayla da oluşmaz;
   // yeni sürüm aynı belgenin revizyonudur (previousDocumentId).
   await assertTypeRepeatable(tx, pid, type);
@@ -1068,7 +1365,7 @@ async function commitNew(tx, req, pid, proposal, file, body, ctx) {
     entityId: doc.id,
     textId: doc.code,
     actor,
-    message: `Müşteri belgesinden belge oluşturuldu: ${doc.code} "${doc.title}" (${file.fileName}).`,
+    message: `Kaynaktan doküman oluşturuldu: ${doc.code} "${doc.title}" (${file.fileName}).`,
   });
   return writeNewNodes(tx, req, pid, proposal, file, body, ctx, doc, type);
 }
@@ -1078,12 +1375,13 @@ async function commitNew(tx, req, pid, proposal, file, body, ctx) {
 async function commitAppend(tx, req, pid, proposal, file, body, ctx) {
   const doc = await revisionDocumentForWrite(pid, proposal.previousDocumentId, req, tx);
   await assertNarrativeEditable(tx, pid, doc);
+  await assertReviewReasonTx(tx, doc.id, ctx.reason);
   if (body.append.updatedAt !== doc.updatedAt.toISOString())
     throw bad('Hedef belge değişti. Eklemek istediğiniz konumu yeniden seçin.', 409, 'VERSION_CONFLICT');
   if (doc.clearanceLevel < Math.max(file.clearanceLevel, proposal.clearanceLevel))
     throw bad('Hedef dokümanın gizlilik derecesi kaynak dosyanın altında.', 409, 'DOCX_DESTINATION_CLEARANCE');
   const type = await tx.documentType.findUnique({ where: { projectId_key: { projectId: pid, key: doc.typeKey } } });
-  if (!type?.isActive) throw bad('Bu belge tipi etkin değil.', 409, 'INVALID_TYPE');
+  if (!type?.isActive) throw bad('Bu doküman türü etkin değil.', 409, 'INVALID_TYPE');
   const parent = body.append.parentNodeId ?? null;
   let id = parent;
   let depth = 0;
@@ -1110,13 +1408,125 @@ async function commitAppend(tx, req, pid, proposal, file, body, ctx) {
   return { ...result, appended: true };
 }
 
+// Keep the source identifier and the identifier used in links identical.
+// Only newly created rows get an ID. Never renumber a matched revision.
+async function importIds(tx, pid, doc, proposal, file, rows, type, test = false, revisionType = null) {
+  const workbook = file.ext === '.xlsx';
+  const source = rows.map(({ c }) =>
+    !test &&
+    ((workbook && c.xlsxSourceId === true) || (proposal.summary?.sgd && ['sgd-row', 'sgd-number'].includes(c.rule)))
+      ? (c.fullClauseNo || c.clauseNo || '').trim()
+      : '',
+  );
+  for (const id of source.filter(Boolean).sort()) {
+    try {
+      validateClientTextId(id);
+    } catch {
+      if (workbook)
+        throw bad(
+          'Excel kimliği geçersiz. Kaynak kimliğini düzeltin veya Harici No seçin: ' + id.slice(0, 80),
+          400,
+          'INVALID_TEXT_ID',
+        );
+      throw bad('SGD kimliği geçersiz. Kaynak numarasını kontrol edin: ' + id.slice(0, 80), 400, 'INVALID_TEXT_ID');
+    }
+    if (!(await registerTextId(tx, pid, id))) {
+      if (workbook)
+        throw bad(
+          'Excel kimliği yineleniyor veya daha önce kullanılmış: ' +
+            id +
+            '. Revizyon olarak aktarın veya sütun için Harici No seçin.',
+          409,
+          'XLSX_ID_CONFLICT',
+        );
+      throw bad(
+        'SGD kimliği yineleniyor veya bu projede daha önce kullanılmış: ' +
+          id +
+          '. Aynı dokümanı güncelliyorsanız revizyon olarak içe aktarın.',
+        409,
+        'SGD_ID_CONFLICT',
+      );
+    }
+  }
+  const count = source.filter((id) => !id).length;
+  if (!count) return source;
+  // New rows in a generic revision follow the same series as manual additions.
+  // Explicit source IDs above and previously matched rows never consume it.
+  const generated =
+    revisionType?.role === 'generic'
+      ? await documentRequirementIds(tx, pid, doc, revisionType, count)
+      : ((await nextTdk28Ids(tx, pid, doc, { count, test })) ?? (await nextTextIdBatch(tx, pid, type, test, count)));
+  let i = 0;
+  return source.map((id) => id || generated[i++]);
+}
+
+// The caller has locked the target and verified its live revision scope. Only
+// compare placements that are still there, never a previous batch's totals.
+async function rejectRepeatedWordRows(tx, req, pid, doc, file, rows) {
+  if (file.ext !== '.docx' || !rows.length) return;
+  const ranges = new Set(
+    rows.filter(({ c }) => Number.isInteger(c.start) && c.end > c.start).map(({ c }) => c.start + ':' + c.end),
+  );
+  if (!ranges.size) return;
+  const permissions = await userPermissions(tx, req);
+  const level = req.auth.clearanceLevel;
+  const types = allowedTypes(permissions, 'read', 'requirement');
+  const testTypes = allowedTypes(permissions, 'read', 'testcase');
+  const components = permissions.read?.components ?? [];
+  // A different-source append stores its offsets in ingestionOrigin, not
+  // relative to the document's main source. Check that proposal in its own
+  // visibility scope. Compare bytes once per distinct visible source.
+  const placed = await tx.$queryRaw`
+    WITH origins AS MATERIALIZED (
+      SELECT p.id, p."sourceDocumentId" FROM "IngestionProposal" p
+      WHERE p."projectId"=${pid} AND p."targetDocumentId"=${doc.id} AND p."previousDocumentId"=${doc.id}
+        AND p.status='committed' AND p.summary->>'undoneAt' IS NULL AND p.summary->>'testRevision' IS DISTINCT FROM 'true'
+        AND p.id IN (SELECT n.attributes #>> '{ingestionOrigin,proposalId}' FROM "DocumentNode" n
+          WHERE n."projectId"=${pid} AND n."documentId"=${doc.id} AND n."clearanceLevel"<=${level})
+        AND gitsis_ingestion_revision_visible(p,${level}::int,${types}::text[],${components}::text[])
+    ), anchors AS MATERIALIZED (
+      SELECT COALESCE(r."sourceDocumentId", CASE WHEN n."sourceStart" IS NOT NULL
+        THEN ${doc.sourceDocumentId}::text ELSE p."sourceDocumentId" END) AS source,
+        COALESCE(n."sourceStart"::text, n.attributes #>> '{ingestionOrigin,sourceStart}') AS lo,
+        COALESCE(n."sourceEnd"::text, n.attributes #>> '{ingestionOrigin,sourceEnd}') AS hi
+      FROM "DocumentNode" n
+      LEFT JOIN "Requirement" r ON r.id=n."requirementId" AND r."projectId"=n."projectId"
+        AND r."deletedAt" IS NULL AND r."clearanceLevel"<=${level} AND r.type=ANY(${types}::text[])
+      LEFT JOIN "TestCase" t ON t.id=n."testCaseId" AND t."projectId"=n."projectId"
+        AND t."deletedAt" IS NULL AND t."clearanceLevel"<=${level} AND t.type=ANY(${testTypes}::text[])
+      LEFT JOIN origins p ON p.id=(n.attributes #>> '{ingestionOrigin,proposalId}')
+      WHERE n."projectId"=${pid} AND n."documentId"=${doc.id} AND n."clearanceLevel"<=${level}
+        AND (n."requirementId" IS NULL OR r.id IS NOT NULL)
+        AND (n."testCaseId" IS NULL OR t.id IS NOT NULL)
+        AND n.attributes->>'sourceRemoved' IS DISTINCT FROM 'true'
+    ), matching AS MATERIALIZED (
+      SELECT old.id FROM (SELECT DISTINCT source FROM anchors) a
+      JOIN "ProjectDocument" old ON old.id=a.source AND old."projectId"=${pid} AND old."clearanceLevel"<=${level}
+      JOIN "ProjectDocument" current_file ON current_file.id=${file.id} AND current_file."projectId"=old."projectId"
+      WHERE old.ext='.docx' AND (old.id=current_file.id OR (old.size=current_file.size AND old.content=current_file.content))
+    )
+    SELECT DISTINCT lo, hi FROM anchors JOIN matching ON matching.id=anchors.source`;
+  if (placed.some(({ lo, hi }) => ranges.has(lo + ':' + hi)))
+    throw bad(
+      'Seçilen Word içeriği bu dokümanda zaten var. Yalnızca eksik maddeleri seçin veya revizyon olarak karşılaştırın.',
+      409,
+      'INGESTION_DUPLICATE_CONTENT',
+    );
+}
+
+/** Kaynakta madde imli olan paragraf dokumanda da madde imli durur. */
+function asListItem(c, html) {
+  const p = c.list === 'bullet' && /^<p(\s[^>]*)?>([\s\S]*)<\/p>$/i.exec(html.trim());
+  return p && !/<(?:p|table|img|ul|ol)\b/i.test(p[2]) ? `<ul><li${p[1] ?? ''}>${p[2]}</li></ul>` : html;
+}
+
 async function writeNewNodes(tx, req, pid, proposal, file, body, ctx, doc, type, append = null) {
   const { actor, author, project } = ctx;
   const level = doc.clearanceLevel;
   const asTests = isTestDocType(type);
   const reqType = type.reqTypes?.[0] || currentModel().requirementTypes({ active: true })[0];
   const testType = asTests ? type.testTypes?.[0] || currentModel().testTypes?.({ active: true })?.[0] : null;
-  if (asTests && !testType) throw bad('Bu belge tipinde test türü tanımlı değil.', 400, 'INVALID_TYPE');
+  if (asTests && !testType) throw bad('Bu doküman türünde test türü tanımlı değil.', 400, 'INVALID_TYPE');
   const plan = proposal.candidates
     .map((c) => ({ c, d: effective(c, body.undecided) }))
     .filter((x) => x.d !== 'reject' && !ctx.rich?.pictures?.empty.has(x.c.id));
@@ -1125,8 +1535,18 @@ async function writeNewNodes(tx, req, pid, proposal, file, body, ctx, doc, type,
     if (append.total + plan.length > DOC_NODE_MAX)
       throw bad('Ekleme işlemi belge kapasitesini aşıyor.', 413, 'TOO_MANY_CANDIDATES');
   }
-  if (plan.length > DOC_NODE_MAX) throw bad('Belge kapasitesi aşıldı.', 413, 'TOO_MANY_CANDIDATES');
+  if (
+    proposal.summary?.testImport &&
+    (!asTests || plan.some(({ c, d }) => d !== 'requirement' || c.issue || !c.steps?.length))
+  )
+    throw bad('Yalnızca tamamlanmış testler seçilebilir.', 409, 'INVALID_TEST_DEFINITION');
+  const purpose = ctx.purpose;
+  const sectionByCandidate = purpose?.cover ? matchIngestionSections(purpose, plan, body.purposeMapping) : null;
+  const purposeNodes = new Map();
   for (const row of plan) {
+    // Retain the selected source material and hierarchy, without manufacturing
+    // requirements or boilerplate sections for a structured document.
+    if (purpose?.content === 'structured' && row.d !== 'heading') row.d = 'information';
     if (row.d === 'clause' && type.nodeKinds?.includes('text') && !type.nodeKinds.includes('clause'))
       row.d = 'information';
     const { d } = row;
@@ -1135,9 +1555,24 @@ async function writeNewNodes(tx, req, pid, proposal, file, body, ctx, doc, type,
   const nReq = plan.filter((x) => x.d === 'requirement').length;
   if (nReq && !asTests) await assertPerm(req, 'add_requirement', componentKeyOf('requirement', reqType));
   if (nReq && asTests) await assertPerm(req, 'add_test', componentKeyOf('testcase', testType));
-  const ids =
-    (await nextTdk28Ids(tx, pid, doc, { count: nReq, test: asTests })) ??
-    (await nextTextIdBatch(tx, pid, asTests ? testType : reqType, asTests, nReq));
+  if (append) await rejectRepeatedWordRows(tx, req, pid, doc, file, plan);
+  const tad = proposal.summary?.testImport
+    ? await prepareTadOutline(tx, req, doc, type, ctx, proposal.candidates, body.tadNumbering, body.purposeLanguage)
+    : null;
+  if (plan.length + ctx.nodeIds.length > DOC_NODE_MAX)
+    throw bad('Belge kapasitesi aşıldı.', 413, 'TOO_MANY_CANDIDATES');
+  const ids = tad
+    ? []
+    : await importIds(
+        tx,
+        pid,
+        doc,
+        proposal,
+        file,
+        plan.filter((x) => x.d === 'requirement'),
+        asTests ? testType : reqType,
+        asTests,
+      );
   if (nReq && !asTests) await ensureClauseAttribute(tx, pid);
   const capturedDefs = await ensureCapturedAttributes(
     tx,
@@ -1149,10 +1584,19 @@ async function writeNewNodes(tx, req, pid, proposal, file, body, ctx, doc, type,
   const stack = []; // { level, nodeId }
   const lastKey = new Map(); // parentId|null -> son sortKey
   if (append) lastKey.set(append.parent, (await siblings(tx, doc.id, append.parent)).at(-1)?.sortKey);
-  const created = { headings: 0, requirements: 0, texts: 0, clauses: 0, ...(asTests ? { tests: 0 } : {}) };
+  const created = {
+    headings: tad?.headings ?? 0,
+    requirements: 0,
+    texts: tad?.texts ?? 0,
+    clauses: 0,
+    ...(asTests ? { tests: 0 } : {}),
+  };
+  let richBody = null;
   const createNode = async (args) => {
     const node = await tx.documentNode.create(args);
     ctx.nodeIds.push(node.id);
+    if (args.data.requirementId ? containsRetainedRich(richBody) : containsRetainedRich(args.data.body))
+      ctx.richNodeIds.push(node.id);
     return node;
   };
   for (const { c, d } of plan) {
@@ -1160,7 +1604,7 @@ async function writeNewNodes(tx, req, pid, proposal, file, body, ctx, doc, type,
       const lvl = c.level || 1;
       while (stack.length && stack[stack.length - 1].level >= lvl) stack.pop();
     }
-    const parentId = stack.at(-1)?.nodeId ?? append?.parent ?? null;
+    const parentId = tad ? tad.pairs.get(tadPosition(c)).id : (stack.at(-1)?.nodeId ?? append?.parent ?? null);
     if ((append?.depth ?? 0) + stack.length >= MAX_NODE_DEPTH)
       throw bad('Belge derinlik sınırı aşıldı.', 409, 'NODE_TOO_DEEP');
     const sortKey = keyAfter(lastKey.get(parentId) || null);
@@ -1175,6 +1619,10 @@ async function writeNewNodes(tx, req, pid, proposal, file, body, ctx, doc, type,
     // at the wrong file when adding another source to an existing document.
     const origin =
       append && doc.sourceDocumentId !== file.id ? { ingestionOrigin: { proposalId: proposal.id, ...anchor } } : {};
+    if (proposal.summary?.sgd && d !== 'requirement' && c.attributes) {
+      origin.sgd = { attributes: c.attributes, labels: c.attributeLabels };
+      anchor.attributes = origin;
+    }
     if (origin.ingestionOrigin) {
       anchor.sourceStart = null;
       anchor.sourceEnd = null;
@@ -1194,19 +1642,26 @@ async function writeNewNodes(tx, req, pid, proposal, file, body, ctx, doc, type,
           createdBy: actor,
         },
       });
+      const section = sectionByCandidate?.get(c.id);
+      if (section) purposeNodes.set(section, n.id);
       stack.push({ level: c.level || 1, nodeId: n.id });
       created.headings += 1;
       continue;
     }
     const content = await candidateBody(tx, pid, c, level, ctx.rich);
+    richBody = content;
     if (d === 'requirement' && asTests) {
+      const textId = tad ? (tad.retained.has(c.textId) ? c.textId : await nextTadId(tx, doc, parentId)) : ids.shift();
+      if (tad && !textId) throw bad('TAD numaralandırmasını kontrol edin.', 409, 'TAD_CATEGORY');
+      if (tad && c.textId && c.textId !== textId) anchor.attributes = { ...anchor.attributes, tadSourceId: c.textId };
       const tc = await createTestCaseTx(tx, pid, {
-        textId: ids.shift(),
+        textId,
         type: testType,
         title: (c.title || deriveTitle(c.text || '') || '').slice(0, 500),
         description: content,
         clearanceLevel: level,
         attributes: capturedTestAttributes(c, capturedDefs),
+        ...(proposal.summary?.testImport ? normalizeTestDefinition(c) : {}),
         author,
         actor,
         message: `Test maddesi: ${anchor.clauseNo ? `§${anchor.clauseNo} ` : ''}— ${doc.code} (${file.fileName}${c.page ? `, s.${c.page}` : ''}).`,
@@ -1219,10 +1674,12 @@ async function writeNewNodes(tx, req, pid, proposal, file, body, ctx, doc, type,
           sortKey,
           kind: 'testItem',
           testCaseId: tc.id,
+          ...(proposal.summary?.testImport ? { clearanceLevel: level } : {}),
           ...anchor,
           createdBy: actor,
         },
       });
+      if (tad) await syncImportedTadTx(tx, req, pid, tc.id, c, tc.attributes);
       created.tests += 1;
       continue;
     }
@@ -1249,7 +1706,7 @@ async function writeNewNodes(tx, req, pid, proposal, file, body, ctx, doc, type,
         },
         author,
         actor,
-        message: `Müşteri maddesi: ${anchor.clauseNo ? `§${anchor.clauseNo} ` : ''}— ${doc.code} (${file.fileName}${c.page ? `, s.${c.page}` : ''}).`,
+        message: `Kaynak maddesi: ${anchor.clauseNo ? `§${anchor.clauseNo} ` : ''}— ${doc.code} (${file.fileName}${c.page ? `, s.${c.page}` : ''}).`,
       });
       await createNode({
         data: {
@@ -1273,7 +1730,7 @@ async function writeNewNodes(tx, req, pid, proposal, file, body, ctx, doc, type,
         parentNodeId: parentId,
         sortKey,
         kind: d === 'information' ? 'text' : 'clause',
-        body: content,
+        body: asListItem(c, content),
         ...anchor,
         attributes:
           d === 'clause' ? { ...origin, suggested: c.classification, confidence: c.confidence, rule: c.rule } : origin,
@@ -1282,6 +1739,7 @@ async function writeNewNodes(tx, req, pid, proposal, file, body, ctx, doc, type,
     });
     created[d === 'information' ? 'texts' : 'clauses'] += 1;
   }
+  if (purpose?.cover) await storePurpose(tx, doc.id, purpose.cover, purposeNodes);
   return { documentId: doc.id, code: doc.code, created };
 }
 
@@ -1312,6 +1770,8 @@ const conflictOf = (e) => ({
   code: typeof e?.code === 'string' && /^[A-Z_]+$/.test(e.code) ? e.code : e?.status === 423 ? 'ITEM_LOCKED' : 'ERROR',
   message: String(e?.message || e).slice(0, 300),
 });
+
+const reviewPending = (c) => Boolean(c.diff?.rich?.review) && c.replaceRich === undefined;
 
 // Each native destination keeps its own label. Only the source file contributes
 // to copied quote, anchor and filename classification; the proposal additionally
@@ -1372,7 +1832,8 @@ function prepareRevisionDestinations(
     const parent = headings.at(-1);
     planned.placementLevel = Math.max(newContentLevel, parent?.label ?? 1);
     const entry = priorById.get(c.diff?.nodeId);
-    if (entry && !containsRetainedRich(entry.text)) {
+    // Karari verilmemis tablo ve gorsele hicbir sey yazilmaz.
+    if (entry && !reviewPending(c)) {
       assertExisting(entry.node);
       if (c.diff.moved && parent && parent.id !== entry.node.parentNodeId)
         assertFloor(entry.node.clearanceLevel, parent.label);
@@ -1383,16 +1844,18 @@ function prepareRevisionDestinations(
 }
 
 async function commitRevision(tx, req, pid, proposal, file, body, ctx) {
-  const { project, author, actor } = ctx;
+  const { project, author, actor, reason } = ctx;
   const doc = await revisionDocumentForWrite(pid, proposal.previousDocumentId, req, tx);
   // K2-3: onayli (anlati kilitli) belgenin yeni surumu baslik / metin / madde dugumlerini olusturur,
   // tasir ve degistirir: hicbir yazmadan once 409 DOCUMENT_APPROVED (once POST .../reopen).
   await assertNarrativeEditable(tx, pid, doc);
+  await assertReviewReasonTx(tx, doc.id, reason);
   const docType = await tx.documentType.findUnique({ where: { projectId_key: { projectId: pid, key: doc.typeKey } } });
   if (proposal.summary?.testRevision && isTestRevisionType(docType) && docType.isActive)
-    return applyTestRevision(tx, req, pid, doc, file, proposal, body, ctx);
+    return applyTestRevision(tx, req, pid, doc, file, proposal, body, ctx, docType);
   if (proposal.summary?.testRevision || isTestRevisionType(docType))
     throw bad('Test belgesinin güncel sürümüyle yeniden karşılaştırın.', 400, 'REVISION_UNSUPPORTED_TYPE');
+  ctx.before = await revisionSnapshot(tx, pid, doc.id);
   const reqType = docType?.reqTypes?.[0] || currentModel().requirementTypes({ active: true })[0];
   if (ctx.rich) await assertRichRevisionAccess(tx, pid, doc.id, ctx.rich);
   const prev = await previousItems(tx, doc.id);
@@ -1402,7 +1865,16 @@ async function commitRevision(tx, req, pid, proposal, file, body, ctx) {
   const threshold = proposal.summary?.diff?.similarityThreshold ?? REVISION_SIMILARITY;
   if (body.similarityThreshold !== undefined && body.similarityThreshold !== threshold)
     throw bad('Benzerlik eşiği değişti. Yeniden karşılaştırın.', 409, 'REVISION_TARGET_CHANGED');
-  const { removed, counts } = computeDiff(candidates, prev, { threshold });
+  const stored = await storedKeys(tx, pid, prev);
+  if (proposal.summary._storedKeys && !sameStoredKeys(stored, proposal.summary._storedKeys))
+    throw bad('Dokümandaki görseller değişti. Yeni bir karşılaştırma oluşturun.', 409, 'REVISION_TARGET_CHANGED');
+  const written = await writtenDigests(tx, pid, doc.id);
+  const { removed, counts, previouslyRemoved } = computeDiff(candidates, prev, {
+    threshold,
+    keys: proposal.summary._richKeys ?? (ctx.rich ? candidateKeys(candidates, ctx.rich.units) : {}),
+    stored,
+    written,
+  });
   // A draft reviewed before the ordering fix may have selected a different surviving item.
   if (candidates.some((c, i) => c.diff?.status === 'merged' && c.diff.nodeId !== proposal.candidates[i].diff?.nodeId))
     throw bad('Birleşimde korunacak madde değişti. Karşılaştırmayı yenileyin.', 409, 'REVISION_TARGET_CHANGED');
@@ -1416,7 +1888,9 @@ async function commitRevision(tx, req, pid, proposal, file, body, ctx) {
   for (const p of prev.filter((x) => x.node.kind === 'heading')) {
     headingsByKey.set(p.node.id, p.node);
   }
-  const plan = candidates.map((c) => ({ c, d: effective(c, body.undecided) })).filter((x) => x.d !== 'reject');
+  const plan = candidates
+    .map((c) => ({ c, d: fitDecision(effective(c, body.undecided), docType) }))
+    .filter((x) => x.d !== 'reject');
   const permissions = ctx.rich?.permissions ?? (await userPermissions(tx, req));
   const writableTypes = new Set(allowedTypes(permissions, 'write', 'requirement'));
   const newContentLevel = prepareRevisionDestinations(
@@ -1441,10 +1915,10 @@ async function commitRevision(tx, req, pid, proposal, file, body, ctx) {
     [...affected].map((id) => previousById.get(id)?.node.requirementId).filter(Boolean),
     actor,
   );
-  const nNew = plan.filter((x) => x.d === 'requirement' && (!x.c.diff || x.c.diff.status === 'new')).length;
+  const newRows = plan.filter((x) => x.d === 'requirement' && (!x.c.diff || x.c.diff.status === 'new'));
+  const nNew = newRows.length;
   if (nNew) await assertPerm(req, 'add_requirement', componentKeyOf('requirement', reqType));
-  const ids =
-    (await nextTdk28Ids(tx, pid, doc, { count: nNew })) ?? (await nextTextIdBatch(tx, pid, reqType, false, nNew));
+  const ids = await importIds(tx, pid, doc, proposal, file, newRows, reqType, false, docType);
   if (nNew) await ensureClauseAttribute(tx, pid);
   await ensureCapturedAttributes(
     tx,
@@ -1462,12 +1936,48 @@ async function commitRevision(tx, req, pid, proposal, file, body, ctx) {
     renumbered: 0,
     split: 0,
     merged: 0,
+    kept: 0,
+    formatted: 0,
+    dropped: 0,
     conflicts: [],
   };
-  const appendKey = async (parentId) => {
-    const sibs = await siblings(tx, doc.id, parentId);
-    return keyAfter(sibs.at(-1)?.sortKey || null);
+  // Yeni ve tasinan bloklar bolumun sonuna degil, yeni dosyadaki sirasina girer. `cursor`: bolumde son islenen
+  // blogun anahtari. Ayni araliga art arda eklenenler tek kokten turer, anahtarlar uzamaz.
+  const standing = new Set(plan.map(({ c, heading }) => heading?.id || c.diff?.nodeId).filter(Boolean));
+  const cursor = new Map();
+  const runs = new Map();
+  const passed = (node) => cursor.set(node.parentNodeId ?? null, node.sortKey);
+  const placeKey = async (parentId) => {
+    const rows = await siblings(tx, doc.id, parentId);
+    const last = cursor.get(parentId);
+    const next = rows.find((s) => (last === undefined ? standing.has(s.id) : s.sortKey > last))?.sortKey;
+    let run = runs.get(parentId);
+    if (next === undefined) run = { key: keyAfter(rows.at(-1)?.sortKey || null) };
+    else if (run?.next === next && run.key === last) {
+      run.tail = keyAfter(run.tail);
+      run.key = run.base + run.tail;
+    } else {
+      const lower = last ?? rows.filter((s) => s.sortKey < next).at(-1)?.sortKey ?? null;
+      const base = keyBetween(lower, next);
+      run = { base, tail: null, key: base, next };
+    }
+    runs.set(parentId, run);
+    cursor.set(parentId, run.key);
+    return run.key;
   };
+  const auditMove = (node, to) =>
+    audit(tx, pid, {
+      action: 'NODE_MOVE',
+      entityType: 'document-node',
+      entityId: node.id,
+      actor,
+      reason,
+      field: 'parentNodeId,sortKey',
+      oldValue: JSON.stringify({ parentNodeId: node.parentNodeId, sortKey: node.sortKey }),
+      newValue: JSON.stringify(to),
+      clearanceLevel: Math.max(node.clearanceLevel, doc.clearanceLevel),
+      message: 'Blok, güncellenen dosyadaki bölümüne taşındı.',
+    });
   const changedReqIds = [];
   const removedReqIds = [];
   const posts = [];
@@ -1476,13 +1986,25 @@ async function commitRevision(tx, req, pid, proposal, file, body, ctx) {
   const appliedMerges = new Set();
   const appliedSplits = new Set();
   const blockedPlacements = { images: 0, tables: 0 };
+  const keptPlacements = { images: 0, tables: 0 };
   const recordBlocked = (c, conflict) => {
     const images = c.rich?.images || 0;
     const tables = c.rich?.tables || 0;
-    blockedPlacements.images += images;
-    blockedPlacements.tables += tables;
-    result.conflicts.push({ ...conflict, candidateId: c.id, images, tables });
+    // Okunamayan icerik aktarim sayilarina girmez (transferPlan ile ayni kural).
+    if (c.rich?.state === 'ready') {
+      blockedPlacements.images += images;
+      blockedPlacements.tables += tables;
+    }
+    const entry = previousById.get(c.diff?.nodeId ?? c.diff?.splitFrom);
+    result.conflicts.push({ ...describeBlock(entry), ...conflict, candidateId: c.id, images, tables });
   };
+  const describeBlock = (entry) =>
+    entry && {
+      nodeId: entry.node.id,
+      kind: entry.node.requirementId ? 'item' : blockKind(entry.node, entry.text),
+      section: entry.sectionTitle || '',
+      label: entry.node.requirement?.title?.slice(0, 80) || blockLabel(entry.text),
+    };
   for (const { c, d, heading, placementLevel } of plan) {
     if (c.diff?.splitFrom && !appliedSplits.has(c.diff.splitFrom)) {
       recordBlocked(c, {
@@ -1521,7 +2043,7 @@ async function commitRevision(tx, req, pid, proposal, file, body, ctx) {
             projectId: pid,
             documentId: doc.id,
             parentNodeId: parentId,
-            sortKey: await appendKey(parentId),
+            sortKey: await placeKey(parentId),
             kind: 'heading',
             clearanceLevel: placementLevel,
             heading: headingForWrite(c),
@@ -1529,7 +2051,7 @@ async function commitRevision(tx, req, pid, proposal, file, body, ctx) {
             createdBy: actor,
           },
         });
-      }
+      } else passed(h);
       if (c.headingTarget && (h.heading !== headingForWrite(c) || (h.clauseNo || '') !== (anchor.clauseNo || ''))) {
         await tx.documentNode.update({
           where: { id: h.id },
@@ -1548,8 +2070,9 @@ async function commitRevision(tx, req, pid, proposal, file, body, ctx) {
       // Tasinan madde: yeni bolumun sonuna (yapi; bag ve ust gereksinim degismez).
       const moveTo =
         diff.moved && parentId && parentId !== node.parentNodeId
-          ? { parentNodeId: parentId, sortKey: await appendKey(parentId) }
+          ? { parentNodeId: parentId, sortKey: await placeKey(parentId) }
           : {};
+      if (!moveTo.parentNodeId) passed(node);
       const previousEntry = previousById.get(node.id);
       if (
         previousEntry?.node.requirement?.locked ||
@@ -1563,38 +2086,66 @@ async function commitRevision(tx, req, pid, proposal, file, body, ctx) {
         });
         continue;
       }
-      if (containsRetainedRich(previousEntry?.text)) {
+      if (reviewPending(c)) {
+        const partial = diff.rich.review === 'partial';
         recordBlocked(c, {
           ...(node.requirementId ? { requirementId: node.requirementId, textId: diff.textId } : {}),
           reason: 'DOCX_RICH_REVISION_REVIEW',
-          message:
-            'Bu maddenin tablo, görsel veya başvuru içeriğini kaynak belgeyle karşılaştırın. Mevcut içerik ve kaynak aralığı korundu.',
+          ...(partial ? { partial } : {}),
+          message: partial
+            ? 'Yeni dosyadaki tablo veya görsel tam okunamadı. Dokümandaki içerik korundu.'
+            : 'Bu içerik uygulamada değiştirilmiş. Eski veya yeni hali seçilmedi, dokümandaki içerik korundu.',
         });
         continue;
       }
       const rich = c.rich?.state === 'ready' ? ctx.rich : null;
-      if (diff.status === 'unchanged' && !rich) {
+      const keep = c.replaceRich === false || (diff.status === 'unchanged' && diff.keepContent);
+      // Yalniz bicim farki: elle degismis blokta uygulanmaz.
+      let formatted = null;
+      if (!keep && diff.status === 'unchanged' && rich && isUntouched(previousEntry, written)) {
+        const itemLevel = previousEntry.node.requirement?.clearanceLevel ?? doc.clearanceLevel;
+        formatted = await candidateBody(tx, pid, c, Math.min(doc.clearanceLevel, itemLevel), rich);
+        if (!node.requirementId) formatted = asListItem(c, formatted);
+      }
+      if (keep || (diff.status === 'unchanged' && (!formatted || formatted === previousEntry.text))) {
         await tx.documentNode.update({ where: { id: node.id }, data: { ...anchor, ...moveTo } });
         if (node.requirementId) await tx.requirement.updateMany({ where: { id: node.requirementId }, data: source });
+        if (moveTo.parentNodeId) await auditMove(node, moveTo);
         if (moveTo.parentNodeId) result.moved += 1;
         if (diff.renumbered) result.renumbered += 1;
-        result.unchanged += 1;
+        // Eski hali tutulan birlesme ya da bolmede diger parcalar da yerinde kalir.
+        if (diff.status === 'unchanged') result.unchanged += 1;
+        else result.kept += 1;
+        if (rich) {
+          keptPlacements.images += c.rich.images || 0;
+          keptPlacements.tables += c.rich.tables || 0;
+        }
         continue;
       }
+      // Kaynagi eslesen ama yontemi degisen maddede saklanan tablo ve gorsel yeniden yazilmaz.
+      const keepText = diff.methodChanged && (diff.keepContent || (diff.sameText && !rich));
       if (node.requirementId) {
         try {
           const r = await withRichCandidate(tx, rich, async () => {
             const destination = Math.min(doc.clearanceLevel, previousEntry?.node.requirement?.clearanceLevel ?? 1);
-            const description = await candidateBody(tx, pid, c, destination, rich);
+            const description = keepText ? previousEntry.text : await candidateBody(tx, pid, c, destination, rich);
+            // Metinden türetilmiş ad yeni metni izler, elle verilmiş ad değişmez.
+            const derived =
+              !keepText &&
+              titleRepeatsText(previousEntry?.node.requirement?.title, richPlainText(previousEntry?.text ?? ''));
+            const title = derived ? (c.title || deriveTitle(c.text || '')).slice(0, 500) : '';
             const updated = await update(
               req,
               pid,
               node.requirementId,
               {
                 description,
-                changeNote: `Müşteri revizyonu (${file.fileName}), madde ${anchor.clauseNo || ''}`.trim(),
+                ...(title ? { title } : {}),
+                ...(diff.methodChanged ? { plannedVerificationMethod: c.plannedVerificationMethod } : {}),
+                // Sistem aciklamasi gerekce yerine gecmez: gonderilmis dokumanda yukarida gerekce arandi.
+                changeNote: reason ?? `Müşteri revizyonu (${file.fileName}), madde ${anchor.clauseNo || ''}`.trim(),
               },
-              { tx, extraData: source, proposalLabel: label },
+              { tx, extraData: source, proposalLabel: label, autoLink: false },
             );
             await tx.documentNode.update({
               where: { id: node.id },
@@ -1605,6 +2156,7 @@ async function commitRevision(tx, req, pid, proposal, file, body, ctx) {
           if (r.changed) {
             changedReqIds.push(node.requirementId);
             posts.push(r.post);
+            if (rich && !keepText) ctx.richNodeIds.push(node.id);
           }
         } catch (e) {
           if (
@@ -1623,24 +2175,34 @@ async function commitRevision(tx, req, pid, proposal, file, body, ctx) {
           continue;
         }
       } else {
-        const content = await candidateBody(tx, pid, c, doc.clearanceLevel, rich);
+        const content = asListItem(c, formatted ?? (await candidateBody(tx, pid, c, doc.clearanceLevel, rich)));
         await tx.documentNode.update({
           where: { id: node.id },
           data: { ...anchor, ...moveTo, body: content, version: { increment: 1 } },
         });
+        if (containsRetainedRich(content)) ctx.richNodeIds.push(node.id);
       }
+      if (keepText && rich) {
+        keptPlacements.images += c.rich.images || 0;
+        keptPlacements.tables += c.rich.tables || 0;
+      }
+      if (moveTo.parentNodeId) await auditMove(node, moveTo);
       if (moveTo.parentNodeId) result.moved += 1;
       if (diff.renumbered) result.renumbered += 1;
       if (diff.status === 'merged') appliedMerges.add(c.id);
       if (diff.status === 'split') appliedSplits.add(node.id);
-      if (diff.status === 'split') result.split += 1;
+      if (diff.status === 'unchanged') {
+        result.unchanged += 1;
+        result.formatted += 1;
+      } else if (diff.status === 'split') result.split += 1;
       else if (diff.status === 'merged') result.merged += 1;
       else result.changed += 1;
       continue;
     }
     // Yeni madde
     const content = await candidateBody(tx, pid, c, d === 'requirement' ? newContentLevel : placementLevel, ctx.rich);
-    const sortKey = await appendKey(parentId);
+    const sortKey = await placeKey(parentId);
+    let created;
     if (d === 'requirement') {
       const reqRow = await createRequirementTx(tx, pid, project, {
         textId: ids.shift(),
@@ -1657,7 +2219,7 @@ async function commitRevision(tx, req, pid, proposal, file, body, ctx) {
           ? 'Belge revizyonunda gereksinim oluşturuldu.'
           : `Müşteri maddesi (yeni revizyon): ${anchor.clauseNo ? `§${anchor.clauseNo} ` : ''}— ${doc.code} (${file.fileName}).${diff?.splitFrom ? ` (${diff.splitFromTextId || ''} maddesinden bölündü)` : ''}`,
       });
-      await tx.documentNode.create({
+      created = await tx.documentNode.create({
         data: {
           projectId: pid,
           documentId: doc.id,
@@ -1671,7 +2233,7 @@ async function commitRevision(tx, req, pid, proposal, file, body, ctx) {
         },
       });
     } else {
-      await tx.documentNode.create({
+      created = await tx.documentNode.create({
         data: {
           projectId: pid,
           documentId: doc.id,
@@ -1679,23 +2241,31 @@ async function commitRevision(tx, req, pid, proposal, file, body, ctx) {
           sortKey,
           kind: d === 'information' ? 'text' : 'clause',
           clearanceLevel: placementLevel,
-          body: content,
+          body: asListItem(c, content),
           ...anchor,
           createdBy: actor,
         },
       });
     }
+    if (containsRetainedRich(created.body ?? content)) ctx.richNodeIds.push(created.id);
     result.new += 1;
   }
   // Kaynakta kaldirilan maddeler: ASLA silinmez — dugum + gereksinim isareti, uyum kaydi notu, supheli.
   if (removed.some((r) => r.requirementId)) await ensureSourceStatusAttribute(tx, pid, actor);
+  // Kullanici isterse yeni dosyada olmayan metin, tablo ve gorseller cop kutusuna gider. Maddeler hep isaretlenir.
+  const drops = body.dropRemoved ? previouslyRemoved.map((r) => r.nodeId) : [];
   for (const r of removed) {
     if (r.mergedInto && !appliedMerges.has(r.mergedInto)) continue;
+    if (body.dropRemoved && !r.mergedInto && previousById.get(r.nodeId)?.node.kind === 'text') {
+      drops.push(r.nodeId);
+      continue;
+    }
     const node = await tx.documentNode.findFirst({ where: { id: r.nodeId } });
     if (!node) throw bad('Revizyon hedefi değişti.', 409, 'REVISION_TARGET_CHANGED');
     if (node.requirementId) {
       if (previousById.get(node.id)?.node.requirement?.locked) {
         result.conflicts.push({
+          ...describeBlock(previousById.get(node.id)),
           requirementId: node.requirementId,
           textId: r.textId,
           reason: 'locked',
@@ -1712,8 +2282,9 @@ async function commitRevision(tx, req, pid, proposal, file, body, ctx) {
             node.requirementId,
             {
               attributes: { [SOURCE_STATUS_ATTRIBUTE]: 'kaynakta kaldırıldı' },
+              ...(reason ? { changeNote: reason } : {}),
             },
-            { tx, proposalLabel: label },
+            { tx, proposalLabel: label, autoLink: false },
           ),
         );
         if (u.changed) posts.push(u.post);
@@ -1721,6 +2292,7 @@ async function commitRevision(tx, req, pid, proposal, file, body, ctx) {
         if (r.mergedInto || ![409, 423].includes(e.status)) throw e;
         const cf = conflictOf(e);
         result.conflicts.push({
+          ...describeBlock(previousById.get(node.id)),
           requirementId: node.requirementId,
           textId: r.textId,
           reason: cf.code === 'APPROVAL_LOCKED' ? 'locked' : cf.code,
@@ -1766,6 +2338,12 @@ async function commitRevision(tx, req, pid, proposal, file, body, ctx) {
     });
     result.removed += 1;
   }
+  for (const id of drops) {
+    const node = await tx.documentNode.findFirst({ where: { id, documentId: doc.id } });
+    if (!node) throw bad('Revizyon hedefi değişti.', 409, 'REVISION_TARGET_CHANGED');
+    await deleteNodeSubtreeTx(tx, req, pid, doc, node, { reason: reason ?? '' });
+    result.dropped += 1;
+  }
   if (removedReqIds.length)
     await markSuspectForContentChange(tx, pid, removedReqIds, 'requirement', {
       actor,
@@ -1788,6 +2366,7 @@ async function commitRevision(tx, req, pid, proposal, file, body, ctx) {
     entityId: doc.id,
     textId: ctx.revisionProof ? null : doc.code,
     actor,
+    reason,
     newValue: ctx.revisionProof ? null : auditValue({ ...result, conflicts: result.conflicts.length }),
     message: result.conflicts.length
       ? 'Revizyon kısmen uygulandı. Belgenin kaynak dosyası ve sürüm etiketi korundu.'
@@ -1800,6 +2379,7 @@ async function commitRevision(tx, req, pid, proposal, file, body, ctx) {
     code: doc.code,
     revision: result,
     blockedPlacements,
+    keptPlacements,
     changedRequirementIds: changedReqIds,
     removedRequirementIds: removedReqIds,
     posts,
@@ -2038,7 +2618,20 @@ export function ingestionRouter() {
         delete hints.pdf;
         if (Array.isArray(ocr.pages)) hints.pageStarts = pageStartsOf(text, ocr.pages);
       }
-      const { capture, split, candidates, testRevision } = await extractCandidates(pid, previous, file, text, hints, b);
+      const projection = ingestionSource(file.ext, text, hints, previous, b.testImport === true);
+      ({ text, hints } = projection);
+      const { capture, split, candidates, testRevision, testImport } = await extractCandidates(
+        pid,
+        previous,
+        file,
+        text,
+        hints,
+        b,
+      );
+      const workbook = workbookSummary(file, hints);
+      const plainSource = !testRevision && !testImport && !split.stats.sgd && file.ext !== '.xlsx';
+      if (previous && !testRevision) fitToTarget(candidates, await targetTypeRow(pid, previous.typeKey));
+      const richKeys = previous && !testRevision ? await revisionKeys(pid, file, hints, candidates) : null;
       const persist = async (tx, scoped) => {
         const currentSource = await tx.projectDocument.findFirst({
           where: { id: file.id, projectId: pid },
@@ -2054,6 +2647,9 @@ export function ingestionRouter() {
         let proof;
         let digest;
         let testLevel = 1;
+        let title = null;
+        let compared;
+        if (!previous && plainSource) title = markDocumentTitle(candidates, { marks: projection.front?.marks });
         if (previous) {
           proof = await captureRevisionScope(tx, scoped, pid, file.id, previous.id);
           if (testRevision) {
@@ -2064,17 +2660,27 @@ export function ingestionRouter() {
           } else {
             const prior = await previousItems(tx, previous.id);
             digest = targetDigest(prior);
-            const d = computeDiff(candidates, prior, { threshold: b.similarityThreshold });
-            diffSummary = { ...d.counts, removedItems: d.removed };
+            if (plainSource) title = markDocumentTitle(candidates, { previousTitles: rootTitles(prior) });
+            compared = await richComparison(tx, pid, previous.id, prior, { _richKeys: richKeys });
+            const d = computeDiff(candidates, prior, { threshold: b.similarityThreshold, ...compared });
+            diffSummary = diffView(d);
           }
         }
         const summary = summarize(candidates, {
+          ...withDocumentTitle(frontMatterSummary(projection, candidates), title),
+          ...(split.stats.sgd ? { sgd: split.stats.sgd } : {}),
           ...(testRevision ? { testRevision } : {}),
+          ...(testImport ? { testImport } : {}),
           hints: { docxStyles: Boolean(hints.lineMeta), pages: hints.pageStarts ? hints.pageStarts.length : null },
           ...transferSummary(candidates, sourceInventory(hints, candidates)),
           ...(hints.rich ? { rich: summarizeCandidateRich(candidates, hints.rich.warnings) } : {}),
           ...(hints.rich?.digest ? { _docxSourceDigest: hints.rich.digest } : {}),
+          ...workbook,
+          ...((testImport || hints.xlsxStructure) && file.ext === '.xlsx'
+            ? { _xlsxSourceDigest: createHash('sha256').update(file.content).digest('hex') }
+            : {}),
           ...(diffSummary ? { diff: diffSummary, _revisionReadScope: proof, _targetDigest: digest } : {}),
+          ...(compared ? { _richKeys: compared.keys, _storedKeys: compared.stored } : {}),
           ...(capture.rules ? { rules: split.stats.rules, ignored: split.stats.ignoredTotal || 0 } : {}),
         });
         if (ocrInfo) summary.ocr = ocrInfo; // triyaj ekraninda dusuk guvenli sayfa uyarisi
@@ -2104,7 +2710,7 @@ export function ingestionRouter() {
             : auditValue({
                 total: summary.total,
                 suggested: summary.suggested,
-                diff: diffSummary && { ...diffSummary, removedItems: undefined },
+                diff: diffSummary && { ...diffSummary, removedItems: undefined, previouslyRemoved: undefined },
               }),
           message: proof
             ? 'Belge revizyonu önerisi oluşturuldu.'
@@ -2133,9 +2739,19 @@ export function ingestionRouter() {
       res.set('Cache-Control', 'no-store');
       // Metni hazır olmayan (OCR bekleyen, desteklenmeyen) dosyada tablo önerisi yoktur; akış yerleşik sürer.
       if (file.textStatus !== 'ready') return res.json({ sourceDocumentId: file.id, tables: [], truncated: false });
-      const { text, hints } = await textAndHints(file);
-      const { tables, truncated } = describeTables(text, { lineMeta: hints.lineMeta });
-      res.json({ sourceDocumentId: file.id, tables, truncated });
+      const source = await textAndHints(file);
+      const { text, hints } = proposalSource(file.ext, source.text, source.hints);
+      const { tables, truncated } = describeTables(text, { lineMeta: hints.lineMeta, xlsx: file.ext === '.xlsx' });
+      const sgd = file.ext === '.docx' && (await detectSgd(text, hints, true));
+      if (sgd)
+        return res.json({
+          sourceDocumentId: file.id,
+          sgd,
+          truncated,
+          tables: tables.map((table) => ({ ...table, suggested: false })),
+        });
+      const structure = file.ext === '.xlsx' ? workbookStructure(hints) : undefined;
+      res.json({ sourceDocumentId: file.id, tables, truncated, structure });
     }),
   );
 
@@ -2158,10 +2774,12 @@ export function ingestionRouter() {
         previous = await prisma.document.findFirst({ where: { id: String(b.previousDocumentId), projectId: pid } });
         if (!previous) throw bad('Önceki belge bulunamadı.', 404, 'DOCUMENT_NOT_FOUND');
       }
-      const { text, hints } = await textAndHints(file);
-      if (needsOcr({ ext: file.ext, text, numPages: hints.numPages || 1 }))
+      const source = await textAndHints(file);
+      if (needsOcr({ ext: file.ext, text: source.text, numPages: source.hints.numPages || 1 }))
         throw bad('Dosya metin katmanı içermediği için önce OCR çalıştırılmalıdır.', 422, 'OCR_REQUIRED');
-      const { capture, split, candidates, testRevision } = await extractCandidates(
+      const projection = ingestionSource(file.ext, source.text, source.hints, previous, b.testImport === true);
+      const { text, hints } = projection;
+      const { capture, split, candidates, testRevision, testImport } = await extractCandidates(
         pid,
         previous,
         file,
@@ -2171,7 +2789,12 @@ export function ingestionRouter() {
         true,
       );
       let diff = null;
+      let title = null;
+      const plainSource = !testRevision && !testImport && !split.stats.sgd && file.ext !== '.xlsx';
+      if (!previous && plainSource) title = markDocumentTitle(candidates, { marks: projection.front?.marks });
       if (previous) {
+        if (!testRevision) fitToTarget(candidates, await targetTypeRow(pid, previous.typeKey));
+        const richKeys = testRevision ? null : await revisionKeys(pid, file, hints, candidates);
         const d = await projectTx(pid, (tx) =>
           withIngestionReader(tx, req, pid, async (scoped) => {
             const proof = await captureRevisionScope(tx, scoped, pid, file.id, previous.id);
@@ -2179,10 +2802,13 @@ export function ingestionRouter() {
               const review = await reviewTests(tx, scoped, pid, proof, candidates, { file });
               return { counts: review.counts, removed: [] };
             }
-            return computeDiff(candidates, await previousItems(tx, previous.id), { threshold: b.similarityThreshold });
+            const prior = await previousItems(tx, previous.id);
+            if (plainSource) title = markDocumentTitle(candidates, { previousTitles: rootTitles(prior) });
+            const compared = await richComparison(tx, pid, previous.id, prior, { _richKeys: richKeys });
+            return computeDiff(candidates, prior, { threshold: b.similarityThreshold, ...compared });
           }),
         );
-        diff = { ...d.counts, removedItems: d.removed, ...(d.extra || {}) };
+        diff = { ...diffView(d), ...(d.extra || {}) };
       }
       const limit = Math.min(Math.max(Number(b.limit) || 1000, 1), INGEST_MAX_CANDIDATES);
       res.set('Cache-Control', 'no-store').json({
@@ -2190,7 +2816,11 @@ export function ingestionRouter() {
         ruleSetId: capture.set?.id ?? null,
         ruleSetVersion: capture.set?.version ?? null,
         summary: summarize(candidates, {
+          ...withDocumentTitle(frontMatterSummary(projection, candidates), title),
+          ...(split.stats.sgd ? { sgd: split.stats.sgd } : {}),
           ...(testRevision ? { testRevision } : {}),
+          ...(testImport ? { testImport } : {}),
+          ...workbookSummary(file, hints),
           hints: { docxStyles: Boolean(hints.lineMeta), pages: hints.pageStarts ? hints.pageStarts.length : null },
           ...transferSummary(candidates, sourceInventory(hints, candidates)),
           ...(diff ? { diff } : {}),
@@ -2236,9 +2866,9 @@ export function ingestionRouter() {
       if (view.status === 'committed' && view.committedBy === actorOf(req) && !view.summary.undoneAt) {
         const receipt = await prisma.importUndoBatch.findFirst({
           where: { id: view.id, projectId: view.projectId, actorId: actorOf(req), undoneAt: null },
-          select: { id: true },
+          select: { id: true, manifest: true },
         });
-        if (receipt) view.undoId = receipt.id;
+        if (receipt && !receipt.manifest.protectedChanges) view.undoId = receipt.id;
       }
       res.json(await withRevisionLock(req.params.pid, view));
     }),
@@ -2273,7 +2903,8 @@ export function ingestionRouter() {
           if (!permits(await userPermissions(tx, scoped), 'read')) throw missing();
           const current = await guardedIngestion(tx, scoped, pid, id);
           const candidate = select(current);
-          if (current.summary?._docxSourceDigest !== material.digest) throw missing();
+          if ((current.summary?._docxSourceDigest ?? current.summary?._xlsxSourceDigest) !== material.digest)
+            throw missing();
           const source = await lockDocxMaterial(tx, pid, { id: current.sourceDocumentId }, material);
           const blocks = candidateRichPlan(candidate, material.units);
           const image = blocks && material.images.get(imageDigestAt(blocks, Number(index)));
@@ -2283,7 +2914,10 @@ export function ingestionRouter() {
             entityType: 'document',
             entityId: source.id,
             actor: actorOf(scoped),
-            message: 'Word içe aktarma önerisinde bir görsel önizlendi.',
+            message:
+              material.ext === '.xlsx'
+                ? 'Excel içe aktarma önerisinde bir görsel önizlendi.'
+                : 'Word içe aktarma önerisinde bir görsel önizlendi.',
           });
           return image;
         }),
@@ -2316,13 +2950,14 @@ export function ingestionRouter() {
               currentVersion: p.version,
             });
           const testRevision = p.summary?.testRevision;
-          if (testRevision) {
+          const testImport = p.summary?.testImport;
+          if (testRevision || testImport) {
             // The source rows form one ordered definition. Only selection can
             // change here. Splitting, merging or retargeting would lose steps.
             for (const op of b.ops) {
               const keys =
                 op?.op === 'set'
-                  ? ['op', 'id', 'decision']
+                  ? ['op', 'id', 'decision', 'tadFill']
                   : op?.op === 'bulk'
                     ? ['op', 'ids', 'decision']
                     : op?.op === 'acceptSuggestions'
@@ -2344,10 +2979,17 @@ export function ingestionRouter() {
                   select: { extractedText: true },
                 })
               : null;
-          const candidates = applyOps(p.candidates, b.ops, file?.extractedText);
+          const revision = Boolean(p.previousDocumentId) && !testRevision;
+          const candidates = applyOps(p.candidates, b.ops, file?.extractedText, revision);
+          if (testRevision || testImport) {
+            const byId = new Map(candidates.map((c) => [c.id, c]));
+            for (const op of b.ops) if (op.tadFill !== undefined) repairTad(byId.get(op.id), op.tadFill);
+            if (testImport) for (const c of candidates) if (c.issue) c.decision = 'reject';
+          }
           let diff = p.summary?.diff;
           let proof = p.summary?._revisionReadScope;
           let digest;
+          let compared;
           if (p.previousDocumentId) {
             proof = await captureRevisionScope(
               tx,
@@ -2366,12 +3008,21 @@ export function ingestionRouter() {
               const prior = await previousItems(tx, p.previousDocumentId);
               requireSameTarget(p, prior);
               digest = targetDigest(prior);
-              const d = computeDiff(candidates, prior, { threshold: p.summary?.diff?.similarityThreshold });
-              diff = { ...d.counts, removedItems: d.removed };
+              const type = await previousType(tx, pid, p.previousDocumentId);
+              fitToTarget(candidates, type);
+              compared = await richComparison(tx, pid, p.previousDocumentId, prior, p.summary);
+              const d = computeDiff(candidates, prior, {
+                threshold: p.summary?.diff?.similarityThreshold,
+                ...compared,
+              });
+              diff = diffView(d);
             }
           }
           const summary = summarize(candidates, {
+            ...updateFrontMatter(p.summary?.frontMatter, p.candidates, candidates),
+            ...(p.summary?.sgd ? { sgd: p.summary.sgd } : {}),
             ...(testRevision ? { testRevision } : {}),
+            ...(testImport ? { testImport } : {}),
             hints: p.summary?.hints,
             ...(p.summary?.ocr ? { ocr: p.summary.ocr } : {}),
             ...transferSummary(
@@ -2379,9 +3030,12 @@ export function ingestionRouter() {
               p.summary?.transfer?.source ?? (p.summary?.rich ? { warnings: p.summary.rich.warnings } : null),
             ),
             ...(diff ? { diff, _revisionReadScope: proof, _targetDigest: digest } : {}),
+            ...(compared ? { _richKeys: compared.keys, _storedKeys: compared.stored } : {}),
             ...(p.summary?.rules ? { rules: p.summary.rules, ignored: p.summary.ignored ?? 0 } : {}),
             ...(p.summary?.rich ? { rich: summarizeCandidateRich(candidates, p.summary.rich.warnings) } : {}),
             ...(p.summary?._docxSourceDigest ? { _docxSourceDigest: p.summary._docxSourceDigest } : {}),
+            ...(p.summary?.sheetReview ? { sheetReview: p.summary.sheetReview } : {}),
+            ...(p.summary?._xlsxSourceDigest ? { _xlsxSourceDigest: p.summary._xlsxSourceDigest } : {}),
           });
           return tx.ingestionProposal.update({
             where: { id: p.id },
@@ -2410,11 +3064,49 @@ export function ingestionRouter() {
       // tanimlarini transaction disindan okudugu icin tanim ONCEDEN (ayri islemde, bir kez) olusturulur.
       const pre = await loadProposal(req, pid, req.params.id);
       assertDraft(pre);
+      // Gerekce ic kapsamlardan once bir kez okunur; sistemin yazdigi aciklamalar onun yerine gecmez.
+      const reason = optionalChangeNote(b);
+      if (
+        b.dropRemoved !== undefined &&
+        (typeof b.dropRemoved !== 'boolean' ||
+          (b.dropRemoved && (!pre.previousDocumentId || b.append !== undefined || pre.summary?.testRevision)))
+      )
+        throw bad('Yeni dosyada olmayan içerik yalnızca güncellemede çıkarılabilir.', 400, 'INVALID_FIELD');
+      const purpose = requestedIngestionPurpose(pre, b);
+      let importCover;
+      if (b.importCover !== undefined) {
+        if (
+          pre.previousDocumentId ||
+          b.append !== undefined ||
+          (!purpose && !(pre.summary?.testImport && b.purposeKey === 'tdk21'))
+        )
+          throw bad('Kapak alanları yalnızca yeni amaç seçimiyle alınabilir.', 400, 'DOCUMENT_PURPOSE_CONFLICT');
+        importCover = importCoverFields(b.importCover);
+        if (purpose && !purpose.cover)
+          throw bad('Genel dokümanda kapak alanı bulunmaz.', 400, 'DOCUMENT_PURPOSE_CONFLICT');
+        if (purpose) Object.assign(purpose.cover, importCover);
+      }
+      if (pre.summary?.sgd && b.undecided === undefined) undecided = 'suggested';
       if (pre.summary?.testRevision) {
         if (!pre.previousDocumentId || b.append !== undefined || b.expectedVersion === undefined)
           throw bad('Mevcut test revizyonunu ve önizleme sürümünü kontrol edin.', 400, 'INVALID_FIELD');
         undecided = 'skip';
-      } else await assertIngestPerm(req, pid, b.typeKey, req.params.id, 'Madde oluşturma yetkiniz yok.');
+      } else {
+        if (pre.summary?.testImport) {
+          if (b.typeKey || b.append !== undefined || b.expectedVersion === undefined)
+            throw bad('Önizlenen TAD hedefini kontrol edin.', 400, 'INVALID_FIELD');
+          undecided = 'skip';
+        }
+        await assertIngestPerm(
+          req,
+          pid,
+          b.typeKey,
+          req.params.id,
+          'Madde oluşturma yetkiniz yok.',
+          prisma,
+          pre.summary?.testImport,
+        );
+      }
       if (
         b.append !== undefined &&
         (!pre.previousDocumentId ||
@@ -2428,6 +3120,8 @@ export function ingestionRouter() {
         throw Object.assign(bad('Öneri başka biri tarafından değiştirildi.', 409, 'VERSION_CONFLICT'), {
           currentVersion: pre.version,
         });
+      if (pre.candidates.some((c) => c.frontKind === 'uncertain' && !c.decision))
+        throw bad('Belirsiz ön bölümleri inceleyip her biri için karar verin.', 409, 'FRONT_MATTER_REVIEW_REQUIRED');
       const selected = pre.candidates.filter((c) => {
         const decision = effective(c, undecided);
         return decision !== 'reject' && decision !== 'heading' && c.rich?.state === 'ready';
@@ -2451,6 +3145,7 @@ export function ingestionRouter() {
               req.params.id,
               undefined,
               tx,
+              pre.summary?.testImport,
             );
         await assertPerm(scoped, 'manage_documents');
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`ingestion:${req.params.id}`}))`;
@@ -2470,16 +3165,24 @@ export function ingestionRouter() {
             409,
             'TRANSFER_REVIEW_REQUIRED',
           );
-        const [file] = await tx.$queryRaw`SELECT id,"fileName","extractedText","clearanceLevel"
+        const [file] = await tx.$queryRaw`SELECT id,ext,"fileName","extractedText","clearanceLevel"
           FROM "ProjectDocument" WHERE "projectId"=${pid} AND id=${p.sourceDocumentId}
           AND "clearanceLevel"<=${scoped.auth.clearanceLevel}::int FOR SHARE`;
         if (!file) throw bad('Kaynak dosya silindiği için öneri kesinleştirilemez.', 409, 'SOURCE_NOT_FOUND');
+        if (p.summary?._xlsxSourceDigest) {
+          // The source row is already locked and clearance checked. The
+          // extracted text alone cannot distinguish changed sheets or cells.
+          const [current] = await tx.$queryRaw`SELECT encode(sha256(content), 'hex') AS digest
+            FROM "ProjectDocument" WHERE id=${file.id} AND "projectId"=${pid} AND ext='.xlsx'`;
+          if (current?.digest !== p.summary._xlsxSourceDigest)
+            throw bad('Excel kaynağı değişti. Önizlemeyi yenileyin.', 409, 'INGESTION_SOURCE_CHANGED');
+        }
         const check =
           material ??
           (p.summary?._docxSourceDigest
             ? { id: file.id, text: file.extractedText, digest: p.summary._docxSourceDigest }
             : null);
-        const source = check ? await lockDocxMaterial(tx, pid, file, check) : file;
+        const source = check ? { ...(await lockDocxMaterial(tx, pid, file, check)), ext: file.ext } : file;
         const proof = p.previousDocumentId
           ? await captureRevisionScope(
               tx,
@@ -2507,7 +3210,19 @@ export function ingestionRouter() {
           plan.skipped += pictures.empty.size;
           if (pictures.excluded || pictures.emptyTables) plan.requiresReview = true;
         }
-        const ctx = { project, author, actor, rich, revisionProof: proof, cmsProof, nodeIds: [] };
+        const ctx = {
+          project,
+          author,
+          actor,
+          reason,
+          rich,
+          revisionProof: proof,
+          cmsProof,
+          nodeIds: [],
+          richNodeIds: [],
+          purpose,
+          importCover,
+        };
         b.fileName = source.fileName;
         const apply = !p.previousDocumentId ? commitNew : b.append ? commitAppend : commitRevision;
         const result = await apply(tx, scoped, pid, p, source, { ...b, undecided }, ctx);
@@ -2517,13 +3232,15 @@ export function ingestionRouter() {
           savedTables: rich?.saved.tables ?? 0,
           blockedImages: result.blockedPlacements?.images ?? 0,
           blockedTables: result.blockedPlacements?.tables ?? 0,
+          keptImages: result.keptPlacements?.images ?? 0,
+          keptTables: result.keptPlacements?.tables ?? 0,
           source: inventory,
           conflicts: result.revision?.conflicts?.length ?? 0,
           ignored: p.summary?.ignored ?? 0,
         };
         if (
-          receipt.savedImages + receipt.blockedImages !== receipt.images ||
-          receipt.savedTables + receipt.blockedTables !== receipt.tables
+          receipt.savedImages + receipt.blockedImages + receipt.keptImages !== receipt.images ||
+          receipt.savedTables + receipt.blockedTables + receipt.keptTables !== receipt.tables
         )
           throw bad('Aktarılan içerik adetleri beklenenle eşleşmedi.', 409, 'DOCX_RICH_UNVERIFIED');
         // Belge haritasi: belgeye yeni madde tipleri girdiyse belgenin belge baglari icin madde
@@ -2546,6 +3263,7 @@ export function ingestionRouter() {
               ...(committedScope ? { _revisionReadScope: committedScope } : {}),
               commit: result.created || result.revision,
               receipt,
+              _richWritten: await writtenNow(tx, pid, ctx.richNodeIds),
             },
             version: { increment: 1 },
           },
@@ -2556,6 +3274,7 @@ export function ingestionRouter() {
           entityId: p.id,
           textId: proof ? null : result.code,
           actor,
+          reason,
           newValue: proof ? null : auditValue(result.created || result.revision),
           message: result.appended
             ? 'Belgeye yeni içerik eklendi. Mevcut maddeler korundu.'
@@ -2572,11 +3291,26 @@ export function ingestionRouter() {
             nodeIds: ctx.nodeIds,
             grant,
             createdTypeId: ctx.createdTypeId,
+            sourceName: source.fileName,
+          });
+        } else if (result.revision) {
+          result.undoId = await recordRevisionTx(tx, pid, actor, {
+            id: p.id,
+            documentId: result.documentId,
+            grant,
+            sourceName: source.fileName,
+            before: ctx.before,
           });
         }
         return { ...result, fileName: file.fileName, missingRules, receipt };
       };
-      const out = await projectTx(pid, (tx) => withIngestionReader(tx, req, pid, (scoped) => commit(tx, scoped)));
+      const out = await projectTx(pid, async (tx) => {
+        // Link synchronization locks requirement endpoints. Take the same
+        // cascade lock before the revision proof locks any tests or nodes.
+        if ((pre.summary?.testImport || pre.summary?.testRevision) && pre.candidates.some((c) => c.tad))
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`cascade:${pid}`}))`;
+        return withIngestionReader(tx, req, pid, (scoped) => commit(tx, scoped));
+      });
       const finish = async () => {
         setCurrentModel(commitRequest.dataModel);
         const pending = [];
@@ -2620,6 +3354,7 @@ export function ingestionRouter() {
         res.status(201).json({
           ok: true,
           ...out,
+          keptPlacements: undefined,
           changedRequirementIds: undefined,
           removedRequirementIds: undefined,
           posts: undefined,

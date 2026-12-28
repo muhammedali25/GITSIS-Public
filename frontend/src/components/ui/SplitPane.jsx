@@ -6,7 +6,7 @@
 //  sürüklenir, klavyeyle ←/→ (Shift = büyük adım) ayarlanır; genişlik
 //  `onWidthChange` ile üst bileşene (kullanıcı başına saklama) bildirilir.
 // ============================================================================
-import { useCallback, useRef } from 'react'
+import { useEffect, useRef } from 'react'
 import useMediaQuery from './useMediaQuery.js'
 
 export const SIDE_MIN = 320
@@ -15,6 +15,73 @@ export const SIDE_DEFAULT = 372
 
 export const clampSide = (w) =>
   Math.min(SIDE_MAX, Math.max(SIDE_MIN, Math.round(Number(w) || SIDE_DEFAULT)))
+
+export function PaneResizeHandle({
+  width,
+  onWidthChange,
+  min = SIDE_MIN,
+  max = SIDE_MAX,
+  defaultWidth = SIDE_DEFAULT,
+  leftPane = false,
+  label,
+  testId = 'split-handle',
+}) {
+  const stopDrag = useRef(null)
+  useEffect(() => () => stopDrag.current?.(), [min, max])
+  const direction = leftPane ? 1 : -1
+  const change = (value) => onWidthChange?.(Math.max(min, Math.min(max, Math.round(value))))
+  const onPointerDown = (e) => {
+    if (e.button > 0 || (e.pointerType === 'touch' && !e.isPrimary)) return
+    e.preventDefault()
+    stopDrag.current?.()
+    const { clientX: start, pointerId } = e
+    const otherPointer = (ev) =>
+      ev?.pointerId != null && pointerId != null && ev.pointerId !== pointerId
+    const move = (ev) => {
+      if (!otherPointer(ev)) change(width + direction * (ev.clientX - start))
+    }
+    const stop = (ev) => {
+      if (otherPointer(ev)) return
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', stop)
+      window.removeEventListener('pointercancel', stop)
+      window.removeEventListener('blur', stop)
+      stopDrag.current = null
+    }
+    stopDrag.current = stop
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', stop)
+    window.addEventListener('pointercancel', stop)
+    window.addEventListener('blur', stop)
+  }
+  const onKeyDown = (e) => {
+    const step = direction * (e.shiftKey ? 48 : 16)
+    const next = { ArrowLeft: width - step, ArrowRight: width + step, Home: min, End: max }
+    if (!Object.hasOwn(next, e.key)) return
+    e.preventDefault()
+    change(next[e.key])
+  }
+  return (
+    <div
+      role="separator"
+      aria-orientation="vertical"
+      aria-label={label}
+      aria-valuenow={width}
+      aria-valuemin={min}
+      aria-valuemax={max}
+      title={label}
+      tabIndex={0}
+      data-testid={testId}
+      onPointerDown={onPointerDown}
+      onDoubleClick={() => change(defaultWidth)}
+      onKeyDown={onKeyDown}
+      className="ui-focus group relative z-[1] -mx-px w-3 shrink-0 touch-none cursor-col-resize before:absolute before:inset-y-0 before:-right-3 before:left-0"
+    >
+      <span className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-ui-line group-hover:w-0.5 group-hover:bg-ui-accent group-focus-visible:w-0.5 group-focus-visible:bg-ui-accent" />
+      <span className="absolute left-1/2 top-1/2 h-8 w-1 -translate-x-1/2 -translate-y-1/2 rounded-full bg-ui-field group-hover:bg-ui-accent group-focus-visible:bg-ui-accent" />
+    </div>
+  )
+}
 
 export default function SplitPane({
   children,
@@ -27,43 +94,6 @@ export default function SplitPane({
 }) {
   const narrow = useMediaQuery(`(max-width: ${overlayBelow - 1}px)`)
   const w = clampSide(width)
-  const drag = useRef(null)
-
-  const onPointerDown = useCallback(
-    (e) => {
-      e.preventDefault()
-      drag.current = { x: e.clientX, w }
-      const move = (ev) => {
-        if (!drag.current) return
-        onWidthChange?.(clampSide(drag.current.w + (drag.current.x - ev.clientX)))
-      }
-      const up = () => {
-        drag.current = null
-        window.removeEventListener('pointermove', move)
-        window.removeEventListener('pointerup', up)
-      }
-      window.addEventListener('pointermove', move)
-      window.addEventListener('pointerup', up)
-    },
-    [w, onWidthChange],
-  )
-  const onKeyDown = (e) => {
-    const step = e.shiftKey ? 48 : 16
-    if (e.key === 'ArrowLeft') {
-      e.preventDefault()
-      onWidthChange?.(clampSide(w + step))
-    } else if (e.key === 'ArrowRight') {
-      e.preventDefault()
-      onWidthChange?.(clampSide(w - step))
-    } else if (e.key === 'Home') {
-      e.preventDefault()
-      onWidthChange?.(SIDE_MIN)
-    } else if (e.key === 'End') {
-      e.preventDefault()
-      onWidthChange?.(SIDE_MAX)
-    }
-  }
-
   return (
     <div className={`relative flex min-h-0 min-w-0 flex-1 ${className}`} data-testid="split-pane">
       <div
@@ -85,24 +115,7 @@ export default function SplitPane({
           </div>
         ) : (
           <>
-            <div
-              role="separator"
-              aria-orientation="vertical"
-              aria-label={resizeLabel}
-              aria-valuenow={w}
-              aria-valuemin={SIDE_MIN}
-              aria-valuemax={SIDE_MAX}
-              tabIndex={0}
-              data-testid="split-handle"
-              onPointerDown={onPointerDown}
-              onDoubleClick={() => onWidthChange?.(SIDE_DEFAULT)}
-              onKeyDown={onKeyDown}
-              // Çizgi ince kalır; ::before ile tutma alanı 24 px olur (yan panelin iç boşluğuna
-              // taşar, ana alanın kaydırma çubuğunu örtmez).
-              className="ui-focus group relative z-[1] -mx-px w-3 shrink-0 cursor-col-resize before:absolute before:inset-y-0 before:-right-3 before:left-0"
-            >
-              <span className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-ui-line group-hover:w-0.5 group-hover:bg-ui-accent group-focus-visible:w-0.5 group-focus-visible:bg-ui-accent" />
-            </div>
+            <PaneResizeHandle width={w} onWidthChange={onWidthChange} label={resizeLabel} />
             <div
               data-testid="split-side"
               data-mode="docked"

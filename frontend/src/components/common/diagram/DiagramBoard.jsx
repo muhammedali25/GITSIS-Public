@@ -364,7 +364,10 @@ export default function DiagramBoard({
     const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(resize) : null
     observer?.observe(board)
     const theme = new MutationObserver(() => redraw.current?.())
-    theme.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] })
+    theme.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['class', 'data-palette'],
+    })
     return () => {
       observer?.disconnect()
       theme.disconnect()

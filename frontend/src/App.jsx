@@ -40,7 +40,9 @@ import { landingPath } from './utils/landingPage.js'
 import DocumentWindows from './components/spec/DocumentWindows.jsx'
 import NoReadAccess from './components/common/NoReadAccess.jsx'
 import { chainPageAllowed, chainPageOf } from './components/shell/chainRegistry.js'
-import { useUiPref, readPref, writePref } from './utils/uiPrefs.js'
+import useGlassRuntime from './utils/glassRuntime.js'
+import { useUiPref, readPref, writePref, themeOf } from './utils/uiPrefs.js'
+import { emitNotice } from './utils/notify.js'
 import { loadTaxonomy } from './utils/taxonomy.js'
 import Dashboard from './pages/Dashboard.jsx'
 import Hierarchy from './pages/Hierarchy.jsx'
@@ -69,6 +71,7 @@ import AdminLayout from './admin/AdminLayout.jsx'
 import AIAssistant from './components/common/AIAssistant.jsx'
 import ToastHost from './components/common/ToastHost.jsx'
 import ErrorIdHost from './components/common/ErrorIdHost.jsx'
+import ChangeReasonHost from './components/common/ChangeReasonHost.jsx'
 import UnsavedLeaveHost from './components/common/UnsavedLeaveHost.jsx'
 import ShellPlusHost from './components/shell/ShellPlusHost.jsx'
 import { TraceabilityPage } from './pages/TraceabilityPage'
@@ -76,6 +79,7 @@ import { TraceabilityImportPage } from './pages/TraceabilityImportPage'
 import { confirmLeave, hasActiveUnsavedChanges } from './utils/unsavedChanges.js'
 import { isSystemAdmin } from './utils/capabilities.js'
 import TopProgress from './components/shell/TopProgress.jsx'
+import BootScreen from './components/common/BootScreen.jsx'
 import { COMPONENT_PAGE_KEY, componentIdFromNavKey } from './utils/componentNav.js'
 import { MATRIX_PAGE_ALIASES, resolveLegacyPage } from './utils/matrixUrl.js'
 import {
@@ -135,10 +139,20 @@ export default function App() {
       <AppShell />
       <ToastHost />
       <ErrorIdHost />
+      <ChangeReasonHost />
       <UnsavedLeaveHost />
       <ShellPlusHost />
     </>
   )
+}
+
+// İlk açılışta bildirim yeri bu bileşenlerle birlikte kurulur, ileti ondan sonra gönderilir.
+const sayUnavailable = () => queueMicrotask(() => emitNotice('address.unavailable'))
+
+/** Hiçbir sayfaya karşılık gelmeyen adres: söylenir ve proje listesi açılır. */
+function UnknownAddress() {
+  useEffect(sayUnavailable, [])
+  return <Navigate to={projectsPath()} replace />
 }
 
 function AppShell() {
@@ -151,6 +165,7 @@ function AppShell() {
   const { currentUser, can, projectAccess, accessStatus } = useAuth()
   const { activeProjectId, activeProject, closeProject, retryProjectAccess } = useProject()
   const readScope = useReadAccessScope(activeProjectId)
+  const documentSession = useRef(null)
   const { t } = useLang()
   // Uzman modüller (varsayılan proje profiline bağlı): kapsam kullanıcı + etkin proje + profildir. Çocuklar aynı çizimde doğru
   // durumu okusun diye çizim sırasında (sessizce) ayarlanır; aboneler işlendikten sonra haberdar edilir.
@@ -208,12 +223,26 @@ function AppShell() {
     [locationKey],
   )
   // Bağ türü adları sunucu taksonomisinden (bir kez; alınamazsa yerel i18n).
-  const signedIn = Boolean(currentUser)
+  const signedIn = Boolean(currentUser) && !currentUser.mustChangePassword
   useEffect(() => {
     if (signedIn) loadTaxonomy()
   }, [signedIn])
   // Klasik görünüm tercihi (kullanıcı başına): eski kabuk bir sürüm daha korunur.
   const [classic, setClassic] = useUiPref('classic')
+  const palette = themeOf(useUiPref('palette')[0])
+  useLayoutEffect(() => {
+    const root = document.documentElement
+    root.dataset.palette = palette
+    return () => {
+      delete root.dataset.palette
+    }
+  }, [palette])
+  useGlassRuntime()
+  // Giriş ekranı kullanıcıyı tanımaz: bu tarayıcıdaki son oturumun temasıyla açılır.
+  useEffect(() => {
+    if (!currentUser) return
+    if (readPref(null, 'palette') !== palette) writePref(null, 'palette', palette)
+  }, [currentUser, palette])
   // Dar ekranda (< 768 px) yan panel yerine modal kalır; kabuk yine yeni olur.
   // Sayfa URL'den turetilir; gecmise PUSH edilir (GERI/ILERI sayfalar arasinda gezer).
   const match = useMatch('/p/:projectId/:page/*')
@@ -237,8 +266,11 @@ function AppShell() {
     },
     [activeProjectId, navigateTo],
   )
+  // Bilinmeyen sayfa ve silinmiş ya da görülemeyen kayıt aynı cümleyi alır, varlık bilgisi sızmaz.
   const goDashboard = useCallback(() => {
-    if (activeProjectId) navigateTo(projectPath(activeProjectId, DEFAULT_PAGE), { replace: true })
+    if (!activeProjectId) return
+    sayUnavailable()
+    navigateTo(projectPath(activeProjectId, DEFAULT_PAGE), { replace: true })
   }, [activeProjectId, navigateTo])
   // Issue #57: suspect gostergesinden gelindiginde vurgulanacak kayit id'si.
   const [suspectFocusId, setSuspectFocusId] = useState(null)
@@ -349,11 +381,11 @@ function AppShell() {
   //  yonetimi" ayri UI alanlaridir (least privilege / gorev ayrimi).
   if (isSystemAdmin(currentUser)) return <AdminLayout />
 
-  // 2) Proje secim kapisi — PM ve normal uyeler icin. Backend GET /projects
-  //  uyeligi filtreler; normal kullanici yalnizca uye oldugu projeleri gorur.
+  // /projects yalnızca açılabilen projeleri döndürür. Erişim talebi
+  // kartları ayrı katalogdan gelir ve proje rotalarını etkinleştirmez.
   if (!activeProjectId) {
     // `/` disindaki (gecersiz) adresler proje secimine duser.
-    if (pathname !== projectsPath()) return <Navigate to={projectsPath()} replace />
+    if (pathname !== projectsPath()) return <UnknownAddress />
     return <ProjectSelect />
   }
   // /p/:id (sayfasiz) -> panoya.
@@ -368,33 +400,42 @@ function AppShell() {
     const alias = resolvePageAlias(rawKey, plainSearch)
     const key = alias ? alias.page : rawKey
     const search = alias ? alias.search : plainSearch
+    const session = documentSession.current
+    const seq = ++navSeq.current
     const open = (k, s, options) => {
-      setSuspectFocusId(null)
-      setPage(k, s, options)
-      setNavOpen(false)
+      const suspend = k !== 'spec-document' && k !== 'spec-documents'
+      const retain = suspend || (k === 'spec-document' && session?.keepsDraftsAt(s))
+      const show = () => {
+        if (seq !== navSeq.current || session !== documentSession.current) return
+        if (suspend && session && !session.paused) session.rememberPosition()
+        setSuspectFocusId(null)
+        setPage(k, s, options)
+        setNavOpen(false)
+      }
+      // A deep link can replace a hidden draft, including after resolving an
+      // item to its document. The usual visible-form guard doesn't cover it.
+      // The map keeps such a draft on its shelf.
+      const replacingDraft = session?.paused && !retain && k !== 'spec-documents' && session.dirty()
+      if (replacingDraft || hasActiveUnsavedChanges(retain ? session?.hostRef : null)) {
+        return confirmLeave().then((ok) => ok && show())
+      }
+      show()
     }
-    const go = () => {
-      const seq = ++navSeq.current
-      // Hedefin temel sayfa tipi (menü girdisi / bileşen listesi de tablo sayfasına çözülür).
-      const item = [...(nav?.groups || []).flatMap((g) => g.items), ...(nav?.ungrouped || [])].find(
-        (i) => (i.id || i.pageKey) === key,
-      )
-      const targetKey = componentIdFromNavKey(key) ? COMPONENT_PAGE_KEY : item?.pageKey || key
-      // Kayıt belgesinde açılır: tablo sayfasına giden bağlantı belgeye çevrilir ("tablolar" modülü kapalıyken).
-      if (modules.isOn('tables') || !recordKindOfPage(targetKey)) return open(key, search)
-      resolveDocumentTarget(targetKey, search, (kind, id) =>
-        getRecordWithPlacement(activeProjectId, kind, id),
-      ).then((loc) => {
-        // Bu sırada başka bir yere gidildiyse geç gelen yanıt kullanıcıyı geri çekmez.
-        if (seq !== navSeq.current) return
-        if (loc) open(loc.page, loc.search)
-        // Belgesi yok / okunamadı: özgün hedef (yeniden çözümlenmesin diye işaretli).
-        else open(key, search, { state: { recordResolved: true } })
-      })
-    }
-    // FE-09: acik, kaydedilmemis form varsa once sor (yoksa ANINDA gec).
-    if (!hasActiveUnsavedChanges()) return go()
-    confirmLeave().then((ok) => ok && go())
+    // Hedefin temel sayfa tipi (menü girdisi / bileşen listesi de tablo sayfasına çözülür).
+    const item = [...(nav?.groups || []).flatMap((g) => g.items), ...(nav?.ungrouped || [])].find(
+      (i) => (i.id || i.pageKey) === key,
+    )
+    const targetKey = componentIdFromNavKey(key) ? COMPONENT_PAGE_KEY : item?.pageKey || key
+    // Kayıt belgesinde açılır: tablo sayfasına giden bağlantı belgeye çevrilir ("tablolar" modülü kapalıyken).
+    if (modules.isOn('tables') || !recordKindOfPage(targetKey)) return open(key, search)
+    resolveDocumentTarget(targetKey, search, (kind, id) =>
+      getRecordWithPlacement(activeProjectId, kind, id),
+    ).then((loc) => {
+      if (seq !== navSeq.current || session !== documentSession.current) return
+      if (loc) open(loc.page, loc.search)
+      // Belgesi yok / okunamadı: özgün hedef (yeniden çözümlenmesin diye işaretli).
+      else open(key, search, { state: { recordResolved: true } })
+    })
   }
   // Suspect gostergesine tiklayinca: vurgu hedefini ayarla + sayfaya git.
   const openSuspect = (row) => {
@@ -420,20 +461,30 @@ function AppShell() {
   }
   if (shellLoading || awaitingAccess) {
     return (
-      <div className="flex h-screen items-center justify-center bg-slate-100 dark:bg-slate-950">
-        <TopProgress active delay={0} />
-        <div className="flex flex-col items-center gap-3 text-slate-500">
-          <div className="h-8 w-8 animate-spin rounded-full border-2 border-slate-300 border-t-brand-600" />
-          <span className="text-sm font-medium">{t('app.loading')}</span>
-        </div>
-      </div>
+      <>
+        <TopProgress active />
+        <BootScreen>{t('app.loading')}</BootScreen>
+      </>
     )
   }
 
   const pages = (
     <DocumentWindows
       key={readScope.key}
+      shelfScope={
+        readScope.enabled && can('read') && currentUser?.id && shellProjectId === activeProjectId
+          ? JSON.stringify([currentUser.id, activeProjectId])
+          : null
+      }
+      sessionRef={documentSession}
+      suspend={
+        readScope.enabled &&
+        can('read') &&
+        page !== 'spec-document' &&
+        (page !== 'spec-documents' || waitsForCollections)
+      }
       MapPage={SpecDocuments}
+      hasCreateMenu={!classic}
       mapActive={page === 'spec-documents' && !waitsForCollections}
       active={page === 'spec-document' && !waitsForCollections && readScope.enabled && can('read')}
       search={search}
@@ -447,9 +498,9 @@ function AppShell() {
         <div
           role="status"
           data-testid="collections-loading"
-          className="flex items-center gap-3 p-6 text-sm text-ui-text-3"
+          className="gx-wait flex items-center gap-3 p-6 text-sm text-ui-text-3"
         >
-          <span className="h-5 w-5 animate-spin rounded-full border-2 border-slate-300 border-t-brand-600" />
+          <span className="h-5 w-5 animate-spin rounded-full border-2 border-ui-line border-t-ui-accent" />
           {t('app.loading')}
         </div>
       )}
@@ -466,6 +517,7 @@ function AppShell() {
                 projectId={activeProjectId}
                 userId={currentUser.id}
                 membershipKey={readScope.key}
+                onNavigate={navigate}
               />
             )}
           {page === 'dashboard' && <Dashboard onNavigate={navigate} />}
@@ -530,7 +582,7 @@ function AppShell() {
             (chainPageAllowed(chainEntry, can) ? (
               <Suspense
                 fallback={
-                  <div role="status" className="p-6 text-sm text-ui-text-3">
+                  <div role="status" className="gx-wait p-6 text-sm text-ui-text-3">
                     {t('app.loading')}
                   </div>
                 }
@@ -558,8 +610,8 @@ function AppShell() {
             ) : (
               <NoReadAccess />
             ))}
-          {page === 'audit' && <AuditLogPage />}
-          {page === 'trash' && <TrashPage />}
+          {page === 'audit' && <AuditLogPage onNavigate={navigate} />}
+          {page === 'trash' && <TrashPage initialTab={new URLSearchParams(search).get('tab')} />}
           {page === 'snapshots' && <SnapshotsPage />}
           {page === 'suspect' && (
             <SuspectPage focusId={new URLSearchParams(search).get('item') || suspectFocusId} />

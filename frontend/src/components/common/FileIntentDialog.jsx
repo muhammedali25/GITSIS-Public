@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { windowTitle } from '../../utils/uiHeading.js'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { useProject } from '../../context/ProjectContext.jsx'
 import { useAuth } from '../../context/AuthContext.jsx'
@@ -12,6 +13,7 @@ import {
   scanImage,
   spreadsheet,
 } from '../../services/fileIntentService.js'
+import { corruptText, packageState } from '../../utils/corruptFile.js'
 import UploadClearanceSelect from './UploadClearanceSelect.jsx'
 import Modal from './Modal.jsx'
 
@@ -165,6 +167,10 @@ function IntentForm({
     setBusy(true)
     setError('')
     try {
+      if (!stored && (await packageState(file)) === 'corrupt') {
+        if (live.current) setError(corruptText(t, name))
+        return
+      }
       const saved = stored || (await uploadDocument(projectId, file, '', undefined, level))
       if (!live.current) return
       if (!saved?.id) throw new Error()
@@ -190,7 +196,7 @@ function IntentForm({
       onChanged?.()
       onClose()
     } catch (e) {
-      if (live.current) setError(fileError(t, e))
+      if (live.current) setError(fileError(t, e, name))
     } finally {
       if (live.current) setBusy(false)
     }
@@ -200,7 +206,7 @@ function IntentForm({
       open
       persistent
       onClose={() => !busy && onClose()}
-      title={t('fileIntent.use')}
+      title={windowTitle(t('fileIntent.use'))}
       subtitle={name}
     >
       <fieldset disabled={busy} className="space-y-4 text-sm">

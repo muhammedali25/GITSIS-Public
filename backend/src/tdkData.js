@@ -5,6 +5,8 @@ import { allowedTypes } from './permissions.js';
 import { validPeriod, extensions, interfaceFormats } from './tdkExtensions.js';
 import { readDeletedRequirements } from './tdk28.js';
 import { versionNumber } from './documentVersion.js';
+import { UNAVAILABLE_LABEL } from './richText.js';
+import { tadHtml, tadVisibleText } from './tadRich.js';
 
 export const wantsData = (mode, cover) =>
   Object.hasOwn(extensions, mode) || (cover.numbering?.mode === 'tdk28' && ['tdk04', 'tdk15'].includes(mode));
@@ -343,6 +345,24 @@ export async function collectTdkData(db, { projectId, documentId, mode, cover, l
     if (saveDoc.has(d.id) && d.id !== documentId)
       documents.push({ id: d.id, requirements: d.requirements, tests: d.tests });
   return result;
+}
+
+// Tests of linked documents are outside the printed body, so the marking does not
+// cover the targets named in their preconditions. Resolve these on a copy, inside
+// the caller's access scope. The approval fingerprint keeps the stored text.
+export async function readablePreconditions(db, { projectId, perms, lang }, tests = []) {
+  const { collectRichRefs, loadRichContext } = await import('./richRefs.js');
+  const ids = collectRichRefs(tests.map((t) => tadHtml(t.preconditions)));
+  const { refs } = await loadRichContext(db, projectId, ids, perms, { withFiles: false });
+  let hidden = 0;
+  const unavailable = () => {
+    hidden++;
+    return lang === 'en' ? 'unavailable item' : UNAVAILABLE_LABEL;
+  };
+  return {
+    tests: tests.map((t) => ({ ...t, preconditions: tadVisibleText(t.preconditions, { refs, unavailable }) })),
+    hidden,
+  };
 }
 
 export function projectTraces(edges, byReq, byTest, scope, data, mode) {

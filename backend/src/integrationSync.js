@@ -291,7 +291,7 @@ async function handleCreate(db, ctx) {
             externalUrl: view.externalUrl,
             ...(adopted ? { adopted: true } : {}),
           }),
-          message: `Dış bağ kaldırılmışken dış sistemde iş paketi oluştu: ${code} → #${view.externalId} (${ep.name}); GITSIS'te bağ yok.`,
+          message: `Dış bağlantı kaldırılmışken dış sistemde iş paketi oluştu: ${code} → #${view.externalId} (${ep.name}); GITSIS'te bağlantı yok.`,
         });
         return { orphaned: view.externalId, leased };
       }
@@ -640,7 +640,7 @@ export async function processIntegrationJobs(
         });
       if (job.linkId) {
         link = await db.externalLink.findUnique({ where: { id: job.linkId } });
-        if (!link) throw Object.assign(new Error('Dış bağ kaldırıldı.'), { code: 'NOT_FOUND', permanent: true });
+        if (!link) throw Object.assign(new Error('Dış bağlantı kaldırıldı.'), { code: 'NOT_FOUND', permanent: true });
       }
       if (job.kind !== 'pull_status' && !pushes(binding) && job.kind !== 'verify_link')
         throw Object.assign(new Error('Bağlama dışarı gönderime kapalı.'), {

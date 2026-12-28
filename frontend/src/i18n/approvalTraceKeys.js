@@ -32,19 +32,19 @@ export const APPROVAL_TRACE_STRINGS = {
     'at.sign.xlsx': 'XLSX olarak indir',
     'at.sign.popup': 'Yeni sekme açılamadı; özet dosya olarak indirildi.',
     // 34 — bağsız maddeler
-    'at.orph.title': 'Bağsız maddeler',
+    'at.orph.title': 'Bağlantısız maddeler',
     'at.orph.desc':
-      'Haritada birbirine bağlı dokümanlarda, beklenen madde bağlarının hangilerinin eksik olduğunu gösterir. Haritada bağı olmayan dokümanlar değerlendirilmez.',
+      'Haritada birbirine bağlı dokümanlarda, beklenen madde bağlantılarının hangilerinin eksik olduğunu gösterir. Haritada bağlantısı olmayan dokümanlar değerlendirilmez.',
     'at.orph.document': 'Doküman',
     'at.orph.allDocs': 'Tüm dokümanlar',
     'at.orph.kind': 'Eksik',
     'at.orph.allKinds': 'Tümü',
-    'at.orph.cat.noUpstream': 'Üst bağı yok',
-    'at.orph.cat.noDownstream': 'Alt bağı yok',
+    'at.orph.cat.noUpstream': 'Üst bağlantısı yok',
+    'at.orph.cat.noDownstream': 'Alt bağlantısı yok',
     'at.orph.cat.unverified': 'Doğrulayan maddesi yok',
     'at.orph.noLinks':
-      'Doküman haritasında karşılama ya da doğrulama bağı yok; beklenen bağ da yok.',
-    'at.orph.none': 'Bağsız madde yok.',
+      'Doküman Haritası’nda karşılama ya da doğrulama bağlantısı yok. Bu yüzden bağlantı da beklenmiyor.',
+    'at.orph.none': 'Bağlantısız madde yok.',
     'at.orph.th.document': 'Doküman',
     'at.orph.th.item': 'Madde',
     'at.orph.th.title': 'Başlık',
@@ -53,32 +53,33 @@ export const APPROVAL_TRACE_STRINGS = {
     'at.orph.more': 'İlk satırlar gösteriliyor ({n} satırın tamamı XLSX dosyasında).',
     // 35 — kapsama eğilimi
     'at.cov.title': 'Kapsama eğilimi',
-    'at.cov.upstream': 'Üst bağı olan gereksinim %',
+    'at.cov.upstream': 'Üst bağlantısı olan gereksinim %',
     'at.cov.verified': 'Doğrulanmış gereksinim %',
     'at.cov.since':
       'Kapsama geçmişi {date} tarihinden beri tutuluyor; önceki günler için veri yok.',
     'at.cov.notYet':
-      'Kapsama geçmişi bu özellikle başladı; ilk günlük ölçüm görüntüsünden sonra çizilir. Geçmiş günler doldurulmaz.',
+      'Kapsama geçmişi ilk günlük ölçümden sonra çizilir. Geçmiş günler doldurulmaz.',
     'at.cov.empty': 'Bu dönemde kapsama ölçülmüş gün yok.',
     // 37 — tek tanım
     'at.verified.definition':
-      'Doğrulanmış gereksinim: doğrulayan bağla bağlı tüm test maddelerinin son sonucu "Geçti" ve hiçbir bağı şüpheli değil (A / I / D / C yöntemlerinde doğrulama faaliyetleri de). Onay, doğrulama değildir.',
+      'Doğrulanmış gereksinim: doğrulama bağlantısı bulunan tüm test maddelerinin son sonucu "Geçti" ve hiçbir bağlantısı şüpheli değil (A / I / D / C yöntemlerinde doğrulama faaliyetleri de). Onay, doğrulama değildir.',
     // 36 — bağ önerileri
     'at.sug.title': 'Öneriler',
     'at.sug.pickRight': 'Önerileri görmek için sağdan bir doküman seçin.',
     'at.sug.loading': 'Benzer maddeler aranıyor…',
     'at.sug.filtered':
-      'Mevcut öneriler sağdaki listede görünmüyor. Arama ve filtreleri kontrol edin.',
+      'Mevcut öneriler sağdaki listede görünmüyor. Arama ve süzgeçleri kontrol edin.',
     'at.sug.none': 'Sağdaki listede bu maddeye benzer, bağlanmamış bir madde bulunamadı.',
-    'at.sug.bind': 'Bağı İncele',
+    'at.sug.bind': 'Bağlantıyı incele',
     'at.sug.partial': 'Süre dolduğu için yalnızca incelenen maddeler gösteriliyor.',
     'at.sug.shared': 'Ortak ifadeler',
     'at.sug.similar': 'Başlık veya madde metni benziyor.',
     'at.sug.hide': 'Gizle',
     'at.sug.show': 'Göster',
     'at.sug.score': 'Benzerlik %{n}',
-    'at.sug.help': 'Yüzde, metinlerin benzerliğini gösterir. Bağ ancak siz onaylarsanız kurulur.',
-    'at.sug.preview': '{code} İçin Bağı İncele',
+    'at.sug.help':
+      'Yüzde, metinlerin benzerliğini gösterir. Bağlantı ancak siz onaylarsanız kurulur.',
+    'at.sug.preview': '{code} için bağlantıyı incele',
     // Sunucu kodları
     'at.err.DUE_IN_PAST': 'Son tarih gelecekte olmalı.',
     'at.err.DELEGATE_FORBIDDEN':
@@ -88,7 +89,7 @@ export const APPROVAL_TRACE_STRINGS = {
     'at.err.NOT_AN_APPROVER': 'Bu kişi dokümanın onaylayanları arasında değil.',
     'at.err.NOTHING_TO_DELEGATE': 'Devredilecek bekleyen onay yok.',
     'at.err.DELEGATE_IS_AUTHOR':
-      'Dört göz ilkesi: devralacak kişi açık maddelerden birinin yazarı.',
+      'Devralacak kişi açık maddelerden birinin yazarı, bu yüzden onaylayamaz.',
     'at.err.APPROVAL_NOT_SENT': 'Doküman onaya gönderilmemiş.',
     'at.err.SUGGEST_TOO_LARGE': 'Sağdaki kaynak öneri için çok büyük; daha dar bir doküman seçin.',
   },
@@ -140,7 +141,7 @@ export const APPROVAL_TRACE_STRINGS = {
     'at.cov.verified': 'Verified requirements %',
     'at.cov.since': 'Coverage history is recorded since {date}; there is no data for earlier days.',
     'at.cov.notYet':
-      'Coverage history starts with this feature; it is drawn after the first daily metrics snapshot. Past days are not filled in.',
+      'Coverage history is drawn after the first daily measurement. Past days are not filled in.',
     'at.cov.empty': 'No day in this period has coverage measured.',
     'at.verified.definition':
       'Verified requirement: every test item linked by a verifying link has a latest result of "Passed" and no link is suspect (for A / I / D / C methods, verification activities count too). Approval is not verification.',
@@ -149,7 +150,7 @@ export const APPROVAL_TRACE_STRINGS = {
     'at.sug.loading': 'Looking for similar items…',
     'at.sug.filtered': 'Suggested items are hidden. Check the search and filters on the right.',
     'at.sug.none': 'No similar unlinked items in the list on the right.',
-    'at.sug.bind': 'Preview Link',
+    'at.sug.bind': 'Preview link',
     'at.sug.partial': 'Time limit reached. Only the items compared so far are shown.',
     'at.sug.shared': 'Shared terms',
     'at.sug.similar': 'Similar title or item text.',
@@ -157,7 +158,7 @@ export const APPROVAL_TRACE_STRINGS = {
     'at.sug.show': 'Show',
     'at.sug.score': '{n}% similarity',
     'at.sug.help': 'Percentages show text similarity. Links are created only after you confirm.',
-    'at.sug.preview': 'Preview Link For {code}',
+    'at.sug.preview': 'Preview link for {code}',
     'at.err.DUE_IN_PAST': 'The due date must be in the future.',
     'at.err.DELEGATE_FORBIDDEN':
       "Only a document manager (the document owner, the project manager, the project technical lead or the Administrator) can delegate someone else's approval.",
@@ -165,7 +166,8 @@ export const APPROVAL_TRACE_STRINGS = {
     'at.err.DELEGATE_ALREADY_LISTED': 'This person is already an approver.',
     'at.err.NOT_AN_APPROVER': 'This person is not an approver of the document.',
     'at.err.NOTHING_TO_DELEGATE': 'There is no pending approval to delegate.',
-    'at.err.DELEGATE_IS_AUTHOR': 'Four-eyes rule: the delegate is the author of an open item.',
+    'at.err.DELEGATE_IS_AUTHOR':
+      'The new approver wrote one of the open items and cannot approve it.',
     'at.err.APPROVAL_NOT_SENT': 'The document has not been sent for approval.',
     'at.err.SUGGEST_TOO_LARGE':
       'The right-hand source is too large for suggestions; choose a narrower document.',

@@ -3,6 +3,7 @@
 //  Onaylayan ...) için bir üye açılır listesi ve seçilenlerin kaldırılabilir listesi. Değer:
 //  [{ userId, meaning }]. `existing` (zaten atanmış) çiftler seçilemez.
 // ============================================================================
+import Mark from '../common/Mark.jsx'
 import { useId } from 'react'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { Select } from '../ui/index.js'
@@ -74,7 +75,7 @@ export default function SignatoryPicker({ roles, members, value, onChange, exist
                           )
                         }
                       >
-                        ×
+                        <Mark>×</Mark>
                       </button>
                     </li>
                   ))}

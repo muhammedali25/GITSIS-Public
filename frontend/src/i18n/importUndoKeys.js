@@ -19,30 +19,49 @@ export const importUndoKeys = {
     'importUndo.reason': 'Geri alma gerekçesi (en az 3 harf veya rakam)',
     'importUndo.summary': 'İşlem kapsamı',
     'importUndo.documents': 'Yeni doküman: {n}',
-    'importUndo.nodes': 'Eklenen blok: {n}',
+    'importUndo.nodes': 'Eklenen içerik: {n}',
     'importUndo.requirements': 'Yeni gereksinim: {n}',
     'importUndo.tests': 'Yeni test: {n}',
     'importUndo.updates': 'Güncellenen gereksinim: {n}',
-    'importUndo.links': 'Yeni üst madde bağı: {n}',
+    'importUndo.links': 'Yeni üst madde bağlantısı: {n}',
     'importUndo.codes': 'Madde kodları (ilk 10)',
-    'importUndo.removeDoc': 'Yeni doküman ve blokları kalıcı olarak kaldırılır.',
+    'importUndo.removeDoc': 'Yeni doküman ve içeriği kalıcı olarak kaldırılır.',
     'importUndo.removeNodes':
       'Yalnızca eklenen bloklar kalıcı olarak kaldırılır. Hedef doküman korunur.',
     'importUndo.trash': 'Yeni gereksinimler ve testler çöp kutusuna taşınır.',
-    'importUndo.unlink': 'Bu işlemle yeni kayıtlar arasında kurulan üst madde bağları kaldırılır.',
+    'importUndo.unlink':
+      'Bu işlemle yeni kayıtlar arasında kurulan üst madde bağlantıları kaldırılır.',
     'importUndo.restore': 'Güncellenen alanların önceki değerleri yeni sürüm olarak kaydedilir.',
     'importUndo.keep': 'Kaynak dosyalar, paylaşılan tanımlar ve ayrılmış numaralar korunur.',
-    'importUndo.block.changed': 'Kayıtlar değişti veya taşındı. İşlemin tamamı durduruldu.',
+    'importUndo.block.changed':
+      'Aktarımdan sonra değişen kayıtlar var: {names}. Bu kayıtları korumak için işlem durduruldu. Değişiklikleri dokümanda elle düzeltin.',
     'importUndo.block.locked': 'Düzenleme kilidi var. Kilit kalktıktan sonra yeniden önizleyin.',
-    'importUndo.block.approval': 'Onay veya gözden geçirme süreci bu işlemi koruyor.',
-    'importUndo.block.baseline': 'Bir referans sürüm (baseline) bu kayıtları içeriyor.',
+    'importUndo.block.approval':
+      'Aktarımdan sonra gözden geçirildi, geri alınamaz. Değişikliği dokümanda elle düzeltin.',
+    'importUndo.block.baseline':
+      'Aktarımdan sonra bu dokümanın kayıtlı sürümü ya da projenin Baseline’ı alındı. Bu kayıtlar değiştirilemez.',
     'importUndo.block.linked': 'Bağlı kayıtlar veya başka dokümanlarda kullanılan içerikler var.',
     'importUndo.block.protected': 'Bu işlem, güvenle geri yüklenemeyen değişiklikler içeriyor.',
+    'importUndo.block.changedPlain':
+      'Aktarımdan sonra değişen kayıtlar var. Bu kayıtları korumak için işlem durduruldu. Değişiklikleri dokümanda elle düzeltin.',
+    'importUndo.block.records': '{n} kayıt',
+    'importUndo.block.later':
+      'Bu doküman daha sonra {file} ile güncellendi. Önce o güncellemeyi geri alın.',
+    'importUndo.block.laterPlain':
+      'Bu doküman daha sonra başka bir dosyayla güncellendi. Önce o güncellemeyi geri alın.',
     'importUndo.denied': 'Bu işlemi geri alma yetkiniz yok veya kayıt artık erişilebilir değil.',
     'importUndo.stale': 'Önizleme geçerliliğini yitirdi. Yeniden önizleyin.',
     'importUndo.failed': 'İşlem tamamlanamadı. Lütfen yeniden deneyin.',
     'importUndo.unknown':
       'Sonuç doğrulanamadı. Yeniden denemeden önce içe aktarma geçmişini kontrol edin.',
+    'importUndo.revision': 'Güncelleme',
+    'importUndo.revisionOpen': 'Güncellemeden önceki hale dön',
+    'importUndo.revisionEffect':
+      'Değişen içerik eski metnine döner, eklenenler kaldırılır, kaldırılanlar geri gelir. Verilmiş onaylar geri gelmez.',
+    'importUndo.office': 'Word veya Excel dokümanı',
+    'importUndo.openDoc': 'Dokümanı aç',
+    'importUndo.toTrash': 'Kaldırmak için dokümanı çöp kutusuna taşıyın.',
+    'importUndo.reasonOptional': 'Geri alma gerekçesi (isteğe bağlı)',
   },
   en: {
     'importUndo.history': 'Import history',
@@ -64,29 +83,47 @@ export const importUndoKeys = {
     'importUndo.reason': 'Reason for undoing (at least 3 letters or digits)',
     'importUndo.summary': 'Import details',
     'importUndo.documents': 'New documents: {n}',
-    'importUndo.nodes': 'Added blocks: {n}',
+    'importUndo.nodes': 'Added content: {n}',
     'importUndo.requirements': 'New requirements: {n}',
     'importUndo.tests': 'New tests: {n}',
     'importUndo.updates': 'Updated requirements: {n}',
     'importUndo.links': 'New parent links: {n}',
     'importUndo.codes': 'Item codes (first 10)',
-    'importUndo.removeDoc': 'The new document and its blocks will be permanently removed.',
+    'importUndo.removeDoc': 'The new document and its content will be permanently removed.',
     'importUndo.removeNodes':
       'Only the added blocks will be permanently removed. The target document will remain.',
     'importUndo.trash': 'New requirements and tests will move to the trash.',
     'importUndo.unlink': 'Parent links created between new records in this import will be removed.',
     'importUndo.restore': 'Previous field values will be saved as new versions.',
     'importUndo.keep': 'Source files, shared definitions and reserved numbers will remain.',
-    'importUndo.block.changed': 'Records changed or moved. The entire operation was stopped.',
+    'importUndo.block.changed':
+      'Some records changed after the import: {names}. The operation was stopped to protect them. Correct the document by hand.',
     'importUndo.block.locked': 'An edit lock is active. Preview again after it is released.',
-    'importUndo.block.approval': 'An approval or review process protects these records.',
-    'importUndo.block.baseline': 'A baseline contains these records.',
+    'importUndo.block.approval':
+      'It was reviewed after the import and cannot be undone. Correct the document by hand.',
+    'importUndo.block.baseline':
+      'A saved version of this document or a project baseline was taken after the import. These records cannot be changed.',
     'importUndo.block.linked': 'Other records or documents depend on this content.',
     'importUndo.block.protected': 'This import contains changes that cannot be safely reversed.',
+    'importUndo.block.changedPlain':
+      'Some records changed after the import. The operation was stopped to protect them. Correct the document by hand.',
+    'importUndo.block.records': '{n} records',
+    'importUndo.block.later':
+      'This document was later updated with {file}. Undo that update first.',
+    'importUndo.block.laterPlain':
+      'This document was later updated with another file. Undo that update first.',
     'importUndo.denied':
       'You lack permission to undo this import or the record is no longer accessible.',
     'importUndo.stale': 'The preview is out of date. Preview again.',
     'importUndo.failed': 'The operation could not be completed. Please try again.',
     'importUndo.unknown': 'The outcome is uncertain. Check import history before retrying.',
+    'importUndo.revision': 'Update',
+    'importUndo.revisionOpen': 'Return to the version before the update',
+    'importUndo.revisionEffect':
+      'Changed content returns to its earlier text, added items are removed and deleted ones come back. Earlier approvals are not restored.',
+    'importUndo.office': 'Word or Excel document',
+    'importUndo.openDoc': 'Open document',
+    'importUndo.toTrash': 'To remove it, move the document to the trash.',
+    'importUndo.reasonOptional': 'Reason for undoing (optional)',
   },
 }

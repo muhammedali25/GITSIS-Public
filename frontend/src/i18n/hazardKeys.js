@@ -5,7 +5,7 @@
 //  Terimler sahip kararlarına uyar: "Bağ", "gizlilik", "belge".
 // ============================================================================
 const ROWS = [
-  ['hz.tab.discussion', 'Tartışmalar', 'Discussions'],
+  ['hz.tab.discussion', 'Yorumlar', 'Comments'],
   ['hz.tab.evidence', 'Kanıtlar', 'Evidence'],
   ['hz.evidence.choose', 'Kütüphaneden seç', 'Choose from the library'],
   ['hz.evidence.file', 'Kanıt dosyası seç', 'Select an evidence file'],
@@ -18,7 +18,7 @@ const ROWS = [
   ['hz.evidence.more', 'Daha fazla göster', 'Show more'],
   ['nav2.search.type.hazard', 'Tehlike', 'Hazard'],
   ['nav2.pal.group.hazard', 'Metinde · Tehlikeler', 'In text · Hazards'],
-  ['hz.nav', 'Tehlike kütüğü', 'Hazard log'],
+  ['hz.nav', 'Tehlike Kütüğü', 'Hazard Log'],
   ['hz.title', 'Tehlike kütüğü', 'Hazard log'],
   [
     'hz.sub',
@@ -129,7 +129,7 @@ const ROWS = [
   ],
   [
     'hz.move.hint.closed',
-    'Tehlike kapatılır; içerik, değerlendirme ve bağlar salt okunur olur.',
+    'Tehlike kapatılır; içerik, değerlendirme ve bağlantılar salt okunur olur.',
     'The hazard is closed; content, assessments and links become read-only.',
   ],
   [
@@ -187,7 +187,7 @@ const ROWS = [
   ],
   [
     'hz.locked',
-    'Bu durumda ({status}) içerik, değerlendirme ve bağlar salt okunurdur. Düzenlemek için tehlikeyi yeniden açın.',
+    'Bu durumda ({status}) içerik, değerlendirme ve bağlantılar salt okunurdur. Düzenlemek için tehlikeyi yeniden açın.',
     'In this status ({status}) the content, assessments and links are read-only. Reopen the hazard to edit.',
   ],
   ['hz.save', 'Kaydet', 'Save'],
@@ -266,7 +266,7 @@ const ROWS = [
   ['hz.verif.restricted', 'Sınırlı görünüm', 'Limited view'],
   [
     'hz.link.partial',
-    'Bazı bağlar bu görünümde kullanılamıyor.',
+    'Bazı bağlantılar bu görünümde kullanılamıyor.',
     'Some links are unavailable in this view.',
   ],
   [
@@ -282,7 +282,7 @@ const ROWS = [
   ['hz.cov.incomplete', 'Sınırlı kapsam', 'Limited coverage'],
   [
     'hz.cov.incomplete.hint',
-    'Bu kayıtlarda tüm bağlar değerlendirilemiyor.',
+    'Bu kayıtlarda tüm bağlantılar değerlendirilemiyor.',
     'Some links could not be assessed for these records.',
   ],
   ['hz.mit.overall', 'Önlem doğrulaması:', 'Mitigation verification:'],
@@ -302,7 +302,7 @@ const ROWS = [
   ['hz.link.confirm', 'Bağla', 'Connect'],
   ['hz.link.change', 'Değiştir', 'Change'],
   ['hz.link.search', 'Gereksinim ya da test ara', 'Search requirement or test'],
-  ['hz.link.kind', 'Bağ türü', 'Kind of connection'],
+  ['hz.link.kind', 'Bağlantı türü', 'Kind of connection'],
   ['hz.link.kind.mitigation', 'Önlem', 'Mitigation'],
   [
     'hz.link.kind.mitigation.hint',
@@ -312,7 +312,7 @@ const ROWS = [
   ['hz.link.kind.related', 'İlgili', 'Related'],
   [
     'hz.link.kind.related.hint',
-    'Bilgi amaçlı bağ (gereksinim ya da test).',
+    'Bilgi amaçlı bağlantı (gereksinim ya da test).',
     'Informational link (requirement or test).',
   ],
   [
@@ -323,7 +323,7 @@ const ROWS = [
   ['hz.link.rationale', 'Gerekçe (isteğe bağlı)', 'Rationale (optional)'],
   ['hz.link.requirement', 'Gereksinim', 'Requirement'],
   ['hz.link.test', 'Test', 'Test'],
-  ['hz.link.item', 'öğe', 'item'],
+  ['hz.link.item', 'Öğe', 'Item'],
   ['hz.link.col.kind', 'Tür', 'Kind'],
   ['hz.link.col.item', 'Öğe', 'Item'],
   ['hz.link.col.verification', 'Doğrulama', 'Verification'],
@@ -336,16 +336,16 @@ const ROWS = [
     'Does not meet the safety requirement criterion',
   ],
   ['hz.link.remove', 'Kaldır', 'Remove'],
-  ['hz.link.removeFor', '{code} bağını kaldır', 'Remove the connection to {code}'],
-  ['hz.link.removeTitle', 'Bağı kaldır', 'Remove the connection'],
+  ['hz.link.removeFor', '{code} bağlantısını kaldır', 'Remove the connection to {code}'],
+  ['hz.link.removeTitle', 'Bağlantıyı kaldır', 'Remove the connection'],
   [
     'hz.link.removeWarn',
-    'Bağ kaldırılır; tehlikenin önlem doğrulaması yeniden hesaplanır.',
+    'Bağlantı kaldırılır; tehlikenin önlem doğrulaması yeniden hesaplanır.',
     "The connection is removed; the hazard's mitigation verification is recomputed.",
   ],
   [
     'hz.link.locked',
-    'Bu durumda bağlar değiştirilemez; önce tehlikeyi yeniden açın.',
+    'Bu durumda bağlantılar değiştirilemez; önce tehlikeyi yeniden açın.',
     'Connections cannot be changed in this status; reopen the hazard first.',
   ],
   ['hz.accept.title', 'Kalıntı riski kabul et', 'Accept the residual risk'],
@@ -381,7 +381,7 @@ const ROWS = [
     'Members with the hazard management permission',
   ],
   ['hz.accept.rolesAre', 'Yetkili roller: {roles}.', 'Authorised roles: {roles}.'],
-  ['hz.accept.fourEyes', 'Dört göz', 'Four eyes'],
+  ['hz.accept.fourEyes', 'Ayrı kişi şartı', 'Separate person'],
   [
     'hz.accept.fourEyesOn',
     'Tehlikenin sahibi ve kalıntı riski değerlendiren kabul edemez.',
@@ -407,8 +407,8 @@ const ROWS = [
   ],
   [
     'hz.accept.whyRole',
-    'Rolünüz bu sınıfı kabul edemiyor ya da dört göz ilkesi (sahip / değerlendiren) engelliyor.',
-    'Your role cannot accept this class, or the four-eyes rule (owner / assessor) prevents it.',
+    'Rolünüz bu sınıfı kabul edemiyor ya da tehlikenin sahibi veya değerlendireni olduğunuz için kabul edemezsiniz.',
+    'Your role cannot accept this class, or you cannot accept it because you are the owner or assessor of the hazard.',
   ],
   [
     'hz.accept.done',
@@ -433,7 +433,7 @@ const ROWS = [
   ],
   [
     'hz.impact.note',
-    'Etki, bağlı gereksinimlerden başlar ve izlenebilirlik bağlarını izler.',
+    'Etki, bağlı gereksinimlerden başlar ve izlenebilirlik bağlantılarını izler.',
     'Impact starts from linked requirements and follows traceability links.',
   ],
   ['hz.impact.side', 'Tehlikeler', 'Hazards'],
@@ -507,7 +507,7 @@ const ROWS = [
   ['hz.item.add', 'Tehlikeye bağla', 'Connect to a hazard'],
   [
     'hz.item.removeKind',
-    '{code} kaydındaki {kind} bağını kaldır',
+    '{code} kaydındaki {kind} bağlantısını kaldır',
     'Remove the {kind} link from {code}',
   ],
   ['hz.view.trash', 'Çöp kutusu', 'Trash'],
@@ -530,7 +530,7 @@ const ROWS = [
   ['hz.set.recommended', 'Bu profil için önerilir', 'Recommended for this profile'],
   [
     'hz.set.desc',
-    'İsteğe bağlı modül: tehlike kütüğü, risk matrisi, önlem bağları ve kalıntı risk kabulü. Varsayılan kapalıdır; kapalıyken hiçbir mevcut ekran ya da çıktı değişmez.',
+    'İsteğe bağlı modül: tehlike kütüğü, risk matrisi, önlem bağlantıları ve kalıntı risk kabulü. Varsayılan kapalıdır; kapalıyken hiçbir mevcut ekran ya da çıktı değişmez.',
     'Optional module: hazard log, risk matrix, mitigation links and residual risk acceptance. Off by default; while off, no existing screen or output changes.',
   ],
   [
@@ -605,7 +605,7 @@ const ROWS = [
     'Hangi gereksinimlerin emniyet gereksinimi sayılacağı (kapsama raporu bunu kullanır).',
     'Which requirements count as safety requirements (the coverage report uses it).',
   ],
-  ['hz.set.criteriaTypes', 'Madde tipleri', 'Item types'],
+  ['hz.set.criteriaTypes', 'Madde türleri', 'Item types'],
   ['hz.set.criteriaAttr', 'Doğru değerli öznitelik', 'Truthy attribute'],
   [
     'hz.set.criteriaAttrHint',
@@ -619,7 +619,7 @@ const ROWS = [
     'Kabulde parola yeniden doğrulanır.',
     'The password is re-verified on acceptance.',
   ],
-  ['hz.set.accFour', 'Dört göz', 'Four eyes'],
+  ['hz.set.accFour', 'Ayrı kişi şartı', 'Separate person'],
   [
     'hz.set.accFourHint',
     'Sahip ve kalıntı riski değerlendiren kişi kabul edemez.',
@@ -713,8 +713,8 @@ const ROWS = [
     'Sahibi olduğunuz açık tehlike yok.',
     'You own no open hazard.',
   ],
-  ['nav2.set.tab.hazards', 'Tehlike / risk', 'Hazard / risk'],
-  ['perm.manage_hazards.label', 'Tehlike Yönetimi', 'Manage Hazards'],
+  ['nav2.set.tab.hazards', 'Tehlike / Risk', 'Hazard / Risk'],
+  ['perm.manage_hazards.label', 'Tehlikeleri yönetir', 'Manages hazards'],
   [
     'perm.manage_hazards.desc',
     'Tehlike kaydı oluşturma, değerlendirme, önlem bağlama, durum değiştirme ve taslak silme.',
@@ -765,7 +765,7 @@ const ROWS = [
   ],
   [
     'hz.err.INVALID_LINK_KIND',
-    'Önlem bağı yalnız gereksinime kurulur.',
+    'Önlem bağlantısı yalnız gereksinime kurulur.',
     'A mitigation link can only target a requirement.',
   ],
   [
@@ -780,8 +780,8 @@ const ROWS = [
   ],
   [
     'hz.err.FOUR_EYES',
-    'Dört göz ilkesi: tehlikenin sahibi ya da kalıntı riski değerlendiren kişi kabul edemez.',
-    'Four-eyes rule: the hazard owner or the person who assessed the residual risk cannot accept.',
+    'Tehlikenin sahibi ya da kalıntı riski değerlendiren kişi kabul edemez.',
+    'The hazard owner or the person who assessed the residual risk cannot accept.',
   ],
   [
     'hz.err.REASON_REQUIRED',

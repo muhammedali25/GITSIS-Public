@@ -6,10 +6,20 @@
 import { typeLabel, linkNameOf } from '../../utils/valueLabels.js'
 
 export const DIRECTIONS = ['up', 'down', 'both']
+const DIR_ORDER = ['up', 'down', 'side']
 export const DEFAULT_DEPTH = 10
 export const MAX_DEPTH = 50
 /** Etki sayfası sunucudan tek seferde bu kadar düğüm ister (en çok 1000). */
 export const PAGE_LIMIT = 1000
+
+// The page can contain only the first direction. Never treat an unloaded direction as empty.
+export function directionCount(data, dir) {
+  const total = data?.totals?.[dir]
+  if (total !== undefined) return total
+  const nodes = data?.nodes || []
+  if (data?.nextOffset != null || (data?.total ?? data?.totals?.nodes) > nodes.length) return null
+  return nodes.filter((n) => n.direction === dir && !n.redacted).length
+}
 
 export const clampDepth = (v) => {
   const n = Math.round(Number(v))
@@ -87,7 +97,7 @@ export function groupByDocument(data) {
   for (const g of out)
     g.rows.sort(
       (a, b) =>
-        String(a.direction).localeCompare(String(b.direction)) ||
+        DIR_ORDER.indexOf(a.direction) - DIR_ORDER.indexOf(b.direction) ||
         (a.depth ?? 0) - (b.depth ?? 0) ||
         String(a.document?.sectionNumber || '').localeCompare(
           String(b.document?.sectionNumber || ''),

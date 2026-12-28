@@ -5,7 +5,7 @@
 export const TUR2_STRINGS = {
   tr: {
     'tur2.reimp.missingRules':
-      'Yeni maddeler dokümana eklendi; ancak şu madde bağı kuralları eksik: {list}. Bu maddeler arasında bağ kurulabilmesi için Proje Yürütücüsünün kurala izin vermesi gerekir.',
+      'Yeni maddeler dokümana eklendi; ancak şu madde bağlantısı kuralları eksik: {list}. Bu maddeler arasında bağlantı kurulabilmesi için Proje Yürütücüsünün kurala izin vermesi gerekir.',
     'tur2.err.TIMEOUT':
       'İstek zaman aşımına uğradı. Sunucu işlemi sürdürüyor olabilir; biraz sonra yeniden deneyin.',
     'tur2.auth.lockMinutes': 'Hesabınız kilitli; {n} dakika sonra yeniden deneyin.',
@@ -19,7 +19,7 @@ export const TUR2_STRINGS = {
     'tur2.list.truncated': 'Liste {limit} satırda kesildi; sayılar eksik olabilir ({lists}).',
     'tur2.list.requirements': 'gereksinimler',
     'tur2.list.testCases': 'test senaryoları',
-    'tur2.list.links': 'bağlar',
+    'tur2.list.links': 'bağlantılar',
     'tur2.conflict.reloadHint':
       'Güncel tanımı yükleyip yeniden düzenleyebilirsiniz; kaydedilmemiş düzenlemeleriniz kaybolur.',
     'tur2.conflict.reload': 'Güncel sürümü yükle',
@@ -34,7 +34,7 @@ export const TUR2_STRINGS = {
     'tur2.timp.locked': 'Kilitli (onaylı) olduğu için atlanan kayıtlar ({n}):',
     'tur2.timp.row': 'satır {n}',
     'tur2.comp.skipped':
-      '{n} gereksinimin bağı değiştirilemedi; diğerleri kaydedildi. Nedenleri aşağıdadır:',
+      '{n} gereksinimin bağlantısı değiştirilemedi; diğerleri kaydedildi. Nedenleri aşağıdadır:',
     'tur2.email.currentPassword': 'Mevcut parolanız',
     'tur2.email.pwHint':
       'E-posta adresini değiştirmek için mevcut parolanızı girin; parola sıfırlama bağlantıları bu adrese gönderilir.',

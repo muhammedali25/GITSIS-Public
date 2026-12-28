@@ -46,6 +46,7 @@ import { CATEGORIES, CATEGORY_BAR } from '../utils/constants.js'
 import useDataModel from '../hooks/useDataModel.js'
 import { useSafeAuth } from '../hooks/useSafeAuth.js'
 import { takeHandedFile } from '../utils/importHandoff.js'
+import { libraryFile } from '../utils/libraryFile.js'
 import ImportFlowBar from '../components/importHub/ImportFlowBar.jsx'
 import { formatPercent } from '../utils/percent.js'
 
@@ -432,7 +433,7 @@ export default function DocumentAnalysis() {
   const byCatData = useMemo(() => summary?.byCategory || {}, [summary])
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-3">
       <ImportFlowBar flow="ai" />
       {/* Giris: baslik + motor secici + dosya/metin */}
       <div className="gx-page-bar">
@@ -600,7 +601,7 @@ export default function DocumentAnalysis() {
               </option>
               {(libDocs || []).map((d) => (
                 <option key={d.id} value={d.id} disabled={d.textStatus && d.textStatus !== 'ready'}>
-                  {d.fileName}
+                  {libraryFile(d, t).fileName}
                   {d.textStatus && d.textStatus !== 'ready' ? ` — ${t('doc.lib.noText')}` : ''}
                 </option>
               ))}

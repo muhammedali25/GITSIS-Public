@@ -548,7 +548,7 @@ export default function QualitySettingsTab() {
           <div className="mt-3 flex flex-wrap items-center gap-3">
             <Button
               type="submit"
-              variant="primary"
+              variant="soft"
               disabled={!dirty || !numOk || !reasonOk}
               loading={busy}
               data-testid="qs-save"

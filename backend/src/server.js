@@ -1,4 +1,5 @@
 import { normalizeDocumentClassification } from './documentClassification.js';
+import { cmsBridgeRouter, cmsExtRouter, enqueueDocumentUpdatesTx, startCmsOutboxWorker } from './cmsBridge.js';
 import { maskVersionSources } from './whatIfPublication.js';
 import { enableLowerLevelIngestion } from './docTypeMigrations.js';
 // ============================================================================
@@ -66,7 +67,14 @@ import {
 // 1b: tip / bag tipi / kural sorulari tek cozumleyiciden (dataModel.js). constants.js
 // yalniz /api/taxonomy (yerlesik) ve tohum icindir.
 import { applyConsensusAutomationsTx } from './workflowAutomation.js';
-import { componentKeyOf, currentModel, dataModelScope, getModel, TREE_LINK_TYPE } from './dataModel.js';
+import {
+  componentKeyOf,
+  currentModel,
+  dataModelScope,
+  getModel,
+  TREE_LINK_TYPE,
+  VERIFICATION_LINK_TYPE,
+} from './dataModel.js';
 import { dataModelRouter } from './dataModelRoutes.js';
 import { verificationRouter } from './verification.js';
 import { testResultImportRouter } from './testResultImport.js';
@@ -96,12 +104,31 @@ import { searchRouter, meSearchRouter } from './search.js';
 import { queryRouter, visibleSuspectCounts } from './queryRoutes.js';
 import { cellEditRouter } from './cellEdit.js';
 import { assertMapItemLink } from './mapItemLinks.js';
-import { registerLinkOps, bulkLinkRouter } from './linkOps.js';
+import { registerLinkOps, bulkLinkRouter, linkEndpointReadable, linkPermitted, linkRemovalScope } from './linkOps.js';
+import { withDocxWriteScope } from './docxWriteScope.js';
+import {
+  listTadRequirements,
+  prepareTadUpdateTx,
+  withTadWriteScope,
+  hasTadLinkInput,
+  tadImportCodes,
+} from './tadLinks.js';
+import { matchesTadSeries } from './tadImport.js';
 import { itemTimelineRouter } from './itemTimeline.js';
 import { sinceLastVisitRouter, meSinceLastVisitRouter } from './sinceLastVisit.js';
 import { meShellRouter } from './meShell.js';
 import { docInsightsRouter } from './docInsights.js';
 import { verificationActivityRouter } from './verificationActivityRoutes.js';
+import {
+  AUDIT_COLUMNS,
+  AUDIT_EXPORT_MAX,
+  AUDIT_WIDTHS,
+  auditRows,
+  historyFileName,
+  infoRows,
+  streamHistoryXlsx,
+  tooLarge as auditTooLarge,
+} from './auditExport.js';
 import { archivableActivityAuditWhere, exportAuditMetadata, projectAuditReader } from './verificationActivityAudit.js';
 import { nonHazardAuditRow } from './hazardAuditScope.js';
 // Adim 13: denetim paketi + amac bazinda kanit tablosu (sozlesme 21).
@@ -111,6 +138,8 @@ import { auditObjectiveRouter } from './auditObjectives.js';
 import { seedDataModel } from './dataModelProfiles.js';
 import { PREFIX_RE as ITEM_TYPE_PREFIX_RE } from './dataModelRoutes.js';
 import { validateLink, validateParentType } from './logic.js';
+import { withTadDefs, tadValues } from './tadFields.js';
+import { prepareTadText } from './tadText.js';
 import { recomputeStatusesBulk, getRequiredVoters } from './cascade.js';
 // K7 (TRC-07/08/22, DOM-01): test tanimi (onay ekseni) <-> kosum (dogrulama ekseni).
 import {
@@ -146,9 +175,11 @@ import approvalPolicyRoutes, { lockedLeadScope } from './approvalPolicy.js';
 import { approvalFlowRouter, notifyReturnedTx } from './approvalFlow.js';
 import { qdmsWorkflowRouter } from './qdmsWorkflow.js';
 import { qdmsLegacyApprovalGuard } from './qdmsGuard.js';
+import { canEditTree, componentWrite, archiveBranch, deletedBranches, restoreBranch } from './componentRecovery.js';
 import { qdmsWriteError } from './chainCommon.js';
 import { documentApprovalRouter } from './documentApproval.js';
 import { runApprovalReminders, clearDeadlinesTx } from './approvalDeadlines.js';
+import { runLocalReviewReminders } from './localReviewReminders.js';
 import { assertCurrentAdmin } from './adminMutationGuard.js';
 import { VERIFIED_STATUS } from './verifiedDefinition.js';
 import {
@@ -191,16 +222,21 @@ import { cleanRichText } from './sanitize.js';
 import {
   ensureSystemRoles,
   resolveUserRole,
-  isPMRole,
   isAdminRole,
   isReservedRoleName,
   warnLegacyRoleRecords,
   normalizePermissions,
+  sortRoles,
+  roleGroupOf,
+  isLegacyRole,
+  isDefaultRoleName,
+  isDefaultRoleDescription,
   PROJECT_DUTY_KEYS,
   PROJECT_DUTY_NAMES,
   OVERSIGHT_ROLE,
 } from './systemRoles.js';
-import { optionalChangeNote, requireReason } from './reason.js';
+import { isMeaningfulReason, normalizeReason, optionalChangeNote, requireReason, scopeReason } from './reason.js';
+import { resolveActorNames } from './actorNames.js';
 import {
   assertPermission,
   requirePermission,
@@ -208,6 +244,7 @@ import {
   userPermissions,
   permits,
   resolveRequestRole,
+  canChangeTextId,
   assertExecuteTest,
   isProjectLead,
   canClassify,
@@ -226,6 +263,25 @@ import {
   suggestCodePrefix,
   resolveProjectRole,
 } from './projectRoles.js';
+import {
+  addCarriedRole,
+  assertHeld,
+  assertHoldsRole,
+  grantedRoleKeys,
+  heldRoles,
+  loadRoleRows,
+  lockRoleHolder,
+  planUserRoles,
+  projectRoleKeys,
+  reconcileUserRoles,
+  revokeRoleHolders,
+  ROLE_ERROR_CODES,
+  ROLE_ROWS,
+  roleInputOf,
+  roleUsage,
+  soleProjectRole,
+  writeUserRoles,
+} from './userRoles.js';
 import {
   listViews,
   createView,
@@ -260,7 +316,14 @@ import {
   checkHierarchy,
   reconcileHierarchyTx,
 } from './hierarchy.js';
-import { TRASH_MODELS, softDeleteTx, restoreTx, purgeTx, findDeleted } from './softDelete.js';
+import { LOCKED_ADD_MESSAGE, assertLinkEndsOpen, removeBlocks } from './linkStage.js';
+import { TRASH_MODELS, softDeleteTx, restoreTx, purgeTx, findDeleted, trashPlacements } from './softDelete.js';
+import {
+  assertItemReviewReasonTx,
+  itemDocumentsTx,
+  itemRemovalReasonRequiredTx,
+  lastDocuments,
+} from './placementHistory.js';
 import {
   getNavLayout,
   createGroup as createNavGroup,
@@ -321,14 +384,23 @@ import {
   applyDocumentTypeNamesTx,
   ensureRulesAfterPlacementTx,
   loadDocumentForWrite,
+  nodePhrase,
 } from './specDocuments.js';
+import { publicProject } from './systemInfo.js';
+import { projectAccessRequestsRouter, settleMembershipRequest } from './projectAccessRequests.js';
+import { systemInfoRouter } from './systemInfoRoutes.js';
 // Belge haritasi: belgeler arasi baglar + tuval konumlari.
 import { documentMapRouter } from './documentMap.js';
 import { interfacesRouter } from './interfaces.js';
 import { trashPlusRouter } from './trashPlus.js';
 import { fileIntentRouter } from './fileIntentRoutes.js';
 import { importUndoRouter } from './importUndo.js';
-import { assertDocumentSnapshotRead, docBaselineRouter } from './docBaselines.js';
+import {
+  assertDocumentSnapshotRead,
+  docBaselineRouter,
+  withoutLoggedPeople,
+  withoutVersionPeople,
+} from './docBaselines.js';
 import { itemVersionRouter } from './itemVersions.js';
 import { editLockRouter, assertEditable, assertEditableMany, releaseEditLock, editLockOf } from './editLocks.js';
 import { ingestionRouter } from './ingestion.js';
@@ -337,11 +409,14 @@ import { captureRuleRouter } from './captureRuleRoutes.js';
 import { reimportRouter } from './reimport.js';
 import { roundTripRouter } from './roundTrip.js';
 import { euroOfficeRouter, euroOfficeServerRouter } from './euroOffice.js';
+import { qdmsReadRouter } from './qdmsReadApi.js';
 import { richTextRouter, prepareRichText } from './richRefs.js';
+import { richPlainText } from './richText.js';
 import { qualityRouter, assertQualityGate, startQualityJobWorker } from './qualityRoutes.js';
 import { qualityCandidateRouter, startQualityCandidateJobWorker } from './qualityCandidateRoutes.js';
 import { glossaryUsageRouter } from './glossaryRoutes.js';
-import { assertChangeNoteTx } from './changeNotePolicy.js';
+import { assertGlossaryTermFree, createGlossaryTermTx } from './glossaryWrite.js';
+import { assertChangeNoteTx, assertReviewReasonTx } from './changeNotePolicy.js';
 import { derivationRouter } from './derivation.js';
 import { complianceRouter, COMPLIANCE_STATUSES, COMPLIANCE_LABELS } from './compliance.js';
 import { chainReportsRouter } from './chainReports.js';
@@ -389,16 +464,25 @@ import {
   archivedProjectGuard,
   markBackgroundTick,
   visibleAccountAudit,
+  resolveResetRequestTx,
 } from './adminPlus.js';
+import { memberOpenWork, handOverWorkTx } from './memberWork.js';
 import { activeProjectIds } from './activeProjects.js';
 import { isValidAddress } from './smtp.js';
 import { PROPOSAL_STATUSES } from './proposals.js';
 import { createLdapSettingsService } from './ldapSettings.js';
 import { syncDirectoryUser } from './directoryUsers.js';
-import { accessScope, assertFullProjectClearance, currentClearance, withAccessScope } from './access.js';
+import {
+  accessScope,
+  assertClearance,
+  assertFullProjectClearance,
+  currentClearance,
+  setScopeValue,
+  withAccessScope,
+} from './access.js';
 import { finalizeProjectTx } from './txHooks.js';
 import { withItemDocumentGrant, documentRoundOfItem, assertGrantContentOnly } from './documentRounds.js';
-import { assertQdmsItemEdit } from './qdmsGuard.js';
+import { assertQdmsItemEdit, assertQdmsItemMove } from './qdmsGuard.js';
 import {
   listDefs,
   validateAndMergeAttributes,
@@ -416,6 +500,7 @@ import {
   SUSPECT_CLEARED,
   suspectDirection,
   markSuspectForContentChange,
+  suspectContentChangedTx,
 } from './versioning.js';
 import {
   resolveAssigneeIds,
@@ -431,6 +516,7 @@ import {
   sameAssignees,
   setAssigneesBulk,
   auditAssignmentsBulk,
+  assignableComponents,
   ASSIGN_MODES,
 } from './assignees.js';
 
@@ -562,10 +648,14 @@ export const loginThrottle = createDbLoginThrottle(prisma);
 // Only the two signed server-to-server endpoints use the dedicated outbox key.
 // The browser routes below remain under normal authentication and project scope.
 app.use('/api/euro-office', euroOfficeServerRouter());
+// Separate credential, namespace and deny-by-default router. Never accepts a UI token.
+app.use('/api/qdms/v1', qdmsReadRouter(prisma));
+app.use('/api/ext/v1', cmsExtRouter());
 app.use(requireAuth);
 // K4: audit aktoru istek baglamindan okunur (bkz. audit()).
 app.use((req, _res, next) => auditCtx.run({ userId: req.auth?.userId ?? null }, next));
 app.use(accessScope);
+app.use('/api/project-access', projectAccessRequestsRouter(prisma));
 // Y-8: kod oneki onerisi (proje adindan; ASCII buyuk harf bas harfler, <= 8).
 // `/api/projects/:pid` ara katmanlarindan (yapisal guard, :pid guard) ONCE
 // kaydedilir: aksi halde guard "prefix-suggestion"i proje kimligi sanip 403
@@ -611,7 +701,7 @@ app.use('/api/projects/:pid', (req, res, next) => {
       /^\/traceability\/import/.test(p) ||
       (req.method === 'PATCH' && /^\/components\//.test(p)) ||
       // Urun agaci: tasima PATCH parentId ile ayni yapisal kural (tum alt agac gorunmeli).
-      (req.method === 'POST' && /^\/components\/[^/]+\/move$/.test(p)) ||
+      (req.method === 'POST' && /^\/components\/(?:[^/]+\/move|reorder|deletions\/[^/]+\/restore)$/.test(p)) ||
       (req.method === 'DELETE' && p === '/'));
   if (!structural) return next();
   assertFullProjectClearance(prisma, req.params.pid).then(
@@ -666,7 +756,9 @@ app.use('/api/projects/:pid', docBaselineRouter());
 app.use('/api/projects/:pid', itemVersionRouter());
 // 7a: belge tipi Word sablonu + cikti profili.
 app.use('/api/projects/:pid', documentTemplateRouter());
+app.use('/api/projects/:pid', systemInfoRouter());
 app.use('/api/projects/:pid', specDocumentRouter());
+app.use('/api/projects/:pid/cms', cmsBridgeRouter());
 app.use('/api/projects/:pid', documentMapRouter());
 app.use('/api/projects/:pid', interfacesRouter());
 app.use('/api/projects/:pid', trashPlusRouter());
@@ -783,7 +875,6 @@ export function parsePort(raw = process.env.PORT) {
 const PORT = parsePort();
 const HIERARCHY_ERROR_CODES = [
   'HAS_CHILDREN',
-  'PRIMARY_LINK_REQUIRED',
   'REPARENT_INVALID',
   'INVALID_PARENT_TYPE',
   'HIERARCHY_CYCLE',
@@ -801,6 +892,9 @@ const ATTRIBUTE_ERROR_CODES = new Set([
   'ATTRIBUTE_DEFAULT_INVALID',
 ]);
 const DATA_MODEL_ERROR_CODES = [
+  'TAD_LINKS_STALE',
+  'DOCUMENT_LINK_REQUIRED',
+  'DOCUMENT_PURPOSE_INVALID',
   'LINK_RULE_FORBIDDEN',
   'LINK_TYPE_INACTIVE',
   'ITEM_TYPE_INACTIVE',
@@ -826,6 +920,9 @@ const PHASE7_ERROR_CODES = [
   'DUPLICATE_SHORT_CODE',
 ];
 const PHASE8_ERROR_CODES = [
+  'RESET_REQUEST_CLOSED',
+  'MEMBER_HAS_OPEN_WORK',
+  'INVALID_REPLACEMENT',
   // 5a: belge baseline'i proje uclarindan gecmez; imzali baseline silinmez.
   'DOCUMENT_BASELINE',
   'BASELINE_SIGNED',
@@ -928,6 +1025,7 @@ function fail(res, e) {
   }
   const body = { error: e?.message || 'Geçersiz istek.' };
   if (e?.code === 'VERSION_CONFLICT') Object.assign(body, { code: e.code, currentVersion: e.currentVersion });
+  if (e?.code === 'TEXT_ID_CONFLICT') body.code = e.code;
   // Toplu olusturma (atomic): satir bazli dogrulama sonuclari.
   if (Array.isArray(e?.results)) body.results = e.results;
   if (APPROVAL_ERROR_CODES.includes(e?.code)) {
@@ -952,7 +1050,16 @@ function fail(res, e) {
   // Asama 5: kanit saklama (kosumlu testin kalici silinmesi acik onay ister).
   if (e?.code === 'PURGE_EVIDENCE_REQUIRED') Object.assign(body, { code: e.code, details: e.details });
   // AUTH-10 / izin: makine-okur kodlar.
-  if (['CURRENT_PASSWORD_INVALID', 'PASSWORD_UNCHANGED', 'DIRECTORY_ACCOUNT', 'INVALID_CHANGE_NOTE'].includes(e?.code))
+  if (
+    [
+      'CURRENT_PASSWORD_INVALID',
+      'PASSWORD_UNCHANGED',
+      'DIRECTORY_ACCOUNT',
+      'INVALID_CHANGE_NOTE',
+      'ASSIGNEE_CANNOT_EDIT',
+      'EXPORT_TOO_LARGE',
+    ].includes(e?.code)
+  )
     body.code = e.code;
   // K13: hiyerarsi kurallari (istemci dogru akisa yonlendirsin; details = liste).
   if (HIERARCHY_ERROR_CODES.includes(e?.code)) {
@@ -966,6 +1073,8 @@ function fail(res, e) {
     body.code = e.code;
     if (Array.isArray(e.projects)) body.projects = e.projects;
   }
+  // Tek rol modeli (userRoles.js): sayilar ve proje listesi govdede.
+  if (ROLE_ERROR_CODES.includes(e?.code)) Object.assign(body, { code: e.code }, e.extra);
   // Asama 5: alan / sozluk tekilligi ve kullanim kurallari.
   if (['FIELD_EXISTS', 'FIELD_IN_USE', 'GLOSSARY_TERM_EXISTS', 'UNIQUE_VIOLATION'].includes(e?.code))
     body.code = e.code;
@@ -1042,6 +1151,10 @@ const COMPONENT_TREE_ERROR_CODES = [
   'INVALID_COMPONENT_ORDER',
   // Urun agaci (08-urun-agaci-tasarimi)
   'COMPONENT_CYCLE',
+  'COMPONENT_RECOVERY_MISSING',
+  'COMPONENT_RESTORE_CONFLICT',
+  'COMPONENT_PARENT_MISSING',
+  'COMPONENT_NUMBER_IN_USE',
   'COMPONENT_DEPTH',
   'INVALID_MOVE',
   'INVALID_DOCUMENT_SELECTION',
@@ -1152,13 +1265,43 @@ function cleanCodePrefix(value) {
   return v;
 }
 
-// text_id omur boyu degismezdir (DO-178C izlenebilirlik): PUT farkli bir deger
-// tasiyorsa reddedilir; ayni deger ya da hic gonderilmemesi sorun degildir.
-function assertTextIdUnchanged(b, before) {
-  if (b?.text_id === undefined || b.text_id === null) return;
-  if (typeof b.text_id !== 'string' || b.text_id.trim() !== before.text_id) {
-    throw invalidNativeField('text_id değiştirilemez.', 'IMMUTABLE_TEXT_ID');
+// Only the displayed code can be renamed. UUID links, old revisions and the registry stay intact.
+async function applyTextIdChange(tx, req, pid, body, current, data, kind) {
+  if (body.text_id == null || (typeof body.text_id === 'string' && body.text_id.trim() === current.text_id)) return;
+  if (!(await canChangeTextId(tx, req, pid))) throw invalidNativeField('text_id değiştirilemez.', 'IMMUTABLE_TEXT_ID');
+  if (body.expectedTextId !== current.text_id)
+    throw bad('Kayıt kimliği değişti. Yenileyip tekrar deneyin.', 409, 'TEXT_ID_CONFLICT');
+  const next = validateClientTextId(body.text_id);
+  if (!next) throw invalidNativeField('ID boş bırakılamaz.');
+  if (body.cosmetic === true) throw invalidNativeField('ID değişikliği biçimsel düzeltme olarak kaydedilemez.');
+  if (kind === 'testcase') {
+    const placement = await tx.documentNode.findFirst({
+      where: { projectId: pid, testCaseId: current.id },
+      select: { parent: { select: { attributes: true } } },
+    });
+    const category = placement?.parent?.attributes?.tadCategory;
+    if (category?.role === 'cases' && !matchesTadSeries(next, category))
+      throw invalidNativeField('Test ID’si bağlı olduğu kategorinin numara aralığında olmalıdır.');
   }
+  if (kind === 'requirement') {
+    // These fields store literal codes. Never rewrite another (possibly locked) document implicitly.
+    const referenced = await tx.testCase.findMany({
+      where: {
+        projectId: pid,
+        OR: ['tad_steprefs', 'tad_refs', 'tad_addressed'].map((key) => ({
+          attributes: { path: [key], string_contains: current.text_id },
+        })),
+      },
+      select: { attributes: true },
+    });
+    if (referenced.some((test) => tadImportCodes(test.attributes).includes(current.text_id)))
+      throw bad(
+        'ID bir test metninde veya adımında kullanılıyor. Önce ilgili referansları güncelleyin.',
+        409,
+        'TEXT_ID_REFERENCED',
+      );
+  }
+  data.text_id = await resolveTextId(pid, next, current.type || kind, kind === 'testcase', tx);
 }
 
 // Serbest metin `role` (display) yetkili rol adlarini (PM/Admin) tasiyamaz:
@@ -1271,6 +1414,8 @@ async function trashedEntityIds(pid) {
 //   Assigned To: link_assigned (UI bilesensiz denetler: Glossary.jsx).
 async function assertLinkPermission(req, type, fromR, toR) {
   const perms = await userPermissions(prisma, req);
+  if (type === VERIFICATION_LINK_TYPE && (!linkEndpointReadable(perms, fromR) || !linkEndpointReadable(perms, toR)))
+    throw bad('Bağlantının bir veya iki ucu bulunamadı.', 404, 'NOT_FOUND');
   // 1b: bag tipinin izin anahtari (permissionKey) yerlesik uc kuraldan birini secer;
   // ozel bag tipleri matrisi patlatmaz (varsayilan link_satisfies davranisi).
   const lt = currentModel().linkType(type);
@@ -1289,7 +1434,7 @@ async function assertLinkPermission(req, type, fromR, toR) {
   } else if (key === 'link_assigned') {
     ok = permits(perms, 'link_assigned');
   } else assertKnownLinkType(type);
-  if (!ok) throw bad('Bu bağ tipi için yetkiniz yok.', 403, 'PERMISSION_DENIED');
+  if (!ok) throw bad('Bu bağlantı türü için yetkiniz yok.', 403, 'PERMISSION_DENIED');
 }
 
 // Y-11: tanimsiz bag tipi bir YETKI sorunu degil, gecersiz istektir -> 400
@@ -1299,7 +1444,7 @@ function assertKnownLinkType(type) {
   if (!model.linkType(type)) {
     const keys = model.linkTypeKeys();
     throw Object.assign(
-      bad(`Bilinmeyen bağ tipi: "${String(type).slice(0, 40)}". Geçerli tipler: ${keys.join(', ')}.`, 400),
+      bad(`Bilinmeyen bağlantı türü: "${String(type).slice(0, 40)}". Geçerli türler: ${keys.join(', ')}.`, 400),
       { code: 'UNKNOWN_LINK_TYPE' },
     );
   }
@@ -1363,17 +1508,18 @@ async function resolveComponentId(pid, value) {
 async function resolvePlacement(req, pid, b) {
   if (!b.documentId) return null;
   const doc = await prisma.document.findFirst({ where: { id: String(b.documentId), projectId: pid } });
-  if (!doc) throw Object.assign(bad('Belge bulunamadı.', 404), { code: 'DOCUMENT_NOT_FOUND' });
+  if (!doc) throw Object.assign(bad('Doküman bulunamadı.', 404), { code: 'DOCUMENT_NOT_FOUND' });
   await can(req, 'manage_documents');
   let parent = null;
   if (b.parentNodeId) {
     parent = await prisma.documentNode.findFirst({ where: { id: String(b.parentNodeId), documentId: doc.id } });
     if (!parent || parent.kind === 'text')
-      throw Object.assign(bad('Üst düğüm bu belgede bulunamadı.'), { code: 'INVALID_NODE_PARENT' });
+      throw Object.assign(bad('Üst başlık bu dokümanda bulunamadı.'), { code: 'INVALID_NODE_PARENT' });
   }
   return { doc, parent };
 }
 async function placeRequirementTx(tx, pid, { doc, parent }, created, actor) {
+  await assertReviewReasonTx(tx, doc.id);
   const sibs = await tx.documentNode.findMany({
     where: { documentId: doc.id, parentNodeId: parent?.id ?? null },
     select: { sortKey: true },
@@ -1401,7 +1547,7 @@ async function placeRequirementTx(tx, pid, { doc, parent }, created, actor) {
       entityId: node.id,
       textId: created.text_id,
       actor,
-      message: `Belgeye eklendi (${doc.code}): requirement ${created.text_id}.`,
+      message: `Dokümana eklendi (${doc.code}): ${nodePhrase(node, created, doc.clearanceLevel)}.`,
     },
     tx,
   );
@@ -1428,31 +1574,10 @@ async function audit(projectId, entry, client = prisma) {
   // yazar; sema degismeden mesajin sonuna "[toplu:<kimlik>]" eklenir (BULK_UPDATE ozet satirinin
   // entityId'si ayni kimliktir).
   const batch = bulkBatchStore.getStore();
-  const data = { projectId, ...entry, actor };
+  // Gerekçesi ayrıca verilmeyen satır, isteğin değişiklik gerekçesini taşır (chainCommon.js audit ile aynı).
+  const data = { projectId, ...entry, actor, reason: entry.reason || scopeReason() };
   if (batch && data.message) data.message = `${data.message} ${batchTag(batch.batchId)}`;
   return client.auditLog.create({ data });
-}
-
-// AUTH-19: aktor UUID'lerini ad / kullanici adina cozer; silinmis kullanici
-// mezar tasindan (UserTombstone) okunur ve `deleted: true` isaretlenir.
-async function resolveActorNames(client, ids) {
-  const wanted = [...new Set(ids.filter((id) => typeof id === 'string' && id))];
-  const out = new Map();
-  if (wanted.length === 0) return out;
-  const users = await client.user.findMany({
-    where: { id: { in: wanted } },
-    select: { id: true, name: true, username: true },
-  });
-  for (const u of users) out.set(u.id, { name: u.name, username: u.username, deleted: false });
-  const missing = wanted.filter((id) => !out.has(id));
-  if (missing.length) {
-    const gone = await client.userTombstone.findMany({
-      where: { id: { in: missing } },
-      select: { id: true, name: true, username: true },
-    });
-    for (const t of gone) out.set(t.id, { name: t.name, username: t.username, deleted: true });
-  }
-  return out;
 }
 
 // Audit'te saklanan metin degerleri: uzun metin 2000 karakterde kesilir.
@@ -1554,10 +1679,25 @@ async function lockRow(tx, table, label, id) {
 // A4/A5 + K9: tekil silme = SOFT-DELETE (cop kutusu, bkz. softDelete.js).
 // Baglar kaldirilir (anlik goruntusu DELETE audit'inde), kayit + history/yorum/
 // onay/atama yerinde kalir; hepsi TEK transaction — audit yazilamazsa geri sarilir.
-function deleteEntityTx(pid, entityType, before, reason, actor, message) {
-  return projectTx(pid, (tx) =>
-    softDeleteTx(tx, pid, entityType, [before], { reason, actor, messageOf: () => message, documentGate: {} }),
+function deleteEntityTx(pid, entityType, before, req, message) {
+  return projectTx(pid, async (tx) =>
+    softDeleteTx(tx, pid, entityType, [before], {
+      reason: await removalReasonTx(tx, req, entityType, [before.id]),
+      actor: actorOf(req),
+      messageOf: () => message,
+      documentGate: {},
+    }),
   );
+}
+
+/**
+ * Silme gerekçesi. Kişinin kendi, hiç gönderilmemiş dokümanındaki maddede zorunlu değildir, yazılmışsa
+ * yine kaydedilir. Karar proje kilidi altında verilir, çünkü doküman bu arada gönderilmiş olabilir.
+ */
+async function removalReasonTx(tx, req, entityType, ids) {
+  const required =
+    !scopeReason() && (entityType === 'glossary' || (await itemRemovalReasonRequiredTx(tx, ids, req.auth?.userId)));
+  return requireReason(req, { required }) ?? scopeReason();
 }
 
 // K13: gereksinim silme — cocuklar icin acik karar (childPolicy). Govdede ya
@@ -1575,9 +1715,20 @@ function childPolicyOf(req) {
 
 // Politikayi uygular + (gerekirse alt agacla birlikte) cop kutusuna tasir;
 // hepsi TEK transaction. messageOf(row) null donerse alt agac mesaji yazilir.
-function deleteRequirementsTx(pid, rows, { policy, newParentId }, reason, actor, messageOf) {
+function deleteRequirementsTx(pid, rows, { policy, newParentId }, req, messageOf) {
+  const actor = actorOf(req);
+  const reasonFor = (tx, list) =>
+    removalReasonTx(
+      tx,
+      req,
+      'requirement',
+      list.map((r) => r.id),
+    );
   return projectTx(pid, async (tx) => {
+    const reason = await reasonFor(tx, rows);
     const { extraRows, reparented } = await applyChildPolicyTx(tx, pid, rows, { policy, newParentId, actor, reason });
+    // Alt ağaçta başkasının ya da gönderilmiş bir dokümanın maddesi varsa gerekçe yine zorunludur.
+    if (extraRows.length) await reasonFor(tx, extraRows);
     const roots = new Map(rows.map((r) => [r.id, r]));
     const all = new Map([...rows, ...extraRows].map((x) => [x.id, x]));
     const rootOf = new Map();
@@ -1816,9 +1967,9 @@ function listParam(v) {
   return parts.length === 1 ? parts[0] : { in: parts };
 }
 // Serbest metin aramasi (?q=): verilen alanlarda buyuk/kucuk harf duyarsiz.
-function textSearch(q, fields) {
+function textSearch(q, fields, maxLength = 200) {
   if (typeof q !== 'string' || !q.trim()) return null;
-  const term = q.trim().slice(0, 200);
+  const term = q.trim().slice(0, maxLength);
   return { OR: fields.map((f) => ({ [f]: { contains: term, mode: 'insensitive' } })) };
 }
 // Ortak gereksinim/test suzgecleri (status, approvalStatus, assignee, component).
@@ -1899,12 +2050,12 @@ export async function recomputeAllVerdicts() {
 //  Secilen id'leri (proje kapsaminda) tek islemde cop kutusuna tasir (K9
 //  soft-delete): baglar kaldirilir, her biri icin anlik goruntulu DELETE
 //  audit kaydi yazilir (silinen text_id kara listede kalir).
-async function batchDelete(pid, model, ids, entityType, reason, actor, req = null) {
+async function batchDelete(pid, model, ids, entityType, req) {
   assertIdList(ids);
   const allRows = await prisma[model].findMany({ where: { id: { in: ids }, projectId: pid } });
   if (allRows.length === 0) throw bad('Silinecek kayıt bulunamadı.', 404);
   // AUTHZ-01: gereksinim/testte kaydin bileseninde `delete` izni.
-  if (req && entityType !== 'glossary') await assertRowsPermission(req, 'delete', entityType, allRows);
+  if (entityType !== 'glossary') await assertRowsPermission(req, 'delete', entityType, allRows);
   // Onaylanip kilitlenmis kayitlar toplu silmeden muaf tutulur.
   const rows = allRows.filter((r) => !r.locked);
   const found = new Set(allRows.map((r) => r.id));
@@ -1919,18 +2070,17 @@ async function batchDelete(pid, model, ids, entityType, reason, actor, req = nul
     const result = await deleteRequirementsTx(
       pid,
       rows,
-      childPolicyOf(req || { body: {}, query: {} }),
-      reason,
-      actor,
+      childPolicyOf(req),
+      req,
       (r) => `Toplu silme: "${labelOf(r)}" (${r.text_id}).`,
     );
     return { deleted: foundIds.length + result.cascaded.length, skipped, ...result };
   }
   // A4: baglar + kayitlar + DELETE audit'leri TEK transaction (createMany).
-  await projectTx(pid, (tx) =>
+  await projectTx(pid, async (tx) =>
     softDeleteTx(tx, pid, entityType, rows, {
-      reason,
-      actor,
+      reason: await removalReasonTx(tx, req, entityType, foundIds),
+      actor: actorOf(req),
       documentGate: {},
       messageOf: (r) => `Toplu silme: "${labelOf(r)}" (${r.text_id}).`,
     }),
@@ -1998,9 +2148,18 @@ async function batchAssign(req, pid, entity, body) {
 
   if (plan.size > 0) {
     await projectTx(pid, async (tx) => {
+      await assertItemReviewReasonTx(tx, [...plan.keys()]);
       await setAssigneesBulk(tx, entity, plan);
+      // Denetim satırları atamayla aynı işlemde yazılır ve isteğin gerekçesini taşır.
+      const reason = scopeReason();
+      const log = {
+        user: tx.user,
+        auditLog: {
+          createMany: ({ data }) => tx.auditLog.createMany({ data: data.map((row) => ({ ...row, reason })) }),
+        },
+      };
+      await auditAssignmentsBulk(log, pid, entity, changes, actorOf(req));
     });
-    await auditAssignmentsBulk(prisma, pid, entity, changes, actorOf(req));
   }
 
   return {
@@ -2283,8 +2442,7 @@ async function handleLogin(req, res, user, info, rawName) {
   // Issue #101: token'da ayri `systemRole`/`isPM` tasinmaz; kanonik tek alan
   // `roleKey`'tir. Asama 0: serbest metin role fallback'i YOK (roleKey=null
   // eski kayitlar PM yetkisi almaz; bkz. systemRoles.warnLegacyRoleRecords).
-  const roleKey = user.roleKey || null;
-  const resolved = await resolveUserRole(prisma, user);
+  const session = await sessionView(user);
   // Issue #103: token'da projectId tasimiyoruz — uyelik guard'da DB'den canli
   // dogrulanir. Asama 5: token oturum surumunu (tv) tasir.
   const accessToken = signAccessToken(user);
@@ -2313,13 +2471,29 @@ async function handleLogin(req, res, user, info, rawName) {
     ...(pwAge.expiresAt
       ? { passwordExpired: pwAge.expired, passwordExpiresAt: pwAge.expiresAt, passwordExpiresSoon: pwAge.warn }
       : {}),
-    capabilities: await capabilitiesOf(prisma, user),
-    user: safeUser(user, {
-      roleKey,
-      permissions: resolved.permissions || {},
-      capabilities: await capabilitiesOf(prisma, user),
-    }),
+    ...session,
   });
+}
+
+/** Giris, yenileme, /me ve parola degisiminde ayni govde: { capabilities, user }. */
+async function sessionView(user) {
+  const [resolved, capabilities, roleRows] = await Promise.all([
+    resolveUserRole(prisma, user),
+    capabilitiesOf(prisma, user),
+    loadRoleRows(prisma, user.id),
+  ]);
+  const roles = { ...user, roleRows };
+  return {
+    capabilities,
+    user: safeUser(user, {
+      permissions: resolved.permissions || {},
+      capabilities,
+      roleKeys: grantedRoleKeys(roles),
+      carriedRoleKeys: heldRoles(roles)
+        .filter((r) => r.carried)
+        .map((r) => r.roleKey),
+    }),
+  };
 }
 
 // AUTH-11: ayni refresh token'in esz. sekmelerce yarisli kullanimi icin tolerans.
@@ -2466,21 +2640,15 @@ app.post(
     const { user, newRefresh, passwordExpired } = result;
     if (passwordExpired)
       await auditSystem('password.expired', { userId: user.id, username: user.username, ip: req.ip });
-    const resolved = await resolveUserRole(prisma, user);
+    const session = await sessionView(user);
     const accessToken = signAccessToken(user);
-    const capabilities = await capabilitiesOf(prisma, user);
     await auditSystem('refresh.success', { userId: user.id, ip: req.ip });
     setRefreshCookie(req, res, newRefresh);
     res.json({
       accessToken,
       refreshToken: newRefresh,
       mustChangePassword: mustChange(user),
-      capabilities,
-      user: safeUser(user, {
-        roleKey: user.roleKey || null,
-        permissions: resolved.permissions || {},
-        capabilities,
-      }),
+      ...session,
     });
   }),
 );
@@ -2514,17 +2682,8 @@ app.get(
   wrap(async (req, res) => {
     const user = await prisma.user.findUnique({ where: { id: req.auth.userId } });
     if (!user || !user.isActive) throw bad('Kullanıcı bulunamadı veya devre dışı.', 401);
-    const resolved = await resolveUserRole(prisma, user);
-    const roleKey = user.roleKey || null;
-    res.set('Cache-Control', 'no-store').json({
-      mustChangePassword: mustChange(user),
-      capabilities: await capabilitiesOf(prisma, user),
-      user: safeUser(user, {
-        roleKey,
-        permissions: resolved.permissions || {},
-        capabilities: await capabilitiesOf(prisma, user),
-      }),
-    });
+    const session = await sessionView(user);
+    res.set('Cache-Control', 'no-store').json({ mustChangePassword: mustChange(user), ...session });
   }),
 );
 
@@ -2599,20 +2758,14 @@ app.post(
     });
     await loginThrottle.clear(user.username);
     const fresh = await prisma.user.findUnique({ where: { id: user.id } });
-    const roleKey = fresh.roleKey || null;
-    const resolved = await resolveUserRole(prisma, fresh);
+    const session = await sessionView(fresh);
     const accessToken = signAccessToken(fresh);
     setRefreshCookie(req, res, refreshToken);
     res.set('Cache-Control', 'no-store').json({
       accessToken,
       refreshToken,
       mustChangePassword: false,
-      capabilities: await capabilitiesOf(prisma, fresh),
-      user: safeUser(fresh, {
-        roleKey,
-        permissions: resolved.permissions || {},
-        capabilities: await capabilitiesOf(prisma, fresh),
-      }),
+      ...session,
     });
   }),
 );
@@ -2757,9 +2910,20 @@ app.get(
   }),
 );
 
-function adminSensitiveWrite(req, write, { targetId, mayDropAdmin = false } = {}) {
+// `projectIds`: hedefin cikarilabilecegi projeler. Kisi satirindan ONCE, kimlik sirasiyla kilitlenir
+// (uyelik uclari da once projeyi, sonra kisiyi kilitler). Kilitlenenler `write`in ikinci argumanidir.
+function adminSensitiveWrite(req, write, { targetId, mayDropAdmin = false, projectIds = [] } = {}) {
   return prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('admin-sensitive-write'))`;
+    const memberships = projectIds.length
+      ? await tx.projectMember.findMany({
+          where: { userId: targetId, projectId: { in: projectIds } },
+          select: { projectId: true },
+          orderBy: { projectId: 'asc' },
+        })
+      : [];
+    const lockedProjects = memberships.map((m) => m.projectId);
+    for (const projectId of lockedProjects) await lockProject(tx, projectId);
     if (targetId) {
       // Lock actor, target and active admins in one order without blocking foreign key references.
       await tx.$queryRaw`SELECT id FROM "User"
@@ -2768,7 +2932,7 @@ function adminSensitiveWrite(req, write, { targetId, mayDropAdmin = false } = {}
         ORDER BY id FOR NO KEY UPDATE`;
     }
     await assertCurrentAdmin(tx, req.auth, 'ADMIN_REQUIRED');
-    return write(tx);
+    return write(tx, lockedProjects);
   }, PROJECT_TX_OPTIONS);
 }
 
@@ -2914,14 +3078,12 @@ app.post(
     if (typeof currentPassword !== 'string' || !currentPassword || currentPassword.length > 1024) {
       throw bad('Mevcut parola zorunludur.', 400, 'INVALID_FIELD');
     }
-    if (
-      typeof newPassword !== 'string' ||
-      [...newPassword].length < 12 ||
-      Buffer.byteLength(newPassword, 'utf8') > 72 ||
-      !/\S/u.test(newPassword)
-    ) {
-      throw bad('Yeni parola en az 12 karakter ve en fazla 72 UTF-8 bayt olmalıdır.', 400, 'INVALID_FIELD');
+    if (typeof newPassword !== 'string' || [...newPassword].length < 12 || !/\S/u.test(newPassword)) {
+      throw bad('Yeni parola en az 12 karakter olmalıdır.', 400, 'INVALID_FIELD');
     }
+    // bcrypt siniri: 72 UTF-8 bayt.
+    if (Buffer.byteLength(newPassword, 'utf8') > 72)
+      throw bad('Parola çok uzun. Daha kısa bir parola yazın.', 400, 'INVALID_FIELD');
     const pwPolicy = await loadPasswordPolicy(prisma);
     assertPasswordPolicy(pwPolicy, newPassword, { admin: true });
     if (!(await verifyPassword(currentPassword, user.passwordHash)).ok) {
@@ -2967,9 +3129,17 @@ app.get(
   '/api/admin/users',
   requireAdmin,
   wrap(async (_req, res) => {
-    const users = await prisma.user.findMany({ orderBy: { createdAt: 'asc' } });
+    const users = await prisma.user.findMany({ orderBy: { createdAt: 'asc' }, include: { roleRows: ROLE_ROWS } });
     const failures = await loginThrottle.accountFailuresMany(users.map((u) => u.username));
-    res.json(users.map((u) => adminUser(u, failures.get(u.username) || 0)));
+    // Yalniz SAYI doner; admin proje adlarini bu uctan gormez.
+    const memberships = await prisma.projectMember.groupBy({ by: ['userId'], _count: { _all: true } });
+    const projectCount = new Map(memberships.map((m) => [m.userId, m._count._all]));
+    res.json(
+      users.map((u) => ({
+        ...adminUser(u, failures.get(u.username) || 0),
+        projectCount: projectCount.get(u.id) || 0,
+      })),
+    );
   }),
 );
 
@@ -2993,6 +3163,11 @@ app.post(
         'INVALID_FIELD',
       );
     if (name.length > 200) throw bad('Ad en fazla 200 karakter olabilir.');
+    if (b.grantRoleKeys !== undefined || b.removeMemberships !== undefined)
+      throw bad('Yeni hesapta yalnızca roleKeys alanı kullanılır.', 400, 'INVALID_FIELD');
+    // Eski sozlesmede bos roleKey rolsuz hesaptir.
+    const roleInput = roleInputOf(b.roleKey || b.roleKeys !== undefined ? b : {});
+    const wantsAdmin = b.roleKey === 'admin' || Boolean(roleInput?.roleKeys?.includes('admin'));
     const user = await adminSensitiveWrite(req, async (tx) => {
       const clash = await tx.user.findFirst({
         where: { username: { equals: username, mode: 'insensitive' } },
@@ -3005,19 +3180,12 @@ app.post(
           'UNIQUE_VIOLATION',
         );
       validatePassword(password, username);
-      assertPasswordPolicy(await loadPasswordPolicy(tx), password, { admin: b.roleKey === 'admin' });
+      assertPasswordPolicy(await loadPasswordPolicy(tx), password, { admin: wantsAdmin });
       // Issue #101: roleKey verilmisse SystemRole'den cozumle; display `role`
       // adini sistem rolunden turet (PM tespiti ve izin eslemesi tutarli kalsin).
       // Asama 0: serbest metin role PM/Admin adi tasiyamaz (yetki yalniz roleKey).
-      let roleKey = null;
-      let role = cleanFreeRole(b.role, 'System Engineer');
-      if (b.roleKey) {
-        const [sr] =
-          await tx.$queryRaw`SELECT key, name, "isActive" FROM "SystemRole" WHERE key = ${String(b.roleKey)} FOR SHARE`;
-        if (!sr || !sr.isActive) throw bad('Rol geçersiz veya devre dışı.', 400, 'INVALID_FIELD');
-        roleKey = sr.key;
-        role = sr.name;
-      }
+      const freeRole = cleanFreeRole(b.role, 'System Engineer');
+      const plan = await planUserRoles(tx, { roleKey: null, roleRows: [] }, roleInput);
       // Older clients can still post clearanceLevel. It has no effect on a user account.
       if (b.email != null && b.email !== '' && !isValidAddress(String(b.email)))
         throw Object.assign(bad('E-posta adresi geçersiz.'), { code: 'INVALID_EMAIL' });
@@ -3037,13 +3205,14 @@ app.post(
           passwordChangedAt: new Date(),
           name,
           initials,
-          role,
-          roleKey,
+          role: plan?.roleName ?? freeRole,
+          roleKey: plan?.roleKey ?? null,
           email: b.email ? String(b.email).trim() : null,
           // AUTH-10: admin'in belirledigi ilk parola ilk giriste degistirilmeli.
           mustChangePassword: true,
         },
       });
+      if (plan) await writeUserRoles(tx, created, plan, { actorId: req.auth.userId });
       await tx.systemAuditLog.create({
         data: {
           action: 'admin.user.create',
@@ -3053,6 +3222,7 @@ app.post(
             targetUsername: created.username,
             roleKey: created.roleKey,
             role: created.role,
+            ...(plan ? { changes: { roles: { from: [], to: plan.to } } } : {}),
             ip: req.ip,
           },
         },
@@ -3069,162 +3239,196 @@ app.patch(
   wrap(async (req, res) => {
     const b = req.body || {};
     const targetId = req.params.id;
-    const mayDropAdmin = (b.roleKey !== undefined && b.roleKey !== 'admin') || b.isActive === false;
-    const { user, poolChanged } = await adminSensitiveWrite(
-      req,
-      async (tx) => {
-        const existing = await tx.user.findUnique({ where: { id: targetId } });
-        if (!existing) throw bad('Kullanıcı bulunamadı.', 404, 'NOT_FOUND');
-        if (
-          existing.authProvider === 'ldap' &&
-          ['password', 'role', 'authProvider', 'ldapId', 'ldapDn'].some((k) => b[k] !== undefined)
-        ) {
-          throw bad(
-            'Kurumsal hesabın parolası dizin hizmetinden yönetilir. Rol ataması için roleKey kullanın.',
-            400,
-            'DIRECTORY_FIELDS_MANAGED',
-          );
-        }
-        const data = {};
-        if (b.role != null) data.role = cleanFreeRole(b.role, existing.role);
-        // Issue #101: roleKey guncellenirse display `role` adini SystemRole'den turet.
-        if (b.roleKey !== undefined) {
-          if (b.roleKey === null) {
-            if (existing.authProvider === 'ldap')
-              throw bad('Kurumsal hesap için etkin bir rol seçin.', 400, 'ROLE_REQUIRED');
-            data.roleKey = null;
-          } else {
-            const [sr] =
-              await tx.$queryRaw`SELECT key, name, "isActive" FROM "SystemRole" WHERE key = ${String(b.roleKey)} FOR SHARE`;
-            if (!sr || !sr.isActive) throw bad('Rol geçersiz veya devre dışı.', 400, 'INVALID_FIELD');
-            data.roleKey = sr.key;
-            data.role = sr.name;
-          }
-        }
-        if (b.systemRole !== undefined) {
-          throw bad('systemRole alanı kaldırıldı. Rol ataması için roleKey kullanın.', 400, 'INVALID_FIELD');
-        }
-        if (b.isActive !== undefined) {
-          // Asama 0: yalniz gercek boolean ("false"/0 gibi degerler 400).
-          if (typeof b.isActive !== 'boolean')
-            throw bad('isActive değeri true veya false olmalıdır.', 400, 'INVALID_FIELD');
-          // Admin kendi hesabini devre disi birakamaz (kilitlenme korumasi).
-          if (req.params.id === req.auth.userId && b.isActive === false) {
-            throw bad('Kendi hesabınızı devre dışı bırakamazsınız.', 400, 'SELF_DEACTIVATION_DENIED');
-          }
-          data.isActive = b.isActive;
-        }
-        // Issue #103: PATCH'te projectId kabul edilmez (404 yerine sessiz yoksayma
-        // yerine acik hata; client'in eski aliskanligini kirariz).
-        if (b.projectId !== undefined) {
-          throw bad(
-            'Proje ataması yönetim konsolundan yapılamaz. Proje Yürütücüsünün üyelik uçlarını kullanın.',
-            400,
-            'INVALID_FIELD',
-          );
-        }
-        // Faz 2 (IP-2.3): bildirim e-postasi (bos/null kaldirir).
-        if (b.email !== undefined) {
-          if (b.email !== null && b.email !== '' && !isValidAddress(String(b.email)))
-            throw Object.assign(bad('E-posta adresi geçersiz.'), { code: 'INVALID_EMAIL' });
-          data.email = b.email ? String(b.email).trim() : null;
-        }
-        if (b.mustChangePassword !== undefined) {
-          if (typeof b.mustChangePassword !== 'boolean')
-            throw bad('mustChangePassword değeri true veya false olmalıdır.', 400, 'INVALID_FIELD');
-          if (existing.authProvider !== 'local')
-            throw bad('Kurumsal hesabın parolası dizin hizmetinden yönetilir.', 400, 'DIRECTORY_ACCOUNT');
-          data.mustChangePassword = b.mustChangePassword;
-        }
-        let resetPolicy = null;
-        if (b.password != null) {
-          if (existing.id === req.auth.userId)
+    const mayDropAdmin =
+      (b.roleKey !== undefined && b.roleKey !== 'admin') ||
+      (b.roleKeys !== undefined && !(Array.isArray(b.roleKeys) && b.roleKeys.includes('admin'))) ||
+      b.isActive === false;
+    const update = () =>
+      adminSensitiveWrite(
+        req,
+        async (tx, lockedProjects) => {
+          const existing = await tx.user.findUnique({ where: { id: targetId }, include: { roleRows: ROLE_ROWS } });
+          if (!existing) throw bad('Kullanıcı bulunamadı.', 404, 'NOT_FOUND');
+          if (
+            existing.authProvider === 'ldap' &&
+            ['password', 'role', 'authProvider', 'ldapId', 'ldapDn'].some((k) => b[k] !== undefined)
+          ) {
             throw bad(
-              'Parolanızı Hesabım bölümünden mevcut parolanızı doğrulayarak değiştirin.',
+              'Kurumsal hesabın parolası dizin hizmetinden yönetilir. Rol ataması için roleKey kullanın.',
               400,
-              'SELF_PASSWORD_VERIFICATION_REQUIRED',
+              'DIRECTORY_FIELDS_MANAGED',
             );
-          validatePassword(b.password, existing.username);
-          // Adim 10: politika (uzunluk, siniflar) ve gecmis; sifirlama yine ilk giriste degistirme ister.
-          resetPolicy = await loadPasswordPolicy(tx);
-          assertPasswordPolicy(resetPolicy, b.password, { admin: existing.roleKey === 'admin' });
-          await assertNotReused(tx, resetPolicy, existing, b.password);
-          data.passwordHash = await hashPassword(b.password);
-          // AUTH-10: admin sifirlamasi -> hedef kullanici ilk giriste degistirmeli.
-          data.mustChangePassword = true;
-        }
-        if (Object.keys(data).length === 0) throw bad('Güncellenecek alan yok.', 400, 'INVALID_FIELD');
-        // Kilitlenme korumasi: Admin kendi Admin rolunu kaldiramaz; son aktif Admin'in rolu
-        // kaldirilamaz / pasiflestirilemez (kontrol transaction icinde, kilit altinda tekrarlanir).
-        const dropsAdmin =
-          existing.roleKey === 'admin' &&
-          existing.isActive !== false &&
-          ((data.roleKey !== undefined && data.roleKey !== 'admin') || data.isActive === false);
-        if (dropsAdmin && existing.id === req.auth.userId && data.roleKey !== undefined && data.roleKey !== 'admin')
-          throw bad('Kendi Admin rolünüzü kaldıramazsınız.', 400, 'SELF_DEMOTION_DENIED');
-        if (dropsAdmin) {
-          const others = await tx.user.count({ where: { id: { not: existing.id }, roleKey: 'admin', isActive: true } });
-          if (!others)
-            throw bad('Son aktif Admin hesabının rolü kaldırılamaz veya devre dışı bırakılamaz.', 409, 'LAST_ADMIN');
-        }
-        // Faz 0: kullaniciyi pasiflestirmek ya da admin yapmak (admin projeye
-        // erisemez) onu SON aktif proje lideri oldugu projelerde lidersiz birakir
-        // -> 409 LAST_PROJECT_LEAD (once POST /api/admin/projects/:id/lead).
-        if (
-          (data.isActive === false && existing.isActive !== false) ||
-          (data.roleKey === 'admin' && existing.roleKey !== 'admin')
-        ) {
-          await assertNotSoleLeadAnywhere(existing.id, tx);
-        }
-        // Parola sifirlama / pasiflestirme / rol degisimi: eski
-        // oturumlar yenilenemesin — kullanicinin TUM refresh token'lari iptal ve
-        // (Asama 5) oturum surumu artar -> verilmis access token'lar ANINDA 401.
-        const revokeSessions =
-          Boolean(data.passwordHash) ||
-          data.isActive === false ||
-          (data.roleKey !== undefined && data.roleKey !== existing.roleKey) ||
-          (data.role !== undefined && data.role !== existing.role);
-        const updated = await tx.user.update({
-          where: { id: targetId },
-          data: revokeSessions ? { ...data, tokenVersion: { increment: 1 } } : data,
-        });
-        if (data.passwordHash) {
-          await recordPasswordChangeTx(tx, resetPolicy, updated.id, existing.passwordHash);
-          await expirePasswordResetsTx(tx, updated.id);
-        }
-        if (revokeSessions) {
-          await tx.refreshToken.updateMany({
-            where: { userId: updated.id, revokedAt: null },
-            data: { revokedAt: new Date() },
+          }
+          const data = {};
+          if (b.role != null) data.role = cleanFreeRole(b.role, existing.role);
+          const roleInput = roleInputOf(b);
+          if (roleInput?.legacy && roleInput.roleKey === null && existing.authProvider === 'ldap')
+            throw bad('Kurumsal hesap için etkin bir rol seçin.', 400, 'ROLE_REQUIRED');
+          // null: rol alani yok ya da kume ayni (rol adimlarinin hicbiri calismaz).
+          const plan = await planUserRoles(tx, existing, roleInput);
+          if (plan) {
+            // Issue #101: `role` birincil rolun adidir.
+            if (plan.mirrorChanged) data.roleKey = plan.roleKey;
+            if (plan.roleName) data.role = plan.roleName;
+          }
+          if (b.systemRole !== undefined) {
+            throw bad('systemRole alanı kaldırıldı. Rol ataması için roleKey kullanın.', 400, 'INVALID_FIELD');
+          }
+          if (b.isActive !== undefined) {
+            // Asama 0: yalniz gercek boolean ("false"/0 gibi degerler 400).
+            if (typeof b.isActive !== 'boolean')
+              throw bad('isActive değeri true veya false olmalıdır.', 400, 'INVALID_FIELD');
+            // Admin kendi hesabini devre disi birakamaz (kilitlenme korumasi).
+            if (req.params.id === req.auth.userId && b.isActive === false) {
+              throw bad('Kendi hesabınızı devre dışı bırakamazsınız.', 400, 'SELF_DEACTIVATION_DENIED');
+            }
+            data.isActive = b.isActive;
+          }
+          // Issue #103: PATCH'te projectId kabul edilmez (404 yerine sessiz yoksayma
+          // yerine acik hata; client'in eski aliskanligini kirariz).
+          if (b.projectId !== undefined) {
+            throw bad(
+              'Proje ataması yönetim konsolundan yapılamaz. Proje Yürütücüsünün üyelik uçlarını kullanın.',
+              400,
+              'INVALID_FIELD',
+            );
+          }
+          // Faz 2 (IP-2.3): bildirim e-postasi (bos/null kaldirir).
+          if (b.email !== undefined) {
+            if (b.email !== null && b.email !== '' && !isValidAddress(String(b.email)))
+              throw Object.assign(bad('E-posta adresi geçersiz.'), { code: 'INVALID_EMAIL' });
+            data.email = b.email ? String(b.email).trim() : null;
+          }
+          if (b.mustChangePassword !== undefined) {
+            if (typeof b.mustChangePassword !== 'boolean')
+              throw bad('mustChangePassword değeri true veya false olmalıdır.', 400, 'INVALID_FIELD');
+            if (existing.authProvider !== 'local')
+              throw bad('Kurumsal hesabın parolası dizin hizmetinden yönetilir.', 400, 'DIRECTORY_ACCOUNT');
+            data.mustChangePassword = b.mustChangePassword;
+          }
+          let resetPolicy = null;
+          if (b.resetRequestId !== undefined && b.password == null)
+            throw bad('İsteği kapatmak için geçici parola yazın.', 400, 'INVALID_FIELD');
+          if (b.password != null) {
+            if (existing.id === req.auth.userId)
+              throw bad(
+                'Parolanızı Hesabım bölümünden mevcut parolanızı doğrulayarak değiştirin.',
+                400,
+                'SELF_PASSWORD_VERIFICATION_REQUIRED',
+              );
+            validatePassword(b.password, existing.username);
+            // Adim 10: politika (uzunluk, siniflar) ve gecmis; sifirlama yine ilk giriste degistirme ister.
+            resetPolicy = await loadPasswordPolicy(tx);
+            const admin = [existing.roleKey, plan?.roleKey].includes('admin');
+            assertPasswordPolicy(resetPolicy, b.password, { admin });
+            await assertNotReused(tx, resetPolicy, existing, b.password);
+            data.passwordHash = await hashPassword(b.password);
+            // AUTH-10: admin sifirlamasi -> hedef kullanici ilk giriste degistirmeli.
+            data.mustChangePassword = true;
+          }
+          if (Object.keys(data).length === 0 && !roleInput) throw bad('Güncellenecek alan yok.', 400, 'INVALID_FIELD');
+          // Kilitlenme korumasi: Admin kendi Admin rolunu kaldiramaz; son aktif Admin'in rolu
+          // kaldirilamaz / pasiflestirilemez (kontrol transaction icinde, kilit altinda tekrarlanir).
+          const dropsAdmin =
+            existing.roleKey === 'admin' &&
+            existing.isActive !== false &&
+            ((data.roleKey !== undefined && data.roleKey !== 'admin') || data.isActive === false);
+          if (dropsAdmin && existing.id === req.auth.userId && data.roleKey !== undefined && data.roleKey !== 'admin')
+            throw bad('Kendi Admin rolünüzü kaldıramazsınız.', 400, 'SELF_DEMOTION_DENIED');
+          if (dropsAdmin) {
+            const others = await tx.user.count({
+              where: { id: { not: existing.id }, roleKey: 'admin', isActive: true },
+            });
+            if (!others)
+              throw bad('Son aktif Admin hesabının rolü kaldırılamaz veya devre dışı bırakılamaz.', 409, 'LAST_ADMIN');
+          }
+          // Faz 0: kullaniciyi pasiflestirmek ya da admin yapmak (admin projeye
+          // erisemez) onu SON aktif proje lideri oldugu projelerde lidersiz birakir
+          // -> 409 LAST_PROJECT_LEAD (once POST /api/admin/projects/:id/lead).
+          if (
+            (data.isActive === false && existing.isActive !== false) ||
+            (data.roleKey === 'admin' && existing.roleKey !== 'admin')
+          ) {
+            await assertNotSoleLeadAnywhere(existing.id, tx);
+          }
+          const removedMemberships = plan
+            ? await writeUserRoles(tx, existing, plan, { removeMemberships: lockedProjects, actorId: req.auth.userId })
+            : [];
+          // Parola sifirlama / pasiflestirme / rol degisimi: eski
+          // oturumlar yenilenemesin — kullanicinin TUM refresh token'lari iptal ve
+          // (Asama 5) oturum surumu artar -> verilmis access token'lar ANINDA 401.
+          const revokeSessions =
+            Boolean(data.passwordHash) ||
+            data.isActive === false ||
+            Boolean(plan?.changed) ||
+            (data.roleKey !== undefined && data.roleKey !== existing.roleKey) ||
+            (data.role !== undefined && data.role !== existing.role);
+          const updated = await tx.user.update({
+            where: { id: targetId },
+            data: revokeSessions ? { ...data, tokenVersion: { increment: 1 } } : data,
+            include: { roleRows: ROLE_ROWS },
           });
-        }
-        // AUTH-29: alan adlarinin yaninda eski -> yeni degerler (parola ASLA).
-        const changes = {};
-        for (const k of ['role', 'roleKey', 'isActive', 'mustChangePassword']) {
-          if (data[k] !== undefined && data[k] !== existing[k]) changes[k] = { from: existing[k], to: data[k] };
-        }
-        await tx.systemAuditLog.create({
-          data: {
-            action: 'admin.user.update',
-            userId: req.auth.userId,
-            metadata: {
-              targetUserId: updated.id,
-              targetUsername: updated.username,
-              fields: Object.keys(data)
-                .filter((k) => k !== 'passwordHash')
-                .concat(data.passwordHash ? ['password'] : []),
-              changes,
-              sessionsRevoked: revokeSessions,
-              ip: req.ip,
+          if (data.passwordHash) {
+            await recordPasswordChangeTx(tx, resetPolicy, updated.id, existing.passwordHash);
+            // Parolayı verme ve isteği kapatma tek işlemdir. İstek kapanmışsa parola da verilmez.
+            if (b.resetRequestId !== undefined)
+              await resolveResetRequestTx(tx, {
+                id: b.resetRequestId,
+                user: updated,
+                adminId: req.auth.userId,
+                note: b.resetNote,
+                ip: req.ip,
+              });
+            await expirePasswordResetsTx(tx, updated.id);
+          }
+          if (revokeSessions) {
+            await tx.refreshToken.updateMany({
+              where: { userId: updated.id, revokedAt: null },
+              data: { revokedAt: new Date() },
+            });
+          }
+          // AUTH-29: yalniz gercekten degisen alanlar, eski -> yeni degerle (parola ozeti ASLA; degistiyse
+          // `fields` icinde yalniz 'password' adi gecer).
+          const changed = Object.keys(data).filter((k) => k !== 'passwordHash' && data[k] !== existing[k]);
+          const changes = Object.fromEntries(changed.map((k) => [k, { from: existing[k], to: data[k] }]));
+          if (plan?.changed) {
+            changed.push('roles');
+            changes.roles = { from: plan.from, to: plan.to };
+          }
+          await tx.systemAuditLog.create({
+            data: {
+              action: 'admin.user.update',
+              userId: req.auth.userId,
+              metadata: {
+                targetUserId: updated.id,
+                targetUsername: updated.username,
+                fields: data.passwordHash ? [...changed, 'password'] : changed,
+                changes,
+                ...(plan?.granted.length ? { grantedRoles: plan.granted } : {}),
+                ...(removedMemberships.length ? { removedMemberships } : {}),
+                sessionsRevoked: revokeSessions,
+                ip: req.ip,
+              },
             },
-          },
-        });
-        return { user: updated, poolChanged: data.isActive !== undefined || data.roleKey !== undefined };
-      },
-      { targetId, mayDropAdmin },
-    );
+          });
+          if (removedMemberships.length) await finalizeProjectTx(tx);
+          return {
+            user: updated,
+            poolChanged: data.isActive !== undefined || Boolean(plan),
+            removedFrom: removedMemberships.map((m) => m.projectId),
+          };
+        },
+        {
+          targetId,
+          mayDropAdmin,
+          projectIds: [b.removeMemberships ?? []].flat().filter((id) => typeof id === 'string'),
+        },
+      );
+    // Uyelik satirlari kendi seviyesinde gorulur (kullanici silme ile ayni).
+    const { user, poolChanged, removedFrom } = await withAccessScope(undefined, update);
     if (poolChanged) {
-      await reconcileApprovalPoolAll(prisma, await projectsOfUser(prisma, user.id), {
+      const projectIds = [...new Set([...(await projectsOfUser(prisma, user.id)), ...removedFrom])];
+      await reconcileApprovalPoolAll(prisma, projectIds, {
         actor: req.auth.userId,
         why: 'Kullanıcının durumu veya rolü değişti.',
       });
@@ -3246,6 +3450,7 @@ app.post(
         const updated = await tx.user.update({
           where: { id: targetId },
           data: { failedAttempts: 0, lockedUntil: null },
+          include: { roleRows: ROLE_ROWS },
         });
         // AUTH-03: (hesap + kaynak) cift kilitleri ve hesap geneli yavaslatma da temizlenir.
         await createDbLoginThrottle(tx).clear(existing.username);
@@ -3257,6 +3462,29 @@ app.post(
       { targetId },
     );
     res.json(adminUser(user, 0));
+  }),
+);
+
+// Hesap silinmeden ya da kapatılmadan önce gösterilen liste. Yöneticinin derecesini aşan doküman
+// yalnız sayıya girer.
+const OWNED_LIST = 10;
+app.get(
+  '/api/admin/users/:id/owned-documents',
+  requireAdmin,
+  wrap(async (req, res) => {
+    const where = { ownerId: req.params.id, status: { not: 'obsolete' } };
+    const [total, documents] = await Promise.all([
+      withAccessScope(undefined, () => prisma.document.count({ where })),
+      prisma.document.findMany({
+        where,
+        select: { code: true, project: { select: { name: true } } },
+        orderBy: [{ projectId: 'asc' }, { code: 'asc' }],
+        take: OWNED_LIST,
+      }),
+    ]);
+    res
+      .set('Cache-Control', 'no-store')
+      .json({ total, documents: documents.map((d) => ({ code: d.code, project: d.project.name })) });
   }),
 );
 
@@ -3360,7 +3588,7 @@ app.get(
       storedRole: user.role,
       storedRoleKey: user.roleKey || null,
       resolved,
-      isPM: isPMRole(user),
+      isPM: grantedRoleKeys({ ...user, roleRows: await loadRoleRows(prisma, user.id) }).includes(PROJECT_LEAD_ROLE),
     });
   }),
 );
@@ -3378,7 +3606,7 @@ function cleanRoleDescription(v) {
   return t;
 }
 
-const systemRoleView = (r) => ({
+const systemRoleView = (r, usage) => ({
   id: r.id,
   key: r.key,
   name: r.name,
@@ -3387,14 +3615,19 @@ const systemRoleView = (r) => ({
   isSystem: r.isSystem,
   isActive: r.isActive,
   createdAt: r.createdAt,
+  group: roleGroupOf(r),
+  legacy: isLegacyRole(r),
+  isDefaultDescription: isDefaultRoleDescription(r),
+  personCount: usage.of(r.key).people,
+  projectCount: usage.of(r.key).projects,
 });
 
 app.get(
   '/api/admin/system-roles',
   requireAdmin,
   wrap(async (_req, res) => {
-    const rows = await prisma.systemRole.findMany({ orderBy: [{ isSystem: 'desc' }, { key: 'asc' }] });
-    res.json(rows.map(systemRoleView));
+    const [rows, usage] = await Promise.all([prisma.systemRole.findMany(), roleUsage(prisma)]);
+    res.json(sortRoles(rows).map((r) => systemRoleView(r, usage)));
   }),
 );
 
@@ -3423,7 +3656,7 @@ app.post(
       data: { key, name, description: description ?? '', permissions, isSystem: false, isActive: true },
     });
     await auditSystem('admin.system_role.create', { userId: req.auth.userId, roleKey: key, roleName: name });
-    res.status(201).json(systemRoleView(role));
+    res.status(201).json(systemRoleView(role, await roleUsage(prisma)));
   }),
 );
 
@@ -3475,12 +3708,23 @@ app.patch(
       }
     }
     if (Object.keys(data).length === 0) throw bad('Güncellenecek alan yok.', 400, 'INVALID_FIELD');
-    const updated = await prisma.systemRole.update({ where: { key: req.params.key }, data });
-    // Asama 5: rol pasiflestirilince bu rolu tasiyan kullanicilarin verilmis
-    // access token'lari aninda gecersizlesir (izinler zaten her istekte DB'den).
-    if (data.isActive === false && role.isActive !== false) {
-      await prisma.user.updateMany({ where: { roleKey: role.key }, data: { tokenVersion: { increment: 1 } } });
-    }
+    const { updated, closed } = await adminSensitiveWrite(req, async (tx) => {
+      const current = await tx.systemRole.findUnique({ where: { key: role.key } });
+      if (!current) throw bad('Rol bulunamadı.', 404, 'NOT_FOUND');
+      let closed = null;
+      if (data.isActive === false && current.isActive) {
+        const { activePeople: people, projects } = (await roleUsage(tx)).of(role.key);
+        if ((people || projects) && b.confirmInUse !== true)
+          throw Object.assign(bad('Bu rol kullanılıyor. Kapatmak için onay gerekir.', 409, 'ROLE_CLOSE_CONFIRM'), {
+            extra: { people, projects },
+          });
+        closed = { people, projects };
+        // Asama 5: rolu herhangi bir yoldan tasiyanlarin verilmis token'lari aninda gecersizlesir (izinler
+        // zaten her istekte DB'den). Once kisiler, sonra rol satiri: uyelik uclariyla ayni kilit sirasi.
+        await revokeRoleHolders(tx, role.key);
+      }
+      return { updated: await tx.systemRole.update({ where: { key: role.key }, data }), closed };
+    });
     if (data.permissions !== undefined || data.isActive !== undefined) {
       await reconcileApprovalPoolAll(prisma, await projectsOfRole(prisma, role.key), {
         actor: req.auth.userId,
@@ -3491,8 +3735,10 @@ app.patch(
       userId: req.auth.userId,
       roleKey: role.key,
       fields: Object.keys(data),
+      ...(data.isActive !== undefined ? { isActive: data.isActive } : {}),
+      ...(closed || {}),
     });
-    res.json(systemRoleView(updated));
+    res.json(systemRoleView(updated, await roleUsage(prisma)));
   }),
 );
 
@@ -3500,26 +3746,29 @@ app.delete(
   '/api/admin/system-roles/:key',
   requireAdmin,
   wrap(async (req, res) => {
-    const role = await prisma.systemRole.findUnique({ where: { key: req.params.key } });
-    if (!role) throw bad('Rol bulunamadı.', 404, 'NOT_FOUND');
-    if (role.isSystem)
-      throw bad('Sistem rolleri silinemez. Yalnızca pasifleştirilebilir.', 400, 'SYSTEM_ROLE_DELETION_DENIED');
-    // Role bagli kullanici ya da (Faz 0) proje uyeligi varsa silme.
-    const inUse = await prisma.user.count({ where: { roleKey: role.key } });
-    if (inUse > 0)
-      throw bad(
-        `Bu rol ${inUse} kullanıcı tarafından kullanılıyor. Önce bu kullanıcıların rolünü değiştirin.`,
-        400,
-        'ROLE_IN_USE',
-      );
-    const asProjectRole = await prisma.projectMember.count({ where: { roleKey: role.key } });
-    if (asProjectRole > 0)
-      throw bad(
-        `Bu rol ${asProjectRole} proje üyeliğinde proje rolü olarak kullanılıyor. Önce üyelik rollerini değiştirin.`,
-        400,
-        'ROLE_IN_USE',
-      );
-    await prisma.systemRole.delete({ where: { key: role.key } });
+    const role = await adminSensitiveWrite(req, async (tx) => {
+      const [role] =
+        await tx.$queryRaw`SELECT key, "isSystem" FROM "SystemRole" WHERE key = ${req.params.key} FOR UPDATE`;
+      if (!role) throw bad('Rol bulunamadı.', 404, 'NOT_FOUND');
+      if (role.isSystem)
+        throw bad('Hazır roller silinemez. Yalnızca devre dışı bırakılabilir.', 400, 'SYSTEM_ROLE_DELETION_DENIED');
+      // Rolu tasiyan kisi ya da bu rolle proje uyeligi varsa silinmez.
+      const { people, members } = (await roleUsage(tx)).of(role.key);
+      if (people > 0)
+        throw bad(
+          `Bu rol ${people} kullanıcı tarafından kullanılıyor. Önce bu kullanıcıların rolünü değiştirin.`,
+          400,
+          'ROLE_IN_USE',
+        );
+      if (members > 0)
+        throw bad(
+          `Bu rol ${members} proje üyeliğinde kullanılıyor. Önce üyelik rollerini değiştirin.`,
+          400,
+          'ROLE_IN_USE',
+        );
+      await tx.systemRole.delete({ where: { key: role.key } });
+      return role;
+    });
     await auditSystem('admin.system_role.delete', { userId: req.auth.userId, roleKey: role.key });
     res.status(204).end();
   }),
@@ -3600,12 +3849,16 @@ const safeUser = (u, extras = {}) => ({
   initials: u.initials,
   role: u.role,
   // Issue #101: sistem rol anahtari — frontend izin eslemesi bunu kullanir.
-  roleKey: extras.roleKey ?? u.roleKey ?? null,
+  roleKey: u.roleKey || null,
+  // Tek rol modeli: yoneticinin verdigi roller (birincil once). Yalniz projeden tasinan rol girmez.
+  ...(extras.roleKeys ? { roleKeys: extras.roleKeys } : {}),
+  // Hesabim sayfasinda gosterilir, yetki vermez.
+  ...(extras.carriedRoleKeys?.length ? { carriedRoleKeys: extras.carriedRoleKeys } : {}),
   // Issue #101: izin matrisi SystemRole'den cozulur ve oturuma eklenir.
   // Faz 0: bu SISTEM rolunun izinleridir (geri uyum). Proje icindeki etkin
   // izinler GET /api/projects/:pid/access'ten okunmalidir.
   permissions: extras.permissions ?? null,
-  // Faz 0: sistem seviyesi yetenekler ({ createProject, admin }).
+  // Faz 0: sistem seviyesi yetenekler ({ createProject, projectDeletions, admin }).
   ...(extras.capabilities ? { capabilities: extras.capabilities } : {}),
   // Issue #85: auth yazilmasi bu alanlari da donderir (passwordHash ASLA).
   authProvider: u.authProvider,
@@ -3617,33 +3870,49 @@ const safeUser = (u, extras = {}) => ({
 });
 
 // Issue #88: admin panelinde gosterilen genis kullanici gorunumu (passwordHash ASLA).
-const adminUser = (u, throttleFailures = 0) => ({
-  id: u.id,
-  username: u.username,
-  name: u.name,
-  initials: u.initials,
-  role: u.role,
-  roleKey: u.roleKey || null,
-  authProvider: u.authProvider,
-  ldapSyncedAt: u.ldapSyncedAt,
-  isActive: u.isActive,
-  email: u.email ?? null,
-  // AUTH-03: giris hatalari kisitlama deposunda (LoginThrottle, hesap geneli);
-  // User.failedAttempts yalniz imza hatalarini tutar. Gorunum ikisinin buyugudur.
-  failedAttempts: Math.max(u.failedAttempts || 0, throttleFailures),
-  lockedUntil: u.lockedUntil,
-  mustChangePassword: mustChange(u),
-  // Issue #103: projectId kalkti — uyelikler /projects/:pid/members uzerinden.
-  createdAt: u.createdAt,
-});
+const adminUser = (u, throttleFailures = 0) => {
+  const roles = heldRoles(u); // u.roleRows yuklenmis olmalidir
+  return {
+    id: u.id,
+    username: u.username,
+    name: u.name,
+    initials: u.initials,
+    role: u.role,
+    roleKey: u.roleKey || null,
+    roleKeys: roles.map((r) => r.roleKey),
+    carriedRoleKeys: roles.filter((r) => r.carried).map((r) => r.roleKey),
+    authProvider: u.authProvider,
+    ldapSyncedAt: u.ldapSyncedAt,
+    isActive: u.isActive,
+    email: u.email ?? null,
+    // AUTH-03: giris hatalari kisitlama deposunda (LoginThrottle, hesap geneli);
+    // User.failedAttempts yalniz imza hatalarini tutar. Gorunum ikisinin buyugudur.
+    failedAttempts: Math.max(u.failedAttempts || 0, throttleFailures),
+    lockedUntil: u.lockedUntil,
+    mustChangePassword: mustChange(u),
+    // Issue #103: projectId kalkti — uyelikler /projects/:pid/members uzerinden.
+    createdAt: u.createdAt,
+  };
+};
 
 async function adminUserView(u) {
-  return adminUser(u, await loginThrottle.accountFailures(u.username));
+  const roleRows = u.roleRows ?? (await loadRoleRows(prisma, u.id));
+  return adminUser({ ...u, roleRows }, await loginThrottle.accountFailures(u.username));
 }
 
 // ===========================================================================
 //  PROJECTS
 // ===========================================================================
+/** Proje kimligi -> okuyanin gorebildigi dokuman sayisi (istek kapsamli gizlilik suzgeci uygulanir). */
+export async function projectDocumentCounts(projectIds) {
+  const groups = await prisma.document.groupBy({
+    by: ['projectId'],
+    where: { projectId: { in: projectIds } },
+    _count: { _all: true },
+  });
+  return new Map(groups.map((g) => [g.projectId, g._count._all]));
+}
+
 // Faz 0 (Karar 4): proje listesi YALNIZ uyesi olunan projelerdir (PM rolu dahil
 // kimse uyeliksiz proje gormez; admin hicbir projeyi gormez). Her satir
 // cagiranin o projedeki rolunu tasir: myRoleKey / myRoleName.
@@ -3688,16 +3957,22 @@ app.get(
     } catch {
       verification.clear();
     }
+    const documentCounts = await projectDocumentCounts(projects.map((p) => p.id)).catch(() => null);
     res.json(
       projects.map((p) => {
         const key = roleOf.get(p.id) ?? (oversight ? 'yonetici' : null);
         const v = verificationOk ? verification.get(p.id) || { total: 0, verified: 0 } : null;
         return {
-          ...p,
+          ...publicProject(p),
           myRoleKey: key,
           myRoleName: (key && roleByKey.get(key)?.name) || key,
           verifiedRequirements: v ? v.verified : null,
           verifiedPercent: v && v.total > 0 ? Math.round((v.verified / v.total) * 100) : null,
+          // Okuma yetkisi olmayan rolde sayi da verilmez.
+          documentCount:
+            documentCounts && permits(projectRolePermissions(roleByKey, key), 'read')
+              ? documentCounts.get(p.id) || 0
+              : null,
         };
       }),
     );
@@ -3711,7 +3986,7 @@ app.get(
 function normalizeTypePrefixes(input) {
   if (input === undefined || input === null) return [];
   if (typeof input !== 'object' || Array.isArray(input))
-    throw bad('typePrefixes { "<madde tipi>": "ÖNEK" } biçiminde olmalıdır.', 400, 'INVALID_PREFIX');
+    throw bad('typePrefixes { "<madde türü>": "ÖNEK" } biçiminde olmalıdır.', 400, 'INVALID_PREFIX');
   const out = [];
   for (const [key, raw] of Object.entries(input).slice(0, 200)) {
     if (raw === null || raw === '') continue;
@@ -3732,14 +4007,14 @@ async function applyTypePrefixesTx(tx, projectId, pairs) {
   const types = await tx.itemType.findMany({ where: { projectId }, select: { key: true, prefix: true } });
   const byKey = new Map(types.map((t) => [t.key, t]));
   for (const [key] of pairs)
-    if (!byKey.has(key)) throw bad(`"${key}" madde tipi bu projede yok.`, 400, 'UNKNOWN_ITEM_TYPE');
+    if (!byKey.has(key)) throw bad(`"${key}" madde türü bu projede yok.`, 400, 'UNKNOWN_ITEM_TYPE');
   const next = new Map(types.map((t) => [t.key, t.prefix]));
   for (const [key, prefix] of pairs) next.set(key, prefix);
   const seen = new Map();
   for (const [key, prefix] of next) {
     if (seen.has(prefix))
       throw bad(
-        `"${prefix}" öneki birden fazla madde tipinde kullanılamaz (${seen.get(prefix)}, ${key}).`,
+        `"${prefix}" öneki birden fazla madde türünde kullanılamaz (${seen.get(prefix)}, ${key}).`,
         409,
         'DUPLICATE_PREFIX',
       );
@@ -3769,6 +4044,8 @@ app.post(
     const { name, description, codePrefix } = req.body || {};
     assertStrings(req.body, ['name', 'description', 'codePrefix', 'profile', 'templateId']);
     const typePrefixes = normalizeTypePrefixes(req.body?.typePrefixes);
+    // Ekran gorunurlugu (orn. { engineering: false }); alan yoksa profil varsayilani gecerlidir.
+    const expertModules = expertModulesOf(req.body?.expertModules ?? null);
     // Belge adlari / kisaltmalari proje olusturulurken secilebilir (dogrulama belge tipi PATCH ucuyla ayni).
     const documentTypeNames = normalizeDocumentTypeNames(req.body?.documentTypeNames);
     // Adim 10 (IP-9.3): kurum proje sablonu (yerlesik profillerin yaninda). Sablonun profili gecerlidir.
@@ -3802,7 +4079,13 @@ app.post(
     const actor = actorOf(req);
     const project = await prisma.$transaction(async (tx) => {
       const p = await tx.project.create({
-        data: { name: name.trim(), description: (description || '').trim(), codePrefix: prefix, profile },
+        data: {
+          name: name.trim(),
+          description: (description || '').trim(),
+          codePrefix: prefix,
+          profile,
+          ...(expertModules ? { expertModules } : {}),
+        },
       });
       // Her yeni proje, mevcut davranisi koruyan gomulu oznitelik tanimlariyla
       // baslar (Priority, DAL Level). Bkz. src/attributes.js.
@@ -3822,6 +4105,7 @@ app.post(
       // kimlik uretilmedigi icin mevcut kayit etkilenmez; kurallar veri modeli ekranindakiyle aynidir.
       const prefixChanges = await applyTypePrefixesTx(tx, p.id, typePrefixes);
       const docNameChanges = await applyDocumentTypeNamesTx(tx, p.id, documentTypeNames);
+      await addCarriedRole(tx, creator.id, PROJECT_LEAD_ROLE, { actorId: actor, projectId: p.id });
       const member = await tx.projectMember.create({
         data: { projectId: p.id, userId: creator.id, roleKey: PROJECT_LEAD_ROLE },
       });
@@ -3866,7 +4150,7 @@ app.post(
     });
     const roleByKey = await activeRoleMap(prisma);
     res.status(201).json({
-      ...project,
+      ...publicProject(project),
       myRoleKey: PROJECT_LEAD_ROLE,
       myRoleName: roleByKey.get(PROJECT_LEAD_ROLE)?.name || PROJECT_LEAD_ROLE,
     });
@@ -3880,7 +4164,7 @@ app.get(
     if (!project) throw bad('Proje bulunamadı.', 404);
     const key = req.projectAccess?.roleKey ?? null;
     const role = key ? await prisma.systemRole.findUnique({ where: { key } }) : null;
-    res.json({ ...project, myRoleKey: key, myRoleName: role?.name || key });
+    res.json({ ...publicProject(project), myRoleKey: key, myRoleName: role?.name || key });
   }),
 );
 
@@ -3894,7 +4178,10 @@ app.get(
       projectId: req.params.pid,
       roleKey: req.projectAccess?.roleKey ?? null,
       roleName: role.name,
-      permissions: role.permissions || {},
+      permissions: {
+        ...role.permissions,
+        change_text_id: { enabled: await canChangeTextId(prisma, req, req.params.pid) },
+      },
       isProjectLead: isProjectLead(req),
       canClassify: canClassify(req),
     });
@@ -3909,22 +4196,19 @@ app.get(
 //  (MEMBER_ADD / MEMBER_ROLE_CHANGE / MEMBER_REMOVE; eski -> yeni rol).
 //  Rol degisimi onay havuzunu uzlastirir (reconcileApprovalPool).
 // ===========================================================================
-/** SystemRole adini cozen yardimci (dizin listesi). roleKey = SISTEM (varsayilan) rolu. */
-async function userWithRoleName(u, roleByKey) {
-  const sr = u.roleKey
-    ? roleByKey
-      ? roleByKey.get(u.roleKey)
-      : await prisma.systemRole.findUnique({ where: { key: u.roleKey } })
-    : null;
+/** Dizin satiri. roleKey = birincil rol; roleKeys = kisinin projede verilebilen acik rolleri. */
+function directoryUser(u, roleByKey) {
+  const open = new Set(roleByKey.keys());
   return {
     id: u.id,
     username: u.username,
     name: u.name,
     initials: u.initials,
     roleKey: u.roleKey || null,
-    roleName: sr?.name || u.role || null,
-    // Faz 0: projeye eklerken onerilecek varsayilan proje rolu.
-    defaultRoleKey: u.roleKey && u.roleKey !== 'admin' ? u.roleKey : null,
+    roleName: roleByKey.get(u.roleKey)?.name || u.role || null,
+    roleKeys: projectRoleKeys(u, open),
+    // Projede verilebilen tek rol; birden cok rolde secim gerekir.
+    defaultRoleKey: soleProjectRole(u, open),
   };
 }
 
@@ -3947,7 +4231,12 @@ async function memberView(m, roleByKey) {
   };
 }
 
-const roleLabel = (roleByKey, key) => (key ? `${roleByKey.get(key)?.name || key} (${key})` : '-');
+function roleLabel(roleByKey, key) {
+  if (!key) return '-';
+  const role = roleByKey.get(key);
+  const name = PROJECT_DUTY_NAMES[key] && (!role || isDefaultRoleName(role)) ? PROJECT_DUTY_NAMES[key] : role?.name;
+  return `${name || key} (${key})`;
+}
 
 app.get(
   '/api/projects/:pid/members',
@@ -3973,6 +4262,7 @@ app.get(
       include: { user: { select: { id: true, name: true, role: true, roleKey: true, isActive: true } } },
       orderBy: { joinedAt: 'asc' },
     });
+    const roles = await activeRoleMap(prisma);
     const people = rows
       .filter((m) => m.user && m.user.isActive !== false)
       .map((m) => ({
@@ -3980,6 +4270,8 @@ app.get(
         name: m.user.name,
         role: m.user.role,
         roleKey: effectiveRoleKey(m, m.user),
+        // Rolü hangi madde türlerine atanmaya yetiyor. Kişi seçici buna göre süzer.
+        assignable: assignableComponents(projectRolePermissions(roles, effectiveRoleKey(m, m.user))),
       }));
     res.json(people);
   }),
@@ -3998,9 +4290,6 @@ app.post(
     if (isAdminRole(user))
       throw bad('Admin kullanıcılar projeye üye olarak eklenemez.', 400, 'PROJECT_MEMBER_INELIGIBLE');
     if (!user.isActive) throw bad('Devre dışı kullanıcı üye olarak eklenemez.', 400, 'PROJECT_MEMBER_INELIGIBLE');
-    // Faz 0: proje rolu verilmezse kullanicinin varsayilan (sistem) rolu onerilir.
-    const requested = req.body?.roleKey ?? user.roleKey;
-    const role = await assertAssignableRole(prisma, requested);
     const existing = await prisma.projectMember.findUnique({
       where: { projectId_userId: { projectId: pid, userId } },
       include: { user: true },
@@ -4011,8 +4300,15 @@ app.post(
       // rol degisimi PATCH ile yapilir).
       return res.json({ member: await memberView(existing, roleByKey), alreadyMember: true });
     }
-    const member = await prisma.$transaction(async (tx) => {
+    const member = await projectTx(pid, async (tx) => {
+      const holder = await lockRoleHolder(tx, userId);
+      // Rol verilmezse yalniz projede verilebilen TEK rolu varsa o alinir.
+      const requested = req.body?.roleKey ?? soleProjectRole(holder, new Set((await activeRoleMap(tx)).keys()));
+      if (requested === null) throw bad('Kişinin projedeki rolünü seçin.', 400, 'ROLE_REQUIRED');
+      const role = await assertAssignableRole(tx, requested);
+      assertHeld(holder, role.key);
       const row = await tx.projectMember.create({ data: { projectId: pid, userId, roleKey: role.key } });
+      await settleMembershipRequest(tx, row, actorOf(req));
       await audit(
         pid,
         {
@@ -4050,6 +4346,7 @@ app.patch(
       const before = effectiveRoleKey(existing, existing.user);
       if (before === role.key) return { member: existing, changed: false };
       if (before === PROJECT_LEAD_ROLE) await assertNotLastLead(tx, pid, userId);
+      await assertHoldsRole(tx, userId, role.key);
       const updated = await tx.projectMember.update({
         where: { id: existing.id },
         data: { roleKey: role.key },
@@ -4083,17 +4380,27 @@ app.delete(
     const pid = req.params.pid;
     const userId = req.params.userId;
     const roleByKey = await activeRoleMap(prisma);
+    const { confirm, replacementId } = req.body ?? {};
     // Karar #9: Approval kayitlarina DOKUNULMAZ — gecmis korunur; matrix
     // 'departed' rozetiyle gosterir, konsensus havuzu aktif uyelerden kurulur.
-    await projectTx(pid, async (tx) => {
+    const result = await projectTx(pid, async (tx) => {
       const existing = await tx.projectMember.findUnique({
         where: { projectId_userId: { projectId: pid, userId } },
         include: { user: { select: { name: true, roleKey: true } } },
       });
       if (!existing) throw bad('Üyelik kaydı bulunamadı.', 404, 'NOT_FOUND');
       await assertNotLastLead(tx, pid, userId);
+      const work = await memberOpenWork(tx, pid, userId);
+      if (work.total && confirm !== true)
+        throw bad('Bu kişinin projede açık işleri var. Çıkarmak için onaylayın.', 409, 'MEMBER_HAS_OPEN_WORK', {
+          extra: { openWork: work },
+        });
+      const moved = replacementId == null ? null : await handOverWorkTx(tx, req, pid, userId, replacementId);
+      const remaining = moved ? await memberOpenWork(tx, pid, userId) : work;
       const before = effectiveRoleKey(existing, existing.user);
       await tx.projectMember.delete({ where: { id: existing.id } });
+      // Çıkarılan kişinin düzenleme kilidi süresini beklemeden kalkar.
+      await tx.editLock.deleteMany({ where: { projectId: pid, userId } });
       await audit(
         pid,
         {
@@ -4103,13 +4410,16 @@ app.delete(
           field: 'roleKey',
           oldValue: before,
           actor: actorOf(req),
-          message: `Üye çıkarıldı: "${existing.user?.name || userId}" (rol ${roleLabel(roleByKey, before)}).`,
+          message: `Üye çıkarıldı: "${existing.user?.name || userId}" (rol ${roleLabel(roleByKey, before)}).${
+            work.total ? ` Açık iş: ${work.total}, devredilen: ${work.total - remaining.total}.` : ''
+          }`,
         },
         tx,
       );
+      return { moved, openWork: remaining };
     });
     await reconcileApprovalPool(prisma, pid, { actor: actorOf(req), why: 'Üye çıkarıldı.' });
-    res.json({ ok: true });
+    res.json({ ok: true, ...result });
   }),
 );
 
@@ -4121,7 +4431,8 @@ app.get(
   wrap(async (req, res) => {
     const me = await prisma.user.findUnique({ where: { id: req.auth.userId } });
     const caps = await capabilitiesOf(prisma, me);
-    let allowed = Boolean(me?.isActive) && !caps.admin && (caps.createProject || me.roleKey === PROJECT_LEAD_ROLE);
+    // projectDeletions = kisiye verilmis 'pm' rolu; yalniz projeden tasinan 'pm' asagidaki uyelikle gecer.
+    let allowed = Boolean(me?.isActive) && !caps.admin && (caps.createProject || caps.projectDeletions);
     if (!allowed && me?.isActive && !caps.admin) {
       const lead = await prisma.projectMember.findFirst({
         where: {
@@ -4137,10 +4448,11 @@ app.get(
       prisma.user.findMany({
         where: { isActive: true, OR: [{ roleKey: null }, { roleKey: { not: 'admin' } }] },
         orderBy: { name: 'asc' },
+        include: { roleRows: ROLE_ROWS },
       }),
       activeRoleMap(prisma),
     ]);
-    res.json(await Promise.all(users.map((u) => userWithRoleName(u, roleByKey))));
+    res.json(users.map((u) => directoryUser(u, roleByKey)));
   }),
 );
 
@@ -4149,22 +4461,23 @@ app.get(
 app.get(
   '/api/roles',
   wrap(async (_req, res) => {
-    const rows = await prisma.systemRole.findMany({
-      where: { isActive: true, key: { notIn: ['admin', 'yonetici'] } },
-      orderBy: [{ isSystem: 'desc' }, { key: 'asc' }],
-    });
-    // V4 (sahip karari 5): gorevli listesi once ve karardaki sirayla; diger roller ardindan.
-    const dutyIndex = (k) => PROJECT_DUTY_KEYS.indexOf(k);
-    const duties = rows.filter((r) => dutyIndex(r.key) >= 0).sort((a, b) => dutyIndex(a.key) - dutyIndex(b.key));
-    const others = rows.filter((r) => dutyIndex(r.key) < 0);
+    const [rows, usage] = await Promise.all([
+      prisma.systemRole.findMany({ where: { isActive: true, key: { notIn: ['admin', 'yonetici'] } } }),
+      roleUsage(prisma),
+    ]);
+    // Sira: ROLE_ORDER, yoneticinin actigi roller, eski roller.
     res.json(
-      [...duties, ...others].map((r) => ({
+      sortRoles(rows).map((r) => ({
         key: r.key,
         name: r.name,
         description: r.description || '',
         permissions: r.permissions || {},
         isProjectLead: r.key === PROJECT_LEAD_ROLE,
-        duty: dutyIndex(r.key) >= 0,
+        group: roleGroupOf(r),
+        legacy: isLegacyRole(r),
+        inUse: usage.of(r.key).people > 0 || usage.of(r.key).members > 0,
+        isDefaultDescription: isDefaultRoleDescription(r),
+        duty: PROJECT_DUTY_KEYS.includes(r.key),
         ...(PROJECT_DUTY_NAMES[r.key] ? { dutyName: PROJECT_DUTY_NAMES[r.key] } : {}),
       })),
     );
@@ -4276,9 +4589,11 @@ app.post(
         });
         const before = existing ? effectiveRoleKey(existing, existing.user) : null;
         if (existing && before === PROJECT_LEAD_ROLE) return { changed: false, memberId: existing.id };
+        await assertHoldsRole(tx, userId, PROJECT_LEAD_ROLE, 'PROJECT_LEAD_INELIGIBLE');
         const row = existing
           ? await tx.projectMember.update({ where: { id: existing.id }, data: { roleKey: PROJECT_LEAD_ROLE } })
           : await tx.projectMember.create({ data: { projectId, userId, roleKey: PROJECT_LEAD_ROLE } });
+        await settleMembershipRequest(tx, row, actorOf(req));
         await tx.auditLog.create({
           data: {
             projectId,
@@ -4365,7 +4680,7 @@ app.patch(
       }
       return updated;
     });
-    res.json(project);
+    res.json(publicProject(project));
   }),
 );
 
@@ -4375,6 +4690,7 @@ app.patch(
 // Yalniz gorunurluk ayaridir (yetki / gizlilik sunucuda degismez). GET /api/projects ve
 // GET /api/projects/:pid satiri alani zaten tasir.
 export const EXPERT_MODULE_KEYS = Object.freeze([
+  'engineering',
   'tables',
   'productTree',
   'testPlans',
@@ -4453,6 +4769,9 @@ app.post(
     const { codePrefix, migrateExisting } = req.body || {};
     const before = await prisma.project.findUnique({ where: { id: pid }, select: { codePrefix: true } });
     const result = await setProjectCodePrefix(prisma, pid, codePrefix, {
+      authorizeMigration: async (tx) => {
+        if (!(await canChangeTextId(tx, req, pid))) throw bad('ID değiştirme yetkiniz yok.', 403, 'PERMISSION_DENIED');
+      },
       migrateExisting: Boolean(migrateExisting),
       actor: actorOf(req),
     });
@@ -4467,7 +4786,7 @@ app.post(
         result.renamed ? ` (${result.renamed} kayıt taşındı)` : ''
       }.`,
     });
-    res.json(result);
+    res.json({ ...result, project: publicProject(result.project) });
   }),
 );
 
@@ -4760,7 +5079,7 @@ app.post(
   permAnyReq('write'),
   wrap(async (req, res) => {
     const pid = req.params.pid;
-    const row = await createComponent(prisma, pid, req.body || {});
+    const row = await componentWrite(req, (tx) => createComponent(tx, pid, req.body || {}));
     await audit(pid, {
       action: 'CREATE',
       entityType: 'component',
@@ -4793,7 +5112,7 @@ app.patch(
     const pid = req.params.pid;
     const before = await prisma.component.findUnique({ where: { id: req.params.id } });
     if (!before || before.projectId !== pid) throw bad('Bileşen bulunamadı.', 404, 'COMPONENT_NOT_FOUND');
-    const row = await updateComponent(prisma, pid, req.params.id, req.body || {});
+    const row = await componentWrite(req, (tx) => updateComponent(tx, pid, req.params.id, req.body || {}));
     await audit(pid, {
       action: 'UPDATE',
       entityType: 'component',
@@ -4836,21 +5155,49 @@ app.delete(
   wrap(async (req, res) => {
     const pid = req.params.pid;
     const reason = requireReason(req);
-    const impact = await deleteComponent(prisma, pid, req.params.id, { force: req.body?.force === true });
-    await audit(pid, {
-      action: 'DELETE',
-      entityType: 'component',
-      entityId: impact.component.id,
-      message:
-        `Bileşen silindi: "${impact.component.name}"` +
-        (impact.childCount > 0 ? ` (+${impact.childCount} alt bileşen)` : '') +
-        (impact.requirementCount > 0 ? `. ${impact.requirementCount} gereksinimin bağlantısı kaldırıldı` : '') +
-        (impact.documentCount > 0 ? `. ${impact.documentCount} belge bağı kaldırıldı` : '') +
-        '.',
-      reason,
-      actor: actorOf(req),
+    const result = await componentWrite(req, async (tx, ctx) => {
+      const impact = await archiveBranch(tx, ctx, req.params.id, reason, () =>
+        deleteComponent(tx, pid, req.params.id, { force: req.body?.force === true }),
+      );
+      await audit(
+        pid,
+        {
+          action: 'DELETE',
+          entityType: 'component',
+          entityId: impact.component.id,
+          message:
+            `Bileşen silindi: "${impact.component.name}"` +
+            (impact.childCount > 0 ? ` (+${impact.childCount} alt bileşen)` : '') +
+            (impact.requirementCount > 0 ? `. ${impact.requirementCount} gereksinimin bağlantısı kaldırıldı` : '') +
+            (impact.documentCount > 0 ? `. ${impact.documentCount} belge bağlantısı kaldırıldı` : '') +
+            '.',
+          reason,
+          actor: actorOf(req),
+        },
+        tx,
+      );
+      return impact;
     });
-    res.json({ ok: true, ...impact });
+    res.json({ ok: true, ...result });
+  }),
+);
+
+app.get(
+  '/api/projects/:pid/components/deletions',
+  permAnyReq('write'),
+  wrap(async (req, res) => {
+    res.set('Cache-Control', 'no-store').json(await componentWrite(req, deletedBranches));
+  }),
+);
+app.post(
+  '/api/projects/:pid/components/deletions/:archiveId/restore',
+  permAnyReq('write'),
+  wrap(async (req, res) => {
+    res.json(
+      await componentWrite(req, (tx, ctx) =>
+        restoreBranch(tx, ctx, req.params.archiveId, (fresh, row) => canEntity(fresh, 'write', 'requirement', row)),
+      ),
+    );
   }),
 );
 
@@ -4860,7 +5207,24 @@ app.post(
   permAnyReq('write'),
   wrap(async (req, res) => {
     const b = req.body || {};
-    res.json(await reorderComponents(prisma, req.params.pid, b.parentId || null, b.ids));
+    res.json(
+      await componentWrite(req, async (tx, ctx) => {
+        const result = await reorderComponents(tx, ctx.pid, b.parentId || null, b.ids);
+        await audit(
+          ctx.pid,
+          {
+            actor: ctx.actor,
+            action: 'UPDATE',
+            entityType: 'component',
+            entityId: b.parentId || null,
+            field: 'sortIndex',
+            message: 'Ürün ağacındaki bileşenler sıralandı.',
+          },
+          tx,
+        );
+        return result;
+      }),
+    );
   }),
 );
 
@@ -4877,31 +5241,33 @@ app.post(
   permAnyReq('write'),
   wrap(async (req, res) => {
     const pid = req.params.pid;
-    await moveComponent(prisma, pid, req.params.id, req.body || {}, {
-      after: async (tx, r) => {
-        if (!r.changed) return;
-        const parentChanged = (r.before.parentId ?? null) !== (r.after.parentId ?? null);
-        await audit(
-          pid,
-          {
-            action: 'UPDATE',
-            entityType: 'component',
-            entityId: r.after.id,
-            textId: r.after.partNo || null,
-            field: parentChanged ? 'parentId' : 'sortIndex',
-            oldValue: parentChanged ? (r.before.parentId ?? null) : String(r.before.sortIndex),
-            newValue: parentChanged ? (r.after.parentId ?? null) : String(r.index),
-            message: parentChanged
-              ? `Bileşen taşındı: ${componentLabel(r.after)} — ${componentLabel(r.fromParent)} altından ` +
-                `${componentLabel(r.toParent)} altına (${r.index + 1}. sıra).`
-              : `Bileşenin sırası değişti: ${componentLabel(r.after)} — ${componentLabel(r.toParent)} altında ` +
-                `${r.index + 1}. sıra.`,
-            actor: actorOf(req),
-          },
-          tx,
-        );
-      },
-    });
+    await componentWrite(req, (db) =>
+      moveComponent(db, pid, req.params.id, req.body || {}, {
+        after: async (tx, r) => {
+          if (!r.changed) return;
+          const parentChanged = (r.before.parentId ?? null) !== (r.after.parentId ?? null);
+          await audit(
+            pid,
+            {
+              action: 'UPDATE',
+              entityType: 'component',
+              entityId: r.after.id,
+              textId: r.after.partNo || null,
+              field: parentChanged ? 'parentId' : 'sortIndex',
+              oldValue: parentChanged ? (r.before.parentId ?? null) : String(r.before.sortIndex),
+              newValue: parentChanged ? (r.after.parentId ?? null) : String(r.index),
+              message: parentChanged
+                ? `Bileşen taşındı: ${componentLabel(r.after)} — ${componentLabel(r.fromParent)} altından ` +
+                  `${componentLabel(r.toParent)} altına (${r.index + 1}. sıra).`
+                : `Bileşenin sırası değişti: ${componentLabel(r.after)} — ${componentLabel(r.toParent)} altında ` +
+                  `${r.index + 1}. sıra.`,
+              actor: actorOf(req),
+            },
+            tx,
+          );
+        },
+      }),
+    );
     res.json({ components: await listComponents(prisma, pid) });
   }),
 );
@@ -4978,7 +5344,7 @@ app.delete(
             field: 'documents',
             // Tur 3 (15): kalemden daha gizli belgenin kodu yazilmaz.
             oldValue: (r.document.clearanceLevel ?? 1) <= (r.component.clearanceLevel ?? 1) ? r.document.code : null,
-            message: `Bileşenin belge bağı kaldırıldı: ${componentLabel(r.component)} — ${
+            message: `Bileşenin belge bağlantısı kaldırıldı: ${componentLabel(r.component)} — ${
               (r.document.clearanceLevel ?? 1) <= (r.component.clearanceLevel ?? 1)
                 ? r.document.code
                 : 'daha gizli bir belge'
@@ -4997,7 +5363,9 @@ app.get(
   '/api/projects/:pid/component-levels',
   perm('read'),
   wrap(async (req, res) => {
-    res.json(await getComponentLevels(prisma, req.params.pid));
+    const levels = await getComponentLevels(prisma, req.params.pid);
+    if (canEditTree(await userPermissions(prisma, req))) levels.canArrange = true;
+    res.set('Cache-Control', 'private, no-store').json(levels);
   }),
 );
 
@@ -5064,6 +5432,9 @@ app.post(
     });
     if (found.length !== ids.length)
       throw bad('Seçilen gereksinimlerden bazıları bu projede bulunamadı.', 404, 'NOT_FOUND');
+    // Gerekçe bir kez sorulur: gerekiyorsa hiçbir madde değişmeden tek 400 döner.
+    const moving = found.filter((r) => (r.componentId ?? null) !== next).map((r) => r.id);
+    if (moving.length && !scopeReason()) await projectTx(pid, (tx) => assertItemReviewReasonTx(tx, moving));
     const result = { count: 0, skipped: [] };
     for (const r of found) {
       if ((r.componentId ?? null) === next) continue; // degismiyor: dokunulmaz
@@ -5400,7 +5771,8 @@ app.patch(
           return value ? { value, label: optLabel || value } : null;
         })
         .filter(Boolean);
-      if (options.length === 0) throw bad('Seçim tipi öznitelik için en az bir seçenek ekleyin.', 400, 'INVALID_FIELD');
+      if (options.length === 0)
+        throw bad('Seçim türündeki öznitelik için en az bir seçenek ekleyin.', 400, 'INVALID_FIELD');
       data.options = options;
     }
     // K2-F1 (REQ-32): varsayilan deger SONUCTAKI tanima (secenekler) gore POST ile ayni kuralla denetlenir.
@@ -5621,9 +5993,9 @@ app.post(
   wrap(async (req, res) => {
     const pid = req.params.pid;
     const b = req.body || {};
-    if (!b.type) throw bad('Gereksinim tipi zorunludur.', 400, 'INVALID_FIELD');
+    if (!b.type) throw bad('Gereksinim türü zorunludur.', 400, 'INVALID_FIELD');
     if (!currentModel().isCreatableType('requirement', b.type))
-      throw bad('Geçersiz gereksinim tipi.', 400, 'INVALID_FIELD');
+      throw bad('Geçersiz gereksinim türü.', 400, 'INVALID_FIELD');
     await canEntity(req, 'add_requirement', 'requirement', b);
     assertStrings(b, ['title', 'description', 'field']);
     const unplacedId = b.documentId ? null : await resolveTextId(pid, b.text_id, b.type, false);
@@ -5867,6 +6239,10 @@ app.get(
 // gecmis (oneri kimligiyle), oy sifirlama (APPROVAL_RESET), supheli isaretleme
 // ve ayni transaction'da denetim. opts.tx verilirse cagiranin transaction'inda
 // calisir; cagiran commit SONRASI post()'u (kaskad) cagirir.
+// Yalnız üst maddesi değişen kayıt. Sürükleyerek taşımayla (/move) aynı kural uygulanır.
+const MOVE_FIELDS = ['parentId', 'expectedVersion', 'changeNote', 'reason'];
+const isMoveOnly = (b) => b.parentId !== undefined && Object.keys(b).every((k) => MOVE_FIELDS.includes(k));
+
 async function updateRequirementItem(req, pid, id, b, opts = {}) {
   const db = opts.tx ?? prisma;
   const before = await db.requirement.findUnique({ where: { id } });
@@ -5880,6 +6256,7 @@ async function updateRequirementItem(req, pid, id, b, opts = {}) {
     before.id,
     () => canEntity(req, 'write', 'requirement', before),
     db,
+    isMoveOnly(b) ? () => assertQdmsItemMove(db, pid, before.id, req) : undefined,
   );
   if (via === 'grant')
     assertGrantContentOnly(b, {
@@ -5889,12 +6266,11 @@ async function updateRequirementItem(req, pid, id, b, opts = {}) {
     });
   if (before.locked)
     throw bad('Bu gereksinim onaylandı ve kilitli. Düzenlemek için önce PM kilidi açmalıdır.', 403, 'APPROVAL_LOCKED');
-  assertTextIdUnchanged(b, before);
   assertStrings(b, ['title', 'description', 'field']);
   // REQ-25 (Asama 5): tip PUT ile degistirilemez — farkli tip sessizce yok
   // sayilmaz, 400 doner (ayni tipin gonderilmesi sorun degildir).
   if (b.type !== undefined && b.type !== null && b.type !== before.type)
-    throw bad('Gereksinim tipi değiştirilemez. Yeni tipte kayıt oluşturup bağı taşıyın.');
+    throw bad('Gereksinim türü değiştirilemez. Yeni türde kayıt oluşturup bağlantıyı taşıyın.');
   const data = {};
   for (const k of ['title', 'description', 'field']) {
     if (b[k] != null) data[k] = b[k].trim();
@@ -5959,7 +6335,9 @@ async function updateRequirementItem(req, pid, id, b, opts = {}) {
     await assertEditable(tx, 'requirement', cur.id, req.auth.userId);
     if (expectedVersion !== undefined && expectedVersion !== cur.version) throw versionConflict(cur.version);
     if (attrDefs) data.attributes = validateAndMergeAttributes(attrDefs, attrInput, cur.attributes || {});
+    await applyTextIdChange(tx, req, pid, b, cur, data, 'requirement');
     const diff = fieldDiff(cur, data, [
+      'text_id',
       'title',
       'description',
       'field',
@@ -5971,17 +6349,20 @@ async function updateRequirementItem(req, pid, id, b, opts = {}) {
     if (diff) {
       // Issue #57: yalnizca ICERIK alanlari (title/description/field + attributes
       // icindeki priority/dal_level) degistiginde history + suspect tetiklenir.
-      const contentChanged = contentFieldsChanged(cur, data);
+      const contentChanged = data.text_id !== undefined || contentFieldsChanged(cur, data);
       contentChangedOut = contentChanged;
       // 5b: onay disi icerik kilitleyen yasam dongusu durumu (orn. Gecersiz) -> 409 WORKFLOW_LOCKED.
       if (contentChanged)
         await assertWorkflowAllowsEditTx(tx, pid, 'requirement', cur, { req, next: { ...cur, ...data } });
       // Asama 6 kalanlari: proje politikasi changeNoteRequired (400 CHANGE_NOTE_REQUIRED).
       if (contentChanged) await assertChangeNoteTx(tx, pid, 'requirement', cur.id, changeNote, opts);
+      else await assertItemReviewReasonTx(tx, [cur.id], changeNote);
       // Faz 3 (IP-3.5): talep kapisi (changeRequestId / changeRequiresRequest).
       const crGate = await changeRequestGateTx(tx, req, pid, 'requirement', cur.id, {
         changeRequestId,
         extendScope: b.extendScope === true || opts.extendScope === true,
+        autoLink:
+          opts.autoLink ?? (contentChanged && !cosmetic && !opts.versionSource && opts.revertedFromVersion == null),
       });
       // TRC-02: icerik degisince verilmis oylar gecersizlesir.
       const resetCount = contentChanged ? await resetVotes(tx, pid, 'requirement', cur.id) : 0;
@@ -6017,7 +6398,7 @@ async function updateRequirementItem(req, pid, id, b, opts = {}) {
           field: diff.field,
           oldValue: diff.oldValue,
           newValue: diff.newValue,
-          message: `Gereksinim güncellendi (${diff.fields.join(', ')}): "${labelOf(updated)}".${opts.proposalLabel ? ` (${opts.proposalLabel})` : ''}${crGate && !opts.protectedProvenance ? ` (${crGate.cr.code})` : ''}${cosmetic && contentChanged ? ' (anlamı değiştirmeyen düzeltme)' : ''}`,
+          message: `Gereksinim güncellendi (${diff.fields.join(', ')}): "${labelOf(updated)}".${opts.proposalLabel ? ` (${opts.proposalLabel})` : ''}${crGate && !crGate.auto && !opts.protectedProvenance ? ` (${crGate.cr.code})` : ''}${cosmetic && contentChanged ? ' (anlamı değiştirmeyen düzeltme)' : ''}`,
           ...(changeNote ? { reason: changeNote } : {}),
         },
         tx,
@@ -6066,13 +6447,25 @@ async function updateRequirementItem(req, pid, id, b, opts = {}) {
         // Supheli: asagi (alt gereksinimlere Satisfies + testlere Verifies,
         // suspectFromSource) VE Faz 0 (Y-2) yukari (ust gereksinimden gelen
         // Satisfies, suspectFromTarget) — ust "yeniden gozden gecirilmeli".
-        await markSuspectForContentChange(tx, pid, [updated.id], 'requirement', {
+        // K1: yalnız biçim değiştiyse bağ şüpheli olmaz.
+        if (await suspectContentChangedTx(tx, 'requirement', cur, data))
+          await markSuspectForContentChange(tx, pid, [updated.id], 'requirement', {
+            actor,
+            changeRequestId: crGate?.cr?.id ?? null,
+            cosmetic,
+            fromVersion: cur.version,
+            toVersion: updated.version,
+            code: updated.text_id,
+          });
+        // CMS köprüsü: "İlgili dokümanlar"daki her CMS dokümanı için güncelleme bildirimi kuyruğa (aynı işlem).
+        await enqueueDocumentUpdatesTx(tx, {
+          pid,
+          before: cur,
+          updated,
           actor,
-          changeRequestId: crGate?.cr?.id ?? null,
+          changeNote,
+          fields: diff.fields,
           cosmetic,
-          fromVersion: cur.version,
-          toVersion: updated.version,
-          code: updated.text_id,
         });
       }
       // Faz 2: baska yoldan degisen alanin acik onerileri gecersizlesir (superseded);
@@ -6082,11 +6475,14 @@ async function updateRequirementItem(req, pid, id, b, opts = {}) {
     if (nextParentId !== undefined && (nextParentId ?? null) !== (updated.parentId ?? null)) {
       updated = (await setParentTx(tx, pid, updated.id, nextParentId, { actor, allowLockedParent: isPM })).row;
     }
-    if (nextAssigneeIds !== undefined) {
+    // Değişmeyen atama yeniden yazılmaz: gönderilmiş dokümanda gereksiz yere gerekçe istenirdi.
+    const curAssigneeIds = nextAssigneeIds === undefined ? [] : await getAssigneeIds(tx, 'requirement', cur.id);
+    if (nextAssigneeIds !== undefined && !sameAssignees(curAssigneeIds, nextAssigneeIds)) {
+      await assertItemReviewReasonTx(tx, [cur.id], changeNote);
       updated = await setAssignees(tx, 'requirement', updated.id, nextAssigneeIds);
       await logAssignment(
         pid,
-        { entity: 'requirement', row: updated, before: prevAssigneeIds, after: nextAssigneeIds, actor },
+        { entity: 'requirement', row: updated, before: curAssigneeIds, after: nextAssigneeIds, actor },
         tx,
       );
     }
@@ -6172,7 +6568,7 @@ app.post(
     if (!before || before.projectId !== pid) throw bad('Gereksinim bulunamadı.', 404, 'NOT_FOUND');
     await assertApprovePermission(req, pid, 'requirement', before);
     // REQ-14 / DOM-05: gerekce zorunlu (audit'e yazilir).
-    const reason = requireReason(req, { label: 'Şüpheli bağı temizleme gerekçesi' });
+    const reason = requireReason(req, { label: 'Şüpheli bağlantıyı temizleme gerekçesi' });
     const r = await prisma.$transaction(async (tx) => {
       // Gereksinimin GIDEN baglari (alt Satisfies + Verifies): ust gereksinim
       // sahibi, hem kendi degisikliginden (kaynak) hem alttan gelen
@@ -6205,7 +6601,7 @@ app.post(
           reason,
           field: 'suspectDirection',
           oldValue: JSON.stringify(dirs),
-          message: `Şüpheli bağlar temizlendi (toplam ${cleared.count}, kaynak ${dirs.source}, hedef ${dirs.target}, iki yön ${dirs.both}): "${labelOf(before)}".`,
+          message: `Şüpheli bağlantılar temizlendi (toplam ${cleared.count}, kaynak ${dirs.source}, hedef ${dirs.target}, iki yön ${dirs.both}): "${labelOf(before)}".`,
         },
         tx,
       );
@@ -6227,9 +6623,8 @@ app.delete(
     await assertQdmsItemEdit(prisma, pid, 'requirement', before.id, req);
     if (before.locked) throw bad('Bu gereksinim onaylandı ve kilitli. Silinemez.', 403, 'APPROVAL_LOCKED');
     await assertEditable(prisma, 'requirement', before.id, req.auth.userId);
-    const reason = requireReason(req);
     const policy = childPolicyOf(req);
-    const result = await deleteRequirementsTx(pid, [before], policy, reason, actorOf(req), (r) =>
+    const result = await deleteRequirementsTx(pid, [before], policy, req, (r) =>
       r.id === before.id ? `Gereksinim silindi: "${labelOf(before)}".` : null,
     );
     await cascade(pid);
@@ -6241,7 +6636,6 @@ app.post(
   '/api/projects/:pid/requirements/batch-delete',
   wrap(async (req, res) => {
     const pid = req.params.pid;
-    const reason = requireReason(req);
     if (Array.isArray(req.body?.ids))
       await assertEditableMany(
         prisma,
@@ -6249,7 +6643,7 @@ app.post(
         req.body.ids.filter((x) => typeof x === 'string'),
         req.auth.userId,
       );
-    const r = await batchDelete(pid, 'requirement', req.body?.ids, 'requirement', reason, actorOf(req), req);
+    const r = await batchDelete(pid, 'requirement', req.body?.ids, 'requirement', req);
     await cascade(pid);
     res.json({ ok: true, ...r });
   }),
@@ -6335,6 +6729,7 @@ app.post(
     if (!original || original.projectId !== pid) throw bad('Gereksinim bulunamadı.', 404, 'NOT_FOUND');
     await canEntity(req, 'write', 'requirement', original);
     await canEntity(req, 'add_requirement', 'requirement', original);
+    if (!scopeReason()) await projectTx(pid, (tx) => assertItemReviewReasonTx(tx, [req.params.id]));
     const result = await splitRequirement(prisma, pid, req.params.id, req.body?.newTitles, actor, {
       authorName: await authorNameOf(req),
     });
@@ -6397,7 +6792,7 @@ async function prepareNewTest(db, req, body, clearanceLevel) {
   // gonderilenler dogrulanir, bos birakilanlar null kalir.
   const attrInput = extractAttributeInput(body);
   const attributes = validateAndMergeAttributes(
-    defs.map((d) => ({ ...d, required: false })),
+    withTadDefs(defs, attrInput).map((d) => ({ ...d, required: false })),
     attrInput,
     {},
     { isCreate: false },
@@ -6416,8 +6811,8 @@ app.post(
   wrap(async (req, res) => {
     const pid = req.params.pid;
     const b = req.body || {};
-    if (!b.type) throw bad('Test tipi zorunludur.', 400, 'INVALID_FIELD');
-    if (!currentModel().isCreatableType('test', b.type)) throw bad('Geçersiz test tipi.', 400, 'INVALID_TYPE');
+    if (!b.type) throw bad('Test türü zorunludur.', 400, 'INVALID_FIELD');
+    if (!currentModel().isCreatableType('test', b.type)) throw bad('Geçersiz test türü.', 400, 'INVALID_TYPE');
     await canEntity(req, 'add_test', 'testcase', b);
     assertStrings(b, ['title', 'description']);
     const clearanceLevel = b.clearanceLevel == null ? 1 : Number(b.clearanceLevel);
@@ -6439,6 +6834,8 @@ app.post(
     const create = async (tx, scoped) => {
       const { attributes, assigneeIds, author, richDescription } =
         prepared ?? (await prepareNewTest(tx, scoped, b, clearanceLevel));
+      const content = { ...definition, attributes };
+      await prepareTadText(tx, scoped, pid, content, clearanceLevel);
       const text_id = textId ?? (await resolveTextId(pid, b.text_id, b.type, true, tx));
       const created = await tx.testCase.create({
         data: {
@@ -6449,8 +6846,7 @@ app.post(
           description: richDescription,
           type: b.type,
           field: b.field || null,
-          attributes,
-          ...definition,
+          ...content,
           status: STATUS.IN_REVIEW,
           verificationStatus: 'Not Run',
           author,
@@ -6505,32 +6901,43 @@ app.get(
 
 // Faz 2 (IP-2.4): test guncellemesinin TEK yolu (PUT ve oneri kabulu); bkz.
 // updateRequirementItem.
-async function updateTestCaseItem(req, pid, id, b, opts = {}) {
-  const before = await prisma.testCase.findUnique({ where: { id } });
-  if (!before || before.projectId !== pid) throw bad('Test bulunamadı.', 404);
-  const via = await withItemDocumentGrant(req, pid, 'testcase', before.id, () =>
-    canEntity(req, 'write', 'testcase', before),
+async function assertTestUpdateAccess(db, req, pid, before, b) {
+  const via = await withItemDocumentGrant(
+    req,
+    pid,
+    'testcase',
+    before.id,
+    () => assertPermission(db, req, pid, 'write', componentKeyOf('testcase', before.type)),
+    db,
   );
   if (via === 'grant')
     assertGrantContentOnly(b, {
       parentId: b.parentId === '' ? null : (b.parentId ?? null), // testin ust maddesi yok: alan yok sayilir
-      assigneeIds: b.assigneeIds !== undefined ? await getAssigneeIds(prisma, 'testcase', before.id) : [],
+      assigneeIds: b.assigneeIds !== undefined ? await getAssigneeIds(db, 'testcase', before.id) : [],
       clearanceLevel: before.clearanceLevel,
     });
+}
+
+async function updateTestCaseItem(req, pid, id, b, opts = {}) {
+  // A document revision already owns a transaction and may have moved the
+  // placement. Read its current state using that same connection.
+  const db = opts.tx ?? prisma;
+  const before = await db.testCase.findUnique({ where: { id } });
+  if (!before || before.projectId !== pid) throw bad('Test bulunamadı.', 404);
+  await assertTestUpdateAccess(db, req, pid, before, b);
   if (before.locked)
     throw bad(
       'Bu test onaylandı ve kilitli. Düzenlemek için önce Proje Yürütücüsü kilidi açmalıdır.',
       403,
       'APPROVAL_LOCKED',
     );
-  assertTextIdUnchanged(b, before);
   assertStrings(b, ['title', 'description']);
   const data = {};
   for (const k of ['title', 'description']) if (b[k] != null) data[k] = b[k].trim();
   if (data.description != null)
-    data.description = await prepareRichText(prisma, pid, cleanRichText(data.description), {
+    data.description = await prepareRichText(db, pid, cleanRichText(data.description), {
       previousHtml: before.description,
-      perms: await userPermissions(prisma, req),
+      perms: await userPermissions(db, req),
       clearanceLevel: Math.max(before.clearanceLevel || 1, Number(b.clearanceLevel) || 0),
     });
   if (b.field !== undefined) data.field = b.field === null ? null : String(b.field).trim() || null;
@@ -6540,44 +6947,61 @@ async function updateTestCaseItem(req, pid, id, b, opts = {}) {
   const attrInput = extractAttributeInput(b);
   const attrDefs =
     Object.keys(attrInput).length > 0
-      ? (await listDefs(prisma, pid, 'testcase')).map((d) => ({ ...d, required: false }))
+      ? withTadDefs(await listDefs(db, pid, 'testcase'), attrInput).map((d) => ({ ...d, required: false }))
       : null;
   if (attrDefs) validateAndMergeAttributes(attrDefs, attrInput, before.attributes || {});
   // Atama: alan gonderilmediyse dokunulmaz, bos gonderilirse kaldirilir.
-  const nextAssigneeIds = await assigneeIdsFrom(b, pid);
-  const prevAssigneeIds = await getAssigneeIds(prisma, 'testcase', before.id);
+  const nextAssigneeIds = await resolveAssigneeIds(db, pid, b);
+  const prevAssigneeIds = await getAssigneeIds(db, 'testcase', before.id);
   const expectedVersion = expectedVersionOf(b);
   const changeNote = optionalChangeNote(b);
   const actor = actorOf(req);
   const cosmetic = await cosmeticFlagOf(req, b);
   const changeRequestId = opts.changeRequestId ?? b.changeRequestId;
   let contentChanged = false;
+  // Only a direct test edit carries picker intent. Import/revision callers
+  // explicitly opt into additive resolution after placement.
+  const tadEdit = opts.tadEdit && hasTadLinkInput(b);
+  let linksChanged = false;
   // Test SONUCU (status/verificationStatus) bu route'tan degistirilemez —
   // yalniz kosum kaydindan turetilir (K7, POST /testcases/:id/runs).
   // K8 + A4: surum kontrolu, guncelleme ve audit TEK transaction.
-  const run = async (tx) => {
+  const write = async (tx, scoped) => {
     const cur = await lockRow(tx, 'TestCase', 'testcase', before.id);
+    if (tadEdit) await assertTestUpdateAccess(tx, scoped, pid, cur, b);
     if (cur.locked)
       throw bad(
         'Bu test onaylandı ve kilitli. Düzenlemek için önce Proje Yürütücüsü kilidi açmalıdır.',
         403,
         'APPROVAL_LOCKED',
       );
-    await assertEditable(tx, 'testcase', cur.id, req.auth.userId);
-    if (expectedVersion !== undefined && expectedVersion !== cur.version) throw versionConflict(cur.version);
+    await assertEditable(tx, 'testcase', cur.id, scoped.auth.userId);
+    const version = expectedVersion ?? (tadEdit ? before.version : undefined);
+    if (version !== undefined && version !== cur.version) throw versionConflict(cur.version);
     if (attrDefs) data.attributes = validateAndMergeAttributes(attrDefs, attrInput, cur.attributes || {});
-    const diff = fieldDiff(cur, data, ['title', 'description', 'field', ...TEST_DEFINITION_FIELDS]);
+    await prepareTadText(tx, scoped, pid, data, cur.clearanceLevel ?? 1, cur);
+    // Remove only against the pre-edit snapshot. New links must not inherit
+    // suspect flags from the content change being saved in this same edit.
+    const finishLinks = tadEdit ? await prepareTadUpdateTx(tx, scoped, pid, cur, b, data.attributes) : null;
+    await applyTextIdChange(tx, scoped, pid, b, cur, data, 'testcase');
+    const diff = fieldDiff(cur, data, ['text_id', 'title', 'description', 'field', ...TEST_DEFINITION_FIELDS]);
     let updated = cur;
     if (diff) {
       // TRC-02 + K7: test icin icerik = title/description + tanim alanlari
       // (preconditions, verificationMethod, steps).
-      contentChanged = TEST_CONTENT_FIELDS.some((k) => data[k] !== undefined && !sameValue(data[k], cur[k]));
+      contentChanged =
+        data.text_id !== undefined ||
+        TEST_CONTENT_FIELDS.some((k) => data[k] !== undefined && !sameValue(data[k], cur[k]));
+      if (data.attributes && !sameValue(tadValues(cur.attributes), tadValues(data.attributes))) contentChanged = true;
       if (contentChanged)
-        await assertWorkflowAllowsEditTx(tx, pid, 'testcase', cur, { req, next: { ...cur, ...data } });
+        await assertWorkflowAllowsEditTx(tx, pid, 'testcase', cur, { req: scoped, next: { ...cur, ...data } });
       if (contentChanged) await assertChangeNoteTx(tx, pid, 'testcase', cur.id, changeNote, opts);
-      const crGate = await changeRequestGateTx(tx, req, pid, 'testcase', cur.id, {
+      else await assertItemReviewReasonTx(tx, [cur.id], changeNote);
+      const crGate = await changeRequestGateTx(tx, scoped, pid, 'testcase', cur.id, {
         changeRequestId,
         extendScope: b.extendScope === true || opts.extendScope === true,
+        autoLink:
+          opts.autoLink ?? (contentChanged && !cosmetic && !opts.versionSource && opts.revertedFromVersion == null),
       });
       const resetCount = contentChanged ? await resetVotes(tx, pid, 'testcase', cur.id) : 0;
       await setVersionMeta(tx, {
@@ -6618,7 +7042,7 @@ async function updateTestCaseItem(req, pid, id, b, opts = {}) {
         tx,
       );
       if (resetCount > 0) await auditApprovalReset(tx, pid, 'testcase', updated, resetCount, actor);
-      await markTargetImplementedTx(tx, req, crGate, { version: updated.version });
+      await markTargetImplementedTx(tx, scoped, crGate, { version: updated.version });
       if (cosmetic && contentChanged)
         await audit(
           pid,
@@ -6630,13 +7054,13 @@ async function updateTestCaseItem(req, pid, id, b, opts = {}) {
             actor,
             field: diff.field,
             newValue: String(updated.version),
-            message: `Anlamı değiştirmeyen düzeltme (şüpheli bağ yayılımı yapılmadı): "${labelOf(updated)}" v${updated.version}.`,
+            message: `Anlamı değiştirmeyen düzeltme (şüpheli bağlantı yayılımı yapılmadı): "${labelOf(updated)}" v${updated.version}.`,
           },
           tx,
         );
       // Faz 0 (Y-2): test TANIMI degisince bu testi dogrulayan Verifies
       // baglari supheli (suspectFromTarget) -> gereksinim "Dogrulandi" kalmaz.
-      if (contentChanged)
+      if (contentChanged && (await suspectContentChangedTx(tx, 'testcase', cur, data)))
         await markSuspectForContentChange(tx, pid, [updated.id], 'testcase', {
           actor,
           changeRequestId: crGate?.cr?.id ?? null,
@@ -6645,24 +7069,32 @@ async function updateTestCaseItem(req, pid, id, b, opts = {}) {
           toVersion: updated.version,
           code: updated.text_id,
         });
-      await afterItemChangeTx(tx, req, pid, 'testcase', updated, { contentChanged, fields: diff.fields, opts });
+      await afterItemChangeTx(tx, scoped, pid, 'testcase', updated, { contentChanged, fields: diff.fields, opts });
     }
-    if (nextAssigneeIds !== undefined) {
+    const curAssigneeIds = nextAssigneeIds === undefined ? [] : await getAssigneeIds(tx, 'testcase', cur.id);
+    if (nextAssigneeIds !== undefined && !sameAssignees(curAssigneeIds, nextAssigneeIds)) {
+      await assertItemReviewReasonTx(tx, [cur.id], changeNote);
       updated = await setAssignees(tx, 'testcase', updated.id, nextAssigneeIds);
       await logAssignment(
         pid,
-        { entity: 'testcase', row: updated, before: prevAssigneeIds, after: nextAssigneeIds, actor },
+        { entity: 'testcase', row: updated, before: curAssigneeIds, after: nextAssigneeIds, actor },
         tx,
       );
+    }
+    if (finishLinks) {
+      await finishLinks();
+      linksChanged = true;
+      updated = await tx.testCase.findUniqueOrThrow({ where: { id: cur.id } });
     }
     if (b.releaseLock === true) await releaseEditLock(tx, 'testcase', updated.id, req.auth.userId);
     return updated;
   };
+  const run = (tx) => (tadEdit ? withTadWriteScope(tx, req, pid, (fresh) => write(tx, fresh)) : write(tx, req));
   const row = opts.tx ? await run(opts.tx) : await projectTx(pid, run);
   // K7: icerik degistiyse eski kosumlar bayatlar -> test hukmu ve bagli
   // gereksinimlerin durumu toplu yeniden hesaplanir.
   const post = async () => {
-    if (!contentChanged) return;
+    if (!contentChanged || linksChanged) return; // Link changes already cascaded in the transaction.
     await cascade(pid);
     const fresh = await prisma.testCase.findUnique({ where: { id: row.id } });
     if (fresh) Object.assign(row, { status: fresh.status, verificationStatus: fresh.verificationStatus });
@@ -6671,7 +7103,7 @@ async function updateTestCaseItem(req, pid, id, b, opts = {}) {
   return {
     row,
     before,
-    changed: row.version !== before.version,
+    changed: linksChanged || row.version !== before.version,
     contentChanged,
     post,
     assigneeIds: nextAssigneeIds ?? prevAssigneeIds,
@@ -6679,10 +7111,24 @@ async function updateTestCaseItem(req, pid, id, b, opts = {}) {
 }
 registerItemUpdater('testcase', updateTestCaseItem);
 
+app.get(
+  '/api/projects/:pid/tad-requirements',
+  perm('read'),
+  wrap(async (req, res) => {
+    // The version, map, existing links and removal tokens describe one snapshot.
+    const picker = await prisma.$transaction((tx) => listTadRequirements(tx, req, req.params.pid), {
+      isolationLevel: 'RepeatableRead',
+    });
+    res.set('Cache-Control', 'no-store').json(picker);
+  }),
+);
+
 app.put(
   '/api/projects/:pid/testcases/:id',
   wrap(async (req, res) => {
-    const { row, assigneeIds } = await updateTestCaseItem(req, req.params.pid, req.params.id, req.body || {});
+    const { row, assigneeIds } = await updateTestCaseItem(req, req.params.pid, req.params.id, req.body || {}, {
+      tadEdit: true,
+    });
     res.json(withAssigneeIds(flatten(row), assigneeIds));
   }),
 );
@@ -6697,8 +7143,7 @@ app.delete(
     await assertQdmsItemEdit(prisma, pid, 'testcase', before.id, req);
     if (before.locked) throw bad('Bu test onaylandı ve kilitli. Silinemez.', 403, 'APPROVAL_LOCKED');
     await assertEditable(prisma, 'testcase', before.id, req.auth.userId);
-    const reason = requireReason(req);
-    await deleteEntityTx(pid, 'testcase', before, reason, actorOf(req), `Test silindi: "${labelOf(before)}".`);
+    await deleteEntityTx(pid, 'testcase', before, req, `Test silindi: "${labelOf(before)}".`);
     await cascade(pid);
     res.json({ ok: true });
   }),
@@ -6708,7 +7153,6 @@ app.post(
   '/api/projects/:pid/testcases/batch-delete',
   wrap(async (req, res) => {
     const pid = req.params.pid;
-    const reason = requireReason(req);
     if (Array.isArray(req.body?.ids))
       await assertEditableMany(
         prisma,
@@ -6716,7 +7160,7 @@ app.post(
         req.body.ids.filter((x) => typeof x === 'string'),
         req.auth.userId,
       );
-    const r = await batchDelete(pid, 'testCase', req.body?.ids, 'testcase', reason, actorOf(req), req);
+    const r = await batchDelete(pid, 'testCase', req.body?.ids, 'testcase', req);
     await cascade(pid);
     res.json({ ok: true, ...r });
   }),
@@ -6814,20 +7258,6 @@ app.get(
 // ===========================================================================
 // REQ-36 (Asama 5): projede ayni terim (buyuk/kucuk harf duyarsiz) iki kez
 // canli olamaz -> 409 GLOSSARY_TERM_EXISTS. Cop kutusundaki terim engel olmaz.
-async function assertGlossaryTermFree(db, pid, term, exceptId = null) {
-  const dup = await db.glossaryTerm.findFirst({
-    where: {
-      projectId: pid,
-      term: { equals: term, mode: 'insensitive' },
-      ...(exceptId ? { id: { not: exceptId } } : {}),
-    },
-    select: { id: true, text_id: true, term: true },
-  });
-  if (dup)
-    throw Object.assign(bad(`Bu terim sözlükte zaten var: "${dup.term}" (${dup.text_id}).`, 409), {
-      code: 'GLOSSARY_TERM_EXISTS',
-    });
-}
 app.get(
   '/api/projects/:pid/glossary',
   perm('read'),
@@ -6859,31 +7289,14 @@ app.post(
     await assertGlossaryTermFree(prisma, pid, b.term.trim());
     const text_id = await resolveTextId(pid, b.text_id, 'glossary', false);
     const author = await authorNameOf(req);
-    const row = await projectTx(pid, async (tx) => {
-      await assertGlossaryTermFree(tx, pid, b.term.trim());
-      const created = await tx.glossaryTerm.create({
-        data: {
-          projectId: pid,
-          text_id,
-          term: b.term.trim(),
-          definition: cleanRichText((b.definition || '').trim()),
-          author,
-        },
-      });
-      await audit(
-        pid,
-        {
-          action: 'CREATE',
-          entityType: 'glossary',
-          entityId: created.id,
-          textId: created.text_id,
-          actor: actorOf(req),
-          message: `Sözlük terimi eklendi: "${created.term}".`,
-        },
-        tx,
-      );
-      return created;
-    });
+    const row = await projectTx(pid, (tx) =>
+      createGlossaryTermTx(tx, req, pid, {
+        text_id,
+        term: b.term.trim(),
+        definition: (b.definition || '').trim(),
+        author,
+      }),
+    );
     res.status(201).json(row);
   }),
 );
@@ -6896,7 +7309,6 @@ app.put(
     const before = await prisma.glossaryTerm.findUnique({ where: { id: req.params.id } });
     if (!before || before.projectId !== pid) throw bad('Terim bulunamadı.', 404, 'NOT_FOUND');
     const b = req.body || {};
-    assertTextIdUnchanged(b, before);
     assertStrings(b, ['term', 'definition']);
     const data = {};
     for (const k of ['term', 'definition']) if (b[k] != null) data[k] = b[k].trim();
@@ -6907,7 +7319,8 @@ app.put(
       const cur = await tx.glossaryTerm.findUnique({ where: { id: before.id } });
       if (!cur) throw bad('Terim bulunamadı.', 404, 'NOT_FOUND');
       if (data.term !== undefined) await assertGlossaryTermFree(tx, pid, data.term, cur.id);
-      const diff = fieldDiff(cur, data, ['term', 'definition']);
+      await applyTextIdChange(tx, req, pid, b, cur, data, 'glossary');
+      const diff = fieldDiff(cur, data, ['text_id', 'term', 'definition']);
       if (!diff) return cur; // degisiklik yok -> audit yok
       const updated = await tx.glossaryTerm.update({ where: { id: cur.id }, data });
       await audit(
@@ -6938,8 +7351,7 @@ app.delete(
     const pid = req.params.pid;
     const before = await prisma.glossaryTerm.findUnique({ where: { id: req.params.id } });
     if (!before || before.projectId !== pid) throw bad('Terim bulunamadı.', 404, 'NOT_FOUND');
-    const reason = requireReason(req);
-    await deleteEntityTx(pid, 'glossary', before, reason, actorOf(req), `Sözlük terimi silindi: "${before.term}".`);
+    await deleteEntityTx(pid, 'glossary', before, req, `Sözlük terimi silindi: "${before.term}".`);
     res.json({ ok: true });
   }),
 );
@@ -6949,8 +7361,7 @@ app.post(
   perm('delete'),
   wrap(async (req, res) => {
     const pid = req.params.pid;
-    const reason = requireReason(req);
-    const r = await batchDelete(pid, 'glossaryTerm', req.body?.ids, 'glossary', reason, actorOf(req));
+    const r = await batchDelete(pid, 'glossaryTerm', req.body?.ids, 'glossary', req);
     res.json({ ok: true, ...r });
   }),
 );
@@ -6984,13 +7395,48 @@ app.get(
         ['id', 'desc'],
       ],
       legacyOrderBy: { deletedAt: 'desc' },
-      map: (rows) => trashRows(rows, entityType),
+      map: (rows) => trashRows(rows, entityType, req),
     });
     res.json(result);
   }),
 );
 
-async function trashRows(rows, entityType) {
+const trashViewer = (req) => ({ userId: req.auth?.userId, level: currentClearance() ?? 1 });
+
+/** Geri yüklenen maddenin dokümandaki yeri. Okuyana kapalı dokümanın yalnız varlığı söylenir. */
+async function restoredPlaces(req, pid, entityType, ids) {
+  if (entityType === 'glossary' || !ids.length) return () => ({ placement: null, lastDocument: null });
+  const { level } = trashViewer(req);
+  const placed = await itemDocumentsTx(prisma, ids);
+  const documents = placed.size
+    ? await prisma.document.findMany({
+        where: { projectId: pid, id: { in: [...new Set(placed.values())] } },
+        select: { id: true, code: true, title: true },
+      })
+    : [];
+  const byId = new Map(documents.map((d) => [d.id, d]));
+  const last = await lastDocuments(prisma, { projectId: pid, itemIds: ids.filter((id) => !placed.has(id)), level });
+  return (id) => {
+    const doc = byId.get(placed.get(id));
+    return {
+      placement: doc
+        ? { documentId: doc.id, code: doc.code, title: doc.title }
+        : placed.has(id)
+          ? { hidden: true }
+          : null,
+      lastDocument: last.get(id) ?? null,
+    };
+  };
+}
+
+async function trashRows(rows, entityType, req) {
+  const places = await trashPlacements(
+    prisma,
+    req.params.pid,
+    entityType,
+    rows.map((r) => r.id),
+    trashViewer(req),
+  );
   const userIds = [...new Set(rows.map((r) => r.deletedBy).filter(Boolean))];
   const users = userIds.length
     ? await prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, name: true, username: true } })
@@ -7001,6 +7447,10 @@ async function trashRows(rows, entityType) {
     entityType,
     text_id: r.text_id,
     title: r.title ?? r.term ?? '',
+    // Başlığı olmayan madde metninin başıyla tanınır.
+    excerpt: r.title || r.term ? null : richPlainText(r.description).trim().slice(0, 100) || null,
+    // Geri yüklemeyi engelleyen neden: 'owner' başkasının dokümanı, 'stage' süreçteki doküman.
+    restoreBlock: places.get(r.id)?.block ?? null,
     term: r.term ?? null,
     type: r.type ?? null,
     clearanceLevel: r.clearanceLevel ?? null,
@@ -7036,8 +7486,10 @@ app.post(
     );
     if (entityType !== 'glossary') await cascade(pid);
     const fresh = await prisma[TRASH_MODELS[entityType]].findUnique({ where: { id: row.id } });
+    const placeOf = await restoredPlaces(req, pid, entityType, [row.id]);
     res.json({
       ok: true,
+      ...placeOf(row.id),
       entity: entityType === 'glossary' ? fresh : flatten(fresh),
       parentId: result.parentId,
       adoptedParent: result.adoptedParent,
@@ -7077,6 +7529,19 @@ app.delete(
 // sayisi (confirmCount === items.length) zorunlu. Gereksinim satiri tam proje gizlilik seviyesi ister
 // (tekil uclardaki yapisal guard ile ayni kural).
 const TRASH_BULK_MAX = 200;
+
+/** Toplu geri yüklemede gerekçe bir kez sorulur: gerekiyorsa hiçbir kayıt yazılmadan tek 400 döner. */
+async function assertBulkRestoreReason(req, pid, items) {
+  await projectTx(pid, async (tx) => {
+    for (const entityType of ['requirement', 'testcase']) {
+      const ids = items.filter((i) => i?.entityType === entityType && typeof i.id === 'string').map((i) => i.id);
+      const places = await trashPlacements(tx, pid, entityType, ids, trashViewer(req));
+      const documents = [...places.values()].filter((p) => !p.block).map((p) => p.documentId);
+      for (const documentId of new Set(documents)) await assertReviewReasonTx(tx, documentId);
+    }
+  });
+}
+
 app.post(
   '/api/projects/:pid/trash/bulk',
   wrap(async (req, res) => {
@@ -7099,6 +7564,7 @@ app.post(
       reason = typeof raw === 'string' && raw.trim() ? raw.trim().slice(0, 500) : null;
     }
     const isPM = await isRequestPM(req);
+    if (!purge && !isMeaningfulReason(reason)) await assertBulkRestoreReason(req, pid, b.items);
     let fullClearance;
     const results = [];
     let touched = false;
@@ -7164,7 +7630,25 @@ app.post(
     }
     if (touched && !purge) await cascade(pid);
     const done = results.filter((r) => r.ok).length;
-    res.json({ ok: done === results.length, action: b.action, done, failed: results.length - done, results });
+    for (const entityType of purge ? [] : ['requirement', 'testcase']) {
+      const rows = results.filter((r) => r.ok && r.entityType === entityType);
+      const placeOf = await restoredPlaces(
+        req,
+        pid,
+        entityType,
+        rows.map((r) => r.id),
+      );
+      for (const row of rows) Object.assign(row, placeOf(row.id));
+    }
+    res.json({
+      ok: done === results.length,
+      action: b.action,
+      done,
+      failed: results.length - done,
+      // Dokümanın sahibi ya da aşaması yüzünden atlananlar.
+      blocked: results.filter((r) => ['QDMS_OWNER_ONLY', 'QDMS_CONTENT_LOCKED'].includes(r.code)).length,
+      results,
+    });
   }),
 );
 
@@ -7195,32 +7679,52 @@ app.get(
           ['createdAt', 'asc', 'date'],
           ['id', 'asc'],
         ],
+        map: (rows) => withRemoveBlocks(req, rows),
       }),
     );
   }),
 );
 
+// Her bağa kaldırmanın neden kapalı olduğu yazılır (linkStage.js removeBlocks), ekran gerekçeyi
+// boşuna sormaz. Son karar yine silme isteğinde verilir.
+async function withRemoveBlocks(req, rows) {
+  if (!rows.length) return rows;
+  const pid = req.params.pid;
+  const ids = [...new Set(rows.flatMap((l) => [l.fromId, l.toId]))];
+  const where = { projectId: pid, id: { in: ids } };
+  const [perms, reqs, tests] = await Promise.all([
+    userPermissions(prisma, req),
+    prisma.requirement.findMany({ where, select: { id: true, type: true, parentId: true } }),
+    prisma.testCase.findMany({ where, select: { id: true, type: true } }),
+  ]);
+  const nodes = new Map([
+    ...reqs.map((node) => [node.id, { kind: 'requirement', node }]),
+    ...tests.map((node) => [node.id, { kind: 'test', node }]),
+  ]);
+  const model = currentModel();
+  const blocks = await removeBlocks(prisma, req, pid, rows, {
+    permitted: (l) => linkPermitted(perms, model.linkType(l.type), nodes.get(l.fromId), nodes.get(l.toId)),
+    primaryOf: (l) => l.type === TREE_LINK_TYPE && nodes.get(l.toId)?.node.parentId === l.fromId,
+  });
+  return rows.map((l) => ({ ...l, removeBlock: blocks.get(l.id) }));
+}
+
 // Yardimci: proje icindeki bir id'yi req/test/glossary olarak coz.
-async function resolveNode(pid, id) {
-  const req = await prisma.requirement.findUnique({ where: { id } });
+async function resolveNode(pid, id, db = prisma) {
+  const req = await db.requirement.findUnique({ where: { id } });
   if (req && req.projectId === pid) return { kind: 'requirement', node: req };
-  const test = await prisma.testCase.findUnique({ where: { id } });
+  const test = await db.testCase.findUnique({ where: { id } });
   if (test && test.projectId === pid) return { kind: 'test', node: test };
-  const glo = await prisma.glossaryTerm.findUnique({ where: { id } });
+  const glo = await db.glossaryTerm.findUnique({ where: { id } });
   if (glo && glo.projectId === pid) return { kind: 'glossary', node: { ...glo, type: 'Glossary' } };
   return null;
 }
 
-// TRC-11: kilitli (onaylanmis) bir gereksinim/test bagin ucuysa bag
-// ekleme/silme yalniz PM'e aciktir.
+// TRC-11: kilitli (onaylanmış) maddeye bağı yalnız Proje Yürütücüsü ekler. Silme ve not
+// değiştirme ayrı kuraldadır (linkStage.js).
 async function assertLockedLinkAllowed(req, fromR, toR) {
   const locked = [fromR, toR].some((r) => r && r.kind !== 'glossary' && r.node.locked);
-  if (locked && !(await isRequestPM(req)))
-    throw bad(
-      'Kilitli (onaylanmış) kayda bağ eklemek/silmek yalnızca Proje Yürütücüsüne açıktır.',
-      403,
-      'LOCKED_ENDPOINT',
-    );
+  if (locked && !(await isRequestPM(req))) throw bad(LOCKED_ADD_MESSAGE, 403, 'LOCKED_ENDPOINT');
 }
 
 // Tek bir bagi kurar (dogrulama + create + Verifies alan/durum senkron + audit).
@@ -7235,19 +7739,19 @@ function linkRationaleOf(v) {
   if (typeof v !== 'string') throw bad('rationale metin ya da null olmalıdır.', 400, 'INVALID_FIELD');
   const t = v.trim();
   if (t.length > LINK_RATIONALE_MAX)
-    throw bad(`Bağ gerekçesi en fazla ${LINK_RATIONALE_MAX} karakter olabilir.`, 400, 'RATIONALE_TOO_LONG');
+    throw bad(`Bağlantı gerekçesi en fazla ${LINK_RATIONALE_MAX} karakter olabilir.`, 400, 'RATIONALE_TOO_LONG');
   return t || null;
 }
-async function prepareLink(pid, { fromId, toId, type, rationale }, req) {
+async function prepareLink(pid, { fromId, toId, type, rationale }, req, db = prisma) {
   if (!fromId || !toId || !type) throw invalidNativeField('fromId, toId ve type alanları zorunludur.');
   const cleanRationale = linkRationaleOf(rationale) ?? null;
   for (const [k, v] of Object.entries({ fromId, toId, type })) assertIdString(v, k);
   assertKnownLinkType(type);
 
-  const fromR = await resolveNode(pid, fromId);
-  const toR = await resolveNode(pid, toId);
+  const fromR = await resolveNode(pid, fromId, db);
+  const toR = await resolveNode(pid, toId, db);
   // K9: silinmis (cop kutusundaki) ya da olmayan uc -> 404.
-  if (!fromR || !toR) throw bad('Bağın bir veya iki ucu bulunamadı.', 404);
+  if (!fromR || !toR) throw bad('Bağlantının bir veya iki ucu bulunamadı.', 404);
   await assertLinkPermission(req, type, fromR, toR);
   await assertLockedLinkAllowed(req, fromR, toR);
 
@@ -7265,13 +7769,14 @@ async function prepareLink(pid, { fromId, toId, type, rationale }, req) {
   // otomatik kopyalama anlamsizdir).
 
   // Ayni bag zaten varsa tekrar olusturma (toplu islemde guvenli).
-  const dup = await prisma.traceabilityLink.findFirst({ where: { projectId: pid, fromId, toId, type } });
+  const dup = await db.traceabilityLink.findFirst({ where: { projectId: pid, fromId, toId, type } });
   return { fromR, toR, dup, rationale: cleanRationale };
 }
 
 // A2/A4: createdBy = oturum kullanicisi; bag + LINK audit cagiranin transaction'inda
 // (adim 12: toplu bag olusturma ayni yolu tek transaction'da kullanir, linkOps.js).
 async function createLinkTx(tx, pid, { fromId, toId, type }, { fromR, toR, rationale = null }, actor) {
+  await assertItemReviewReasonTx(tx, [fromId, toId], rationale);
   await assertMapItemLink(tx, pid, fromId, toId, type);
   const link = await tx.traceabilityLink.create({
     data: { projectId: pid, fromId, toId, type, createdBy: actor, rationale },
@@ -7284,7 +7789,7 @@ async function createLinkTx(tx, pid, { fromId, toId, type }, { fromR, toR, ratio
       entityId: link.id,
       textId: `${fromR.node.text_id} -> ${toR.node.text_id}`,
       actor,
-      message: `Bağ kuruldu: ${fromR.node.text_id} «${type}» ${toR.node.text_id}.`,
+      message: `Bağlantı kuruldu: ${fromR.node.text_id} «${type}» ${toR.node.text_id}.`,
     },
     tx,
   );
@@ -7297,13 +7802,65 @@ async function createLinkTx(tx, pid, { fromId, toId, type }, { fromR, toR, ratio
   return link;
 }
 
-async function createOneLink(pid, { fromId, toId, type, rationale, testStatus: _testStatus }, req) {
-  const prepared = await prepareLink(pid, { fromId, toId, type, rationale }, req);
-  // TRC-25: mevcut bag yeniden "kurulmus" sayilmasin diye isaretlenir (yanit
-  // govdesine sizmaz; Symbol anahtar JSON'a yazilmaz).
-  if (prepared.dup) return Object.assign(prepared.dup, { [ALREADY_LINKED]: true });
-  const actor = actorOf(req);
-  return projectTx(pid, (tx) => createLinkTx(tx, pid, { fromId, toId, type }, prepared, actor));
+// The caller authorizes both endpoints, supplies the reason and owns the cascade.
+// Gönderilmiş dokümanda `reason` yetmez, çünkü çağıranın kendi yazdığı bir açıklama olabilir.
+async function removeLinkTx(tx, pid, link, { fromR, toR }, actor, reason, req) {
+  await assertLinkEndsOpen(tx, req, pid, [link.fromId, link.toId], 'remove');
+  await assertItemReviewReasonTx(tx, [link.fromId, link.toId]);
+  const fromText = fromR?.node.text_id || link.fromId;
+  const toText = toR?.node.text_id || link.toId;
+  const hierarchy = await beforePrimaryLinkRemovalTx(tx, pid, link, {
+    actor,
+    reason,
+    onDetach: (child) => canEntity(req, 'write', 'requirement', child),
+  });
+  await tx.traceabilityLink.delete({
+    where: { id: link.id, projectId: pid, fromId: link.fromId, toId: link.toId, type: link.type },
+  });
+  await audit(
+    pid,
+    {
+      action: 'UNLINK',
+      entityType: 'link',
+      entityId: link.id,
+      textId: `${fromText} -> ${toText}`,
+      message: `Bağlantı kaldırıldı: ${fromText} «${link.type}» ${toText}.`,
+      reason,
+      actor,
+    },
+    tx,
+  );
+  return hierarchy;
+}
+
+/**
+ * Bağın gerekçesi, ayrıca gerekçe yazılmadıysa değişikliğin gerekçesi sayılır. İç kapsam kullanılır ki
+ * toplu işlemde bir bağın metni sonraki bağa geçmesin. İşlem açılmadan önce çağrılmalıdır.
+ */
+function withRationale(text, fn) {
+  if (scopeReason() || !isMeaningfulReason(text)) return fn();
+  return withAccessScope(currentClearance(), () => {
+    setScopeValue('changeReason', normalizeReason(text).slice(0, 500));
+    return fn();
+  });
+}
+
+function createOneLink(pid, input, req) {
+  return withRationale(input.rationale, () => writeOneLink(pid, input, req));
+}
+
+async function writeOneLink(pid, { fromId, toId, type, rationale, testStatus: _testStatus }, req) {
+  const save = async (scoped, tx) => {
+    const prepared = await prepareLink(pid, { fromId, toId, type, rationale }, scoped, tx);
+    // TRC-25: mevcut bag yeniden "kurulmus" sayilmasin diye isaretlenir (yanit
+    // govdesine sizmaz; Symbol anahtar JSON'a yazilmaz).
+    if (prepared.dup) return Object.assign(prepared.dup, { [ALREADY_LINKED]: true });
+    const create = (db) => createLinkTx(db, pid, { fromId, toId, type }, prepared, actorOf(scoped));
+    return tx ? create(tx) : projectTx(pid, create);
+  };
+  if (type === VERIFICATION_LINK_TYPE)
+    return projectTx(pid, (tx) => withDocxWriteScope(tx, req, pid, (fresh) => save(fresh, tx)));
+  return save(req);
 }
 async function undoBulkLinkTx(tx, pid, saved, req, prepared) {
   const { link, fromR, toR, hasCauses } = prepared;
@@ -7319,13 +7876,14 @@ async function undoBulkLinkTx(tx, pid, saved, req, prepared) {
     link.suspectFromTarget !== saved.suspectFromTarget ||
     hasCauses
   )
-    throw Object.assign(bad('Toplu işlemden sonra bağ değişmiş; hiçbir bağ geri alınmadı.', 409), {
+    throw Object.assign(bad('Toplu işlemden sonra bağlantı değişmiş; hiçbir bağlantı geri alınmadı.', 409), {
       code: 'BULK_UNDO_CHANGED',
     });
   if (!fromR || !toR) throw Object.assign(bad('Toplu işlem bulunamadı.', 404), { code: 'NOT_FOUND' });
   await assertLinkPermission(req, link.type, fromR, toR);
-  await assertLockedLinkAllowed(req, fromR, toR);
-  const reason = 'Toplu bağ oluşturma işlemi geri alındı.';
+  await assertLinkEndsOpen(tx, req, pid, [link.fromId, link.toId], 'remove');
+  await assertItemReviewReasonTx(tx, [link.fromId, link.toId]);
+  const reason = scopeReason() ?? 'Toplu bağlantı oluşturma işlemi geri alındı.';
   const actor = actorOf(req);
   if (saved.treeParentSet) {
     if (toR.kind !== 'requirement') throw bad('Toplu işlem kaydı geçersiz.', 409);
@@ -7336,7 +7894,9 @@ async function undoBulkLinkTx(tx, pid, saved, req, prepared) {
   } else {
     // Sonradan birincil olmuş bir bağı geri alma başka kullanıcının ağaç kararını bozamaz.
     if (link.type === TREE_LINK_TYPE && toR.kind === 'requirement' && toR.node.parentId === link.fromId)
-      throw Object.assign(bad('Bağ artık ağaç üstü; toplu işlem geri alınamadı.', 409), { code: 'BULK_UNDO_CHANGED' });
+      throw Object.assign(bad('Bağlantı artık ağaç üstü; toplu işlem geri alınamadı.', 409), {
+        code: 'BULK_UNDO_CHANGED',
+      });
     const removed = await tx.traceabilityLink.deleteMany({
       where: {
         id: link.id,
@@ -7352,7 +7912,8 @@ async function undoBulkLinkTx(tx, pid, saved, req, prepared) {
         suspectCauses: { none: {} },
       },
     });
-    if (removed.count !== 1) throw Object.assign(bad('Bağ eşzamanlı değişmiş.', 409), { code: 'BULK_UNDO_CHANGED' });
+    if (removed.count !== 1)
+      throw Object.assign(bad('Bağlantı eşzamanlı değişmiş.', 409), { code: 'BULK_UNDO_CHANGED' });
     await audit(
       pid,
       {
@@ -7362,7 +7923,7 @@ async function undoBulkLinkTx(tx, pid, saved, req, prepared) {
         textId: `${fromR.node.text_id} -> ${toR.node.text_id}`,
         actor,
         reason,
-        message: `Toplu işlem bağı geri alındı: ${fromR.node.text_id} «${link.type}» ${toR.node.text_id}.`,
+        message: `Toplu işlem bağlantısı geri alındı: ${fromR.node.text_id} «${link.type}» ${toR.node.text_id}.`,
       },
       tx,
     );
@@ -7371,6 +7932,8 @@ async function undoBulkLinkTx(tx, pid, saved, req, prepared) {
 registerLinkOps({
   prepare: prepareLink,
   createTx: createLinkTx,
+  withRationale,
+  removeTx: removeLinkTx,
   cascade: (pid) => cascade(pid),
   projectTx,
   undoTx: undoBulkLinkTx,
@@ -7395,7 +7958,7 @@ app.post(
   }),
 );
 
-// D1: bag gerekcesini degistir. Yetki bag kurmayla ayni (bag tipi izni + kilitli uc yalniz PM).
+// D1: bağın notunu değiştir. Bağ izni ve onaylı uç kuralı (linkStage.js) kilit altında denetlenir.
 app.patch(
   '/api/projects/:pid/links/:id',
   wrap(async (req, res) => {
@@ -7403,21 +7966,19 @@ app.patch(
     const b = req.body || {};
     const unknown = Object.keys(b).filter((k) => k !== 'rationale');
     if (unknown.length)
-      throw bad(`Bağda yalnız rationale değiştirilebilir (${unknown.join(', ')}).`, 400, 'INVALID_FIELD');
+      throw bad(`Bağlantıda yalnız rationale değiştirilebilir (${unknown.join(', ')}).`, 400, 'INVALID_FIELD');
     const rationale = linkRationaleOf(b.rationale);
     if (rationale === undefined) throw bad('rationale alanı zorunludur (metin ya da null).', 400, 'INVALID_FIELD');
-    const before = await prisma.traceabilityLink.findUnique({ where: { id: req.params.id } });
-    if (!before || before.projectId !== pid) throw bad('Bağ bulunamadı.', 404, 'NOT_FOUND');
-    const fromR = await resolveNode(pid, before.fromId);
-    const toR = await resolveNode(pid, before.toId);
-    if (!fromR || !toR) throw bad('Bağ bulunamadı.', 404, 'NOT_FOUND');
-    await assertLinkPermission(req, before.type, fromR, toR);
-    await assertLockedLinkAllowed(req, fromR, toR);
-    const actor = actorOf(req);
-    const link = await projectTx(pid, async (tx) => {
-      const cur = await tx.traceabilityLink.findUnique({ where: { id: before.id } });
-      if (!cur || cur.projectId !== pid) throw bad('Bağ bulunamadı.', 404, 'NOT_FOUND');
+    const write = async (tx, fresh) => {
+      const cur = await tx.traceabilityLink.findUnique({ where: { id: req.params.id } });
+      const fromR = cur?.projectId === pid ? await resolveNode(pid, cur.fromId, tx) : null;
+      const toR = fromR ? await resolveNode(pid, cur.toId, tx) : null;
+      if (!fromR || !toR) throw bad('Bağlantı bulunamadı.', 404, 'NOT_FOUND');
+      await assertLinkPermission(fresh, cur.type, fromR, toR);
+      await assertLinkEndsOpen(tx, fresh, pid, [cur.fromId, cur.toId], 'note');
+      const actor = actorOf(fresh);
       if ((cur.rationale ?? null) === rationale) return cur;
+      await assertItemReviewReasonTx(tx, [cur.fromId, cur.toId], rationale);
       const u = await tx.traceabilityLink.update({ where: { id: cur.id }, data: { rationale } });
       await audit(
         pid,
@@ -7430,13 +7991,17 @@ app.patch(
           oldValue: cur.rationale ?? null,
           newValue: rationale,
           actor,
-          message: `Bağ gerekçesi ${rationale ? 'güncellendi' : 'kaldırıldı'}: ${fromR.node.text_id} «${cur.type}» ${toR.node.text_id}.`,
+          message: `Bağlantı gerekçesi ${rationale ? 'güncellendi' : 'kaldırıldı'}: ${fromR.node.text_id} «${cur.type}» ${toR.node.text_id}.`,
         },
         tx,
       );
       return u;
-    });
-    res.json(link);
+    };
+    res.json(
+      await withRationale(rationale, () =>
+        projectTx(pid, (tx) => withDocxWriteScope(tx, req, pid, (fresh) => write(tx, fresh))),
+      ),
+    );
   }),
 );
 // Adim 11: DOORS bag modulu ice alimi NORMAL bag kurma yolundan gecer (doorsInterchange.js).
@@ -7470,6 +8035,8 @@ app.post(
         await assertLockedLinkAllowed(req, targetR, sourceR);
       }
     }
+    // Gerekçe bir kez sorulur: gerekiyorsa hiçbir bağ kurulmadan tek 400 döner.
+    if (!scopeReason()) await projectTx(pid, (tx) => assertItemReviewReasonTx(tx, [targetId, ...sourceIds]));
     const results = { linked: 0, skipped: [] };
     // TRC-25: ayni kaynak iki kez verilirse ikincisi "duplicate" olarak atlanir
     // (eskiden ilki baglanir, ikincisi hata mesajiyla atlanirdi).
@@ -7490,13 +8057,13 @@ app.post(
         else results.linked += 1;
       } catch (e) {
         // Bir kaynak baglanamazsa (orn. test zaten bagli) atla, digerlerine devam et.
-        results.skipped.push({ id: sourceId, reason: e?.message || 'hata' });
+        results.skipped.push({ id: sourceId, reason: e?.message || 'hata', ...(e?.code && { code: e.code }) });
       }
     }
     await cascade(pid);
     // TRC-25: hicbir bag kurulamadiysa 201 (basari) DONMEZ; atlananlar govdede.
     if (results.linked === 0) {
-      return res.status(409).json({ error: 'Hiçbir bağ kurulamadı.', code: 'NO_LINKS_CREATED', ...results });
+      return res.status(409).json({ error: 'Hiçbir bağlantı kurulamadı.', code: 'NO_LINKS_CREATED', ...results });
     }
     res.status(201).json(results);
   }),
@@ -7507,37 +8074,42 @@ app.delete(
   wrap(async (req, res) => {
     const pid = req.params.pid;
     const before = await prisma.traceabilityLink.findUnique({ where: { id: req.params.id } });
-    if (!before || before.projectId !== pid) throw bad('Bağ bulunamadı.', 404, 'NOT_FOUND');
-    const fromR = await resolveNode(pid, before.fromId);
-    const toR = await resolveNode(pid, before.toId);
-    await assertLinkPermission(req, before.type, fromR, toR);
-    await assertLockedLinkAllowed(req, fromR, toR);
-    const reason = requireReason(req);
-    const fromText = fromR?.node.text_id || before.fromId;
-    const toText = toR?.node.text_id || before.toId;
-    const actor = actorOf(req);
-    const hierarchy = await projectTx(pid, async (tx) => {
-      // K13: birincil (agac ustu) Satisfies bagi: tek aday varsa agac ona
-      // tasinir; yoksa 409 PRIMARY_LINK_REQUIRED (once move).
-      const h = await beforePrimaryLinkRemovalTx(tx, pid, before, { actor, reason });
-      await tx.traceabilityLink.delete({ where: { id: req.params.id } });
-      await audit(
-        pid,
-        {
-          action: 'UNLINK',
-          entityType: 'link',
-          entityId: req.params.id,
-          textId: `${fromText} -> ${toText}`,
-          message: `Bağ kaldırıldı: ${fromText} «${before.type}» ${toText}.`,
-          reason,
-          actor,
-        },
-        tx,
+    if (!before || before.projectId !== pid) throw bad('Bağlantı bulunamadı.', 404, 'NOT_FOUND');
+    if (before.type === VERIFICATION_LINK_TYPE) {
+      // A Link Center deletion may clean up a historic, now unmapped link.
+      // Re-read the exact link and both endpoints after waiting for the
+      // project lock. A cascading delete must not erase hidden causes.
+      await projectTx(pid, (tx) =>
+        withTadWriteScope(tx, req, pid, async (fresh) => {
+          const link = await tx.traceabilityLink.findFirst({ where: { ...before, ...linkRemovalScope() } });
+          if (!link) throw bad('Bağlantı bulunamadı.', 404, 'NOT_FOUND');
+          const fromR = await resolveNode(pid, link.fromId, tx);
+          const toR = await resolveNode(pid, link.toId, tx);
+          await assertLinkPermission(fresh, link.type, fromR, toR);
+          const actor = actorOf(fresh);
+          await removeLinkTx(tx, pid, link, { fromR, toR }, actor, requireReason(fresh), fresh);
+          await recomputeStatusesBulk(tx, pid, { actor, inTransaction: true });
+        }),
       );
-      return h;
-    });
+      return res.json({ ok: true });
+    }
+    // Kilit beklenirken rol, doküman aşaması ve üst madde değişebilir: hepsi içeride yeniden okunur.
+    const hierarchy = await projectTx(pid, (tx) =>
+      withDocxWriteScope(tx, req, pid, async (fresh) => {
+        const link = await tx.traceabilityLink.findUnique({ where: { id: before.id } });
+        if (!link || link.projectId !== pid) throw bad('Bağlantı bulunamadı.', 404, 'NOT_FOUND');
+        const fromR = await resolveNode(pid, link.fromId, tx);
+        const toR = await resolveNode(pid, link.toId, tx);
+        await assertLinkPermission(fresh, link.type, fromR, toR);
+        return removeLinkTx(tx, pid, link, { fromR, toR }, actorOf(fresh), requireReason(fresh), fresh);
+      }),
+    );
     await cascade(pid);
-    res.json({ ok: true, ...(hierarchy.promotedTo ? { treeParentMovedTo: hierarchy.promotedTo } : {}) });
+    res.json({
+      ok: true,
+      ...(hierarchy.promotedTo ? { treeParentMovedTo: hierarchy.promotedTo } : {}),
+      ...(hierarchy.detached ? { treeParentRemoved: true } : {}),
+    });
   }),
 );
 
@@ -7548,12 +8120,12 @@ app.post(
   wrap(async (req, res) => {
     const pid = req.params.pid;
     const link = await prisma.traceabilityLink.findUnique({ where: { id: req.params.id } });
-    if (!link || link.projectId !== pid) throw bad('Bağ bulunamadı.', 404, 'NOT_FOUND');
+    if (!link || link.projectId !== pid) throw bad('Bağlantı bulunamadı.', 404, 'NOT_FOUND');
     const from = await prisma.requirement.findUnique({ where: { id: link.fromId } });
-    if (!from || from.projectId !== pid) throw bad('Bağın kaynağı bulunamadı.', 404, 'NOT_FOUND');
+    if (!from || from.projectId !== pid) throw bad('Bağlantının kaynağı bulunamadı.', 404, 'NOT_FOUND');
     await assertApprovePermission(req, pid, 'requirement', from);
     // REQ-14 / DOM-05: supheli bag temizligi bir degisiklik kararidir -> gerekce zorunlu.
-    const reason = requireReason(req, { label: 'Şüpheli bağı temizleme gerekçesi' });
+    const reason = requireReason(req, { label: 'Şüpheli bağlantıyı temizleme gerekçesi' });
     const toR = await resolveNode(pid, link.toId);
     const dir = suspectDirection(link);
     // Faz 3: secili nedenler (causeIds) verilirse yalniz onlar temizlenir; diger
@@ -7590,7 +8162,7 @@ app.post(
             field: 'suspectCauses',
             oldValue: JSON.stringify({ direction: dir, causeIds, resolution: clearResolutionOf(req) }),
             newValue: JSON.stringify(after ?? null),
-            message: `Şüpheli bağın nedeni temizlendi (${partial.causes}): ${from.text_id} (${link.type}).`,
+            message: `Şüpheli bağlantının nedeni temizlendi (${partial.causes}): ${from.text_id} (${link.type}).`,
           },
           tx,
         );
@@ -7614,7 +8186,7 @@ app.post(
           // Faz 0: temizlenen YON (source | target | both | null=zaten supheli degil).
           field: 'suspectDirection',
           oldValue: dir,
-          message: `Şüpheli bağ temizlendi: ${from.text_id} (${link.type}, yön: ${dir ?? '-'}).`,
+          message: `Şüpheli bağlantı temizlendi: ${from.text_id} (${link.type}, yön: ${dir ?? '-'}).`,
         },
         tx,
       );
@@ -7640,7 +8212,7 @@ app.get(
     // (+ Asama 5: &actor&from&to).
     res.set('Cache-Control', 'no-store').json(
       await listRows(req, res, {
-        reader: await projectAuditReader(prisma, req, await userPermissions(prisma, req)),
+        reader: await logReader(req),
         where: auditWhere(req),
         keys: [
           ['createdAt', 'desc', 'date'],
@@ -7670,6 +8242,12 @@ app.get(
   }),
 );
 
+// Liste ve dökümün ortak okuması. Süreçtekilerin kimliği ham değerlerden okuyanın hakkına göre çıkar.
+async function logReader(req) {
+  const reader = await projectAuditReader(prisma, req, await userPermissions(prisma, req));
+  return { ...reader, findMany: async (query) => withoutLoggedPeople(req, await reader.findMany(query)) };
+}
+
 // --- Audit filtreleri (liste + akisli disa aktarim ortak) -------------------
 //  ?action&entityType&entityId&actor (tek ya da virgullu liste), ?q (metin),
 //  ?from&to (ISO tarih/saat; `to` dahil degil). Gizlilik: istek kapsamli prisma
@@ -7682,7 +8260,7 @@ function auditWhere(req) {
     const v = listParam(q[k]);
     if (v !== undefined) extra.push({ [k]: v });
   }
-  const search = textSearch(q.q, ['message', 'textId']);
+  const search = textSearch(q.q, ['message', 'textId', 'reason'], 500);
   if (search) extra.push(search);
   const range = {};
   for (const [k, op] of [
@@ -7700,7 +8278,7 @@ function auditWhere(req) {
 }
 
 // --- Asama 5: audit izinin TAMAMININ akisli disa aktarimi --------------------
-//  GET /api/projects/:pid/audit/export?format=csv|jsonl&order=asc|desc + audit
+//  GET /api/projects/:pid/audit/export?format=xlsx|csv|jsonl&order=asc|desc&lang=tr|en + audit
 //  filtreleri. UI listesi 1000 satirda kirpilir; bu uc tum izi 1000'lik keyset
 //  sayfalariyla AKITIR (bellek sabit). Aktor kimlikleri ad/kullanici adina
 //  cozulur (silinmis kullanici: ad bos, kimlik korunur). Gizlilik SQL'de
@@ -7730,22 +8308,127 @@ function csvCell(v) {
   if (/^[=+\-@\t\r]/.test(t)) t = `'${t}`;
   return /[",\r\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
 }
+/** Süzülen kayıtlar 1000'lik sayfalarla. */
+async function* auditPages(reader, where, order, printed = false) {
+  const keys = [
+    ['createdAt', order, 'date'],
+    ['id', order],
+  ];
+  let cursor = null;
+  for (;;) {
+    const kw = cursor ? keysetWhere(keys, cursor) : null;
+    const rows = await reader.findMany({
+      where: kw ? { ...where, AND: allOf([...[].concat(where.AND ?? []), kw]) } : where,
+      orderBy: keys.map(([f, d]) => ({ [f]: d })),
+      take: AUDIT_EXPORT_BATCH,
+      printed,
+    });
+    if (rows.length) yield rows;
+    if (rows.length < AUDIT_EXPORT_BATCH) return;
+    const last = rows.at(-1);
+    cursor = [last.createdAt.toISOString(), last.id];
+  }
+}
+/** Dosyanın adı: arama tam bir doküman koduysa o doküman, değilse proje. */
+async function auditSubject(req, pid) {
+  const project = await prisma.project.findUnique({ where: { id: pid }, select: { name: true, codePrefix: true } });
+  const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+  const doc = q
+    ? await prisma.document.findFirst({
+        where: {
+          projectId: pid,
+          clearanceLevel: { lte: currentClearance() ?? 1 },
+          OR: [{ code: q }, { documentNumber: q }],
+        },
+        select: { code: true, documentNumber: true },
+      })
+    : null;
+  return {
+    name: doc ? doc.documentNumber || doc.code : project?.codePrefix || project?.name,
+    project: project?.name ?? '',
+  };
+}
+async function exportAuditXlsx(req, res, { pid, reader, where, filters }) {
+  const lang = req.query.lang === 'en' ? 'en' : 'tr';
+  // Sayım, damga ve satırlar aynı ana kadardır. Döküm sürerken yazılan kayıt dosyaya girmez.
+  const scoped = { ...where, AND: allOf([...[].concat(where.AND ?? []), { createdAt: { lte: new Date() } }]) };
+  const total = await reader.count({ where: scoped });
+  if (total > AUDIT_EXPORT_MAX) throw auditTooLarge();
+  const marking = await reader.maxClearance({ where: scoped });
+  assertClearance(marking);
+  const subject = await auditSubject(req, pid);
+  // Süzgeçteki kişinin adı yalnız projenin üyesiyse ya da dökümde kaydı varsa yazılır.
+  const members = await prisma.projectMember.findMany({
+    where: { projectId: pid, userId: { in: filters.actor?.split(',').map((id) => id.trim()) ?? [] } },
+    select: { userId: true },
+  });
+  const names = await resolveActorNames(prisma, [req.auth.userId, ...members.map((m) => m.userId)]);
+  const people = new Map();
+  const meta = exportAuditMetadata({
+    format: 'xlsx',
+    order: 'desc',
+    filters,
+    entityTypes: listParam(req.query.entityType),
+    actions: listParam(req.query.action),
+  });
+  await withAccessScope(marking, () =>
+    audit(pid, {
+      action: 'AUDIT_EXPORT',
+      entityType: 'project',
+      entityId: pid,
+      // Süzgeç gizlenen dökümde sayı da yazılmaz: bu satırı okuyan kişi korunan kayıtların sayısını görmesin.
+      newValue: JSON.stringify({ ...meta, marking, ...(meta.filterNames ? {} : { total }) }),
+      message: 'Değişiklik geçmişi Excel olarak dışa aktarıldı.',
+      clearanceLevel: marking,
+    }),
+  );
+  const rows = async function* () {
+    for await (const page of auditPages(reader, scoped, 'desc', true)) {
+      if (req.destroyed) return;
+      if (page.some((r) => r.printedLevel > marking)) throw new Error('Audit row above the export marking');
+      yield* await auditRows(page, people, lang);
+    }
+  };
+  try {
+    await streamHistoryXlsx(res, {
+      filename: historyFileName(subject.name, 'xlsx'),
+      lang,
+      marking,
+      columns: AUDIT_COLUMNS[lang],
+      widths: AUDIT_WIDTHS,
+      rows: rows(),
+      info: (counts) =>
+        infoRows({
+          lang,
+          project: subject.project,
+          by: names.get(req.auth.userId)?.name ?? '',
+          filters,
+          names: new Map([...people, ...names]),
+        })(counts),
+    });
+  } catch (e) {
+    logger.error('audit.export_failed', { requestId: req.id, err: e });
+    res.destroy(e);
+  }
+}
 app.get(
   '/api/projects/:pid/audit/export',
   perm('read'),
   wrap(async (req, res) => {
     const pid = req.params.pid;
     const format = req.query.format === undefined ? 'csv' : String(req.query.format);
-    if (!['csv', 'jsonl'].includes(format)) throw bad('format değeri csv veya jsonl olmalıdır.', 400, 'INVALID_FIELD');
+    if (!['csv', 'jsonl', 'xlsx'].includes(format))
+      throw bad('format değeri xlsx, csv veya jsonl olmalıdır.', 400, 'INVALID_FIELD');
     const order = req.query.order === 'desc' ? 'desc' : 'asc';
     if (req.query.order !== undefined && !['asc', 'desc'].includes(req.query.order))
       throw bad('order değeri asc veya desc olmalıdır.', 400, 'INVALID_FIELD');
     const where = auditWhere(req);
-    const reader = await projectAuditReader(prisma, req, await userPermissions(prisma, req));
+    const reader = await logReader(req);
     const filters = {};
     for (const k of ['action', 'entityType', 'entityId', 'actor', 'q', 'from', 'to']) {
       if (typeof req.query[k] === 'string' && req.query[k] !== '') filters[k] = req.query[k].slice(0, 200);
     }
+    if (format === 'xlsx') return exportAuditXlsx(req, res, { pid, reader, where, filters });
     // Disa aktarimin kendisi audit'lenir (fail-closed: yazilamazsa 500, akis yok).
     await audit(pid, {
       action: 'AUDIT_EXPORT',
@@ -7762,15 +8445,12 @@ app.get(
       ),
       message: `Denetim izi dışa aktarıldı (${format}).`,
     });
-    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const filename = historyFileName((await auditSubject(req, pid)).name, format);
     res.status(200);
     res.set('Cache-Control', 'no-store');
     res.set('X-Content-Type-Options', 'nosniff');
     res.set('Content-Type', format === 'csv' ? 'text/csv; charset=utf-8' : 'application/x-ndjson; charset=utf-8');
-    res.set(
-      'Content-Disposition',
-      `attachment; filename="audit-${pid}-${stamp}.${format === 'csv' ? 'csv' : 'jsonl'}"`,
-    );
+    res.set('Content-Disposition', `attachment; filename="${filename}"`);
     let aborted = false;
     req.on('close', () => {
       if (!res.writableEnded) aborted = true;
@@ -7782,22 +8462,10 @@ app.get(
       });
     if (format === 'csv') await write(`\uFEFF${AUDIT_EXPORT_COLUMNS.join(',')}\r\n`);
     const names = new Map();
-    const keys = [
-      ['createdAt', order, 'date'],
-      ['id', order],
-    ];
-    let cursor = null;
     let total = 0;
     try {
-      for (;;) {
+      for await (const rows of auditPages(reader, where, order)) {
         if (aborted) break;
-        const kw = cursor ? keysetWhere(keys, cursor) : null;
-        const rows = await reader.findMany({
-          where: kw ? { ...where, AND: allOf([...[].concat(where.AND ?? []), kw]) } : where,
-          orderBy: keys.map(([f, d]) => ({ [f]: d })),
-          take: AUDIT_EXPORT_BATCH,
-        });
-        if (rows.length === 0) break;
         const unknown = [...new Set(rows.map((r) => r.actor).filter((a) => a && !names.has(a)))];
         if (unknown.length) {
           // AUTH-19: silinmis kullanicilar mezar tasindan cozulur.
@@ -7831,9 +8499,6 @@ app.get(
         }
         await write(chunk);
         total += rows.length;
-        if (rows.length < AUDIT_EXPORT_BATCH) break;
-        const last = rows[rows.length - 1];
-        cursor = [last.createdAt.toISOString(), last.id];
       }
     } catch (e) {
       // Basliklar gitti: hata govdesi yazilamaz; akis yarida kesilir (istemci
@@ -7894,7 +8559,7 @@ app.get(
       ? await prisma.document.findMany({ where: { id: { in: docIds } }, select: { id: true, code: true, title: true } })
       : [];
     const docOf = new Map(docs.map((d) => [d.id, d]));
-    const data = (await listWithIntegrity(prisma, rows)).map((r) =>
+    const data = (await withoutVersionPeople(req, await listWithIntegrity(prisma, rows))).map((r) =>
       r.documentId
         ? {
             ...r,
@@ -7953,7 +8618,7 @@ app.post(
             `${row.version ? `, sürüm ${row.version}` : ''}` +
             `${set ? `, "${set.name}" seti içinde` : ''}.` +
             (readiness
-              ? ` Ön koşul: ${readiness.suspectLinks} şüpheli bağ, ${readiness.unapprovedRequirements} onaysız gereksinim, ${readiness.unapprovedTests} onaysız test.`
+              ? ` Ön koşul: ${readiness.suspectLinks} şüpheli bağlantı, ${readiness.unapprovedRequirements} onaysız gereksinim, ${readiness.unapprovedTests} onaysız test.`
               : '')
           : `Anlık görüntü alındı: "${row.name}" — kapsam: ${scopeSummary(row.scope, row.modules)}.`,
       });
@@ -8039,7 +8704,7 @@ app.patch(
           ? `Baseline işareti kaldırıldı: "${snapshot.name}".`
           : `Anlık görüntünün üst verisi güncellendi: "${snapshot.name}".`,
     });
-    res.json(snapshot);
+    res.json((await withoutVersionPeople(req, [snapshot]))[0]);
   }),
 );
 
@@ -8120,7 +8785,8 @@ app.get(
     const to = String(req.query.to || 'live').trim();
     if (!from) throw bad('from parametresi zorunludur (anlık görüntü kimliği veya "live").', 400, 'INVALID_FIELD');
     for (const ref of [from, to]) if (ref !== 'live') await assertNotDocumentBaseline(req.params.pid, ref);
-    res.json(await diffSnapshots(prisma, req.params.pid, from, to, flatten));
+    const perms = await userPermissions(prisma, req);
+    res.json(await diffSnapshots(prisma, req.params.pid, from, to, flatten, perms));
   }),
 );
 
@@ -8134,7 +8800,7 @@ app.get(
   perm('read'),
   wrap(async (req, res) => {
     const { pid, entityType, entityId } = req.params;
-    res.json(await listRecordBaselines(prisma, pid, entityType, entityId));
+    res.json(await listRecordBaselines(prisma, pid, entityType, entityId, (rows) => withoutVersionPeople(req, rows)));
   }),
 );
 
@@ -8145,7 +8811,11 @@ app.get(
   wrap(async (req, res) => {
     const { pid, entityType, entityId, snapshotId } = req.params;
     await assertDocumentSnapshotRead(req, pid, snapshotId);
-    res.json(await recordBaselineDetail(prisma, pid, entityType, entityId, snapshotId, flatten));
+    res.json(
+      await recordBaselineDetail(prisma, pid, entityType, entityId, snapshotId, flatten, (rows) =>
+        withoutVersionPeople(req, rows),
+      ),
+    );
   }),
 );
 
@@ -8160,7 +8830,8 @@ app.get(
     // oge) + tip bazli sayilar. ?items=none|page|all, ?itemsSkip, ?itemsTake
     // (<=5000), ?entityType. Kucuk projelerde yanit eskisiyle aynidir.
     await assertDocumentSnapshotRead(req, pid, snapshotId);
-    res.json(await snapshotDetail(prisma, pid, snapshotId, req.query || {}));
+    const detail = await snapshotDetail(prisma, pid, snapshotId, req.query || {});
+    res.json((await withoutVersionPeople(req, [detail]))[0]);
   }),
 );
 
@@ -8713,12 +9384,12 @@ app.post(
     const state = await projectTx(pid, async (tx) => {
       const row = await tx.approval.findFirst({ where: { projectId: pid, entityType, entityId, voterId: userId } });
       if (!row || !row.invitedById || decisionOf(row) !== DECISION.PENDING)
-        throw bad('Geri alınacak bekleyen davet yok.', 404, 'NOT_FOUND');
+        throw bad('Geri çekilecek bekleyen davet yok.', 404, 'NOT_FOUND');
       const mayWithdraw =
         row.invitedById === actor.id || isProjectLead(req) || req.projectAccess?.roleKey === OVERSIGHT_ROLE;
       if (!mayWithdraw)
         throw bad(
-          'Daveti yalnızca davet eden, Proje Yürütücüsü veya Yönetici geri alabilir.',
+          'Daveti yalnızca davet eden, Proje Yürütücüsü veya Yönetici geri çekebilir.',
           403,
           'PERMISSION_DENIED',
         );
@@ -8732,7 +9403,7 @@ app.post(
           textId: entity.text_id,
           actor: actor.id,
           oldValue: DECISION.PENDING,
-          message: `Onay daveti geri alındı: ${row.voterName || row.voterId} (geri alan: ${actor.name}).`,
+          message: `Onay daveti geri çekildi: ${row.voterName || row.voterId} (geri çeken: ${actor.name}).`,
         },
         tx,
       );
@@ -9056,6 +9727,7 @@ if (process.env.NODE_ENV !== 'test') {
       }),
     )
     .then(() => ensureSystemRoles(prisma))
+    .then(() => reconcileUserRoles(prisma, { log: (counts) => logger.info('startup.user_roles_migrated', counts) }))
     .then(() => enableLowerLevelIngestion(prisma))
     .then((n) => {
       if (n) logger.info('startup.doc_types_ingestion_enabled', { count: n });
@@ -9094,6 +9766,7 @@ if (process.env.NODE_ENV !== 'test') {
           () => runReviewReminders(prisma),
           // 50 madde (31): onay son tarihi hatirlaticilari (ayni dongu ve kural).
           () => runApprovalReminders(prisma),
+          () => runLocalReviewReminders(prisma),
           () => runDailySnapshots(prisma),
           () => runDueScheduledReports(prisma),
           // Adim 11: dis sistem is kuyrugu + periyodik cekme (uc yoksa hicbir sey yapmaz).
@@ -9115,6 +9788,7 @@ if (process.env.NODE_ENV !== 'test') {
       const server = app.listen(PORT, () =>
         logger.info('startup.listening', { port: PORT, url: `http://localhost:${PORT}/api` }),
       );
+      startCmsOutboxWorker();
       // PERF-18 (Asama 5): yarim govdeli / yavas istemciler soketi sonsuza dek tutmasin.
       server.headersTimeout = 30_000;
       server.requestTimeout = 300_000;

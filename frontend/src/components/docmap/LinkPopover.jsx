@@ -23,6 +23,8 @@ export default function LinkPopover({
   toDoc,
   blocked = {},
   canEdit = false,
+  // Kişi bağ düzenleyebilir ama kaynak doküman başkasının.
+  denied = '',
   pending = false,
   anchor,
   containerRef,
@@ -70,7 +72,7 @@ export default function LinkPopover({
   const suspect = Number(link.suspect) || 0
   const missingRules = Array.isArray(link.missingRules) && link.missingRules.length > 0
   const action =
-    'ui-focus block w-full rounded-md px-2 py-1.5 text-left text-sm font-semibold text-ui-accent-soft-fg hover:bg-ui-surface-2'
+    'ui-focus -mx-2 block w-[calc(100%+1rem)] rounded-md px-2 py-1.5 text-left text-sm font-semibold text-ui-accent-soft-fg hover:bg-ui-surface-2'
   return (
     <MapPopover
       anchor={anchor}
@@ -146,7 +148,11 @@ export default function LinkPopover({
           )}
         </div>
       )}
-      {canEdit && <p className="mb-2 mt-1 text-xs text-ui-text-2">{labels.linkImpact}</p>}
+      {(canEdit || denied) && (
+        <p className="mb-2 mt-1 text-xs text-ui-text-2">
+          {canEdit ? labels.linkImpact : t(`dmap.reason.${denied}`)}
+        </p>
+      )}
       {canEdit ? (
         <label className="mb-1 block text-xs font-semibold text-ui-text-3">
           {labels.relation}
@@ -212,7 +218,11 @@ export default function LinkPopover({
             <p className="text-xs text-ui-text-2">{t('dmap.link.saveFirst')}</p>
           )}
           {kind === link.kind && reverseBlocked && (
-            <p className="text-xs text-ui-err">{t(`dmap.reason.${reverseBlocked}`)}</p>
+            <p
+              className={`text-xs ${['owner', 'locked'].includes(reverseBlocked) ? 'text-ui-text-2' : 'text-ui-err'}`}
+            >
+              {t(`dmap.reason.${reverseBlocked}`)}
+            </p>
           )}
         </div>
       )}
@@ -248,7 +258,7 @@ export default function LinkPopover({
           onClick={onDelete}
           disabled={!editable}
           data-testid="dm-pop-delete"
-          className="ui-focus mt-2 block w-full rounded-md px-2 py-1.5 text-left text-sm font-semibold text-ui-err hover:bg-ui-err-bg disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
+          className="ui-focus -mx-2 mt-2 block w-[calc(100%+1rem)] rounded-md px-2 py-1.5 text-left text-sm font-semibold text-ui-err hover:bg-ui-err-bg disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
         >
           {labels.unlink}
         </button>

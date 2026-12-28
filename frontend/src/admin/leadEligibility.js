@@ -1,42 +1,35 @@
 // ============================================================================
-//  leadEligibility.js — Proje lideri olabilecek kullanıcılar (saf).
-//  Sunucu (POST /api/admin/projects/:id/lead) etkin, admin olmayan her kullanıcıyı
-//  kabul eder; arayüz YALNIZ liderlik yapabilecek rolleri önerir: Proje Yöneticisi
-//  (`pm`) ya da `create_project` yeteneği açık roller. Seçici bu listeden beslenir.
+//  leadEligibility.js — Projeye yürütücü atanabilecek kişiler (saf).
+//  Sunucuyla (POST /api/admin/projects/:id/lead) aynı kural: Proje Yürütücüsü (`pm`)
+//  rolünü taşıyan etkin kişi. Seçici bu listeden beslenir.
 // ============================================================================
+import { roleKeysOf } from '../utils/roles.js'
 
-export function roleCanLead(role) {
-  if (!role) return false
-  if (role.key === 'admin') return false
-  return role.key === 'pm' || Boolean(role.permissions?.create_project?.enabled)
-}
-
-/** users: GET /admin/users · roles: GET /admin/system-roles */
-export function eligibleLeads(users, roles) {
-  const byKey = new Map((roles || []).map((r) => [r.key, r]))
-  return (users || []).filter((u) => {
-    if (!u.isActive || u.roleKey === 'admin') return false
-    // Rol listesi gelmediyse (yüklenemedi) yalnız pm kabul edilir.
-    const role = byKey.get(u.roleKey) || (u.roleKey === 'pm' ? { key: 'pm' } : null)
-    return roleCanLead(role)
+/** users: GET /admin/users */
+export const eligibleLeads = (users) =>
+  (users || []).filter((u) => {
+    const keys = roleKeysOf(u)
+    return u.isActive && keys.includes('pm') && !keys.includes('admin')
   })
-}
 
 /**
  * İlk kurulum kontrol listesi — canlı veriden (saf). Hepsi tamamsa `done`.
  *  passwordChanged : yönetici parolası değişti (mustChangePassword yok)
- *  leadUserExists  : proje lideri olabilecek en az bir kullanıcı var
- *  projectsHaveLead: lidersiz proje yok (hiç proje yoksa da tamam sayılır)
+ *  leadUserExists  : yeni proje açabilecek (rolü yalnız projesinden gelmeyen) bir yürütücü var
+ *  firstProject    : en az bir proje var (projeyi Proje Yürütücüsü açar)
+ *  assignLead      : yalnız yürütücüsüz proje varken listede
+ *  team            : en az bir projede yürütücüden başka üye var
  */
-export function setupChecklist({ currentUser, users, roles, projects }) {
+export function setupChecklist({ currentUser, users, projects }) {
   const passwordChanged = !currentUser?.mustChangePassword
-  const leadUserExists = eligibleLeads(users, roles).length > 0
+  const leadUserExists = eligibleLeads(users).some((u) => !(u.carriedRoleKeys || []).includes('pm'))
   const orphaned = (projects || []).filter((p) => p.orphaned)
-  const projectsHaveLead = orphaned.length === 0
   const items = [
     { key: 'password', done: passwordChanged },
     { key: 'leadUser', done: leadUserExists },
-    { key: 'assignLead', done: projectsHaveLead, count: orphaned.length },
+    { key: 'firstProject', done: (projects || []).length > 0 },
+    ...(orphaned.length ? [{ key: 'assignLead', done: false, count: orphaned.length }] : []),
+    { key: 'team', done: (projects || []).some((p) => p.memberCount > 1) },
   ]
   return { items, done: items.every((i) => i.done), orphaned }
 }

@@ -16,6 +16,7 @@
 //  her satirin neden duzenlenemeyecegini doner; yazma yolunun kodlariyla ayni.
 // ============================================================================
 import express from 'express';
+import { Prisma } from '@prisma/client';
 import { prisma, bad, wrap } from './chainCommon.js';
 import { currentClearance } from './access.js';
 import { userPermissions, permits, resolveRequestRole, allowedTypes } from './permissions.js';
@@ -29,6 +30,7 @@ import { shapeRows } from './queryRoutes.js';
 import { CONTENT_TRIGGER_FIELDS, ATTRIBUTE_TRIGGER_KEYS } from './versioning.js';
 import { TEST_CONTENT_FIELDS } from './testRuns.js';
 import { documentEditGrants, isDocumentCompleted } from './documentRounds.js';
+import { assertPlacementEdit } from './qdmsGuard.js';
 
 const MAX_IDS = 1000;
 
@@ -103,10 +105,37 @@ async function patchField(req, res, entity) {
 //  Toplu duzenlenebilirlik
 // ---------------------------------------------------------------------------
 /**
+ * Dokümandaki maddelerin yazma engeli: kimlik -> { code, message }. Kuralı yazma yolundaki denetim verir
+ * (qdmsGuard.assertPlacementEdit). Satır sayısından bağımsız tek sorgu. Kişinin göremediği doküman da
+ * engeldir, bu yüzden yanıtta dokümanın kodu ve adı yoktur.
+ */
+async function placementReasons(db, pid, entity, ids, userId) {
+  const out = new Map();
+  if (!ids.length) return out;
+  const item = Prisma.raw(entity === 'testcase' ? 'n."testCaseId"' : 'n."requirementId"');
+  const rows = await db.$queryRaw`
+    SELECT ${item} AS id, q.stage, d."ownerId", d.status, d."approvalCompletedAt"
+      FROM "DocumentNode" n
+      JOIN "Document" d ON d.id = n."documentId"
+      LEFT JOIN "QdmsProcess" q ON q."documentId" = d.id
+     WHERE n."projectId" = ${pid} AND ${item} = ANY(${ids}::text[])`;
+  for (const row of rows)
+    try {
+      assertPlacementEdit(row, userId);
+    } catch (e) {
+      if (!e?.code) throw e;
+      out.set(row.id, { code: e.code, message: e.message });
+    }
+  return out;
+}
+
+/**
  * @returns Array<{ id, editable, version, reasons: [{ code, message, ...extra }] }>
  * Sira girdi sirasidir; gorunmeyen / olmayan kimlik `NOT_FOUND` (gizli ile ayirt edilmez).
+ * `placement`: maddenin dokümanından gelen yazma engeli de nedenlere girer. Senaryo hesabı kaydetmeden
+ * denediği için bunu istemez.
  */
-export async function editabilityOf(req, pid, entity, ids, db = prisma) {
+export async function editabilityOf(req, pid, entity, ids, db = prisma, { placement = false } = {}) {
   if (entity === 'documentNode') return documentNodeEditability(req, pid, ids, db);
   const perms = await userPermissions(db, req);
   const level = currentClearance() ?? 1;
@@ -117,7 +146,8 @@ export async function editabilityOf(req, pid, entity, ids, db = prisma) {
   });
   const byId = new Map(rows.map((r) => [r.id, r]));
   const readable = rows.filter((r) => permits(perms, 'read', componentKeyOf(entity, r.type)));
-  const [locks, wfm, crBlocked, role] = await Promise.all([
+  const me = req.auth?.userId;
+  const [locks, wfm, crBlocked, role, placed] = await Promise.all([
     lockMap(
       db,
       pid,
@@ -132,8 +162,8 @@ export async function editabilityOf(req, pid, entity, ids, db = prisma) {
       readable.map((r) => r.id),
     ),
     resolveRequestRole(db, req).catch(() => null),
+    placementReasons(db, pid, entity, placement ? readable.map((r) => r.id) : [], me),
   ]);
-  const me = req.auth?.userId;
   // 07-belge-onayi: rol izni olmayan maddede belge hakki (duzenleyen / onaydaki onaylayan).
   const granted = await documentEditGrants(
     req,
@@ -151,7 +181,8 @@ export async function editabilityOf(req, pid, entity, ids, db = prisma) {
         reasons: [{ code: 'NOT_FOUND', message: 'Öğe bulunamadı.' }],
         fieldEditable: Object.fromEntries(CELL_FIELDS[entity].map((f) => [f, false])),
       };
-    const reasons = [];
+    // Yazma yolundaki sıra: önce maddenin dokümanı, sonra rol izni.
+    const reasons = placed.has(id) ? [placed.get(id)] : [];
     if (!permits(perms, 'write', componentKeyOf(entity, r.type)) && !granted.has(r.id))
       reasons.push({ code: 'PERMISSION_DENIED', message: 'Bu tipte öğeleri düzenleme yetkiniz yok.' });
     if (r.locked)
@@ -371,7 +402,7 @@ export function cellEditRouter() {
     const ids = [...new Set(raw.map((x) => String(x).trim()).filter(Boolean))];
     if (!ids.length) throw bad('ids zorunlu.', 400, 'INVALID_FIELD');
     if (ids.length > MAX_IDS) throw bad(`En fazla ${MAX_IDS} kimlik.`, 400, 'TOO_MANY_IDS');
-    const items = await editabilityOf(req, req.params.pid, entity, ids);
+    const items = await editabilityOf(req, req.params.pid, entity, ids, prisma, { placement: true });
     res.set('Cache-Control', 'no-store').json({
       entity,
       fields: CELL_FIELDS[entity],

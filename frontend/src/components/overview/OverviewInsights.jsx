@@ -1,25 +1,29 @@
+import Mark from '../common/Mark.jsx'
 import { useId, useRef, useState } from 'react'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { OVERVIEW_INSIGHTS_STRINGS } from '../../i18n/overviewInsightsKeys.js'
-import { formatDate, formatDateTime } from '../../utils/format.js'
+import { formatDateTime } from '../../utils/format.js'
 import { formatPercent } from '../../utils/percent.js'
+import { stageText } from '../spec/docStage.js'
 import { useReducedMotion } from './OverviewMotion.jsx'
 import {
   datesInRange,
   documentComparison,
+  dueDay,
   hasCount,
   METRICS,
   metricDelta,
   metricPercent,
   overviewHistory,
+  shortDay,
   sparklinePoints,
 } from './overviewCharts.js'
 
 const DOCUMENT_STATES = ['draft', 'inReview', 'completed', 'obsolete']
-const dayLabel = (day) => formatDate(day, { timeZone: 'UTC' })
-const quiet = 'text-sm text-ui-text-2'
+const dayLabel = shortDay
+const quiet = 'text-[13px] text-ui-text-2'
 const tableClass =
-  'w-full border-collapse text-left text-sm [&_td]:px-2 [&_td]:py-1.5 [&_th]:px-2 [&_th]:py-1.5'
+  'w-full border-collapse text-left text-[13px] [&_:is(td,th)]:px-3 [&_:is(td,th)]:py-1.5 [&_:is(td,th):first-child]:pl-0 [&_:is(td,th):last-child]:pr-0'
 const rowClass = 'border-b border-ui-line'
 
 function InsightPanel({ title, children, current }) {
@@ -30,7 +34,7 @@ function InsightPanel({ title, children, current }) {
       className="min-w-0 rounded-xl border border-ui-line bg-ui-surface p-4"
     >
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-        <h3 id={id} className="font-semibold text-ui-text">
+        <h3 id={id} className="text-[13px] font-semibold text-ui-text">
           {title}
         </h3>
         {current && <span className="text-xs text-ui-text-2">{current}</span>}
@@ -45,7 +49,7 @@ function DocName({ id, title, onNavigate }) {
   return (
     <button
       type="button"
-      className="ui-focus break-words text-left text-ui-accent underline underline-offset-2"
+      className="ui-focus break-words text-left text-ui-accent-soft-fg hover:underline"
       onClick={() => onNavigate('spec-document', new URLSearchParams({ doc: id }).toString())}
     >
       {title}
@@ -132,9 +136,11 @@ function History({ data, from, to, comparisonDay, t, number, signed, motion }) {
             {METRICS.map((metric) => {
               const delta = metricDelta(latest, baseline, metric)
               return (
-                <div key={metric} className="min-w-0 rounded-lg border border-ui-line p-2">
+                <div key={metric} className="min-w-0">
                   <h4 className="text-sm font-medium">{t(metric)}</h4>
-                  <p className="text-lg font-semibold tabular-nums">{number(latest[metric])}</p>
+                  <p className="text-[17px] font-semibold leading-6 tabular-nums">
+                    {number(latest[metric])}
+                  </p>
                   {delta !== null && (
                     <p className={quiet}>{t('delta', { value: signed.format(delta) })}</p>
                   )}
@@ -265,27 +271,27 @@ function DocumentStatus({ counts, t, number }) {
   )
 }
 
-function Approvals({ approvals, t, onNavigate, number }) {
+function Approvals({ approvals, t, translate, onNavigate, number }) {
   return (
     <InsightPanel title={t('approval')} current={t('now')}>
       {!approvals?.length ? (
         <p className={quiet}>{t('approvalEmpty')}</p>
       ) : (
         <ul className="divide-y divide-ui-line">
-          {approvals.map(({ documentId, title, total, decided, status }) => {
+          {approvals.map(({ documentId, title, total, decided, status, stage }) => {
             const percent = metricPercent(decided, total)
+            const unit = ['review', 'control'].includes(stage) ? 'responseCount' : 'approvalCount'
             const label =
               hasCount(total) && hasCount(decided)
-                ? t('approvalCount', { total: number(total), decided: number(decided) })
+                ? t(unit, { total: number(total), decided: number(decided) })
                 : t('unknown')
-            const statusLabel = status === 'open' ? 'inReview' : status
+            const state = status === 'open' ? 'inReview' : status
+            const statusLabel = DOCUMENT_STATES.includes(state) ? t(state) : t('unknown')
             return (
               <li key={documentId} className="py-2">
                 <div className="flex flex-wrap items-baseline justify-between gap-x-3 text-sm">
                   <DocName id={documentId} title={title} onNavigate={onNavigate} />
-                  <span className={quiet}>
-                    {DOCUMENT_STATES.includes(statusLabel) ? t(statusLabel) : t('unknown')}
-                  </span>
+                  <span className={quiet}>{stage ? stageText(stage, translate) : statusLabel}</span>
                 </div>
                 <p className={quiet}>{label}</p>
                 {percent !== null && (
@@ -316,7 +322,7 @@ function PendingChanges({ documents, total, t, number, onNavigate }) {
         <p className={quiet}>{t('pendingEmpty')}</p>
       ) : (
         <>
-          <p className="mb-1 text-lg font-semibold tabular-nums">{number(total)}</p>
+          <p className="mb-1 text-[17px] font-semibold leading-6 tabular-nums">{number(total)}</p>
           {pending.length > 0 && (
             <ul className="divide-y divide-ui-line text-sm">
               {pending.map(({ id, title, pendingChanges }) => (
@@ -426,7 +432,7 @@ function Activity({ rows, t, translate, onNavigate }) {
             return (
               <li key={id} className="text-sm">
                 <time className="block text-xs text-ui-text-2" dateTime={timestamp}>
-                  {formatDateTime(timestamp, { timeZone: 'UTC' })} UTC
+                  {formatDateTime(timestamp)}
                 </time>
                 <span className="block font-medium">
                   {actionLabel === key ? t('documentActivity') : actionLabel}
@@ -504,7 +510,7 @@ function DocumentComparison({ documents, approvals, onNavigate, t, number, perce
                             setSelected((current) => current.filter((item) => item !== id))
                           }
                         >
-                          ×
+                          <Mark>×</Mark>
                         </button>
                       </th>
                     ))}
@@ -534,7 +540,7 @@ function DocumentComparison({ documents, approvals, onNavigate, t, number, perce
                                 <button
                                   type="button"
                                   aria-label={label}
-                                  className="ui-focus text-ui-accent underline underline-offset-2"
+                                  className="ui-focus text-ui-accent-soft-fg hover:underline"
                                   onClick={() =>
                                     onNavigate(
                                       'spec-document',
@@ -598,8 +604,8 @@ export default function OverviewInsights({ data, from, to, comparisonDay, onNavi
     documents.map(({ id }) => id).sort(),
   ])
   return (
-    <section aria-labelledby={id} data-motion={motion} className="space-y-3">
-      <h2 id={id} className="text-lg font-semibold">
+    <section aria-labelledby={id} data-motion={motion} className="space-y-6">
+      <h2 id={id} className="text-sm font-semibold">
         {t('title')}
       </h2>
       <History
@@ -621,10 +627,16 @@ export default function OverviewInsights({ data, from, to, comparisonDay, onNavi
         number={number}
         percent={percent}
       />
-      <div className="grid gap-3 md:grid-cols-2">
+      <div className="grid gap-x-8 gap-y-6 md:grid-cols-2">
         <Targets data={data} t={t} percent={percent} />
         <DocumentStatus counts={data.counts} t={t} number={number} />
-        <Approvals approvals={data.approvals} t={t} number={number} onNavigate={onNavigate} />
+        <Approvals
+          approvals={data.approvals}
+          t={t}
+          translate={translate}
+          number={number}
+          onNavigate={onNavigate}
+        />
         <PendingChanges
           documents={documents}
           total={data.counts?.pendingChanges}
@@ -640,7 +652,7 @@ export default function OverviewInsights({ data, from, to, comparisonDay, onNavi
           onNavigate={onNavigate}
         />
         <Deadlines
-          rows={datesInRange(data.deadlines, 'dueAt', first, last)}
+          rows={datesInRange(data.deadlines, 'dueAt', first, last, dueDay)}
           t={t}
           onNavigate={onNavigate}
         />

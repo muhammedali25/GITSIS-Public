@@ -45,11 +45,24 @@ export function linkEndpoints({ requirements = [], testCases = [], glossary = []
 }
 
 /**
- * Mevcut bağ koparılabilir mi: bağ tipinin izni + kilitli uç yalnız proje liderine
- * (sunucudaki assertLinkPermission ve assertLockedLinkAllowed). Oturum bağlamı yoksa süzülmez.
+ * Bağ neden kaldırılamıyor: kaldırılabiliyorsa null. Sunucu nedeni bağ satırında `removeBlock` olarak
+ * verir ('permission' | 'approved' | 'owner' | 'stage'). `code`: üst maddesi belirlenen alt madde.
+ */
+export function removeBlockText(t, link, code = '') {
+  const block = link?.removeBlock
+  if (!block) return null
+  if (block === 'approved') return t('lw.reason.LOCKED_LINK')
+  return t(`lw.remove.${block}`, { code })
+}
+
+/**
+ * Mevcut bağ kaldırılabilir mi. Doküman sahipliği ve aşaması yalnız sunucuda bilindiği için
+ * `removeBlock` geçerlidir. Alan taşımayan satırda (yeni kurulan bağın yanıtı) bağ izni ve kilit
+ * sorulur. Oturum bağlamı yoksa süzülmez.
  */
 export function canUnlinkLink({ model, auth, link, endpoints }) {
   if (!auth) return true
+  if (link.removeBlock !== undefined) return !link.removeBlock
   const from = endpoints.get(link.fromId)
   const to = endpoints.get(link.toId)
   const locked = [from, to].some((e) => e && e.kind !== 'glossary' && e.node.locked)
@@ -69,4 +82,15 @@ export function canManageRequirementLinks({ model, can, row }) {
       return can('read', key) && can('link_verifies', key)
     })
   )
+}
+
+/**
+ * Maddenin panelinde "Bağlantı ekle" sunulsun mu. Onaylı ve kilitli maddeye yalnız Proje Yürütücüsü
+ * bağ ekler. Dokümanın aşaması kuralı değiştirmez, gerekçeyi sunucu sorar.
+ */
+export function canManageItemLinks({ model, can, row, kind = 'requirement', isProjectLead }) {
+  if (!row || (row.locked && !isProjectLead)) return false
+  if (kind !== 'test') return canManageRequirementLinks({ model, can, row })
+  const comp = componentKeyOf('testcase', row.type)
+  return can('read', comp) && can('link_verifies', comp)
 }

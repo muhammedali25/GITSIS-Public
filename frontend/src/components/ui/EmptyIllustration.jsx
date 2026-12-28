@@ -28,7 +28,7 @@ const PATHS = {
 
 export const ILLUSTRATIONS = Object.freeze(Object.keys(PATHS))
 
-export default function EmptyIllustration({ name = 'box', size = 44, className = '' }) {
+export default function EmptyIllustration({ name = 'box', size = 32, className = '' }) {
   const body = PATHS[name] || PATHS.box
   return (
     <svg
@@ -37,7 +37,7 @@ export default function EmptyIllustration({ name = 'box', size = 44, className =
       height={size}
       fill="none"
       stroke="currentColor"
-      strokeWidth="1.75"
+      strokeWidth="2.25"
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"

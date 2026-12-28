@@ -84,16 +84,19 @@ export function filterTrack(from, to, narrowing, returning) {
   return { from, to, delay, dur: FILTER_MS - delay, ease: spread }
 }
 
-const bottom = (p) => p.y + CARD_H * (p.s ?? 1)
+const bottom = (p) => p.y + (p.h ?? CARD_H) * (p.s ?? 1)
 const foldedAt = (p, offset = 0) => ({
   x: p.x + offset * (p.s ?? 1),
   y: bottom(p),
+  w: p.w,
+  h: p.h,
   s: 0.12,
   o: 0,
 })
 
 // Yerleşim üstten alta sıralı. Her çocuk yalnız kendi üstüne göre açılıp kapanır.
-// Önce dıştaki kardeşler yer açar. Kapanışta sıra tersine döner, yapraklar önce toplanır.
+// Önce üst satır, satırda önce dıştaki kardeşler yer açar. Kapanışta sıra tersine döner,
+// yapraklar önce toplanır.
 export function branchTrack({
   parent,
   start,
@@ -105,9 +108,10 @@ export function branchTrack({
   closing,
   groupOffset,
 }) {
-  const [i, count] = siblings || [1, 1]
+  const [i, count, line = 0] = siblings || [1, 1]
   const side = count > 1 ? (2 * i - count - 1) / (count - 1) : 0
-  const wave = count > 1 ? 54 * (1 - Math.abs(side)) + 14 * (side + 1) : 0
+  const wave =
+    (count > 1 ? 54 * (1 - Math.abs(side)) + 14 * (side + 1) : 0) + 18 * Math.min(line, 4)
   return {
     from: from || foldedAt(start, groupOffset),
     to: to || foldedAt(end, groupOffset),
@@ -162,6 +166,8 @@ const opacity = (o = 1) => (o >= 0.999 ? '' : String(Math.max(0, Math.round(o * 
 const mix = (from, to, e) => ({
   x: lerp(from.x, to.x, e),
   y: lerp(from.y, to.y, e),
+  w: to.w ?? from.w,
+  h: to.h ?? from.h,
   s: lerp(from.s ?? 1, to.s ?? 1, e),
   o: lerp(from.o ?? 1, to.o ?? 1, e),
 })
@@ -184,13 +190,14 @@ export const motionAllowed = () =>
 /**
  * Canlandırıcı. `nodeEl(key)`, `edgeEl(childKey)`: DOM öğesi (çizilmiyorsa null — atlanır).
  * run({ tracks, edges, rest, parentOf, onDone, continueLayout }):
- *   tracks: Map(key -> { from, to, delay?, dur?, ease? })  ({x,y,s?,o?} dünya birimi)
+ *   tracks: Map(key -> { from, to, delay?, dur?, ease? })  ({x,y,w,h,s?,o?} dünya birimi)
  *   edges : [{ parent, child }]  (anahtarlar) — en az bir ucu hareket eden bağlar
  *   rest  : (key) => {x,y} | null  hareket etmeyen ucun yeri
  *   parentOf: (key) => key | null  önceki hareket kesildiğinde çocuğun güncel üstü
  *   continueLayout: sürükleme iptalinde aynı yerleşimin hareketine dönüşü ekle
+ * onMotion(sürüyor): hareket başlarken ve son kare yazılırken çağrılır.
  */
-export function createAnimator({ nodeEl, edgeEl }) {
+export function createAnimator({ nodeEl, edgeEl, onMotion }) {
   let raf = 0
   let run = null
   const current = new Map() // key -> {x,y,s,o} (son yazılan ara değer)
@@ -235,6 +242,7 @@ export function createAnimator({ nodeEl, edgeEl }) {
     }
     const pos = (key) => r.tracks.get(key)?.to || r.rest(key)
     for (const e of r.edges) writeEdge(e, pos)
+    onMotion?.(false)
     r.onDone?.()
   }
 
@@ -244,7 +252,10 @@ export function createAnimator({ nodeEl, edgeEl }) {
     const r = run
     run = null
     if (r && snap) finish(r)
-    else current.clear()
+    else {
+      current.clear()
+      onMotion?.(false)
+    }
   }
 
   return {
@@ -296,6 +307,7 @@ export function createAnimator({ nodeEl, edgeEl }) {
         return
       }
       run = r
+      onMotion?.(true)
       // İlk kare hemen (boyamadan önce): başlangıç konumları.
       for (const [key, tr] of tracks) current.set(key, tr.from)
       sync()

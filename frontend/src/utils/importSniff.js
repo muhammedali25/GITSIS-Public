@@ -18,12 +18,12 @@ export const IMPORT_FLOWS = [
   'ai',
 ]
 
-const extOf = (name) => {
+export const extOf = (name) => {
   const i = String(name || '').lastIndexOf('.')
   return i < 0 ? '' : String(name).slice(i).toLowerCase()
 }
 
-const readBuffer = (file) =>
+export const readBuffer = (file) =>
   typeof file.arrayBuffer === 'function'
     ? file.arrayBuffer()
     : new Promise((resolve, reject) => {
@@ -50,17 +50,21 @@ async function inflateRaw(bytes) {
   return new Uint8Array(await new Response(stream).arrayBuffer())
 }
 
+/** Uç kayıt (EOCD, imza 0x06054b50) en çok 64 KB'lık not taşır, bu yüzden yalnız dosyanın sonunda aranır. */
+export const ZIP_TAIL = 65557
+
+/** Uç kaydın görünümdeki yeri (yoksa -1). */
+export function zipEnd(dv) {
+  for (let i = dv.byteLength - 22; i >= Math.max(0, dv.byteLength - ZIP_TAIL); i--)
+    if (dv.getUint32(i, true) === 0x06054b50) return i
+  return -1
+}
+
 /** ZIP içinden tek bir girdinin ham baytları (yoksa null). */
 export async function readZipEntry(buffer, wanted) {
   const u8 = new Uint8Array(buffer)
   const dv = new DataView(buffer)
-  // Uç kayıt (EOCD) imzası 0x06054b50: dosyanın son 64 KB'ında geriye doğru aranır.
-  let eocd = -1
-  for (let i = u8.length - 22; i >= Math.max(0, u8.length - 65557); i--)
-    if (dv.getUint32(i, true) === 0x06054b50) {
-      eocd = i
-      break
-    }
+  const eocd = zipEnd(dv)
   if (eocd < 0) return null
   const count = dv.getUint16(eocd + 10, true)
   let at = dv.getUint32(eocd + 16, true)

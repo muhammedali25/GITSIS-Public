@@ -11,7 +11,9 @@
 //  calissin diye).
 // ============================================================================
 import * as api from './apiClient.js'
-import { CSRF_HEADERS, takeLegacyRefreshToken } from './sessionStore.js'
+import { CSRF_HEADERS, readProfile, takeLegacyRefreshToken } from './sessionStore.js'
+
+let pendingMe = null
 
 // Issue #101: sistem rol anahtari icin kanonik kaynak. AuthContext
 // `roleKey === 'pm' || role === PM_ROLE` ile PM tespiti yapar.
@@ -123,8 +125,17 @@ export async function changePassword(currentPassword, newPassword) {
 }
 
 /** Oturumdaki kullanici + sistem yetenekleri: { ..., capabilities: { createProject, admin } }. */
-export async function getMe() {
-  return api.get('/auth/me')
+export function getMe() {
+  // Açılışta birkaç bileşen aynı anda sorar. Süren istek aynı kullanıcı için paylaşılır.
+  const actor = readProfile()?.id ?? null
+  if (pendingMe?.actor === actor) return pendingMe.request
+  const entry = { actor, request: api.get('/auth/me') }
+  pendingMe = entry
+  const done = () => {
+    if (pendingMe === entry) pendingMe = null
+  }
+  entry.request.then(done, done)
+  return entry.request
 }
 
 /** Adım 10 (16 §2): oturumun okuyabildiği parola politikası (zorunlu değiştirme ekranı dahil). */

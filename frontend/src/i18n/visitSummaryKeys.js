@@ -32,6 +32,14 @@ const ROWS = [
   ['visit.details', 'Son değişiklikleri göster', 'Show recent updates'],
   ['visit.changedItems', 'Değişen gereksinim ve testler', 'Changed requirements and tests'],
   ['visit.awaitingSignature', 'İmzanız bekleniyor', 'Awaiting your signature'],
+  ['visit.documents', 'Yeni ve değişen dokümanlar', 'New and changed documents'],
+  ['visit.docNew', 'oluşturdu', 'created'],
+  ['visit.docChanged', 'değiştirdi', 'changed'],
+  [
+    'visit.scope',
+    'Başkalarının oluşturduğu veya değiştirdiği dokümanlar ile size ait, izlediğiniz veya size atanan maddelerdeki değişiklikler. Yeni Baseline kayıtlarının tümü dahildir.',
+    'Documents others created or changed, and changes to items you own, follow or are assigned to. All new baselines are included.',
+  ],
 ]
 
 export const VISIT_SUMMARY_STRINGS = {

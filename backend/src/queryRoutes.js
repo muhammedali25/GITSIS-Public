@@ -27,6 +27,9 @@ import { getWorkflowModel } from './workflowRoutes.js';
 import { effectiveState } from './workflow.js';
 import { STATUS, VERIFICATION_STATUSES } from './constants.js';
 import { fold } from './textFold.js';
+import { documentStatusOf, documentStatusSql } from './documentStatus.js';
+import { qdmsGuardsFor } from './qdmsGuard.js';
+import { TAD_RICH } from './tadRich.js';
 import { filterReadableTypes } from './documentTypeAccess.js';
 import {
   QueryError,
@@ -538,7 +541,7 @@ function checkResolved(node, ctx, resolved, warnings) {
   if (node.kind === 'pred') {
     const lt = node.p.key === 'linked' ? node.args[0] : node.p.key === 'linkedTo' ? node.args[1] : null;
     if (lt && !resolved.linkTypes.get(lt.value))
-      throw new QueryError('QUERY_BAD_VALUE', `Bilinmeyen bağ tipi: "${lt.value}".`, {
+      throw new QueryError('QUERY_BAD_VALUE', `Bilinmeyen bağlantı türü: "${lt.value}".`, {
         position: lt.pos,
         length: lt.end - lt.pos,
         found: lt.value,
@@ -636,7 +639,7 @@ function orderSql(ctx, sortRaw) {
       break;
     case 'verification':
     case 'status':
-      expr = R('e.status');
+      expr = ctx.entity === 'document' ? documentStatusSql(R('e')) : R('e.status');
       break;
     case 'approval':
       expr = R('e."approvalStatus"');
@@ -822,7 +825,13 @@ export async function shapeRows(entity, pid, ids, req) {
       include: { component: { select: { id: true, name: true } } },
     }),
   );
-  return docs.map((d) => documentView(d, { componentName: d.component?.name ?? null }));
+  const guards = await qdmsGuardsFor(prisma, ids);
+  return docs.map((d) =>
+    documentView(d, {
+      componentName: d.component?.name ?? null,
+      displayStatus: documentStatusOf(d, guards.get(d.id)),
+    }),
+  );
 }
 
 /** columns: ['text_id','title','attr:priority', ...] -> satirlar bu anahtarlara indirgenir (id her zaman). */
@@ -1212,6 +1221,7 @@ export function queryRouter() {
             const table = R(`"${TABLE[entity]}"`);
             const rows = await prisma.$queryRaw`SELECT DISTINCT (e.attributes ->> ${attrKey}) AS v FROM ${table} e
               WHERE ${baseWhere(ctx)} AND e.attributes ? ${attrKey} AND jsonb_typeof(e.attributes -> ${attrKey}) IN ('string','number','boolean')
+                AND NOT starts_with(e.attributes ->> ${attrKey}, ${TAD_RICH})
               LIMIT 200`;
             values = rows.filter((x) => x.v != null && x.v !== '').map((x) => ({ value: x.v }));
           }

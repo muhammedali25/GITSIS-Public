@@ -220,7 +220,7 @@ export async function setProjectCodePrefix(
   prisma,
   projectId,
   codePrefix,
-  { migrateExisting = false, actor = null } = {},
+  { migrateExisting = false, actor = null, authorizeMigration } = {},
 ) {
   const clean = String(codePrefix ?? '').trim();
   if (!clean) throw Object.assign(new Error('Kod öneki boş olamaz.'), { status: 400 });
@@ -236,6 +236,7 @@ export async function setProjectCodePrefix(
 
   return prisma.$transaction(async (tx) => {
     await lockProject(tx, projectId);
+    if (migrateExisting) await authorizeMigration?.(tx);
     const project = await tx.project.update({ where: { id: projectId }, data: { codePrefix: clean } });
     if (!migrateExisting) return { project, renamed: 0, skipped: 0 };
     const { stats, plan } = await planMigration(tx, project);

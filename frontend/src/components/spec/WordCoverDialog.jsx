@@ -15,23 +15,21 @@ import { emitNotice } from '../../utils/notify.js'
 import Modal from '../common/Modal.jsx'
 import { Button, Field, Input, Select } from '../ui/index.js'
 import { BoundCoverFields, NumberingFields, TemplateFields } from './WordCoverFields.jsx'
+import { RevisionSummary, SavedContent } from './CoverRevision.jsx'
+import { translate } from '../../i18n/translate.js'
+import { windowTitle } from '../../utils/uiHeading.js'
 
 function coverError(error, view, stale, en, t) {
   if (!view)
-    return en
-      ? 'Cover details are unavailable for this document or your access level.'
-      : 'Bu doküman veya erişim düzeyi için kapak bilgileri kullanılamıyor.'
-  if (stale)
-    return en
-      ? 'The document or your access changed. Reopen cover details.'
-      : 'Belge veya yetkiniz değişti. Kapak bilgilerini yeniden açın.'
+    return translate('spec.s.coverDetailsAreUnavailableForThis', undefined, en ? 'en' : 'tr')
+  if (stale) return translate('spec.s.theDocumentOrYourAccessChanged', undefined, en ? 'en' : 'tr')
   if (error.code === 'TDK28_INVALID') return t('tpl.err.TDK28_INVALID')
   if (error.code === 'WORD_COVER_PERIOD')
-    return en ? 'Check the reporting period dates.' : 'Rapor döneminin tarihlerini kontrol edin.'
+    return translate('spec.s.checkTheReportingPeriodDates', undefined, en ? 'en' : 'tr')
   if (error.code === 'WORD_COVER_FORMAT') return t('tpl.err.TDK_SOURCE')
   if (error.code === 'WORD_COVER_INVALID')
-    return en ? 'Check the cover field values.' : 'Kapak alanlarındaki değerleri kontrol edin.'
-  return error.message || (en ? 'Cover details unavailable.' : 'Kapak bilgilerine erişilemedi.')
+    return translate('spec.s.checkTheCoverFieldValues', undefined, en ? 'en' : 'tr')
+  return error.message || translate('spec.s.coverDetailsUnavailable', undefined, en ? 'en' : 'tr')
 }
 
 function signerNames(ids, members) {
@@ -43,8 +41,7 @@ function signerNames(ids, members) {
 }
 
 function CoverFacts({ doc, view, process, members, editNumber }) {
-  const { lang, t } = useLang()
-  const en = lang === 'en'
+  const { t } = useLang()
   // Only use participants already visible to this reader. Never infer signatures from a role.
   const managed = process?.managed || doc.rights?.qdmsManaged
   const approvers = managed
@@ -52,17 +49,24 @@ function CoverFacts({ doc, view, process, members, editNumber }) {
     : signerNames(doc.approverIds, members)
   const date = view.configurationDate && new Date(view.configurationDate)
   const facts = [
-    [en ? 'Project' : 'Proje', view.projectName],
-    [en ? 'Document title' : 'Doküman başlığı', view.documentTitle],
-    [en ? 'Official document no.' : 'Resmî doküman no', view.documentNumber, editNumber],
-    [en ? 'Prepared by (owner)' : 'Hazırlayan (doküman sahibi)', doc.ownerName],
-    [en ? 'Reviewer' : 'Gözden geçiren', signerNames(process?.reviewerIds, process?.members)],
-    [en ? 'Controller' : 'Kontrol eden', signerNames(process?.controllerIds, process?.members)],
-    [en ? 'Approver' : 'Onaylayan', approvers],
-    [en ? 'Version' : 'Sürüm', process?.versionLabel || doc.versionLabel],
+    [t('spec.s.project'), view.projectName],
+    [t('spec.s.documentTitleLabel'), view.documentTitle],
+    [t('spec.s.officialDocumentNo'), view.documentNumber, editNumber],
+    [t('spec.s.preparedByOwner'), doc.ownerName],
+    [t('spec.s.assignedReviewer'), signerNames(process?.reviewerIds, process?.members)],
+    [t('spec.s.assignedController'), signerNames(process?.controllerIds, process?.members)],
+    [t('spec.s.assignedApprover'), approvers],
     [
-      en ? 'Configuration date' : 'Konfigürasyon tarihi',
-      date && Number.isFinite(date.getTime()) && formatDate(date, { timeZone: 'Europe/Istanbul' }),
+      t('spec.s.version'),
+      process?.versionLabel || view.savedContent?.versionLabel || doc.versionLabel,
+    ],
+    [
+      t('spec.s.configurationDate'),
+      date && Number.isFinite(date.getTime())
+        ? formatDate(date, { timeZone: 'Europe/Istanbul' })
+        : view.savedContent?.status === 'draft'
+          ? t('spec.s.pendingInDraft')
+          : null,
     ],
   ]
   return (
@@ -92,6 +96,10 @@ export default function WordCoverDialog({
   readOnly = false,
   onClose,
   onProperties,
+  actor,
+  suggestedFormat,
+  suggestedLanguage,
+  onSaved,
 }) {
   const { lang, t } = useLang()
   const en = lang === 'en'
@@ -107,12 +115,16 @@ export default function WordCoverDialog({
   const [retry, setRetry] = useState(0)
   useEffect(() => {
     const id = ++request.current
+    const controller = new AbortController()
     setView(null)
     setForm(null)
     setSaving(false)
     setError(null)
     setDrafts({})
-    getWordCover(projectId, documentId).then(
+    getWordCover(projectId, documentId, {
+      signal: controller.signal,
+      expectedActorId: actor,
+    }).then(
       (response) => {
         if (id !== request.current) return
         const data = resolveCover(response, purposeKey)
@@ -122,8 +134,27 @@ export default function WordCoverDialog({
         }
         const kind = numberingKind(data, purpose)
         const initial = coverDraft(data, kind)
-        setView({ ...data, kind, initial })
-        setForm(initial)
+        // A suggestion is only a draft in the dialog. Never substitute it
+        // for a saved format or reinterpret language-specific cover data.
+        const draft = { ...initial }
+        if (
+          data.canEdit &&
+          !readOnly &&
+          !data.purposeKey &&
+          !initial.format &&
+          data.formats.includes(suggestedFormat) &&
+          !Object.keys(data.wordCover.details || {}).length
+        ) {
+          draft.format = suggestedFormat
+          if (
+            ['tr', 'en'].includes(suggestedLanguage) &&
+            !initial.documentTitle &&
+            !initial.projectName
+          )
+            draft.language = suggestedLanguage
+        }
+        setView({ ...data, kind, initial, presented: draft })
+        setForm(draft)
       },
       (err) => {
         if (id === request.current) setError(err || { status: 500 })
@@ -131,12 +162,26 @@ export default function WordCoverDialog({
     )
     return () => {
       request.current++
+      controller.abort()
     }
-  }, [projectId, documentId, purpose, purposeKey, retry])
+  }, [
+    projectId,
+    documentId,
+    purpose,
+    purposeKey,
+    retry,
+    actor,
+    suggestedFormat,
+    suggestedLanguage,
+    readOnly,
+  ])
 
   const canEdit = view?.canEdit && !readOnly
-  const dirty = form && JSON.stringify(form) !== JSON.stringify(view.initial)
-  const pending = Boolean(dirty || saving || Object.keys(drafts).length)
+  const value = form && JSON.stringify(form)
+  const dirty = form && value !== JSON.stringify(view.initial)
+  // An untouched suggestion can be saved or dismissed without a discard prompt.
+  const edited = dirty && value !== JSON.stringify(view.presented)
+  const pending = Boolean(edited || saving || Object.keys(drafts).length)
   const { requestClose, dialog } = useUnsavedGuard({ open: true, dirty: pending, onClose })
   const incompatible = form?.format && !view.formats.includes(form.format)
   const invalidPeriod = form?.format === 'tdk38' && !hasReportPeriod(form.details)
@@ -169,12 +214,19 @@ export default function WordCoverDialog({
     const id = request.current
     setSaving(true)
     try {
-      await saveWordCover(projectId, documentId, view.revision, form)
+      await saveWordCover(
+        projectId,
+        documentId,
+        view.revision,
+        form,
+        actor ? { expectedActorId: actor } : undefined,
+      )
       if (id !== request.current) return
       emitNotice('toast.raw', 'success', {
-        text: en ? 'Cover details saved.' : 'Kapak bilgileri kaydedildi.',
+        text: t('spec.s.coverDetailsSaved'),
       })
       onClose()
+      onSaved?.({ format: form.format, language: form.language })
     } catch (err) {
       if (id !== request.current) return
       setError(err)
@@ -182,16 +234,15 @@ export default function WordCoverDialog({
     }
   }
   const fields = [
-    ['contractName', en ? 'Contract name' : 'Sözleşme adı', 300],
-    ['contractNumber', en ? 'Contract number' : 'Sözleşme no', 100],
-    ['cdrl', en ? 'CDRL / Deliverable no.' : 'SDİL / Çıktı No', 100],
+    ['contractName', t('spec.s.contractName'), 300],
+    ['contractNumber', t('spec.s.contractNumber'), 100],
+    ['cdrl', t('spec.s.cdrlDeliverableNo'), 100],
   ]
-  if (form?.format === 'tdk22')
-    fields.push(['reportNumber', en ? 'TDK 22 report no.' : 'TDK 22 rapor no', 100])
+  if (form?.format === 'tdk22') fields.push(['reportNumber', t('spec.s.tdk22ReportNo'), 100])
   if (form?.language === 'en') {
     fields.push(
-      ['projectName', en ? 'English project name' : 'İngilizce proje adı', 300, view.projectName],
-      ['documentTitle', en ? 'English title' : 'İngilizce başlık', 300, view.documentTitle],
+      ['projectName', t('spec.s.englishProjectName'), 300, view.projectName],
+      ['documentTitle', t('spec.s.englishTitleLabel'), 300, view.documentTitle],
     )
   }
 
@@ -199,24 +250,25 @@ export default function WordCoverDialog({
     <Modal
       open
       persistent
+      guarded
       dirty={pending}
       onClose={() => !saving && requestClose()}
-      title={en ? 'Cover details' : 'Kapak Bilgileri'}
+      title={windowTitle(t('spec.s.coverDetails'))}
       subtitle={doc.code}
       maxWidth="max-w-3xl"
       footer={
         <>
+          {canEdit && (
+            <Button variant="primary" loading={saving} disabled={disabled} onClick={save}>
+              {t('spec.s.save')}
+            </Button>
+          )}
+          {!view && error && (
+            <Button onClick={() => setRetry((n) => n + 1)}>{t('spec.s.retry2')}</Button>
+          )}
           <Button disabled={saving} onClick={requestClose}>
             {t(pending ? 'common.cancel' : 'common.close')}
           </Button>
-          {!view && error && (
-            <Button onClick={() => setRetry((n) => n + 1)}>{en ? 'Retry' : 'Yeniden dene'}</Button>
-          )}
-          {canEdit && (
-            <Button variant="primary" loading={saving} disabled={disabled} onClick={save}>
-              {en ? 'Save' : 'Kaydet'}
-            </Button>
-          )}
         </>
       }
     >
@@ -225,7 +277,7 @@ export default function WordCoverDialog({
         data-unsaved-draft={pending}
         data-gate-free=""
       >
-        {!view && !error && <p role="status">{en ? 'Loading…' : 'Yükleniyor…'}</p>}
+        {!view && !error && <p role="status">{t('spec.s.loading')}</p>}
         {view && form && (
           <>
             <CoverFacts
@@ -235,15 +287,17 @@ export default function WordCoverDialog({
               members={members}
               editNumber={canEdit && !pending && !stale && onProperties}
             />
+            <SavedContent saved={view.savedContent} />
+            {suggestedFormat && canEdit && !view.purposeKey && (
+              <p className="rounded-md bg-ui-accent-soft p-2 text-ui-accent-soft-fg">
+                {t('spec.s.saveUpdatesTheCoverReviewThe')}
+              </p>
+            )}
             {!canEdit && (
               <p role="status">
                 {view.reason === 'WORD_COVER_SETUP'
-                  ? en
-                    ? 'Saving requires a database update.'
-                    : 'Kayıt için veritabanı güncellemesi gerekiyor.'
-                  : en
-                    ? 'Only the project lead or document owner can edit a writable draft.'
-                    : 'Yalnızca proje yürütücüsü veya doküman sahibi düzenlemeye açık taslakta değişiklik yapabilir.'}
+                  ? t('spec.s.savingRequiresADatabaseUpdate')
+                  : t('spec.s.onlyTheProjectLeadOrDocument')}
               </p>
             )}
             <fieldset disabled={!canEdit || saving || stale} className="grid gap-3 sm:grid-cols-2">
@@ -252,10 +306,8 @@ export default function WordCoverDialog({
               ) : (
                 <>
                   <Field
-                    label={en ? 'Document language' : 'Doküman dili'}
-                    help={
-                      en ? 'Independent of the interface language.' : 'Arayüz dilinden bağımsızdır.'
-                    }
+                    label={t('spec.s.documentLanguage')}
+                    help={t('spec.s.independentOfTheInterfaceLanguage')}
                   >
                     <Select value={form.language} onChange={change('language')}>
                       <option value="tr">Türkçe</option>
@@ -263,21 +315,14 @@ export default function WordCoverDialog({
                     </Select>
                   </Field>
                   <Field
-                    label={en ? 'Configuration output template' : 'Konfigürasyon çıktı şablonu'}
+                    label={t('spec.s.configurationOutputTemplate')}
                     className="min-w-0"
                     help={
                       !view.formats.length
-                        ? en
-                          ? 'No compatible template available.'
-                          : 'Uygun şablon bulunamadı.'
+                        ? t('spec.s.noCompatibleTemplateAvailable')
                         : form.format && !incompatible && t(`tpl.source.${form.format}.hint`)
                     }
-                    error={
-                      incompatible &&
-                      (en
-                        ? 'Select a compatible template or clear the selection.'
-                        : 'Uygun bir şablon seçin veya seçimi kaldırın.')
-                    }
+                    error={incompatible && t('spec.s.selectACompatibleTemplateOrClear')}
                   >
                     <Select
                       value={form.format}
@@ -286,9 +331,7 @@ export default function WordCoverDialog({
                       }
                       onChange={changeFormat}
                     >
-                      <option value="">
-                        {en ? 'Default Word profile' : 'Varsayılan Word profili'}
-                      </option>
+                      <option value="">{t('spec.s.defaultWordProfile')}</option>
                       {incompatible && (
                         <option disabled value={form.format}>
                           {form.format}
@@ -309,17 +352,35 @@ export default function WordCoverDialog({
                     value={form[key] || ''}
                     onChange={change(key)}
                     maxLength={maxLength}
-                    placeholder={fallback || (en ? 'Optional' : 'İsteğe bağlı')}
+                    placeholder={fallback || t('spec.s.optional')}
                   />
                 </Field>
               ))}
               {Object.keys(drafts).length > 0 && (
                 <p role="status" className="text-xs text-ui-warn sm:col-span-2">
-                  {en
-                    ? 'Other templates have unsaved edits. Switch back to review them. Only the selected template’s fields will be saved.'
-                    : 'Başka şablonlarda kaydedilmemiş değişiklikler var. İncelemek için o şablona dönün. Yalnızca seçili şablonun alanları kaydedilir.'}
+                  {t('spec.s.otherTemplatesHaveUnsavedEditsSwitch')}
                 </p>
               )}
+              {view.savedContent?.versionLabel &&
+                (form.format || form.changeSummary) &&
+                !incompatible && (
+                  <RevisionSummary
+                    key={JSON.stringify([
+                      projectId,
+                      documentId,
+                      actor,
+                      view.revision,
+                      form.language,
+                      form.format,
+                    ])}
+                    projectId={projectId}
+                    documentId={documentId}
+                    language={form.language}
+                    canEdit={canEdit && !stale}
+                    value={form.changeSummary}
+                    onChange={(changeSummary) => update({ changeSummary })}
+                  />
+                )}
               {form.details && !incompatible && (
                 <TemplateFields
                   key={form.format}
@@ -341,9 +402,7 @@ export default function WordCoverDialog({
               )}
             </fieldset>
             <p className="text-xs text-ui-text-3">
-              {en
-                ? 'Word downloads automatically use the saved template. TDK downloads are previews. The official file is generated at configuration.'
-                : 'Word çıktısı kayıtlı şablonu otomatik kullanır. İndirilen TDK dosyaları taslak önizlemedir. Resmî dosya konfigürasyon sırasında oluşturulur.'}
+              {t('spec.s.wordDownloadsAutomaticallyUseTheSaved')}
             </p>
           </>
         )}

@@ -41,6 +41,7 @@ import DuplicateDialog from '../components/common/DuplicateDialog.jsx'
 import ViewExcelMenu from '../components/common/ViewExcelMenu.jsx'
 import DocScopeBar from '../components/common/DocScopeBar.jsx'
 import { useDocumentScope } from '../hooks/useDocumentScope.js'
+import { ownerBlockOf } from '../utils/docTable.js'
 import VerifyingTestDialog from '../components/tests/VerifyingTestDialog.jsx'
 import { usePlannedMethods } from '../components/spec/useSpecResources.js'
 import useCellCommit from '../hooks/useCellCommit.js'
@@ -78,7 +79,7 @@ import { reqPageConfig } from '../utils/pageConfig.js'
 import useDataModel from '../hooks/useDataModel.js'
 import { requirementsOfComponent } from '../utils/componentNav.js'
 import { componentKeyOf } from '../utils/permissions.js'
-import { canManageRequirementLinks } from '../utils/linkPermissions.js'
+import { canManageItemLinks } from '../utils/linkPermissions.js'
 import { getModel } from '../utils/dataModelStore.js'
 import { errorText } from '../utils/errors.js'
 import QuickAdd from '../components/common/QuickAdd.jsx'
@@ -278,13 +279,16 @@ export default function Hierarchy({
   const canDeleteRow = (r) => can('delete', keyOfRow(r))
   const canLinksRow = (r) => can('link_satisfies', keyOfRow(r))
   // Tek tek bağ ekle/kopar: üç bağ izninden biri yeter (form her hedefi ayrıca süzer); toplu bağ karşılama iznindedir.
-  const canManageAnyLinkRow = (r) => canManageRequirementLinks({ model: getModel(), can, row: r })
+  // Onaylı maddeye yalnız Proje Yürütücüsü bağ ekler (doküman ekranındaki panelle aynı kural).
+  const canManageAnyLinkRow = (r) =>
+    canManageItemLinks({ model: getModel(), can, row: r, isProjectLead })
   const canAddChildRow = (r) =>
     (!r.locked || isProjectLead) &&
     can('manage_documents') &&
     can('link_satisfies', 'req-system') &&
     model.primaryChildTypes(r.type).includes(model.authoringType('requirement', can))
   const canMoveRow = (r) => Boolean(parentTypeOf(r.type)) && canEditRow(r)
+  const ownerBlockFor = (r) => ownerBlockOf(dscope.placementFor(r), currentUser?.id, t)
   // 2b-2: çoğaltma = aynı tipte yeni gereksinim ekleme izni; doğrulayan test = test ekleme + doğrulama bağı izni.
   const canDuplicateRow = (r) => can('add_requirement', keyOfRow(r))
   const canVerifyingTestRow = (r) => {
@@ -574,6 +578,7 @@ export default function Hierarchy({
             key: 'move',
             label: t('tree.move'),
             disabled: Boolean(panelRow.locked),
+            closedBy: 'move',
             onSelect: () => setMoveRow(panelRow),
           },
           canDeleteRow(panelRow) && {
@@ -581,6 +586,7 @@ export default function Hierarchy({
             label: panelRow.locked ? t('tbl.lockedAction') : t('tbl.delete'),
             danger: true,
             disabled: Boolean(panelRow.locked),
+            closedBy: 'edit',
             onSelect: () => handleDelete(panelRow),
           },
         ].filter(Boolean)
@@ -601,6 +607,7 @@ export default function Hierarchy({
         verificationState={verificationFor(panelRow)?.state}
         canEdit={canEditRow(panelRow) && !panelRow.locked}
         onEdit={openEdit}
+        ownerBlock={ownerBlockFor(panelRow)}
         canManageLinks={canManageAnyLinkRow(panelRow)}
         onOpenLinked={openLinkedInPanel}
         onImpact={setImpactRow}
@@ -635,7 +642,12 @@ export default function Hierarchy({
           <DocScopeBar scope={dscope} selectedId={viewRow?.id} projectId={projectId} />
         </ChipsGuard>
         {canAdd && (
-          <Button variant="primary" onClick={openCreate} data-testid="add-requirement">
+          <Button
+            variant="soft"
+            onClick={openCreate}
+            data-testid="add-requirement"
+            data-icon-only=""
+          >
             <IconPlus size={16} /> {addLabel}
           </Button>
         )}
@@ -664,7 +676,16 @@ export default function Hierarchy({
     <>
       <BulkActionBar
         count={sel.count}
-        onDelete={bulkAllowed(canDeleteRow) ? handleBulkDelete : undefined}
+        note={
+          bulkAllowed(canDeleteRow) && selectedRows.some(ownerBlockFor)
+            ? t('tbl.ownerOnlyBulk')
+            : null
+        }
+        onDelete={
+          bulkAllowed(canDeleteRow) && !selectedRows.some(ownerBlockFor)
+            ? handleBulkDelete
+            : undefined
+        }
         onLink={bulkAllowed(canLinksRow) ? () => setBulkLinkOpen(true) : undefined}
         onAssign={bulkAllowed(canEditRow) ? () => setBulkAssignOpen(true) : undefined}
         onEdit={bulkAllowed(canEditRow) ? () => setBulkEditOpen(true) : undefined}
@@ -726,6 +747,7 @@ export default function Hierarchy({
         canAddChildRow={canAddChildRow}
         onMove={panelMode ? undefined : setMoveRow}
         canMoveRow={canMoveRow}
+        ownerBlockFor={ownerBlockFor}
         cellEdit={{
           entityType: 'requirement',
           methods: plannedMethods,
@@ -920,6 +942,7 @@ export default function Hierarchy({
         open={Boolean(viewRow) && !panelMode}
         row={viewRow}
         canWrite={Boolean(viewRow) && canEditRow(viewRow)}
+        ownerBlock={ownerBlockFor(viewRow)}
         showStatus={false}
         showVerification
         showHistory
@@ -977,7 +1000,7 @@ export default function Hierarchy({
     <div className={panelMode ? 'flex h-full min-h-0 flex-col' : 'space-y-4'}>
       {panelMode ? (
         <>
-          <div className="space-y-2.5 px-4 pb-2 pt-3 sm:px-5">
+          <div className="gx-list-head space-y-2.5 px-4 pb-2 pt-3 sm:px-5">
             {v2Header}
             {queryBlock}
             <div className="flex flex-wrap items-center gap-2">
@@ -1009,6 +1032,7 @@ export default function Hierarchy({
                 onRowLayout={vw.setRowLayout}
                 onSave={vw.update}
                 onSaveAs={vw.saveAs}
+                onRename={vw.rename}
                 onMakeDefault={vw.makeDefault}
                 onDelete={vw.remove}
                 canShare={isProjectLead}
@@ -1022,7 +1046,7 @@ export default function Hierarchy({
             resizeLabel={t('shell.panel.resize')}
           >
             <div className="flex h-full min-h-0 flex-col">
-              <div className="space-y-2 px-4 sm:px-5">{bulkBlock}</div>
+              <div className="gx-list-note space-y-2 px-4 sm:px-5">{bulkBlock}</div>
               <div ref={tq.tableRef} className="min-h-0 flex-1 border-t border-ui-line">
                 {tableBlock}
               </div>
@@ -1123,6 +1147,7 @@ export default function Hierarchy({
               onRowLayout={vw.setRowLayout}
               onSave={vw.update}
               onSaveAs={vw.saveAs}
+              onRename={vw.rename}
               onMakeDefault={vw.makeDefault}
               onDelete={vw.remove}
               canShare={isProjectLead}

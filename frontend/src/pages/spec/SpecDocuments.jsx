@@ -1,3 +1,5 @@
+import Mark from '../../components/common/Mark.jsx'
+import SortMark from '../../components/common/SortMark.jsx'
 import HeadingHelp from '../../components/common/HeadingHelp.jsx'
 // ============================================================================
 //  SpecDocuments.jsx — "Şartname ve Belgeler" ana sayfası. İki görünüm:
@@ -9,29 +11,37 @@ import HeadingHelp from '../../components/common/HeadingHelp.jsx'
 //  "Yeni belge" her görünümde tek yerdedir: haritada araç kümesinde, listede sayfa başında.
 //  İkisinde de: belgesiz madde sayısı uyarısı, belgesiz gereksinim / testler ve
 //  "bir belgeye yerleştir" (tek yerleştirme yeri), açılış sayfası tercihi. Veri: /spec-documents, /document-types, /spec-documents/unfiled
-//  (sözleşme §1–§2). Görünüm: adresteki `?view=diagram|list|network`, yoksa kullanıcı tercihi.
+//  (sözleşme §1–§2). Görünüm: adresteki `?view=diagram|list`, yoksa kullanıcı tercihi.
 // ============================================================================
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { BAR_ICONS, VIEW_ICONS } from '../../components/common/actionIcons.js'
+import { useGrow } from '../../utils/morph.js'
+import { flushSync } from 'react-dom'
 import { useInRouterContext, useSearchParams } from 'react-router-dom'
 import { useApp } from '../../context/AppContext.jsx'
 import { useAuth } from '../../context/AuthContext.jsx'
+import { canLeadTransferOwnership, ownerNameOf } from '../../utils/documentOwnership.js'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { moveToBin } from '../../utils/navigationMotion.js'
 import { recordLabel } from '../../utils/format.js'
+import WaitingOn from '../../components/spec/WaitingOn.jsx'
 import { useCreateIntent } from '../../hooks/useCreateIntent.js'
 import {
   Button,
   EmptyState,
+  Menu,
   SkeletonRows,
   Tabs,
-  tabPanelProps,
+  useMediaQuery,
   VocabBadge,
+  vocabEntry,
 } from '../../components/ui/index.js'
-import { IconAlert, IconInfo, IconPlus } from '../../components/common/Icons.jsx'
+import { IconChevron, IconMore, IconPlus } from '../../components/common/Icons.jsx'
 import { typeAllowsKind } from '../../components/spec/documentModel.js'
 import { isDedicatedType } from '../../utils/docTypeFeatures.js'
 import { nativeDocumentFormat } from '../../utils/documentView.js'
 import ReasonModal from '../../components/common/ReasonModal.jsx'
+import DocumentDeleteImpact from '../../components/spec/DocumentDeleteImpact.jsx'
 import ItemStatusBadge from '../../components/approval/ItemStatusBadge.jsx'
 import useQdmsWorkflow, { qdmsPolicy } from '../../components/qdms/useQdmsWorkflow.js'
 import { qdmsText } from '../../i18n/qdms.js'
@@ -40,11 +50,13 @@ import ReopenDocumentDialog, {
 } from '../../components/approval/ReopenDocumentDialog.jsx'
 import { decisionIndex } from '../../utils/itemStatus.js'
 import DocumentMap from '../../components/docmap/DocumentMap.jsx'
+import DocumentDock from '../../components/spec/DocumentDock.jsx'
+import { useParallelReading } from '../../components/spec/useParallelReading.js'
+import { useDocumentShelf } from '../../context/DocumentWindow.jsx'
 import ContextActions, { actionTarget } from '../../components/ui/ContextActions.jsx'
 import { documentMenus } from '../../i18n/documentMenus.js'
 import DuplicateDialog from '../../components/docmap/DuplicateDialog.jsx'
 import Modal from '../../components/common/Modal.jsx'
-import DocumentRelations from '../../components/overview/DocumentRelations.jsx'
 import { useProjectName } from '../../components/docmap/useProjectName.js'
 import { useUiPref } from '../../utils/uiPrefs.js'
 import { useDocumentClasses } from '../../context/documentClassification.js'
@@ -52,7 +64,22 @@ import NewDocumentDialog from '../../components/spec/NewDocumentDialog.jsx'
 import { takeHandedFileOnce } from '../../utils/importHandoff.js'
 import GettingStarted from '../../components/shell/GettingStarted.jsx'
 import StageBadge from '../../components/spec/StageBadge.jsx'
-import { documentVersion, comparisonSearch } from '../../components/spec/docStage.js'
+import {
+  comparisonSearch,
+  documentVersion,
+  stageOf,
+  stages,
+} from '../../components/spec/docStage.js'
+import DocumentListFilters, {
+  LIST_GROUPS,
+  NO_LIST_FILTER,
+  activeFilterCount,
+  filterDocuments,
+  groupByFrame,
+  listFilterOptions,
+  mapFrames,
+  usableFilter,
+} from '../../components/spec/DocumentListFilters.jsx'
 import {
   DocumentPickerDialog,
   DocumentPropertiesDialog,
@@ -71,18 +98,27 @@ import {
 import { emitApiError, emitNotice } from '../../utils/notify.js'
 import {
   duplicateSpecDocument,
+  getDocumentMap,
   saveDocumentMapPositions,
 } from '../../services/documentMapService.js'
 import { requestNewTextEditor } from '../../components/spec/newTextEditor.js'
-import { revisionHint } from '../../utils/docRevision.js'
+import { cloudAddress, openCloudDocument } from '../../utils/cloudDocument.js'
+import { revisionHint, versionNumber } from '../../utils/docRevision.js'
 import QueryBar from '../../components/query/QueryBar.jsx'
 import QueryMore from '../../components/query/QueryMore.jsx'
 import useTableQuery from '../../hooks/useTableQuery.js'
 import useQueryText from '../../hooks/useQueryText.js'
 import { useEntityViews } from '../../hooks/useEntityViews.js'
+import { useExpertModule } from '../../hooks/useExpertModules.js'
+import { usePageShortcuts } from '../../components/shell/shortcuts.js'
 import ListViewBar from '../../components/common/ListViewBar.jsx'
 import { TablePager } from '../../components/common/ViewBar.jsx'
-import { paginate, sortRows } from '../../utils/viewConfig.js'
+import { nextSortLayout, paginate, sortFieldOfColumn, sortRows } from '../../utils/viewConfig.js'
+import { WINDOW_THRESHOLD } from '../../utils/windowing.js'
+import useRowMotion from '../../hooks/useRowMotion.js'
+import { windowTitle } from '../../utils/uiHeading.js'
+
+const ParallelReading = lazy(() => import('../../components/spec/ParallelReading.jsx'))
 
 /**
  * Belgeleri tip sırasına göre gruplar: [{ key, type, docs }] (tipi bilinmeyenler sonda). Belgeye özel
@@ -90,58 +126,117 @@ import { paginate, sortRows } from '../../utils/viewConfig.js'
  * grubunda (`_dedicated`, type: null) toplanır — belge başına bir başlık olmaz.
  */
 export function groupByType(documents, types) {
-  const out = []
-  const used = new Set()
+  const byType = new Map(types.map((type) => [type.key, type]))
+  const groups = new Map()
   const dedicated = []
-  for (const ty of [...types].sort((a, b) => (a.sortIndex ?? 0) - (b.sortIndex ?? 0))) {
-    const docs = documents.filter((d) => d.typeKey === ty.key)
-    docs.forEach((d) => used.add(d.id))
-    if (!docs.length) continue
-    if (isDedicatedType(ty)) dedicated.push(...docs)
-    else out.push({ key: ty.key, type: ty, docs })
-  }
-  // Tip listesinde olmayan ama belge kaydında özel tip işareti taşıyanlar da aynı gruba.
-  for (const d of documents)
-    if (!used.has(d.id) && isDedicatedType(d.type)) {
-      dedicated.push(d)
-      used.add(d.id)
+  const rest = []
+  // Özel tip sayısı belge sayısı kadar olabilir. Listedeki sırayı tek geçişte koru.
+  for (const doc of documents) {
+    const type = byType.get(doc.typeKey)
+    if (isDedicatedType(type || doc.type)) dedicated.push(doc)
+    else if (!type) rest.push(doc)
+    else {
+      if (!groups.has(type.key)) groups.set(type.key, { key: type.key, type, docs: [] })
+      groups.get(type.key).docs.push(doc)
     }
-  if (dedicated.length) {
-    // Belge sırası korunur (girdi sırası).
-    const order = new Map(documents.map((d, i) => [d.id, i]))
-    dedicated.sort((a, b) => order.get(a.id) - order.get(b.id))
-    out.push({ key: '_dedicated', type: null, docs: dedicated })
   }
-  const rest = documents.filter((d) => !used.has(d.id))
+  const out = [...byType.values()]
+    .filter((type) => groups.has(type.key))
+    .sort((a, b) => (a.sortIndex ?? 0) - (b.sortIndex ?? 0))
+    .map((type) => groups.get(type.key))
+  if (dedicated.length) out.push({ key: '_dedicated', type: null, docs: dedicated })
   if (rest.length) out.push({ key: '_other', type: null, docs: rest })
   return out
 }
 
-function Counts({ d, t }) {
+/** Satırda yalnız dolu sayılar yazar (başlık sayısı başka içerik yoksa), bütün döküm ipucundadır; `full` hepsini yazar. */
+function Counts({ d, full = false }) {
+  const { lang, t } = useLang()
   const c = d.counts || {}
+  const textLabel = lang === 'en' ? (c.texts === 1 ? 'text block' : 'text blocks') : 'metin'
+  const texts = c.texts != null && `${c.texts} ${textLabel}`
+  const rest = t('spec.counts', {
+    r: c.requirements ?? 0,
+    h: c.headings ?? 0,
+    ti: c.testItems ?? 0,
+  })
+  const [requirements, headings, testItems] = rest.split(' · ')
+  const all = [texts, rest].filter(Boolean).join(' · ')
+  const shown = [
+    c.requirements > 0 && requirements,
+    c.testItems > 0 && testItems,
+    c.texts > 0 && texts,
+  ].filter(Boolean)
   return (
-    <span className="tabular-nums text-ui-text-2" data-testid={`counts-${d.code}`}>
-      {t('spec.counts', { r: c.requirements ?? 0, h: c.headings ?? 0, ti: c.testItems ?? 0 })}
+    <span
+      className="tabular-nums text-ui-text-2"
+      title={full ? undefined : all}
+      data-testid={`counts-${d.code}`}
+    >
+      {full ? all : shown.join(' · ') || (c.headings > 0 ? headings : '—')}
     </span>
   )
 }
 
-// The same visible columns must have the same widths across all document groups.
+// Gerekçe yalnız kişinin hiç gönderilmemiş kendi taslağında istenmez. Son sözü sunucu söyler.
+const wasSubmitted = (d) =>
+  stageOf(d) !== 'draft' ||
+  Boolean(d.approvalRound || d.approvalCompletedAt || d.effectiveLabel || d.rights?.qdmsManaged)
+
+// Bileşen sütunu yokken toplam 1104: 1366 genişlikte yana kaydırmadan sığar.
 const columnWidths = {
-  code: 86,
-  title: 196,
-  version: 162,
-  status: 128,
-  docComponent: 132,
-  content: 218,
-  clearance: 124,
-  owner: 148,
-  actions: 204,
+  code: 82,
+  title: 218,
+  version: 98,
+  status: 122,
+  waiting: 122,
+  docComponent: 106,
+  content: 148,
+  clearance: 114,
+  owner: 112,
+  actions: 88,
 }
+// Bekleyen işi adıyla gören ve başkasının dokümanının özelliklerini açabilen roller.
+const DOCUMENT_MANAGERS = ['pm', 'project_technical_lead', 'yonetici']
+const GROUP_TITLES = {
+  _dedicated: 'spec.group.documents',
+  _other: 'spec.group.other',
+  _outside: 'spec.list.frame.outside',
+}
+
+function ColumnHead({ columnKey, label, rowLayout, onSort }) {
+  const { t } = useLang()
+  const field = sortFieldOfColumn(columnKey)
+  const active = Boolean(field) && rowLayout.sortBy === field
+  const desc = rowLayout.sortDir === 'desc'
+  return (
+    <th
+      scope="col"
+      aria-sort={active ? (desc ? 'descending' : 'ascending') : field ? 'none' : undefined}
+      className={`px-3 py-2 ${columnKey === 'actions' ? 'sticky right-0 z-10 bg-ui-surface-2' : ''}`}
+      // U5: sürüm ipuçlarındaki "Baseline" burada bir kez açıklanır.
+      title={columnKey === 'version' ? t('eksikA.spec.baselineTerm') : undefined}
+    >
+      {field ? (
+        <button
+          type="button"
+          onClick={() => onSort(nextSortLayout(rowLayout, field))}
+          data-testid={`sort-${columnKey}`}
+          className="ui-focus group inline-flex items-center gap-1 rounded text-left hover:text-ui-text"
+        >
+          {label}
+          <SortMark active={active} desc={desc} />
+        </button>
+      ) : (
+        label
+      )}
+    </th>
+  )
+}
+
 const VIEW_LABELS = {
   diagram: 'dmap.view.map',
   list: 'vdg.view.list',
-  network: 'overviewLite.network',
 }
 const VIEWS = Object.keys(VIEW_LABELS)
 const NO_ROWS = []
@@ -164,20 +259,27 @@ function useMaybeSearchParams() {
   return inRouter ? useSearchParams() : [NO_PARAMS, noopSet]
 }
 
-export default function SpecDocuments({ onNavigate }) {
-  const { projectId, components, personnel, loading, loadedProjectId, approvals } = useApp()
+export default function SpecDocuments({ onNavigate, onViewChange, hasCreateMenu = false }) {
+  const shelf = useDocumentShelf()
+  const { projectId, components, personnel, loading, loadedProjectId, approvals, refresh } =
+    useApp()
   // Belgesiz maddelerin durum rozeti için onay satırlarının özeti (SpecDocument ile aynı).
   const decisions = useMemo(() => decisionIndex(approvals), [approvals])
-  const { can, isProjectLead, currentUser } = useAuth()
+  const auth = useAuth()
+  const { can, isProjectLead, currentUser } = auth
   const { t, lang } = useLang()
   // Haritanın dışa aktarma dosya adı için proje adı.
   const projectName = useProjectName()
   const canManage = can('manage_documents')
+  const engineeringOn = useExpertModule('engineering', projectId)
   // Görünüm: adres (`?view=`) > paylaşılan sorgu bağlantısı (`?query=` → liste) > kullanıcı tercihi.
   const [urlParams, setUrlParams] = useMaybeSearchParams()
   const [mapToolbarHost, setMapToolbarHost] = useState(null)
+  const [stepsAction, setStepsAction] = useState(null)
   const [prefView, setPrefView] = useUiPref('specView', 'diagram')
-  const urlView = urlParams.get('view')
+  const [density] = useUiPref('density')
+  // Eski "İlişkiler" görünümünün adresi haritayı açar; bilgisi haritadaki bağlantı panelindedir.
+  const urlView = urlParams.get('view') === 'network' ? 'diagram' : urlParams.get('view')
   const view = VIEWS.includes(urlView)
     ? urlView
     : urlParams.get('query')
@@ -185,7 +287,12 @@ export default function SpecDocuments({ onNavigate }) {
       : VIEWS.includes(prefView)
         ? prefView
         : 'diagram'
+  const listShelf = view === 'list' && Boolean(shelf?.entries.length)
+  useEffect(() => {
+    onViewChange?.(view)
+  }, [onViewChange, view])
   const setView = (next) => {
+    if (next !== 'diagram') setMapPlace((old) => (old?.showLinks ? null : old))
     setPrefView(next)
     if (urlParams.has('view') || (next !== 'list' && urlParams.get('query')))
       setUrlParams(
@@ -197,27 +304,58 @@ export default function SpecDocuments({ onNavigate }) {
         { replace: true },
       )
   }
-  const { documents, loading: docsLoading, error: docsError, reload } = useSpecDocuments(projectId)
+  const {
+    documents,
+    documentsLoaded,
+    officeAvailable,
+    loading: docsLoading,
+    error: docsError,
+    reload,
+  } = useSpecDocuments(projectId)
+  const { reading, viewer } = useParallelReading(projectId, documents, shelf)
+  const resolveShelf = shelf?.resolveShelf
+  useEffect(() => {
+    if (resolveShelf && documentsLoaded && !docsLoading && !docsError) resolveShelf(documents)
+  }, [resolveShelf, documentsLoaded, docsLoading, docsError, documents])
   const { types } = useDocumentTypes(projectId)
   const classificationPolicy = useDocumentClasses(projectId)
   // Adım 12 (A2): sorgu satırı (entity: document). Sorgu doluyken yalnız eşleşen belgeler gruplarda görünür;
   // satırlar listedeki zengin belge kayıtlarıdır (sayaçlar, tür), sunucudan yalnız eşleşen kimlikler alınır.
   const [qText, setQText, queryParams] = useQueryText('spec-documents')
-  const catalog = useMemo(
-    () =>
-      Object.keys(columnWidths).map((key) => ({
+  // Bileşen ve "Kimde bekliyor" hiçbir dokümanda dolu değilse çizilmez; "Düzen" menüsünde nedeni yazar.
+  const noComponents = documents.length > 0 && documents.every((d) => !d.componentName)
+  const noneWaiting = documents.length > 0 && documents.every((d) => !d.waiting)
+  const catalog = useMemo(() => {
+    const empty = { docComponent: noComponents, waiting: noneWaiting }
+    return Object.keys(columnWidths).map((key) => {
+      const label = t(`spec.col.${key === 'docComponent' ? 'component' : key}`)
+      return {
         key,
-        label: t(`spec.col.${key === 'docComponent' ? 'component' : key}`),
+        label: empty[key] ? t('spec.col.emptyHidden', { label }) : label,
         locked: key === 'code' || key === 'actions',
-      })),
-    [t],
-  )
-  const filters = useMemo(() => ({ query: qText }), [qText])
+        empty: Boolean(empty[key]),
+      }
+    })
+  }, [t, noComponents, noneWaiting])
+  const [listFilter, setListFilter] = useState(NO_LIST_FILTER)
+  const searchBox = useRef(null)
+  useEffect(() => setListFilter(NO_LIST_FILTER), [projectId])
+  const filters = useMemo(() => ({ query: qText, ...listFilter }), [qText, listFilter])
   const applyFilters = useCallback(
-    (f, metadata) =>
-      setQText(
-        metadata?.automatic && queryParams.has('query') ? queryParams.get('query') : f.query || '',
-      ),
+    (f, metadata) => {
+      // Paylaşılan sorgu bağlantısını varsayılan görünümün süzgeçleri daraltmaz.
+      if (metadata?.automatic && queryParams.has('query')) {
+        setQText(queryParams.get('query'))
+        return
+      }
+      setQText(f.query || '')
+      setListFilter({
+        q: f.q || '',
+        status: f.status || '',
+        type: f.type || '',
+        assignee: f.assignee || '',
+      })
+    },
     [setQText, queryParams],
   )
   const vw = useEntityViews({
@@ -227,8 +365,16 @@ export default function SpecDocuments({ onNavigate }) {
     filters,
     onApplyFilters: applyFilters,
   })
-  const menuWidth = 48
-  const listWidth = vw.columnKeys.reduce((sum, key) => sum + columnWidths[key], menuWidth)
+  // Dar ekranda yalnız ad (altında kod ve durum) ve eylemler kalır, yatay kaydırma olmaz.
+  const compact = useMediaQuery('(max-width: 639px)')
+  const columnKeys = compact
+    ? ['title', 'actions']
+    : vw.columnKeys.filter((key) => !catalog.find((c) => c.key === key)?.empty)
+  const listWidth = columnKeys.reduce((sum, key) => sum + columnWidths[key], 0)
+  const colWidth = (key) => {
+    if (!compact) return `${(columnWidths[key] / listWidth) * 100}%`
+    return key === 'actions' ? `${columnWidths.actions}px` : undefined
+  }
   const tq = useTableQuery({
     entity: 'document',
     rowLayout: vw.rowLayout,
@@ -239,36 +385,87 @@ export default function SpecDocuments({ onNavigate }) {
     limit: 500,
   })
   const qb = tq.qb
-  const shownDocs = useMemo(() => {
+  const queryDocs = useMemo(() => {
     if (!qb.active) return documents
     const ids = new Set(qb.rows.map((r) => r.id))
     return documents.filter((d) => ids.has(d.id))
   }, [qb.active, qb.rows, documents])
+  const ownerOf = useCallback(
+    (d) => d.ownerName || ownerNameOf(personnel, d.ownerId) || '',
+    [personnel],
+  )
+  // Süzgeç satırı yalnız listeyi daraltır; harita sorgunun sonucunu gösterir.
+  const filterOptions = useMemo(
+    () => listFilterOptions(documents, { types, ownerOf, filter: listFilter, t }),
+    [documents, types, ownerOf, listFilter, t],
+  )
+  const usedFilter = useMemo(
+    () => usableFilter(listFilter, filterOptions),
+    [listFilter, filterOptions],
+  )
+  const shownDocs = useMemo(
+    () => filterDocuments(queryDocs, usedFilter, { types, ownerOf, userId: currentUser?.id }),
+    [queryDocs, usedFilter, types, ownerOf, currentUser?.id],
+  )
+  const [groupPref, setGroupPref] = useUiPref('docListGroup', 'type')
+  const docGroup = LIST_GROUPS.includes(groupPref) ? groupPref : 'type'
+  // Harita yalnız çerçeveye göre gruplama seçiliyken okunur.
+  const [frameMap, setFrameMap] = useState(null)
+  const [frameTry, setFrameTry] = useState(0)
+  const wantsFrames = Boolean(projectId) && view === 'list' && docGroup === 'frame'
+  useEffect(() => {
+    if (!wantsFrames) return undefined
+    let active = true
+    getDocumentMap(projectId).then(
+      (map) => active && setFrameMap({ pid: projectId, ...mapFrames(map) }),
+      () => active && setFrameMap({ pid: projectId, error: true }),
+    )
+    return () => {
+      active = false
+    }
+  }, [wantsFrames, projectId, frameTry])
+  const frameState = wantsFrames && frameMap?.pid === projectId ? frameMap : null
+  const groupDocs = useCallback(
+    (rows) => {
+      if (docGroup === 'type') return groupByType(rows, types)
+      if (frameState?.frames) return groupByFrame(rows, frameState)
+      return rows.length ? [{ key: '_all', docs: rows }] : []
+    },
+    [docGroup, frameState, types],
+  )
   // Profilin belge tipi sırası korunur; görünüm sıralaması her grubun içinde uygulanır.
   const orderedDocs = useMemo(
     () =>
-      groupByType(shownDocs, types).flatMap((g) =>
-        // Sıralama ekranda görünen duruma göredir; satır saklanan durumu korur (Belge özellikleri).
+      groupDocs(shownDocs).flatMap((g) =>
+        // Sıralama ekranda görünen değerlere göredir; satır saklanan durumu korur (Belge özellikleri).
         sortRows(
           g.docs.map((d) => ({
             doc: d,
             ...d,
             text_id: d.code,
-            status: d.displayStatus || d.status,
+            // Durum sürecin sırasıyla dizilir: taslaktan yayımlanana.
+            status: d.cloudUrl ? '' : stages.indexOf(stageOf(d)),
+            versionLabel: d.cloudUrl ? '' : documentVersion(d).replace(/^v/i, ''),
+            ownerName: ownerOf(d),
           })),
           vw.rowLayout,
         ).map((row) => ({ ...row.doc, text_id: row.text_id })),
       ),
-    [shownDocs, types, vw.rowLayout],
+    [groupDocs, shownDocs, ownerOf, vw.rowLayout],
   )
   // Harita: listenin etkin sorgusu (madde 17) ve haritadaki bloğun listedeki tam kaydı.
   const mapQuery = useMemo(
     () =>
-      qb.active && qb.status === 'ready' ? { ids: new Set(shownDocs.map((d) => d.id)) } : null,
-    [qb.active, qb.status, shownDocs],
+      qb.active && qb.status === 'ready' ? { ids: new Set(queryDocs.map((d) => d.id)) } : null,
+    [qb.active, qb.status, queryDocs],
   )
   const fullDoc = (d) => documents.find((x) => x.id === d.id) || d
+  const documentOwners = useMemo(
+    () => new Map(documents.map((d) => [d.id, d.ownerId])),
+    [documents],
+  )
   const contentLabel = (d) => {
+    if (d.cloudUrl) return t('spec.new.content.cloud')
     if (nativeDocumentFormat(d) === 'xlsx')
       return lang === 'en' ? 'Spreadsheet · XLSX' : 'Hesap Tablosu · XLSX'
     const purpose = d.type?.authoringPurpose
@@ -281,12 +478,40 @@ export default function SpecDocuments({ onNavigate }) {
     ((nativeDocumentFormat(d) ||
       (d.type ?? types.find((ty) => ty.key === d.typeKey))?.authoringPurpose === 'text') &&
       (!currentUser?.id || currentUser.id !== d.ownerId))
-  const manageFromMap = (open) => (entry) => {
+  const canManageDoc = (d) => canManage && !commentOnly(d)
+  const ownsDoc = (d) => Boolean(currentUser?.id && d.ownerId === currentUser.id)
+  const managesDocs =
+    auth.projectAccess?.projectId === projectId &&
+    DOCUMENT_MANAGERS.includes(auth.projectAccess.roleKey)
+  // Dokümanları yönetenler başkasının dokümanını da açar; pencere onlara salt okunur gelir.
+  const canOpenProperties = (d) =>
+    managesDocs || canManageDoc(d) || ownsDoc(d) || canLeadTransferOwnership(d, projectId, auth)
+  // Sunucu dokümanı yalnız sahibine sildirir.
+  const canDeleteDoc = (d) => canManageDoc(d) && ownsDoc(d)
+  const canOpenMapProperties = (entry) => {
     const doc = fullDoc(entry)
-    if (!entry.commentOnly && !commentOnly(doc)) open(doc)
+    return !entry.commentOnly && !commentOnly(doc) && (canManage || ownsDoc(doc))
   }
-  const page = paginate(orderedDocs, qb.active ? 0 : vw.rowLayout.pageSize, vw.page)
-  const groups = groupByType(page.rows, types)
+  const canDeleteFromMap = (entry) => !entry.commentOnly && canDeleteDoc(fullDoc(entry))
+  const deleteFromMap = (entry) => {
+    if (canDeleteFromMap(entry)) setDelDoc(fullDoc(entry))
+  }
+  const page = useMemo(
+    () => paginate(orderedDocs, qb.active ? 0 : vw.rowLayout.pageSize, vw.page),
+    [orderedDocs, qb.active, vw.rowLayout.pageSize, vw.page],
+  )
+  const groups = useMemo(() => groupDocs(page.rows), [groupDocs, page.rows])
+  const listRef = useRef(null)
+  useRowMotion({
+    bodyRef: listRef,
+    rows: page.rows,
+    shown: page.rows,
+    grouped: true,
+    enabled: view === 'list' && page.rows.length > 0 && page.rows.length <= WINDOW_THRESHOLD,
+  })
+  const loadingList = docsLoading || (projectId && documentsLoaded === false && !docsError)
+  const awaitingMatches =
+    qb.active && (qb.loading || qb.status === 'idle') && !qb.rows.length && documents.length > 0
   // Yeni belge diyaloğu: null = kapalı; { typeKey, parentId, linkTo?, position? } = önceden seçili
   // tip / üst belge; haritadan açıldıysa bağlanacak belge (linkTo) ve bloğun konumu (position).
   const [newDoc, setNewDoc] = useState(null)
@@ -310,11 +535,20 @@ export default function SpecDocuments({ onNavigate }) {
   const [mapPlace, setMapPlace] = useState(null)
   // U3: "İlk adımlar"ın bağ adımı haritaya bağ kurmayı anlatır (her basışta artar).
   const [linkHelp, setLinkHelp] = useState(0)
+  const linkScope = JSON.stringify([projectId, currentUser?.id])
+  const [linkedScope, setLinkedScope] = useState(null)
+  const onLinked = useCallback(() => setLinkedScope(linkScope), [linkScope])
   const setNewOpen = (open) => setNewDoc(open ? { typeKey: '', parentId: '' } : null)
   const [propsDoc, setPropsDoc] = useState(null)
   // K1-F3: onaylı belgenin durumu özelliklerden değiştirilemez; yeniden açma penceresi buradan açılır.
   const [reopenDoc, setReopenDoc] = useState(null)
-  const [delDoc, setDelDoc] = useState(null)
+  const [delDoc, setDelDocState] = useState(null)
+  // Sunucu bu arada gerekçe istediyse alan açılır.
+  const [deleteReasonAsked, setDeleteReasonAsked] = useState(false)
+  const setDelDoc = (d) => {
+    setDeleteReasonAsked(false)
+    setDelDocState(d)
+  }
   const [duplicateId, setDuplicateId] = useState(null)
   const [numberId, setNumberId] = useState(null)
   const numberDoc = numberId && documents.find((d) => d.id === numberId)
@@ -322,23 +556,17 @@ export default function SpecDocuments({ onNavigate }) {
     canManage && duplicateId && documents.find((d) => d.id === duplicateId && !commentOnly(d))
   const labels = documentMenus(lang)
   const targetDoc = propsDoc || reopenDoc
-  const workflow = useQdmsWorkflow(projectId, targetDoc?.id, currentUser?.id)
+  const workflow = useQdmsWorkflow(
+    projectId,
+    targetDoc?.cloudUrl ? null : targetDoc?.id,
+    currentUser?.id,
+  )
   const knownProcess =
     targetDoc?.rights?.qdmsManaged && !workflow.data?.managed
       ? { managed: true, rights: {} }
       : workflow.data
   const policy = qdmsPolicy(knownProcess, currentUser?.id, targetDoc?.ownerId)
   const q = qdmsText(lang)
-  const ownerName = useMemo(() => {
-    const m = new Map(
-      (personnel || []).map((p) => [
-        p.id,
-        p.name || `${p.firstName || ''} ${p.lastName || ''}`.trim(),
-      ]),
-    )
-    return (id) => m.get(id) || ''
-  }, [personnel])
-
   useCreateIntent(() => setNewOpen(true), {
     ready: !loading && loadedProjectId === projectId,
     allowed: canManage,
@@ -359,19 +587,32 @@ export default function SpecDocuments({ onNavigate }) {
   }
 
   const openDoc = useCallback(
-    (d) => onNavigate('spec-document', `doc=${encodeURIComponent(d.id)}`),
+    (d) => {
+      if (d.cloudUrl) {
+        if (!openCloudDocument(d.cloudUrl)) emitNotice('spec.cloud.invalid', 'error')
+        return
+      }
+      onNavigate('spec-document', `doc=${encodeURIComponent(d.id)}`)
+    },
     [onNavigate],
   )
 
-  const rowActions = (d) => {
-    const manage = canManage && !commentOnly(d)
+  const moreActions = (d) => {
+    const manage = canManageDoc(d)
     return [
-      { key: 'open', label: labels.open, onSelect: () => openDoc(d) },
-      onNavigate && {
-        key: 'compare',
-        label: labels.compare,
-        onSelect: () => onNavigate('spec-document', comparisonSearch(d.id)),
+      canOpenProperties(d) && {
+        key: 'properties',
+        label: t('spec.props.short'),
+        onSelect: () => setPropsDoc(d),
+        testId: `props-${d.code}`,
       },
+      reading?.action(d.id),
+      !d.cloudUrl &&
+        onNavigate && {
+          key: 'compare',
+          label: labels.compare,
+          onSelect: () => onNavigate('spec-document', comparisonSearch(d.id)),
+        },
       {
         key: 'map',
         label: labels.map,
@@ -380,17 +621,42 @@ export default function SpecDocuments({ onNavigate }) {
           setView('diagram')
         },
       },
-      manage && { key: 'props', label: labels.props, onSelect: () => setPropsDoc(d) },
-      { key: 'number', label: labels.number, onSelect: () => setNumberId(d.id) },
-      manage && { key: 'dup', label: labels.duplicate, onSelect: () => setDuplicateId(d.id) },
-      manage && {
+      {
+        key: 'links',
+        label: lang === 'en' ? 'Linked documents' : 'Bağlı dokümanlar',
+        onSelect: () => {
+          setMapPlace({ documentId: d.id, showLinks: true })
+          setView('diagram')
+        },
+      },
+      !d.cloudUrl && { key: 'number', label: labels.number, onSelect: () => setNumberId(d.id) },
+      !d.cloudUrl &&
+        manage && { key: 'dup', label: labels.duplicate, onSelect: () => setDuplicateId(d.id) },
+      canDeleteDoc(d) && {
         key: 'delete',
-        label: labels.deleteImpact,
+        label: t('spec.delete.short'),
         danger: true,
         separatorBefore: true,
         onSelect: () => setDelDoc(d),
+        testId: `delete-${d.code}`,
       },
     ]
+  }
+  // j / k ve oklar satırlar arasında gezer, Enter dokümanı açar. Satırın içindeki düğmelere karışmaz.
+  usePageShortcuts('docList', view === 'list')
+  const onRowKeyDown = (e, d) => {
+    actionTarget.onKeyDown(e)
+    if (e.defaultPrevented || e.target !== e.currentTarget) return
+    if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return
+    const step = { ArrowDown: 1, j: 1, ArrowUp: -1, k: -1 }[e.key]
+    if (!step && e.key !== 'Enter') return
+    e.preventDefault()
+    if (!step) {
+      if (!e.repeat) openDoc(d)
+      return
+    }
+    const rows = [...listRef.current.querySelectorAll('tr[data-row-id]')]
+    rows[rows.indexOf(e.currentTarget) + step]?.focus()
   }
 
   // --- Belgesiz maddeler (gereksinim | test) ---
@@ -408,6 +674,21 @@ export default function SpecDocuments({ onNavigate }) {
   const unfSeq = useRef(0)
   const [checked, setChecked] = useState(() => new Set())
   const [placeOpen, setPlaceOpen] = useState(false)
+  // Dokümansız maddeler kapalı gelir ki haritaya yer kalsın. Başlıkla açıp kapatmak hatırlanır;
+  // `?unfiled=` bağlantısı bölümü yalnız bu ziyarette açar.
+  const [unfiledPref, setUnfiledPref] = useUiPref('unfiledOpen', false)
+  const [unfiledShown, setUnfiledShown] = useState(null)
+  const unfiledOpen = unfiledShown ?? unfiledPref === true
+  const unfiledRef = useGrow(unfiledOpen)
+  const toggleUnfiled = () => {
+    flushSync(() => {
+      setUnfiledShown(!unfiledOpen)
+      setUnfiledPref(!unfiledOpen)
+    })
+    // Listede bölüm sayfanın sonundadır: açılan satırlar ekranın altında kalmasın.
+    if (!unfiledOpen && view === 'list')
+      document.getElementById('unfiled-h')?.scrollIntoView?.({ block: 'start' })
+  }
   const loadUnfiled = useCallback(
     async (cursor) => {
       if (!projectId) return
@@ -452,12 +733,6 @@ export default function SpecDocuments({ onNavigate }) {
   const allChecked = unfRows.length > 0 && unfRows.every((r) => checked.has(r.id))
   // Hiçbir belgede olmayan madde sayısı (tip süzgecinden bağımsız).
   const unfiledCount = totals ? totals.requirements + testTotal : unf.total
-  // Klavye odağı da bölüme geçer (yoksa sonraki Tab sayfayı geri kaydırır).
-  const showUnfiled = () => {
-    const heading = document.getElementById('unfiled-h')
-    heading?.scrollIntoView?.({ block: 'start' })
-    heading?.focus({ preventScroll: true })
-  }
 
   // V3: belgeye yerleşmemiş bir gereksinime giden bağlantı buraya gelir (`?unfiled=<kayıt>`): bölüm
   // görünür alana kaydırılır, satır işaretlenir ve yerleştirmeye hazır seçilir (bir kez).
@@ -475,6 +750,7 @@ export default function SpecDocuments({ onNavigate }) {
       unfiledScrolled.current = unfiledParam
       // Bağlantı bir gereksinime gider: test sekmesi ya da tip süzgeci onu gizlemesin.
       setKindChoice('requirement')
+      setUnfiledShown(true)
       document.getElementById('unfiled-h')?.scrollIntoView?.({ block: 'start' })
     }
     // Liste yüklendikten sonra, kayıt gerçekten listedeyse bir kez seçilir.
@@ -486,10 +762,14 @@ export default function SpecDocuments({ onNavigate }) {
 
   // U4: belgesiz madde yoksa bölüm gizlenir (yükleme hatası, süzgeç ya da `?unfiled=` bağlantısı
   // varken görünür kalır: kullanıcı neden boş olduğunu görsün).
+  // Harita yüklenemediyse bölüm de çizilmez: tek hata, tek "Yeniden dene".
+  const [mapFailed, setMapFailed] = useState(false)
+  const mapDown = view === 'diagram' && mapFailed
   const unfiledVisible =
-    Boolean(unf.error) ||
-    Boolean(unfiledParam) ||
-    (unf.pid === projectId && (unfiledCount > 0 || unfRows.length > 0))
+    !mapDown &&
+    (Boolean(unf.error) ||
+      Boolean(unfiledParam) ||
+      (unf.pid === projectId && (unfiledCount > 0 || unfRows.length > 0)))
 
   const placeInto = async (docId) => {
     const ids = [...checked]
@@ -498,7 +778,15 @@ export default function SpecDocuments({ onNavigate }) {
       docId,
       isTests ? { testCaseIds: ids } : { requirementIds: ids },
     )
-    emitNotice('spec.place.done', 'success')
+    const target = documents.find((d) => d.id === docId)
+    emitNotice(
+      target ? 'spec.place.doneIn' : 'spec.place.done',
+      'success',
+      { n: ids.length, doc: target?.code },
+      target && {
+        action: { labelKey: 'trash.openDocument', onClick: () => openDoc(target) },
+      },
+    )
     setPlaceOpen(false)
     invalidateSpecDocuments(projectId)
     await loadUnfiled(null)
@@ -507,25 +795,65 @@ export default function SpecDocuments({ onNavigate }) {
   }
 
   const confirmDelete = async (reason) => {
-    const res = await deleteSpecDocument(projectId, delDoc.id, reason)
+    let res
+    try {
+      res = await deleteSpecDocument(projectId, delDoc.id, reason)
+    } catch (err) {
+      if (!reason && ['REASON_REQUIRED', 'CHANGE_NOTE_REQUIRED'].includes(err?.code))
+        setDeleteReasonAsked(true)
+      throw err
+    }
     moveToBin(delDoc.id)
     setDelDoc(null)
     invalidateSpecDocuments(projectId)
     setMapReload((n) => n + 1)
-    emitNotice('spec.delete.done', 'success')
+    emitNotice('spec.delete.done', 'success', undefined, {
+      action: {
+        labelKey: 'spec.toast.trashedLink',
+        onClick: () => onNavigate('trash', 'tab=document'),
+      },
+    })
     loadUnfiled(null)
     return res
   }
 
-  // Seçici yalnız seçilen maddeleri kabul eden belgeleri sunar (testlerde tip listesi de bakılır).
-  const pickedTestTypes = isTests ? unfRows.filter((r) => checked.has(r.id)).map((r) => r.type) : []
+  // Seçici yalnız kişinin yazabildiği ve seçilen maddeleri kabul eden belgeleri sunar (testlerde tip listesi de bakılır).
+  const pickedRows = unfRows.filter((r) => checked.has(r.id))
+  const pickedTestTypes = isTests ? pickedRows.map((r) => r.type) : []
+  // Hepsi aynı dokümandan çıkarıldıysa o doküman hazır gelir.
+  const lastPlaces = new Set(pickedRows.map((r) => r.lastDocument?.id || ''))
+  const lastPlace = lastPlaces.size === 1 ? [...lastPlaces][0] : ''
   const placeDocs = documents.filter(
     (d) =>
       d.status !== 'obsolete' &&
+      d.status !== 'approved' &&
+      !d.approvalCompletedAt &&
+      d.rights?.canEditContent !== false &&
+      canManageDoc(d) &&
       d.type?.role !== 'report' &&
       typeAllowsKind(d.type, isTests ? 'testItem' : 'requirement') &&
       pickedTestTypes.every((x) => !d.type?.testTypes?.length || d.type.testTypes.includes(x)),
   )
+
+  const openGuide = () => onNavigate('v-model-guide')
+  // Telefonda seyrek işler başlıkta yer tutmaz: haritada araçların, listede başlığın ⋯ menüsündedir.
+  const pageMenu = compact
+    ? {
+        header: t('spec.list.count', { n: documents.length }),
+        items: engineeringOn
+          ? [
+              {
+                key: 'v-model-guide',
+                label: t('page.vModelGuide.title'),
+                icon: <BAR_ICONS.guide size={15} />,
+                separatorBefore: view === 'diagram',
+                onSelect: openGuide,
+                testId: 'spec-v-model-help',
+              },
+            ]
+          : [],
+      }
+    : null
 
   return (
     <div
@@ -533,8 +861,10 @@ export default function SpecDocuments({ onNavigate }) {
       data-spec-view={view}
       className={
         view === 'diagram'
-          ? 'gx-map-page flex h-full min-h-0 min-w-0 flex-col gap-1.5'
-          : 'space-y-2'
+          ? 'gx-map-page flex h-full min-h-0 min-w-0 flex-col gap-3'
+          : listShelf
+            ? 'flex min-h-full min-w-0 flex-col gap-3'
+            : 'space-y-3'
       }
       data-testid="spec-documents"
     >
@@ -543,40 +873,59 @@ export default function SpecDocuments({ onNavigate }) {
           <h1 className="text-base font-bold tracking-tight text-ui-text">
             {t('spec.nav.documents')}
           </h1>
+          {!compact && (
+            <span
+              className="ml-1.5 hidden whitespace-nowrap text-[13px] text-ui-text-2 xl:inline"
+              role="status"
+            >
+              {t('spec.list.count', { n: documents.length })}
+            </span>
+          )}
         </HeadingHelp>
         <Tabs
           variant="segment"
-          className="max-w-full flex-wrap"
+          className={compact ? 'ml-auto' : 'max-w-full flex-wrap'}
           idPrefix="spec-view"
           ariaLabel={t('vdg.view.label')}
-          tabs={VIEWS.map((key) => ({
-            key,
-            label: t(key === 'diagram' ? 'comp.view.map' : VIEW_LABELS[key]),
-          }))}
+          tabs={VIEWS.map((key) => {
+            const label = t(key === 'diagram' ? 'comp.view.map' : VIEW_LABELS[key])
+            const icon = VIEW_ICONS[key === 'diagram' ? 'map' : key]
+            if (!compact) return { key, label, icon }
+            // Telefonda yalnız simge: başlık, geçiş ve ⋯ tek satıra sığar.
+            const Icon = icon
+            const content = (
+              <>
+                <Icon size={18} />
+                <span className="sr-only">{label}</span>
+              </>
+            )
+            return { key, label, icon, content }
+          })}
           value={view}
           onChange={setView}
           testIdPrefix="spec-view-"
         />
-        <span className="hidden text-xs text-ui-text-3 xl:inline" role="status">
-          {t('spec.list.count', { n: documents.length })}
-        </span>
-        <button
-          type="button"
-          className="ui-focus inline-flex items-center gap-1.5 rounded-md px-1.5 py-1.5 text-xs font-semibold text-ui-accent-soft-fg hover:bg-ui-accent-soft"
-          onClick={() => onNavigate('v-model-guide')}
-          title={t('page.vModelGuide.title')}
-          aria-label={t('page.vModelGuide.title')}
-          data-testid="spec-v-model-help"
-        >
-          <IconInfo size={15} />
-          <span className="hidden xl:inline">{t('page.vModelGuide.title')}</span>
-        </button>
+        {engineeringOn && !compact && (
+          <button
+            type="button"
+            className="ui-focus inline-flex items-center gap-1.5 rounded-md px-1.5 py-1.5 text-xs font-semibold text-ui-accent-soft-fg hover:bg-ui-accent-soft"
+            onClick={openGuide}
+            title={t('page.vModelGuide.title')}
+            aria-label={t('page.vModelGuide.title')}
+            data-icon-only=""
+            data-testid="spec-v-model-help"
+          >
+            <BAR_ICONS.guide size={15} />
+            <span className="hidden xl:inline">{t('page.vModelGuide.title')}</span>
+          </button>
+        )}
         {view === 'diagram' ? (
           <div
             ref={setMapToolbarHost}
             className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-x-1 gap-y-1 empty:hidden"
           />
         ) : (
+          !hasCreateMenu &&
           canManage && (
             <Button
               variant="primary"
@@ -589,36 +938,45 @@ export default function SpecDocuments({ onNavigate }) {
             </Button>
           )
         )}
+        {view === 'list' && pageMenu?.items.length > 0 && (
+          <Menu
+            label={t('dmap.toolbar.more')}
+            trigger={<IconMore size={16} />}
+            items={pageMenu.items}
+            header={pageMenu.header}
+            buttonClassName={compact ? '!h-10 !w-10' : ''}
+          />
+        )}
       </div>
 
-      {unfiledCount > 0 && (
-        <p
-          role="status"
-          data-testid="unfiled-notice"
-          className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md border border-ui-line bg-ui-surface-2 px-3 py-2 text-[13px] text-ui-text-2"
-        >
-          <IconAlert size={14} />
-          <span>{t('spec.unfiled.notice', { n: unfiledCount })}</span>
-          <button
-            type="button"
-            onClick={showUnfiled}
-            className="ui-focus rounded font-semibold text-ui-accent-soft-fg underline"
-          >
-            {t(canManage ? 'spec.unfiled.noticeGo' : 'spec.unfiled.noticeShow')}
-          </button>
-        </p>
-      )}
+      <GettingStarted
+        projectId={projectId}
+        onNavigate={onNavigate}
+        onStep={gettingStartedStep}
+        onRestoreChange={setStepsAction}
+        linked={linkedScope === linkScope}
+        compact={compact}
+      />
 
       {view === 'list' && (
         <>
-          <ListViewBar view={vw} catalog={catalog} canShare={isProjectLead} />
+          {documents.length > 0 && (
+            <ListViewBar view={vw} catalog={catalog} canShare={isProjectLead}>
+              <DocumentListFilters
+                filter={usedFilter}
+                options={filterOptions}
+                onChange={setListFilter}
+                group={docGroup}
+                onGroup={setGroupPref}
+                searchRef={searchBox}
+              />
+            </ListViewBar>
+          )}
           <QueryBar {...tq.barProps} />
         </>
       )}
 
-      <GettingStarted projectId={projectId} onNavigate={onNavigate} onStep={gettingStartedStep} />
-
-      {docsError && (
+      {docsError && !mapDown && (
         <div
           role="alert"
           className="flex items-center gap-3 rounded-md border border-ui-err/40 bg-ui-err-bg px-3 py-2 text-sm text-ui-err"
@@ -633,31 +991,26 @@ export default function SpecDocuments({ onNavigate }) {
       {/* Harita kendi verisini (GET /document-map) yükler; liste yenilenirken yeniden kurulmaz.
           Özellikler / Sil listedeki diyaloglarla aynıdır (silme gerekçesi zorunlu); listenin sorgusu
           etkinse harita eşleşmeyenleri soluklaştırır ve bunu bir çiple söyler. */}
-      {view === 'network' ? (
-        <div
-          {...tabPanelProps('spec-view', view)}
-          className="ui-focus min-w-0 motion-reduce:!animate-none"
-        >
-          <DocumentRelations
-            projectId={projectId}
-            onNavigate={onNavigate}
-            queryFilter={mapQuery}
-            queryPending={qb.active && !mapQuery}
-            onClearQuery={() => setQText('')}
-          />
-        </div>
-      ) : view === 'diagram' ? (
+      {view === 'diagram' ? (
         <DocumentMap
+          reading={reading}
           toolbarHost={mapToolbarHost}
+          hasCreateMenu={hasCreateMenu}
           demoAccount={currentUser}
           projectId={projectId}
           projectName={projectName}
           canManage={canManage}
           onOpen={openDoc}
           onNavigate={onNavigate}
-          onProps={canManage ? manageFromMap(setPropsDoc) : undefined}
-          onDelete={canManage ? manageFromMap(setDelDoc) : undefined}
+          canOpenProperties={canOpenMapProperties}
+          onProps={(entry) => {
+            if (canOpenMapProperties(entry)) setPropsDoc(fullDoc(entry))
+          }}
+          onDelete={canManage ? deleteFromMap : undefined}
+          canDelete={canDeleteFromMap}
+          documentOwners={documentOwners}
           onChanged={() => invalidateSpecDocuments(projectId)}
+          onLinked={onLinked}
           queryFilter={mapQuery}
           onClearQuery={() => setQText('')}
           onCreate={({ typeKey, parentId, linkTo, position, openAfter } = {}) =>
@@ -673,13 +1026,30 @@ export default function SpecDocuments({ onNavigate }) {
           placeHint={mapPlace}
           userId={currentUser?.id ?? null}
           linkHelpKey={linkHelp}
+          onRestoreSteps={stepsAction?.restore}
+          compact={compact}
+          pageMenu={pageMenu}
+          onFailed={setMapFailed}
+          floorRef={unfiledRef}
+          floor={unfiledVisible && !unfiledOpen ? 48 : 0}
         />
-      ) : docsLoading ? (
-        <SkeletonRows rows={4} />
-      ) : documents.length === 0 ? (
+      ) : loadingList || awaitingMatches ? (
+        <SkeletonRows
+          rows={4}
+          table
+          label={
+            awaitingMatches
+              ? t('qry.loading')
+              : lang === 'en'
+                ? 'Loading documents…'
+                : 'Dokümanlar yükleniyor…'
+          }
+        />
+      ) : docsError && !documents.length ? null : documents.length === 0 ? (
         <EmptyState
+          illustration="doc"
           title={t('spec.empty.title')}
-          hint={t('spec.empty.desc')}
+          hint={canManage ? t('spec.empty.desc') : null}
           action={
             canManage ? (
               <Button variant="primary" onClick={() => setNewOpen(true)}>
@@ -690,217 +1060,320 @@ export default function SpecDocuments({ onNavigate }) {
         />
       ) : (
         <>
-          {qb.active && qb.status === 'ready' && shownDocs.length === 0 && (
-            <EmptyState title={t('qry.noResults')} hint={t('qry.noResultsHint')} />
+          {qb.active && qb.status === 'ready' && queryDocs.length === 0 && (
+            <EmptyState
+              illustration="search"
+              title={t('qry.noResults')}
+              hint={t('qry.noResultsHint')}
+              action={
+                <Button
+                  data-testid="doc-list-clear-query"
+                  onClick={() => {
+                    setQText('')
+                    tq.tableRef.current?.querySelector('input[role="combobox"]')?.focus()
+                  }}
+                >
+                  {t('qry.clear')}
+                </Button>
+              }
+            />
           )}
-          <div className="max-w-full space-y-2 overflow-x-auto" data-testid="doc-list-scroll">
-            {groups.map((g) => (
-              <section key={g.key} aria-labelledby={`grp-${g.key}`} data-testid={`group-${g.key}`}>
-                <h2
-                  id={`grp-${g.key}`}
-                  className="mb-1.5 flex items-baseline gap-2 text-sm font-bold text-ui-text"
+          {queryDocs.length > 0 && shownDocs.length === 0 && activeFilterCount(usedFilter) > 0 && (
+            <EmptyState
+              illustration="search"
+              title={t('spec.list.noMatch')}
+              action={
+                <Button
+                  onClick={() => {
+                    setListFilter(NO_LIST_FILTER)
+                    searchBox.current?.focus()
+                  }}
+                  data-testid="doc-list-clear-filters"
                 >
-                  {g.type
-                    ? g.type.name
-                    : t(g.key === '_dedicated' ? 'spec.group.documents' : 'spec.group.other')}
-                  {g.type && (
-                    <span className="font-mono text-xs font-semibold text-ui-text-3">
-                      {g.type.shortCode}
-                    </span>
-                  )}
-                  <span className="text-xs font-medium text-ui-text-3">{g.docs.length}</span>
-                </h2>
-                <div
-                  className="overflow-clip rounded-lg border border-ui-line bg-ui-surface shadow-e1"
-                  style={{ minWidth: listWidth }}
+                  {t('spec.list.clear')}
+                </Button>
+              }
+            />
+          )}
+          {frameState?.error && (
+            <div role="alert" className="flex items-center gap-3 text-xs text-ui-err">
+              {t('spec.list.frame.error')}
+              <Button size="sm" onClick={() => setFrameTry((n) => n + 1)}>
+                {t('app.retry')}
+              </Button>
+            </div>
+          )}
+          {frameState?.frames?.length === 0 && (
+            <p className="text-xs text-ui-text-3" data-testid="doc-list-frame-help">
+              {t('spec.list.frame.help')}
+            </p>
+          )}
+          {/* Bütün gruplar tek tablodur: sütun adları bir kez yazar, grup adı bir ara satırdır. */}
+          <div
+            ref={listRef}
+            className="ml-density gx-doc-list max-w-full overflow-x-auto"
+            data-density={density}
+            data-testid="doc-list-scroll"
+          >
+            {groups.length > 0 && (
+              <div
+                className="overflow-clip rounded-lg border border-ui-line bg-ui-surface shadow-e1"
+                style={compact ? undefined : { minWidth: listWidth }}
+              >
+                <table
+                  aria-label={t('spec.nav.documents')}
+                  className="w-full table-fixed text-left text-[13px] [overflow-wrap:anywhere]"
                 >
-                  <table className="w-full table-fixed text-left text-[13px] [overflow-wrap:anywhere]">
-                    <colgroup>
-                      <col style={{ width: `${(menuWidth / listWidth) * 100}%` }} />
-                      {vw.columnKeys.map((key) => (
-                        <col
+                  <colgroup>
+                    {columnKeys.map((key) => (
+                      <col key={key} style={{ width: colWidth(key) }} />
+                    ))}
+                  </colgroup>
+                  <thead className="bg-ui-surface-2 text-xs font-bold text-ui-text-3">
+                    <tr>
+                      {columnKeys.map((key) => (
+                        <ColumnHead
                           key={key}
-                          style={{ width: `${(columnWidths[key] / listWidth) * 100}%` }}
+                          columnKey={key}
+                          label={catalog.find((c) => c.key === key)?.label}
+                          rowLayout={vw.rowLayout}
+                          onSort={vw.setRowLayout}
                         />
                       ))}
-                    </colgroup>
-                    <thead className="bg-ui-surface-2 text-xs font-bold text-ui-text-3">
-                      <tr>
-                        <th scope="col" className="sticky left-0 bg-ui-surface-2">
-                          <span className="sr-only">{t('spec.col.actions')}</span>
-                        </th>
-                        {vw.columnKeys.map((key) => (
-                          <th
-                            key={key}
-                            scope="col"
-                            className={`px-3 py-2 ${key === 'actions' ? 'right-0 bg-ui-surface-2 text-right sm:sticky' : ''}`}
-                            // U5: sürüm ipuçlarındaki "Baseline" burada bir kez açıklanır.
-                            title={key === 'version' ? t('eksikA.spec.baselineTerm') : undefined}
-                          >
-                            {catalog.find((c) => c.key === key)?.label}
-                          </th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {g.docs.map((d) => (
-                        <tr
-                          key={d.id}
-                          data-motion-doc={d.id}
-                          className="ui-focus border-t border-ui-line hover:bg-ui-surface-2"
-                          data-testid={`doc-row-${d.code}`}
-                          {...actionTarget}
-                          tabIndex={0}
-                          aria-keyshortcuts="Shift+F10"
-                        >
-                          <td className="sticky left-0 z-10 bg-ui-surface text-center">
-                            <ContextActions
-                              label={[d.code, d.title].filter(Boolean).join(' · ')}
-                              items={rowActions(d)}
-                              testId={`doc-actions-${d.id}`}
-                            />
+                    </tr>
+                  </thead>
+                  {groups.map((g) => (
+                    <tbody
+                      key={g.key}
+                      aria-labelledby={g.key === '_all' ? undefined : `grp-${g.key}`}
+                      data-testid={`group-${g.key}`}
+                    >
+                      {g.key !== '_all' && (
+                        <tr className="border-t border-ui-line">
+                          <td colSpan={columnKeys.length} className="gx-group-row px-3 pb-1.5 pt-3">
+                            <h2
+                              id={`grp-${g.key}`}
+                              className="flex items-baseline gap-2 text-xs font-semibold text-ui-text-2"
+                            >
+                              {g.type
+                                ? g.type.name
+                                : GROUP_TITLES[g.key]
+                                  ? t(GROUP_TITLES[g.key])
+                                  : g.name || t('spec.list.frame.unnamed')}
+                              <span className="font-normal tabular-nums text-ui-text-3">
+                                {g.docs.length}
+                              </span>
+                            </h2>
                           </td>
-                          {vw.columnKeys.map((key) => {
-                            const cells = {
-                              code: (
-                                <td key="code" className="px-3 py-2">
-                                  <button
-                                    type="button"
-
-                                    onClick={() => openDoc(d)}
-                                    className="ui-focus block max-w-full rounded text-left font-mono font-bold text-ui-accent-soft-fg hover:underline"
-                                  >
+                        </tr>
+                      )}
+                      {g.docs.map((d) => {
+                        const cells = {
+                          code: (
+                            <td key="code" className="px-3 py-2">
+                              <button
+                                type="button"
+                                onClick={() => openDoc(d)}
+                                className="ui-focus block max-w-full rounded text-left font-mono font-bold text-ui-accent-soft-fg hover:underline"
+                              >
+                                {d.documentNumber || d.code}
+                              </button>
+                            </td>
+                          ),
+                          title: (
+                            <td
+                              key="title"
+                              className="px-3 py-2 font-medium text-ui-text"
+                              title={d.title}
+                            >
+                              <button
+                                type="button"
+                                onClick={() => openDoc(d)}
+                                data-testid={`open-title-${d.code}`}
+                                className="ui-focus block max-w-full rounded text-left font-medium hover:underline"
+                              >
+                                {d.title}
+                              </button>
+                              {compact && (
+                                <span className="my-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                                  <span className="font-mono text-xs text-ui-text-2">
                                     {d.documentNumber || d.code}
-                                  </button>
-                                </td>
-                              ),
-                              title: (
-                                <td
-                                  key="title"
-                                  className="px-3 py-2 font-semibold text-ui-text"
-                                  title={d.title}
-                                >
-                                  {d.title}
-                                  <span className="block text-xs font-normal text-ui-text-2 empty:hidden">
-                                    {contentLabel(d)}
                                   </span>
-                                  {d.stockNumber && (
-                                    <span className="block text-xs font-normal text-ui-text-2">
-                                      {t('spec.field.stockNumber')}: {d.stockNumber}
-                                    </span>
+                                  {!d.cloudUrl && vw.columnKeys.includes('status') && (
+                                    <StageBadge doc={d} wrap />
                                   )}
-                                </td>
-                              ),
-                              version: (
-                                <td
-                                  key="version"
-                                  className="px-3 py-2 tabular-nums text-ui-text-2"
-                                  title={revisionHint(d, t) || undefined}
-                                  data-state={d.versionState || undefined}
+                                </span>
+                              )}
+                              <span className="block text-xs font-normal text-ui-text-2 empty:hidden">
+                                {contentLabel(d)}
+                              </span>
+                              {d.stockNumber && (
+                                <span className="block text-xs font-normal text-ui-text-2">
+                                  {t('spec.field.stockNumber')}: {d.stockNumber}
+                                </span>
+                              )}
+                            </td>
+                          ),
+                          version: (
+                            <td
+                              key="version"
+                              className="px-3 py-2 tabular-nums text-ui-text-2"
+                              title={d.cloudUrl ? undefined : revisionHint(d, t) || undefined}
+                              data-state={d.versionState || undefined}
+                            >
+                              {d.cloudUrl ? '—' : documentVersion(d)}
+                              {d.effectiveLabel && (
+                                <span className="block text-xs">
+                                  {t('spec.effective.short', {
+                                    v: versionNumber(d.effectiveLabel),
+                                  })}
+                                </span>
+                              )}
+                            </td>
+                          ),
+                          status: (
+                            <td key="status" className="px-3 py-2">
+                              {d.cloudUrl ? '—' : <StageBadge doc={d} wrap />}
+                            </td>
+                          ),
+                          waiting: (
+                            <td
+                              key="waiting"
+                              className="px-3 py-2 text-ui-text-2"
+                              data-testid={`waiting-${d.code}`}
+                            >
+                              <WaitingOn waiting={d.waiting} />
+                            </td>
+                          ),
+                          docComponent: (
+                            <td key="docComponent" className="px-3 py-2 text-ui-text-2">
+                              {d.componentName || '—'}
+                            </td>
+                          ),
+                          content: (
+                            <td key="content" className="px-3 py-2">
+                              {d.cloudUrl ? (
+                                <bdi className="break-all">{cloudAddress(d.cloudUrl)?.host}</bdi>
+                              ) : (
+                                <Counts d={d} />
+                              )}
+                            </td>
+                          ),
+                          clearance: (
+                            <td key="clearance" className="px-3 py-2">
+                              <VocabBadge family="clearance" value={d.clearanceLevel} />
+                            </td>
+                          ),
+                          owner: (
+                            <td key="owner" className="px-3 py-2 text-ui-text-2">
+                              {ownerOf(d) || '—'}
+                            </td>
+                          ),
+                          actions: (
+                            <td
+                              key="actions"
+                              className="gx-stuck sticky right-0 z-[1] bg-ui-surface px-1 py-2 sm:pl-[3px] sm:pr-2"
+                            >
+                              {/* Menü boş olsa da "Aç" bütün satırlarda aynı hizada durur. */}
+                              <div className="grid grid-cols-[minmax(0,1fr)_2rem] items-center gap-1">
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  className={`justify-self-start whitespace-nowrap !text-[13px] !text-ui-accent-soft-fg ${compact ? 'min-h-11' : ''}`}
+                                  data-testid={`doc-open-${d.id}`}
+                                  aria-label={d.cloudUrl ? t('spec.cloud.open') : undefined}
+                                  onClick={() => openDoc(d)}
                                 >
-                                  {documentVersion(d)}
-                                  {d.baseline && (
-                                    <button
-                                      type="button"
-                                      title={t('docHistory.sideBySide')}
-                                      className="ui-focus mt-0.5 block max-w-full rounded text-left text-xs font-semibold text-ui-accent-soft-fg hover:underline"
-                                      onClick={() =>
-                                        onNavigate('spec-document', comparisonSearch(d.id))
-                                      }
-                                    >
-                                      {t('docHistory.sideBySide')}
-                                    </button>
-                                  )}
-                                </td>
-                              ),
-                              status: (
-                                <td key="status" className="px-3 py-2">
-                                  <StageBadge doc={d} />
-                                </td>
-                              ),
-                              docComponent: (
-                                <td key="docComponent" className="px-3 py-2 text-ui-text-2">
-                                  {d.componentName || '—'}
-                                </td>
-                              ),
-                              content: (
-                                <td key="content" className="px-3 py-2">
-                                  <Counts d={d} t={t} />
-                                </td>
-                              ),
-                              clearance: (
-                                <td key="clearance" className="px-3 py-2">
-                                  <VocabBadge family="clearance" value={d.clearanceLevel} />
-                                </td>
-                              ),
-                              owner: (
-                                <td key="owner" className="px-3 py-2 text-ui-text-2">
-                                  {ownerName(d.ownerId) || '—'}
-                                </td>
-                              ),
-                              actions: (
-                                <td
-                                  key="actions"
-                                  className="right-0 bg-ui-surface px-3 py-2 text-right sm:sticky sm:shadow-[-6px_0_6px_-6px_rgba(0,0,0,0.4)]"
-                                >
-                                  <Button size="sm" onClick={() => openDoc(d)}>
-                                    {t('spec.open')}
-                                  </Button>
-                                  {canManage && !commentOnly(d) && (
+                                  {t('spec.open')}
+                                  {d.cloudUrl && (
                                     <>
-                                      <Button
-                                        size="sm"
-                                        variant="ghost"
-                                        className="ml-1"
-                                        onClick={() => setPropsDoc(d)}
-                                        data-testid={`props-${d.code}`}
-                                      >
-                                        {t('spec.props.short')}
-                                      </Button>
-                                      <Button
-                                        size="sm"
-                                        variant="ghost"
-                                        className="ml-1 !text-ui-err"
-                                        onClick={() => setDelDoc(d)}
-                                        data-testid={`delete-${d.code}`}
-                                      >
-                                        {t('spec.delete.short')}
-                                      </Button>
+                                      {' '}
+                                      <Mark>↗</Mark>
                                     </>
                                   )}
-                                </td>
-                              ),
-                            }
-                            return cells[key] || null
-                          })}
-                        </tr>
-                      ))}
+                                </Button>
+                                <ContextActions
+                                  label={[d.code, d.title].filter(Boolean).join(' · ')}
+                                  items={moreActions(d)}
+                                  testId={`doc-actions-${d.id}`}
+                                />
+                              </div>
+                            </td>
+                          ),
+                        }
+                        return (
+                          <tr
+                            key={d.id}
+                            data-motion-doc={d.id}
+                            data-row-id={d.id}
+                            className="ui-focus border-t border-ui-line hover:bg-ui-surface-2"
+                            data-testid={`doc-row-${d.code}`}
+                            {...actionTarget}
+                            tabIndex={0}
+                            onKeyDown={(e) => onRowKeyDown(e, d)}
+                            aria-keyshortcuts="Enter J K Shift+F10"
+                          >
+                            {columnKeys.map((key) => cells[key] || null)}
+                          </tr>
+                        )
+                      })}
                     </tbody>
-                  </table>
-                </div>
-              </section>
-            ))}
+                  ))}
+                </table>
+              </div>
+            )}
           </div>
           {qb.active ? <QueryMore qb={qb} /> : <TablePager {...page} onPage={vw.setPage} />}
         </>
       )}
 
-      <section aria-labelledby="unfiled-h" data-testid="unfiled-section" hidden={!unfiledVisible}>
-        <div className="mb-1.5 flex flex-wrap items-center gap-2">
-          <h2
-            id="unfiled-h"
-            tabIndex={-1}
-            className="ui-focus rounded text-sm font-bold text-ui-text"
+      <section
+        ref={unfiledRef}
+        aria-labelledby="unfiled-h"
+        data-testid="unfiled-section"
+        data-open={unfiledOpen}
+        hidden={!unfiledVisible}
+      >
+        <div className="mb-1.5 flex flex-wrap items-start gap-2">
+          {/* Kapalı kapsülde yardım düğmesi yoktur; açılırken başlık yeniden kurulmaz, odak kalır. */}
+          <div
+            className={`min-w-0 ${unfiledOpen ? 'flex-1 basis-64' : '[&_[data-heading-help]]:hidden [&_p]:hidden'}`}
           >
-            {t('spec.unfiled.title')}
-          </h2>
-          {/* Sekmeler varken sayıları onlar söyler. */}
-          {!testTotal && (
-            <span className="text-xs font-medium text-ui-text-3" data-testid="unfiled-total">
-              {unf.total}
-            </span>
-          )}
-          {testTotal > 0 && (
+            <HeadingHelp
+              title={t('spec.unfiled.title')}
+              help={`${t('spec.unfiled.desc')}${
+                unfiledCount > 0 ? ` ${t('spec.unfiled.notice', { n: unfiledCount })}` : ''
+              }`}
+            >
+              <h2
+                id="unfiled-h"
+                tabIndex={-1}
+                className="ui-focus rounded text-sm font-semibold text-ui-text"
+              >
+                <button
+                  type="button"
+                  aria-expanded={unfiledOpen}
+                  aria-controls="unfiled-body"
+                  onClick={toggleUnfiled}
+                  className="ui-focus inline-flex min-h-[32px] items-center gap-1.5 rounded"
+                  data-testid="unfiled-toggle"
+                >
+                  <IconChevron size={14} className={unfiledOpen ? 'rotate-90' : ''} />
+                  {t('spec.unfiled.title')}
+                </button>
+              </h2>
+              {/* Sekmeler varken sayıları onlar söyler; yüklenemeyen sayı yazılmaz. */}
+              {(!testTotal || !unfiledOpen) && !(unf.error && !unfiledCount) && (
+                <span
+                  className="ml-1 text-[13px] tabular-nums text-ui-text-2"
+                  data-testid="unfiled-total"
+                >
+                  {unfiledOpen ? unf.total : unfiledCount}
+                </span>
+              )}
+            </HeadingHelp>
+          </div>
+          {unfiledOpen && testTotal > 0 && (
             <Tabs
               variant="segment"
               idPrefix="unfiled-kind"
@@ -917,10 +1390,9 @@ export default function SpecDocuments({ onNavigate }) {
               testIdPrefix="unfiled-kind-"
             />
           )}
-          {canManage && (
+          {unfiledOpen && canManage && (
             <Button
-              size="sm"
-              variant="primary"
+              variant="soft"
               disabled={checked.size === 0}
               onClick={() => setPlaceOpen(true)}
               data-testid="unfiled-place"
@@ -929,112 +1401,154 @@ export default function SpecDocuments({ onNavigate }) {
             </Button>
           )}
         </div>
-        <p className="mb-2 text-xs text-ui-text-3">{t('spec.unfiled.desc')}</p>
-        {unfiledParam && !unf.loading && (
-          <p
-            role="status"
-            data-testid="unfiled-focus-note"
-            className="mb-2 rounded-md border border-ui-accent/40 bg-ui-accent-soft px-3 py-2 text-[13px] text-ui-accent-soft-fg"
+        {unf.error && unfiledOpen && (
+          <div
+            role="alert"
+            className="mb-2 flex flex-wrap items-center gap-3 rounded-md bg-ui-err-bg px-3 py-2 text-[13px] text-ui-err"
           >
-            {t(unfiledFound ? 'sn.unfiled.focus' : 'sn.unfiled.focusMissing')}
-          </p>
-        )}
-        {unf.error && (
-          <p role="alert" className="mb-2 rounded-md bg-ui-err-bg px-3 py-2 text-xs text-ui-err">
             {unf.error}
-          </p>
-        )}
-        {unfRows.length === 0 && !unf.loading ? (
-          <p
-            className="rounded-lg border border-dashed border-ui-line px-3 py-4 text-sm text-ui-text-3"
-            data-testid="unfiled-empty"
-          >
-            {t('spec.unfiled.empty')}
-          </p>
-        ) : (
-          <div className="max-h-[360px] overflow-auto rounded-lg border border-ui-line bg-ui-surface shadow-e1">
-            <table className="w-full text-left text-[13px]">
-              <thead className="sticky top-0 bg-ui-surface-2 text-[11px] font-bold uppercase tracking-wide text-ui-text-3">
-                <tr>
-                  <th scope="col" className="w-8 px-3 py-2">
-                    <label className="ui-check-hit">
-                      <input
-                        type="checkbox"
-                        checked={allChecked}
-                        onChange={() =>
-                          setChecked(allChecked ? new Set() : new Set(unfRows.map((r) => r.id)))
-                        }
-                        aria-label={t('spec.unfiled.selectAll')}
-                      />
-                    </label>
-                  </th>
-                  <th scope="col" className="px-3 py-2">
-                    {t('spec.col.code')}
-                  </th>
-                  <th scope="col" className="px-3 py-2">
-                    {t('spec.col.title')}
-                  </th>
-                  <th scope="col" className="px-3 py-2">
-                    {t('spec.col.level')}
-                  </th>
-                  <th scope="col" className="px-3 py-2">
-                    {t('spec.col.approval')}
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {unfRows.map((r) => (
-                  <tr
-                    key={r.id}
-                    className={`border-t border-ui-line ${r.id === unfiledParam ? 'bg-ui-accent-soft' : ''}`}
-                    data-focused={r.id === unfiledParam ? 'true' : undefined}
-                    data-testid={`unfiled-${r.text_id}`}
-                  >
-                    <td className="px-3 py-1.5">
-                      <label className="ui-check-hit">
-                        <input
-                          type="checkbox"
-                          checked={checked.has(r.id)}
-                          onChange={() => toggle(r.id)}
-                          aria-label={r.text_id}
-                        />
-                      </label>
-                    </td>
-                    <td className="whitespace-nowrap px-3 py-1.5 font-mono font-semibold text-ui-accent-soft-fg">
-                      {r.text_id}
-                    </td>
-                    <td className="max-w-[420px] truncate px-3 py-1.5">{recordLabel(r)}</td>
-                    <td className="px-3 py-1.5">
-                      <VocabBadge family="level" value={r.type} />
-                    </td>
-                    <td className="px-3 py-1.5">
-                      {/* Tablolar ve belgeyle aynı tek durum rozeti: onay satırlarından
-                          "onay bekliyor / düzenleme istendi / reddedildi" de görünür. */}
-                      <ItemStatusBadge
-                        approvalStatus={r.approvalStatus}
-                        locked={r.locked}
-                        votes={decisions.get(`${unfKind}:${r.id}`) || null}
-                      />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <Button size="sm" onClick={() => loadUnfiled(null)}>
+              {t('app.retry')}
+            </Button>
           </div>
         )}
-        {unf.next && (
-          <Button
-            size="sm"
-            className="mt-2"
-            onClick={() => loadUnfiled(unf.next)}
-            loading={unf.loading}
-          >
-            {t('spec.more')}
-          </Button>
-        )}
+        <div id="unfiled-body" hidden={!unfiledOpen}>
+          {unfiledOpen && (
+            <>
+              {unfiledParam && !unf.loading && (
+                <p
+                  role="status"
+                  data-testid="unfiled-focus-note"
+                  className="mb-2 rounded-md border border-ui-accent/40 bg-ui-accent-soft px-3 py-2 text-[13px] text-ui-accent-soft-fg"
+                >
+                  {t(unfiledFound ? 'sn.unfiled.focus' : 'sn.unfiled.focusMissing')}
+                </p>
+              )}
+              {unfRows.length === 0 && unf.loading ? (
+                <SkeletonRows
+                  rows={3}
+                  table
+                  label={
+                    lang === 'en' ? 'Loading unfiled items…' : 'Dokümansız maddeler yükleniyor…'
+                  }
+                />
+              ) : unfRows.length === 0 && unf.error ? null : unfRows.length === 0 ? (
+                <p
+                  className="rounded-lg border border-dashed border-ui-line px-3 py-4 text-sm text-ui-text-3"
+                  data-testid="unfiled-empty"
+                >
+                  {t('spec.unfiled.empty')}
+                </p>
+              ) : (
+                <div
+                  className="gx-unfiled-table ml-density max-h-[min(360px,40vh)] overflow-auto rounded-lg border border-ui-line bg-ui-surface shadow-e1"
+                  data-density={density}
+                >
+                  <table className="w-full text-left text-[13px]">
+                    <thead className="sticky top-0 bg-ui-surface-2 text-xs font-bold text-ui-text-3">
+                      <tr>
+                        <th scope="col" className="w-8 py-2 pl-4 pr-3">
+                          <label className="ui-check-hit">
+                            <input
+                              type="checkbox"
+                              checked={allChecked}
+                              onChange={() =>
+                                setChecked(
+                                  allChecked ? new Set() : new Set(unfRows.map((r) => r.id)),
+                                )
+                              }
+                              aria-label={t('spec.unfiled.selectAll')}
+                            />
+                          </label>
+                        </th>
+                        <th scope="col" className="px-3 py-2">
+                          {t('spec.col.code')}
+                        </th>
+                        <th scope="col" className="min-w-[12rem] px-3 py-2">
+                          {t('spec.col.title')}
+                        </th>
+                        <th scope="col" className="px-3 py-2">
+                          {t('spec.col.level')}
+                        </th>
+                        <th scope="col" className="px-3 py-2">
+                          {t('spec.col.approval')}
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {unfRows.map((r) => (
+                        <tr
+                          key={r.id}
+                          className={`border-t border-ui-line ${r.id === unfiledParam ? 'bg-ui-accent-soft' : ''}`}
+                          data-focused={r.id === unfiledParam ? 'true' : undefined}
+                          data-testid={`unfiled-${r.text_id}`}
+                        >
+                          <td className="py-1.5 pl-4 pr-3">
+                            <label className="ui-check-hit">
+                              <input
+                                type="checkbox"
+                                checked={checked.has(r.id)}
+                                onChange={() => toggle(r.id)}
+                                aria-label={r.text_id}
+                              />
+                            </label>
+                          </td>
+                          <td className="whitespace-nowrap px-3 py-1.5 font-mono text-ui-text-2">
+                            {r.text_id}
+                          </td>
+                          <td
+                            className="w-full max-w-0 truncate px-3 py-1.5"
+                            title={recordLabel(r)}
+                          >
+                            {recordLabel(r)}
+                          </td>
+                          <td className="whitespace-nowrap px-3 py-1.5 text-ui-text-2">
+                            {vocabEntry('level', r.type, t).label}
+                          </td>
+                          <td className="py-1.5 pl-3 pr-4">
+                            {/* Tablolar ve belgeyle aynı tek durum rozeti: onay satırlarından
+                          "onay bekliyor / düzenleme istendi / reddedildi" de görünür. */}
+                            <ItemStatusBadge
+                              approvalStatus={r.approvalStatus}
+                              locked={r.locked}
+                              votes={decisions.get(`${unfKind}:${r.id}`) || null}
+                            />
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              {unf.next && (
+                <Button
+                  size="sm"
+                  className="mt-2"
+                  onClick={() => loadUnfiled(unf.next)}
+                  loading={unf.loading}
+                >
+                  {t('spec.more')}
+                </Button>
+              )}
+            </>
+          )}
+        </div>
       </section>
 
+      {listShelf && (
+        <div className="pointer-events-none sticky bottom-2 z-20 mt-auto min-w-0 px-3 pt-2">
+          <DocumentDock {...shelf} reading={reading} />
+        </div>
+      )}
+
+      {viewer && (
+        <Suspense fallback={<SkeletonRows rows={2} label={viewer.title} />}>
+          <ParallelReading key={projectId} {...viewer} />
+        </Suspense>
+      )}
+
       <NewDocumentDialog
+        officeAvailable={officeAvailable}
         classificationPolicy={classificationPolicy}
         open={Boolean(newDoc && (!newDoc.startTemplate || newDoc.projectId === projectId))}
         startTemplate={Boolean(newDoc?.startTemplate)}
@@ -1052,15 +1566,21 @@ export default function SpecDocuments({ onNavigate }) {
           const openAfter = Boolean(newDoc?.openAfter)
           setNewOpen(false)
           invalidateSpecDocuments(projectId)
-          emitNotice('spec.new.done', 'success')
+          if (doc?.cloudUrl) {
+            if (view === 'diagram') {
+              setMapPlace({ documentId: doc.id, ...(place || {}) })
+              setMapReload((n) => n + 1)
+            }
+            return
+          }
           if (
             doc?.id &&
             (nativeDocumentFormat(doc) === 'xlsx' || doc.type?.authoringPurpose === 'text')
           ) {
             if (place && view === 'diagram') {
-              saveDocumentMapPositions(projectId, [
-                { documentId: doc.id, x: place.x, y: place.y },
-              ]).catch(emitApiError)
+              saveDocumentMapPositions(projectId, [{ documentId: doc.id, ...place }]).catch(
+                emitApiError,
+              )
             }
             requestNewTextEditor(projectId, doc.id)
             onNavigate('spec-document', `doc=${encodeURIComponent(doc.id)}`)
@@ -1069,7 +1589,7 @@ export default function SpecDocuments({ onNavigate }) {
           // Haritadan oluşturulduysa haritada kalınır: blok istenen yerde belirir ve seçilir. Boş
           // haritanın "İlk belgenizi oluşturun"u ise belgeyi açar (U2; listedeki gibi).
           if (place && !openAfter && view === 'diagram' && doc?.id) {
-            setMapPlace({ documentId: doc.id, x: place.x, y: place.y })
+            setMapPlace({ documentId: doc.id, ...place })
             setMapReload((n) => n + 1)
             return
           }
@@ -1083,7 +1603,9 @@ export default function SpecDocuments({ onNavigate }) {
           workflow.unavailable
             ? q('unavailable')
             : policy.managed
-              ? q(policy.locked ? 'locked' : 'readOnly')
+              ? propsDoc && !ownsDoc(propsDoc)
+                ? t('spec.props.ownerOnly')
+                : q(policy.locked ? 'locked' : 'readOnly')
               : ''
         }
         open={Boolean(propsDoc)}
@@ -1096,11 +1618,15 @@ export default function SpecDocuments({ onNavigate }) {
         onReopen={
           policy.classic && canReopenDocument(propsDoc) ? () => setReopenDoc(propsDoc) : undefined
         }
-        onSaved={() => {
-          setPropsDoc(null)
+        onSaved={(saved, { glossary, keepOpen } = {}) => {
+          if (!keepOpen) setPropsDoc(null)
           invalidateSpecDocuments(projectId)
           setMapReload((n) => n + 1)
-          emitNotice('toast.saved', 'success')
+          if (glossary?.added) refresh?.()
+          // Ad değişti: Word kapağı da yenilendi mi, elle mi düzeltilecek?
+          if (saved?.coverTitle === 'updated') emitNotice('spec.title.coverUpdated', 'success')
+          else if (saved?.coverTitle === 'stale') emitNotice('spec.title.coverStale', 'info')
+          else if (!glossary) emitNotice('toast.saved', 'success')
         }}
       />
       <ReopenDocumentDialog
@@ -1119,12 +1645,13 @@ export default function SpecDocuments({ onNavigate }) {
         subtitle={t('spec.place.sub', { n: checked.size })}
         confirmLabel={t('spec.place.confirm')}
         documents={placeDocs}
+        initialTarget={lastPlace}
         onClose={() => setPlaceOpen(false)}
         onConfirm={placeInto}
         testId="place-picker"
       />
       {numberDoc && (
-        <Modal open title={labels.number} onClose={() => setNumberId(null)}>
+        <Modal open title={windowTitle(labels.number)} onClose={() => setNumberId(null)}>
           <div className="space-y-2 break-words text-sm text-ui-text">
             <p>
               {numberDoc.code} · {numberDoc.title}
@@ -1169,10 +1696,20 @@ export default function SpecDocuments({ onNavigate }) {
             {t('trashPlus.documentWarning')}
             {delDoc?.counts && (
               <div className="mt-1">
-                <Counts d={delDoc} t={t} />
+                <Counts d={delDoc} full />
               </div>
             )}
+            {delDoc?.id && canManage && !commentOnly(delDoc) && loadedProjectId === projectId && (
+              <DocumentDeleteImpact
+                key={JSON.stringify([linkScope, delDoc.id])}
+                projectId={projectId}
+                documentId={delDoc.id}
+              />
+            )}
           </>
+        }
+        required={
+          deleteReasonAsked || Boolean(delDoc && (!ownsDoc(delDoc) || wasSubmitted(delDoc)))
         }
         hint={t('trashPlus.deleteHint')}
         confirmLabel={t('trashPlus.move')}

@@ -7,6 +7,7 @@
 // ============================================================================
 
 export const MAX_SPAN = 100
+export const MAX_ROW_SPAN = 2000
 
 /** Izgara: { grid: [satır][sütun] = { cell, r, c } (kapsanan konumlar da asıl hücreyi gösterir), rows, cols }. */
 export function buildGrid(table) {
@@ -18,7 +19,10 @@ export function buildGrid(table) {
     for (const cell of [...tr.children].filter((x) => x.tagName === 'TD' || x.tagName === 'TH')) {
       while (grid[r][c]) c += 1
       const cs = Math.min(MAX_SPAN, Math.max(1, parseInt(cell.getAttribute('colspan'), 10) || 1))
-      const rs = Math.min(MAX_SPAN, Math.max(1, parseInt(cell.getAttribute('rowspan'), 10) || 1))
+      const rs = Math.min(
+        MAX_ROW_SPAN,
+        Math.max(1, parseInt(cell.getAttribute('rowspan'), 10) || 1),
+      )
       for (let i = 0; i < rs && r + i < trs.length; i += 1)
         for (let j = 0; j < cs; j += 1)
           grid[r + i][c + j] = { cell, r, c, rowspan: rs, colspan: cs }
@@ -100,7 +104,7 @@ export function insertRow(table, cell, where = 'below') {
     if (g && above && g.cell === above.cell) {
       if (!crossing.has(g.cell)) {
         crossing.add(g.cell)
-        setSpan(g.cell, 'rowspan', Math.min(MAX_SPAN, g.rowspan + 1))
+        setSpan(g.cell, 'rowspan', Math.min(MAX_ROW_SPAN, g.rowspan + 1))
       }
       continue
     }
@@ -273,7 +277,7 @@ export function mergeDown(table, cell) {
   const { grid } = buildGrid(table)
   const below = grid[pos.r + pos.rowspan]?.[pos.c]
   if (!below || below.c !== pos.c || below.colspan !== pos.colspan) return false
-  if (pos.rowspan + below.rowspan > MAX_SPAN) return false
+  if (pos.rowspan + below.rowspan > MAX_ROW_SPAN) return false
   mergeInto(cell, below.cell)
   setSpan(cell, 'rowspan', pos.rowspan + below.rowspan)
   return true

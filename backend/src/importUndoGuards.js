@@ -44,7 +44,7 @@ async function hasTextReferences(tx, pid, ids) {
   const [result] = await tx.$queryRaw`
     WITH sources(body) AS (
       SELECT description FROM "Requirement" WHERE "projectId"=${pid} AND "deletedAt" IS NULL
-      UNION ALL SELECT concat_ws(' ', description, preconditions, steps::text) FROM "TestCase"
+      UNION ALL SELECT concat_ws(' ', description, preconditions, steps::text, attributes::text) FROM "TestCase"
         WHERE "projectId"=${pid} AND "deletedAt" IS NULL
       UNION ALL SELECT body FROM "DocumentNode" WHERE "projectId"=${pid}
     )
@@ -103,14 +103,13 @@ export async function dependencyBlock(tx, batch, state) {
         OR (${deletingDoc} AND "documentId"=${docId}))
       OR EXISTS (SELECT 1 FROM "AuditPackage" WHERE "projectId"=${pid} AND ${docId}=ANY("documentIds"))
       OR EXISTS (SELECT 1 FROM "IngestionProposal" WHERE "projectId"=${pid} AND id IS DISTINCT FROM ${m.proposalId}
-        AND ("previousDocumentId"=${docId} OR "targetDocumentId"=${docId}) AND status <> 'discarded'
+        AND ("previousDocumentId"=${docId} OR "targetDocumentId"=${docId}) AND status <> 'discarded' AND summary->>'undoneAt' IS NULL
         AND (${deletingDoc} OR "createdAt">=${batch.createdAt}))
       OR (${deletingDoc} AND (
         EXISTS (SELECT 1 FROM "Document" WHERE "parentDocumentId"=${docId})
         OR EXISTS (SELECT 1 FROM "DocumentLink" WHERE "fromDocumentId"=${docId} OR "toDocumentId"=${docId})
         OR EXISTS (SELECT 1 FROM "ComponentDocument" WHERE "documentId"=${docId})
         OR EXISTS (SELECT 1 FROM "DocumentMapPosition" WHERE "documentId"=${docId})
-        OR EXISTS (SELECT 1 FROM "MetricSnapshot" WHERE "documentId"=${docId})
         OR (${Boolean(m.createdTypeId)} AND (
           EXISTS (SELECT 1 FROM "DocumentTemplate" WHERE "projectId"=${pid} AND "typeKey"=${state.document.typeKey})
           OR EXISTS (SELECT 1 FROM "Document" WHERE "projectId"=${pid} AND "typeKey"=${state.document.typeKey} AND id<>${docId})
@@ -119,6 +118,11 @@ export async function dependencyBlock(tx, batch, state) {
     if (doc.linked) return 'linked';
   }
 
+  return (await referencedElsewhere(tx, pid, ids)) ? 'linked' : null;
+}
+
+/** Kayitlara baska bir yerden bagli bir sey var mi? Yorum, kusur, test kosumu, metin ici atif ve benzeri. */
+export async function referencedElsewhere(tx, pid, ids) {
   // Table names are fixed here, never supplied by the caller or the manifest.
   const referenced = entityReferences.map(
     (name) => Prisma.sql`EXISTS (
@@ -145,5 +149,5 @@ export async function dependencyBlock(tx, batch, state) {
     OR EXISTS (SELECT 1 FROM "ProjectBackgroundJobItem" i JOIN "ProjectBackgroundJob" j ON j.id=i."jobId"
       WHERE j."projectId"=${pid} AND i."entityId"=ANY(t.ids) AND j.state IN ('queued','running'))
     AS linked FROM (SELECT ${ids}::text[] AS ids) t`;
-  return other.linked || (await hasTextReferences(tx, pid, ids)) ? 'linked' : null;
+  return other.linked || (await hasTextReferences(tx, pid, ids));
 }

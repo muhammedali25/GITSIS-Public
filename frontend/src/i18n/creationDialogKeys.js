@@ -5,26 +5,24 @@ export const CREATION_DIALOG_STRINGS = {
     'creation.projectName': 'Proje adı',
     'creation.prefix': 'Kod öneki',
     'creation.prefixHelp':
-      'Gereksinim, test ve sözlük kodları bu önekle başlar. Proje ayarlarında öneki yalnızca yeni kayıtlar için değiştirebilir veya mevcut kodları da numaralarını koruyarak yeni öneke taşıyabilirsiniz.',
+      'Gereksinim, test ve sözlük kodları bu önekle başlar. Proje Ayarları’nda öneki yalnızca yeni kayıtlar için değiştirebilir veya mevcut kodları da numaralarını koruyarak yeni öneke taşıyabilirsiniz.',
     'creation.example': 'Örnek',
     'creation.document': 'Yeni doküman',
     'creation.documentName': 'Doküman adı',
-    'creation.textEditor':
-      'Klasik metin editörü etkinse oluşturunca açılır. İlk kayıtta doküman Word dosyası olarak saklanır.',
     'creation.enterName': 'Doküman adını girin.',
     'creation.shortenName': 'Doküman adı en fazla 120 karakter olabilir.',
     'creation.enterCode': 'Kısa kodu girin.',
     'creation.correctCode': 'Kısa kodun biçimini düzeltin.',
-    'creation.goToField': 'Alana Git',
     'creation.codeHelp':
       'Önerilen kısa kod doküman adından gelir. Kodu yalnızca dokümanı oluşturmadan önce değiştirebilirsiniz. Resmî numara ayrı bir alandır.',
     'creation.class': 'Gizlilik derecesi',
     'creation.reselect': 'Önceki derece artık kullanılamıyor. Yeni bir derece seçin.',
     'creation.useClass': '“{label}” derecesini kullan',
     'creation.unavailable': 'Bu doküman için kullanılabilir gizlilik derecesi yok.',
-    'creation.fixedClassHelp': 'Bu doküman için yalnızca bu gizlilik derecesine izin veriliyor.',
+    'creation.fixedClassHelp':
+      'Bu doküman için yalnızca bu gizlilik derecesine izin veriliyor. Tasnif Dışı, gizlilik derecesi olmayan doküman demektir.',
     'creation.classHelp':
-      'İçeriğe uygun dereceyi seçin. CMS açıksa yalnızca izin verdiği dereceler için numara talep edebilirsiniz.',
+      'İçeriğe uygun dereceyi seçin. Tasnif Dışı, gizlilik derecesi olmayan doküman demektir.',
     'creation.about': '{field} hakkında bilgi',
     'creation.type': 'Doküman türü',
     'creation.classic': 'Klasik',
@@ -41,22 +39,20 @@ export const CREATION_DIALOG_STRINGS = {
     'creation.example': 'Example',
     'creation.document': 'New document',
     'creation.documentName': 'Document name',
-    'creation.textEditor':
-      'When enabled, the classic text editor opens after creation. The first save stores the document as a Word file.',
     'creation.enterName': 'Enter the document name.',
     'creation.shortenName': 'The document name must be 120 characters or fewer.',
     'creation.enterCode': 'Enter the short code.',
     'creation.correctCode': 'Check the short code format.',
-    'creation.goToField': 'Go to Field',
     'creation.codeHelp':
       'The suggested short code comes from the document name. You can edit it before creation. The document code is then fixed. The official number is a separate field.',
     'creation.class': 'Classification',
     'creation.reselect': 'The previous classification is unavailable. Choose a new one.',
     'creation.useClass': 'Use “{label}”',
     'creation.unavailable': 'No classification is available for this document.',
-    'creation.fixedClassHelp': 'This is the only classification allowed for this document.',
+    'creation.fixedClassHelp':
+      'This is the only classification allowed for this document. Unclassified means the document has no security classification.',
     'creation.classHelp':
-      'Choose a classification that matches the document content. If CMS is enabled, you can request a number only for classifications it accepts.',
+      'Choose a classification that matches the content. Unclassified means the document has no security classification.',
     'creation.about': '{field} help',
     'creation.type': 'Document type',
     'creation.classic': 'Classic',

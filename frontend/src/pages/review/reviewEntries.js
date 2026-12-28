@@ -10,6 +10,8 @@ export const REVIEW_ENTRIES = [
   {
     key: 'notifications',
     workspace: 'work',
+    // Menüde yeri yoktur: son bildirimler İşlerim sayfasındadır, tam liste oradan ve paletten açılır.
+    hidden: true,
     labelKey: 'review.nav.notifications',
     Component: lazy(() => import('./NotificationsPage.jsx')),
     ownTitle: true,

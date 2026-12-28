@@ -7,6 +7,7 @@ import { useLang } from '../../context/LanguageContext.jsx'
 import { Button, EmptyState, IconButton, Input } from '../../components/ui/index.js'
 import { IconCheck, IconClose } from '../../components/common/Icons.jsx'
 import { prefersReducedMotion } from '../../utils/motion.js'
+import { foldLoose } from '../../utils/search.js'
 import { DOCUMENT_MIME, quiet } from './listMoves.js'
 import '../../styles/motion-product-tree-panel.css'
 
@@ -67,9 +68,9 @@ export default function DocumentDrawer({ tree, open, onClose, selectedId }) {
 
   const selectedName = selectedId && tree.byId?.get(selectedId)?.name
   const linkedHere = new Set(selectedId ? tree.docIdsOf(selectedId) || [] : [])
-  const q = query.trim().toLowerCase()
+  const q = foldLoose(query).trim()
   const docs = (tree.documents || []).filter((d) => {
-    if (q && !`${d.code} ${d.title}`.toLowerCase().includes(q)) return false
+    if (q && !foldLoose(`${d.code} ${d.title}`).includes(q)) return false
     const n = (tree.componentIdsOf(d.id) || []).length
     if (filter === 'unlinked') return n === 0
     if (filter === 'linked') return linkedHere.has(d.id)
@@ -96,7 +97,7 @@ export default function DocumentDrawer({ tree, open, onClose, selectedId }) {
           onClose?.()
         }
       }}
-      className={`absolute inset-y-0 right-0 z-20 flex w-[22rem] max-w-full flex-col border-l border-ui-line bg-ui-surface shadow-e2 ${
+      className={`pt-side absolute inset-y-0 right-0 flex w-[22rem] max-w-full flex-col border-l border-ui-line bg-ui-surface shadow-e2 ${
         exiting ? 'ptp-drawer-out' : 'ptp-drawer-in'
       }`}
     >
@@ -172,14 +173,16 @@ export default function DocumentDrawer({ tree, open, onClose, selectedId }) {
                     canEdit ? 'cursor-grab active:cursor-grabbing' : ''
                   }`}
                 >
-                  <span className="shrink-0 font-mono text-xs text-ui-text-2">{d.code}</span>
+                  <span className="min-w-10 shrink-0 font-mono text-xs text-ui-text-2">
+                    {d.code}
+                  </span>
                   <span className="min-w-0 flex-1 truncate text-[13px] text-ui-text">
                     {d.title}
                   </span>
                   {canEdit && selectedId && (
                     <Button
                       size="sm"
-                      variant={linked ? 'primary' : 'secondary'}
+                      variant={linked ? 'soft' : 'ghost'}
                       aria-pressed={linked}
                       aria-label={t(linked ? 'ptp.dr.unlinkAria' : 'ptp.dr.linkAria', {
                         code: d.code,

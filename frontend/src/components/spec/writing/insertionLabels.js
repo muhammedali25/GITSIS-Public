@@ -1,14 +1,14 @@
 const labels = {
   tr: {
-    add: 'Gereksinim Ekle',
-    section: 'Bölüme Gereksinim Ekle',
-    afterText: 'Metinden Sonra Gereksinim Ekle',
+    add: 'Gereksinim ekle',
+    section: 'Bölüme gereksinim ekle',
+    afterText: 'Metinden sonra gereksinim ekle',
     saveSibling: 'Kaydet ve aynı seviyede devam et (Alt+Enter)',
   },
   en: {
-    add: 'Add Requirement',
-    section: 'Add Requirement to Section',
-    afterText: 'Add Requirement After Text',
+    add: 'Add requirement',
+    section: 'Add requirement to section',
+    afterText: 'Add requirement after text',
     saveSibling: 'Save and continue at the same level (Alt+Enter)',
   },
 }

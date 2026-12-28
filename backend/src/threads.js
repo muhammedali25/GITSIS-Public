@@ -150,7 +150,7 @@ function commentView(c, { rootId = null } = {}) {
   };
 }
 
-export function threadView(t, item) {
+export function threadView(t, item, resolvedByName, reopenedByName) {
   const comments = (t.comments || []).slice().sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1));
   const rootId = comments[0]?.id ?? null;
   return {
@@ -171,8 +171,10 @@ export function threadView(t, item) {
       : null,
     createdBy: { id: t.createdBy, name: t.createdByName },
     resolvedBy: t.resolvedBy,
+    ...(resolvedByName && { resolvedByName }),
     resolvedAt: t.resolvedAt,
     reopenedBy: t.reopenedBy,
+    ...(reopenedByName && { reopenedByName }),
     reopenedAt: t.reopenedAt,
     commentCount: comments.filter((c) => !c.deletedAt).length,
     lastActivityAt: t.lastActivityAt,
@@ -211,7 +213,11 @@ const itemTarget = (pid, item, extra = {}) => ({
 
 async function notifyComment(tx, pid, item, thread, comment, { author, mentions, isReply, edited = false }) {
   if (item.entityType === 'hazard') return;
-  const target = itemTarget(pid, item, { threadId: thread.id, commentId: comment.id });
+  const target = itemTarget(pid, item, {
+    threadId: thread.id,
+    commentId: comment.id,
+    ...(!edited && { commentKind: isReply ? 'reply' : 'comment' }),
+  });
   const notified = new Set([author.id]);
   const field = { requirement: 'requirementId', testcase: 'testCaseId', documentNode: 'id' }[item.entityType];
   if (field && !edited) {
@@ -225,6 +231,7 @@ async function notifyComment(tx, pid, item, thread, comment, { author, mentions,
         document: node.document,
         nodeId: node.id,
         threadId: thread.id,
+        isReply,
         comment,
         author,
         item,
@@ -280,9 +287,9 @@ async function notifyComment(tx, pid, item, thread, comment, { author, mentions,
         actorId: author.id,
         actorName: author.name,
         item,
-        title: `${item.code} üzerinde yorum (${author.name})`,
+        title: `${item.code} üzerinde ${isReply ? 'yanıt' : 'yorum'} (${author.name})`,
         body: comment.body.slice(0, 300),
-        mailLine: `İzlediğiniz ${item.code} üzerinde yeni yorum (${author.name}).`,
+        mailLine: `İzlediğiniz ${item.code} üzerinde yeni ${isReply ? 'yanıt' : 'yorum'} (${author.name}).`,
         target,
         groupKey: `discussion:${item.entityType}:${item.entityId}`,
       });
@@ -534,11 +541,36 @@ export async function listThreads(req, pid, q) {
   const more = rows.length > limit;
   if (more) rows.length = limit;
   const items = await loadReadableItems(req, pid, rows);
+  const readable = rows.filter((t) => items.has(`${t.entityType}:${t.entityId}`));
+  const present = await threadPresenter(pid, readable);
   return {
-    data: rows
-      .filter((t) => items.has(`${t.entityType}:${t.entityId}`))
-      .map((t) => threadView(t, items.get(`${t.entityType}:${t.entityId}`))),
+    data: readable.map((t) => present(t, items.get(`${t.entityType}:${t.entityId}`))),
     nextCursor: more ? encodeCursor(rows[rows.length - 1].lastActivityAt, rows[rows.length - 1].id) : null,
+  };
+}
+
+// Only project the latest resolution for threads that already passed the read checks.
+async function threadPresenter(pid, readable) {
+  const ids = [...new Set(readable.flatMap((t) => [t.resolvedBy, t.reopenedBy]).filter(Boolean))];
+  const closed = readable.filter((t) => t.status === 'resolved' && t.resolvedAt).map((t) => t.id);
+  const [actors, events] = await Promise.all([
+    ids.length ? prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } }) : [],
+    closed.length
+      ? prisma.auditLog.findMany({
+          where: { projectId: pid, entityType: 'comment-thread', entityId: { in: closed }, action: 'THREAD_RESOLVE' },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          distinct: ['entityId'],
+          select: { entityId: true, actor: true, reason: true },
+        })
+      : [],
+  ]);
+  const names = new Map(actors.map((u) => [u.id, u.name]));
+  const resolutions = new Map(events.map((e) => [e.entityId, e]));
+  return (thread, item) => {
+    const view = threadView(thread, item, names.get(thread.resolvedBy), names.get(thread.reopenedBy));
+    const event = resolutions.get(thread.id);
+    if (event?.reason && event.actor === thread.resolvedBy) view.resolutionNote = event.reason;
+    return view;
   };
 }
 
@@ -720,7 +752,8 @@ export function threadRouter() {
     '/threads/:threadId',
     wrap(async (req, res) => {
       const { thread, item } = await loadThread(req, req.params.pid, req.params.threadId);
-      res.json(threadView(thread, item));
+      const present = await threadPresenter(req.params.pid, [thread]);
+      res.json(present(thread, item));
     }),
   );
 
@@ -824,7 +857,8 @@ export function threadRouter() {
             );
           return applyThreadStateTx(tx, activeReq, pid, current.thread, current.item, to, note);
         });
-        res.json(threadView(updated, item));
+        const present = await threadPresenter(pid, [updated]);
+        res.json(present(updated, item));
       }),
     );
   }

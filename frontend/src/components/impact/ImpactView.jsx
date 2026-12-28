@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLang } from '../../context/LanguageContext.jsx'
 import useDataModel from '../../hooks/useDataModel.js'
+import usePopupDismiss from '../../hooks/usePopupDismiss.js'
 import { Button, EmptyState, SkeletonRows, Tabs, tabPanelProps } from '../ui/index.js'
 import { IconDownload } from '../common/Icons.jsx'
 import { exportImpact, getImpactReport } from '../../services/changeService.js'
@@ -22,17 +23,36 @@ import { DIRECTIONS, MAX_DEPTH, PAGE_LIMIT, clampDepth } from './impactUtils.js'
 function LinkTypeFilter({ value, onChange }) {
   const { t } = useLang()
   const { model } = useDataModel()
+  const [open, setOpen] = useState(false)
+  const box = useRef(null)
+  const trigger = useRef(null)
+  const panel = useRef(null)
+  usePopupDismiss(open, trigger, panel, (restore) => {
+    if (box.current) box.current.open = false
+    if (restore) trigger.current?.focus()
+  })
   const keys = model.linkTypes.filter((l) => l.isActive !== false).map((l) => l.key)
   const toggle = (k) => onChange(value.includes(k) ? value.filter((x) => x !== k) : [...value, k])
   return (
-    <details className="relative" data-testid="impact-linktypes">
-      <summary className="ui-focus inline-flex h-8 cursor-pointer select-none list-none items-center gap-1.5 rounded-md border border-ui-field bg-ui-surface px-2.5 text-[13px] text-ui-text">
+    <details
+      ref={box}
+      className="relative"
+      data-testid="impact-linktypes"
+      onToggle={(e) => setOpen(e.currentTarget.open)}
+    >
+      <summary
+        ref={trigger}
+        className="ui-focus inline-flex h-8 cursor-pointer select-none list-none items-center gap-1.5 rounded-md border border-ui-field bg-ui-surface px-2.5 text-[13px] text-ui-text"
+      >
         {t('ie.linkTypes')}
         <span className="rounded bg-ui-surface-3 px-1 text-[11px] font-bold tabular-nums">
           {value.length || t('ie.linkTypes.all')}
         </span>
       </summary>
-      <div className="absolute z-20 mt-1 w-56 rounded-lg border border-ui-line bg-ui-surface p-2 shadow-e2">
+      <div
+        ref={panel}
+        className="absolute z-20 mt-1 w-56 rounded-lg border border-ui-line bg-ui-surface p-2 shadow-e2"
+      >
         <ul className="space-y-1">
           {keys.map((k) => (
             <li key={k}>
@@ -101,6 +121,8 @@ export default function ImpactView({
     if (!projectId || !entityId) return
     const mine = ++seq.current
     setLoading(true)
+    setMoreBusy(false)
+    setData(null)
     setError(null)
     try {
       const res = await loader(projectId, entityType, entityId, query)
@@ -117,6 +139,9 @@ export default function ImpactView({
 
   useEffect(() => {
     load()
+    return () => {
+      seq.current += 1
+    }
   }, [load])
   useEffect(
     () => () => {
@@ -126,23 +151,25 @@ export default function ImpactView({
   )
 
   const more = async () => {
-    if (data?.nextOffset == null) return
+    if (data?.nextOffset == null || moreBusy || loading) return
+    const mine = seq.current
     setMoreBusy(true)
     try {
       const res = await loader(projectId, entityType, entityId, {
         ...query,
         offset: data.nextOffset,
       })
+      if (mine !== seq.current) return
       setData((d) => ({
         ...d,
-        nodes: [...d.nodes, ...res.nodes],
+        nodes: [...new Map([...d.nodes, ...res.nodes].map((n) => [n.key, n])).values()],
         nextOffset: res.nextOffset,
         offset: res.offset,
       }))
     } catch (e) {
-      emitApiError(e)
+      if (mine === seq.current) emitApiError(e)
     } finally {
-      setMoreBusy(false)
+      if (mine === seq.current) setMoreBusy(false)
     }
   }
 
@@ -248,7 +275,7 @@ export default function ImpactView({
         <>
           <ImpactSummary data={data} />
           {nodesCount === 0 && !(data.origins || []).length ? (
-            <EmptyState title={t('ie.empty')} />
+            <EmptyState title={t(data.hiddenOrigins ? 'ie.effect.noVisible' : 'ie.empty')} />
           ) : (
             <>
               <Tabs
@@ -264,15 +291,19 @@ export default function ImpactView({
                 className={compact ? 'max-h-[56vh] overflow-auto pr-1' : ''}
               >
                 {view === 'table' ? (
-                  <ImpactTable
-                    data={data}
-                    projectId={projectId}
-                    onOpen={onOpenItem}
-                    onMore={more}
-                    loadingMore={moreBusy}
-                  />
+                  <ImpactTable data={data} projectId={projectId} onOpen={onOpenItem} />
                 ) : (
                   <ImpactChain data={data} onOpen={onOpenItem} projectId={projectId} />
+                )}
+                {data.nextOffset != null && (
+                  <div className="mt-3 flex items-center gap-3">
+                    <span className="text-[12px] text-ui-text-3">
+                      {t('ie.table.loaded', { n: data.nodes.length, total: data.total })}
+                    </span>
+                    <Button size="sm" loading={moreBusy} onClick={more} data-testid="impact-more">
+                      {t('ie.table.more')}
+                    </Button>
+                  </div>
                 )}
               </div>
               <ImpactSideways data={data} />

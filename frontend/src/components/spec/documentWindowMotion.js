@@ -1,5 +1,6 @@
 import { animate } from 'motion/mini'
 import { visibleRect } from '../../utils/navigationMotion.js'
+import { themeTraits } from '../../utils/themeTraits.js'
 
 // Scope lookup to this map, including overflow entries. IDs are opaque, never selectors.
 export function measureAnchor(map, id, dock) {
@@ -174,6 +175,9 @@ export function animateDocumentWindow(host, header, area, anchor, dock, leaving,
       [{ opacity: anchor.opacity }, { opacity: 0, offset: handoff }, { opacity: 0 }],
     ])
   }
+  // Cam pencerenin kendi zemini yoktur: altındaki harita büyürken söner, küçülürken belirir.
+  const map = themeTraits().glass && anchor.node.closest('.gx-window-map')
+  if (map) tracks.push([map, [{ opacity: 1 }, { opacity: 0, offset: 0.55 }, { opacity: 0 }]])
   const paint = path.map(({ offset, borderRadius }) => ({
     offset,
     borderRadius,

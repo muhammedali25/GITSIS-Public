@@ -16,6 +16,10 @@ import { loadMapItemLinks } from './mapItemLinks.js';
 import { resetVotes } from './approvals.js';
 import { TREE_LINK_TYPE } from './dataModel.js';
 import { assertClearance, getScopeValue } from './access.js';
+import { assertReviewReasonTx } from './changeNotePolicy.js';
+import { assertItemReviewReasonTx } from './placementHistory.js';
+import { scopeReason } from './reason.js';
+import { assertTrashLinksOpenTx, closedLinkEnds } from './linkStage.js';
 import { adoptParentFromLinkTx, ensurePrimaryLinkTx, isPrimaryParentType, wouldCreateCycle } from './hierarchy.js';
 
 export const TRASH_MODELS = { requirement: 'requirement', testcase: 'testCase', glossary: 'glossaryTerm' };
@@ -61,17 +65,23 @@ export async function softDeleteTx(
   const ids = rows.map((r) => r.id);
   // Interactive trash, merge and restores opt in. Import reconciliation owns
   // its per-row policy; do not infer the gate from the presence of an actor.
-  if (documentGate)
-    await documentTrashGateTx(tx, pid, entityType, ids, {
-      userId: documentGate.userId ?? getScopeValue('readerId'),
-      actor,
-      reason,
-    });
+  if (documentGate) {
+    const userId = documentGate.userId ?? getScopeValue('readerId');
+    await assertTrashLinksOpenTx(tx, pid, ids, userId);
+    await documentTrashGateTx(tx, pid, entityType, ids, { userId, actor, reason });
+  }
   const touching = { projectId: pid, OR: [{ fromId: { in: ids } }, { toId: { in: ids } }] };
   const current = await tx.traceabilityLink.findMany({
     where: touching,
     select: { fromId: true, toId: true, type: true, isSuspect: true, rationale: true },
   });
+  // Bağ iki uçta da içeriktir. Karşı uç gönderilmiş dokümandaysa taslaktaki maddeyi silmek de gerekçe ister.
+  if (documentGate)
+    await assertItemReviewReasonTx(
+      tx,
+      current.flatMap((l) => [l.fromId, l.toId]),
+      reason,
+    );
   const snapLinks = links ?? current;
   let children = [];
   if (entityType === 'requirement') {
@@ -189,7 +199,7 @@ async function editablePlacementsTx(tx, pid, entityType, ids, userId) {
   const done = rows.find((r) => r.docStatus === 'approved' || r.approvalCompletedAt);
   if (done)
     throw gateError(
-      `Onaylanmış ${done.docCode} belgesini değiştirmek için önce yeniden açın.`,
+      `Onaylanmış ${done.docCode} dokümanını değiştirmek için önce yeniden açın.`,
       409,
       'DOCUMENT_APPROVED',
       { documentId: done.documentId, documentCode: done.docCode },
@@ -221,7 +231,7 @@ export async function documentTrashGateTx(tx, pid, entityType, ids, { userId, ac
   const guarded = rows.find((r) => (r.openRound || (r.approverIds || []).length) && !r.manager);
   if (guarded)
     throw gateError(
-      `${guarded.code ?? 'Madde'} ${guarded.docCode} belgesinde. Belgede silinmesini önerin; yalnız belge yöneticisi doğrudan siler.`,
+      `${guarded.code ?? 'Madde'} ${guarded.docCode} dokümanında. Dokümanda silinmesini önerin. Yalnız doküman yöneticisi doğrudan siler.`,
       409,
       'REMOVAL_VIA_DOCUMENT',
       { documentId: guarded.documentId, documentCode: guarded.docCode, nodeId: guarded.id },
@@ -234,6 +244,7 @@ export async function documentTrashGateTx(tx, pid, entityType, ids, { userId, ac
   }
   for (const [did, list] of byDoc) {
     const d = list[0];
+    await assertReviewReasonTx(tx, did, reason);
     if (d.openRound) await tx.$executeRaw`SELECT gitsis_doc_round_invalidate(${did}, 'block_removed')`;
     await writeRemovalAuditTx(
       tx,
@@ -256,10 +267,83 @@ export async function documentTrashGateTx(tx, pid, entityType, ids, { userId, ac
         action: 'NODE_ITEM_TRASHED',
         actor,
         reason,
-        message: `${d.docCode}: belgedeki ${list.length} madde çöp kutusuna taşındı.`,
+        message: trashedMessage(list, d),
       },
     );
   }
+  // Yerleşim dokümanda durur. Kararı beklenen değişiklik ekranda görünmeyen maddede kalıp onayı durdurmasın.
+  await tx.$executeRaw`
+    UPDATE "DocumentPendingChange"
+       SET status = 'withdrawn', "decidedAt" = now(), "decidedById" = ${actor ?? null},
+           note = CASE WHEN kind = 'removed' THEN 'item_removed' ELSE ${TRASHED_NOTE} END
+     WHERE "projectId" = ${pid} AND status = 'pending' AND "nodeId" = ANY(${rows.map((r) => r.id)}::text[])`;
+}
+
+const TRASHED_NOTE = 'item_trashed';
+
+/** Dokümanın derecesini aşan maddenin kodu ve adı doküman satırına yazılmaz. */
+function trashedMessage(list, d) {
+  const [one] = list;
+  if (list.length > 1) return `${list.length} madde çöp kutusuna taşındı (${d.docCode}).`;
+  if ((one.clearanceLevel ?? 1) > (d.docLevel ?? 1)) return `Bir madde çöp kutusuna taşındı (${d.docCode}).`;
+  return `${one.code ?? 'Madde'} çöp kutusuna taşındı (${d.docCode}).`;
+}
+
+/**
+ * Çöpteki maddelerin dokümandaki yeri ve geri yüklemeyi engelleyen neden. Ham SQL: db.js çöpteki
+ * maddenin yerleşimini gizler. Yalnız süreci olan dokümanda engel vardır, eski dokümanda onaylı
+ * içerik kuralı restoreDocumentPlacementTx'tedir. Doküman okuyucuya kapalıysa kodu ve adı dönmez.
+ * @returns {Promise<Map<string, { documentId, code, title, readable, block: 'owner'|'stage'|null }>>}
+ */
+export async function trashPlacements(db, pid, entityType, ids, { userId, level = 1 }) {
+  if (!ids.length || !['requirement', 'testcase'].includes(entityType)) return new Map();
+  const rows = await db.$queryRaw`
+    SELECT COALESCE(n."requirementId", n."testCaseId") AS "itemId", d.id AS "documentId", d.code, d.title, d."ownerId",
+           q.stage, GREATEST(d."clearanceLevel", n."clearanceLevel")::int AS level
+      FROM "DocumentNode" n JOIN "Document" d ON d.id = n."documentId"
+      LEFT JOIN "QdmsProcess" q ON q."documentId" = d.id
+     WHERE n."projectId" = ${pid} AND d."projectId" = ${pid}
+       AND ((${entityType} = 'requirement' AND n."requirementId" = ANY(${ids}::text[]))
+         OR (${entityType} = 'testcase' AND n."testCaseId" = ANY(${ids}::text[])))`;
+  const blockOf = (r) => {
+    if (!r.stage) return null;
+    if (!['draft', 'review', 'control'].includes(r.stage)) return 'stage';
+    return userId && r.ownerId === userId ? null : 'owner';
+  };
+  return new Map(
+    rows.map((r) => {
+      const readable = r.level <= level;
+      return [
+        r.itemId,
+        {
+          documentId: r.documentId,
+          code: readable ? r.code : null,
+          title: readable ? r.title : null,
+          readable,
+          block: blockOf(r),
+        },
+      ];
+    }),
+  );
+}
+
+/** Engel yazmadan önce, proje kilidi altında söylenir. Tetikleyicinin genel iletisine bırakılmaz. */
+function assertTrashPlacement(place, purge = false) {
+  if (!place?.block) return;
+  const extra = place.readable ? { documentId: place.documentId, documentCode: place.code } : undefined;
+  if (place.block === 'stage')
+    throw gateError(
+      `${place.code ?? 'Maddenin dokümanı'} onayda veya onaylı. Yeni taslak açılınca madde ${purge ? 'kalıcı olarak silinebilir' : 'buradan geri yüklenir'}.`,
+      409,
+      'QDMS_CONTENT_LOCKED',
+      extra,
+    );
+  throw gateError(
+    `Bu madde ${place.code ? `${place.code} dokümanında` : 'başka bir dokümanda'}. ${purge ? 'Yalnız doküman sahibi kalıcı olarak silebilir.' : 'Doküman sahibi geri yükleyebilir.'}`,
+    403,
+    'QDMS_OWNER_ONLY',
+    extra,
+  );
 }
 
 // Canli (silinmemis) dugumu cozer — bag dogrulamasi icin (server.js resolveNode ile ayni bicim).
@@ -324,10 +408,16 @@ export async function restoreTx(
   pid,
   entityType,
   id,
-  { actor, isPM, reason = null, withChildren = false, canRestore = null },
+  { actor, isPM, reason: givenReason = null, withChildren = false, canRestore = null },
 ) {
   const model = TRASH_MODELS[entityType];
   const row = await findDeleted(tx, pid, entityType, id);
+  const reason = givenReason ?? scopeReason();
+  const viewer = { userId: actor, level: getScopeValue('clearanceLevel') ?? 1 };
+  const place = (await trashPlacements(tx, pid, entityType, [id], viewer)).get(id);
+  assertTrashPlacement(place);
+  // Maddeyi gönderilmiş dokümana geri koymak da bir eklemedir.
+  if (place) await assertReviewReasonTx(tx, place.documentId, reason);
   const snap = await lastDeleteSnapshot(tx, pid, id);
   const data = { deletedAt: null, deletedBy: null, deleteReason: null };
   if (entityType !== 'glossary') Object.assign(data, { approvalStatus: 'Pending', locked: false });
@@ -335,9 +425,11 @@ export async function restoreTx(
   const restored = await tx[model].update({ where: { id, deletedAt: DELETED }, data });
   // Onaylı belgeden çıkarılacak bir maddenin eski konumu bağ izni veremez.
   const unfiledFrom =
-    entityType === 'glossary' ? null : await restoreDocumentPlacementTx(tx, pid, entityType, id, actor);
+    entityType === 'glossary' ? null : await restoreDocumentPlacementTx(tx, pid, entityType, id, actor, reason);
   const { traceWriteAccessTx } = await import('./chainCommon.js');
   const access = await traceWriteAccessTx(tx, pid, actor);
+  const { linkPermitted } = await import('./linkOps.js');
+  const restorer = { auth: { userId: actor }, projectAccess: { roleKey: access.role?.roleKey ?? null } };
   const asReq = (node) => ({ kind: 'requirement', node });
   const skippedLinks = [];
   const snapshots = Array.isArray(snap.links) ? snap.links : [];
@@ -384,6 +476,11 @@ export async function restoreTx(
           skippedChildren.push({ id: kidId, text_id: gone.text_id, reason: 'forbidden' });
           continue;
         }
+        const held = (await trashPlacements(tx, pid, 'requirement', [kidId], viewer)).get(kidId)?.block;
+        if (held) {
+          skippedChildren.push({ id: kidId, text_id: gone.text_id, reason: held });
+          continue;
+        }
         const sub = await restoreTx(tx, pid, 'requirement', kidId, {
           actor,
           isPM,
@@ -403,8 +500,16 @@ export async function restoreTx(
   const checkMap = await loadMapItemLinks(tx, pid, [id, ...kidIds, ...linkIds], access.model);
   if (entityType === 'requirement' && kidIds.length) {
     const kids = await tx.requirement.findMany({ where: { projectId: pid, id: { in: kidIds }, parentId: null } });
+    // Üst bağı yazmak alt maddenin kendi dokümanını da değiştirir. Kapalı dokümandaki alt madde olduğu gibi kalır.
+    const held = await trashPlacements(
+      tx,
+      pid,
+      'requirement',
+      kids.map((k) => k.id),
+      viewer,
+    );
     for (const k of kids) {
-      const why = await parentIssue(restored, k, checkMap);
+      const why = held.get(k.id)?.block ?? (await parentIssue(restored, k, checkMap));
       if (why) skippedParents.push({ id: k.id, parentId: id, reason: why });
       else children.push(k.id);
     }
@@ -427,6 +532,9 @@ export async function restoreTx(
     const from = await liveNode(tx, pid, l?.fromId);
     const to = await liveNode(tx, pid, l?.toId);
     let why = access.issue(from, to, l?.type);
+    // Bağ çöpe gitmeden önce vardı. Onu kaldırabilen kişi geri de kurabilir, yeni bağ sayılmaz.
+    if (why === 'locked' && linkPermitted(access.perms, access.model.linkType(l.type), from, to))
+      why = (await closedLinkEnds(tx, restorer, pid, [l.fromId, l.toId], 'remove')).size ? why : null;
     if (!why && l.fromId !== id && l.toId !== id) why = 'invalid';
     if (!why) why = checkMap(l.fromId, l.toId, l.type).code;
     if (!why && l.type === TREE_LINK_TYPE && (await wouldCreateCycle(tx, pid, l.toId, l.fromId))) why = 'cycle';
@@ -505,7 +613,7 @@ export async function restoreTx(
         ...(skippedChildren.length ? { skippedChildren } : {}),
         ...(unfiledFrom ? { unfiledFrom } : {}),
       }),
-      message: `Çöp kutusundan geri yüklendi: ${row.text_id} (${links.length} bağ geri kuruldu, ${skippedLinks.length} atlandı).`,
+      message: `Çöp kutusundan geri yüklendi: ${row.text_id} (${links.length} bağlantı geri kuruldu, ${skippedLinks.length} atlandı).`,
     },
   });
   return {
@@ -528,7 +636,7 @@ export async function restoreTx(
  * girmez: blogu kaldirilir, madde belgesiz kalir ({ documentId, code } doner). Tamamlanmamis belgede
  * blok yerinde kalir; acik turdaki onaylar duser ('block_added').
  */
-async function restoreDocumentPlacementTx(tx, pid, entityType, id, actor) {
+async function restoreDocumentPlacementTx(tx, pid, entityType, id, actor, reason) {
   const col = entityType === 'requirement' ? 'requirementId' : 'testCaseId';
   const nodes = await tx.$queryRawUnsafe(
     `SELECT n.id, n."parentNodeId", n."documentId", GREATEST(n."clearanceLevel", d."clearanceLevel") AS level,
@@ -553,7 +661,7 @@ async function restoreDocumentPlacementTx(tx, pid, entityType, id, actor) {
          WHERE c."parentNodeId" = ${n.id} FOR UPDATE OF c`;
       for (const c of children) assertClearance(c.clearanceLevel);
       if (children.some((c) => !c.trashed || c.projectId !== pid || c.documentId !== n.documentId))
-        throw gateError('Alt blokları taşımak için önce belgeyi yeniden açın.', 409, 'DOCUMENT_APPROVED');
+        throw gateError('Alt içerikleri taşımak için önce dokümanı yeniden açın.', 409, 'DOCUMENT_APPROVED');
       const { assertEditableMany } = await import('./editLocks.js');
       await assertEditableMany(tx, 'documentNode', [n.id, ...children.map((c) => c.id)], actor);
       await assertEditableMany(tx, entityType, [id], actor);
@@ -572,12 +680,21 @@ async function restoreDocumentPlacementTx(tx, pid, entityType, id, actor) {
           entityId: n.documentId,
           textId: n.code,
           actor: actor ?? null,
+          reason: reason ?? null,
           oldValue: JSON.stringify({ nodeId: n.id, [col]: id, retainedChildCount: children.length }),
-          message: `Geri yüklenen madde onaylı ${n.code} belgesinden çıkarıldı (belgesiz).`,
+          message: `Geri yüklenen madde onaylı ${n.code} dokümanının dışında kaldı.`,
         },
       });
-    } else if (n.openRound) {
-      await tx.$executeRaw`SELECT gitsis_doc_round_invalidate(${n.documentId}, 'block_added')`;
+    } else {
+      if (n.openRound) await tx.$executeRaw`SELECT gitsis_doc_round_invalidate(${n.documentId}, 'block_added')`;
+      // Çöpe giderken geri çekilen öneriler, yerine dönen maddede yeniden karar bekler.
+      await tx.$executeRaw`
+        UPDATE "DocumentPendingChange" p
+           SET status = 'pending', "decidedAt" = NULL, "decidedById" = NULL, note = NULL
+         WHERE p."documentId" = ${n.documentId} AND p."nodeId" = ${n.id} AND p.status = 'withdrawn'
+           AND p.note = ${TRASHED_NOTE} AND NOT EXISTS (
+             SELECT FROM "DocumentPendingChange" o WHERE o."documentId" = p."documentId" AND o."itemId" = p."itemId"
+               AND o.field = p.field AND o.kind = p.kind AND o.status = 'pending')`;
     }
   }
   return unfiledFrom;
@@ -598,6 +715,8 @@ const PURGE_RUN_SUMMARY_MAX = 200;
 export async function purgeTx(tx, pid, entityType, id, { actor, reason, purgeEvidence = false }) {
   const model = TRASH_MODELS[entityType];
   const row = await findDeleted(tx, pid, entityType, id);
+  const viewer = { userId: actor, level: getScopeValue('clearanceLevel') ?? 1 };
+  assertTrashPlacement((await trashPlacements(tx, pid, entityType, [id], viewer)).get(id), true);
   const ref = { projectId: pid, entityType, entityId: id };
   // Not: db.js cop kutusundaki testin kosumlarini Prisma okumalarinda gizler;
   // bu yuzden ham SQL. Kosum testin etiketini tasir ve test (findDeleted) bu
@@ -686,7 +805,7 @@ export async function purgeTx(tx, pid, entityType, id, { actor, reason, purgeEvi
           : {}),
       }),
       message:
-        `Kalıcı olarak silindi: ${row.text_id} (${history} sürüm, ${comments} yorum, ${approvals} oy, ${links} bağ` +
+        `Kalıcı olarak silindi: ${row.text_id} (${history} sürüm, ${comments} yorum, ${approvals} oy, ${links} bağlantı` +
         (entityType === 'testcase' ? `, ${runs} koşum kaydı` : '') +
         ').',
     },

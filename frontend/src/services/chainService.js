@@ -55,8 +55,10 @@ export const getIngestionCandidateImage = (
 }
 export const patchCandidates = (pid, id, body) =>
   api.patch(`${P(pid)}/ingestions/${id}/candidates`, body)
+// Large imports can use the full 120 s transaction plus file processing
+// and post-commit checks. Keep the normal timeout for unrelated requests.
 export const commitIngestion = (pid, id, body) =>
-  api.post(`${P(pid)}/ingestions/${id}/commit`, body)
+  api.post(`${P(pid)}/ingestions/${id}/commit`, body, { timeout: 180_000 })
 export const discardIngestion = (pid, id, reason) =>
   api.del(`${P(pid)}/ingestions/${id}`, { reason })
 

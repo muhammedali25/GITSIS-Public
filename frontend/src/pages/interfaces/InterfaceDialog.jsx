@@ -10,6 +10,7 @@ import { plainErrorText } from '../../utils/errors.js'
 import InterfaceForm from './InterfaceForm.jsx'
 import InterfaceSignal, { useDetailSignal } from './InterfaceSignal.jsx'
 import { linkedOptions, suggestCode, TECHNICAL, validate, valuesOf } from './interfaceModel.js'
+import { windowTitle } from '../../utils/uiHeading.js'
 
 function Details({ row, projectId, options, deleting }) {
   const { t } = useLang()
@@ -195,7 +196,7 @@ export default function InterfaceDialog({
       persistent={editing || busy}
       dirty={dirty || busy}
       onClose={busy ? () => {} : onClose}
-      title={t(reviewing ? 'ifm.review' : 'ifm.' + mode)}
+      title={windowTitle(t(reviewing ? 'ifm.review' : 'ifm.' + mode))}
       subtitle={
         row && t('ifm.subtitle', { code: row.code, name: row.name, revision: row.revision })
       }
@@ -207,9 +208,6 @@ export default function InterfaceDialog({
               {errorKey ? t(errorKey) : plainErrorText(error, t)}
             </p>
           )}
-          <Button variant="ghost" disabled={busy} onClick={onClose}>
-            {t(mode === 'details' ? 'ifm.close' : 'ifm.cancel')}
-          </Button>
           {stale ? (
             <Button onClick={onReload}>{t('ifm.reload')}</Button>
           ) : (
@@ -225,6 +223,9 @@ export default function InterfaceDialog({
               </Button>
             )
           )}
+          <Button disabled={busy} onClick={onClose}>
+            {t(mode === 'details' ? 'ifm.close' : 'ifm.cancel')}
+          </Button>
         </>
       }
     >

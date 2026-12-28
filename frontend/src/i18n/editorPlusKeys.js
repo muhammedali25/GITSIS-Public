@@ -52,6 +52,7 @@ const ROWS = [
 
   // --- Bul ve değiştir --------------------------------------------------------------------------
   ['ep.replace.toggle', 'Değiştir', 'Replace'],
+  ['ep.replace.hint', 'Dokümanda bul ve değiştir', 'Find and replace in the document'],
   ['ep.replace.label', 'Yerine yazılacak', 'Replace with'],
   ['ep.replace.one', 'Bunu değiştir', 'Replace this'],
   ['ep.replace.all', 'Tümünü değiştir…', 'Replace all…'],
@@ -121,6 +122,23 @@ const ROWS = [
     'Bu madde kilitli; değiştirilemez.',
     'This item is locked and cannot be changed.',
   ],
+  [
+    'ep.replace.pick',
+    'Değişmesini istemediğiniz maddelerin işaretini kaldırın.',
+    'Clear the items you do not want to change.',
+  ],
+  [
+    'ep.replace.more',
+    'Listede ilk {n} madde görünüyor. Diğerleri de değişecek.',
+    'The first {n} items are listed. The others will change too.',
+  ],
+  ['ep.replace.undone', '{n} madde geri alındı.', '{n} items restored.'],
+  [
+    'ep.replace.undonePartly',
+    '{n} madde geri alındı, {m} madde bu arada değiştiği için olduğu gibi kaldı.',
+    '{n} items restored, {m} were left as they are because they changed in the meantime.',
+  ],
+  ['ep.replace.autoNote', 'Toplu değiştirme: “{from}” → “{to}”', 'Bulk replace: “{from}” → “{to}”'],
 
   // --- Odak kipi ------------------------------------------------------------------------------------
   ['ep.focus.toggle', 'Odak modu', 'Focus mode'],
@@ -133,7 +151,7 @@ const ROWS = [
 
   // --- Yazdırma ---------------------------------------------------------------------------------------
   ['ep.print.action', 'Yazdır / PDF olarak kaydet', 'Print / save as PDF'],
-  ['ep.print.banner', 'Gizlilik derecesi: {level}', 'Classification: {level}'],
+  ['ep.print.banner', '{level}', '{level}'],
   ['ep.print.printed', 'Yazdırma: {date}', 'Printed: {date}'],
   ['ep.print.preparing', 'Yazdırma hazırlanıyor…', 'Preparing the print…'],
 
@@ -141,8 +159,10 @@ const ROWS = [
   ['ep.first.title', 'Doküman henüz boş', 'This document is empty'],
   ['ep.first.hint', 'İlk maddeyi yazmak için Alt+Enter', 'Press Alt+Enter to write the first item'],
   ['ep.first.heading', 'İlk başlığı ekle', 'Add the first heading'],
+  ['ep.first.requirement', 'Gereksinim ekle', 'Add requirement'],
   ['ep.first.text', 'Düz metin ekle', 'Add plain text'],
-  ['ep.first.import', 'Dosyadan içe aktar', 'Import from a file'],
+  ['ep.first.textHint', 'Yazmaya başlamak için Alt+Enter', 'Press Alt+Enter to start writing'],
+  ['ep.first.test', 'Test maddesi ekle', 'Add test item'],
 ]
 
 export const EDITOR_PLUS_STRINGS = {

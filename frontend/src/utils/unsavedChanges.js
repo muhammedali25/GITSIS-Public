@@ -7,27 +7,63 @@
 const registrations = new Set()
 let leaveHandler = null
 
-/** Kirli form kaydi; geri donus: kaydi kaldirici. */
-export function registerDirty(hostRef) {
-  const entry = { hostRef }
+const closers = new Map()
+const watchers = new Set()
+const changed = (hostRef) => {
+  for (const watch of watchers) watch(hostRef)
+}
+
+/**
+ * Kirli form kaydi; geri donus: kaydi kaldirici. `office`: taslağı sunucuda 24 saat saklanan
+ * serbest doküman düzenleyicisi. Kapatma penceresinin metni buna göre değişir.
+ */
+export function registerDirty(hostRef, { observed = false, office = false } = {}) {
+  const entry = { hostRef, observed, office }
   registrations.add(entry)
+  changed(hostRef)
   return () => {
-    registrations.delete(entry)
+    if (registrations.delete(entry)) changed(hostRef)
   }
 }
+
+/** Kayıt eklenince veya kalkınca pencereyi haberdar eder. Raftaki pencere bilgisini böyle yeniler. */
+export function watchDirty(fn) {
+  watchers.add(fn)
+  return () => watchers.delete(fn)
+}
+
+/** Kapatmayı kendisi soran düzenleyici: `close(done)`. Kaydedilmemiş değişiklik sayılmaz. */
+export function registerCloser(hostRef, close) {
+  if (!hostRef) return () => {}
+  closers.set(hostRef, close)
+  return () => {
+    if (closers.get(hostRef) === close) closers.delete(hostRef)
+  }
+}
+export const documentCloser = (hostRef) => closers.get(hostRef) || null
 
 export function hasUnsavedChanges() {
   return registrations.size > 0
 }
 
 // Leaving the project still guards every draft. Navigation within the same
-// project does not discard minimized documents, so only visible forms matter.
-export function hasActiveUnsavedChanges() {
-  return [...registrations].some(({ hostRef }) => !hostRef?.current?.hidden)
+// project keeps shelf entries and, on other project pages, the current editor.
+export function hasActiveUnsavedChanges(retainedHost = null) {
+  return [...registrations].some(
+    ({ hostRef }) => !(retainedHost && hostRef === retainedHost) && !hostRef?.current?.hidden,
+  )
 }
 
-export function hasDocumentChanges(hostRef) {
-  return [...registrations].some((entry) => entry.hostRef === hostRef)
+// When retargeting a row, the slot checks observed fields directly. Independent
+// form registrations (including matrix and Office editors) must still block.
+// `office` narrows the question to the free-document editor (true) or leaves it out (false).
+export function hasDocumentChanges(hostRef, { formsOnly = false, office } = {}) {
+  return [...registrations].some(
+    (entry) =>
+      entry.hostRef === hostRef &&
+      !(formsOnly && entry.observed) &&
+      (office === undefined || entry.office === office),
+  )
 }
 
 /** <UnsavedLeaveHost/> kendini kaydeder: (resolve) => void. Geri donus: kaldirici. */
@@ -69,8 +105,11 @@ export function installPopstateGuard() {
   let phase = null
   let pendingDelta = 0
   let pendingHref = lastHref
+  // Taslağın ekranda olduğu son adres. Gizlenen taslağa buradan geri dönülür, bir şey kaybolmaz.
+  let draftHref = null
 
   hist.pushState = (...a) => {
+    if (hasActiveUnsavedChanges()) draftHref = lastHref
     origPush(...a)
     lastIdx = readIdx()
     lastHref = window.location.href
@@ -101,7 +140,8 @@ export function installPopstateGuard() {
       })
       return
     }
-    if (!hasUnsavedChanges()) {
+    const resumes = window.location.href === draftHref && !hasActiveUnsavedChanges()
+    if (resumes || !hasUnsavedChanges()) {
       lastIdx = idx
       lastHref = window.location.href
       return

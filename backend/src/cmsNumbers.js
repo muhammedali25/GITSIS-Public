@@ -51,8 +51,12 @@ async function context(db, req, { level = 1, metadata = false } = {}) {
 
 function checkedNumber(value, ctx) {
   const number = cmsAscii(value);
-  if (!validNumber(number, ctx.projectCode)) {
-    throw bad('Proje ve belge kodunu kontrol edin. Örnek EH-1234-SGD.', 400, 'CMS_NUMBER_FORMAT');
+  if (!validNumber(number, ctx.projectCode, ctx.flexible)) {
+    throw bad(
+      'Belge numarası 3-100 karakter olmalı; harf, rakam, "-", "_" ve "." kullanılabilir (örn. PRJ-SYS-DOC-018).',
+      400,
+      'CMS_NUMBER_FORMAT',
+    );
   }
   return number;
 }
@@ -63,8 +67,7 @@ function checkedNumber(value, ctx) {
 async function occupiedNumbers(db, numbers) {
   const candidates = await db.$queryRaw`
     SELECT DISTINCT "documentNumber" COLLATE "C" AS value FROM "Document"
-     WHERE "documentNumber" LIKE '%-%-%'
-       AND (octet_length("documentNumber") <> length("documentNumber")
+     WHERE (octet_length("documentNumber") <> length("documentNumber")
          OR upper(btrim("documentNumber", ${' \t\n\v\f\r'}) COLLATE "C") = ANY(${numbers}::text[]))`;
   const used = new Set();
   for (const { value } of candidates) {
@@ -105,6 +108,14 @@ function owned(row, ctx) {
   );
 }
 
+const STATUS_TR = {
+  requesting: 'istendi',
+  pending: 'bekliyor',
+  allocated: 'tahsis edildi',
+  used: 'dokümana bağlandı',
+  rejected: 'reddedildi',
+};
+
 function log(tx, row) {
   return audit(tx, row.projectId, {
     action: 'CMS_NUMBER_' + row.status.toUpperCase(),
@@ -113,7 +124,7 @@ function log(tx, row) {
     actor: row.createdBy,
     clearanceLevel: row.clearanceLevel,
     textId: row.number,
-    message: 'CMS · ' + row.number + ' · ' + row.status,
+    message: 'CMS · ' + row.number + ' · ' + (STATUS_TR[row.status] || 'durumu güncellendi'),
     newValue: JSON.stringify({ requestId: row.id, status: row.status, allocationId: row.allocationId }),
   });
 }
@@ -272,6 +283,7 @@ export function cmsNumberRouter({ exchange = cmsExchange } = {}) {
       res.json({
         enabled: ctx.enabled,
         ready: ctx.ready,
+        flexible: ctx.flexible,
         projectCode: ctx.projectCode,
         maxClearance: ctx.maxClearance,
         requests: requests.map(numberView),

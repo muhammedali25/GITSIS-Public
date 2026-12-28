@@ -17,7 +17,7 @@ const ROWS = [
   ['wr.sc.cancel', 'Değişikliği bırak (kirliyse onay sorar)', 'Discard the change (asks if dirty)'],
   // --- Düzenleyici ------------------------------------------------------------------------------------
   ['wr.details', 'Ayrıntılar', 'Details'],
-  ['wr.newBelow', 'Yeni Öğe Ekle', 'Add Item'],
+  ['wr.newBelow', 'Yeni öğe ekle', 'Add item'],
   [
     'wr.newBelow.hint',
     'Kaydet ve aynı türde yeni öğe ekle (Alt+Enter)',
@@ -50,15 +50,50 @@ const ROWS = [
     'Öğe artık yok; düzenleme kapatıldı.',
     'The item no longer exists; editing was closed.',
   ],
+  [
+    'wr.err.docClosed',
+    'Bu doküman artık düzenlemeye kapalı. Yazdıklarınız kaydedilmedi, kopyalayıp düzenleyiciyi kapatın.',
+    'This document can no longer be edited. What you wrote was not saved. Copy it and close the editor.',
+  ],
   // --- Sürüm çakışması ve kilit kaybı -----------------------------------------------------------------
   ['wr.conflict.showDiff', 'Farkı gör', 'See the difference'],
-  ['wr.conflict.reload', 'Yeniden yükle (benimkini bırak)', 'Reload (discard mine)'],
-  ['wr.conflict.keepMine', 'Benimkini yine de kaydet', 'Save mine anyway'],
+  [
+    'wr.conflict.reload',
+    'Güncel hâlini al, benimkini bırak',
+    'Use the current version, discard mine',
+  ],
+  ['wr.conflict.keepMine', 'Benimkini kaydet', 'Save mine'],
   ['wr.conflict.noDiff', 'Sizin değişiklikleriniz yok.', 'You have no changes.'],
   [
     'wr.conflict.legend',
-    'Çizgili: sunucudaki güncel değer; altı çizili: sizin yazdığınız.',
-    'Struck through: the current server value; underlined: what you wrote.',
+    'Üstü çizili: kayıtlı güncel metin. Altı çizili: sizin yazdığınız.',
+    'Struck through: the text saved now. Underlined: what you wrote.',
+  ],
+  [
+    'wr.conflict.by',
+    '{name} bu maddeyi {time} tarihinde değiştirdi. Yazdıklarınız duruyor.',
+    '{name} changed this item on {time}. What you wrote is still here.',
+  ],
+  [
+    'wr.conflict.self',
+    'Bu maddeyi {time} tarihinde başka bir pencerede siz değiştirdiniz. Yazdıklarınız duruyor.',
+    'You changed this item in another window on {time}. What you wrote is still here.',
+  ],
+  [
+    'wr.conflict.generic',
+    'Bu madde siz yazarken değişti. Yazdıklarınız duruyor.',
+    'This item changed while you were writing. What you wrote is still here.',
+  ],
+  [
+    'wr.conflict.gone',
+    'Bu madde siz yazarken dokümandan kaldırıldı. Yazdıklarınızı kopyalayıp düzenleyiciyi kapatın.',
+    'This item was removed from the document while you were writing. Copy your text and close the editor.',
+  ],
+  ['wr.conflict.keepBoth', 'İkisini de tut', 'Keep both'],
+  [
+    'wr.conflict.merged',
+    'İki metin alt alta kondu. Gözden geçirip kaydedin.',
+    'The two texts are now one below the other. Review them and save.',
   ],
   ['wr.field.other', 'Alan', 'Field'],
   [
@@ -130,6 +165,38 @@ const ROWS = [
   ],
   ['wr.new.created', 'Yeni öğe eklendi.', 'A new item was added.'],
   ['wr.new.opened', 'Yeni öğe eklendi: {what}', 'New item added: {what}'],
+  ['wr.done', 'Bitti', 'Done'],
+  ['wr.done.tip', 'Kaydeder ve kapatır (Ctrl+S)', 'Saves and closes (Ctrl+S)'],
+  ['wr.undo', 'Değişikliği geri al', 'Undo changes'],
+  [
+    'wr.undo.tip',
+    'Maddeyi açtığınız andaki hâline döndürür',
+    'Restores the item to how it was when you opened it',
+  ],
+  [
+    'wr.undo.ask',
+    'Bu maddeyi açtığınızdan beri yazdıklarınız geri alınacak.',
+    'Everything you wrote since opening this item will be undone.',
+  ],
+  ['wr.reason.label', 'Değişikliğin nedeni', 'Reason for change'],
+  ['wr.reason.edit', 'Nedeni değiştir', 'Change reason'],
+  [
+    'wr.reason.hint',
+    'Bu neden, düzenlemeyi bitirene kadar yapacağınız kayıtlara yazılır. Önceki kayıtlar değişmez.',
+    'This reason is written to every save until you finish editing. Earlier saves do not change.',
+  ],
+  ['wr.reason.confirm', 'Değiştir', 'Change'],
+  [
+    'wr.undo.askNew',
+    'Bu yeni blok ve yazdıklarınız dokümandan kaldırılır.',
+    'This new block and what you wrote in it will be removed from the document.',
+  ],
+  [
+    'wr.impact.linked',
+    'Bu değişiklik bağlı {n} maddeyi etkileyebilir: {codes}',
+    'This change may affect {n} linked items: {codes}',
+  ],
+  ['wr.impact.more', '{codes} ve {n} madde daha', '{codes} and {n} more'],
 ]
 
 export const WRITING_STRINGS = {

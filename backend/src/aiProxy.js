@@ -739,10 +739,15 @@ async function loadDraftSource(req, c, id) {
       });
     throw fail(403, 'AI_CLEARANCE', 'Bu gereksinimin gizlilik seviyesi AI sınırını aşıyor.');
   }
-  if (row.locked && !isProjectLead(req)) throw fail(403, 'LOCKED_ENDPOINT', 'Kilitli gereksinime bağ kuramazsınız.');
+  if (row.locked && !isProjectLead(req))
+    throw fail(403, 'LOCKED_ENDPOINT', 'Kilitli gereksinime bağlantı kuramazsınız.');
   const options = draftOptions(model, perms, row);
   if (!options.length)
-    throw fail(403, 'PERMISSION_DENIED', 'Bu gereksinim için test oluşturma ve doğrulama bağı kurma yetkisi yok.');
+    throw fail(
+      403,
+      'PERMISSION_DENIED',
+      'Bu gereksinim için test oluşturma ve doğrulama bağlantısı kurma yetkisi yok.',
+    );
   return { row, options };
 }
 
@@ -760,7 +765,7 @@ export function testDraftSourceFrom(body) {
     !linkType ||
     linkType.length > 128
   )
-    throw fail(400, 'AI_BAD_INPUT', 'Test taslağının kaynak kimliği, sürümü ve doğrulama bağı gerekli.');
+    throw fail(400, 'AI_BAD_INPUT', 'Test taslağının kaynak kimliği, sürümü ve doğrulama bağlantısı gerekli.');
   return { id, version, linkType };
 }
 
@@ -794,12 +799,13 @@ async function assertTestDraftSource(tx, req, source, type, clearanceLevel, mode
   if (!row) throw fail(404, 'NOT_FOUND', 'Kaynak gereksinim bulunamadı.');
   if (row.version !== source.version || row.clearanceLevel > clearanceLevel || row.clearanceLevel > cfg().maxClearance)
     throw fail(409, 'AI_SOURCE_STALE', 'Kaynak gereksinim değişti. Güncel kayıttan yeni bir taslak alın.');
-  if (row.locked && !isProjectLead(req)) throw fail(403, 'LOCKED_ENDPOINT', 'Kilitli gereksinime bağ kuramazsınız.');
+  if (row.locked && !isProjectLead(req))
+    throw fail(403, 'LOCKED_ENDPOINT', 'Kilitli gereksinime bağlantı kuramazsınız.');
   if (
     !(permits(perms, 'write', model.componentKeyOf('requirement', row.type)) || permits(perms, 'review')) ||
     !draftOptions(model, perms, row).some((o) => o.type === type && o.linkType === source.linkType)
   )
-    throw fail(403, 'PERMISSION_DENIED', 'Bu gereksinim için seçilen doğrulama bağı artık kullanılamıyor.');
+    throw fail(403, 'PERMISSION_DENIED', 'Bu gereksinim için seçilen doğrulama bağlantısı artık kullanılamıyor.');
 }
 
 const draftSourceView = (row) => ({ id: row.id, version: row.version, clearanceLevel: row.clearanceLevel });

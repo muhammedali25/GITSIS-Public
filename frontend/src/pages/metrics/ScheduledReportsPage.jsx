@@ -2,8 +2,9 @@
 //  ScheduledReportsPage.jsx — Zamanlanmış raporlar ve üretilen raporlarım (Adım 10, 16 §9, §11).
 //  * "Raporlarım": yalnız benim için üretilenler (kimlik doğrulamalı indirme; başkası 404); `?report=<id>`
 //    (report_ready bildirimi) satırı vurgular.
-//  * "Zamanlanmış raporlar": liste, son durum, sihirbaz (tür, sıklık, gün / saat UTC, alıcılar — üye seçici),
+//  * "Zamanlanmış raporlar": liste, son durum, sihirbaz (tür, sıklık, gün / saat, alıcılar — üye seçici),
 //    "Şimdi çalıştır", pasifleştirme, gerekçeli silme. Yönetim proje liderine aittir (sunucu denetler).
+//  Ekranda gün ve saat Türkiye saatidir, sunucu planı UTC saklar. Çevrim yalnız burada yapılır.
 //  Her alıcı için güncel izinleriyle rapor üretilir. Üyeliği düşenlere rapor üretilmez.
 // ============================================================================
 import { useCallback, useEffect, useState } from 'react'
@@ -24,9 +25,24 @@ import { formatDateTime } from '../../utils/format.js'
 const FIELD =
   'ui-focus h-8 w-full rounded-md border border-ui-field bg-ui-surface px-2 text-[13px] text-ui-text'
 const WEEKDAYS = [1, 2, 3, 4, 5, 6, 0]
+// Türkiye 2016'dan beri yıl boyu UTC+3 kullanır.
+const LOCAL_OFFSET_HOURS = 3
+
+/** Saat gece yarısını aşarsa haftalık planın günü de kayar. Günlük planda gün yoktur. */
+function shiftPlan({ frequency, hour, weekday }, by) {
+  const moved = Number(hour) + by
+  const days = Math.floor(moved / 24)
+  return {
+    hour: moved - days * 24,
+    weekday: frequency === 'weekly' ? (Number(weekday ?? 1) + days + 7) % 7 : weekday,
+  }
+}
+export const toLocalPlan = (plan) => shiftPlan(plan, LOCAL_OFFSET_HOURS)
+export const toUtcPlan = (plan) => shiftPlan(plan, -LOCAL_OFFSET_HOURS)
 
 /** Sihirbaz çalışma kopyası -> gövde (saf, testli). */
 export function toReportBody(f) {
+  const plan = toUtcPlan(f)
   const params = {}
   if (f.kind === 'metrics_xlsx') params.days = Number(f.days) || 30
   if (f.kind === 'defects_xlsx') params.openOnly = Boolean(f.openOnly)
@@ -35,8 +51,8 @@ export function toReportBody(f) {
     name: f.name.trim(),
     kind: f.kind,
     frequency: f.frequency,
-    ...(f.frequency === 'weekly' ? { weekday: Number(f.weekday) } : {}),
-    hour: Number(f.hour),
+    ...(f.frequency === 'weekly' ? { weekday: plan.weekday } : {}),
+    hour: plan.hour,
     params,
     recipients: f.recipients,
   }
@@ -117,9 +133,6 @@ function ReportDialog({ open, onClose, onSaved, initial }) {
       maxWidth="max-w-xl"
       footer={
         <>
-          <Button onClick={onClose} disabled={busy}>
-            {t('form.cancel')}
-          </Button>
           <Button
             variant="primary"
             onClick={submit}
@@ -128,6 +141,9 @@ function ReportDialog({ open, onClose, onSaved, initial }) {
             data-testid="rep-save"
           >
             {t('s10.rep.save')}
+          </Button>
+          <Button onClick={onClose} disabled={busy}>
+            {t('form.cancel')}
           </Button>
         </>
       }
@@ -248,7 +264,7 @@ function ReportDialog({ open, onClose, onSaved, initial }) {
             <select className={FIELD} value={f.hour} onChange={set('hour')} data-testid="rep-hour">
               {Array.from({ length: 24 }, (_, h) => (
                 <option key={h} value={h}>
-                  {String(h).padStart(2, '0')}:00 UTC
+                  {String(h).padStart(2, '0')}:00
                 </option>
               ))}
             </select>
@@ -303,29 +319,22 @@ export default function ScheduledReportsPage() {
   const [downloads, setDownloads] = useState([])
   const inspected = sch.rows.find((row) => row.id === inspect?.id)
   const askRun = (s) => setInspect({ id: s.id, run: true })
-  const edit = (s) =>
+  const edit = (s) => {
+    const plan = toLocalPlan(s)
     setDlg({
       id: s.id,
       name: s.name,
       kind: s.kind,
       frequency: s.frequency,
-      weekday: s.weekday ?? 1,
-      hour: s.hour,
+      weekday: plan.weekday ?? 1,
+      hour: plan.hour,
       days: s.params?.days ?? 30,
       openOnly: s.params?.openOnly !== false,
       cycleId: s.params?.cycleId || '',
       recipients: s.recipients || [],
     })
-  const utc = (value) => {
-    if (!value || !Number.isFinite(Date.parse(value))) return '—'
-    return (
-      new Intl.DateTimeFormat(en ? 'en-GB' : 'tr-TR', {
-        dateStyle: 'medium',
-        timeStyle: 'short',
-        timeZone: 'UTC',
-      }).format(new Date(value)) + ' UTC'
-    )
   }
+  const at = (value) => (value && Number.isFinite(Date.parse(value)) ? formatDateTime(value) : '—')
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
 
@@ -394,18 +403,18 @@ export default function ScheduledReportsPage() {
       setPending(null)
     }
   }
-  const when = (s) =>
-    s.frequency === 'weekly'
-      ? t('s10.rep.whenWeekly', {
-          d: t(`s10.rep.wd.${s.weekday ?? 1}`),
-          h: String(s.hour).padStart(2, '0'),
-        })
-      : t('s10.rep.whenDaily', { h: String(s.hour).padStart(2, '0') })
+  const when = (s) => {
+    const { hour, weekday } = toLocalPlan(s)
+    const h = String(hour).padStart(2, '0')
+    return s.frequency === 'weekly'
+      ? t('s10.rep.whenWeekly', { d: t(`s10.rep.wd.${weekday}`), h })
+      : t('s10.rep.whenDaily', { h })
+  }
 
   return (
-    <div className="mx-auto w-full max-w-5xl space-y-5 p-4" data-testid="reports-page">
+    <div className="space-y-3" data-testid="reports-page">
       <div className="gx-page-bar">
-        <h1 className="text-base font-bold text-ui-text">{t('s10.rep.title')}</h1>
+        <h1 className="text-base font-bold tracking-tight text-ui-text">{t('s10.rep.title')}</h1>
       </div>
       {notice && (
         <p role="status" className="text-[13px] font-medium text-ui-ok" data-testid="rep-notice">
@@ -451,7 +460,7 @@ export default function ScheduledReportsPage() {
                   items={[
                     {
                       key: 'download',
-                      label: en ? 'Download Report' : 'Raporu İndir',
+                      label: en ? 'Download report' : 'Raporu indir',
                       disabled: downloads.includes(r.id),
                       onSelect: () => download(r),
                     },
@@ -467,7 +476,7 @@ export default function ScheduledReportsPage() {
         <div className="mb-2 flex items-center justify-between gap-2">
           <h2 className="text-[13px] font-bold text-ui-text">{t('s10.rep.scheduled')}</h2>
           {isProjectLead && (
-            <Button variant="primary" size="sm" onClick={() => setDlg({})} data-testid="rep-new">
+            <Button variant="soft" onClick={() => setDlg({})} data-testid="rep-new">
               {t('s10.rep.new')}
             </Button>
           )}
@@ -490,7 +499,7 @@ export default function ScheduledReportsPage() {
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-sm font-semibold text-ui-text">{s.name}</span>
                   <Badge tone="info">{t(`s10.rep.kind.${s.kind}`)}</Badge>
-                  <span className="text-xs text-ui-text-2">{when(s)} UTC</span>
+                  <span className="text-xs text-ui-text-2">{when(s)}</span>
                   {!s.isActive && <Badge tone="neutral">{t('s10.rep.inactive')}</Badge>}
                   <span className="ml-auto text-xs text-ui-text-3">
                     {t('s10.rep.recipientsN', { n: (s.recipients || []).length })}
@@ -500,12 +509,12 @@ export default function ScheduledReportsPage() {
                     items={[
                       {
                         key: 'status',
-                        label: en ? 'Show Run Status' : 'Çalışma Durumunu Göster',
+                        label: en ? 'Show run status' : 'Çalışma durumunu göster',
                         onSelect: () => setInspect({ id: s.id }),
                       },
                       isProjectLead && {
                         key: 'edit',
-                        label: en ? 'Edit Schedule' : 'Zamanlamayı Düzenle',
+                        label: en ? 'Edit schedule' : 'Zamanlamayı düzenle',
                         disabled: pending === s.id,
                         onSelect: () => edit(s),
                       },
@@ -523,7 +532,7 @@ export default function ScheduledReportsPage() {
                       },
                       isProjectLead && {
                         key: 'delete',
-                        label: en ? 'Delete Schedule' : 'Zamanlamayı Sil',
+                        label: en ? 'Delete schedule' : 'Zamanlamayı sil',
                         disabled: pending === s.id,
                         danger: true,
                         separatorBefore: true,
@@ -589,7 +598,6 @@ export default function ScheduledReportsPage() {
           footer={
             inspect.run && (
               <div className="flex flex-wrap justify-end gap-2">
-                <Button onClick={() => setInspect(null)}>{t('form.cancel')}</Button>
                 <Button
                   variant="primary"
                   disabled={Boolean(pending)}
@@ -598,6 +606,7 @@ export default function ScheduledReportsPage() {
                 >
                   {t('s10.rep.runNow')}
                 </Button>
+                <Button onClick={() => setInspect(null)}>{t('form.cancel')}</Button>
               </div>
             )
           }
@@ -608,12 +617,12 @@ export default function ScheduledReportsPage() {
               {t('s10.rep.recipientsN', { n: inspected.recipients?.length ?? 0 })}
             </p>
             <p>
-              {t('s10.rep.last')} · {utc(inspected.lastRunAt)} · {inspected.lastStatus || '—'}
+              {t('s10.rep.last')} · {at(inspected.lastRunAt)} · {inspected.lastStatus || '—'}
             </p>
             {inspected.lastError && <p className="text-ui-err">{inspected.lastError}</p>}
             <p>
               {t('s10.rep.next')} ·{' '}
-              {inspected.isActive ? utc(inspected.nextRunAt) : t('s10.rep.inactive')}
+              {inspected.isActive ? at(inspected.nextRunAt) : t('s10.rep.inactive')}
             </p>
           </div>
         </Modal>

@@ -11,26 +11,46 @@ import { createPortal } from 'react-dom'
 import { motionLimited, subscribeMotion } from '../../utils/motion.js'
 import { useLang } from '../../context/LanguageContext.jsx'
 import usePopupDismiss from '../../hooks/usePopupDismiss.js'
-import { IconClose } from '../common/Icons.jsx'
+import MapContextMenu from '../docmap/MapContextMenu.jsx'
+import { isMenuKey } from '../ui/actionContext.js'
+import { IconArrowDown, IconArrowLeft, IconArrowUp, IconClose, IconList } from '../common/Icons.jsx'
 import useMediaQuery from '../ui/useMediaQuery.js'
 
 const labels = {
   tr: {
     window: 'Doküman penceresi',
+    backToPair: 'Yan yana çalışmaya dön',
+    pairHint: 'Yan yana çalış içinden Düzenle ile açılan dokümanlarda kullanılır.',
     minimize: 'Dokümanı küçült',
     close: 'Dokümanı kapat',
     restore: 'Dokümanı geri yükle',
     dock: 'Küçültülmüş dokümanlar',
+    pin: 'Rafta başa sabitle',
+    unpin: 'Sabitlemeyi kaldır',
     more: 'Diğer küçültülmüş dokümanlar',
+    order: 'Rafı sırala',
+    list: 'Tam adı göster',
+    up: 'Bir sıra yukarı taşı',
+    down: 'Bir sıra aşağı taşı',
+    group: 'Sabitlenen dokümanlar başta kalır.',
     dirty: 'Kaydedilmemiş değişiklikler',
   },
   en: {
     window: 'Document window',
+    backToPair: 'Back to side by side',
+    pairHint: 'Available when editing from side by side.',
     minimize: 'Minimize document',
     close: 'Close document',
     restore: 'Restore document',
     dock: 'Minimized documents',
+    pin: 'Pin to Front',
+    unpin: 'Unpin',
     more: 'More minimized documents',
+    order: 'Arrange shelf',
+    list: 'Show full name',
+    up: 'Move up one position',
+    down: 'Move down one position',
+    group: 'Pinned documents stay first.',
     dirty: 'Unsaved changes',
   },
 }
@@ -53,12 +73,12 @@ function WindowIcon({ minimize = false }) {
       strokeLinejoin="round"
       strokeWidth="1.8"
     >
-      <path d={minimize ? 'M4 14h16' : 'M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5'} />
+      <path d={minimize ? 'M5 12h14' : 'M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5'} />
     </svg>
   )
 }
 
-export function DocumentWindowControls({ onMinimize, onClose }) {
+export function DocumentWindowControls({ onMinimize, onClose, onReturn }) {
   const t = useLabels()
   return (
     <div
@@ -68,7 +88,22 @@ export function DocumentWindowControls({ onMinimize, onClose }) {
     >
       <button
         type="button"
+        data-testid="doc-parallel-return"
+        data-icon-only=""
+        disabled={!onReturn}
+        title={onReturn ? t.backToPair : t.pairHint}
+        aria-label={t.backToPair}
+        className="ui-focus gx-pair-back inline-flex h-8 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-md px-2 text-xs font-medium leading-normal text-ui-text-2 enabled:hover:bg-ui-accent-soft disabled:opacity-50"
+        onClick={onReturn}
+      >
+        <IconArrowLeft size={16} />
+        <span>{t.backToPair}</span>
+      </button>
+      <span aria-hidden="true" className="h-4 border-l border-ui-line" />
+      <button
+        type="button"
         data-testid="doc-minimize"
+        data-icon-only=""
         title={t.minimize}
         aria-label={t.minimize}
         className={iconButton + ' hover:bg-ui-accent-soft hover:text-ui-accent-soft-fg'}
@@ -80,6 +115,7 @@ export function DocumentWindowControls({ onMinimize, onClose }) {
       <button
         type="button"
         data-testid="doc-close"
+        data-icon-only=""
         title={t.close}
         aria-label={t.close}
         className={closeButton}
@@ -91,13 +127,25 @@ export function DocumentWindowControls({ onMinimize, onClose }) {
   )
 }
 
-const DockItem = memo(function DockItem({ entry, index, previewOwner, onRestore, onClose }) {
+const DockItem = memo(function DockItem({
+  entry,
+  index,
+  previewOwner,
+  onRestore,
+  onPin,
+  onMove,
+  canMoveUp,
+  canMoveDown,
+  onClose,
+  duplicate,
+}) {
   const t = useLabels()
   const { id, code, title, dirty } = entry
   const name = [code, title].filter(Boolean).join(' · ') || id
   const description = dirty ? `${name} · ${t.dirty}` : name
   const item = useRef(null)
   const inList = index === undefined
+  const prefix = duplicate ? 'doc-list' : 'doc'
   const [peek, setPeek] = useState(null)
   const timer = useRef()
   const peekId = useId()
@@ -116,7 +164,7 @@ const DockItem = memo(function DockItem({ entry, index, previewOwner, onRestore,
   )
   const show = () => {
     clearTimeout(timer.current)
-    if (peek || !entry.preview) return
+    if (peek || !entry.preview || duplicate) return
     // Keyboard focus can stay on another button while the pointer hovers here.
     // Only one live editor (or pending preview) may occupy this shelf.
     if (previewOwner.current !== hide) previewOwner.current?.()
@@ -175,19 +223,21 @@ const DockItem = memo(function DockItem({ entry, index, previewOwner, onRestore,
   return (
     <div
       ref={item}
-      data-dock-doc={id}
+      data-shelf-id={id}
+      data-dock-doc={duplicate ? undefined : id}
       data-dock-slot={index}
-      data-testid={`doc-dock-item-${id}`}
+      data-testid={`${prefix}-dock-item-${id}`}
       className={
         'pointer-events-auto flex min-w-0 items-center rounded-lg pr-1 motion-safe:transition-colors ' +
         (inList
-          ? 'hover:bg-ui-surface-2'
+          ? 'gx-shelf-list-item hover:bg-ui-surface-2'
           : 'w-52 origin-bottom-left border border-ui-line bg-ui-surface shadow-e2 hover:border-ui-accent/60')
       }
     >
       <button
         type="button"
-        data-testid={`doc-restore-${id}`}
+        data-testid={`${prefix}-restore-${id}`}
+        title={!inList && !entry.preview ? description : undefined}
         aria-describedby={peek ? peekId : undefined}
         onPointerEnter={(event) => {
           if (event.pointerType !== 'touch') show()
@@ -207,16 +257,22 @@ const DockItem = memo(function DockItem({ entry, index, previewOwner, onRestore,
         </span>
         <span className="min-w-0 text-xs">
           <span className="flex items-center gap-1.5 font-semibold text-ui-text">
-            <span className="truncate">{code || title || id}</span>
+            <span className={inList ? 'gx-shelf-full-name' : 'truncate'}>
+              {code || title || id}
+            </span>
             {dirty && (
               <span
-                data-testid={`doc-dirty-${id}`}
+                data-testid={`${prefix}-dirty-${id}`}
                 aria-hidden="true"
                 className="h-2 w-2 shrink-0 rounded-full bg-ui-warn"
               />
             )}
           </span>
-          {code && title && <span className="block truncate text-ui-text-2">{title}</span>}
+          {code && title && (
+            <span className={`block text-ui-text-2 ${inList ? 'gx-shelf-full-name' : 'truncate'}`}>
+              {title}
+            </span>
+          )}
         </span>
       </button>
       {peek &&
@@ -240,16 +296,65 @@ const DockItem = memo(function DockItem({ entry, index, previewOwner, onRestore,
               <div className="truncate font-mono text-xs font-bold text-ui-accent-soft-fg">
                 {peek.code || code}
               </div>
-              <div className="truncate font-semibold">{peek.title || title}</div>
+              <div className="min-w-0 line-clamp-2 font-semibold [overflow-wrap:anywhere]">
+                {peek.title || title}
+              </div>
             </div>
             {peek.summary && <div className="mt-1 line-clamp-3 text-ui-text-2">{peek.summary}</div>}
             {dirty && <div className="mt-1 text-xs text-ui-warn">{t.dirty}</div>}
           </div>,
           peek.layer || document.body,
         )}
+      {(onPin || entry.pinned) && (
+        <button
+          type="button"
+          data-testid={`${prefix}-pin-${id}`}
+          aria-pressed={Boolean(entry.pinned)}
+          aria-label={`${entry.pinned ? t.unpin : t.pin} · ${name}`}
+          title={entry.pinned ? t.unpin : t.pin}
+          className={iconButton + ' hover:bg-ui-accent-soft aria-pressed:text-ui-accent'}
+          onClick={() => onPin?.(id)}
+        >
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill={entry.pinned ? 'currentColor' : 'none'}
+            stroke="currentColor"
+            strokeWidth="1.7"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M15 3l6 6-3 1-4 5v4l-9-9h4l5-4zM9.5 14.5L3 21" />
+          </svg>
+        </button>
+      )}
+      {onMove && (
+        <>
+          {[
+            [-1, canMoveUp, t.up, IconArrowUp],
+            [1, canMoveDown, t.down, IconArrowDown],
+          ].map(([direction, enabled, label, Icon]) => (
+            <button
+              key={direction}
+              type="button"
+              data-testid={`doc-move-${direction < 0 ? 'up' : 'down'}-${id}`}
+              aria-label={`${label} · ${name}`}
+              aria-disabled={!enabled}
+              title={label}
+              className={iconButton + ' hover:bg-ui-accent-soft aria-disabled:opacity-40'}
+              onClick={(event) => {
+                if (enabled) onMove(id, direction, event.currentTarget)
+              }}
+            >
+              <Icon size={16} />
+            </button>
+          ))}
+        </>
+      )}
       <button
         type="button"
-        data-testid={`doc-dock-close-${id}`}
+        data-testid={`${prefix}-dock-close-${id}`}
         title={`${t.close} · ${description}`}
         aria-label={`${t.close} · ${description}`}
         className={closeButton}
@@ -261,30 +366,40 @@ const DockItem = memo(function DockItem({ entry, index, previewOwner, onRestore,
   )
 })
 
-// Each row has two native buttons. Up/down stay in the same action column.
+// Keep the action column even when pin and reorder controls are present.
 function moveFocus(event) {
-  const buttons = [...event.currentTarget.querySelectorAll('button')]
-  const i = buttons.indexOf(event.target)
-  if (i < 0) return
+  const row = event.target.closest('li')
+  if (!row) return
+  const buttons = [...row.querySelectorAll('button')]
+  const column = buttons.indexOf(event.target)
+  if (column < 0) return
+  const list = row.parentElement
   const next = {
-    ArrowDown: (i + 2) % buttons.length,
-    ArrowUp: (i + buttons.length - 2) % buttons.length,
-    ArrowLeft: i - (i % 2),
-    ArrowRight: i - (i % 2) + 1,
-    Home: i % 2,
-    End: buttons.length - 2 + (i % 2),
+    ArrowDown: row.nextElementSibling || list.firstElementChild,
+    ArrowUp: row.previousElementSibling || list.lastElementChild,
+    ArrowLeft: row,
+    ArrowRight: row,
+    Home: list.firstElementChild,
+    End: list.lastElementChild,
   }[event.key]
-  if (typeof next !== 'number') return
+  if (!next) return
   event.preventDefault()
   event.stopPropagation()
-  buttons[next].focus()
+  const offset = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0
+  const nextButtons = next.querySelectorAll('button')
+  const target = Math.max(0, Math.min(column + offset, nextButtons.length - 1))
+  nextButtons[target]?.focus()
 }
 
-function MoreDocuments({ entries, previewOwner, onRestore, onClose }) {
+function MoreDocuments({ entries, limit, previewOwner, onRestore, onPin, onMove, onClose }) {
   const t = useLabels()
   const id = useId()
   const trigger = useRef(null)
   const panel = useRef(null)
+  const moved = useRef(null)
+  const hidden = Math.max(0, entries.length - limit)
+  const rows = onMove ? entries : entries.slice(limit)
+  const label = !onMove ? t.more : rows.length > 1 ? t.order : t.list
   const [open, setOpen] = useState(false)
   const dismiss = (refocus) => {
     setOpen(false)
@@ -292,8 +407,25 @@ function MoreDocuments({ entries, previewOwner, onRestore, onClose }) {
   }
   usePopupDismiss(open, trigger, panel, dismiss)
   useLayoutEffect(() => {
-    if (open) panel.current.querySelector('button')?.focus()
+    if (!open) return
+    const target =
+      panel.current.querySelector('[data-overflow-start] button') ||
+      panel.current.querySelector('button')
+    target?.focus()
   }, [open])
+  useLayoutEffect(() => {
+    const button = moved.current
+    moved.current = null
+    if (!open || !button?.isConnected) return
+    button.focus({ preventScroll: true })
+    button.scrollIntoView?.({ block: 'nearest' })
+  }, [open, entries])
+
+  function move(key, direction, button) {
+    previewOwner.current?.()
+    moved.current = button
+    onMove(key, direction)
+  }
 
   function select(action, entryId) {
     // Measure the actual overflow row / preview before blur dismisses it.
@@ -306,10 +438,11 @@ function MoreDocuments({ entries, previewOwner, onRestore, onClose }) {
       <button
         ref={trigger}
         type="button"
-        data-testid="doc-dock-more"
-        className="ui-focus pointer-events-auto h-11 min-w-11 shrink-0 rounded-lg border border-ui-line bg-ui-surface px-2 text-sm font-semibold tabular-nums text-ui-text shadow-e2 hover:bg-ui-accent-soft motion-safe:transition-colors"
-        aria-label={`${t.more} (+${entries.length})`}
-        title={t.more}
+        data-testid={hidden ? 'doc-dock-more' : 'doc-dock-order'}
+        data-icon-only={hidden ? undefined : ''}
+        className="ui-focus pointer-events-auto inline-flex h-11 min-w-11 shrink-0 items-center justify-center gap-1 rounded-lg border border-ui-line bg-ui-surface px-2 text-sm font-semibold tabular-nums text-ui-text shadow-e2 hover:bg-ui-accent-soft motion-safe:transition-colors"
+        aria-label={hidden ? `${t.more} (+${hidden})${onMove ? ' · ' + label : ''}` : label}
+        title={label}
         aria-expanded={open}
         aria-haspopup="dialog"
         aria-controls={open ? id : undefined}
@@ -321,26 +454,40 @@ function MoreDocuments({ entries, previewOwner, onRestore, onClose }) {
           else setOpen(true)
         }}
       >
-        +{entries.length}
+        {onMove && <IconList size={16} />}
+        {onMove && !hidden && entries.length > 1 && (
+          <span className="hidden text-xs sm:inline">{t.order}</span>
+        )}
+        {hidden > 0 && `+${hidden}`}
       </button>
       {open && (
         <div
           id={id}
           ref={panel}
           role="dialog"
-          aria-label={t.more}
+          aria-label={label}
           data-testid="doc-dock-popup"
-          className="pointer-events-auto absolute bottom-full right-0 z-10 mb-2 w-80 max-w-full rounded-xl border border-ui-line bg-ui-surface p-1 shadow-e3 motion-safe:animate-fade-in"
+          className="gx-shelf-list pointer-events-auto absolute bottom-full right-0 z-10 mb-2 max-w-full rounded-xl border border-ui-line bg-ui-surface p-1 shadow-e3 motion-safe:animate-fade-in"
           onKeyDown={moveFocus}
         >
-          <p className="px-2 py-1.5 text-xs font-semibold text-ui-text-2">{t.more}</p>
+          <p className="px-2 py-1.5 text-xs font-semibold text-ui-text-2">
+            {label}
+            {onMove && rows.length > 1 && rows[0]?.pinned && (
+              <span className="block font-normal">{t.group}</span>
+            )}
+          </p>
           <ul className="max-h-[min(46vh,20rem)] overflow-y-auto overscroll-contain p-1">
-            {entries.map((entry) => (
-              <li key={entry.id}>
+            {rows.map((entry, i) => (
+              <li key={entry.id} data-overflow-start={onMove && i === limit ? '' : undefined}>
                 <DockItem
                   entry={entry}
+                  duplicate={onMove && i < limit}
                   previewOwner={previewOwner}
                   onRestore={(id) => select(onRestore, id)}
+                  onPin={onPin && ((id) => select(onPin, id))}
+                  onMove={onMove && rows.length > 1 ? move : undefined}
+                  canMoveUp={i > 0 && !!entry.pinned === !!rows[i - 1].pinned}
+                  canMoveDown={i + 1 < rows.length && !!entry.pinned === !!rows[i + 1].pinned}
                   onClose={(id) => select(onClose, id)}
                 />
               </li>
@@ -352,21 +499,44 @@ function MoreDocuments({ entries, previewOwner, onRestore, onClose }) {
   )
 }
 
-const DocumentDock = memo(function DocumentDock({ entries, backdrop, onRestore, onClose }) {
-  if (!entries?.length) return null
-  return <DockRow entries={entries} backdrop={backdrop} onRestore={onRestore} onClose={onClose} />
+const DocumentDock = memo(function DocumentDock(props) {
+  if (!props.entries?.length) return null
+  return <DockRow {...props} />
 })
 
 export default DocumentDock
 
-function DockRow({ entries, backdrop, onRestore, onClose }) {
+function DockRow({ entries, backdrop, onRestore, onPin, onMove, onClose, reading }) {
   const t = useLabels()
   const mobile = useMediaQuery('(max-width: 479px)')
   const compact = useMediaQuery('(max-width: 719px)')
+  const hasReading = Boolean(reading?.shelfAction)
   const limitMotion = useSyncExternalStore(subscribeMotion, motionLimited, () => true)
   const reduced = useMediaQuery('(prefers-reduced-motion: reduce)') || limitMotion
   const dock = useRef(null)
   const previewOwner = useRef(null)
+  const [menu, setMenu] = useState(null)
+  const action = reading?.shelfAction
+  const contextEntry = menu && entries.find((entry) => entry.id === menu.id)
+  const contextAction = contextEntry && reading?.action(contextEntry.id)
+  function showContext(event) {
+    const keyboard = event.type === 'keydown'
+    if (!reading || backdrop || (keyboard && !isMenuKey(event))) return
+    const row = event.target.closest('[data-shelf-id]')
+    if (!row || !reading.action(row.dataset.shelfId)) return
+    event.preventDefault()
+    event.stopPropagation()
+    const rect = row.getBoundingClientRect()
+    const trigger = row.closest('[role="dialog"]')
+      ? dock.current.querySelector('[aria-haspopup="dialog"][aria-expanded="true"]')
+      : row.querySelector('button')
+    trigger?.focus({ preventScroll: true })
+    previewOwner.current?.()
+    setMenu({
+      id: row.dataset.shelfId,
+      anchor: keyboard ? { x: rect.left, y: rect.top } : { x: event.clientX, y: event.clientY },
+    })
+  }
   const positions = useRef(new Map())
   const [capacity, setCapacity] = useState(null)
   const limit = capacity ?? (mobile ? 1 : compact ? 2 : 3)
@@ -383,11 +553,12 @@ function DockRow({ entries, backdrop, onRestore, onClose }) {
       // without forcing the newly mounted map to lay out inside React.
       for (const [node, position] of positions.current) position.left = node.offsetLeft
       const width = entry.contentRect.width
-      setCapacity(width ? (width < 416 ? 1 : width < 610 ? 2 : 3) : null)
+      const usable = width - (hasReading ? (compact ? 52 : 118) : 0)
+      setCapacity(width ? (usable < 416 ? 1 : usable < 610 ? 2 : 3) : null)
     })
     observer.observe(host)
     return () => observer.disconnect()
-  }, [])
+  }, [hasReading, compact])
 
   useLayoutEffect(() => {
     const row = dock.current
@@ -459,6 +630,8 @@ function DockRow({ entries, backdrop, onRestore, onClose }) {
       role="group"
       aria-label={t.dock}
       data-testid="doc-dock"
+      onContextMenu={showContext}
+      onKeyDown={showContext}
       className="pointer-events-none relative flex w-fit min-w-0 max-w-full items-center gap-1.5"
       onFocusCapture={(event) => {
         // The popup handles its own dismissal. An outside click must not refocus the row.
@@ -484,14 +657,57 @@ function DockRow({ entries, backdrop, onRestore, onClose }) {
           key={entry.id}
           entry={entry}
           index={index}
+          onPin={onPin}
           previewOwner={previewOwner}
           onRestore={onRestore}
           onClose={onClose}
         />
       ))}
-      {entries.length > limit && (
+      {action && (
+        <button
+          type="button"
+          title={action.label}
+          aria-label={action.label}
+          aria-haspopup="dialog"
+          data-testid="dock-parallel"
+          data-icon-only=""
+          className="ui-focus pointer-events-auto inline-flex h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-ui-line bg-ui-surface px-2 text-xs font-semibold text-ui-text shadow-e2 hover:bg-ui-accent-soft motion-safe:transition-colors"
+          onClick={() => {
+            previewOwner.current?.()
+            action.onSelect()
+          }}
+        >
+          <svg
+            width="17"
+            height="17"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.7"
+            data-move="join-l join-r"
+            aria-hidden="true"
+          >
+            <rect x="2" y="4" width="8" height="16" rx="1.5" />
+            <rect x="14" y="4" width="8" height="16" rx="1.5" />
+          </svg>
+          {!compact && <span>{action.label}</span>}
+        </button>
+      )}
+      {contextAction && (
+        <MapContextMenu
+          label={[contextEntry.code, contextEntry.title].filter(Boolean).join(' · ')}
+          anchor={menu.anchor}
+          items={[contextAction]}
+          onClose={() => setMenu(null)}
+          testId="dock-context"
+        />
+      )}
+      {(entries.length > limit || onMove) && (
         <MoreDocuments
-          entries={entries.slice(limit)}
+          entries={entries}
+          limit={limit}
+          onMove={onMove}
+          onPin={onPin}
           previewOwner={previewOwner}
           onRestore={onRestore}
           onClose={onClose}

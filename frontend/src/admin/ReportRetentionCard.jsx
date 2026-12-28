@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button, Field, Input } from '../components/ui/index.js'
+import { AdminFormBar, AdminLoading, AdminNote } from './AdminParts.jsx'
 import { useLang } from '../context/LanguageContext.jsx'
 import useUnsavedGuard from '../hooks/useUnsavedGuard.jsx'
 import { getReportRetention, saveReportRetention } from '../services/reportRetentionService.js'
@@ -93,21 +94,22 @@ export default function ReportRetentionCard({ viewerId }) {
   const changed = ready && fields.some((key) => toDays(form[key]) !== view.policy[key])
   useUnsavedGuard({ open: true, dirty: invalid || changed })
   if (otherAccount) return null
+  const conflict = notice === 'conflict'
   return (
-    <section className="card mx-auto max-w-3xl space-y-4" aria-labelledby="report-retention-title">
-      <h2 id="report-retention-title" className="text-sm font-bold text-ui-text">
-        {t('retention.title')}
-      </h2>
-      <p className="text-sm text-ui-text-2">{t('retention.description')}</p>
-      {!view && (
-        <p role="status" className="text-sm text-ui-text-2">
-          {t('app.loading')}
-        </p>
-      )}
+    <section className="space-y-3" aria-label={t('retention.title')}>
+      {!view && <AdminLoading text={t('app.loading')} />}
       {view?.failed && (
-        <p role="alert" className="text-sm text-ui-err">
+        <AdminNote
+          tone="err"
+          role="alert"
+          action={
+            <Button size="sm" onClick={reload}>
+              {t('retention.reload')}
+            </Button>
+          }
+        >
           {t('retention.loadError')}
-        </p>
+        </AdminNote>
       )}
       {ready && (
         <form
@@ -115,52 +117,59 @@ export default function ReportRetentionCard({ viewerId }) {
             event.preventDefault()
             void save()
           }}
-          className="space-y-4"
+          className="space-y-3"
         >
-          <p className="text-sm text-ui-text-2">{t('retention.daysHelp')}</p>
-          <div className="grid gap-3 md:grid-cols-2">
-            {fields.map((key) => (
-              <Field
-                key={key}
-                label={t(`retention.${key}`)}
-                error={!validDays(form[key]) ? t('retention.invalid') : null}
-              >
-                <Input
-                  type="text"
-                  inputMode="numeric"
-                  maxLength={5}
-                  placeholder={t('retention.unlimited')}
-                  value={form[key]}
-                  disabled={saving}
-                  onChange={(event) =>
-                    setForm((prior) => ({ ...prior, [key]: event.target.value }))
-                  }
-                />
-              </Field>
-            ))}
+          <div className="card space-y-3 p-4">
+            <div className="grid gap-3 md:grid-cols-2">
+              {fields.map((key) => (
+                <Field
+                  key={key}
+                  label={t(`retention.${key}`)}
+                  error={!validDays(form[key]) ? t('retention.invalid') : null}
+                >
+                  <Input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={5}
+                    placeholder={t('retention.unlimited')}
+                    value={form[key]}
+                    disabled={saving}
+                    onChange={(event) =>
+                      setForm((prior) => ({ ...prior, [key]: event.target.value }))
+                    }
+                  />
+                </Field>
+              ))}
+            </div>
+            <p className="text-xs text-ui-text-3">{t('retention.daysHelp')}</p>
           </div>
-          <p className="rounded-md bg-ui-warn-bg px-3 py-2 text-sm text-ui-text">
-            {t('retention.dueNotice')}
-          </p>
-          <Button
-            type="submit"
-            variant="primary"
-            disabled={saving || invalid || !changed || notice === 'conflict'}
+          <AdminFormBar
+            status={
+              notice ? (
+                <AdminNote
+                  tone={notice === 'saved' ? 'ok' : 'err'}
+                  inline
+                  role={notice === 'saved' ? 'status' : 'alert'}
+                >
+                  {t(`retention.${notice}`)}
+                </AdminNote>
+              ) : (
+                <AdminNote tone={changed ? 'warn' : 'info'} inline>
+                  {t('retention.dueNotice')}
+                </AdminNote>
+              )
+            }
           >
-            {t('retention.save')}
-          </Button>
+            {conflict && <Button onClick={reload}>{t('retention.reload')}</Button>}
+            <Button
+              type="submit"
+              variant="soft"
+              disabled={saving || invalid || !changed || conflict}
+            >
+              {t('retention.save')}
+            </Button>
+          </AdminFormBar>
         </form>
-      )}
-      {notice && (
-        <p
-          role={notice === 'saved' ? 'status' : 'alert'}
-          className={`text-sm ${notice === 'saved' ? 'text-ui-ok' : 'text-ui-err'}`}
-        >
-          {t(`retention.${notice}`)}
-        </p>
-      )}
-      {(notice === 'conflict' || view?.failed) && (
-        <Button onClick={reload}>{t('retention.reload')}</Button>
       )}
     </section>
   )

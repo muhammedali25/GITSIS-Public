@@ -12,12 +12,16 @@ import { useAuth } from '../context/AuthContext.jsx'
 const EVENT = 'gitsis:ui-pref'
 
 export const UI_DEFAULTS = {
+  palette: 'classic',
   classic: false, // Klasik görünüm (eski kabuk)
   railCollapsed: null, // sol ray: null = otomatik (< 1500 px daralır), true/false = kullanıcı seçimi
   density: 'normal', // 'compact' | 'normal' | 'comfortable'
   panelWidth: 372,
   panelOpen: true, // seçili satır için yan panel kullan (false = modal)
 }
+
+/** İki tema vardır. Kaldırılan "premium" ya da bilinmeyen bir kayıt varsayılan temaya, Klasik'e düşer. */
+export const themeOf = (value) => (value === 'modern' ? 'modern' : UI_DEFAULTS.palette)
 
 const keyOf = (userId, name) => `gitsis_ui:${userId || 'anon'}:${name}`
 

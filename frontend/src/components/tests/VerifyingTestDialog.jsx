@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import useDataModel from '../../hooks/useDataModel.js'
 import Modal from '../common/Modal.jsx'
 import { Button, Input, Select } from '../ui/index.js'
 import { useApp } from '../../context/AppContext.jsx'
 import { useLang } from '../../context/LanguageContext.jsx'
+import { useDocumentClasses } from '../../context/documentClassification.js'
 import { useSpecDocuments } from '../spec/useSpecResources.js'
 import { useSafeAuth } from '../../hooks/useSafeAuth.js'
 import { pickTestDocument } from '../../utils/testTarget.js'
@@ -17,6 +18,8 @@ import { errorText } from '../../utils/errors.js'
 import { stripHtml } from '../../utils/format.js'
 import useDirectDocumentLinks, { canReceiveItem } from '../spec/useDirectDocumentLinks.js'
 import { directChildIds, insertTypesFor } from '../spec/documentModel.js'
+
+const NewDocumentDialog = lazy(() => import('../spec/NewDocumentDialog.jsx'))
 
 export default function VerifyingTestDialog({
   open,
@@ -34,7 +37,10 @@ export default function VerifyingTestDialog({
     documents,
     loading: documentsLoading,
     error: documentsError,
+    reload: reloadDocuments,
+    officeAvailable,
   } = useSpecDocuments(projectId, open)
+  const classificationPolicy = useDocumentClasses(projectId)
   const { can, currentUser, isProjectLead } = useSafeAuth()
   const { model } = useDataModel()
   const testType = model.authoringType('test', can)
@@ -48,8 +54,24 @@ export default function VerifyingTestDialog({
     !locked &&
     model.verifyingTestTypes(requirement.type).includes(testType),
   )
+  // Keep this form mounted while the existing document dialog creates the
+  // verifies link. Returning re-reads both placement and map permissions.
+  const [setup, setSetup] = useState(null)
+  const scope = JSON.stringify([projectId, currentUser?.id, requirement?.id, sourceDocument?.id])
+  const creating = open && canPlace && setup?.scope === scope
+  const activeSetup = useRef(null)
+  useEffect(() => {
+    if (!creating) {
+      setSetup(null)
+      return
+    }
+    activeSetup.current = setup
+    return () => {
+      activeSetup.current = null
+    }
+  }, [creating, setup])
   const map = useDirectDocumentLinks({
-    open: open && canPlace,
+    open: open && canPlace && !creating,
     projectId,
     sourceId: sourceDocument?.id,
     requirementId: requirement?.id,
@@ -122,6 +144,43 @@ export default function VerifyingTestDialog({
 
   if (!open || !requirement) return null
 
+  if (creating) {
+    const docs = documents.some((d) => d.id === setup.source.id)
+      ? documents
+      : [...documents, setup.source]
+    return (
+      <Suspense fallback={<p role="status">{t('app.loading')}</p>}>
+        <NewDocumentDialog
+          open
+          projectId={projectId}
+          officeAvailable={officeAvailable}
+          classificationPolicy={classificationPolicy}
+          types={[]}
+          documents={docs}
+          linkTo={{ documentId: setup.source.id, kind: 'verifies' }}
+          onClose={() => setSetup(null)}
+          onCreated={async (document) => {
+            if (activeSetup.current !== setup) return
+            await reloadDocuments()
+            if (activeSetup.current !== setup) return
+            setDocChoice(document.id)
+            setSetup(null)
+          }}
+        />
+      </Suspense>
+    )
+  }
+
+  const source = sourceDocument || documents?.find((d) => d.id === map.sourceId)
+  const canCreateTarget =
+    !docId &&
+    !loading &&
+    !map.error &&
+    !documentsError &&
+    source?.id &&
+    source.id === map.sourceId &&
+    !source.commentOnly
+
   const submit = async () => {
     if (!docId || !canPlace || busy) return
     setBusy(true)
@@ -153,10 +212,7 @@ export default function VerifyingTestDialog({
       subtitle={`${requirement.text_id} — ${requirement.title || ''}`}
       maxWidth="max-w-lg"
       footer={
-        <div className="flex items-center justify-end gap-2">
-          <Button onClick={onClose} data-testid="vt-close">
-            {created ? t('tbl2.close') : t('tbl2.cancel')}
-          </Button>
+        <>
           {created && onOpenTest && (
             <Button
               variant="primary"
@@ -183,7 +239,10 @@ export default function VerifyingTestDialog({
               {t('tbl2.vt.submit')}
             </Button>
           )}
-        </div>
+          <Button onClick={onClose} data-testid="vt-close">
+            {created ? t('tbl2.close') : t('tbl2.cancel')}
+          </Button>
+        </>
       }
     >
       <div className="space-y-3" data-testid="verifying-test-dialog">
@@ -243,6 +302,17 @@ export default function VerifyingTestDialog({
                           : 'linkadd.noTarget',
                     )}
                   </p>
+                )}
+                {canCreateTarget && (
+                  <Button
+                    size="sm"
+                    className="mt-2 max-w-full whitespace-normal"
+                    disabled={busy}
+                    data-testid="vt-create-target"
+                    onClick={() => setSetup({ scope, source })}
+                  >
+                    {t('tbl2.vt.createTarget')}
+                  </Button>
                 )}
               </div>
             ) : (

@@ -1,4 +1,4 @@
-# GİTSİS 3.4.0
+# GİTSİS 4.0.0
 
 Gereksinimleri, test senaryolarını ve dokümanlar arasındaki izlenebilirliği aynı projede yönetin. Doküman haritasında ilişkileri tanımlayın, madde düzeyinde bağ kurun, yorumları çözün ve onaylanan kopyaları versiyonlar halinde karşılaştırın.
 
@@ -17,7 +17,11 @@ Veri depolarını ve veritabanını birlikte yedekleyin. Yedeklerinizi bağıms�
 
 ## Bu Kopyanın Kapsamı
 
-Bu sürümde doküman amacı seçimi, izlenebilirlik, arayüz yönetimi, gözden geçirme, sürüm karşılaştırması, doküman uyumluluğu, tablo aktarımı ve diyagram araçları yer alır. Türkçe ve İngilizce Word çıktıları için bağımsız, logosuz sayfa düzenleri kullanılır. Bunlar kurum onaylı yayın formları değildir.
+Bu sürümde doküman amacı seçimi, izlenebilirlik, arayüz yönetimi, gözden geçirme, sürüm karşılaştırması, doküman uyumluluğu, tablo aktarımı ve diyagram araçları yer alır. Klasik görünüm varsayılandır. Cam efektli Modern görünümün açık ve koyu seçenekleri vardır.
+
+Kişilere yönetim konsolundan bir veya daha çok rol verilir. Hazır roller genel örneklerdir. Adlarını ve yetkilerini kendi kuruluşunuza göre düzenleyin. Yönetici rolündeki hesaplar dışında madde kimliği değiştirebilecek hesapları backend klasöründe `node scripts/text-id-editors.mjs add <kullanıcı adı>` komutuyla belirleyin.
+
+Türkçe ve İngilizce Word çıktıları için bağımsız, logosuz sayfa düzenleri kullanılır. Bunlar kurum onaylı yayın formları değildir.
 
 Aynı bağımsız kurulumu güncellerken önce mevcut sürümü, veri dosyalarını, veritabanını ve özel ayarlarınızı birlikte yedekleyin. Güncellemeyi yalıtılmış bir kopyada deneyin. Veritabanı şeması değiştiğinde geri dönmek için eski uygulamayla birlikte aynı tarihteki yedeği geri yükleyin.
 

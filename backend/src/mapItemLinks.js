@@ -9,9 +9,12 @@ const allowed = Object.freeze({ ok: true });
 const denied = (code, error) => Object.freeze({ ok: false, code, error });
 const missing = denied(
   'DOCUMENT_LINK_REQUIRED',
-  'Bu bağ için iki maddenin dokümanları arasında doğrudan bir bağ gerekir.',
+  'Bu bağlantı için iki maddenin dokümanları arasında doğrudan bir bağlantı gerekir.',
 );
-const reversed = denied('DOCUMENT_LINK_DIRECTION', 'Madde bağının yönü doküman haritasındaki bağa uymuyor.');
+const reversed = denied(
+  'DOCUMENT_LINK_DIRECTION',
+  'Madde bağlantısının yönü doküman haritasındaki bağlantıya uymuyor.',
+);
 const ambiguous = denied('DOCUMENT_LINK_AMBIGUOUS', 'Doküman haritasında aynı iki doküman birbirinin üstü olamaz.');
 
 /**

@@ -13,7 +13,7 @@ export const RETEST_STRINGS = {
   },
   en: {
     'review.inbox.retestsToDo': 'Tests to re-run',
-    'review.inbox.retestsToDo.empty': 'No stale test evidence',
+    'review.inbox.retestsToDo.empty': 'No out-of-date test evidence',
     'retest.phase.retest': 'Re-run the test',
     'retest.phase.confirm': 'Clear the suspect flag',
     'retest.reason.requirement': '{codes} changed',

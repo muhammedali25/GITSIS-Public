@@ -1,8 +1,8 @@
 // ============================================================================
-//  ImportFlowBar.jsx — İçe aktar merkezinden (K-1) gelinen akış sayfalarının üstündeki iz:
-//  "İçe aktar › <akış adı>". Akışlar tutarlı adlarla (nav2.imp.flow.<akış>.title) anılır ve merkeze
-//  geri dönüş sağlar; sayfaların kendi adresleri (derin bağlar) değişmez.
+//  ImportFlowBar.jsx — İçe aktar merkezinden gelinen akış sayfalarında merkeze dönüş bağı. Başlık
+//  satırının sağında durur; akışın adı zaten başlıkta yazdığı için yalnız ekran okuyucuya verilir.
 // ============================================================================
+import { IconArrowLeft } from '../common/Icons.jsx'
 import { useInRouterContext, useNavigate } from 'react-router-dom'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { useProject } from '../../context/ProjectContext.jsx'
@@ -18,7 +18,7 @@ function Bar({ flow }) {
     <nav
       aria-label={t('nav2.imp.flowBar')}
       data-testid="import-flow-bar"
-      className="mb-2 flex items-center gap-1.5 px-4 pt-2 text-xs text-ui-text-3"
+      className="relative ml-auto flex items-center text-[13px]"
     >
       <a
         href={href}
@@ -27,12 +27,12 @@ function Bar({ flow }) {
           navigate(href)
         }}
         data-testid="import-flow-back"
-        className="ui-focus rounded font-semibold text-ui-accent-soft-fg hover:underline"
+        className="gx-hit ui-focus inline-flex items-center gap-1.5 rounded font-semibold text-ui-accent-soft-fg hover:underline"
       >
+        <IconArrowLeft size={16} />
         {t('nav2.imp.title')}
       </a>
-      <span aria-hidden="true">›</span>
-      <span aria-current="page" className="font-semibold text-ui-text-2">
+      <span aria-current="page" className="sr-only">
         {t(`nav2.imp.flow.${flow}.title`)}
       </span>
     </nav>

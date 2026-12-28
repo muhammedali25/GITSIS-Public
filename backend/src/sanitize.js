@@ -24,7 +24,7 @@
 // ============================================================================
 import sanitizeHtml from 'sanitize-html';
 import { isUtf8 } from 'node:buffer';
-import { matchesPngShape } from './richText.js';
+import { matchesPngShape, validDocxFill, validDocxGrid } from './richText.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -137,11 +137,12 @@ function buildOptions(env) {
       font: ['color', 'face', 'size'],
       img: ['src', 'alt', 'width', 'height', 'data-file-id', 'data-gitsis-diagram'],
       a: ['href', 'rel', 'data-item-id', 'data-doc-id', 'data-node-id'],
-      td: ['colspan', 'rowspan'],
-      th: ['colspan', 'rowspan', 'scope'],
+      table: ['data-docx-grid'],
+      td: ['colspan', 'rowspan', 'data-docx-fill'],
+      th: ['colspan', 'rowspan', 'scope', 'data-docx-fill'],
       col: ['span'],
       colgroup: ['span'],
-      ol: ['start'],
+      ol: ['start', 'type'],
     },
     transformTags: {
       h1: 'h3',
@@ -198,6 +199,10 @@ function buildOptions(env) {
         if (!Object.keys(out).length) return { tagName: 'span', attribs: {} };
         return { tagName, attribs: out };
       },
+      table: (tagName, attribs) => {
+        keepIfValid(attribs, 'data-docx-grid', validDocxGrid);
+        return { tagName, attribs };
+      },
       td: cellTransform,
       th: (tagName, attribs) => {
         const r = cellTransform(tagName, attribs);
@@ -219,6 +224,7 @@ function buildOptions(env) {
       ol: (tagName, attribs) => {
         const out = { ...attribs };
         keepIfValid(out, 'start', (v) => /^\d{1,4}$/.test(v));
+        keepIfValid(out, 'type', (v) => /^[AaIi]$/.test(v));
         return { tagName, attribs: out };
       },
     },
@@ -261,8 +267,9 @@ function buildOptions(env) {
 
 function cellTransform(tagName, attribs) {
   const out = { ...attribs };
+  keepIfValid(out, 'data-docx-fill', validDocxFill);
   keepIfValid(out, 'colspan', SPAN);
-  keepIfValid(out, 'rowspan', SPAN);
+  keepIfValid(out, 'rowspan', (v) => /^\d{1,4}$/.test(String(v).trim()) && Number(v) >= 1 && Number(v) <= 2000);
   if (out.colspan === '1') delete out.colspan;
   if (out.rowspan === '1') delete out.rowspan;
   return { tagName, attribs: out };

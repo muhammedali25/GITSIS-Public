@@ -20,6 +20,7 @@ import { uploadDocument } from '../../services/dataService.js'
 import { createAttachment } from '../../services/verificationService.js'
 import { RUN_RESULTS, STEP_RESULTS, buildRunPayload } from '../../utils/testVerification.js'
 import { runSteps } from './runSteps.js'
+import { TadText } from '../spec/TadText.jsx'
 import { useRunSuccess } from './RunSuccess.jsx'
 
 // Belge Kutuphanesinin kabul ettigi turler ve ust sinir (sunucu: documents.js).
@@ -87,6 +88,8 @@ export default function TestRunModal({
   // Surum cakismasi alan testin kimligi: yeni surumle form sifirlanirken ileti kalir.
   const conflictRef = useRef(null)
   const [error, setError] = useState('')
+  // Gonderirken bulunan eksigin anahtari. Eksik tamamlaninca ileti kendiliginden kalkar.
+  const [missing, setMissing] = useState('')
   const [saving, setSaving] = useState(false)
 
   useEffect(() => {
@@ -101,6 +104,7 @@ export default function TestRunModal({
     setFiles([])
     setFileKey((k) => k + 1)
     setSaved(null)
+    setMissing('')
     setError(conflictRef.current === testCase?.id ? t('form.versionConflict') : '')
     conflictRef.current = null
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -146,6 +150,11 @@ export default function TestRunModal({
     return undefined
   }
 
+  const check = () => {
+    const { error: key, payload } = buildRunPayload(form, steps, testCase?.version)
+    return { problem: key ? { key } : fileProblem(files), payload }
+  }
+
   const submit = async (e) => {
     e.preventDefault()
     if (saving) return
@@ -159,18 +168,11 @@ export default function TestRunModal({
       }
       return
     }
-    const { error: errKey, payload } = buildRunPayload(form, steps, testCase?.version)
-    if (errKey) {
-      setError(t(errKey))
-      return
-    }
-    const problem = fileProblem(files)
-    if (problem) {
-      setError(t(problem.key, { name: problem.name }))
-      return
-    }
-    setSaving(true)
+    const { problem, payload } = check()
     setError('')
+    setMissing(problem?.key || '')
+    if (problem) return
+    setSaving(true)
     conflictRef.current = null
     try {
       const res = await recordTestRun(
@@ -199,7 +201,20 @@ export default function TestRunModal({
   }
 
   const needsNotes = form.result === 'Failed' || form.result === 'Blocked'
+  const preliminary =
+    form.result === 'Passed' &&
+    (testCase?.approvalStatus !== 'Approved' ||
+      !steps.length ||
+      steps.some(
+        (s, i) =>
+          !s.action?.trim() || !s.expected?.trim() || form.stepResults[i]?.result !== 'Passed',
+      ) ||
+      !form.environment?.trim() ||
+      !form.build?.trim() ||
+      !form.evidence?.trim())
   const trail = runSteps(form.stepResults, open)
+  const unmet = missing ? check().problem : null
+  const message = error || (unmet?.key === missing ? t(unmet.key, { name: unmet.name }) : '')
   let submitLabel = t('tv.run.save')
   if (queue) submitLabel = t(queue.index < queue.total ? 'tf.batch.saveNext' : 'tf.batch.saveLast')
   if (saved) submitLabel = t('tf.files.retry')
@@ -218,17 +233,6 @@ export default function TestRunModal({
       subtitle={subtitle}
       footer={
         <>
-          {queue && !saved && (
-            <button
-              type="button"
-              onClick={queue.onSkip}
-              disabled={saving}
-              data-testid="run-skip"
-              className="mr-auto text-sm font-semibold text-ui-text-2 hover:underline disabled:opacity-60"
-            >
-              {t('tf.batch.skip')}
-            </button>
-          )}
           <button
             type="submit"
             form="test-run-form"
@@ -238,6 +242,17 @@ export default function TestRunModal({
           >
             {saving ? t('tv.run.saving') : submitLabel}
           </button>
+          {queue && !saved && (
+            <button
+              type="button"
+              onClick={queue.onSkip}
+              disabled={saving}
+              data-testid="run-skip"
+              className="btn-secondary disabled:opacity-60"
+            >
+              {t('tf.batch.skip')}
+            </button>
+          )}
           <button
             type="button"
             onClick={saved && queue ? queue.onNext : close}
@@ -251,13 +266,18 @@ export default function TestRunModal({
       }
     >
       <form id="test-run-form" onSubmit={submit} className="space-y-4" noValidate>
-        {error && (
+        {preliminary && (
+          <p role="status" className="text-sm text-ui-text-2">
+            {t('tv.provisional.notice')} {t('tv.provisional.hint')}
+          </p>
+        )}
+        {message && (
           <div
             role="alert"
             data-testid="run-error"
-            className="rounded-lg border border-rose-300 bg-rose-50 px-3 py-2 text-sm font-medium text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300"
+            className="sticky top-0 z-10 rounded-lg border border-ui-err/40 bg-ui-err-bg px-3 py-2 text-sm font-medium text-ui-err"
           >
-            {error}
+            {message}
           </div>
         )}
 
@@ -306,9 +326,9 @@ export default function TestRunModal({
                   >
                     <div className="mb-1.5 text-xs text-slate-600 dark:text-slate-300">
                       <span className="mr-1.5 font-bold">{t('tv.step.n', { n: i + 1 })}</span>
-                      <span className="whitespace-pre-wrap">{s.action}</span>
+                      <TadText value={s.action} />
                       <div className="mt-0.5 whitespace-pre-wrap text-slate-500 dark:text-slate-400">
-                        {t('tv.step.expected')}: {s.expected}
+                        {t('tv.step.expected')}: <TadText value={s.expected} />
                       </div>
                     </div>
                     <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">

@@ -16,6 +16,7 @@
 //  Değişmeyen blokta onSave yine çağrılır ama `dirty=false`: üst bileşen İSTEK ATMAZ, yalnız ilerler.
 //  Sunucu hataları blokta YERİNDE gösterilir (sürüm çakışması, kilit kaybı, değişiklik notu, talep).
 // ============================================================================
+import Mark from '../../common/Mark.jsx'
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useInRouterContext } from 'react-router-dom'
 import { useLang } from '../../../context/LanguageContext.jsx'
@@ -26,9 +27,15 @@ import RichTextEditor from '../../common/RichTextEditor.jsx'
 import ImpactPreviewPanel from '../../impact/ImpactPreviewPanel.jsx'
 import { useConfirm } from '../../../hooks/useDialogs.jsx'
 import { useSafeAuth } from '../../../hooks/useSafeAuth.js'
+import TextIdField from '../../common/TextIdField.jsx'
 import ChangeLinkField, { NO_CR } from '../../changes/ChangeLinkField.jsx'
 import { RaiseButton } from '../../changes/useChangeRequired.jsx'
 import StepsEditor from '../../tests/StepsEditor.jsx'
+import { attachStepFields, stepAttributes } from '../tadSteps.js'
+import { placeCaretAt } from '../../review/anchor.js'
+import TadSections from '../TadSections.jsx'
+import { hasRichDefinition, tadPlain } from '../tadText.js'
+import { missingTadReason } from '../tadRequirements.js'
 import useUnsavedGuard from '../../../hooks/useUnsavedGuard.jsx'
 import { wordDiff } from '../../review/wordDiff.js'
 import { plainOfHtml } from '../../../utils/richDom.js'
@@ -38,10 +45,20 @@ import {
   stepsFromForm,
   stepsToForm,
 } from '../../../utils/testVerification.js'
-import { diffOfValues, entityOfNode, initialValues, scrollWithin } from './writingModel.js'
+import {
+  changesTadLinks,
+  diffOfValues,
+  entityOfNode,
+  initialValues,
+  openedValues,
+  scrollWithin,
+  versionOfNode,
+} from './writingModel.js'
 import PlannedMethodsField from '../PlannedMethodsField.jsx'
 import { plannedMethodsLabel } from '../../../utils/plannedMethods.js'
-import { AUTOSAVE_DELAY_MS } from './autosave.js'
+import { AUTOSAVE_DELAY_MS, OFFLINE_RETRY_MS } from './autosave.js'
+import WritingSaveStatus from './WritingSaveStatus.jsx'
+import { useWritingAbbreviations } from './WritingAbbreviations.jsx'
 import { insertionLabels } from './insertionLabels.js'
 
 const FIELD_LABEL_KEYS = {
@@ -52,6 +69,7 @@ const FIELD_LABEL_KEYS = {
   plannedVerificationMethod: 'spec.method.label',
   verificationMethod: 'tbl2.f.verificationMethod',
   steps: 'tbl2.test.steps',
+  preconditions: 'tv.preconditions',
   clauseNo: 'spec.edit.clauseNo',
 }
 
@@ -67,9 +85,13 @@ function revealField(el, focus = false) {
 const plainValue = (k, v) =>
   k === 'description' || k === 'body'
     ? plainOfHtml(v || '')
-    : k === 'steps'
-      ? (v || []).map((s) => `${s.action} → ${s.expected}`).join(' | ')
-      : String(v ?? '')
+    : k === 'attributes'
+      ? Object.entries(v ?? {})
+          .map(([key, value]) => key + ' · ' + tadPlain(value))
+          .join('\n')
+      : k === 'steps'
+        ? (v || []).map((s) => `${tadPlain(s.action)} → ${tadPlain(s.expected)}`).join(' | ')
+        : String((k === 'preconditions' ? tadPlain(v) : v) ?? '')
 
 /** Sürüm çakışmasında "farkı gör": sunucudaki güncel değer ↔ sizin değeriniz (kelime farkı). */
 function ConflictDiff({ mine, latest, t }) {
@@ -115,12 +137,21 @@ function ConflictDiff({ mine, latest, t }) {
 
 export default function WritingBlockEditor({
   node,
+  opened = null, // düzenleyicinin açıldığı andaki düğüm ("Değişikliği geri al")
+  created = false, // az önce eklenen blok: hazır başlık metni seçili gelir
+  draft = null, // "İkisini de tut" ile birleşen değerler
+  mergePending = false,
+  caret = null, // çift tıklanan sözcüğün çapası (review/anchor.js)
   startDiagram = false,
+  tadSection = null,
   methods = [],
   projectId = null,
+  documentId,
+  purposeLanguage,
+  tadRefresh,
   status = 'editing', // editing | saving | lostLock
   error = '',
-  conflict = null, // { latest, latestVersion, mineFields } | { pending: true }
+  conflict = null, // { latest, latestVersion, loading, gone }
   noteRequired = false,
   // Proje politikası bu belgede notu zorunlu kılıyor (useNotePolicy + noteRequiredBy).
   noteByPolicy = false,
@@ -130,14 +161,20 @@ export default function WritingBlockEditor({
   canContinue = true,
   onAdvance, // (values, dirty, dir) dir: next | prev | new | stay
   onCancel,
+  onUndo,
   onReload,
   onShowDiff,
   onKeepMine,
+  onKeepBoth,
   onReacquire,
   onDirtyChange,
   registerHandle,
   autosave = false,
+  autosaveStatus,
   onAutosave,
+  sessionReason = '', // oturumun her kayda yazılan gerekçesi
+  onEditReason,
+  impactNote = '', // kayıttan sonra etkilenen bağlı maddeler
 }) {
   const { t, lang } = useLang()
   const copy = insertionLabels(lang)
@@ -146,34 +183,77 @@ export default function WritingBlockEditor({
   const inRouter = useInRouterContext()
   const k = node.kind
   const base = useMemo(() => initialValues(node), [node])
-  const [v, setV] = useState(base)
-  const [stepRows, setStepRows] = useState(() => stepsToForm(node.testCase?.steps))
+  const [v, setV] = useState(() => ({ ...base, ...draft }))
+  const [originalRows] = useState(() =>
+    attachStepFields(
+      stepsToForm(node.testCase?.steps),
+      node.tadNumber && node.testCase?.attributes,
+    ),
+  )
+  const [stepRows, setStepRows] = useState(() =>
+    draft?.steps
+      ? attachStepFields(stepsToForm(draft.steps), node.tadNumber && draft.tad)
+      : originalRows,
+  )
+  const [tadUploads, setTadUploads] = useState(0)
+  const richTest = Boolean(node.tadNumber || hasRichDefinition(node.testCase))
+  const tadBlocked =
+    tadUploads > 0 ||
+    (tadSection && tadSection !== 'preconditions'
+      ? v.tad?.[tadSection]?.length > 20000
+      : richTest && v.preconditions?.length > 10000)
   const [note, setNote] = useState('')
   const [cosmetic, setCosmetic] = useState(false)
   const canCosmetic =
     (k === 'requirement' || k === 'testItem') && Boolean(can('manage_change_requests'))
-  const [detailsOpen, setDetailsOpen] = useState(false)
+  const [detailsOpen, setDetailsOpen] = useState(Boolean(node.tadNumber))
   const wrapRef = useRef(null)
   const noteRef = useRef(null)
   const lastDir = useRef('next')
   const detailsId = useId()
 
-  const stepsOut = k === 'testItem' ? stepsFromForm(stepRows) : { steps: [], error: null }
+  // A different section must never normalize, validate or replace an untouched step list.
+  const editSteps = k === 'testItem' && (!node.tadNumber || tadSection === 'tad_procedure')
+  const stepsOut = editSteps ? stepsFromForm(stepRows) : { steps: v.steps, error: null }
   const values = useMemo(
-    () => ({ ...v, steps: stepsOut.steps, cosmetic: canCosmetic && cosmetic }),
-    [v, stepsOut.steps, canCosmetic, cosmetic],
+    () => ({
+      ...v,
+      tad: editSteps ? stepAttributes(v.tad, stepRows, originalRows) : v.tad,
+      steps: stepsOut.steps,
+      cosmetic: canCosmetic && cosmetic,
+    }),
+    [v, stepRows, originalRows, stepsOut.steps, editSteps, canCosmetic, cosmetic],
   )
-  const dirty = Object.keys(diffOfValues(node, values).fields).length > 0
+  const { fields } = diffOfValues(node, values)
+  const { tadLinks, ...contentFields } = fields
+  const dirty = Object.keys(fields).length > 0
+  useWritingAbbreviations(node, v, dirty)
+  // Birleşen metin, kullanıcı bir şey değiştirene ya da kaydedene kadar kendiliğinden yazılmaz.
+  const mergedKey = mergePending ? JSON.stringify(values) : ''
+  const firstMerged = useRef(mergedKey)
+  const holdMerged = mergePending && mergedKey === firstMerged.current
+  // Etki sorusu açılıştan bu yana yapılan her şeyi sayar: otomatik kaydedilen kısım da değişikliktir.
+  const sinceOpen = useMemo(() => {
+    const { tadLinks: _links, ...rest } = diffOfValues(opened || node, values).fields
+    return rest
+  }, [opened, node, values])
+  const openedDiffers =
+    Object.keys(diffOfValues(node, openedValues(opened, node)).fields).length > 0
+  const needsReason = missingTadReason(tadLinks)
+  const explicitSave = changesTadLinks(fields) || fields.text_id !== undefined
   const valuesRef = useRef(values)
   valuesRef.current = values
   const dirtyRef = useRef(dirty)
   dirtyRef.current = dirty
   // Yarım kalan test adımı kaydedilecek bir alan değildir ama yazılmış metindir: sorulmadan atılmaz.
-  const unsaved =
-    dirty ||
+  const partial =
+    tadUploads > 0 ||
     (Boolean(stepsOut.error) && stepRows.some((row) => row.action?.trim() || row.expected?.trim()))
-  const unsavedRef = useRef(unsaved)
-  unsavedRef.current = unsaved
+  const unsaved = dirty || partial
+  const nodeRef = useRef(node)
+  nodeRef.current = node
+  const partialRef = useRef(partial)
+  partialRef.current = partial
   const noteValRef = useRef('')
   noteValRef.current = note.trim()
   // Not alanı yalnız zorunluyken görünür: sunucu istediğinde hemen; politika istiyorsa kaydetme anında
@@ -185,8 +265,10 @@ export default function WritingBlockEditor({
   noteMissingRef.current = (noteRequired || noteByPolicy) && noteShort
 
   const { ask: askLeave, dialog: leaveDialog } = useConfirm()
+  const autoSaving = autosaveStatus?.phase === 'saving'
+  const saved = !unsaved && !error && autosaveStatus?.phase === 'saved' && autosaveStatus.at != null
   const beforeFullNavigate = useCallback(() => {
-    if (status === 'saving') return false
+    if (status === 'saving' || autoSaving) return false
     if (!unsaved) return true
     return askLeave({
       title: t('unsaved.title'),
@@ -194,13 +276,16 @@ export default function WritingBlockEditor({
       confirmLabel: t('unsaved.discard'),
       cancelLabel: t('unsaved.keep'),
     })
-  }, [status, unsaved, askLeave, t])
+  }, [status, autoSaving, unsaved, askLeave, t])
 
-  const { requestClose, dialog } = useUnsavedGuard({
+  const { requestClose: guardedClose, dialog } = useUnsavedGuard({
     open: true,
     dirty: unsaved,
     onClose: onCancel,
   })
+  const requestClose = useCallback(() => {
+    if (!autoSaving && status !== 'saving') guardedClose()
+  }, [autoSaving, status, guardedClose])
 
   useEffect(() => {
     onDirtyChange?.(unsaved)
@@ -214,8 +299,8 @@ export default function WritingBlockEditor({
   // Üst bileşen için eylemler (mod kapatma, ?, vb.).
   const submit = useCallback(
     (dir) => {
-      if (paused || status === 'saving') return
-      if (stepsOut.error) return
+      if (paused || status !== 'editing' || conflict) return
+      if (stepsOut.error || needsReason || tadBlocked) return
       // Boş başlık kaydedilmez.
       if (dirtyRef.current && k === 'heading' && !valuesRef.current.heading.trim()) return
       lastDir.current = dir
@@ -227,11 +312,24 @@ export default function WritingBlockEditor({
       }
       onAdvance?.(currentValues(), dirtyRef.current, dir)
     },
-    [paused, onAdvance, status, stepsOut.error, currentValues, k],
+    [
+      paused,
+      onAdvance,
+      status,
+      conflict,
+      stepsOut.error,
+      needsReason,
+      tadBlocked,
+      currentValues,
+      k,
+    ],
   )
   useEffect(() => {
     registerHandle?.({
-      isDirty: () => unsavedRef.current,
+      isDirty: (savedNode) =>
+        partialRef.current ||
+        Object.keys(diffOfValues(savedNode || nodeRef.current, valuesRef.current).fields).length >
+          0,
       getValues: currentValues,
       requestClose,
       lastDir: () => lastDir.current,
@@ -240,23 +338,41 @@ export default function WritingBlockEditor({
   }, [registerHandle, requestClose, currentValues])
 
   // --- Otomatik kayıt: son değişiklikten AUTOSAVE_DELAY_MS sonra (değer değiştikçe yeniden kurulur) ---
-  const dirtyKey = dirty ? JSON.stringify(diffOfValues(node, values).fields) : ''
+  const dirtyKey = dirty && !explicitSave ? JSON.stringify(fields) : ''
   const autoRef = useRef(onAutosave)
-  autoRef.current = paused ? null : onAutosave
+  const autoTimer = useRef(null)
   const autoReady =
     !paused &&
+    // Do not write a pending draft while the user is deciding whether to discard it.
+    !dialog.props.open &&
+    !leaveDialog.props.open &&
+    !explicitSave &&
+    !tadBlocked &&
+    !holdMerged &&
     autosave &&
+    !error &&
+    !conflict &&
+    autosaveStatus?.reason !== 'pending' &&
     !(Boolean(stepsOut.error) || (k === 'heading' && !v.heading.trim())) &&
     status === 'editing'
+  autoRef.current = autoReady ? onAutosave : null
   const flushAuto = useCallback(() => {
+    clearTimeout(autoTimer.current)
     if (!dirtyRef.current) return
     autoRef.current?.(currentValues())
   }, [currentValues])
   useEffect(() => {
     if (!autoReady || !dirtyKey) return undefined
-    const id = setTimeout(flushAuto, AUTOSAVE_DELAY_MS)
-    return () => clearTimeout(id)
+    autoTimer.current = setTimeout(flushAuto, AUTOSAVE_DELAY_MS)
+    return () => clearTimeout(autoTimer.current)
   }, [autoReady, dirtyKey, flushAuto])
+  // Bağlantı koptuysa yazılan metin tuşa basılmasını beklemeden yeniden denenir.
+  const offline = autosaveStatus?.phase === 'offline'
+  useEffect(() => {
+    if (!autoReady || !offline) return undefined
+    const id = setTimeout(flushAuto, OFFLINE_RETRY_MS)
+    return () => clearTimeout(id)
+  }, [autoReady, offline, flushAuto])
   // Sekme gizlenirken / sayfa kapanırken bekleyen değişiklik hemen denenir (en iyi çaba).
   useEffect(() => {
     if (!autoReady) return undefined
@@ -265,7 +381,9 @@ export default function WritingBlockEditor({
     }
     document.addEventListener('visibilitychange', onHide)
     window.addEventListener('pagehide', flushAuto)
+    window.addEventListener('online', flushAuto)
     return () => {
+      window.removeEventListener('online', flushAuto)
       document.removeEventListener('visibilitychange', onHide)
       window.removeEventListener('pagehide', flushAuto)
     }
@@ -276,7 +394,11 @@ export default function WritingBlockEditor({
     if (!autoReady || !dirty) return
     const host = hostRef?.current || document
     const down = (e) => {
-      windowAction.current = Boolean(e.target.closest?.('[data-window-action]'))
+      windowAction.current = Boolean(
+        e.target.closest?.(
+          '[data-window-action],[data-testid="wr-cancel"],[data-testid="wr-undo"]',
+        ),
+      )
     }
     const reset = () => {
       windowAction.current = false
@@ -325,9 +447,19 @@ export default function WritingBlockEditor({
   useEffect(() => {
     if (paused || focusedOnce.current) return
     focusedOnce.current = true
-    const first = wrapRef.current?.querySelector('input[data-wr-first]')
-    if (first) first.focus({ preventScroll: true })
-    else focusBody()
+    if (['description', 'body'].includes(caret?.field)) {
+      const body = wrapRef.current?.querySelector('[contenteditable="true"]')
+      body?.focus({ preventScroll: true })
+      if (!body || !placeCaretAt(body, caret)) focusBody()
+      return
+    }
+    const first = wrapRef.current?.querySelector('input[data-wr-first],textarea[data-wr-first]')
+    if (first) {
+      first.focus({ preventScroll: true })
+      if (created && k === 'heading' && first.value === t('spec.heading.new')) first.select()
+    } else focusBody()
+    // yalnız ilk açılışta
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [paused])
 
   // Open once after the locked editor has mounted, using its normal upload and undo path.
@@ -359,11 +491,11 @@ export default function WritingBlockEditor({
     if (e.key === 'Enter' && mod) {
       e.preventDefault()
       e.stopPropagation()
-      submit(e.shiftKey ? 'prev' : 'next')
+      submit(tadSection ? 'stay' : e.shiftKey ? 'prev' : 'next')
     } else if (e.key === 'Enter' && e.altKey && !mod) {
       e.preventDefault()
       e.stopPropagation()
-      if (!e.repeat) submit('new')
+      if (!e.repeat && !tadSection) submit('new')
     } else if (mod && (e.key === 's' || e.key === 'S')) {
       e.preventDefault()
       e.stopPropagation()
@@ -377,6 +509,21 @@ export default function WritingBlockEditor({
     }
   }
   const onTitleKey = (e) => {
+    // Başlıktan metne: araç çubuğu arada durmaz. Gövdeden Shift+Tab araç çubuğuna gider.
+    if (
+      e.key === 'Tab' &&
+      k !== 'heading' &&
+      !e.shiftKey &&
+      !e.ctrlKey &&
+      !e.metaKey &&
+      !e.altKey &&
+      !e.nativeEvent?.isComposing
+    ) {
+      if (!wrapRef.current?.querySelector('[contenteditable="true"]')) return
+      e.preventDefault()
+      focusBody()
+      return
+    }
     if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.nativeEvent?.isComposing) {
       e.preventDefault()
       focusBody()
@@ -390,10 +537,38 @@ export default function WritingBlockEditor({
   const tc = node.testCase
   const hasDetails = k === 'requirement' || k === 'testItem' || k === 'clause'
   const busy = status === 'saving'
-  const blocked = Boolean(stepsOut.error) || (dirty && k === 'heading' && !v.heading.trim())
-  const insertBlocked = status !== 'editing' || Boolean(conflict) || blocked
+  const selectionTools = status === 'editing' && !conflict
+  const emptyHeading = dirty && k === 'heading' && !v.heading.trim()
+  const blocked = tadBlocked || needsReason || Boolean(stepsOut.error) || emptyHeading
+  const saveBlocked = status !== 'editing' || Boolean(conflict) || blocked
+  // Otomatik kayıt yazarken "İptal / Kaydet" yerine "Bitti" ve geri alma durur.
+  const live =
+    autosave &&
+    autosaveStatus?.mode === 'auto' &&
+    !explicitSave &&
+    status === 'editing' &&
+    !conflict &&
+    !error
+  const requestUndo = async () => {
+    const ok = await askLeave({
+      title: t('wr.undo'),
+      message: t(created ? 'wr.undo.askNew' : 'wr.undo.ask'),
+      confirmLabel: t('wr.undo'),
+      cancelLabel: t('unsaved.keep'),
+    })
+    if (ok) onUndo?.()
+  }
   // Yarım adım kaydı engellerken ilgili alan katlı kalmaz.
-  const showDetails = detailsOpen || Boolean(stepsOut.error)
+  const showDetails = Boolean(tadSection) || detailsOpen || Boolean(stepsOut.error) || needsReason
+  // Altta açılan düzenleyicinin "Bitti" satırı görünür kalır. Ekrana sığmayanda baş taraf kalır.
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => {
+      const box = wrapRef.current
+      if (box && box.offsetHeight < window.innerHeight * 0.75)
+        box.scrollIntoView?.({ block: 'nearest' })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [])
   const definitionFrame = useRef(null)
   useEffect(
     () => () => {
@@ -422,108 +597,144 @@ export default function WritingBlockEditor({
       ref={wrapRef}
       onKeyDown={onKeyDown}
       onBlur={onBlurCapture}
-      className="writing-block-editor space-y-2"
+      className="writing-block-editor scroll-mb-3 space-y-2"
       data-testid="writing-editor"
       inert={busy ? '' : undefined}
       data-unsaved-draft={unsaved ? 'true' : undefined}
       data-kind={k}
       data-status={status}
     >
-      {k === 'heading' && (
-        <Input
-          data-wr-first
-          value={v.heading}
-          onChange={set('heading')}
-          onKeyDown={onTitleKey}
-          maxLength={500}
-          aria-label={t('spec.edit.heading')}
-          data-testid="wr-heading"
-        />
+      {!tadSection && (
+        <>
+          {k === 'heading' && (
+            <Input
+              data-wr-first
+              value={v.heading}
+              onChange={set('heading')}
+              onKeyDown={onTitleKey}
+              maxLength={500}
+              aria-label={t('spec.edit.heading')}
+              aria-invalid={emptyHeading || undefined}
+              data-testid="wr-heading"
+            />
+          )}
+          {emptyHeading && (
+            <p role="alert" className="text-xs text-ui-err" data-testid="wr-heading-empty">
+              {t('spec.err.headingEmpty')}
+            </p>
+          )}
+          <TextIdField
+            original={node.requirement?.text_id || tc?.text_id}
+            value={v.text_id}
+            onChange={set('text_id')}
+          />
+          {node.tadNumber && tc?.text_id && /(?:^|-)T\d+$/i.test(tc.text_id) && (
+            <p role="status" className="text-xs text-ui-warn">
+              {tc.text_id} · {t('spec.s.legacyIdOutsideTheTadSeries')}
+            </p>
+          )}
+          {node.attributes?.tadSourceId && node.tadNumber && (
+            <p className="text-xs text-ui-text-2">
+              {t('spec.s.sourceId')} · {node.attributes.tadSourceId}
+            </p>
+          )}
+          {(k === 'requirement' || k === 'testItem') && (
+            <div className={node.tadNumber ? 'flex items-center gap-3' : 'contents'}>
+              {node.tadNumber && (
+                <span className="font-bold tabular-nums text-ui-text-2">{node.tadNumber}</span>
+              )}
+              <Input
+                data-wr-first
+                value={v.title}
+                onChange={set('title')}
+                onKeyDown={onTitleKey}
+                maxLength={500}
+                placeholder={t('form.titleLabel')}
+                aria-label={t('form.titleLabel')}
+                data-testid="wr-title"
+              />
+            </div>
+          )}
+          {(k === 'text' || k === 'clause') && (
+            <RichTextEditor
+              selectionTools={selectionTools}
+              value={v.body}
+              onChange={setHtml('body')}
+              minHeight={60}
+              ariaLabel={t('spec.edit.body')}
+            />
+          )}
+          {k === 'requirement' && (
+            <RichTextEditor
+              selectionTools={selectionTools}
+              value={v.description}
+              onChange={setHtml('description')}
+              minHeight={70}
+              ariaLabel={t('spec.edit.description')}
+              quality={{ itemType: r?.type, entityType: 'requirement', entityId: r?.id }}
+              itemClearance={r?.clearanceLevel}
+            />
+          )}
+          {k === 'testItem' && (
+            <RichTextEditor
+              selectionTools={selectionTools}
+              value={v.description}
+              onChange={setHtml('description')}
+              minHeight={node.tadNumber ? 120 : 60}
+              onUploadDelta={richTest ? setTadUploads : undefined}
+              ariaLabel={t('spec.edit.description')}
+              quality={{ itemType: tc?.type, entityType: 'testcase', entityId: tc?.id }}
+              itemClearance={tc?.clearanceLevel}
+            />
+          )}
+        </>
       )}
-      {(k === 'requirement' || k === 'testItem') && (
-        <Input
-          data-wr-first
-          value={v.title}
-          onChange={set('title')}
-          onKeyDown={onTitleKey}
-          maxLength={500}
-          placeholder={t('form.titleLabel')}
-          aria-label={t('form.titleLabel')}
-          data-testid="wr-title"
-        />
-      )}
-      {(k === 'text' || k === 'clause') && (
-        <RichTextEditor
-          value={v.body}
-          onChange={setHtml('body')}
-          minHeight={60}
-          ariaLabel={t('spec.edit.body')}
-        />
-      )}
-      {k === 'requirement' && (
-        <RichTextEditor
-          value={v.description}
-          onChange={setHtml('description')}
-          minHeight={70}
-          ariaLabel={t('spec.edit.description')}
-          quality={{ itemType: r?.type, entityType: 'requirement', entityId: r?.id }}
-          itemClearance={r?.clearanceLevel}
-        />
-      )}
-      {k === 'testItem' && (
-        <RichTextEditor
-          value={v.description}
-          onChange={setHtml('description')}
-          minHeight={60}
-          ariaLabel={t('spec.edit.description')}
-          quality={{ itemType: tc?.type, entityType: 'testcase', entityId: tc?.id }}
-          itemClearance={tc?.clearanceLevel}
-        />
-      )}
-
       {hasDetails && (
         <div>
-          <div {...actionTarget} className="flex items-center gap-1">
-            <button
-              type="button"
-              data-context-delegate=""
-              className="ui-focus inline-flex items-center gap-1 rounded text-xs font-semibold text-ui-accent-soft-fg hover:underline"
-              aria-expanded={showDetails}
-              aria-controls={detailsId}
-              onClick={() => setDetailsOpen((o) => !o)}
-              data-testid="wr-details-toggle"
-            >
-              <span aria-hidden="true">{showDetails ? '▾' : '▸'}</span>
-              {t('wr.details')}
-            </button>
-            {!busy && !paused && k !== 'clause' && (
-              <ContextActions
-                label={[node.requirement?.text_id || tc?.text_id, t('wr.details')]
-                  .filter(Boolean)
-                  .join(' · ')}
-                className="h-6 w-6"
-                items={[
-                  (k === 'testItem' || methods?.length > 0) && {
-                    key: 'method',
-                    label:
-                      lang === 'en' ? 'Edit Verification Method' : 'Doğrulama Yöntemini Düzenle',
-                    onSelect: () => focusDefinition('method'),
-                  },
-                  k === 'testItem' && {
-                    key: 'steps',
-                    label: lang === 'en' ? 'Go to Steps' : 'Adımlara Git',
-                    onSelect: () => focusDefinition('steps'),
-                  },
-                  {
-                    key: 'title',
-                    label: lang === 'en' ? 'Go to Title' : 'Başlığa Git',
-                    onSelect: () =>
-                      revealField(wrapRef.current?.querySelector('[data-wr-first]'), true),
-                  },
-                ]}
-              />
-            )}
-          </div>
+          {!node.tadNumber && (
+            <div {...actionTarget} className="flex items-center gap-1">
+              <button
+                type="button"
+                data-context-delegate=""
+                className="ui-focus inline-flex items-center gap-1 rounded text-xs font-semibold text-ui-accent-soft-fg hover:underline"
+                aria-expanded={showDetails}
+                aria-controls={detailsId}
+                onClick={() => setDetailsOpen((o) => !o)}
+                data-testid="wr-details-toggle"
+              >
+                <span aria-hidden="true">
+                  <Mark>{showDetails ? '▾' : '▸'}</Mark>
+                </span>
+                {t('wr.details')}
+              </button>
+              {!busy && !paused && k !== 'clause' && (
+                <ContextActions
+                  label={[node.requirement?.text_id || tc?.text_id, t('wr.details')]
+                    .filter(Boolean)
+                    .join(' · ')}
+                  className="h-6 w-6"
+                  items={[
+                    (k === 'testItem' || methods?.length > 0) && {
+                      key: 'method',
+                      label: t('spec.s.editVerificationMethod'),
+                      onSelect: () => focusDefinition('method'),
+                    },
+                    k === 'testItem' && {
+                      key: 'steps',
+                      label: t('spec.s.goToSteps'),
+                      onSelect: () => focusDefinition('steps'),
+                    },
+                    {
+                      key: 'title',
+                      label: t('spec.s.goToTitleLabel'),
+                      onSelect: () =>
+                        revealField(wrapRef.current?.querySelector('[data-wr-first]'), true),
+                    },
+                  ]}
+                />
+              )}
+            </div>
+          )}
           <div
             id={detailsId}
             hidden={!showDetails}
@@ -544,42 +755,75 @@ export default function WritingBlockEditor({
                 />
               </div>
             )}
-            {k === 'testItem' && (
+            {k === 'testItem' && (tadSection || !node.tadNumber) && (
               <>
-                <label
-                  data-definition="method"
-                  className="flex items-center gap-2 text-xs font-semibold text-ui-text-2"
-                >
-                  {t('tbl2.f.verificationMethod')}
-                  <Select
-                    value={v.testMethod}
-                    onChange={set('testMethod')}
-                    className="!w-auto min-w-[160px]"
-                    data-testid="wr-test-method"
+                {editSteps && (
+                  <label
+                    data-definition="method"
+                    className="flex items-center gap-2 text-xs font-semibold text-ui-text-2"
                   >
-                    {VERIFICATION_METHODS.map((m) => (
-                      <option key={m} value={m}>
-                        {verificationMethodLabel(m, t)}
-                      </option>
-                    ))}
-                  </Select>
-                </label>
-                <div data-definition="steps">
-                  <span className="mb-1 block text-xs font-semibold text-ui-text-2">
-                    {t('tbl2.test.steps')}
-                  </span>
-                  <StepsEditor
-                    projectId={projectId}
-                    entityId={tc?.id}
-                    rows={stepRows}
-                    onChange={setStepRows}
-                  />
-                  {stepsOut.error && (
-                    <p role="alert" className="mt-1 text-xs text-ui-err">
-                      {t(stepsOut.error.key, { n: stepsOut.error.n })}
-                    </p>
-                  )}
-                </div>
+                    {t('tbl2.f.verificationMethod')}
+                    <Select
+                      value={v.testMethod}
+                      onChange={set('testMethod')}
+                      className="!w-auto min-w-[160px]"
+                      data-testid="wr-test-method"
+                    >
+                      {VERIFICATION_METHODS.map((m) => (
+                        <option key={m} value={m}>
+                          {verificationMethodLabel(m, t)}
+                        </option>
+                      ))}
+                    </Select>
+                  </label>
+                )}
+                <TadSections
+                  number={node.tadNumber}
+                  rich={richTest}
+                  onlyKey={tadSection}
+                  language={purposeLanguage}
+                  attributes={values.tad}
+                  stepRows={stepRows}
+                  savedAttributes={tc?.attributes}
+                  preconditions={v.preconditions}
+                  itemClearance={tc?.clearanceLevel}
+                  onUploadDelta={setTadUploads}
+                  projectId={projectId}
+                  documentId={documentId || node.documentId}
+                  testCaseId={node.testCaseId || tc?.id}
+                  testType={tc?.type}
+                  testVersion={tc?.version}
+                  tadLinks={tadLinks}
+                  tadRefresh={tadRefresh}
+                  onTadLinksChange={(next) => setV((s) => ({ ...s, tadLinks: next }))}
+                  onChange={(key, value) =>
+                    setV((s) =>
+                      key === 'preconditions'
+                        ? { ...s, preconditions: value }
+                        : { ...s, tad: { ...s.tad, [key]: value } },
+                    )
+                  }
+                >
+                  <div data-definition="steps">
+                    <span className="mb-1 block text-xs font-semibold text-ui-text-2">
+                      {t('tbl2.test.steps')}
+                    </span>
+                    <StepsEditor
+                      rich={richTest}
+                      itemClearance={tc?.clearanceLevel}
+                      onUploadDelta={setTadUploads}
+                      projectId={projectId}
+                      entityId={tc?.id}
+                      rows={stepRows}
+                      onChange={setStepRows}
+                    />
+                    {stepsOut.error && (
+                      <p role="alert" className="mt-1 text-xs text-ui-err">
+                        {t(stepsOut.error.key, { n: stepsOut.error.n })}
+                      </p>
+                    )}
+                  </div>
+                </TadSections>
               </>
             )}
             {k === 'clause' && (
@@ -609,19 +853,6 @@ export default function WritingBlockEditor({
               )}
           </div>
         </div>
-      )}
-
-      {projectId && ent?.id && (
-        <ImpactPreviewPanel
-          projectId={projectId}
-          entityType={ent.entity}
-          entityId={ent.id}
-          getChanges={() => diffOfValues(node, values).fields}
-          cosmetic={canCosmetic && cosmetic}
-          onCosmetic={setCosmetic}
-          canCosmetic={canCosmetic}
-          beforeNavigate={beforeFullNavigate}
-        />
       )}
 
       {showNote && (
@@ -690,46 +921,107 @@ export default function WritingBlockEditor({
         >
           <span aria-hidden="true">⚠ </span>
           {error}
-          <div className="mt-1.5 flex flex-wrap items-center gap-2">
+          <div className="mt-1.5 flex flex-col items-start gap-1.5">
             {status === 'lostLock' && onReacquire && (
               <Button size="sm" onClick={onReacquire} data-testid="wr-reacquire">
                 {t('wr.lock.reacquire')}
               </Button>
             )}
-            {conflict && !conflict.latest && onShowDiff && (
+            {conflict && !conflict.latest && !conflict.gone && onShowDiff && (
               <Button
                 size="sm"
-                onClick={() => onShowDiff(valuesRef.current)}
+                onClick={onShowDiff}
+                loading={Boolean(conflict.loading)}
+                disabled={Boolean(conflict.loading)}
                 data-testid="wr-show-diff"
               >
                 {t('wr.conflict.showDiff')}
               </Button>
             )}
-            {conflict && onReload && (
-              <Button size="sm" onClick={onReload} data-testid="wr-reload">
-                {t('wr.conflict.reload')}
+            {conflict?.latest && onKeepBoth && (
+              <Button
+                size="sm"
+                variant="primary"
+                disabled={status !== 'editing' || blocked}
+                onClick={() => onKeepBoth(currentValues())}
+                data-testid="wr-keep-both"
+              >
+                {t('wr.conflict.keepBoth')}
               </Button>
             )}
             {conflict?.latest && onKeepMine && (
               <Button
                 size="sm"
-                variant="primary"
-                onClick={() => onKeepMine(currentValues(), lastDir.current)}
+                disabled={status !== 'editing' || conflict.latestVersion == null || blocked}
+                onClick={() => onKeepMine(currentValues(), 'stay')}
                 data-testid="wr-keep-mine"
               >
                 {t('wr.conflict.keepMine')}
               </Button>
             )}
+            {conflict?.latest && onReload && (
+              <Button size="sm" onClick={onReload} data-testid="wr-reload">
+                {t('wr.conflict.reload')}
+              </Button>
+            )}
           </div>
           {conflict?.latest && (
             <div className="mt-2 text-ui-text">
-              <ConflictDiff mine={conflict.mineFields} latest={conflict.latest} t={t} />
+              <ConflictDiff mine={contentFields} latest={conflict.latest} t={t} />
             </div>
           )}
         </div>
       )}
 
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ui-text-3">
+      {mergePending && !conflict && (
+        <p role="status" className="text-xs text-ui-text-2" data-testid="wr-merged">
+          {t('wr.conflict.merged')}
+        </p>
+      )}
+
+      {impactNote && (
+        <p role="status" className="text-xs text-ui-text-2" data-testid="wr-impact-note">
+          {impactNote}
+        </p>
+      )}
+
+      {sessionReason && (
+        <div
+          className="flex flex-wrap items-baseline gap-x-2 text-xs text-ui-text-2"
+          data-testid="wr-reason"
+        >
+          <span className="min-w-0 break-words">
+            <span className="font-semibold">{t('wr.reason.label')}:</span> {sessionReason}
+          </span>
+          {onEditReason && (
+            <button
+              type="button"
+              className="ui-focus rounded font-semibold text-ui-accent-soft-fg hover:underline disabled:opacity-60"
+              onClick={onEditReason}
+              disabled={paused || status !== 'editing'}
+              data-testid="wr-reason-edit"
+            >
+              {t('wr.reason.edit')}
+            </button>
+          )}
+        </div>
+      )}
+
+      <div className="flex min-h-7 flex-wrap items-center gap-x-1 gap-y-1 text-xs text-ui-text-3">
+        {projectId && ent?.id && (
+          <ImpactPreviewPanel
+            inline
+            projectId={projectId}
+            entityType={ent.entity}
+            entityId={ent.id}
+            getChanges={() => sinceOpen}
+            sinceVersion={versionOfNode(opened || node)}
+            cosmetic={canCosmetic && cosmetic}
+            onCosmetic={setCosmetic}
+            canCosmetic={canCosmetic}
+            beforeNavigate={beforeFullNavigate}
+          />
+        )}
         {busy ? (
           <span
             role="status"
@@ -742,15 +1034,21 @@ export default function WritingBlockEditor({
             />
             {t('wr.saving')}
           </span>
-        ) : unsaved ? (
-          <span data-testid="wr-dirty">{t('spec.edit.unsaved')}</span>
-        ) : null}
-        <span className="ml-auto inline-flex min-w-0 flex-wrap justify-end gap-1.5">
+        ) : (
+          <WritingSaveStatus
+            state={autosaveStatus}
+            unsaved={unsaved}
+            error={error}
+            manual={explicitSave && autosave}
+            onRetry={autoReady ? flushAuto : null}
+          />
+        )}
+        <span className="order-3 ml-auto inline-flex min-w-0 flex-wrap justify-end gap-2">
           {canContinue && (
             <Button
               size="sm"
               onClick={() => submit('new')}
-              disabled={insertBlocked}
+              disabled={saveBlocked}
               title={k === 'requirement' ? copy.saveSibling : t('wr.newBelow.hint')}
               aria-keyshortcuts="Alt+Enter"
               data-testid="wr-new"
@@ -758,27 +1056,44 @@ export default function WritingBlockEditor({
               {k === 'requirement' ? copy.add : t('wr.newBelow')}
             </Button>
           )}
+          {!live && (
+            <Button
+              size="sm"
+              onClick={() => requestClose()}
+              disabled={busy || autoSaving}
+              title={saved ? `${t('common.close')} (Esc)` : t('wr.cancel.tip')}
+              aria-keyshortcuts="Escape"
+              data-testid="wr-cancel"
+            >
+              {saved ? t('common.close') : t('spec.edit.cancel')}
+            </Button>
+          )}
+          {live && onUndo && (unsaved || openedDiffers) && (
+            <Button
+              size="sm"
+              onClick={requestUndo}
+              disabled={autoSaving}
+              title={t('wr.undo.tip')}
+              data-testid="wr-undo"
+            >
+              {t('wr.undo')}
+            </Button>
+          )}
           <Button
             size="sm"
-            onClick={() => requestClose()}
-            disabled={busy}
-            title={t('wr.cancel.tip')}
-            aria-keyshortcuts="Escape"
-            data-testid="wr-cancel"
-          >
-            {t('spec.edit.cancel')}
-          </Button>
-          <Button
-            size="sm"
-            variant="primary"
+            variant="soft"
             onClick={() => submit('stay')}
             loading={busy}
-            disabled={blocked || (showNote && noteShort)}
-            title={t('wr.save.tip')}
+            disabled={saveBlocked || (showNote && noteShort)}
+            title={t(live ? 'wr.done.tip' : 'wr.save.tip')}
             aria-keyshortcuts="Control+S Control+Enter"
             data-testid="wr-save"
           >
-            {t('spec.edit.save')}
+            {live
+              ? t('wr.done')
+              : error && unsaved && !saveBlocked
+                ? t('cell.fail.retry')
+                : t('spec.edit.save')}
           </Button>
         </span>
       </div>

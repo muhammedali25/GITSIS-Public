@@ -1,7 +1,9 @@
 import { useLayoutEffect, useRef } from 'react'
 import { animate } from 'motion/mini'
+import { glide } from '../../utils/glassMotion.js'
 import { canMove } from '../../utils/navigationMotion.js'
 import { subscribeMotion } from '../../utils/motion.js'
+import { themeTraits } from '../../utils/themeTraits.js'
 
 const reveal = [0.2, 0.8, 0.22, 1]
 const fold = [0.45, 0, 0.28, 1]
@@ -173,6 +175,7 @@ export function useWorkTabMotion(active) {
     const end = move && to.getBoundingClientRect()
     running.current.get(from)?.finish()
     if (!start?.width || !end.width) return
+    if (themeTraits().glass) return glide(start, end, to)
     const origin = `translateX(${start.left - end.left}px) scaleX(${start.width / end.width})`
     tween(running.current, to, { transform: [origin, 'none'] }, { duration: 0.27, ease: reveal })
   }, [active, running])

@@ -1,10 +1,13 @@
-import { lazy, Suspense, useEffect, useId, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState } from 'react'
 import { useLang } from '../../context/LanguageContext.jsx'
+import { useItemAddress } from '../../hooks/useItemAddress.js'
 import { getDisplayLabel } from '../../utils/format.js'
+import CommentTextContext from './CommentTextContext.jsx'
 import { IconButton, SidePanel } from '../ui/index.js'
 import { TabList, tabPanelProps } from '../common/Tabs.jsx'
 import {
   IconArrowDown,
+  IconArrowLeft,
   IconArrowUp,
   IconShield,
   IconComment,
@@ -30,6 +33,7 @@ const tabs = [
 
 // Belgedeki maddeyi incelemek için. İçerik düzenleyicisini ve onay sürecini burada açmayız.
 export default function ItemReviewPanel({
+  documentNode,
   projectId,
   row,
   kind,
@@ -37,7 +41,11 @@ export default function ItemReviewPanel({
   canResolve,
   sectionQuality,
   reviewNotes,
+  // Yorum yazılamıyorsa nedeni ve yapılabilecek iş.
+  commentNote = null,
+  showTextContext = false,
   reviewCount = 0,
+  onThreadsChanged,
   commentRequest,
   showRuns = false,
   canRecordRun = false,
@@ -45,32 +53,66 @@ export default function ItemReviewPanel({
   onNext,
   onClose,
   onOpenLinked,
+  // Bağlantılar sekmesinde ekleme (SpecDocument canAddLink) ve eksik çipinden gelen istek.
+  canManageLinks = false,
+  addRequest = null,
+  onAddOpened,
+  // Son açık sekme: madde değişince korunur.
+  initialTab = 'comments',
+  onTabChange,
+  // Başka dokümandaki maddeden gelindiyse geri dönüş.
+  onBack,
+  canRevert = false,
+  onReverted,
+  askRevertReason = true,
 }) {
   const { t } = useLang()
   const uid = useId()
   const discussion = useDiscussionCtx()
   const request = discussion?.tabRequest
   const runs = showRuns && kind === 'testcase'
+  const address = useItemAddress(row.id)
+  const urlRun = runs && !address?.get('thread') ? address?.get('run') : null
   const visibleTabs = runs ? [...tabs, ['runs', 'tv.tab.runs', IconFlask]] : tabs
-  const [tab, setTab] = useState('comments')
+  const [tab, setTabState] = useState(() =>
+    visibleTabs.some(([key]) => key === initialTab) ? initialTab : 'comments',
+  )
+  const reportTab = useRef(null)
+  reportTab.current = onTabChange
+  const setTab = useCallback((key) => {
+    setTabState(key)
+    reportTab.current?.(key)
+  }, [])
+  const [eventsOpen, setEventsOpen] = useState(false)
+  useEffect(() => {
+    if (urlRun) setTab('runs')
+  }, [urlRun, setTab])
   useEffect(() => {
     if (!commentRequest) return
     const key = commentRequest.tab
     setTab(key === 'links' || key === 'history' || (runs && key === 'runs') ? key : 'comments')
-  }, [commentRequest, runs])
+  }, [commentRequest, runs, setTab])
   useEffect(() => {
     if (!runs && tab === 'runs') setTab('comments')
-  }, [runs, tab])
+  }, [runs, tab, setTab])
   const panel = useRef(null)
-  const api = useThreads(projectId, kind, row.id)
+  const api = useThreads(projectId, kind, row.id, { onMutated: onThreadsChanged })
+  // Earlier versions could post to the containing node during initial load.
+  // Keep these discussions accessible without moving or duplicating history.
+  const previous = useThreads(projectId, 'documentNode', documentNode?.id, {
+    onMutated: onThreadsChanged,
+    enabled: Boolean(documentNode?.id && !reviewNotes),
+  })
+  const older = documentNode?.id && !reviewNotes ? previous.threads : []
   const count = reviewNotes
     ? reviewCount
-    : api.threads.filter((thread) => thread.status !== 'resolved').length
+    : [...api.threads, ...older].filter((thread) => thread.status !== 'resolved').length
   useEffect(() => {
     if (request?.entityId === row.id) setTab('comments')
-  }, [request?.nonce, request?.entityId, row.id])
+  }, [request?.nonce, request?.entityId, row.id, setTab])
   useEffect(() => {
     if (panel.current) panel.current.scrollTop = 0
+    setEventsOpen(false)
   }, [tab])
   const name = getDisplayLabel(row).text
   return (
@@ -78,8 +120,21 @@ export default function ItemReviewPanel({
       onClose={onClose}
       closeLabel={t('view.close')}
       eyebrow={
-        <span className="inline-flex max-w-full truncate rounded-md bg-ui-accent-soft px-2 py-0.5 font-mono text-xs font-semibold text-ui-accent-soft-fg">
-          {row.text_id}
+        <span className="flex min-h-7 min-w-0 items-center gap-1">
+          {onBack && (
+            <IconButton
+              size="sm"
+              className="-ml-1.5"
+              label={t('spec.record.back')}
+              onClick={onBack}
+              data-testid="panel-back"
+            >
+              <IconArrowLeft size={15} />
+            </IconButton>
+          )}
+          <span className="truncate font-mono text-xs font-medium text-ui-text-2">
+            {row.text_id}
+          </span>
         </span>
       }
       title={name || t(kind === 'testcase' ? 'spec.kind.testItem' : 'spec.kind.requirement')}
@@ -108,14 +163,14 @@ export default function ItemReviewPanel({
         </>
       }
     >
-      <div className="flex h-full min-h-0 flex-col bg-ui-surface" data-testid="item-review-panel">
+      <div className="flex h-full min-h-0 flex-col" data-testid="item-review-panel">
         <TabList
           idPrefix={uid}
           value={tab}
           ariaLabel={t('view.tabsLabel')}
           onChange={setTab}
           testIdPrefix="view-tab-"
-          className={`mx-2 my-2 grid shrink-0 ${runs ? 'grid-cols-5' : 'grid-cols-4'} gap-0.5 rounded-xl bg-ui-surface-2 p-1`}
+          className={`mx-3 my-2 grid shrink-0 ${runs ? 'grid-cols-5' : 'grid-cols-4'} gap-0.5 rounded-xl bg-ui-surface-2 p-1`}
           tabClassName={(active) =>
             'ui-focus min-w-0 rounded-lg py-1.5 text-xs font-semibold transition-colors motion-reduce:transition-none ' +
             (active
@@ -143,13 +198,17 @@ export default function ItemReviewPanel({
           }))}
         />
         <div
-          className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-4 pt-1"
+          className="spec-panel-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain pb-4 pt-1"
           ref={panel}
         >
           {/* Yazılmakta olan yorum, başka bir sekmeye bakıldığında kaybolmasın. */}
           <div {...tabPanelProps(uid, 'comments')} hidden={tab !== 'comments'}>
+            {showTextContext && <CommentTextContext key={row.id} html={row.description} />}
+            {commentNote}
             {reviewNotes}
-            {(!reviewNotes || api.threads.some((t) => t.status === 'resolved')) && (
+            {(reviewNotes
+              ? api.threads.some((t) => t.status === 'resolved')
+              : !commentNote || api.threads.length > 0) && (
               <DiscussionTab
                 compact
                 canResolve={canResolve}
@@ -159,6 +218,20 @@ export default function ItemReviewPanel({
                 canComment={canComment}
                 api={api}
               />
+            )}
+            {older.length > 0 && (
+              <section className="mt-3 border-t border-ui-line pt-3">
+                <h4 className="mb-2 text-sm font-semibold">{t('review.nodeHistory')}</h4>
+                <DiscussionTab
+                  compact
+                  canResolve={canResolve}
+                  entityType="documentNode"
+                  entityId={documentNode.id}
+                  fields={{ heading: documentNode.heading, body: documentNode.body }}
+                  canComment={false}
+                  api={previous}
+                />
+              </section>
             )}
           </div>
           {tab === 'quality' && (
@@ -181,7 +254,9 @@ export default function ItemReviewPanel({
               <LinksTab
                 row={row}
                 subjectKind={kind === 'testcase' ? 'test' : 'requirement'}
-                canManageLinks={false}
+                canManageLinks={canManageLinks}
+                addRequest={addRequest}
+                onAddOpened={onAddOpened}
                 onOpen={onOpenLinked}
               />
             </div>
@@ -189,30 +264,39 @@ export default function ItemReviewPanel({
           {tab === 'runs' && runs && (
             <div {...tabPanelProps(uid, tab)}>
               <Suspense fallback={<p role="status">{t('tv.runs.loading')}</p>}>
-                <TestRunsTab row={row} canRecord={canRecordRun} />
+                <TestRunsTab row={row} targetRunId={urlRun} canRecord={canRecordRun} />
               </Suspense>
             </div>
           )}
           {tab === 'history' && (
             <div {...tabPanelProps(uid, tab)} className="space-y-3">
-              <details className="rounded-lg border border-ui-line px-3">
-                <summary className="ui-focus cursor-pointer py-2 text-[13px] font-semibold text-ui-text">
-                  {t('bl.tab.versions')}
-                </summary>
-                <ItemVersionsTab
-                  projectId={projectId}
-                  kind={kind}
-                  itemId={row.id}
-                  currentVersion={row.version}
-                  canRevert={false}
-                />
-              </details>
-              <TimelineTab
+              <ItemVersionsTab
                 projectId={projectId}
-                entityType={kind}
-                entityId={row.id}
-                itemVersion={row.version}
+                kind={kind}
+                itemId={row.id}
+                currentVersion={row.version}
+                canRevert={canRevert}
+                onReverted={onReverted}
+                askRevertReason={askRevertReason}
               />
+              <details
+                className="rounded-lg border border-ui-line px-3"
+                onToggle={(e) => setEventsOpen(e.currentTarget.open)}
+              >
+                <summary className="ui-focus cursor-pointer py-2 text-[13px] font-semibold text-ui-text">
+                  {t('review.history.events')}
+                </summary>
+                {eventsOpen && (
+                  <TimelineTab
+                    projectId={projectId}
+                    documentId={documentNode?.documentId}
+                    entityType={kind}
+                    entityId={row.id}
+                    itemVersion={row.version}
+                    hideVersions
+                  />
+                )}
+              </details>
             </div>
           )}
         </div>

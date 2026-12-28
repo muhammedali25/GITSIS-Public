@@ -4,6 +4,8 @@
 // ============================================================================
 import { cloneElement, useCallback, useEffect, useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { themeTraits } from '../../utils/themeTraits.js'
+import { focusedByKey, tipClosed, tipDelay } from '../../utils/glassTips.js'
 import useViewportPopup from '../../hooks/useViewportPopup.js'
 import { useDocumentWindow } from '../../context/DocumentWindow.jsx'
 
@@ -26,27 +28,38 @@ export default function Tooltip({
     if (disabled || paused) return
     trigger.current = e.currentTarget
     clearTimeout(timer.current)
-    timer.current = setTimeout(() => setOpen(true), delay)
+    timer.current = setTimeout(() => setOpen(true), tipDelay(delay))
   }
   const hide = useCallback(() => {
     clearTimeout(timer.current)
     setOpen(false)
   }, [])
   useEffect(() => () => clearTimeout(timer.current), [])
+  useEffect(() => (visible ? tipClosed : undefined), [visible])
   useEffect(() => {
     if (paused || disabled || !label) hide()
   }, [paused, disabled, label, hide])
   useEffect(() => {
     if (!visible) return undefined
-    const onKey = (e) => e.key === 'Escape' && hide()
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
+    const onKey = (e) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return
+      // Odak ipucunun düğmesindeyse ilk Esc yalnızca ipucunu kapatır.
+      if (trigger.current?.contains(e.target)) {
+        e.preventDefault()
+        e.stopPropagation()
+      }
+      hide()
+    }
+    document.addEventListener('keydown', onKey, true)
+    return () => document.removeEventListener('keydown', onKey, true)
   }, [visible, hide])
   if (!label) return children
   const description = children.props['aria-describedby']
   const child = cloneElement(children, {
     onMouseEnter: (e) => {
       children.props.onMouseEnter?.(e)
+      // Camlı temada satır kayınca farenin altına gelen düğme ipucu açmaz.
+      if (themeTraits().glass && !e.movementX && !e.movementY) return
       show(e)
     },
     onMouseLeave: (e) => {
@@ -56,6 +69,7 @@ export default function Tooltip({
     },
     onFocus: (e) => {
       children.props.onFocus?.(e)
+      if (themeTraits().glass && !focusedByKey()) return
       show(e)
     },
     onBlur: (e) => {
@@ -63,6 +77,9 @@ export default function Tooltip({
       hide()
     },
     'aria-describedby': visible ? [description, id].filter(Boolean).join(' ') : description,
+    'aria-keyshortcuts':
+      children.props['aria-keyshortcuts'] ??
+      (typeof shortcut === 'string' ? shortcut.replace(/^Ctrl\+/i, 'Control+') : undefined),
   })
   return (
     <>
@@ -82,7 +99,7 @@ export default function Tooltip({
               {shortcut && <span className="ml-1.5 opacity-70">{shortcut}</span>}
             </span>
           </span>,
-          document.body,
+          document.fullscreenElement || document.body,
         )}
     </>
   )

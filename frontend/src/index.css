@@ -8,30 +8,28 @@
    V5 (26 §13.11): modern, yari saydam ("cam") tema. Renk rolleri asagida; cam
    katmaninin degiskenleri (saydamlik, bulaniklik, zemin gecisi) hemen altinda,
    kurallari dosyanin sonundaki "CAM KATMANI" bolumundedir.
-   Kontrast (WCAG 2.x, opak yuzeyde; tokens.test.js her kosuda dogrular):
-   metin/yuzey 17.9 · 13.2, text-3/yuzey 7.6 · 7.6, birincil dugme 5.4 · 8.0,
-   giris kenari (field) 4.8 · 4.6 (>= 3). Saydam yuzeyin en kotu zemin
-   noktasindaki kontrasti: glassTheme.test.js + v5-tema-dogrulama.md.
+   Kontrast: tokens.test.js opak yüzeyleri, glassTheme.test.js yarı saydam
+   katmanları ve birincil düğmenin iki durumunu denetler.
    ========================================================================== */
 :root {
-  --ui-bg: 241 244 251;
-  --ui-surface: 255 255 255;
-  --ui-surface-2: 246 248 253;
-  --ui-surface-3: 227 232 244;
-  --ui-line: 219 225 238;
-  --ui-hairline: 86 104 150;
-  --ui-field: 100 116 139;
-  --ui-text: 15 23 42;
-  --ui-text-2: 47 60 84;
-  --ui-text-3: 71 85 105;
-  --ui-muted-legacy: 71 85 105;
+  --ui-bg: 244 244 240;
+  --ui-surface: 255 255 253;
+  --ui-surface-2: 248 248 245;
+  --ui-surface-3: 233 235 234;
+  --ui-line: 220 223 222;
+  --ui-hairline: 53 62 70;
+  --ui-field: 84 96 110;
+  --ui-text: 29 33 39;
+  --ui-text-2: 55 62 72;
+  --ui-text-3: 84 92 102;
+  --ui-muted-legacy: 84 92 102;
   --ui-muted-400: 148 163 184;
-  --ui-accent: 47 92 240;
-  --ui-accent-2: 107 79 240;
+  --ui-accent: 36 89 184;
+  --ui-accent-2: 29 77 162;
   --ui-accent-fg: 255 255 255;
-  --ui-accent-soft: 233 238 255;
-  --ui-accent-soft-fg: 39 66 184;
-  --ui-focus: 47 92 240;
+  --ui-accent-soft: 232 240 255;
+  --ui-accent-soft-fg: 27 64 132;
+  --ui-focus: 36 89 184;
   --ui-ok: 15 92 55;
   --ui-ok-bg: 222 243 231;
   --ui-warn: 119 71 0;
@@ -42,20 +40,20 @@
   --ui-info-bg: 221 239 248;
   --ui-violet: 74 42 163;
   --ui-violet-bg: 236 229 252;
-  --ui-neutral: 47 60 84;
-  --ui-neutral-bg: 227 232 244;
-  /* Yukseklik (elevation): yumusak, katmanli; ustte ince isik kenari. */
-  --ui-e1: 0 1px 2px rgb(28 39 80 / 0.06), 0 8px 20px -12px rgb(28 39 80 / 0.16);
-  --ui-e2:
-    inset 0 1px 0 rgb(255 255 255 / 0.7), 0 10px 28px -8px rgb(28 39 80 / 0.2),
-    0 2px 6px rgb(28 39 80 / 0.07);
-  --ui-e3:
-    inset 0 1px 0 rgb(255 255 255 / 0.7), 0 28px 64px -16px rgb(28 39 80 / 0.32),
-    0 8px 20px -8px rgb(28 39 80 / 0.14);
+  --ui-neutral: 55 62 72;
+  --ui-neutral-bg: 233 235 234;
+  /* Akıştaki kartlar gölgesiz. Yükselti araçlar, menüler ve pencereler için. */
+  --ui-e1: 0 1px 2px rgb(29 33 39 / 0.06);
+  --ui-e2: 0 6px 18px -6px rgb(29 33 39 / 0.16), 0 1px 3px rgb(29 33 39 / 0.06);
+  --ui-e3: 0 20px 52px -12px rgb(29 33 39 / 0.24), 0 4px 12px -4px rgb(29 33 39 / 0.08);
   /* Yogunluk: tablo satir yuksekligi (px) */
   --ui-row-compact: 28px;
   --ui-row-normal: 36px;
   --ui-row-comfortable: 48px;
+  /* Düğme boyu üçtür: satır içi, normal, üst satır (dokunmatikte 40 px). */
+  --ui-h-row: 1.75rem;
+  --ui-h-ctl: 2rem;
+  --ui-h-bar: 2.25rem;
   /* Yazi olcegi: taban 13 px, en kucuk 12 px (yogunluk degerleri: "YAZI OLCEGI"). */
   --ui-fs-min: 12px;
   --ui-fs-xs: 0.75rem;
@@ -66,42 +64,41 @@
   --ui-fs-lg: 14px;
   --ui-lh-doc: 22px;
   /* --- Cam katmani (aciklama: dosya sonu) --- */
-  --ui-hairline-a: 0.2;
-  --ui-glass-flow: 0.72;
-  --ui-glass-flow2: 0.64;
+  --ui-hairline-a: 0.13;
+  --ui-glass-flow: 0.9;
+  --ui-glass-flow2: 0.82;
   --ui-glass-shell: 0.46;
-  --ui-glass-float: 0.84;
-  --ui-glass-filter: blur(22px) saturate(1.7);
-  --ui-scrim: rgb(30 41 82 / 0.28);
-  --ui-scrim-filter: blur(6px) saturate(1.2);
-  --ui-edge: inset 0 1px 0 rgb(255 255 255 / 0.75);
-  --ui-canvas-base: #f3f6fd;
+  --ui-glass-float: 0.94;
+  --ui-glass-filter: blur(16px) saturate(1.1);
+  --ui-scrim: rgb(29 33 39 / 0.32);
+  --ui-scrim-filter: blur(6px);
+  --ui-edge: inset 0 1px 0 rgb(255 255 255 / 0.45);
+  --ui-canvas-base: #f4f4f0;
   --ui-canvas:
-    radial-gradient(70% 84% at 4% -10%, rgba(88, 126, 255, 0.36), transparent 64%),
-    radial-gradient(60% 78% at 104% -6%, rgba(156, 108, 255, 0.3), transparent 64%),
-    radial-gradient(62% 82% at 92% 114%, rgba(56, 189, 248, 0.26), transparent 64%),
-    radial-gradient(48% 64% at -6% 108%, rgba(124, 138, 255, 0.16), transparent 64%),
-    linear-gradient(180deg, #f6f8fe 0%, #edf1fb 100%);
+    radial-gradient(70% 84% at 4% -10%, rgba(36, 89, 184, 0.035), transparent 64%),
+    radial-gradient(60% 78% at 104% -6%, rgba(255, 255, 253, 0.45), transparent 64%),
+    radial-gradient(62% 82% at 92% 114%, rgba(36, 89, 184, 0.02), transparent 64%),
+    linear-gradient(180deg, #f8f8f5 0%, #efefeb 100%);
 }
 :root.dark {
-  --ui-bg: 8 11 22;
-  --ui-surface: 30 39 66;
-  --ui-surface-2: 40 51 83;
-  --ui-surface-3: 52 64 100;
-  --ui-line: 58 71 108;
-  --ui-hairline: 190 205 255;
-  --ui-field: 128 143 178;
-  --ui-text: 238 242 251;
-  --ui-text-2: 210 219 237;
-  --ui-text-3: 174 187 212;
-  --ui-muted-legacy: 174 187 212;
-  --ui-muted-400: 174 187 212;
-  --ui-accent: 134 168 255;
-  --ui-accent-2: 169 149 255;
-  --ui-accent-fg: 10 16 48;
-  --ui-accent-soft: 40 54 112;
-  --ui-accent-soft-fg: 179 198 255;
-  --ui-focus: 160 188 255;
+  --ui-bg: 22 24 28;
+  --ui-surface: 39 42 47;
+  --ui-surface-2: 47 51 57;
+  --ui-surface-3: 59 64 71;
+  --ui-line: 69 75 84;
+  --ui-hairline: 203 211 222;
+  --ui-field: 155 167 183;
+  --ui-text: 243 245 247;
+  --ui-text-2: 218 223 230;
+  --ui-text-3: 185 194 205;
+  --ui-muted-legacy: 185 194 205;
+  --ui-muted-400: 185 194 205;
+  --ui-accent: 159 191 255;
+  --ui-accent-2: 180 205 255;
+  --ui-accent-fg: 15 32 61;
+  --ui-accent-soft: 38 57 88;
+  --ui-accent-soft-fg: 193 215 255;
+  --ui-focus: 159 191 255;
   --ui-ok: 134 221 170;
   --ui-ok-bg: 16 50 36;
   --ui-warn: 242 199 112;
@@ -112,32 +109,32 @@
   --ui-info-bg: 14 45 62;
   --ui-violet: 195 179 255;
   --ui-violet-bg: 44 34 86;
-  --ui-neutral: 201 211 231;
-  --ui-neutral-bg: 50 62 96;
-  /* Koyu temada golge derin (kart zeminden ayrilsin), isik kenari hafif. */
-  --ui-e1: 0 1px 2px rgb(0 0 0 / 0.5), 0 8px 20px -12px rgb(0 0 0 / 0.65);
-  --ui-e2:
-    inset 0 1px 0 rgb(255 255 255 / 0.07), 0 12px 32px -8px rgb(0 0 0 / 0.6),
-    0 2px 8px rgb(0 0 0 / 0.35);
-  --ui-e3:
-    inset 0 1px 0 rgb(255 255 255 / 0.08), 0 32px 72px -16px rgb(0 0 0 / 0.75),
-    0 10px 24px -8px rgb(0 0 0 / 0.5);
-  --ui-hairline-a: 0.24;
-  --ui-glass-flow: 0.92;
-  --ui-glass-flow2: 0.88;
+  --ui-neutral: 218 223 230;
+  --ui-neutral-bg: 59 64 71;
+  --ui-e1: 0 1px 2px rgb(0 0 0 / 0.18);
+  --ui-e2: 0 8px 22px -6px rgb(0 0 0 / 0.36), 0 1px 4px rgb(0 0 0 / 0.2);
+  --ui-e3: 0 24px 56px -12px rgb(0 0 0 / 0.55), 0 4px 12px -4px rgb(0 0 0 / 0.25);
+  --ui-hairline-a: 0.2;
+  --ui-glass-flow: 0.96;
+  --ui-glass-flow2: 0.9;
   --ui-glass-shell: 0.7;
-  --ui-glass-float: 0.9;
-  --ui-glass-filter: blur(24px) saturate(1.6);
-  --ui-scrim: rgb(2 4 14 / 0.62);
-  --ui-scrim-filter: blur(6px) saturate(1.1);
-  --ui-edge: inset 0 1px 0 rgb(255 255 255 / 0.1);
-  --ui-canvas-base: #070a14;
+  --ui-glass-float: 0.94;
+  --ui-glass-filter: blur(16px) saturate(1.1);
+  --ui-scrim: rgb(8 10 13 / 0.62);
+  --ui-scrim-filter: blur(6px);
+  --ui-edge: inset 0 1px 0 rgb(255 255 255 / 0.06);
+  --ui-canvas-base: #16181c;
   --ui-canvas:
-    radial-gradient(70% 84% at 2% -12%, rgba(64, 96, 255, 0.18), transparent 64%),
-    radial-gradient(60% 78% at 104% -8%, rgba(140, 90, 255, 0.14), transparent 64%),
-    radial-gradient(62% 82% at 90% 116%, rgba(20, 170, 230, 0.09), transparent 64%),
-    radial-gradient(48% 64% at -8% 110%, rgba(98, 84, 235, 0.08), transparent 64%),
-    linear-gradient(180deg, #080b16 0%, #05070f 100%);
+    radial-gradient(70% 84% at 2% -12%, rgba(159, 191, 255, 0.025), transparent 64%),
+    radial-gradient(60% 78% at 104% -8%, rgba(243, 245, 247, 0.012), transparent 64%),
+    radial-gradient(62% 82% at 90% 116%, rgba(159, 191, 255, 0.015), transparent 64%),
+    linear-gradient(180deg, #16181c 0%, #121417 100%);
+}
+
+@media (pointer: coarse) {
+  :root {
+    --ui-h-bar: 2.5rem;
+  }
 }
 
 @layer base {
@@ -161,10 +158,14 @@
     accent-color: rgb(var(--ui-accent));
   }
   :where(input[type='color']) {
-    @apply h-8 w-9 cursor-pointer rounded border border-ui-field/60 bg-ui-surface p-0.5;
+    @apply h-8 w-9 cursor-pointer rounded border border-ui-field/70 bg-ui-surface p-0.5;
   }
   select:where(:not(.input)) {
-    @apply rounded-lg border border-ui-field/70 bg-ui-surface text-ui-text;
+    @apply rounded-md border border-ui-field bg-ui-surface text-ui-text;
+  }
+  :root {
+    /* Yalnız maske olarak kullanılır, rengi bulunduğu yazıdan gelir. */
+    --ui-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 6l6 6-6 6'/%3E%3C/svg%3E");
   }
   /* Yerel secim listesinin acilan kutusu saydam zemin kabul etmez: opak. */
   option,
@@ -212,6 +213,184 @@
     min-height: 1.5rem;
   }
 
+  /*
+   * Form alanları iki temada aynı biçimdedir: 32 px, tek kenarlık, tek odak halkası; ok ve onay
+   * işareti tema renginden çizilir. Kâğıtta ve zorunlu renkte tarayıcının kendi görünümü kalır.
+   */
+  :where(
+    select:not([multiple], [size]),
+    input:not([type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file'])
+  ) {
+    height: 2rem;
+  }
+  :where(select) {
+    padding-inline-start: 0.625rem;
+  }
+  :is(input, select, textarea):is(.border, [class~='input']):not(
+      [type='checkbox'],
+      [type='radio']
+    ) {
+    border-radius: var(--ui-r-md, 0.5rem);
+  }
+  :is(input, select, textarea):is(.border, [class~='input']):not(
+      [class*='text-lg'],
+      [class*='text-base']
+    ) {
+    font-weight: 400;
+  }
+  :is(input, select, textarea):is(.border, [class~='input']):disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+  :is(input, select, textarea):is(
+    .border-slate-200,
+    .border-slate-300,
+    [class*='border-ui-field/'],
+    .border-ui-line
+  ) {
+    border-color: rgb(var(--ui-field));
+  }
+  :is(input, select, textarea):is(.border, [class~='input']):not(
+      [type='checkbox'],
+      [type='radio']
+    ):focus {
+    border-color: rgb(var(--ui-accent));
+    outline: none;
+    box-shadow:
+      0 0 0 1px rgb(var(--ui-accent)),
+      0 0 0 4px rgb(var(--ui-focus) / 0.26);
+  }
+  /* Gizli yazılar tablonun kaydırma kabına bağlanır; telefonda sayfa yana taşmaz. */
+  :where(#main-content .overflow-x-auto) {
+    position: relative;
+  }
+  :is(input, select, textarea)[aria-invalid='true']:not(:focus) {
+    border-color: rgb(var(--ui-err));
+  }
+  /* Tarayıcının kendi doldurduğu alan öbür alanlarla aynı zemindedir. */
+  :is(input, select, textarea):-webkit-autofill {
+    -webkit-text-fill-color: rgb(var(--ui-text));
+    caret-color: rgb(var(--ui-text));
+    box-shadow: inset 0 0 0 3rem rgb(var(--ui-well, var(--ui-surface)));
+  }
+  :is(input, select, textarea):is(.border, [class~='input']):-webkit-autofill:focus {
+    box-shadow:
+      0 0 0 1px rgb(var(--ui-accent)),
+      0 0 0 4px rgb(var(--ui-focus) / 0.26),
+      inset 0 0 0 3rem rgb(var(--ui-well, var(--ui-surface)));
+  }
+  input[type='range'],
+  progress {
+    accent-color: rgb(var(--ui-accent));
+  }
+  @media screen and (forced-colors: none) {
+    select:not([multiple], [size]) {
+      appearance: none;
+      padding-block: 0;
+      padding-inline-end: 1.625rem;
+      text-overflow: ellipsis;
+      background-image:
+        linear-gradient(45deg, transparent 41%, currentcolor 44% 58%, transparent 61%),
+        linear-gradient(-45deg, transparent 41%, currentcolor 44% 58%, transparent 61%);
+      background-position:
+        right 0.875rem center,
+        right 0.5625rem center;
+      background-size: 0.3125rem 0.3125rem;
+      background-repeat: no-repeat;
+    }
+    input:is([type='checkbox'], [type='radio']):not([role='switch'], .sr-only) {
+      display: inline-grid;
+      flex: none;
+      place-content: center;
+      width: 1rem;
+      min-width: 1rem;
+      height: 1rem;
+      min-height: 1rem;
+      appearance: none;
+      border: 1.5px solid rgb(var(--ui-field));
+      border-radius: 0.3125rem;
+      background-color: rgb(var(--ui-surface));
+      vertical-align: middle;
+    }
+    input[type='radio']:not([role='switch'], .sr-only) {
+      border-radius: 50%;
+    }
+    input:is([type='checkbox'], [type='radio']):not([role='switch'], .sr-only):checked,
+    input[type='checkbox']:not([role='switch'], .sr-only):indeterminate {
+      border-color: rgb(var(--ui-accent));
+      background-color: rgb(var(--ui-accent));
+    }
+    input[type='checkbox']:not([role='switch']):checked::before {
+      content: '';
+      width: 0.3125rem;
+      height: 0.5625rem;
+      margin-top: -0.125rem;
+      border: solid rgb(var(--ui-accent-fg));
+      border-width: 0 2px 2px 0;
+      transform: rotate(45deg);
+    }
+    input[type='checkbox']:not([role='switch']):indeterminate::before {
+      content: '';
+      width: 0.5rem;
+      height: 2px;
+      border-radius: 1px;
+      background: rgb(var(--ui-accent-fg));
+    }
+    input[type='radio']:not([role='switch']):checked::before {
+      content: '';
+      width: 0.375rem;
+      height: 0.375rem;
+      border-radius: 50%;
+      background: rgb(var(--ui-accent-fg));
+    }
+    input:is([type='checkbox'], [type='radio']):enabled {
+      cursor: pointer;
+    }
+    input:is([type='checkbox'], [type='radio']):disabled {
+      opacity: 0.5;
+    }
+    /* Açılır bölüm başlığı: işletim sisteminin dolu üçgeni yerine menülerdeki ince ok. */
+    summary:not(.flex, .inline-flex, .grid, .list-none) {
+      list-style: none;
+    }
+    summary:not(.flex, .inline-flex, .grid, .list-none)::before {
+      content: '';
+      display: inline-block;
+      width: 0.875rem;
+      height: 0.875rem;
+      margin-inline-end: 0.375rem;
+      vertical-align: -0.125rem;
+      background: currentcolor;
+      mask: var(--ui-chevron) center / contain no-repeat;
+      transition: transform 180ms ease;
+    }
+    details[open] > summary:not(.flex, .inline-flex, .grid, .list-none)::before {
+      transform: rotate(90deg);
+    }
+    input[type='search']::-webkit-search-cancel-button {
+      width: 0.75rem;
+      height: 0.75rem;
+      margin-inline-start: 0.25rem;
+      appearance: none;
+      cursor: pointer;
+      background:
+        linear-gradient(45deg, transparent 44%, currentcolor 46% 54%, transparent 56%),
+        linear-gradient(-45deg, transparent 44%, currentcolor 46% 54%, transparent 56%);
+    }
+    input[type='file']::file-selector-button {
+      height: 1.75rem;
+      margin-inline-end: 0.625rem;
+      border: 1px solid rgb(var(--ui-control, var(--ui-field)));
+      border-radius: var(--ui-r-md, 0.5rem);
+      padding-inline: 0.625rem;
+      background-color: rgb(var(--ui-surface));
+      color: rgb(var(--ui-text));
+      font-size: 0.75rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+  }
+
   /* Custom scrollbar */
   ::-webkit-scrollbar {
     width: 10px;
@@ -228,6 +407,28 @@
   }
   ::-webkit-scrollbar-thumb:hover {
     background-color: rgb(var(--ui-field) / 0.75);
+  }
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+  /* Sayfanın çubuğu dış boşlukta durur: kaydırılan ve kaydırılmayan sayfa aynı sağ kenarda biter. */
+  @media (hover: hover) and (pointer: fine) {
+    @supports selector(::-webkit-scrollbar) {
+      main#main-content[data-fill='false'] {
+        padding-right: 2px;
+        scrollbar-gutter: stable;
+      }
+      /* Pencerede de çubuk iç boşluğun içindedir; içerik iki yandan eşit uzaktadır. */
+      .gx-dialog-body.gx-dialog-body {
+        padding-right: 0.375rem;
+        scrollbar-gutter: stable;
+      }
+      @media (min-width: 640px) {
+        .gx-dialog-body.gx-dialog-body {
+          padding-right: 0.875rem;
+        }
+      }
+    }
   }
 }
 
@@ -264,27 +465,32 @@
   }
   /* Atlama baglantisi (FE-28): yalniz klavye odagi aldiginda gorunur. */
   .skip-link {
-    @apply fixed left-3 top-3 z-[200] -translate-y-24 rounded-lg bg-brand-600 px-4 py-2 text-sm font-bold text-white shadow-lg outline-none transition-transform;
+    @apply fixed left-3 top-3 z-[200] -translate-y-24 rounded-lg bg-brand-600 px-4 py-2 text-sm font-bold text-white shadow-lg outline-none;
   }
   .skip-link:focus {
-    @apply translate-y-0 ring-2 ring-white;
+    @apply translate-y-0 ring-2 ring-white transition-none;
   }
 
-  /* Kart: akis ici cam yuzey (bulaniklik yok; arkasinda yalniz sayfa zemini var). */
+  /* Kartların ayrımı yüzey ve ince çizgiyle sağlanır. */
   .card {
     @apply rounded-xl border border-ui-line bg-ui-surface;
-    box-shadow: var(--ui-edge), var(--ui-e1);
   }
 
   .btn {
-    @apply inline-flex items-center justify-center gap-2 rounded-lg px-3.5 py-2 text-sm font-semibold transition-colors;
+    @apply inline-flex items-center justify-center gap-2 rounded-lg transition-colors;
+    min-height: var(--ui-h-ctl);
+    padding: var(--ui-btn-py, 0.25rem) var(--ui-btn-px, 0.875rem);
+    font-size: var(--ui-btn-fs, 0.875rem);
+    font-weight: var(--ui-btn-fw, 600);
+    line-height: 1.25rem;
     @apply focus:outline-none focus-visible:ring-2 focus-visible:ring-ui-focus focus-visible:ring-offset-2 focus-visible:ring-offset-ui-surface;
   }
   .btn-primary {
     @apply btn text-ui-accent-fg;
   }
   .btn-secondary {
-    @apply btn border border-ui-field/60 bg-ui-surface text-ui-text hover:bg-ui-surface-2;
+    @apply btn border bg-ui-surface text-ui-text hover:bg-ui-surface-2;
+    border-color: rgb(var(--ui-control, var(--ui-field)) / var(--ui-field-a, 0.7));
   }
   .btn-danger {
     @apply btn border border-ui-err/40 bg-ui-err-bg text-ui-err hover:brightness-95;
@@ -294,30 +500,55 @@
     @apply btn text-ui-text-3 hover:bg-ui-surface-3 hover:text-ui-text;
   }
   .btn-sm {
-    @apply px-2.5 py-1.5 text-xs;
+    min-height: var(--ui-h-row);
+    padding: var(--ui-btn-sm-py, 0.25rem) var(--ui-btn-sm-px, 0.625rem);
+    font-size: 0.75rem;
+    line-height: 1rem;
   }
 
   .input {
-    @apply w-full rounded-lg border border-ui-field/70 bg-ui-surface px-3 py-2 text-sm text-ui-text placeholder:text-slate-500;
-    @apply focus:border-ui-accent focus:outline-none focus:ring-2 focus:ring-ui-focus/35;
+    @apply w-full rounded-md border border-ui-field bg-ui-surface text-ui-text placeholder:text-slate-500;
+    padding: var(--ui-input-py, 0.5rem) 0.75rem;
+    font-size: var(--ui-btn-fs, 0.875rem);
+    line-height: 1.25rem;
     @apply dark:placeholder:text-slate-400;
+  }
+  .input:is(input, select) {
+    padding-block: 0;
+  }
+  :is(button, a).h-\[26px\] {
+    height: var(--ui-h-row);
+  }
+  /* Satır içi düğme satırı uzatmaz: 28 px görünür, 24 px yer kaplar. */
+  :is(td, [role='gridcell']) :is(button, a):is(.h-7, .h-\[26px\]) {
+    margin-block: -0.125rem;
+  }
+  :is(button, a).w-\[26px\] {
+    width: var(--ui-h-row);
   }
   .label {
     @apply mb-1.5 block text-xs font-semibold uppercase tracking-wide text-ui-text-3;
   }
 
-  /* Birincil dolgu: mavi -> mor hafif gecis. Iki ucta da accent-fg >= 4.5:1. */
+  /* Aynı mavinin normal ve üzerine gelme tonları. */
   .ui-accent-fill,
   .btn-primary {
     background-color: rgb(var(--ui-accent));
-    background-image: linear-gradient(135deg, rgb(var(--ui-accent)), rgb(var(--ui-accent-2)));
-    box-shadow:
-      inset 0 1px 0 rgb(255 255 255 / 0.22),
-      0 6px 16px -6px rgb(var(--ui-accent) / 0.55);
   }
-  .ui-accent-fill:hover:not(:disabled),
+  .ui-accent-fill:hover:not(:disabled, [data-action-state]),
   .btn-primary:hover:not(:disabled) {
-    filter: brightness(1.08);
+    background-color: rgb(var(--ui-accent-2));
+  }
+  /* Kapalı düğme her düzende soluk ve düz görünür. */
+  .btn:disabled,
+  .btn-primary:disabled,
+  .btn-secondary:disabled,
+  .btn-danger:disabled,
+  .btn-ghost:disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
+    box-shadow: none;
+    filter: none;
   }
   /* Pencere perdesi: arkadaki sayfayi karartir ve bulaniklastirir (yaprak oge). */
   .ui-scrim {
@@ -337,6 +568,12 @@
   border-radius: 0.375rem;
   margin: 0.25rem 0;
 }
+/* Imported drawings can be runs between words. Keep the paragraph as the
+   block boundary, including when a paragraph contains only a picture. */
+.rte-content :is(p, li, td, th) img[data-file-id]:not([data-gitsis-diagram]) {
+  display: inline-block;
+  vertical-align: middle;
+}
 .rte-content ul {
   list-style: disc;
   margin-left: 1.25rem;
@@ -345,8 +582,20 @@
   list-style: decimal;
   margin-left: 1.25rem;
 }
+.rte-content ol[data-list-mark='a'] {
+  list-style-type: lower-alpha;
+}
+.rte-content ol[data-list-mark='A'] {
+  list-style-type: upper-alpha;
+}
+.rte-content ol[data-list-mark='i'] {
+  list-style-type: lower-roman;
+}
+.rte-content ol[data-list-mark='I'] {
+  list-style-type: upper-roman;
+}
 .rte-content a {
-  color: #2563eb;
+  color: rgb(var(--ui-accent));
   text-decoration: underline;
 }
 .dark .rte-content a {
@@ -359,10 +608,10 @@
 }
 .rte-content:empty::before {
   content: attr(data-placeholder);
-  color: #64748b;
+  color: #545c66;
 }
 .dark .rte-content:empty::before {
-  color: #94a3b8;
+  color: #b9c2cd;
 }
 
 /* --- Asama 6: zengin metin (tablo, alinti, kod, simge, baslik, atif, gorsel) --- */
@@ -377,6 +626,10 @@
   padding: 0.25rem 0.5rem;
   vertical-align: top;
   min-width: 1.5rem;
+}
+/* Yalnız yazarken: boş hücreye rahatça tıklanır. Kaydedilen içeriğe stil yazılmaz. */
+[contenteditable='true'].rte-content :is(th, td) {
+  min-width: 6rem;
 }
 .rte-content th {
   background: rgb(var(--ui-surface-3));
@@ -608,12 +861,56 @@ html.dark .text-brand-600:not([class*='dark:text-']):not([class*='hover:text-'])
   color: rgb(var(--ui-accent));
 }
 
+/* Aranan sözcüğün vurgusu harflerin arasını açmaz. */
+mark.px-0\.5 {
+  padding-inline: 0;
+  font-weight: inherit;
+}
+/* Izgara hücresi yalnız klavyeyle gelince belirginleşir. */
+td[data-cell]:focus:not(:focus-visible) {
+  background-color: transparent;
+  box-shadow: none;
+}
 /* Tartışma / bulgu çapası: şartname bloğunda odaklanan metin alıntısının vurgusu. */
 mark.ui-anchor-mark {
   background: rgb(var(--ui-warn-bg));
   color: inherit;
   border-radius: 2px;
   box-shadow: 0 0 0 2px rgb(var(--ui-warn) / 0.55);
+}
+/* Açık yorumu olan sözcükler: altı noktalı. Sözcüğe bağlı olmayan yorumda bloğun sol kenarı. */
+mark.ui-anchor-soft {
+  background: transparent;
+  color: inherit;
+  border-bottom: 2px dotted rgb(var(--ui-accent));
+}
+.ui-anchor-soft-block::after {
+  content: '';
+  position: absolute;
+  top: 0.375rem;
+  bottom: 0.375rem;
+  left: 0;
+  border-left: 2px dotted rgb(var(--ui-accent));
+  pointer-events: none;
+}
+@media print {
+  mark.ui-anchor-mark,
+  mark.ui-anchor-soft {
+    background: transparent;
+    border-bottom: 0;
+    box-shadow: none;
+  }
+  .ui-anchor-soft-block::after {
+    display: none;
+  }
+}
+
+/* Dar ekranda solda ve sağda birden sabit sütun, aradaki başlık ve metne yer bırakmıyordu.
+   Soldakiler tabloyla kayar, işlemler sağda kalır. */
+@media (max-width: 39.99rem) {
+  [data-entity-scroll] :is(th, td).sticky:not(.right-0) {
+    left: auto !important;
+  }
 }
 
 /* ============================================================================
@@ -833,11 +1130,130 @@ mark.ui-anchor-mark {
     ~ :not([hidden]) {
     border-color: rgb(var(--ui-line));
   }
+}
 
-  /* --- 6. Vurgu dolgusu: mavi -> mor hafif gecis --------------------------- */
-  .bg-ui-accent {
-    background-image: linear-gradient(135deg, rgb(var(--ui-accent)), rgb(var(--ui-accent-2)));
-  }
+/* Klasik palet. Aynı özgüllük, azaltılmış saydamlık ve hareket tercihlerini korur. */
+:root:where([data-palette='classic']) {
+  --ui-bg: 241 244 251;
+  --ui-surface: 255 255 255;
+  --ui-surface-2: 246 248 253;
+  --ui-surface-3: 227 232 244;
+  --ui-line: 219 225 238;
+  --ui-hairline: 86 104 150;
+  --ui-field: 100 116 139;
+  --ui-text: 15 23 42;
+  --ui-text-2: 47 60 84;
+  --ui-text-3: 71 85 105;
+  --ui-muted-legacy: 71 85 105;
+  --ui-accent: 47 92 240;
+  --ui-accent-2: 107 79 240;
+  --ui-accent-soft: 233 238 255;
+  --ui-accent-soft-fg: 39 66 184;
+  --ui-focus: 47 92 240;
+  --ui-neutral: 47 60 84;
+  --ui-neutral-bg: 227 232 244;
+  --ui-e1: 0 1px 2px rgb(28 39 80 / 0.06), 0 8px 20px -12px rgb(28 39 80 / 0.16);
+  --ui-e2:
+    inset 0 1px 0 rgb(255 255 255 / 0.7), 0 10px 28px -8px rgb(28 39 80 / 0.2),
+    0 2px 6px rgb(28 39 80 / 0.07);
+  --ui-e3:
+    inset 0 1px 0 rgb(255 255 255 / 0.7), 0 28px 64px -16px rgb(28 39 80 / 0.32),
+    0 8px 20px -8px rgb(28 39 80 / 0.14);
+  --ui-hairline-a: 0.2;
+  --ui-glass-flow: 0.72;
+  --ui-glass-flow2: 0.64;
+  --ui-glass-float: 0.84;
+  --ui-glass-filter: blur(22px) saturate(1.7);
+  --ui-scrim: rgb(30 41 82 / 0.28);
+  --ui-scrim-filter: blur(6px) saturate(1.2);
+  --ui-edge: inset 0 1px 0 rgb(255 255 255 / 0.75);
+  --ui-canvas-base: #f3f6fd;
+  --ui-canvas:
+    radial-gradient(70% 84% at 4% -10%, rgba(88, 126, 255, 0.36), transparent 64%),
+    radial-gradient(60% 78% at 104% -6%, rgba(156, 108, 255, 0.3), transparent 64%),
+    radial-gradient(62% 82% at 92% 114%, rgba(56, 189, 248, 0.26), transparent 64%),
+    radial-gradient(48% 64% at -6% 108%, rgba(124, 138, 255, 0.16), transparent 64%),
+    linear-gradient(180deg, #f6f8fe 0%, #edf1fb 100%);
+  --brand-50: 238 243 255;
+  --brand-100: 224 232 255;
+  --brand-200: 198 212 255;
+  --brand-300: 162 184 255;
+  --brand-400: 125 152 251;
+  --brand-500: 88 120 246;
+  --brand-600: 52 97 245;
+  --brand-700: 42 79 216;
+  --brand-800: 39 66 184;
+  --brand-900: 37 58 143;
+  --brand-950: 22 31 82;
+}
+:root.dark:where([data-palette='classic']) {
+  --ui-bg: 8 11 22;
+  --ui-surface: 30 39 66;
+  --ui-surface-2: 40 51 83;
+  --ui-surface-3: 52 64 100;
+  --ui-line: 58 71 108;
+  --ui-hairline: 190 205 255;
+  --ui-field: 128 143 178;
+  --ui-text: 238 242 251;
+  --ui-text-2: 210 219 237;
+  --ui-text-3: 174 187 212;
+  --ui-muted-legacy: 174 187 212;
+  --ui-muted-400: 174 187 212;
+  --ui-accent: 134 168 255;
+  --ui-accent-2: 169 149 255;
+  --ui-accent-fg: 10 16 48;
+  --ui-accent-soft: 40 54 112;
+  --ui-accent-soft-fg: 179 198 255;
+  --ui-focus: 160 188 255;
+  --ui-neutral: 201 211 231;
+  --ui-neutral-bg: 50 62 96;
+  --ui-e1: 0 1px 2px rgb(0 0 0 / 0.5), 0 8px 20px -12px rgb(0 0 0 / 0.65);
+  --ui-e2:
+    inset 0 1px 0 rgb(255 255 255 / 0.07), 0 12px 32px -8px rgb(0 0 0 / 0.6),
+    0 2px 8px rgb(0 0 0 / 0.35);
+  --ui-e3:
+    inset 0 1px 0 rgb(255 255 255 / 0.08), 0 32px 72px -16px rgb(0 0 0 / 0.75),
+    0 10px 24px -8px rgb(0 0 0 / 0.5);
+  --ui-hairline-a: 0.24;
+  --ui-glass-flow: 0.92;
+  --ui-glass-flow2: 0.88;
+  --ui-glass-float: 0.9;
+  --ui-glass-filter: blur(24px) saturate(1.6);
+  --ui-scrim: rgb(2 4 14 / 0.62);
+  --ui-scrim-filter: blur(6px) saturate(1.1);
+  --ui-edge: inset 0 1px 0 rgb(255 255 255 / 0.1);
+  --ui-canvas-base: #070a14;
+  --ui-canvas:
+    radial-gradient(70% 84% at 2% -12%, rgba(64, 96, 255, 0.18), transparent 64%),
+    radial-gradient(60% 78% at 104% -8%, rgba(140, 90, 255, 0.14), transparent 64%),
+    radial-gradient(62% 82% at 90% 116%, rgba(20, 170, 230, 0.09), transparent 64%),
+    radial-gradient(48% 64% at -8% 110%, rgba(98, 84, 235, 0.08), transparent 64%),
+    linear-gradient(180deg, #080b16 0%, #05070f 100%);
+}
+
+:where([data-palette='classic']) .card {
+  box-shadow: var(--ui-edge), var(--ui-e1);
+}
+:where([data-palette='classic']) :is(.ui-accent-fill, .btn-primary, .bg-ui-accent):not(:disabled) {
+  background-image: linear-gradient(135deg, rgb(var(--ui-accent)), rgb(var(--ui-accent-2)));
+}
+:where([data-palette='classic']) :is(.ui-accent-fill, .btn-primary):not(:disabled) {
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.22),
+    0 6px 16px -6px rgb(var(--ui-accent) / 0.55);
+}
+:where([data-palette='classic'])
+  :is(.ui-accent-fill, .btn-primary):hover:not(:disabled, [data-action-state]) {
+  filter: brightness(1.08);
+}
+:where([data-palette='classic']:not(.dark)) .rte-content a {
+  color: #2563eb;
+}
+:where([data-palette='classic']) .rte-content:empty::before {
+  color: #64748b;
+}
+.dark:where([data-palette='classic']) .rte-content:empty::before {
+  color: #94a3b8;
 }
 
 /* --- 7. Geri dususler ------------------------------------------------------ */
@@ -1095,7 +1511,7 @@ mark.ui-anchor-mark {
       [aria-disabled='true']
     ) {
     transition-duration: 75ms;
-    scale: 0.956;
+    scale: var(--ui-press, 0.956);
   }
 }
 .gx-select-row {
@@ -1217,43 +1633,8 @@ body {
   --lvl-tad: 110 231 210;
 }
 
-/* html[lang] supplies Turkish dotted/dotless I casing. Keep uppercase
-   labels and acronyms. This changes presentation, never document text. */
+/* Uppercase labels never apply to document text or typed values. */
 @media screen {
-  html
-    :where(
-      h1,
-      h2,
-      h3,
-      h4,
-      h5,
-      h6,
-      [role='heading'],
-      th,
-      summary,
-      .btn,
-      .vmg-phases button,
-      .card-title,
-      .panel-title,
-      .section-title,
-      .page-title,
-      [role='columnheader'],
-      [role='rowheader'],
-      [role='toolbar'] a,
-      button,
-      input[type='button'],
-      input[type='submit'],
-      [role='tab'],
-      [role='menuitem'],
-      [role='menuitemcheckbox'],
-      [role='menuitemradio'],
-      [role='button']:not(.dm-card),
-      nav a,
-      [aria-current='page']
-    ) {
-    text-transform: capitalize;
-  }
-
   html
     :where(
       .rte-content,
@@ -1283,7 +1664,7 @@ body {
   .gx-page-bar,
   .sx-page-head.gx-page-bar,
   .vmg header.gx-page-bar {
-    @apply flex min-w-0 shrink-0 flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border border-ui-line bg-ui-surface px-2 py-1;
+    @apply flex min-w-0 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 rounded-xl bg-ui-surface px-2 py-1.5 sm:px-3;
     min-height: 44px;
     position: static;
   }
@@ -1292,12 +1673,18 @@ body {
     max-width: 100%;
   }
   .gx-page-bar :is(h1, h2):not(.sr-only) {
-    @apply text-base font-bold leading-tight tracking-tight text-ui-text;
+    @apply font-bold leading-snug text-ui-text;
+    font-size: calc(var(--ui-fs-lg) + 4px);
+    letter-spacing: -0.018em;
     margin: 0;
     overflow-wrap: anywhere;
   }
   .gx-page-bar > :has([data-heading-help][aria-expanded='true']) {
     flex: 1 1 100%;
+  }
+  /* Tablo hücresindeki tek rozet, simgesi olsun olmasın, satırın tam ortasında durur. */
+  td > .gx-badge:only-child {
+    vertical-align: top;
   }
   .gx-page-bar.gx-editor-bar {
     display: block;

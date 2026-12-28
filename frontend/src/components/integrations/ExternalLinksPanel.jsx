@@ -6,6 +6,7 @@
 //  Dış sistemden gelen metin HER ZAMAN düz metindir; tıklanabilir bağlantı YALNIZ tanımlı ucun kökenine
 //  giden http(s) adresiyse verilir. Gizlilik tavanı üstündeki öğe: 403 INTEGRATION_CLEARANCE açık iletiyle.
 // ============================================================================
+import Mark from '../common/Mark.jsx'
 import { useEffect, useState } from 'react'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { Badge, Button, Input, Select } from '../ui/index.js'
@@ -93,7 +94,10 @@ function LinkRow({ link, binding, canWrite, onRefresh, onRemove, busy }) {
             className="ui-focus rounded text-[12px] font-semibold text-ui-accent-soft-fg hover:underline"
             data-testid="ext-link-open"
           >
-            {t('int.link.open')} <span aria-hidden="true">↗</span>
+            {t('int.link.open')}{' '}
+            <span aria-hidden="true">
+              <Mark>↗</Mark>
+            </span>
           </a>
         ) : (
           link.externalUrl && (

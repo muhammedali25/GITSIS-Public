@@ -9,8 +9,9 @@
 //  kararında da uygulanır (409 QUALITY_REQUIRED, Tur 3 sözleşmesi).
 // ============================================================================
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { IconLoader } from './Icons.jsx'
-import { Tooltip } from '../ui/index.js'
+import FormCard from './FormCard.jsx'
+import { ROW, ROWS } from './pageClasses.js'
+import { Button, Field, Input, Select, Tooltip } from '../ui/index.js'
 import { useProject } from '../../context/ProjectContext.jsx'
 import { useAuth } from '../../context/AuthContext.jsx'
 import { useLang } from '../../context/LanguageContext.jsx'
@@ -18,21 +19,21 @@ import { getApprovalPolicy, setApprovalPolicy } from '../../services/dataService
 
 const MIN_REASON = 3
 export const NOTE_POLICIES = ['never', 'approved_documents', 'always']
+// İki alan aynı genişlikte ve sağ kenarda.
+const CONTROL_BOX = 'w-full shrink-0 sm:w-56'
 
 /** Ayar adı; açıklaması ipucunda (görünür paragraf yok). */
 function Name({ label, hint }) {
   return (
     <Tooltip label={hint}>
-      <span className="font-semibold text-slate-800 underline decoration-dotted underline-offset-2 dark:text-slate-100">
-        {label}
-      </span>
+      <span className="cursor-help font-semibold text-ui-text">{label}</span>
     </Tooltip>
   )
 }
 
 function Toggle({ id, checked, disabled, onChange, label, hint }) {
   return (
-    <label htmlFor={id} className="flex min-h-6 items-center gap-3 text-sm">
+    <label htmlFor={id} className="flex min-h-6 items-center gap-3 text-[13px]">
       <input
         id={id}
         type="checkbox"
@@ -40,7 +41,7 @@ function Toggle({ id, checked, disabled, onChange, label, hint }) {
         disabled={disabled}
         onChange={(e) => onChange(e.target.checked)}
         data-testid={id}
-        className="h-4 w-4 rounded border-slate-300"
+        className="h-4 w-4"
       />
       <Name label={label} hint={hint} />
     </label>
@@ -110,25 +111,24 @@ export default function ApprovalPolicyCard() {
     if (loading) {
       return (
         <div
-          className="card flex items-center gap-3 p-5 text-sm text-slate-500"
+          className="card min-h-[20rem] p-4 text-[13px] text-ui-text-2"
           role="status"
           data-testid="policy-loading"
         >
-          <IconLoader size={16} className="animate-spin" />
-          {t('policy.loading')}
+          <span className="gx-wait">{t('policy.loading')}</span>
         </div>
       )
     }
     return (
       <div
         role="alert"
-        className="card flex flex-wrap items-center justify-between gap-3 p-5 text-sm text-rose-600 dark:text-rose-300"
+        className="card flex flex-wrap items-center justify-between gap-3 p-4 text-[13px] text-ui-err"
         data-testid="policy-load-error"
       >
         <span>{error || t('policy.loadError')}</span>
-        <button type="button" className="btn-secondary" onClick={load} data-testid="policy-retry">
+        <Button onClick={load} data-testid="policy-retry">
           {t('app.retry')}
-        </button>
+        </Button>
       </div>
     )
   }
@@ -164,117 +164,119 @@ export default function ApprovalPolicyCard() {
   const ro = !isProjectLead
 
   return (
-    <form onSubmit={save} className="card space-y-4 p-5" data-testid="approval-policy">
-      <div className="flex flex-wrap items-baseline gap-2">
-        <Tooltip label={t('bo.policy.desc')}>
-          <h3 className="text-sm font-bold text-slate-700 dark:text-slate-200">
-            {t('policy.title')}
-          </h3>
-        </Tooltip>
-        {ro && (
-          <span className="text-xs text-slate-500 dark:text-slate-400" data-testid="policy-ro">
-            {t('policy.readOnly')}
-          </span>
-        )}
-      </div>
-      <Toggle
-        id="policy-four-eyes"
-        checked={form.requireFourEyes}
-        disabled={ro}
-        onChange={(v) => setForm({ ...form, requireFourEyes: v })}
-        label={t('policy.fourEyes')}
-        hint={t('bo.policy.fourEyesHint')}
-      />
-      <Toggle
-        id="policy-signature"
-        checked={form.requireSignature}
-        disabled={ro}
-        onChange={(v) => setForm({ ...form, requireSignature: v })}
-        label={t('policy.signature')}
-        hint={t('bo.policy.signatureHint')}
-      />
-      <Toggle
-        id="policy-baseline-requires-approved"
-        checked={form.baselineRequiresApproved}
-        disabled={ro}
-        onChange={(v) => setForm({ ...form, baselineRequiresApproved: v })}
-        label={t('policy.baselineRequiresApproved')}
-        hint={t('policy.baselineRequiresApprovedHint')}
-      />
-      <Toggle
-        id="policy-requires-quality"
-        checked={form.approvalRequiresQuality}
-        disabled={ro}
-        onChange={(v) => setForm({ ...form, approvalRequiresQuality: v })}
-        label={t('policy.requiresQuality')}
-        hint={t('policy.requiresQualityHint')}
-      />
-      <label className="flex flex-wrap items-center gap-3 text-sm">
-        <Name label={t('policy.changeNote')} hint={t('policy.changeNoteHint')} />
-        <select
-          value={form.changeNoteRequired}
-          disabled={ro}
-          onChange={(e) => setForm({ ...form, changeNoteRequired: e.target.value })}
-          data-testid="policy-change-note"
-          className="input w-auto"
-        >
-          {NOTE_POLICIES.map((p) => (
-            <option key={p} value={p}>
-              {t(`policy.changeNote.${p}`)}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label className="flex flex-wrap items-center gap-3 text-sm">
-        <Name
-          label={t('policy.minApprovers')}
-          hint={t('bo.policy.minApproversHint', { n: minOk ? form.minApprovers : 1 })}
-        />
-        <input
-          type="number"
-          min={1}
-          step={1}
-          value={Number.isNaN(form.minApprovers) ? '' : form.minApprovers}
-          disabled={ro}
-          onChange={(e) => setForm({ ...form, minApprovers: e.target.valueAsNumber })}
-          data-testid="policy-min-approvers"
-          className="input w-24"
-        />
-      </label>
-      {!ro && (
-        <>
-          <label className="block text-sm font-medium text-slate-700 dark:text-slate-200">
-            {t('policy.reason')}
-            <input
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-              placeholder={t('policy.reasonPh')}
-              data-testid="policy-reason"
-              className="input mt-1 w-full"
-            />
+    <form onSubmit={save} className="min-w-0">
+      <FormCard
+        id="approval-policy-h"
+        title={t('policy.title')}
+        help={t('bo.policy.desc')}
+        intro={ro && <span data-testid="policy-ro">{t('policy.readOnly')}</span>}
+        action={
+          notice && (
+            <span role="status" data-testid="policy-notice" className="text-[13px] text-ui-ok">
+              {notice}
+            </span>
+          )
+        }
+        className="h-full"
+        data-testid="approval-policy"
+      >
+        <div className="space-y-2">
+          <Toggle
+            id="policy-four-eyes"
+            checked={form.requireFourEyes}
+            disabled={ro}
+            onChange={(v) => setForm({ ...form, requireFourEyes: v })}
+            label={t('policy.fourEyes')}
+            hint={t('bo.policy.fourEyesHint')}
+          />
+          <Toggle
+            id="policy-signature"
+            checked={form.requireSignature}
+            disabled={ro}
+            onChange={(v) => setForm({ ...form, requireSignature: v })}
+            label={t('policy.signature')}
+            hint={t('bo.policy.signatureHint')}
+          />
+          <Toggle
+            id="policy-baseline-requires-approved"
+            checked={form.baselineRequiresApproved}
+            disabled={ro}
+            onChange={(v) => setForm({ ...form, baselineRequiresApproved: v })}
+            label={t('policy.baselineRequiresApproved')}
+            hint={t('policy.baselineRequiresApprovedHint')}
+          />
+          <Toggle
+            id="policy-requires-quality"
+            checked={form.approvalRequiresQuality}
+            disabled={ro}
+            onChange={(v) => setForm({ ...form, approvalRequiresQuality: v })}
+            label={t('policy.requiresQuality')}
+            hint={t('policy.requiresQualityHint')}
+          />
+        </div>
+        <div className={`border-t border-ui-line ${ROWS}`}>
+          <label className={`text-[13px] ${ROW}`}>
+            <Name label={t('policy.changeNote')} hint={t('policy.changeNoteHint')} />
+            <span className={CONTROL_BOX}>
+              <Select
+                value={form.changeNoteRequired}
+                disabled={ro}
+                onChange={(e) => setForm({ ...form, changeNoteRequired: e.target.value })}
+                data-testid="policy-change-note"
+              >
+                {NOTE_POLICIES.map((p) => (
+                  <option key={p} value={p}>
+                    {t(`policy.changeNote.${p}`)}
+                  </option>
+                ))}
+              </Select>
+            </span>
           </label>
-          <div className="flex items-center gap-3">
-            <button
+          <label className={`text-[13px] ${ROW}`}>
+            <Name
+              label={t('policy.minApprovers')}
+              hint={t('bo.policy.minApproversHint', { n: minOk ? form.minApprovers : 1 })}
+            />
+            <span className={CONTROL_BOX}>
+              <Input
+                type="number"
+                min={1}
+                step={1}
+                value={Number.isNaN(form.minApprovers) ? '' : form.minApprovers}
+                disabled={ro}
+                onChange={(e) => setForm({ ...form, minApprovers: e.target.valueAsNumber })}
+                data-testid="policy-min-approvers"
+              />
+            </span>
+          </label>
+        </div>
+        {!ro && (
+          <div className="mt-auto flex flex-wrap items-end gap-3">
+            <Field label={t('policy.reason')} className="min-w-0 flex-1 basis-40">
+              <Input
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+                placeholder={t('policy.reasonPh')}
+                data-testid="policy-reason"
+              />
+            </Field>
+            <Button
               type="submit"
-              className="btn-primary"
-              disabled={busy || !dirty || !minOk || !reasonOk}
+              variant="soft"
+              loading={busy}
+              disabled={!dirty || !minOk || !reasonOk}
               data-testid="policy-save"
             >
               {t('policy.save')}
-            </button>
-            {notice && (
-              <span data-testid="policy-notice" className="text-sm text-emerald-600">
-                {notice}
-              </span>
-            )}
+            </Button>
           </div>
-        </>
-      )}
-      {error && (
-        <p role="alert" data-testid="policy-error" className="text-sm text-rose-600">
-          {error}
-        </p>
-      )}
+        )}
+        {error && (
+          <p role="alert" data-testid="policy-error" className="text-[13px] text-ui-err">
+            {error}
+          </p>
+        )}
+      </FormCard>
     </form>
   )
 }

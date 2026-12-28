@@ -315,7 +315,7 @@ export default function LinkAddForm({
       setRationale('')
       clearSelection()
     } catch (err) {
-      setError(err.message || t('form.saveError'))
+      if (!err?.cancelled) setError(err.message || t('form.saveError'))
     } finally {
       setBusy(false)
     }

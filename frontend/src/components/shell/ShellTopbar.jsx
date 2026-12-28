@@ -4,6 +4,7 @@
 //  paleti (Ctrl K) · Yeni · bildirimler · tema · dil · kullanıcı menüsü.
 //  Telefonda (640 px altı) tek satır kalsın diye tema ve dil kullanıcı menüsündedir.
 // ============================================================================
+import { TOOL_ICONS } from '../common/actionIcons.js'
 import { useLayoutEffect, useMemo, useRef, useSyncExternalStore } from 'react'
 import { motionLimited, subscribeMotion, toggleMotionLimit } from '../../utils/motion.js'
 import { arriveAtHeading, revealTheme } from '../../utils/navigationMotion.js'
@@ -14,20 +15,20 @@ import BrandName from '../common/BrandName.jsx'
 import { useProject } from '../../context/ProjectContext.jsx'
 import { useConfirm } from '../../hooks/useDialogs.jsx'
 import { roleDisplayName } from '../../utils/roles.js'
-import { confirmLeave, hasUnsavedChanges } from '../../utils/unsavedChanges.js'
+import { useThemeTraits } from '../../utils/themeTraits.js'
 import Logo from '../common/Logo.jsx'
 import {
+  IconBell,
   IconChevron,
-  IconInfo,
   IconLogout,
   IconMenu,
   IconMoon,
   IconPlus,
   IconSearch,
   IconSun,
-  IconText,
   IconUser,
 } from '../common/Icons.jsx'
+import { IconDevices } from '../common/glyphs.jsx'
 import { IconButton, Menu, Tooltip, useMediaQuery } from '../ui/index.js'
 import { buildCreateActions } from './createActions.js'
 
@@ -111,15 +112,16 @@ export default function ShellTopbar({
   const { t, lang, toggleLang } = useLang()
   const { ask, dialog } = useConfirm()
   const phone = useMediaQuery('(max-width: 639px)')
+  const { settingsInMenu } = useThemeTraits()
+  const inMenu = phone || settingsInMenu
   const roleLabel = projectAccess
     ? roleDisplayName(projectAccess.roleKey, projectAccess.roleName, t)
     : roleDisplayName(null, currentUser?.role, t)
 
-  const guard = (fn) => () => {
-    if (!hasUnsavedChanges()) return fn()
-    confirmLeave().then((ok) => ok && fn())
-  }
-  const createItems = useMemo(() => buildCreateActions({ can, t, features }), [can, t, features])
+  const createItems = useMemo(
+    () => buildCreateActions({ can, t, features, isProjectLead }),
+    [can, t, features, isProjectLead],
+  )
 
   const newItems = createItems.map((a, i) => ({
     key: a.id,
@@ -132,13 +134,13 @@ export default function ShellTopbar({
     ...(projects || []).slice(0, 8).map((p) => ({
       key: p.id,
       label: p.id === activeProject?.id ? `✓ ${p.name}` : p.name,
-      onSelect: p.id === activeProject?.id ? undefined : guard(() => openProject(p.id)),
+      onSelect: p.id === activeProject?.id ? undefined : () => openProject(p.id),
     })),
     {
       key: '__all',
       label: t('shell.allProjects'),
       separatorBefore: true,
-      onSelect: guard(closeProject),
+      onSelect: closeProject,
     },
   ]
 
@@ -167,11 +169,17 @@ export default function ShellTopbar({
       icon: <IconUser size={14} />,
       onSelect: () => onNavigate('account'),
     },
+    {
+      key: 'notifications',
+      label: t('review.nav.notifications'),
+      icon: <IconBell size={14} />,
+      onSelect: () => onNavigate('notifications'),
+    },
     // "Yardım" (madde 28): yan sayfa; klavye kısayolları oradan ve `?` tuşundan açılır.
     {
       key: 'help',
       label: t('help.menu'),
-      icon: <IconInfo size={14} />,
+      icon: <TOOL_ICONS.help size={14} />,
       onSelect: onHelp,
     },
     {
@@ -182,8 +190,8 @@ export default function ShellTopbar({
             ? 'Use System Motion'
             : 'Reduce Motion'
           : reduced
-            ? 'Sistem Hareket Ayarını Kullan'
-            : 'Hareketi Azalt',
+            ? 'Sistem hareket ayarını kullan'
+            : 'Hareketi azalt',
       icon: (
         <svg
           width="14"
@@ -193,6 +201,7 @@ export default function ShellTopbar({
           stroke="currentColor"
           strokeWidth="1.6"
           strokeLinecap="round"
+          data-move="draw right:1"
           aria-hidden="true"
         >
           <path d="M2 6h5M4 10h2M2 14h5" />
@@ -201,7 +210,7 @@ export default function ShellTopbar({
       ),
       onSelect: toggleMotionLimit,
     },
-    ...(phone
+    ...(inMenu
       ? [
           {
             key: 'theme',
@@ -213,19 +222,25 @@ export default function ShellTopbar({
           {
             key: 'lang',
             label: `${t('lang.label')}: ${lang === 'tr' ? 'TR' : 'EN'}`,
-            icon: <IconText size={14} />,
+            icon: <TOOL_ICONS.language size={14} />,
             onSelect: toggleLang,
           },
         ]
       : []),
-    { key: 'all', label: t('topbar.logoutAll'), separatorBefore: true, onSelect: onLogoutAll },
+    {
+      key: 'all',
+      label: t('topbar.logoutAll'),
+      icon: <IconDevices size={14} />,
+      separatorBefore: true,
+      onSelect: onLogoutAll,
+    },
     { key: 'out', label: t('topbar.logout'), icon: <IconLogout size={14} />, onSelect: onLogout },
   ]
 
   return (
     <header
       data-testid="shell-topbar"
-      className="z-20 flex min-h-12 shrink-0 flex-wrap items-center gap-2 border-b border-ui-line bg-ui-surface px-2 py-1 sm:h-12 sm:flex-nowrap sm:px-3 sm:py-0"
+      className="gx-topbar z-20 flex min-h-12 shrink-0 flex-wrap items-center gap-2 border-b border-ui-line bg-ui-surface px-2 py-1 sm:h-12 sm:flex-nowrap sm:px-3 sm:py-0"
     >
       <IconButton
         label={t('topbar.menu')}
@@ -238,7 +253,7 @@ export default function ShellTopbar({
         <IconMenu size={18} />
       </IconButton>
 
-      <div className="flex shrink-0 items-center gap-2 pr-1 max-sm:hidden">
+      <div className="gx-bar-brand flex shrink-0 items-center gap-2 pr-1 max-sm:hidden">
         <Logo size={28} className="shrink-0" />
         <BrandName
           className="hidden xl:inline-flex"
@@ -251,7 +266,7 @@ export default function ShellTopbar({
         align="start"
         tooltip={false}
         items={projectItems}
-        triggerClassName="ui-focus inline-flex h-9 w-28 shrink-0 sm:w-44 items-center justify-between gap-1.5 rounded-md border border-ui-field/60 bg-ui-surface-2 px-2 text-left hover:bg-ui-surface-3"
+        triggerClassName="gx-project-switch ui-focus inline-flex h-9 w-28 shrink-0 sm:w-44 items-center justify-between gap-1.5 rounded-md border border-ui-field/60 bg-ui-surface-2 px-2 text-left hover:bg-ui-surface-3"
         buttonProps={{ 'data-testid': 'project-switcher' }}
         trigger={
           <>
@@ -279,7 +294,7 @@ export default function ShellTopbar({
         }
       />
 
-      <div className="hidden min-w-0 flex-1 md:flex">
+      <div className="gx-bar-crumbs hidden min-w-0 flex-1 md:flex">
         <Breadcrumbs
           crumbs={crumbs}
           routeKey={routeKey}
@@ -294,14 +309,15 @@ export default function ShellTopbar({
         onClick={onPalette}
         aria-label={t('shell.palette.open')}
         title={t('shell.palette.open')}
+        data-icon-only=""
         data-testid="palette-trigger"
-        className="ui-focus flex h-8 w-9 shrink-0 items-center justify-center gap-2 rounded-md border border-ui-field/60 bg-ui-surface-2 text-[13px] text-ui-text-3 hover:bg-ui-surface-3 lg:w-48 lg:justify-start lg:px-2.5 2xl:w-60"
+        className="gx-search-trigger ui-focus flex h-8 w-9 shrink-0 items-center justify-center gap-2 rounded-md border border-ui-field/60 bg-ui-surface-2 text-[13px] text-ui-text-3 hover:bg-ui-surface-3 lg:w-auto lg:justify-start lg:px-2.5 2xl:min-w-60"
       >
         <IconSearch size={15} className="shrink-0" />
-        <span className="hidden flex-1 truncate text-left lg:inline">
+        <span className="hidden flex-1 whitespace-nowrap text-left lg:inline">
           {t('shell.palette.short')}
         </span>
-        <kbd className="ui-kbd hidden lg:inline-flex">{PALETTE_KEY_LABEL}</kbd>
+        <kbd className="ui-kbd hidden xl:inline-flex">{PALETTE_KEY_LABEL}</kbd>
       </button>
 
       {newItems.length > 0 && (
@@ -310,7 +326,7 @@ export default function ShellTopbar({
           tooltip={false}
           items={newItems}
           triggerClassName="ui-focus inline-flex h-8 shrink-0 items-center gap-1 rounded-md bg-ui-accent px-2.5 text-[13px] font-semibold text-ui-accent-fg hover:brightness-110"
-          buttonProps={{ 'data-testid': 'new-menu' }}
+          buttonProps={{ 'data-testid': 'new-menu', 'data-icon-only': '' }}
           trigger={
             <>
               <IconPlus size={15} />
@@ -320,7 +336,7 @@ export default function ShellTopbar({
         />
       )}
 
-      {!phone && (
+      {!inMenu && (
         <>
           <IconButton label={t('topbar.theme')} onClick={switchTheme} data-testid="shell-theme">
             {theme === 'dark' ? <IconSun size={17} /> : <IconMoon size={17} />}
@@ -343,8 +359,8 @@ export default function ShellTopbar({
         label={t('shell.userMenu')}
         tooltip={false}
         items={userItems}
-        triggerClassName="ui-focus inline-flex h-8 shrink-0 items-center gap-2 rounded-full pl-0.5 pr-1 hover:bg-ui-surface-3"
-        buttonProps={{ 'data-testid': 'user-menu' }}
+        triggerClassName="gx-bar-user ui-focus inline-flex h-8 shrink-0 items-center gap-2 rounded-full pl-0.5 pr-1 hover:bg-ui-surface-3"
+        buttonProps={{ 'data-testid': 'user-menu', 'data-tip': currentUser?.name }}
         trigger={
           <>
             <span
@@ -355,7 +371,7 @@ export default function ShellTopbar({
             >
               {currentUser?.initials ?? <IconUser size={14} />}
             </span>
-            <span className="hidden max-w-[8rem] truncate text-xs font-semibold text-ui-text xl:inline">
+            <span className="hidden max-w-[14rem] truncate text-xs font-semibold text-ui-text xl:inline">
               {currentUser?.name}
             </span>
           </>

@@ -1,3 +1,20 @@
+/* Ayraç, paneller arasındaki 12 px boşluğun tamamıdır; ortası yine seçilen yüzdededir. */
+@media (min-width: 1024px) {
+  .lw-flow-host > .lw-pane-left {
+    flex-basis: calc(var(--lw-left, 50) * 1% - 6px);
+  }
+  .lw-flow-host > .lw-divider {
+    flex-basis: 12px;
+    margin: 0;
+  }
+  .lw-flow-host > .lw-divider::after {
+    inset: calc(50% - 1.25rem) 4px;
+    background: rgb(var(--ui-field) / 0.55);
+  }
+  .lw-flow-host > .lw-divider:is(:hover, :focus-visible, [data-active='true'])::after {
+    background: rgb(var(--ui-accent));
+  }
+}
 .lw-flow {
   --lw-lead: 85ms;
   --lw-arrival: calc(var(--lw-lead) + var(--lw-draw));

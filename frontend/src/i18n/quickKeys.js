@@ -13,7 +13,7 @@ export const QUICK_STRINGS = {
     'account.profile.title': 'Profil',
     'account.profile.name': 'Ad',
     'account.profile.username': 'Kullanıcı adı',
-    'account.profile.role': 'Sistem rolü',
+    'account.profile.role': 'Roller',
     'account.profile.clearance': 'Gizlilik derecesi',
     'account.profile.provider': 'Hesap türü',
     'account.profile.version': 'Uygulama sürümü',
@@ -48,19 +48,19 @@ export const QUICK_STRINGS = {
     'account.roles.open': 'Aç',
 
     // --- Proje ayarları (günlük tablolardan taşınan yönetici eylemleri) ---------------------
-    'settings.nav': 'Proje ayarları',
+    'settings.nav': 'Proje Ayarları',
     'settings.title': 'Proje ayarları',
     'settings.sub':
-      'Üyeler, onay politikası, doküman tipleri, öznitelikler, menü ve tutarlılık ayarları tek yerde; günlük tablolarda yer almaz.',
+      'Üyeler, onay politikası, doküman türleri, öznitelikler, menü ve tutarlılık ayarları tek yerde.',
     'settings.menu.title': 'Sol menü düzeni',
     'settings.menu.desc': 'Gruplar, özel sayfalar ve süzgeçli menü girdileri.',
     'settings.attrs.title': 'Öznitelikler',
     'settings.attrs.desc': 'Öncelik, DAL ve projeye özel alanlar.',
     'settings.fields.title': 'Konu alanları',
     'settings.fields.desc': 'Gereksinimlerin konu alanı seçenekleri.',
-    'settings.docTypes.title': 'Doküman tipleri',
-    'settings.docTypes.desc': 'Doküman tipleri ve proje profili.',
-    'settings.docTypes.open': 'Doküman tiplerini aç',
+    'settings.docTypes.title': 'Doküman türleri',
+    'settings.docTypes.desc': 'Doküman türleri ve proje profili.',
+    'settings.docTypes.open': 'Doküman türlerini aç',
     'settings.none': 'Bu sayfada yetkiniz olan bir ayar yok.',
 
     // --- Rozet grupları (Y-5) ---------------------------------------------------------------
@@ -72,7 +72,7 @@ export const QUICK_STRINGS = {
     'badge.group.approval.hint':
       'Oy birliğiyle onay durumu: Taslak, Onaylandı, Reddedildi ve onay kilidi.',
     'badge.group.verification.hint':
-      'Doğrulama sonucu ile iz işaretleri: bağlı testlerden türetilen durum, gözden geçirme gerekli, şüpheli bağ.',
+      'Doğrulama sonucu ile iz işaretleri: bağlı testlerden türetilen durum, gözden geçirme gerekli, şüpheli bağlantı.',
 
     // --- Değişiklik notu (O-4) --------------------------------------------------------------
     'note.label': 'Değişiklik notu (isteğe bağlı)',
@@ -84,7 +84,7 @@ export const QUICK_STRINGS = {
     // --- Hızlı yeni gereksinim (3.5.7 + O-3) ------------------------------------------------
     'qa.label': 'Hızlı yeni gereksinim',
     'qa.placeholder': 'Gereksinim metnini yazıp Enter’a basın',
-    'qa.type': 'Tip',
+    'qa.type': 'Tür',
     'qa.hint': 'Enter ekler ve sıradakine geçer · Esc kutuyu temizler',
     'qa.added': '{code} eklendi',
     'qa.add': 'Ekle',
@@ -95,34 +95,34 @@ export const QUICK_STRINGS = {
     // --- Hedef kuralları (Y-4) --------------------------------------------------------------
     'rule.why': 'Neden bazı hedefler yok?',
     'rule.satisfiesUp':
-      '{type} yalnız şu tip(ler)i karşılayabilir (üst gereksinim): {allowed}. Diğer tipler bu yüzden seçilemez.',
+      '{type} yalnız şu türleri karşılayabilir (üst gereksinim): {allowed}. Diğer türler bu yüzden seçilemez.',
     'rule.satisfiesDown':
-      '{type} yalnız şu tip(ler) tarafından karşılanabilir (alt gereksinim): {allowed}. Diğer tipler bu yüzden seçilemez.',
+      '{type} yalnız şu türlerle karşılanabilir (alt gereksinim): {allowed}. Diğer türler bu yüzden seçilemez.',
     'rule.verifies':
-      '{type} yalnız şu tip(ler)i doğrulayabilir: {allowed}. Diğer tipler bu yüzden seçilemez.',
+      '{type} yalnız şu türleri doğrulayabilir: {allowed}. Diğer türler bu yüzden seçilemez.',
     'rule.verifiedBy':
-      '{type} yalnız şu test tip(ler)i tarafından doğrulanabilir: {allowed}. Diğer tipler bu yüzden seçilemez.',
-    'rule.assignedTo': 'Bir sözlük terimi tüm gereksinim tiplerine atanabilir.',
+      '{type} yalnız şu test türleriyle doğrulanabilir: {allowed}. Diğer türler bu yüzden seçilemez.',
+    'rule.assignedTo': 'Bir sözlük terimi tüm gereksinim türlerine atanabilir.',
     'rule.parent':
-      '{type} ağaçta yalnız {parent} tipindeki bir gereksinimin altına konabilir. Diğer tipler bu yüzden seçilemez.',
-    'rule.parentRoot': '{type} kök tiptir; üst gereksinim seçilmez.',
-    'rule.otherTypes': '{n} gereksinim başka tipte olduğu için listelenmiyor.',
+      '{type} ağaçta yalnız {parent} türündeki bir gereksinimin altına konabilir. Diğer türler bu yüzden seçilemez.',
+    'rule.parentRoot': '{type} kök türdür. Üst gereksinim seçilmez.',
+    'rule.otherTypes': '{n} gereksinim başka türde olduğu için listelenmiyor.',
     'rule.unavailableGroup': 'Seçilemez',
     'rule.reason.linked': 'zaten bağlı',
     'rule.reason.self': 'kendisi',
     'rule.reason.descendant': 'alt öğesi — döngü oluşur',
     'rule.reason.locked': 'onaylı ve kilitli — yalnız Proje Yürütücüsü altına ekleyebilir',
-    'rule.reason.type': 'bu bağ için tip kuralı izin vermiyor',
+    'rule.reason.type': 'bu bağlantı için tür kuralı izin vermiyor',
     'rule.typeUnavailable': '{type} — izin verilmiyor',
   },
   en: {
-    'account.nav': 'My account',
+    'account.nav': 'My Account',
     'account.title': 'My account',
     'account.sub': 'Password, e-mail, notifications and sessions',
     'account.profile.title': 'Profile',
     'account.profile.name': 'Name',
     'account.profile.username': 'Username',
-    'account.profile.role': 'System role',
+    'account.profile.role': 'Roles',
     'account.profile.clearance': 'Clearance level',
     'account.profile.provider': 'Account type',
     'account.profile.version': 'Application version',
@@ -156,10 +156,10 @@ export const QUICK_STRINGS = {
     'account.roles.role': 'Role',
     'account.roles.open': 'Open',
 
-    'settings.nav': 'Project settings',
+    'settings.nav': 'Project Settings',
     'settings.title': 'Project settings',
     'settings.sub':
-      'Members, approval policy, document types, attributes, menu and consistency settings in one place, not in the daily tables.',
+      'Members, approval policy, document types, attributes, menu and consistency settings in one place.',
     'settings.menu.title': 'Left menu layout',
     'settings.menu.desc': 'Groups, custom pages and filtered menu entries.',
     'settings.attrs.title': 'Attributes',
@@ -205,11 +205,11 @@ export const QUICK_STRINGS = {
     'rule.verifies':
       '{type} can only verify: {allowed}. Other types cannot be selected for this reason.',
     'rule.verifiedBy':
-      '{type} can only be verified by these test type(s): {allowed}. Other types cannot be selected for this reason.',
+      '{type} can only be verified by these test types: {allowed}. Other types cannot be selected for this reason.',
     'rule.assignedTo': 'A glossary term can be assigned to all requirement types.',
     'rule.parent':
       '{type} can only be placed under a requirement of type {parent}. Other types cannot be selected for this reason.',
-    'rule.parentRoot': '{type} is a root type; no parent requirement is selected.',
+    'rule.parentRoot': '{type} is a root type. No parent requirement is selected.',
     'rule.otherTypes': '{n} requirements are not listed because they are of another type.',
     'rule.unavailableGroup': 'Not selectable',
     'rule.reason.linked': 'already linked',

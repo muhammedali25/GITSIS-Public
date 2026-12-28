@@ -1,3 +1,4 @@
+import Mark from '../common/Mark.jsx'
 import DocumentDock from '../spec/DocumentDock.jsx'
 import { useDocumentShelf } from '../../context/DocumentWindow.jsx'
 import { createPortal } from 'react-dom'
@@ -29,16 +30,17 @@ import CoffeeSnapshot from '../spec/CoffeeSnapshot.jsx'
 //  - Port sürükle: lastik çizgi (A -> B tür sorusu; boş alana: yeni belge oluştur ve bağla).
 //  - Sağ tık / Shift+F10 / menü tuşu / uzun basma: bağlam menüsü (blok, bağ, not, boş alan).
 //  - Klavye: bloklar konum sırasıyla odaklanır; oklar seçimi taşır (Shift 4 adım); Enter açar;
-//    L bağ kipini başlatır; Ctrl+F bul; F tam ekran; ? kısayollar.
+//    L bağ kipini başlatır; Ctrl+F üstteki aramayı açar; F tam ekran; ? kısayollar.
 //  - Salt okur (canEdit=false): kaydır / yakınlaştır / seç / bul / süz / aç; düzenleme yok.
 // ============================================================================
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import '../../styles/motion-docmap.css'
 import { useLang } from '../../context/LanguageContext.jsx'
+import { cloudAddress } from '../../utils/cloudDocument.js'
 import { Button, SkeletonRows } from '../ui/index.js'
 import EmptyIllustration from '../ui/EmptyIllustration.jsx'
 import ReasonModal from '../common/ReasonModal.jsx'
-import { IconClose } from '../common/Icons.jsx'
+import { IconClose, IconMore } from '../common/Icons.jsx'
 import { matrixTarget, orphanReportTarget, workbenchTarget } from '../../utils/docLinkTargets.js'
 import { prefersReducedMotion } from '../../utils/motion.js'
 import { emitNotice } from '../../utils/notify.js'
@@ -49,19 +51,24 @@ import {
   NODE_H,
   NODE_W,
   boundsOf,
+  bowPath,
   chainOf,
   edgePath,
   layoutDocuments,
   nodeRect,
+  overlapsAny,
   placeNew,
   screenToWorld,
   worldToScreen,
   zoomAt,
 } from './engine/index.js'
 import {
-  MINIMAP_BOX,
+  CORNER_BOX,
+  ZOOM_BOX,
   centerOn,
+  DRAG_THRESHOLD,
   dropOptions,
+  fitCards,
   fitViewSafe,
   focusOrder,
   gridPattern,
@@ -69,17 +76,29 @@ import {
   isArrowKey,
   isPendingLink,
   isZoomWheel,
+  LABEL_H,
+  labelPoint,
+  leastCovering,
+  linkLabel,
   linkOptions,
+  reversedVerification,
   linkTargets,
   localPoint,
   mapCaption,
   moveByKey,
   navigateTo,
   nextCandidate,
+  openingView,
   pastThreshold,
+  pillWidth,
+  placeLabels,
+  spreadBows,
+  TOUCH_DRAG_THRESHOLD,
   samePositions,
   statusLine,
   unionBox,
+  viewPlace,
+  edgePan,
   wheelFactor,
   wheelPan,
 } from './mapMath.js'
@@ -100,6 +119,9 @@ import {
   rectFrom,
   resizedAnn,
   frameMembers,
+  framesUnder,
+  settleOutside,
+  slotsInFrame,
   drawFrameRect,
   searchMatches,
   settle,
@@ -108,6 +130,8 @@ import {
   toggleIn,
 } from './mapTools.js'
 import { buildMapSvg, saveBlob, svgToPng } from './exportMap.js'
+import { coveringCards } from './mapCover.js'
+import { useThemeTraits } from '../../utils/themeTraits.js'
 import { mapLinksCsv, mapSnapshot, scopeMap } from './mapExchange.js'
 import { assertRasterSize, mapColors, printMap } from './mapOutput.js'
 import MapExportDialog from './MapExportDialog.jsx'
@@ -116,45 +140,64 @@ import { useMapFilter } from './useMapFilter.js'
 import MapNode from './MapNode.jsx'
 import { approvalBadgeOf } from './approvalBadge.js'
 import { useDocumentPresence } from '../spec/useDocumentPresence.js'
-import MapEdge from './MapEdge.jsx'
+import { usePageShortcuts } from '../shell/shortcuts.js'
+import MapEdge, { labelPlace } from './MapEdge.jsx'
 import MapImpact from './MapImpact.jsx'
 import { documentMenus } from '../../i18n/documentMenus.js'
 import MapArrival from './MapArrival.jsx'
 import { mapImpact } from './mapImpact.js'
 import MapAnnotation from './MapAnnotation.jsx'
 import FrameDeck from './FrameDeck.jsx'
-import { deckPositions, useFrameDecks } from './useFrameDecks.js'
+import { diveIntoDeck, useCardSlide } from '../../utils/cardMotion.js'
+import { deckPositions, useFoldedFrames, useFrameDecks } from './useFrameDecks.js'
 import { useMapMotion } from './useMapMotion.js'
 import { linkHit } from './mapPorts.js'
 import MapRubber from './MapRubber.jsx'
-import { mapModifier, remainingCharacters } from './mapText.js'
+import { codeOf, mapModifier, remainingCharacters } from './mapText.js'
 import MapToolbar from './MapToolbar.jsx'
 import MapMinimap from './MapMinimap.jsx'
+import MapZoom from './MapZoom.jsx'
 import { docName, relationLabel } from '../../utils/documentRelations.js'
 import KindPicker from './KindPicker.jsx'
 import LinkPopover from './LinkPopover.jsx'
 import MapContextMenu from './MapContextMenu.jsx'
 import MapFilter from './MapFilter.jsx'
-import MapSearch from './MapSearch.jsx'
+import { useMapFinder } from './mapFinder.js'
 import LinksPanel from './LinksPanel.jsx'
 import ShortcutSheet from './ShortcutSheet.jsx'
 import DuplicateDialog from './DuplicateDialog.jsx'
+import { windowTitle } from '../../utils/uiHeading.js'
 
 const DEFAULT_VIEWPORT = { w: 960, h: 560 }
 const GLIDE_MS = 320
 const ZOOM_STEP = 1.2
 const MINIMAP_MIN_DOCS = 4
+/** Harita ipucunun en geniş hâli (ekran px); yazı burada iki satırdır. */
+const TIP_BOX = { w: 368, h: 58 }
 // Düz tekerlek bu kadar süre içinde tuvalle etkileşilmişse haritayı kaydırır (yoksa sayfa kayar).
 const HINT_MS = 2600
+// Bundan kısa çizim (ekran px) çerçeve oluşturmaz.
+const MIN_DRAW_PX = 24
+// Dar ekranda küçük harita kartların üstünü örter.
+const MINIMAP_MIN_W = 370
 const OPEN_HINT_PREF = 'dmOpenHintSeen'
+const VIEW_PREF = 'dmView:'
 const FLASH_MS = 1800
-const PANEL_W = 392
+// Bağlantı listesinin genişliği (LinksPanel.jsx) ve kenar boşluğu: ortalanan bağ listenin solunda kalır.
+const LINKS_ROOM = 332
 const ORIGIN = { x: 0, y: 0 }
 const NO_SEL = { ids: new Set(), primary: null }
 const NO_GUIDES = []
 
+// Bağ seçim penceresinin iki ucunu değiştirir.
+const flipped = (p) => ({
+  ...p,
+  fromId: p.toId,
+  toId: p.fromId,
+  fromPort: p.port,
+  port: p.fromPort,
+})
 const nameOf = (d) => (d ? d.title || d.code || '' : '')
-const codeOf = (d) => (d ? d.shortCode || d.code || d.title || '' : '')
 // K1-F8: <select> ve listbox / combobox / option rollerinde harfler (ör. "f") seçenek aramasıdır;
 // kısayollar bunları yazma hedefi sayar.
 const TYPEAHEAD_ROLES = '[role="listbox"],[role="combobox"],[role="option"]'
@@ -188,6 +231,10 @@ const stepLabel = (s) =>
       ? s.what
       : STEP_LABEL[s.type]
 
+// Geçmişteki konumda alan yoksa "hiçbir çerçevenin dışında değil" demektir: geri alırken silinir.
+const withOutside = (m) =>
+  new Map([...m].map(([id, p]) => [id, { ...p, outsideFrames: p.outsideFrames || [] }]))
+
 // The application provider already remounts on permission changes. Also isolate
 // direct project/reader switches while the next map request is still pending.
 export default function DocumentMap(props) {
@@ -195,7 +242,9 @@ export default function DocumentMap(props) {
 }
 
 function ProjectMap({
+  reading,
   toolbarHost = null,
+  hasCreateMenu = false,
   projectId,
   projectName = '',
   canManage = false,
@@ -203,8 +252,13 @@ function ProjectMap({
   onNavigate,
   onCreate,
   onProps,
+  canOpenProperties,
   onDelete,
+  canDelete = () => true,
+  // Doküman kimliği -> sahibi. Harita yanıtı sahibi taşımaz.
+  documentOwners = null,
   onChanged,
+  onLinked,
   queryFilter = null,
   onClearQuery,
   reloadKey = 0,
@@ -214,9 +268,19 @@ function ProjectMap({
   demoAccount,
   // U3: "İlk adımlar"ın bağ adımı her basışta bu sayıyı artırır: harita bağ kurmayı anlatır.
   linkHelpKey = 0,
+  onRestoreSteps,
+  // Telefon: yakınlaştırma köşede değil araçlardadır; `pageMenu` sayfanın seyrek işlerini taşır.
+  compact = false,
+  pageMenu = null,
+  // Tuvalin altındaki sayfa satırı ("Dokümansız Maddeler") ve kapalıyken kapladığı yükseklik.
+  onFailed,
+  floorRef = null,
+  floor = 0,
 }) {
   const { t, lang } = useLang()
+  const { glass } = useThemeTraits()
   const labels = documentMenus(lang)
+  usePageShortcuts('docmap')
   const shelf = useDocumentShelf()
   const hasShelf = Boolean(shelf?.entries.length)
   const minimizedDocuments = hasShelf ? (
@@ -227,11 +291,19 @@ function ProjectMap({
       onClick={(e) => e.stopPropagation()}
       onKeyDown={(e) => e.stopPropagation()}
     >
-      <DocumentDock {...shelf} />
+      <DocumentDock {...shelf} reading={reading} />
     </div>
   ) : null
   const map = useDocumentMap({ projectId, reloadKey, placeHint })
   const { links, annotations, canEdit, status, movePositions } = map
+  useEffect(() => onFailed?.(status === 'error'), [onFailed, status])
+  // Geçici çizgi sunucu tarafından reddedilebilir. Yalnız bu kullanıcının kaydedilmiş bağlarını bildir.
+  const hasSavedLink =
+    status === 'ready' &&
+    links.some((link) => link.id && !isPendingLink(link) && link.createdBy === userId)
+  useEffect(() => {
+    if (hasSavedLink) onLinked?.()
+  }, [hasSavedLink, onLinked])
   const scene = useCoffeeScene({
     projectId,
     demoAccount,
@@ -242,9 +314,17 @@ function ProjectMap({
   const [drawing, setDrawing] = useState(false)
   const [preview, setPreview] = useState(null)
   const [carried, setCarried] = useState(null)
+  const frames = useMemo(() => annotations.filter((a) => a.kind === 'frame'), [annotations])
+  const [folded, setFolded] = useFoldedFrames(userId, projectId)
+  // Katlı çerçevenin gizli alanına bırakılmış kart, çerçeve açılınca yanında görünür.
   const positions = useMemo(
-    () => (carried ? new Map([...map.positions, ...carried]) : map.positions),
-    [map.positions, carried],
+    () =>
+      settleOutside(
+        carried ? new Map([...map.positions, ...carried]) : map.positions,
+        frames,
+        folded,
+      ),
+    [map.positions, carried, frames, folded],
   )
   const uid = useId().replace(/:/g, '')
 
@@ -252,6 +332,7 @@ function ProjectMap({
   const rootRef = useRef(null)
   const nodeEls = useRef(new Map())
   const annEls = useRef(new Map())
+  useCardSlide(nodeEls, positions, folded)
   const [viewport, setViewport] = useState(DEFAULT_VIEWPORT)
   const [view, setView] = useState({ x: 0, y: 0, k: 1 })
   const [sel, setSel] = useState(NO_SEL)
@@ -285,11 +366,15 @@ function ProjectMap({
   const [guides, setGuides] = useState(NO_GUIDES)
   const [marquee, setMarquee] = useState(null)
   const [menu, setMenu] = useState(null)
-  const [search, setSearch] = useState(null) // null | { q, i }
+  const [searchQuery, setSearchQuery] = useState('') // üstteki aramada yazılan
   const [flashId, setFlashId] = useState(null)
   const [filterAt, setFilterAt] = useState(null)
   const [helpAt, setHelpAt] = useState(null)
-  const [linksOpen, setLinksOpen] = useState(false)
+  const [linkList, setLinkList] = useState(() =>
+    placeHint?.showLinks ? placeHint.documentId : null,
+  )
+  // null closes the panel, an empty filter shows all project links.
+  const linksOpen = linkList !== null
   const [full, setFull] = useState(false)
   const dock = full ? null : toolbarHost
   const toolbarInset = dock ? 0 : undefined
@@ -311,8 +396,11 @@ function ProjectMap({
   linksRef.current = links
   const annRef = useRef(annotations)
   annRef.current = annotations
-  // Sığdırma mini haritanın altında blok bırakmasın (mini harita çiziliyorsa).
-  const minimapOnRef = useRef(false)
+  // Sağ alt köşede yüzen öğeler: sığdırma altlarında blok bırakmaz.
+  const cornerRef = useRef(null)
+  // Etiketlerin yeri ve yandan dolanan çizgilerin yanı kartlar dururken seçilir.
+  const spots = useRef({ seen: [], at: new Map() })
+  const bows = useRef(new Map())
   const linkingRef = useRef(linking)
   linkingRef.current = linking
   const selRef = useRef(sel)
@@ -322,6 +410,11 @@ function ProjectMap({
   const menuRef = useRef(menu)
   menuRef.current = menu
   const gesture = useRef(null)
+  // Kenarda kayma döngüsü ve sürüklenen kapağın tıklama sayılmaması.
+  const edgeLoop = useRef(0)
+  const dragRef = useRef(null)
+  const followRef = useRef(null)
+  const folderDragged = useRef(false)
   const space = useRef(false)
   const raf = useRef(0)
   const fitted = useRef(false)
@@ -338,7 +431,6 @@ function ProjectMap({
   const histGen = useRef(0)
   const alias = useRef(new Map())
   const pendingSelect = useRef(null)
-  const searchOpener = useRef(null)
   const apiFull = useRef(false)
   const flashTimer = useRef(0)
 
@@ -354,12 +446,13 @@ function ProjectMap({
     [documents, orderSeed],
   )
   const display = glide || positions
-  const frames = useMemo(() => annotations.filter((a) => a.kind === 'frame'), [annotations])
   const { groups, owners, lanes, visibleLinks, revealMembers, toggle, previewFold } = useFrameDecks(
     {
       edgeCache,
       projectId,
       userId,
+      folded,
+      setFolded,
       frames,
       positions: frames.length ? frozen || positions : null,
       byId,
@@ -371,6 +464,40 @@ function ProjectMap({
     [allIds, owners],
   )
   const projected = useMemo(() => deckPositions(display, owners), [display, owners])
+  // Katlı çerçevenin gizli alanı boş yer sayılır: oraya konan kart içine girmez, dışarıda kalır.
+  // Kapağın altındaki kartların kendi kaydı değişmez.
+  const besideFolded = (entries) => {
+    const closed = frames.filter((f) => groups.get(f.id)?.folded)
+    return [...entries].map(([id, p]) => [
+      id,
+      {
+        x: p.x,
+        y: p.y,
+        outsideFrames: owners.has(id)
+          ? posRef.current.get(id)?.outsideFrames || []
+          : framesUnder(p, closed),
+      },
+    ])
+  }
+  const placeFree = (near) => {
+    const [[, p]] = besideFolded([['new', placeNew(posRef.current, near)]])
+    return p.outsideFrames.length ? p : { x: p.x, y: p.y }
+  }
+  // Düzenleme başlarken yana çekilmiş kartların görünen yeri kalıcı olur (sürüklerken zıplamasınlar).
+  // `frameId` taşınacak ya da boyu değişecek çerçevedir: kartlar onun için yeniden sıradan kart olur.
+  const keepSettled = (frameId) => {
+    const entries = []
+    for (const [id, p] of posRef.current) {
+      const marked = p.outsideFrames?.includes(frameId)
+      if (!marked && p === map.positions.get(id)) continue
+      entries.push([
+        id,
+        { ...p, outsideFrames: (p.outsideFrames || []).filter((f) => f !== frameId) },
+      ])
+    }
+    movePositions(entries)
+  }
+  const [dropDeck, setDropDeck] = useState(null)
   const pendingFocus = useRef(null)
   useLayoutEffect(() => {
     if (!pendingFocus.current) return
@@ -385,15 +512,26 @@ function ProjectMap({
     setSel((s) => (s.ids.size === 1 && s.ids.has(id) ? s : { ids: new Set([id]), primary: id }))
   }, [])
   const clearSel = useCallback(() => setSel((s) => (s.ids.size ? NO_SEL : s)), [])
+  // Kapanan çerçevenin içinde kalan ya da silinen belge seçili kalmaz (sayı ve grup işlemi doğru olsun).
   useLayoutEffect(() => {
-    if (!owners.size || !sel.ids.size) return
-    const visible = [...sel.ids].filter((id) => !owners.has(id))
-    if (visible.length !== sel.ids.size)
+    if (status !== 'ready' || !sel.ids.size) return
+    const visible = [...sel.ids].filter((id) => byId.has(id) && !owners.has(id))
+    const primaryGone = sel.primary && !visible.includes(sel.primary)
+    if (visible.length !== sel.ids.size || primaryGone)
       setSel({
         ids: new Set(visible),
-        primary: owners.has(sel.primary) ? visible[0] || null : sel.primary,
+        primary: primaryGone ? visible[0] || null : sel.primary,
       })
-  }, [owners, sel])
+  }, [status, byId, owners, sel])
+  // Kendisi ya da ucundaki belge silinen bağın paneli ve tür seçimi de kapanır.
+  useLayoutEffect(() => {
+    if (status !== 'ready') return
+    const open = edgePop && links.find((l) => l.id === map.resolveId(edgePop))
+    if (edgePop && !(byId.has(open?.fromDocumentId) && byId.has(open?.toDocumentId)))
+      setEdgePop(null)
+    if (picker && ![picker.fromId, picker.toId].every((id) => !id || byId.has(id))) setPicker(null)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [status, byId, links, edgePop, picker])
 
   // --- Görünüm alanı ölçüsü (ResizeObserver; jsdom'da varsayılan) -----------------------------
   const ready = status === 'ready' && documents.length > 0
@@ -422,34 +560,102 @@ function ProjectMap({
     return () => ro.disconnect()
   }, [ready])
 
+  // Cam düzende tuvalin kutusu çizilmez ve kırpılmaz (theme-modern-glass.css): ilk kart üst satırın
+  // hemen altında başlar, sonuncusu sayfanın alt çizgisinde biter.
+  const loose = glass && Boolean(dock) && !hasShelf
+  const openRoom = useCallback(() => {
+    const canvas = loose && rootRef.current?.getBoundingClientRect()
+    if (!canvas?.height) return {}
+    const row = floorRef?.current?.getBoundingClientRect()
+    return {
+      start: 0,
+      spill: floor + 12,
+      floor: row?.width ? row.right - canvas.left : 0,
+      side: canvas.left,
+    }
+  }, [loose, floor, floorRef])
   const fitNodes = useCallback(
-    (nodes) =>
-      fitViewSafe(
+    (nodes, labels) =>
+      fitCards(
         boundsOf(nodes),
         hasShelf ? { ...vpRef.current, h: Math.max(1, vpRef.current.h - 60) } : vpRef.current,
-        {
-          minimap: minimapOnRef.current ? MINIMAP_BOX : null,
-          top: toolbarInset,
-        },
+        { top: toolbarInset, corner: cornerRef.current, ...openRoom(), labels },
       ),
-    [toolbarInset, hasShelf],
+    [toolbarInset, hasShelf, openRoom],
   )
 
-  const fit = useCallback(() => {
-    const nodes = [...deckPositions(posRef.current, owners)].map(([id, p]) => ({ id, ...p }))
+  const cardNodes = useCallback(
+    () => [...deckPositions(posRef.current, owners)].map(([id, p]) => ({ id, ...p })),
+    [owners],
+  )
+  const labelBounds = () =>
+    boundsOf(
+      Array.from(spots.current.at.values(), ({ x, y, w }) => ({
+        x: x - w / 2,
+        y: y - LABEL_H / 2,
+        w,
+        h: LABEL_H,
+      })),
+    )
+  const wholeMap = useCallback(() => {
+    const nodes = cardNodes()
     for (const a of annRef.current) {
       if (groups.get(a.id)?.folded) continue
       nodes.push({ id: a.id, x: a.x, y: a.y, w: a.w, h: a.h })
     }
-    setView(fitNodes(nodes))
-  }, [fitNodes, owners, groups])
+    return fitNodes(nodes, labelBounds())
+  }, [cardNodes, fitNodes, groups])
+  const fit = useCallback(() => setView(wholeMap()), [wholeMap])
 
-  // İlk yüklemede her şey görünsün.
+  // İlk yüklemede her şey görünsün. Yazılar okunmayacaksa kişinin son baktığı yer açılır.
+  // Üstteki şeritler geç gelip tuvali kısaltırsa, kişi sayfaya dokunana kadar yeniden hesaplanır.
+  const opening = useRef(null)
+  const openedAt = useRef(null)
+  const opened = useRef(null)
   useEffect(() => {
-    if (!ready || fitted.current) return
+    const settle = () => {
+      opening.current = null
+    }
+    const events = ['pointerdown', 'keydown', 'wheel']
+    for (const type of events)
+      window.addEventListener(type, settle, { capture: true, passive: true })
+    return () => {
+      for (const type of events) window.removeEventListener(type, settle, { capture: true })
+    }
+  }, [])
+  useEffect(() => {
+    const again =
+      opening.current && opening.current === viewRef.current && openedAt.current !== viewport
+    if (!ready || (fitted.current && !again)) return
     fitted.current = true
-    fit()
-  }, [ready, fit])
+    openedAt.current = viewport
+    const next = openingView(wholeMap(), cardNodes(), vpRef.current, {
+      last: userId ? readPref(userId, VIEW_PREF + projectId, null) : null,
+      first: order[0],
+      top: toolbarInset,
+      ...openRoom(),
+      labels: labelBounds(),
+    })
+    // Aynı adımda bir dokümanı öne getiren işlem bu görünümden başlasın.
+    viewRef.current = next
+    opening.current = next
+    opened.current = next
+    setView(next)
+  }, [ready, wholeMap, cardNodes, order, toolbarInset, openRoom, userId, projectId, viewport])
+  // Kişinin baktığı yer haritadan ayrılırken saklanır. Haritayı hiç oynatmadıysa saklanacak yer yoktur:
+  // sonraki açılış pencerenin o günkü boyuna göre yeniden kurulur.
+  useEffect(() => {
+    if (!userId) return undefined
+    const save = () => {
+      if (fitted.current && viewRef.current !== opened.current)
+        writePref(userId, VIEW_PREF + projectId, viewPlace(viewRef.current, vpRef.current))
+    }
+    window.addEventListener('pagehide', save)
+    return () => {
+      window.removeEventListener('pagehide', save)
+      save()
+    }
+  }, [userId, projectId])
 
   /** Bloğu (görünmüyorsa) ortaya alır. */
   const reveal = useCallback((id, force = false) => {
@@ -532,27 +738,31 @@ function ProjectMap({
   )
   // İpucu ilk seçimde görünür; seçim kalkınca bir daha gösterilmez.
   const openHintFor = useRef(null)
+  const tipSpot = useRef(null)
   useEffect(() => {
     if (openHintSeen) return
     if (selectedId) openHintFor.current = selectedId
     else if (openHintFor.current) markOpenHintSeen()
   }, [selectedId, openHintSeen, markOpenHintSeen])
 
-  // --- U3: bağ kurmayı anlatan ipucu; ilk (ya da seçili) blok seçilip odaklanır, L hemen çalışır --
+  // --- U3: bağ kurmayı anlatan ipucu; seçili ya da kullanıcının kendi bloğu seçilip odaklanır, L hemen
+  // çalışır. Başkasının dokümanı kendiliğinden seçilmez.
   const [linkTip, setLinkTip] = useState(false)
+  const ownDocumentId =
+    documents.find((d) => userId && documentOwners?.get(d.id) === userId)?.id || null
   const linkHelpSeen = useRef(0)
   useEffect(() => {
     if (!linkHelpKey || !ready || linkHelpSeen.current === linkHelpKey) return
     linkHelpSeen.current = linkHelpKey
     setLinkTip(true)
     if (documents.length < 2) return
-    const id = selRef.current.primary || order[0] || allIds[0]
+    const id = selRef.current.primary || ownDocumentId
     if (!id) return
     if (revealMembers(new Set([id]))) pendingFocus.current = id
     selectOnly(id)
     reveal(id)
     nodeEls.current.get(id)?.focus({ preventScroll: true })
-  }, [linkHelpKey, ready, documents.length, order, allIds, selectOnly, reveal, revealMembers])
+  }, [linkHelpKey, ready, documents.length, ownDocumentId, selectOnly, reveal, revealMembers])
   useEffect(() => {
     if (linking) setLinkTip(false)
   }, [linking])
@@ -649,7 +859,7 @@ function ProjectMap({
     switch (step.type) {
       case 'move': {
         // Silinmiş belge konum kaydını tümden reddettirir (404): yalnız var olan belgeler taşınır.
-        const to = onlyExisting(fwd ? step.after : step.before)
+        const to = withOutside(onlyExisting(fwd ? step.after : step.before))
         const from = onlyExisting(fwd ? step.before : step.after)
         if (!to.size) return 'gone'
         map.flush()
@@ -699,7 +909,7 @@ function ProjectMap({
             rid(step.id),
             fwd ? step.after : step.before,
             fwd ? step.before : step.after,
-            onlyExisting(fwd ? step.groupAfter : step.groupBefore),
+            withOutside(onlyExisting(fwd ? step.groupAfter : step.groupBefore)),
             onlyExisting(fwd ? step.groupBefore : step.groupAfter),
           )
         return map.updateAnnotation(rid(step.id), fwd ? step.after : step.before)
@@ -707,8 +917,20 @@ function ProjectMap({
       case 'annDel': {
         const create = step.type === 'annAdd' ? fwd : !fwd
         if (create) {
+          const old = rid(step.id)
           const a = await map.createAnnotation(step.body)
-          if (a) alias.current.set(step.id, a.id)
+          if (a) {
+            alias.current.set(step.id, a.id)
+            // Geri gelen çerçevenin kimliği yenidir: dışında bırakılmış kartlar yine dışında kalır.
+            movePositions(
+              [...posRef.current]
+                .filter(([, p]) => p.outsideFrames?.includes(old))
+                .map(([id, p]) => [
+                  id,
+                  { ...p, outsideFrames: p.outsideFrames.map((f) => (f === old ? a.id : f)) },
+                ]),
+            )
+          }
           return Boolean(a)
         }
         if (annGone(step.id)) return 'gone'
@@ -755,15 +977,24 @@ function ProjectMap({
   // Otomatik düzen son konumlara sığdırarak biter (kayma sürerken "Sığdır" da son konumları kullanır:
   // posRef kaydedilen konumlardır, ekrandaki ara kareler değil).
   const arrange = () => {
-    const before = new Map(positions)
-    const next = layoutDocuments(documents, links)
+    // Katlı çerçevelerin içi olduğu gibi kalır, kapakları da dolu yer sayılır.
+    const visible = documents.filter((d) => !owners.has(d.id))
+    const before = new Map([...positions].filter(([id]) => !owners.has(id)))
+    const decks = [...groups.values()].filter((g) => g.folded).map((g) => g.at)
+    const laid = layoutDocuments(visible, links)
+    for (const [id, p] of decks.length ? [...laid] : [])
+      if (overlapsAny(p, decks))
+        laid.set(
+          id,
+          placeNew([...decks, ...[...laid].filter(([k]) => k !== id).map(([, o]) => o)], p),
+        )
+    const next = new Map(besideFolded(laid))
     if (!samePositions(before, next)) {
       movePositions(next)
       glideTo(before, next)
       setOrderSeed((n) => n + 1)
       pushHistory({ type: 'move', glide: true, before, after: next })
-      const nodes = [...next.entries()].map(([id, p]) => ({ id, ...p }))
-      setView(fitNodes(nodes))
+      setView(fitNodes([...deckPositions(new Map([...positions, ...next]), owners).values()]))
     }
     announce(t('dmap.arrange.done'))
   }
@@ -844,51 +1075,108 @@ function ProjectMap({
     const m = new Map()
     for (const d of documents) {
       const s = statusLine(d, links, byId)
+      const stage = stageText(stageOf(d), t)
+      const host = d.cloudUrl && (cloudAddress(d.cloudUrl)?.host || t('spec.cloud.invalid'))
+      const detail =
+        host && s.short !== 'dmap.shortSuspect' ? host : s.key && t(s.short || s.key, s.params)
       m.set(d.id, {
         tone: s.tone,
-        text: s.key ? t(s.key, s.params) : stageText(stageOf(d), t),
-        short: s.key === 'dmap.status.suspect' ? t('dmap.shortSuspect', s.params) : null,
+        text: host || [stage, s.key && t(s.key, s.params)].filter(Boolean).join(' · '),
+        lead: detail && !host ? stage : '',
+        short: detail || stage,
       })
     }
     return m
   }, [documents, links, byId, t])
+  // Bağı yalnız kaynak dokümanın sahibi kurar, değiştirir ve kaldırır. Başkasının dokümanından
+  // başlatılan bağ kişinin kendi dokümanından kurulur. Sahip bilinmiyorsa kararı sunucu verir.
+  const foreign = useMemo(() => {
+    const out = new Set()
+    for (const { id } of documents) {
+      const owner = documentOwners?.get(id)
+      if (owner !== undefined && owner !== userId) out.add(id)
+    }
+    return out
+  }, [documents, documentOwners, userId])
+  // Onaydaki ya da onaylı dokümanın bağları da kilitlidir.
+  const lockedDocs = useMemo(
+    () => new Set(documents.filter((d) => d.locked).map((d) => d.id)),
+    [documents],
+  )
+  const canBeSource = useCallback(
+    (id) => !foreign.has(id) && !lockedDocs.has(id),
+    [foreign, lockedDocs],
+  )
+  const sourceReason = (...ids) =>
+    ids.some((id) => lockedDocs.has(id) && !foreign.has(id)) ? 'locked' : 'owner'
+  const dropInfo = (from, to) => {
+    const info = dropOptions(linksRef.current, from, to, canBeSource)
+    return info.reason === 'owner' ? { ...info, reason: sourceReason(from, to) } : info
+  }
+  const canStartLink = (id) => canBeSource(id) || order.some(canBeSource)
+  const sayReason = (reason) => {
+    announce(t(`dmap.reason.${reason}`))
+    emitNotice(`dmap.reason.${reason}`, 'info')
+  }
   const linkFrom = linking?.fromId || null
   const targets = useMemo(() => {
     if (!linkFrom || !canEdit || !byId.has(linkFrom) || owners.has(linkFrom)) return null
-    return linkTargets(links, linkFrom, order)
-  }, [linkFrom, canEdit, byId, owners, order, links])
+    return linkTargets(links, linkFrom, order, canBeSource)
+  }, [linkFrom, canEdit, byId, owners, order, links, canBeSource])
   const hitNodes = useMemo(() => {
     if (!targets) return []
     const nodes = order.map((id) => ({ id, ...display.get(id) }))
     for (const group of groups.values()) if (group.count) nodes.push({ ...group.at, stack: true })
     return nodes
   }, [targets, order, display, groups])
-  const impactTrigger = useRef(null)
+  const impactClose = useRef(null)
   const [impact, setImpact] = useState(null)
   const canTrace = ready && selectedId && byId.has(selectedId) && !linking && !linksOpen
   const trace =
     canTrace && impact?.origin === selectedId && impact.byId === byId && impact.source === links
-      ? impact.trace
+      ? impact.traces[impact.direction]
       : null
   const showMinimap =
+    !compact &&
     documents.length >= MINIMAP_MIN_DOCS &&
-    (!hasShelf || viewport.w >= 490) &&
-    !linksOpen &&
-    (!canTrace || viewport.w >= (trace ? 600 : 370))
-  minimapOnRef.current = showMinimap
+    viewport.w >= (hasShelf ? 490 : MINIMAP_MIN_W) &&
+    viewport.h >= (linksOpen ? 440 : 240) &&
+    (!trace || viewport.w >= 600)
+  // Köşe grubu cam düzende araç çubuğunun sağ kenarına ve sayfanın alt çizgisine oturur (tuvalin
+  // görünmeyen 1 piksellik kenarlığı düşülür); tuvalin kutusu çiziliyse köşesinden 12 piksel içeridedir.
+  // Rafta doküman varken de köşesinden ayrılmaz; raf solda, köşe grubunun yanında biter.
+  const cornered = glass && Boolean(dock)
+  const cornerBottom = cornered ? -floor - 1 : hasShelf ? 72 : 12
+  const cornerHeight = compact
+    ? 0
+    : (showMinimap ? CORNER_BOX : ZOOM_BOX).h - (cornered ? floor : 0)
+  cornerRef.current = cornerHeight > 0 ? { w: CORNER_BOX.w, h: cornerHeight } : null
+  const showZoom = !compact && (!trace || viewport.w >= 600)
+  // Açılan paneller aynı kenarlara oturur: liste sağda köşe grubunun 12 piksel üstünde biter, iz
+  // solda tuvalin altına yaslanır; telefonda ikisi de tam genişliktedir.
+  const panelEdge = loose ? -1 : 12
+  const panelBottom = hasShelf ? 72 : panelEdge
+  const panelTop = full ? 70 : panelEdge
+  const listBottom = compact ? panelBottom : cornerBottom + (showMinimap ? CORNER_BOX : ZOOM_BOX).h
+  const panelWidth = compact && {
+    left: panelEdge,
+    right: panelEdge,
+    width: 'auto',
+    maxWidth: 'none',
+  }
   const arranging = Boolean(glide)
   // Fit only the active route, above the review and minimap. User panning
   // remains free until the panel or canvas actually changes size.
   useLayoutEffect(() => {
     if (!trace?.steps.size || arranging) return
-    const panel = impactTrigger.current?.closest('.dm-impact')
+    const panel = impactClose.current?.closest('.dm-impact')
     if (!panel) return
     let lastHeight
     const frameRoute = () => {
       const height = panel.offsetHeight
       if (height === lastHeight) return
       lastHeight = height
-      const bottom = Math.max(showMinimap ? MINIMAP_BOX.h : 0, height + 12 + (hasShelf ? 60 : 0))
+      const bottom = Math.max(cornerHeight, height + 12) + (hasShelf ? 60 : 0)
       const cards = [...trace.docs.keys()]
         .filter((id) => posRef.current.has(id))
         .map((id) => ({ id, ...posRef.current.get(id) }))
@@ -909,16 +1197,19 @@ function ProjectMap({
     const observer = new ResizeObserver(frameRoute)
     observer.observe(panel)
     return () => observer.disconnect()
-  }, [trace, viewport, showMinimap, toolbarInset, hasShelf, arranging, lang])
+  }, [trace, viewport, cornerHeight, toolbarInset, hasShelf, arranging, lang])
   useEffect(() => {
     if (!trace && impact) setImpact(null)
   }, [impact, trace])
   const toggleImpact = () => {
     if (!canTrace) return
     if (trace) return setImpact(null)
-    const next = mapImpact(selectedId, byId, links)
-    revealMembers(next.docs)
-    setImpact({ origin: selectedId, byId, source: links, trace: next })
+    const traces = {
+      down: mapImpact(selectedId, byId, links),
+      up: mapImpact(selectedId, byId, links, 'up'),
+    }
+    revealMembers(traces.down.docs)
+    setImpact({ origin: selectedId, byId, source: links, traces, direction: 'down' })
   }
   // Zincir vurgusu (madde 14): tek blok seçiliyken.
   const chain = useMemo(
@@ -927,8 +1218,8 @@ function ProjectMap({
   )
   // Süzgeçler (madde 6, 17) ve arama (madde 3): soluklaşan bloklar / bağlar.
   const matches = useMemo(
-    () => (search?.q ? searchMatches(documents, allIds, search.q) : []),
-    [search?.q, documents, allIds],
+    () => searchMatches(documents, allIds, searchQuery),
+    [searchQuery, documents, allIds],
   )
   const faded = useMemo(() => {
     const docs = new Set()
@@ -944,12 +1235,12 @@ function ProjectMap({
     for (const l of links)
       if (filter.kinds.has(l.kind) || docs.has(l.fromDocumentId) || docs.has(l.toDocumentId))
         linkIds.add(l.id)
-    if (search?.q?.trim()) {
+    if (searchQuery.trim()) {
       const hit = new Set(matches)
       for (const d of documents) if (!hit.has(d.id)) docs.add(d.id)
     }
     return { docs, links: linkIds }
-  }, [documents, links, filter, queryFilter, search?.q, matches])
+  }, [documents, links, filter, queryFilter, searchQuery, matches])
   const motion = useMapMotion(
     selectedId,
     trace,
@@ -972,16 +1263,22 @@ function ProjectMap({
   const nodeText = useMemo(() => {
     const m = new Map()
     for (const d of documents) {
-      const approval = d.milestone ? null : approvalBadgeOf(d.approval, t)
+      const approval = d.cloudUrl || d.milestone ? null : approvalBadgeOf(d.approval, t)
       const caption = mapCaption(d, t)
       const aria = t('dmap.node.aria', {
         title: nameOf(d),
-        status: stageText(stageOf(d), t).toLocaleLowerCase(locale),
+        status: d.cloudUrl
+          ? t('spec.cloud.open')
+          : stageText(stageOf(d), t).toLocaleLowerCase(locale),
         items: caption.label,
         links: linkCounts.get(d.id) || 0,
       })
       m.set(d.id, {
-        aria: [aria, approval?.text, t('dmap.version', { label: documentVersion(d) })]
+        aria: [
+          aria,
+          approval?.text,
+          !d.cloudUrl && t('dmap.version', { label: documentVersion(d) }),
+        ]
           .filter(Boolean)
           .join(' · '),
         caption,
@@ -1042,15 +1339,84 @@ function ProjectMap({
   }, [links])
   // Bağ yolu bağ başına önbellekte: uçların konum nesneleri, şerit ve engel listesi aynıysa aynı
   // nesne döner (MapEdge memo'su kaydırma/sürükleme karelerinde yeniden çizmez).
-  const geoOf = (l) => {
+  const routeOf = (l) => {
     const a = owners.get(l.fromDocumentId)?.at || display.get(l.fromDocumentId)
     const b = owners.get(l.toDocumentId)?.at || display.get(l.toDocumentId)
     const lane = lanes.get(l.id) || 0
+    const bow = bows.current.get(l.id)
     const c = edgeCache.current.get(l.id)
-    if (c && c.a === a && c.b === b && c.lane === lane && c.obs === obstacles) return c.ep
-    const ep = edgePath(nodeRect(a || ORIGIN), nodeRect(b || ORIGIN), obstacles, { lane })
-    edgeCache.current.set(l.id, { a, b, lane, obs: obstacles, ep })
-    return ep
+    const same = c && c.a === a && c.b === b && c.lane === lane && c.obs === obstacles
+    if (same && c.bow === bow) return c
+    const from = nodeRect(a || ORIGIN)
+    const to = nodeRect(b || ORIGIN)
+    const base = same ? c.base : edgePath(from, to, obstacles, { lane })
+    const around = bow && base.fromPort === base.toPort && bowPath(from, to, obstacles, bow)
+    const route = { a, b, lane, bow, obs: obstacles, from, to, base, ep: around || base }
+    edgeCache.current.set(l.id, route)
+    return route
+  }
+  const geoOf = (l) => routeOf(l).ep
+  // Sürüklerken yer aranmaz: çizgi yanını, etiket çizgi üzerindeki payını korur.
+  if (!dragIds && !glide) {
+    const shown = visibleLinks.filter((l) => byId.has(l.fromDocumentId) && byId.has(l.toDocumentId))
+    const seen = [lang, compact, obstacles, ...shown.flatMap((l) => [l, routeOf(l).base])]
+    const last = spots.current.seen
+    if (seen.length !== last.length || seen.some((value, i) => value !== last[i])) {
+      const labels = shown.map((l) => {
+        const { name, percent, text } = linkLabel(l, relationLabel(t, l), lang)
+        return {
+          id: l.id,
+          w: pillWidth(text, l.suspect > 0),
+          short: name && percent ? pillWidth(percent, l.suspect > 0) : 0,
+          left: l.missingRules?.length ? 20 : 0,
+        }
+      })
+      // Telefonda kavis dar kalır, etiketi kartların arasına iner.
+      const routes = shown.map((l, i) => {
+        const { base, from, to, lane } = routeOf(l)
+        return { id: l.id, ep: base, from, to, lane, w: compact ? 0 : labels[i].w }
+      })
+      bows.current = spreadBows(routes, obstacles || [])
+      spots.current = {
+        seen,
+        at: placeLabels(
+          shown.map((l, i) => ({ ...labels[i], ep: geoOf(l) })),
+          obstacles || [],
+        ),
+      }
+    }
+  }
+  // Yolu değişmeyen bağın etiketi de aynı nesnedir: sürükleme karesinde öbür bağlar yeniden çizilmez.
+  const spotOf = (l) => {
+    const route = routeOf(l)
+    const { ep } = route
+    const spot = spots.current.at.get(l.id)
+    if (!spot) return ep.mid
+    if (spot.ep === ep) return spot
+    if (route.spot !== spot) {
+      route.spot = spot
+      route.label = { ...spot, ...labelPoint(ep, spot.t, spot.nudge) }
+    }
+    return route.label
+  }
+  // Saydam kart: altında yazı ya da çizgi kalan kart dolu çizilir. Kayma karelerinde son sonuç kalır.
+  const covered = useRef(null)
+  if (!glass) covered.current = null
+  else if (!glide) {
+    const lines = visibleLinks
+      .filter((l) => byId.has(l.fromDocumentId) && byId.has(l.toDocumentId))
+      .map((l) => {
+        const ep = geoOf(l)
+        return { ...ep, label: labelPlace(ep, l, Boolean(trace), spotOf(l)) }
+      })
+    const open = annotations.filter((a) => !groups.get(a.id)?.folded)
+    const closed = [...groups.values()].filter((g) => g.folded)
+    const places = new Map(closed.map((g) => [g.key, g.at]))
+    covered.current = coveringCards(
+      [...order, ...places.keys()],
+      new Map([...positions, ...places]),
+      { annotations: open, lines },
+    )
   }
   const pickEdge = useCallback((link) => {
     setPicker(null)
@@ -1096,6 +1462,23 @@ function ProjectMap({
     if (linkFrom && !targets) cancelLinking(false)
   }, [linkFrom, targets, cancelLinking])
 
+  // Kişi seçtiği kaynağın sahibi değilse pencere izin verilen yönde açılır.
+  const askKind = (pick) => setPicker(canBeSource(pick.fromId) ? pick : flipped(pick))
+
+  // The context menu and the L shortcut share one target selection mode.
+  const pickLinkTarget = (to, point) => {
+    if (!linking?.keyboard || !canEdit || !to || !targets?.has(to)) return
+    const info = dropInfo(linking.fromId, to)
+    if (!info.valid) {
+      sayReason(info.reason)
+      return
+    }
+    const p = posRef.current.get(to) || ORIGIN
+    const anchor = point ?? worldToScreen(viewRef.current, { x: p.x, y: p.y + NODE_H + 8 })
+    setLinking(null)
+    askKind({ mode: 'link', fromId: linking.fromId, toId: to, anchor })
+  }
+
   const finishLinkDrop = (fromId, pt, fromPort) => {
     const world = screenToWorld(viewRef.current, pt)
     setLinking(null)
@@ -1105,12 +1488,12 @@ function ProjectMap({
     const hover = hit?.id
     if (hover === fromId) return
     if (hover) {
-      const opts = dropOptions(linksRef.current, fromId, hover)
+      const opts = dropInfo(fromId, hover)
       if (!opts.valid) {
-        announce(t(`dmap.reason.${opts.reason}`))
+        sayReason(opts.reason)
         return
       }
-      setPicker({ mode: 'link', fromId, fromPort, toId: hover, anchor: pt, port: hit.port })
+      askKind({ mode: 'link', fromId, fromPort, toId: hover, anchor: pt, port: hit.port })
       return
     }
     if (canManage && onCreate) setPicker({ mode: 'create', fromId, fromPort, anchor: pt, world })
@@ -1118,7 +1501,8 @@ function ProjectMap({
 
   const toggleDeck = useCallback(
     (group) => {
-      if (gesture.current || drawing || linking || annEdit || glide) return false
+      if (folderDragged.current || gesture.current || drawing || linking || annEdit || glide)
+        return false
       clearHover()
       setMenu(null)
       setPicker(null)
@@ -1163,7 +1547,24 @@ function ProjectMap({
     setMenu({ mode: 'canvas', anchor: pt, world: screenToWorld(viewRef.current, pt) })
   }
 
+  /** Tarayıcı odaklanan kartı göstermek için tuvali kaydırırsa harita kayar, tuval yerinde kalır. */
+  const onCanvasScroll = (e) => {
+    const root = rootRef.current
+    const { scrollLeft: x, scrollTop: y } = root
+    if (e.target !== root || (!x && !y)) return
+    root.scrollLeft = 0
+    root.scrollTop = 0
+    const focused = document.activeElement?.closest('[data-node-id],[data-ann-id],[data-edge-id]')
+    if (focused?.dataset.nodeId) reveal(focused.dataset.nodeId)
+    else if (focused) setView((v) => ({ ...v, x: v.x - x, y: v.y - y }))
+  }
+
   const onContextMenu = (e) => {
+    // Sürüklerken sağ tık menü açmaz; sürükleme sürer.
+    if (gesture.current?.started && gesture.current.type !== 'link') {
+      e.preventDefault()
+      return
+    }
     if (
       e.shiftKey ||
       e.defaultPrevented ||
@@ -1193,10 +1594,13 @@ function ProjectMap({
   }
 
   /** Taşıma sürüklemesinin bitişi: geçmişe adım + durum temizliği. */
-  const finishNodeDrag = (g) => {
+  const finishNodeDrag = (g, cancelled) => {
     setDragIds(null)
+    setDropDeck(null)
     setFrozen(null)
     setGuides(NO_GUIDES)
+    // Yarıda kesilen taşıma (Escape, sistemin aldığı dokunma) kartı bırakmaz, yerine döndürür.
+    if (cancelled) return movePositions(withOutside(g.startPos))
     const after = new Map()
     let moved = false
     for (const [id, p] of g.startPos) {
@@ -1204,7 +1608,57 @@ function ProjectMap({
       if (now) after.set(id, now)
       if (now && (now.x !== p.x || now.y !== p.y)) moved = true
     }
-    if (moved) pushHistory({ type: 'move', before: g.startPos, after })
+    if (!moved) return
+    const deck = groups.get(g.deck)
+    if (deck) {
+      diveIntoDeck(
+        [...g.startPos.keys()].map((id) => nodeEls.current.get(id)),
+        annEls.current.get(deck.frame.id)?.closest('.dm-deck') ||
+          rootRef.current?.querySelector(`[data-testid="dm-fold-${deck.frame.id}"]`),
+      )
+      dropIntoDeck(deck, g)
+    } else pushHistory({ type: 'move', before: g.startPos, after })
+  }
+
+  /** Katlı çerçevenin üstüne bırakılan kartlar içine girer; yer yoksa çerçeve aşağı uzar. */
+  const dropIntoDeck = ({ frame }, g) => {
+    const now = posRef.current
+    const { placed, h } = slotsInFrame(frame, [...g.startPos.keys()], now)
+    const grown = { ...frame, h }
+    const closed = frames.filter((f) => f.id !== frame.id && groups.get(f.id)?.folded)
+    const groupBefore = new Map(g.startPos)
+    const groupAfter = new Map()
+    for (const [id, p] of placed)
+      groupAfter.set(id, { ...p, outsideFrames: framesUnder(p, closed) })
+    // Uzayan çerçeve, altındaki yabancı kartları içine almaz.
+    const inside = h > frame.h ? frameMembers(frame, now) : null
+    if (inside)
+      for (const [id, p] of now) {
+        if (placed.has(id) || inside.has(id) || p.outsideFrames?.includes(frame.id)) continue
+        if (!framesUnder(p, [grown]).length) continue
+        groupBefore.set(id, p)
+        groupAfter.set(id, { ...p, outsideFrames: [...(p.outsideFrames || []), frame.id] })
+      }
+    const before = { x: frame.x, y: frame.y, w: frame.w, h: frame.h }
+    const after = { ...before, h }
+    // İçeri giren kart kapanır, odağı da onunla kaybolurdu: Ctrl+Z haritada çalışmaya devam etsin.
+    rootRef.current?.focus({ preventScroll: true })
+    announce(
+      t('dmap.live.intoFrame', { n: placed.size, name: frame.text || t('dmap.frame.default') }),
+    )
+    map.moveFrame(frame.id, after, before, groupAfter, groupBefore).then((ok) => {
+      if (ok)
+        pushHistory({
+          type: 'ann',
+          what: 'annMove',
+          id: frame.id,
+          before,
+          after,
+          groupBefore,
+          groupAfter,
+        })
+      else movePositions(withOutside(g.startPos))
+    })
   }
 
   const beginDrawing = () => {
@@ -1245,11 +1699,20 @@ function ProjectMap({
   }
   const onPointerDown = (e) => {
     if (e.button !== 0 && e.button !== 1) return
-    if (e.target?.closest?.('[data-dm-overlay]')) return
+    // Katlı çerçevenin kapağı düğmedir ama sürüklenince klasör gibi içindekilerle taşınır.
+    const deckId = canEdit && e.target?.closest?.('.dm-deck[data-folded]')?.dataset.deckId
+    if (!deckId && e.target?.closest?.('[data-dm-overlay]')) return
     const root = rootRef.current
     const rect = root.getBoundingClientRect()
     const pt = localPoint(e, rect)
     const touch = e.pointerType === 'touch'
+    if (linking?.keyboard && e.button === 0 && !space.current) {
+      e.preventDefault()
+      const target = e.target.closest?.('[data-node-id]')?.getAttribute('data-node-id')
+      if (!target || target === linking.fromId) cancelLinking()
+      else pickLinkTarget(target, pt)
+      return
+    }
     if (drawing && canEdit && e.button === 0) {
       if (gesture.current) return
       e.preventDefault()
@@ -1267,6 +1730,8 @@ function ProjectMap({
     }
     if (touch) {
       touches.current.set(e.pointerId, pt)
+      // Üçüncü parmak yeni hareket başlatmaz.
+      if (touches.current.size > 2) return
       if (touches.current.size === 2) {
         // İkinci parmak: süren hareket biter, kıstırma başlar.
         clearTimeout(pressTimer.current)
@@ -1292,6 +1757,22 @@ function ProjectMap({
     const additive = e.shiftKey || e.ctrlKey || e.metaKey
     setEdgePop(null)
     setMenu(null)
+    if (deckId && primary) {
+      const { frame } = groups.get(deckId)
+      gesture.current = {
+        type: 'ann',
+        rect,
+        id: deckId,
+        mode: 'move',
+        folder: true,
+        members: frameMembers(frame, posRef.current),
+        start: pt,
+        startAnn: { x: frame.x, y: frame.y, w: frame.w, h: frame.h },
+        started: false,
+        pointerId: e.pointerId,
+      }
+      return
+    }
     if (touch && primary) {
       const target = e.target
       clearTimeout(pressTimer.current)
@@ -1306,7 +1787,7 @@ function ProjectMap({
     if (fromPort && id && canEdit && primary) {
       e.preventDefault()
       if (!root.contains(document.activeElement)) root.focus({ preventScroll: true })
-      gesture.current = { type: 'link', rect, id, fromPort, pointerId: e.pointerId }
+      gesture.current = { type: 'link', rect, id, fromPort, start: pt, pointerId: e.pointerId }
       root.setPointerCapture?.(e.pointerId)
       setPicker(null)
       setLinking({
@@ -1396,6 +1877,7 @@ function ProjectMap({
       started: false,
       pointerId: e.pointerId,
       onNode: Boolean(id || annId),
+      nodeId: primary ? id : null,
     }
   }
 
@@ -1412,7 +1894,34 @@ function ProjectMap({
     }
     if (!g || g.type === 'pinch') return
     if (g.pointerId != null && g.pointerId !== e.pointerId) return
-    const pt = localPoint(e, g.rect)
+    g.last = localPoint(e, g.rect)
+    g.slack = e.pointerType === 'touch' ? TOUCH_DRAG_THRESHOLD : DRAG_THRESHOLD
+    dragTo(g)
+    if (g.started && !edgeLoop.current)
+      edgeLoop.current = requestAnimationFrame((time) => followRef.current(time))
+  }
+
+  // Kart, çerçeve ya da bağ kenara sürüklenince harita o yöne kayar.
+  const followEdge = (now) => {
+    const g = gesture.current
+    const last = edgeLoop.at
+    edgeLoop.current = 0
+    edgeLoop.at = 0
+    if (!g?.started || !['node', 'ann', 'link', 'draw'].includes(g.type)) return
+    const step = edgePan(g.start, g.last, vpRef.current)
+    if (!step.x && !step.y) return
+    const t = last ? Math.min(3, (now - last) / 16) : 1
+    const v = viewRef.current
+    viewRef.current = { ...v, x: v.x - step.x * t, y: v.y - step.y * t }
+    setView(viewRef.current)
+    dragRef.current(g)
+    edgeLoop.at = now
+    edgeLoop.current = requestAnimationFrame((time) => followRef.current(time))
+  }
+
+  const dragTo = (g) => {
+    let pt = g.last
+    if (!g.started && !pastThreshold(g.start, pt, g.slack)) return
     if (g.type === 'link') {
       const world = screenToWorld(viewRef.current, pt)
       const hit = linkHit(world, viewRef.current.k, hitNodes, targets)
@@ -1436,19 +1945,29 @@ function ProjectMap({
       return
     }
     if (!g.started) {
-      if (!pastThreshold(g.start, pt)) return
       g.started = true
       clearTimeout(pressTimer.current)
       rootRef.current?.setPointerCapture?.(g.pointerId)
+      g.grab = screenToWorld(viewRef.current, g.start)
       if (g.type === 'node') {
+        keepSettled()
         setFrozen(posRef.current)
         setDragIds(g.ids)
         // Hizalama adayları: taşınmayan bloklar (sürükleme boyunca sabit).
         g.others = []
         for (const [oid, p] of posRef.current) if (!g.ids.has(oid)) g.others.push(nodeRect(p))
-      } else if (g.type === 'pan') setPan('active')
+      } else if (g.type === 'ann') keepSettled(g.folder ? undefined : g.id)
+      else if (g.type === 'pan') setPan('active')
     }
     const k = viewRef.current.k
+    if (g.type === 'node' || g.type === 'ann') {
+      // Taşınan şey harita alanının dışına çıkmaz (panelin altında kaybolmasın). Ölçü tutulan dünya
+      // noktasıdır: harita kayınca ya da yakınlaşınca da işaretçinin altında kalır.
+      const { w, h } = vpRef.current
+      const inside = { x: Math.min(w, Math.max(0, pt.x)), y: Math.min(h, Math.max(0, pt.y)) }
+      const world = screenToWorld(viewRef.current, inside)
+      pt = { x: g.start.x + (world.x - g.grab.x) * k, y: g.start.y + (world.y - g.grab.y) * k }
+    }
     if (g.type === 'node') {
       const sp = g.startPos.get(g.id)
       const raw = {
@@ -1460,7 +1979,18 @@ function ProjectMap({
       const res = alignSnap(raw, g.others, k)
       const cur = posRef.current.get(g.id)
       if (!cur || cur.x !== res.x || cur.y !== res.y)
-        movePositions(groupMoved(g.startPos, res.x - sp.x, res.y - sp.y))
+        movePositions(besideFolded(groupMoved(g.startPos, res.x - sp.x, res.y - sp.y)))
+      const world = screenToWorld(viewRef.current, g.last)
+      const over = [...groups.values()].find(
+        ({ folded: closed, at }) =>
+          closed &&
+          world.x >= at.x &&
+          world.x <= at.x + NODE_W &&
+          world.y >= at.y &&
+          world.y <= at.y + NODE_H,
+      )
+      g.deck = over?.frame.id
+      setDropDeck(g.deck || null)
       const key = res.guides.map((x) => `${x.axis}${x.at}|${x.from}|${x.to}`).join(';')
       if (key !== g.guideKey) {
         g.guideKey = key
@@ -1475,9 +2005,12 @@ function ProjectMap({
           ? resizedAnn(g.startAnn, g.start, pt, k, g.direction)
           : movedAnn(g.startAnn, g.start, pt, k)
       g.patch = patch
-      if (g.members?.size) {
+      if (g.folder) {
+        g.groupAfter = folderMoved(g, patch)
+        setCarried(g.groupAfter)
+      } else if (g.members?.size) {
         g.groupAfter = new Map(
-          groupMoved(g.members, patch.x - g.startAnn.x, patch.y - g.startAnn.y),
+          besideFolded(groupMoved(g.members, patch.x - g.startAnn.x, patch.y - g.startAnn.y)),
         )
         setCarried(g.groupAfter)
       }
@@ -1493,12 +2026,68 @@ function ProjectMap({
     }
   }
 
+  dragRef.current = dragTo
+  followRef.current = followEdge
+  useEffect(() => () => cancelAnimationFrame(edgeLoop.current), [])
+
+  /** Taşınan katlı çerçeve: içindekiler birlikte gider, altında kalan kartlar dışarıda kalır. */
+  const folderMoved = (g, { x, y }) => {
+    const closed = frames.filter((f) => f.id !== g.id && groups.get(f.id)?.folded)
+    const ids = new Set(closed.map((f) => f.id))
+    const moved = new Map()
+    for (const [id, p] of groupMoved(g.members, x - g.startAnn.x, y - g.startAnn.y)) {
+      const kept = (g.members.get(id).outsideFrames || []).filter((f) => !ids.has(f))
+      moved.set(id, { ...p, outsideFrames: [...kept, ...framesUnder(p, closed)] })
+    }
+    g.groupBefore = new Map(g.members)
+    const area = { ...g.startAnn, id: g.id, x, y }
+    for (const [id, p] of map.positions) {
+      if (moved.has(id) || p.outsideFrames?.includes(g.id) || !framesUnder(p, [area]).length)
+        continue
+      g.groupBefore.set(id, p)
+      moved.set(id, { ...p, outsideFrames: [...(p.outsideFrames || []), g.id] })
+    }
+    return moved
+  }
+
+  /** Escape: süren sürükleme başladığı yere döner, geçmişe yazılmaz. */
+  const abortDrag = () => {
+    const g = gesture.current
+    if (!g || !(g.type === 'link' || (g.started && (g.type === 'node' || g.type === 'ann'))))
+      return false
+    endGesture({ pointerId: g.pointerId }, true)
+    if (g.type !== 'link') announce(t('dmap.live.dragCancelled'))
+    return true
+  }
+
+  /** Dokunulan kart tek başına seçilir. Odak kartta kalmışsa odak olayı gelmez, seçim burada yapılır. */
+  const tapNode = (id) => {
+    const { ids } = selRef.current
+    if (ids.size === 1 && ids.has(id)) return
+    setAnnSel(null)
+    selectOnly(id)
+  }
+
   const endGesture = (e, cancelled = false) => {
     clearTimeout(pressTimer.current)
     if (e.pointerType === 'touch') touches.current.delete(e.pointerId)
     const g = gesture.current
     if (g?.type === 'pinch') {
-      if (touches.current.size < 2) gesture.current = null
+      // Kalan parmak haritayı kaydırmayı sürdürür; üç parmaktan ikisi kalırsa yakınlaştırma sürer.
+      const [first, second] = [...touches.current]
+      const startView = viewRef.current
+      if (second) gesture.current = { ...g, startView, a0: first[1], b0: second[1] }
+      else if (first)
+        gesture.current = {
+          type: 'pan',
+          rect: g.rect,
+          start: first[1],
+          startView,
+          started: false,
+          pointerId: first[0],
+          onNode: true,
+        }
+      else gesture.current = null
       return
     }
     if (!g || (g.pointerId != null && g.pointerId !== e.pointerId)) return
@@ -1506,19 +2095,22 @@ function ProjectMap({
     const root = rootRef.current
     if (root?.hasPointerCapture?.(e.pointerId)) root.releasePointerCapture(e.pointerId)
     if (g.type === 'link') {
-      if (cancelled) setLinking(null)
-      else finishLinkDrop(g.id, localPoint(e, g.rect), g.fromPort)
+      const end = localPoint(e, g.rect)
+      // Kapıya yalnız tıklamak bağ başlatmaz.
+      if (cancelled || !(g.started || pastThreshold(g.start, end))) setLinking(null)
+      else finishLinkDrop(g.id, end, g.fromPort)
       return
     }
     if (g.type === 'node') {
-      if (g.started) finishNodeDrag(g)
-      else if (!cancelled && selRef.current.ids.size > 1) selectOnly(g.id)
+      if (g.started) finishNodeDrag(g, cancelled)
+      else if (!cancelled) tapNode(g.id)
       return
     }
     if (g.type === 'draw') {
       setPreview(null)
       if (cancelled) setDrawing(false)
-      else if (g.started && g.box && canEdit) {
+      // Kayan bir tıklama küçücük çerçeve bırakmasın.
+      else if (g.box && canEdit && pastThreshold(g.start, localPoint(e, g.rect), MIN_DRAW_PX)) {
         setDrawing(false)
         addAnnotation('frame', g.box)
       }
@@ -1535,7 +2127,12 @@ function ProjectMap({
         for (const k of Object.keys(g.patch)) before[k] = g.startAnn[k]
         const after = g.patch
         const changed = Object.keys(after).some((k) => after[k] !== before[k])
-        if (changed) saveAnnMove(g.id, before, after, g.members, g.groupAfter)
+        if (g.folder) {
+          // Sürüklemenin ardından gelen tıklama çerçeveyi açmasın.
+          folderDragged.current = true
+          setTimeout(() => (folderDragged.current = false), 0)
+        }
+        if (changed) saveAnnMove(g.id, before, after, g.groupBefore || g.members, g.groupAfter)
       }
       return
     }
@@ -1565,6 +2162,7 @@ function ProjectMap({
       return
     }
     if (g.started) setPan(space.current ? 'ready' : null)
+    else if (g.nodeId && !cancelled) tapNode(g.nodeId)
     else if (!g.onNode && !cancelled) {
       clearSel()
       setAnnSel(null)
@@ -1576,7 +2174,7 @@ function ProjectMap({
   const focusNode = (id) => nodeEls.current.get(id)?.focus({ preventScroll: true })
 
   const announceCandidate = (fromId, id) => {
-    const info = dropOptions(links, fromId, id)
+    const info = dropInfo(fromId, id)
     announce(
       t('dmap.live.candidate', {
         title: nameOf(byId.get(id)),
@@ -1586,6 +2184,10 @@ function ProjectMap({
   }
 
   const startLinking = (id) => {
+    if (!canStartLink(id)) {
+      sayReason(sourceReason(id))
+      return
+    }
     selectOnly(id)
     setEdgePop(null)
     setLinking({ fromId: id, keyboard: true, candidateId: null, point: null, hoverId: null })
@@ -1593,32 +2195,20 @@ function ProjectMap({
     focusNode(id)
   }
 
-  const openSearch = () => {
-    if (!search) searchOpener.current = document.activeElement
-    setSearch((s) => s || { q: '', i: -1 })
-  }
-  const closeSearch = () => {
-    setSearch(null)
-    const back = searchOpener.current
-    searchOpener.current = null
-    if (back && document.contains(back)) back.focus({ preventScroll: true })
-    else
-      rootRef.current
-        ?.querySelector('[data-node-id] [role="button"]')
-        ?.focus({ preventScroll: true })
-  }
-  const stepSearch = (dir) => {
-    if (!matches.length) return
-    const i = ((search?.i ?? -1) + dir + matches.length * 2) % matches.length
-    const id = matches[i < 0 ? 0 : i]
-    setSearch((s) => (s ? { ...s, i } : s))
-    revealMembers(new Set([id]))
-    reveal(id, true)
-    setFlashId(id)
-    clearTimeout(flashTimer.current)
-    flashTimer.current = setTimeout(() => setFlashId(null), FLASH_MS)
-    announce(nodeText.get(id)?.aria || '')
-  }
+  useMapFinder({
+    root: () => rootRef.current,
+    find: (q) => searchMatches(documents, allIds, q).map((id) => byId.get(id)),
+    preview: setSearchQuery,
+    go: (id) => {
+      revealMembers(new Set([id]))
+      reveal(id, true)
+      setFlashId(id)
+      clearTimeout(flashTimer.current)
+      flashTimer.current = setTimeout(() => setFlashId(null), FLASH_MS)
+      focusNode(id)
+      announce(nodeText.get(id)?.aria || '')
+    },
+  })
 
   const selectAll = () => {
     setSel({ ids: new Set(order), primary: null })
@@ -1630,6 +2220,16 @@ function ProjectMap({
   const onKeyDown = (e) => {
     if (e.defaultPrevented) return
     const key = e.key
+    if (key === 'Escape' && abortDrag()) {
+      e.preventDefault()
+      e.stopPropagation()
+      return
+    }
+    // Sürükleme sürerken geri al, sil ve ok tuşları karışmaz.
+    if (gesture.current?.started && ['node', 'ann'].includes(gesture.current.type)) {
+      if (e.ctrlKey || e.metaKey) e.preventDefault()
+      return
+    }
     if (key === 'Escape' && gesture.current?.type === 'marquee') {
       e.preventDefault()
       e.stopPropagation()
@@ -1656,11 +2256,6 @@ function ProjectMap({
       if (lower === 'y') {
         e.preventDefault()
         redo()
-        return
-      }
-      if (lower === 'f') {
-        e.preventDefault()
-        openSearch()
         return
       }
     }
@@ -1719,17 +2314,7 @@ function ProjectMap({
       }
       if (key === 'Enter') {
         e.preventDefault()
-        const to = linking.candidateId
-        if (!to || !targets?.has(to)) return
-        const info = dropOptions(links, linking.fromId, to)
-        if (!info.valid) {
-          announce(t(`dmap.reason.${info.reason}`))
-          return
-        }
-        const p = posRef.current.get(to) || { x: 0, y: 0 }
-        const anchor = worldToScreen(viewRef.current, { x: p.x, y: p.y + NODE_H + 8 })
-        setLinking(null)
-        setPicker({ mode: 'link', fromId: linking.fromId, toId: to, anchor })
+        pickLinkTarget(linking.candidateId)
         return
       }
       if (key === 'Escape') {
@@ -1744,7 +2329,6 @@ function ProjectMap({
       clearHover()
       if (linking) cancelLinking()
       else if (picker) setPicker(null)
-      else if (search) closeSearch()
       else if (sel.ids.size || annSel) {
         clearSel()
         setAnnSel(null)
@@ -1796,12 +2380,13 @@ function ProjectMap({
         const p = moveByKey(ann, key, e.shiftKey)
         const before = { x: ann.x, y: ann.y }
         const members = ann.kind === 'frame' ? frameMembers(ann, posRef.current) : null
+        if (members) keepSettled(annId)
         saveAnnMove(
           annId,
           before,
           p,
           members,
-          members ? new Map(groupMoved(members, p.x - ann.x, p.y - ann.y)) : null,
+          members ? new Map(besideFolded(groupMoved(members, p.x - ann.x, p.y - ann.y))) : null,
         )
       }
       return
@@ -1812,7 +2397,6 @@ function ProjectMap({
       e.preventDefault()
       if (!e.repeat) {
         toggleImpact()
-        impactTrigger.current?.focus({ preventScroll: true })
       }
       return
     }
@@ -1840,12 +2424,14 @@ function ProjectMap({
         }
       }
       if (!entries.length) return
-      movePositions(entries)
+      keepSettled()
+      const after = besideFolded(entries)
+      movePositions(after)
       pushHistory({
         type: 'move',
         merge: `keys:${[...before.keys()].sort().join(',')}`,
         before,
-        after: new Map(entries),
+        after: new Map(after),
       })
     }
   }
@@ -1867,6 +2453,8 @@ function ProjectMap({
   }, [])
   const onNodeFocus = useCallback(
     (id) => {
+      // Klavyeyle geçilen kart ekranın dışındaysa harita ona gider.
+      if (nodeEls.current.get(id)?.matches(':focus-visible')) reveal(id)
       if (linkingRef.current) return
       if (skipFocusSelect.current) {
         skipFocusSelect.current = false
@@ -1875,17 +2463,13 @@ function ProjectMap({
       setAnnSel(null)
       if (!selRef.current.ids.has(id)) selectOnly(id)
     },
-    [selectOnly],
+    [selectOnly, reveal],
   )
   const onAnnFocus = useCallback((id) => setAnnSel(id), [])
 
   // --- Bağ işlemleri --------------------------------------------------------------------
   const reversePicker = () => {
-    setPicker((p) =>
-      p.mode === 'create'
-        ? { ...p, reverse: !p.reverse }
-        : { ...p, fromId: p.toId, toId: p.fromId, fromPort: p.port, port: p.fromPort },
-    )
+    setPicker((p) => (p.mode === 'create' ? { ...p, reverse: !p.reverse } : flipped(p)))
   }
 
   const pickKind = async (kind, customName) => {
@@ -1897,7 +2481,7 @@ function ProjectMap({
       const near = { x: p.world.x - NODE_W / 2, y: p.world.y - NODE_H / 2 }
       onCreate?.({
         linkTo: { documentId: p.fromId, ...relation, ...(p.reverse ? { reverse: true } : {}) },
-        position: placeNew(posRef.current, near),
+        position: placeFree(near),
       })
       return
     }
@@ -1963,7 +2547,7 @@ function ProjectMap({
   const newDocument = (world) => {
     const v = viewRef.current
     const c = world || screenToWorld(v, { x: viewport.w / 2, y: viewport.h / 2 })
-    onCreate?.({ position: placeNew(posRef.current, { x: c.x - NODE_W / 2, y: c.y - NODE_H / 2 }) })
+    onCreate?.({ position: placeFree({ x: c.x - NODE_W / 2, y: c.y - NODE_H / 2 }) })
   }
 
   // --- Notlar / çerçeveler -------------------------------------------------------------------
@@ -2048,8 +2632,7 @@ function ProjectMap({
     const sp = posRef.current.get(src.id) || ORIGIN
     if (created?.id) {
       pendingSelect.current = created.id
-      if (canEdit)
-        movePositions([[created.id, placeNew(posRef.current, { x: sp.x + NODE_W + 32, y: sp.y })]])
+      if (canEdit) movePositions([[created.id, placeFree({ x: sp.x + NODE_W + 32, y: sp.y })]])
     }
     emitNotice('dmap.dup.done', 'success')
     onChanged?.()
@@ -2066,10 +2649,10 @@ function ProjectMap({
     truncated: map.truncated,
     filter,
     queried: Boolean(queryFilter?.ids),
-    searched: Boolean(search?.q?.trim()),
+    searched: Boolean(searchQuery.trim()),
   }
   const defaultScope =
-    filterActive(filter) || queryFilter?.ids || search?.q?.trim() ? 'filtered' : 'all'
+    filterActive(filter) || queryFilter?.ids || searchQuery.trim() ? 'filtered' : 'all'
   const exportMap = async (
     fmt,
     options = { scope: defaultScope, notes: true, theme: 'current', kind: '' },
@@ -2102,7 +2685,7 @@ function ProjectMap({
         const { svg, width, height } = buildMapSvg({
           documents: snapshot.documents,
           positions: new Map(snapshot.documents.map((d) => [d.id, d])),
-          edges: snapshot.links.map((link) => ({ link, ep: geoOf(link) })),
+          edges: snapshot.links.map((link) => ({ link, ep: geoOf(link), spot: spotOf(link) })),
           annotations: snapshot.annotations,
           colors: mapColors(options.theme, root),
           print: fmt === 'print',
@@ -2144,11 +2727,12 @@ function ProjectMap({
     }
   }
 
-  const buttonAnchor = (e, width) => {
-    const r = e?.currentTarget?.getBoundingClientRect?.()
+  // Araç kümesinin altında açılır, sağ kenarı kümeyle aynı çizgidedir.
+  const toolbarAnchor = (e, width) => {
+    const bar = e?.currentTarget?.closest?.('[role="group"]')?.getBoundingClientRect?.()
     const host = rootRef.current?.getBoundingClientRect?.()
-    if (!r || !host) return { x: Math.max(8, vpRef.current.w - width - 12), y: 56 }
-    return { x: r.right - host.left - width, y: Math.max(8, r.bottom - host.top + 6) }
+    if (!bar || !host) return { x: Math.max(8, vpRef.current.w - width - 12), y: 56 }
+    return { x: bar.right - host.left - width, y: bar.bottom - host.top + 4 }
   }
 
   /** Haritada bağı ortala (bağ listesinden). */
@@ -2156,13 +2740,13 @@ function ProjectMap({
     const deck = owners.get(l.fromDocumentId)
     const internal = deck && deck === owners.get(l.toDocumentId)
     if (internal) revealMembers(new Set([l.fromDocumentId, l.toDocumentId]))
-    const ep = internal
-      ? edgePath(nodeRect(display.get(l.fromDocumentId)), nodeRect(display.get(l.toDocumentId)))
-      : geoOf(l)
+    const at = internal
+      ? edgePath(nodeRect(display.get(l.fromDocumentId)), nodeRect(display.get(l.toDocumentId))).mid
+      : spotOf(l)
     const vp = vpRef.current
-    const room = linksOpen ? Math.max(200, vp.w - PANEL_W) : vp.w
+    const room = linksOpen ? Math.max(200, vp.w - LINKS_ROOM) : vp.w
     const v = viewRef.current
-    setView({ k: v.k, x: room / 2 - ep.mid.x * v.k, y: vp.h / 2 - ep.mid.y * v.k })
+    setView({ k: v.k, x: room / 2 - at.x * v.k, y: vp.h / 2 - at.y * v.k })
   }
 
   const arrival = (
@@ -2201,7 +2785,7 @@ function ProjectMap({
         {arrival}
         {hasShelf && (
           <div className="order-last w-full">
-            <DocumentDock {...shelf} />
+            <DocumentDock {...shelf} reading={reading} />
           </div>
         )}
         {t('dmap.error')}
@@ -2254,14 +2838,47 @@ function ProjectMap({
           at: display.get(selectedId) || positions.get(selectedId) || ORIGIN,
         }
       : null
+  // Son sıradaki kartın düğmeleri pencerenin altında kalmasın: yer yoksa kartın üstüne geçer.
+  const actionsAbove =
+    openDoc &&
+    (openDoc.at.y + NODE_H + 40) * view.k + view.y > viewport.h + (loose ? floor + 12 : 0)
   // Görünür ipucu (tek yer): "İlk adımlar"dan istenen bağ anlatımı, yoksa bir kerelik "Aç" ipucu.
-  const tipText = linkTip
-    ? t(documents.length >= 2 ? 'eksikA.dmap.linkHelp' : 'eksikA.dmap.linkHelpFew')
-    : !openHintSeen && openDoc
-      ? t('eksikA.dmap.openHint')
-      : ''
+  const tipText = linking?.keyboard
+    ? t('dmap.pickTarget')
+    : linkTip
+      ? t(
+          documents.length < 2
+            ? 'eksikA.dmap.linkHelpFew'
+            : ownDocumentId
+              ? 'eksikA.dmap.linkHelp'
+              : 'eksikA.dmap.linkHelpOwn',
+        )
+      : !openHintSeen && openDoc
+        ? t('eksikA.dmap.openHint')
+        : ''
+  // İpucu haritanın kartsız bir köşesinde durur ve açık kaldıkça yer değiştirmez.
+  if (!tipText || trace) tipSpot.current = null
+  else if (!tipSpot.current && viewport.w) {
+    const [w, h] = [Math.min(TIP_BOX.w, viewport.w - 24), TIP_BOX.h]
+    const edge = loose ? 0 : 12
+    const [right, below] = [viewport.w - w - edge, viewport.h - h - edge]
+    const cards = [...projected.values()].map((p) => ({
+      ...worldToScreen(view, p),
+      w: NODE_W * view.k,
+      h: (NODE_H + 36) * view.k,
+    }))
+    tipSpot.current = leastCovering(
+      [
+        !hasShelf && { x: edge, y: below, w, h, at: { left: edge, bottom: edge } },
+        !linksOpen && { x: right, y: edge, w, h, at: { right: edge, top: edge } },
+        !queryFilter?.ids && { x: edge, y: edge, w, h, at: { left: edge, top: edge } },
+      ].filter(Boolean),
+      cards,
+    )
+  }
   const closeTip = () => {
-    if (linkTip) setLinkTip(false)
+    if (linking?.keyboard) cancelLinking()
+    else if (linkTip) setLinkTip(false)
     else markOpenHintSeen()
   }
 
@@ -2270,7 +2887,7 @@ function ProjectMap({
   const popLink = popId ? links.find((l) => l.id === popId) : null
   let popAnchor = null
   if (popLink) {
-    const s = worldToScreen(view, geoOf(popLink).mid)
+    const s = worldToScreen(view, spotOf(popLink))
     popAnchor = { x: s.x + 14, y: s.y + 14 }
   }
   const listEdge = map.resolveId(activeEdge)
@@ -2288,6 +2905,12 @@ function ProjectMap({
   }
   const pickerBlocked =
     picker?.mode === 'link' ? linkOptions(links, picker.fromId, picker.toId).kinds : {}
+  if (
+    picker?.mode === 'link' &&
+    !pickerBlocked.verifies &&
+    reversedVerification(byId.get(picker.fromId), byId.get(picker.toId))
+  )
+    pickerBlocked.verifies = 'verifyDirection'
 
   // Üzerine gelinen bağ en sona çizilir (üste çıkar); ipucu orta noktasının üstünde.
   const hovered =
@@ -2306,7 +2929,7 @@ function ProjectMap({
     hovered.id !== popId &&
     byId.has(hovered.fromDocumentId)
   ) {
-    const s = worldToScreen(view, geoOf(hovered).mid)
+    const s = worldToScreen(view, spotOf(hovered))
     const pct = hovered.coverage?.percent
     const parts = [
       t('dmap.edge.tip', {
@@ -2370,13 +2993,27 @@ function ProjectMap({
         onNavigate && links.some((l) => l.fromDocumentId === menu.id || l.toDocumentId === menu.id)
           ? orphanReportTarget(projectId, menu.id)
           : null
+      const properties = !doc.commentOnly &&
+        (!canOpenProperties || canOpenProperties(doc)) &&
+        onProps && {
+          key: 'props',
+          label: labels.props,
+          onSelect: () => onProps(doc),
+          testId: 'dm-menu-props',
+        }
       menuItems = [
         onOpen && {
           key: 'open',
-          label: labels.open,
+          label: doc.cloudUrl ? t('spec.cloud.open') + ' ↗' : labels.open,
           onSelect: () => openDocument(doc),
           testId: 'dm-menu-open',
         },
+        // Salt okunur haritada da belge sahibinin Özellikler girişi ilk grupta kalsın.
+        !canEdit && properties,
+        reading?.action(
+          menu.id,
+          groupSize === 2 ? [...sel.ids].find((id) => id !== menu.id) : undefined,
+        ),
         canTrace &&
           selectedId === menu.id && {
             key: 'impact',
@@ -2387,8 +3024,16 @@ function ProjectMap({
         canEdit && {
           key: 'link',
           label: labels.link,
+          disabled: !canStartLink(menu.id),
+          reason: t(`dmap.reason.${sourceReason(menu.id)}`),
           onSelect: () => startLinking(menu.id),
           testId: 'dm-menu-link',
+        },
+        {
+          key: 'linked-documents',
+          label: lang === 'en' ? 'Linked documents' : 'Bağlı dokümanlar',
+          onSelect: () => setLinkList(menu.id),
+          testId: 'dm-menu-documents',
         },
         orphans && {
           key: 'orphans',
@@ -2396,12 +3041,13 @@ function ProjectMap({
           onSelect: () => navigateTo(onNavigate, orphans),
           testId: 'dm-menu-orphans',
         },
-        onNavigate && {
-          key: 'compare',
-          label: labels.compare,
-          onSelect: () => onNavigate('spec-document', comparisonSearch(doc.id)),
-          testId: 'dm-menu-compare',
-        },
+        !doc.cloudUrl &&
+          onNavigate && {
+            key: 'compare',
+            label: labels.compare,
+            onSelect: () => onNavigate('spec-document', comparisonSearch(doc.id)),
+            testId: 'dm-menu-compare',
+          },
         canEdit && {
           key: 'color',
           label: cardColor,
@@ -2409,14 +3055,9 @@ function ProjectMap({
           onSelect: () => setMenu({ ...menu, sub: 'color' }),
           testId: 'dm-menu-color',
         },
-        !doc.commentOnly &&
-          onProps && {
-            key: 'props',
-            label: labels.props,
-            onSelect: () => onProps(doc),
-            testId: 'dm-menu-props',
-          },
-        !doc.commentOnly &&
+        canEdit && properties,
+        !doc.cloudUrl &&
+          !doc.commentOnly &&
           canManage && {
             key: 'dup',
             label: labels.duplicate,
@@ -2424,9 +3065,11 @@ function ProjectMap({
             testId: 'dm-menu-duplicate',
           },
         !doc.commentOnly &&
-          onDelete && {
+          onDelete &&
+          canDelete(doc) && {
             key: 'del',
-            label: labels.deleteImpact,
+            // Pencere önce etkiyi gösterir, silme orada onaylanır.
+            label: `${t('spec.delete.short')}…`,
             danger: true,
             separatorBefore: true,
             onSelect: () => onDelete(doc),
@@ -2504,30 +3147,36 @@ function ProjectMap({
       t={t}
       embedded={Boolean(dock)}
       onDrawFrame={canEdit && annotations.length < ANN_LIMIT ? beginDrawing : null}
-      onNew={canCreate ? () => newDocument() : null}
+      onNew={canCreate && (!hasCreateMenu || full) ? () => newDocument() : null}
       onUndo={canEdit ? undo : null}
       onRedo={canEdit ? redo : null}
       canUndo={hist.past.length > 0}
       canRedo={hist.future.length > 0}
-      onSearch={() => (search ? closeSearch() : openSearch())}
-      searchOpen={Boolean(search)}
-      onFilter={(e) => setFilterAt((f) => (f ? null : buttonAnchor(e, 300)))}
+      onFilter={(e) => setFilterAt((f) => (f ? null : toolbarAnchor(e, 248)))}
       filterOn={filterOn}
       filterOpen={Boolean(filterAt)}
-      onLinks={() => setLinksOpen((o) => !o)}
+      onLinks={() => setLinkList(linksOpen ? null : '')}
       linksOpen={linksOpen}
-      onFit={fit}
-      onZoomIn={() => zoomBy(ZOOM_STEP)}
-      onZoomOut={() => zoomBy(1 / ZOOM_STEP)}
       onArrange={canEdit ? arrange : null}
-      onExport={exportMap}
       onExportOptions={() => setExportOpen(true)}
       onFull={toggleFull}
       full={full}
       onHelp={() => setHelpAt(helpAnchor())}
+      onRestoreSteps={onRestoreSteps}
+      zoom={
+        compact
+          ? {
+              scale: view.k,
+              onIn: () => zoomBy(ZOOM_STEP),
+              onOut: () => zoomBy(1 / ZOOM_STEP),
+              onFit: fit,
+            }
+          : null
+      }
+      pageMenu={pageMenu}
     />
   )
-  const overlayTopLeft = search || (queryFilter && queryFilter.ids)
+  const overlayTopLeft = Boolean(queryFilter?.ids)
 
   return (
     <div
@@ -2542,6 +3191,7 @@ function ProjectMap({
       <div
         ref={rootRef}
         data-testid="dm-canvas"
+        data-lift={glass && dragIds ? (dragIds.size > 4 ? 'solid' : 'glass') : undefined}
         data-shelf={hasShelf || undefined}
         data-minimap={showMinimap || undefined}
         tabIndex={-1}
@@ -2568,6 +3218,9 @@ function ProjectMap({
           e.target === e.currentTarget && gesture.current && endGesture(e, true)
         }
         onContextMenu={onContextMenu}
+        onScroll={onCanvasScroll}
+        // Uzun basmanın ardından gelen çift tıklama, menü açıkken dokümanı açmasın.
+        onDoubleClickCapture={(e) => menuRef.current && e.stopPropagation()}
         onKeyDown={onKeyDown}
         onKeyUp={onKeyUp}
         onBlur={(e) => {
@@ -2638,7 +3291,9 @@ function ProjectMap({
                 <MapEdge
                   key={l.id}
                   link={l}
+                  labelId={`dm-label-${uid}-${l.id}`}
                   ep={geoOf(l)}
+                  spot={spotOf(l)}
                   impact={trace?.steps.get(l.id)}
                   beam={motion?.paths?.get(l.id)}
                   signal={motion?.lights?.get(l.id)}
@@ -2658,7 +3313,7 @@ function ProjectMap({
                 />
               )
             })}
-            {/* Paint the pulses above every label and arrow, below the document cards. */}
+            {/* Işık çizgilerin üstünde, etiketlerin altında akar: yazının üstünden hiçbir şey geçmez. */}
             {motion?.paths && (
               <g aria-hidden="true" pointerEvents="none">
                 {Array.from(motion.paths.values(), ({ id, delay, duration }) => (
@@ -2669,6 +3324,36 @@ function ProjectMap({
                     style={{ animationDelay: `${delay + duration}ms` }}
                   />
                 ))}
+              </g>
+            )}
+            {/* Etiketin üstünden başka bağın çizgisi geçmesin. Soluk bağlar kendi yerinde kalır. */}
+            {!dense && (
+              <g aria-hidden="true">
+                {drawn.map(
+                  (l) =>
+                    byId.has(l.fromDocumentId) &&
+                    byId.has(l.toDocumentId) &&
+                    !faded.links.has(l.id) &&
+                    !(chain && chain.links.get(l.id) == null) && (
+                      <use
+                        key={l.id}
+                        className="dm-edge-label-top"
+                        href={`#dm-label-${uid}-${l.id}`}
+                        data-edge-id={l.id}
+                        onPointerEnter={(e) => {
+                          if (e.pointerType !== 'touch') onEdgeHover(l.id)
+                        }}
+                        onPointerLeave={() => onEdgeHover(null)}
+                        onPointerDown={(e) => {
+                          if (e.button === 0 && e.pointerType !== 'touch') e.stopPropagation()
+                        }}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          pickEdge(l)
+                        }}
+                      />
+                    ),
+                )}
               </g>
             )}
           </g>
@@ -2732,7 +3417,7 @@ function ProjectMap({
                 doc={d}
                 affected={Boolean(trace && depth)}
                 waveDelay={motion?.waves?.get(id)}
-                impactStop={trace?.stop?.fromDocumentId === id}
+                impactStop={trace?.stop?.[trace.target] === id}
                 pos={display.get(id) || positions.get(id)}
                 at={positions.get(id)}
                 selected={sel.ids.has(id) || id === linkFrom}
@@ -2743,9 +3428,14 @@ function ProjectMap({
                 target={target}
                 snappedPort={target === 'candidate' ? linking.port : null}
                 targetReason={
-                  target === 'invalid' && info?.reason ? t(`dmap.reason.${info.reason}`) : ''
+                  target === 'invalid' && info?.reason
+                    ? t(
+                        `dmap.reason.${info.reason === 'owner' ? sourceReason(linkFrom, d.id) : info.reason}`,
+                      )
+                    : ''
                 }
                 dragging={Boolean(dragIds?.has(id))}
+                covering={Boolean(covered.current?.has(id))}
                 canEdit={canEdit}
                 status={statuses.get(id)}
                 caption={text?.caption}
@@ -2767,6 +3457,8 @@ function ProjectMap({
                 key={group.key}
                 group={group}
                 previewFold={previewFold}
+                receiving={dropDeck === group.frame.id}
+                covering={Boolean(covered.current?.has(group.key))}
                 lang={lang}
                 fallback={annLabels.frameDefault}
                 disabled={Boolean(linking || drawing || dragIds || annEdit || glide)}
@@ -2778,44 +3470,63 @@ function ProjectMap({
             // U1: tek seçili bloğun altında görünür "Aç" (tek tık seçer, çift tık / Enter açar; bu
             // düğme ikisini bilmeyen kullanıcı içindir). Tuval işleyicileri onu data-dm-overlay ile atlar.
             <div
-              className="dm-node-actions pointer-events-none absolute left-0 top-0 flex justify-end pr-2 pt-1.5"
+              className="dm-node-actions pointer-events-none absolute left-0 top-0 flex justify-end"
               style={{
                 width: NODE_W,
-                transform: `translate(${openDoc.at.x}px, ${openDoc.at.y + NODE_H}px)`,
+                transform: `translate(${openDoc.at.x}px, ${openDoc.at.y + (actionsAbove ? -32 : NODE_H + 4)}px)`,
               }}
             >
-              <button
-                type="button"
+              <div
                 data-dm-overlay=""
-                data-testid={`dm-open-${openDoc.doc.code || openDoc.doc.id}`}
-                aria-label={t('eksikA.dmap.openAria', { title: nameOf(openDoc.doc) })}
                 onPointerDown={(e) => e.stopPropagation()}
                 onDoubleClick={(e) => e.stopPropagation()}
-                onClick={() => openDocument(openDoc.doc)}
-                className="ui-focus pointer-events-auto rounded-md border border-transparent bg-ui-accent px-2.5 py-0.5 text-xs font-semibold text-ui-accent-fg shadow-e2"
-              >
-                {t('eksikA.dmap.open')}
-              </button>
-              <button
-                type="button"
-                data-dm-overlay=""
-                className="ui-focus pointer-events-auto ml-1 rounded-md border border-ui-line bg-ui-surface px-2 text-sm font-bold text-ui-text shadow-e2 hover:bg-ui-surface-2"
-                aria-haspopup="menu"
-                aria-expanded={menu?.mode === 'node' && menu.id === openDoc.doc.id}
-                aria-label={`${t('dmap.menu.node')} · ${nameOf(openDoc.doc)}`}
-                onClick={(e) => {
-                  const rect = e.currentTarget.getBoundingClientRect()
-                  const root = rootRef.current.getBoundingClientRect()
-                  setEdgePop(null)
-                  setMenu({
-                    mode: 'node',
-                    id: openDoc.doc.id,
-                    anchor: { x: rect.left - root.left, y: rect.bottom - root.top },
-                  })
+                // Uzaklaşınca kartla birlikte küçülür ama ekranda 24 pikselin altına inmez.
+                style={{
+                  scale: String(Math.max(1, 24 / 28 / view.k)),
+                  transformOrigin: actionsAbove ? 'right bottom' : 'right top',
                 }}
+                className="gx-map-actions pointer-events-auto flex h-7 items-stretch rounded-lg border border-ui-line bg-ui-surface text-[13px] shadow-e1"
               >
-                •••
-              </button>
+                <button
+                  type="button"
+                  data-testid={`dm-open-${openDoc.doc.code || openDoc.doc.id}`}
+                  aria-label={t('eksikA.dmap.openAria', { title: nameOf(openDoc.doc) })}
+                  onClick={() => openDocument(openDoc.doc)}
+                  className="ui-focus rounded-l-[inherit] pl-3 pr-2 font-semibold text-ui-accent-soft-fg hover:bg-ui-surface-3"
+                >
+                  {openDoc.doc.cloudUrl ? (
+                    <>
+                      {t('spec.cloud.open')} <Mark>↗</Mark>
+                    </>
+                  ) : (
+                    t('eksikA.dmap.open')
+                  )}
+                </button>
+                <button
+                  type="button"
+                  className="ui-focus flex w-8 items-center justify-center rounded-r-[inherit] pr-0.5 text-ui-text-2 hover:bg-ui-surface-3 hover:text-ui-text"
+                  aria-haspopup="menu"
+                  aria-expanded={menu?.mode === 'node' && menu.id === openDoc.doc.id}
+                  aria-label={`${t('dmap.menu.node')} · ${nameOf(openDoc.doc)}`}
+                  onClick={(e) => {
+                    const rect = e.currentTarget.getBoundingClientRect()
+                    const root = rootRef.current.getBoundingClientRect()
+                    setEdgePop(null)
+                    // Aşağıda yer yoksa menü düğmenin üstüne açılır, araçları örtmez.
+                    setMenu({
+                      mode: 'node',
+                      id: openDoc.doc.id,
+                      anchor: {
+                        x: rect.left - root.left,
+                        y: rect.bottom - root.top + 4,
+                        flipGap: rect.height + 8,
+                      },
+                    })
+                  }}
+                >
+                  <IconMore size={16} />
+                </button>
+              </div>
             </div>
           )}
         </div>
@@ -2877,30 +3588,6 @@ function ProjectMap({
           </div>
         )}
 
-        {tipText && !trace && (
-          <div className="pointer-events-none absolute inset-x-0 bottom-24 z-20 flex justify-center px-3">
-            <div
-              data-dm-overlay=""
-              data-testid="dm-tip"
-              data-tip={linkTip ? 'link' : 'open'}
-              onPointerDown={(e) => e.stopPropagation()}
-              className="dm-chip pointer-events-auto flex max-w-xl items-center gap-2 rounded-lg border border-ui-accent/40 bg-ui-accent-soft py-1 pl-3 pr-1 text-xs text-ui-accent-soft-fg shadow-e2"
-            >
-              <span role="status">{tipText}</span>
-              <button
-                type="button"
-                onClick={closeTip}
-                aria-label={t('eksikA.dmap.hintClose')}
-                title={t('eksikA.dmap.hintClose')}
-                data-testid="dm-tip-close"
-                className="ui-focus inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full hover:bg-ui-surface"
-              >
-                <IconClose size={12} />
-              </button>
-            </div>
-          </div>
-        )}
-
         {wheelHint && (
           <div className="pointer-events-none absolute inset-x-0 bottom-14 z-10 flex justify-center">
             <div
@@ -2918,17 +3605,6 @@ function ProjectMap({
 
         {overlayTopLeft && (
           <div className="pointer-events-none absolute left-3 top-3 z-20 flex flex-col items-start gap-1.5">
-            {search && (
-              <MapSearch
-                t={t}
-                q={search.q}
-                count={matches.length}
-                index={search.i}
-                onChange={(q) => setSearch({ q, i: -1 })}
-                onStep={stepSearch}
-                onClose={closeSearch}
-              />
-            )}
             {queryFilter?.ids && (
               <div
                 data-dm-overlay=""
@@ -3004,7 +3680,31 @@ function ProjectMap({
               aria-label={t('dmap.frame.cancel')}
               onClick={() => setAnnSel(null)}
             >
-              ×
+              <Mark>×</Mark>
+            </button>
+          </div>
+        )}
+        {tipText && !trace && (
+          <div
+            data-dm-overlay=""
+            data-testid="dm-tip"
+            data-tip={linkTip ? 'link' : 'open'}
+            onPointerDown={(e) => e.stopPropagation()}
+            style={{ maxWidth: TIP_BOX.w, ...(tipSpot.current?.at || { left: 12, bottom: 12 }) }}
+            className="dm-hint dm-chip absolute z-20 flex w-max items-start gap-2 rounded-xl border border-ui-line bg-ui-surface py-2 pl-3 pr-2 text-[13px] leading-5 text-ui-text shadow-e2"
+          >
+            <span role="status" className="min-w-0 flex-1">
+              {tipText}
+            </span>
+            <button
+              type="button"
+              onClick={closeTip}
+              aria-label={t('eksikA.dmap.hintClose')}
+              title={t('eksikA.dmap.hintClose')}
+              data-testid="dm-tip-close"
+              className="ui-focus -my-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-ui-text-2 hover:bg-ui-surface-3 hover:text-ui-text"
+            >
+              <IconClose size={14} />
             </button>
           </div>
         )}
@@ -3013,7 +3713,10 @@ function ProjectMap({
 
         {linksOpen && (
           <LinksPanel
-            embedded={Boolean(dock)}
+            projectId={projectId}
+            lang={lang}
+            documentId={linkList}
+            onDocumentChange={setLinkList}
             t={t}
             links={links}
             byId={byId}
@@ -3030,22 +3733,43 @@ function ProjectMap({
             }}
             onDelete={(l) => {
               if (savingNotes.has(l.id)) return
+              if (!canBeSource(l.fromDocumentId)) {
+                sayReason(sourceReason(l.fromDocumentId))
+                return
+              }
               setEdgePop(null)
               setDelLink(l)
             }}
-            onClose={() => setLinksOpen(false)}
+            onClose={() => setLinkList(null)}
+            style={{
+              top: panelTop,
+              right: panelEdge,
+              maxHeight: `calc(100% - ${panelTop + listBottom}px)`,
+              ...panelWidth,
+            }}
           />
         )}
 
-        {canTrace && (
+        {trace && (
           <MapImpact
             lang={lang}
             t={t}
-            origin={nameOf(byId.get(selectedId))}
+            byId={byId}
+            origin={byId.get(selectedId)}
             trace={trace}
+            traces={impact.traces}
             label={edgeLabel}
-            trigger={impactTrigger}
-            onToggle={toggleImpact}
+            closeRef={impactClose}
+            onClose={() => {
+              setImpact(null)
+              focusNode(selectedId)
+            }}
+            style={{ left: panelEdge, bottom: panelBottom, ...panelWidth }}
+            onDirection={(direction) => {
+              if (direction === trace.direction) return
+              revealMembers(impact.traces[direction].docs)
+              setImpact({ ...impact, direction })
+            }}
             onReview={(link) => {
               centreEdge(link)
               pickEdge(link)
@@ -3053,15 +3777,34 @@ function ProjectMap({
           />
         )}
 
-        {showMinimap && (
-          <MapMinimap
-            positions={projected}
-            view={view}
-            viewport={viewport}
-            onView={setView}
-            selectedId={sel.primary}
-            label={t('dmap.minimap.label')}
-          />
+        {(showZoom || showMinimap) && (
+          <div
+            data-dm-overlay=""
+            className="pointer-events-none absolute z-10 flex flex-col gap-2"
+            style={{ right: cornered ? -1 : panelEdge, bottom: cornerBottom }}
+          >
+            {showZoom && (
+              <MapZoom
+                t={t}
+                lang={lang}
+                scale={view.k}
+                onZoomIn={() => zoomBy(ZOOM_STEP)}
+                onZoomOut={() => zoomBy(1 / ZOOM_STEP)}
+                onReset={() => zoomBy(1 / view.k)}
+                onFit={fit}
+              />
+            )}
+            {showMinimap && (
+              <MapMinimap
+                positions={projected}
+                view={view}
+                viewport={loose ? { ...viewport, h: viewport.h + floor + 12 } : viewport}
+                onView={setView}
+                selectedId={sel.primary}
+                label={t('dmap.minimap.label')}
+              />
+            )}
+          </div>
         )}
 
         {picker && (
@@ -3071,6 +3814,13 @@ function ProjectMap({
             fromName={pickerNames.from}
             toName={pickerNames.to}
             blocked={pickerBlocked}
+            reverseReason={
+              canBeSource(picker.mode === 'create' ? picker.fromId : picker.toId)
+                ? ''
+                : t(
+                    `dmap.reason.${sourceReason(picker.mode === 'create' ? picker.fromId : picker.toId)}`,
+                  )
+            }
             anchor={picker.anchor}
             containerRef={rootRef}
             onPick={pickKind}
@@ -3091,15 +3841,21 @@ function ProjectMap({
             blocked={
               linkOptions(links, popLink.fromDocumentId, popLink.toDocumentId, popLink.id).kinds
             }
-            canEdit={canEdit}
+            canEdit={canEdit && canBeSource(popLink.fromDocumentId)}
+            denied={
+              canEdit && !canBeSource(popLink.fromDocumentId)
+                ? sourceReason(popLink.fromDocumentId)
+                : ''
+            }
             anchor={popAnchor}
             containerRef={rootRef}
             workbench={onNavigate && workbenchTarget(projectId, popLink)}
             matrix={onNavigate && matrixTarget(projectId, popLink, { reverse: false })}
             reverseBlocked={
-              linkOptions(links, popLink.toDocumentId, popLink.fromDocumentId, popLink.id).kinds[
-                popLink.kind
-              ]
+              canBeSource(popLink.toDocumentId)
+                ? linkOptions(links, popLink.toDocumentId, popLink.fromDocumentId, popLink.id)
+                    .kinds[popLink.kind]
+                : sourceReason(popLink.toDocumentId)
             }
             onReverse={() =>
               changeLink(popLink, {
@@ -3193,7 +3949,7 @@ function ProjectMap({
         open={Boolean(delLink)}
         onClose={() => setDelLink(null)}
         onConfirm={confirmDelete}
-        title={t('dmap.del.title')}
+        title={windowTitle(t('dmap.del.title'))}
         itemLabel={delLink ? edgeLabel(delLink) : ''}
         warning={t('dmap.del.warning')}
         hint={t('reason.hint')}

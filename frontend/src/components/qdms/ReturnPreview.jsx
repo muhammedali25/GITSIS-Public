@@ -70,19 +70,13 @@ export default function ReturnPreview({ doc, data, userId, status, reason, disab
   const next = transition({ action: 'return', stage: data.stage })
   const name = (id) => data.members.find((m) => m.id === id)?.name?.trim()
   const owner = name(doc.ownerId) || doc.ownerName
-  // An owner returning a scope change represents the current stage. Avoid
-  // showing them as both the controller and the recipient.
+  // The owner acts for an approver who can no longer decide. Avoid
+  // showing them as both the sender and the recipient.
   const byOwner = doc.ownerId === userId
-  const senders = byOwner ? (control ? data.controllerIds : [data.approverId]) : [userId]
-  const sender = senders
-    .filter((id) => id && id !== doc.ownerId)
-    .map(name)
-    .filter(Boolean)
-    .join(', ')
+  const senderId = byOwner ? data.approverId : userId
+  const sender = senderId === doc.ownerId ? '' : name(senderId)
   const role = control
-    ? senders.length > 1
-      ? 'localReturnControllers'
-      : 'localReturnController'
+    ? 'localReturnController'
     : data.stage === 'approval'
       ? 'localApprover'
       : 'localReturnPublisher'
@@ -94,7 +88,8 @@ export default function ReturnPreview({ doc, data, userId, status, reason, disab
   useLayoutEffect(() => {
     const details = panel.current.closest('details')
     function reset() {
-      if (!blocked && details?.open) return
+      // Karar bölümünde katlanan kutu yoktur, önizleme yalnız gerekçe silinince başa döner.
+      if (!blocked && (!details || details.open)) return
       cancel.current?.()
       cancel.current = null
       panel.current.style.removeProperty(position)

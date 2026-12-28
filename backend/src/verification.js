@@ -35,9 +35,10 @@ import {
 } from './chainCommon.js';
 import { userPermissions, permits, permitsExecuteTest } from './permissions.js';
 import { componentKeyOf, currentModel, VERIFICATION_LINK_TYPE } from './dataModel.js';
+import { assertItemReviewReasonTx } from './placementHistory.js';
 import { nextSeq } from './reviewCommon.js';
 import { insertUsedIdentifiers } from './idGen.js';
-import { contentHashSql, legacyContentHashSql } from './testRuns.js';
+import { contentHashSql, legacyContentHashSql, contentKeySql, runIsCurrent, effectiveResultSql } from './testRuns.js';
 import { assertClearance, currentClearance } from './access.js';
 import { isValidClearanceLevel } from './constants.js';
 import { notify } from './notifications.js';
@@ -203,8 +204,8 @@ export async function cycleProgressMany(db, pid, cycles, perms) {
   const level = currentClearance() ?? 5;
   const runs = ids.length
     ? await db.$queryRaw`
-      SELECT DISTINCT ON (r."cycleId", r."testCaseId") r.id, r."cycleId", r."testCaseId", r.result, r."executedAt",
-             r."executedByName", r."contentHash", r."testVersion", r.build, r.environment
+      SELECT DISTINCT ON (r."cycleId", r."testCaseId") r.id, r."cycleId", r."testCaseId", ${effectiveResultSql} AS result, r."executedAt",
+             r."executedByName", r."contentHash", r."contentKey", r."testVersion", r.build, r.environment
         FROM "TestRun" r JOIN "TestCase" t ON t.id = r."testCaseId"
        WHERE r."projectId" = ${pid} AND r."cycleId" = ANY(${cycleIds}::text[]) AND r."testCaseId" = ANY(${ids}::text[])
          AND t."clearanceLevel" <= ${level} AND t."deletedAt" IS NULL
@@ -212,7 +213,8 @@ export async function cycleProgressMany(db, pid, cycles, perms) {
     : [];
   const hashes = ids.length
     ? await db.$queryRaw`
-      SELECT t.id, ${contentHashSql('t')} AS h, ${legacyContentHashSql('t')} AS lh FROM "TestCase" t
+      SELECT t.id, ${contentHashSql('t')} AS h, ${legacyContentHashSql('t')} AS lh, ${contentKeySql('t')} AS k
+        FROM "TestCase" t
        WHERE t.id = ANY(${ids}::text[]) AND t."clearanceLevel" <= ${level}`
     : [];
   const hashOf = new Map(hashes.map((h) => [h.id, h]));
@@ -223,11 +225,12 @@ export async function cycleProgressMany(db, pid, cycles, perms) {
     const rows = tests.map((t) => {
       const r = runOf.get(`${cycle.id}|${t.id}`);
       const h = hashOf.get(t.id);
-      const stale = Boolean(r && h && r.contentHash !== h.h && r.contentHash !== h.lh);
+      const stale = Boolean(r && h && !runIsCurrent(r, h));
       const status = r ? r.result : 'Not Run';
       if (status === 'Passed') progress.passed += 1;
       else if (status === 'Failed') progress.failed += 1;
       else if (status === 'Blocked') progress.blocked += 1;
+      else if (status === 'Provisional') progress.provisional = (progress.provisional ?? 0) + 1;
       else progress.notRun += 1;
       if (stale) progress.stale += 1;
       return {
@@ -1330,7 +1333,7 @@ export function verificationRouter() {
         const exists = await tx.defectLink.findFirst({
           where: { defectId: d0.id, entityType: b.entityType, entityId: target.id, kind },
         });
-        if (exists) throw bad('Bu bağ zaten var.', 409, 'LINK_EXISTS');
+        if (exists) throw bad('Bu bağlantı zaten var.', 409, 'LINK_EXISTS');
         const l = await tx.defectLink.create({
           data: {
             projectId: pid,
@@ -1348,7 +1351,7 @@ export function verificationRouter() {
           textId: d0.code,
           actor: actorOf(req),
           newValue: auditValue({ entityType: b.entityType, entityId: target.id, kind }),
-          message: `Kusur bağı eklendi: ${d0.code} ${kind} ${target.text_id || target.id}.`,
+          message: `Kusur bağlantısı eklendi: ${d0.code} ${kind} ${target.text_id || target.id}.`,
         });
         return l;
       });
@@ -1366,9 +1369,9 @@ export function verificationRouter() {
       const linkId = String(req.body?.linkId || '');
       const out = await projectTx(pid, async (tx) => {
         const l = await tx.defectLink.findFirst({ where: { id: linkId, defectId: d0.id } });
-        if (!l) throw bad('Bağ bulunamadı.', 404, 'NOT_FOUND');
+        if (!l) throw bad('Bağlantı bulunamadı.', 404, 'NOT_FOUND');
         if (l.entityType === 'testrun' && l.entityId === d0.testRunId)
-          throw bad('Kusuru açan koşumun bağı kaldırılamaz.', 409, 'LINK_IMMUTABLE');
+          throw bad('Kusuru açan koşumun bağlantısı kaldırılamaz.', 409, 'LINK_IMMUTABLE');
         await tx.defectLink.delete({ where: { id: l.id } });
         await audit(tx, pid, {
           action: 'DEFECT_UNLINK',
@@ -1378,7 +1381,7 @@ export function verificationRouter() {
           actor: actorOf(req),
           oldValue: auditValue({ entityType: l.entityType, entityId: l.entityId, kind: l.kind }),
           reason,
-          message: `Kusur bağı kaldırıldı: ${d0.code}.`,
+          message: `Kusur bağlantısı kaldırıldı: ${d0.code}.`,
         });
         return { ok: true };
       });
@@ -1428,6 +1431,8 @@ export function verificationRouter() {
           where: { projectId: pid, entityType, entityId: String(b.entityId), documentId: doc.id, invalidatedAt: null },
         });
         if (dup) throw bad('Bu dosya bu kayda zaten ekli.', 409, 'ATTACHMENT_EXISTS');
+        // Koşu ve hata kimliği hiçbir düğümde olmadığı için onlarda sorulmaz.
+        await assertItemReviewReasonTx(tx, [String(b.entityId)]);
         const a = await tx.attachment.create({
           data: {
             projectId: pid,

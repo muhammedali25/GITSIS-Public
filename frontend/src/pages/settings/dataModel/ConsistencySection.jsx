@@ -151,7 +151,7 @@ export default function ConsistencySection({ projectId, model, canManage, loadUs
           {canManage && (
             <Button
               size="sm"
-              variant="primary"
+              variant="soft"
               disabled={!report || report.ok || !fixable}
               onClick={() => setConfirm(true)}
               data-testid="chk-reconcile"

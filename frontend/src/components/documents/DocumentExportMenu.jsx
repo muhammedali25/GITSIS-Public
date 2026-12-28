@@ -5,6 +5,7 @@
 //    html -> yazdırılabilir HTML yeni sekmede açılır
 //  413 = belge çok büyük (kapsamı daraltma önerilir).
 // ============================================================================
+import { BAR_ICONS } from '../../components/common/actionIcons.js'
 import { useState } from 'react'
 import { createPortal } from 'react-dom'
 import Modal from '../common/Modal.jsx'
@@ -14,6 +15,7 @@ import {
   ExportSummary,
   PlainOptions,
   useExportAccess,
+  useExportMarking,
 } from '../templates/ExportChoices.jsx'
 import { typeLabel } from '../../utils/valueLabels.js'
 import { downloadFile } from '../../services/apiClient.js'
@@ -26,6 +28,7 @@ import {
   exportErrorKey,
   withNoScriptCsp,
 } from '../../utils/documentView.js'
+import { windowTitle } from '../../utils/uiHeading.js'
 
 function showPreparation(doc, title, message, lang) {
   if (!doc?.body) return
@@ -66,6 +69,16 @@ export default function DocumentExportMenu({
     setMessage(null)
     setOpen(false)
   }
+  const opts = {
+    format,
+    types: whole ? [] : types,
+    rootId: whole ? null : rootId,
+    include: include.filter((k) => k !== 'tests' || !testsDenied),
+  }
+  // Ortak yol kurucu boş diziyi atlıyor. Sunucuda parametre yoksa
+  // testler ve bağlar eklenir. Açık boş seçim için include= zorunlu.
+  const path = buildDocumentExportPath(projectId, opts) + (opts.include.length ? '' : '&include=')
+  const marking = useExportMarking(open && !denied && projectId ? path : null)
 
   const run = async () => {
     if (busy || denied || !projectId) return
@@ -87,23 +100,12 @@ export default function DocumentExportMenu({
           )
         }
       }
-      const opts = {
-        format,
-        types: whole ? [] : types,
-        rootId: whole ? null : rootId,
-        include: include.filter((k) => k !== 'tests' || !testsDenied),
-      }
-      // Ortak yol kurucu boş diziyi atlıyor. Sunucuda parametre yoksa
-      // testler ve bağlar eklenir. Açık boş seçim için include= zorunlu.
       const { blob, filename, headers } =
         opts.include.length && language === 'tr'
           ? await exportDocument(projectId, opts)
-          : await downloadFile(
-              buildDocumentExportPath(projectId, opts) +
-                (opts.include.length ? '' : '&include=') +
-                (language === 'en' ? '&lang=en' : ''),
-              { fallbackName: `Doküman.${format}` },
-            )
+          : await downloadFile(path + (language === 'en' ? '&lang=en' : ''), {
+              fallbackName: `Doküman.${format}`,
+            })
       if (format === 'html') {
         const html = withNoScriptCsp(await blob.text())
         const preview = new Blob([html], { type: 'text/html;charset=utf-8' })
@@ -127,7 +129,8 @@ export default function DocumentExportMenu({
       setOpen(false)
     } catch (err) {
       win?.close()
-      setMessage({ kind: 'error', text: t(exportErrorKey(err)) })
+      const text = err?.code === 'DOCUMENT_EXPORT_DENIED' ? err.message : t(exportErrorKey(err))
+      setMessage({ kind: 'error', text })
     } finally {
       setBusy(false)
     }
@@ -141,8 +144,10 @@ export default function DocumentExportMenu({
         aria-haspopup="dialog"
         aria-expanded={open}
         data-testid="doc-export-toggle"
+        data-icon-only=""
         onClick={() => setOpen(true)}
       >
+        <BAR_ICONS.export size={16} />
         {t('docView.export')}
       </button>
       {open &&
@@ -150,7 +155,7 @@ export default function DocumentExportMenu({
           <Modal
             open
             persistent
-            title={t('docView.export')}
+            title={windowTitle(t('docView.export'))}
             onClose={close}
             maxWidth="max-w-xl"
             footer={
@@ -180,6 +185,7 @@ export default function DocumentExportMenu({
                 scope={whole || !filtered ? t('docView.wholeProject') : scope}
                 denied={denied}
                 testsDenied={testsDenied}
+                marking={marking}
               >
                 <p>{t('exportUx.tree')}</p>
                 {include.includes('history') && <p>{t('exportUx.history')}</p>}

@@ -6,6 +6,22 @@ import { getUiLang } from './uiLang.js'
 
 const dateLocale = () => (getUiLang() === 'en' ? 'en-GB' : 'tr-TR')
 
+/** Gün metinlerinin saat dilimi. Sunucudaki localTime.js ile aynıdır. */
+export const LOCAL_ZONE = 'Europe/Istanbul'
+const dayFormat = new Intl.DateTimeFormat('sv-SE', {
+  timeZone: LOCAL_ZONE,
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+})
+
+/** Türkiye günü, 'YYYY-MM-DD'. Dosya adı ve sunucuya giden gün metni içindir. Geçersizse boş. */
+export function localDay(d = new Date()) {
+  if (d === null || d === '') return ''
+  const date = new Date(d)
+  return Number.isFinite(date.getTime()) ? dayFormat.format(date) : ''
+}
+
 /**
  * ISO tarihi arayuz dilinde okunakli tarih-saate cevirir. `opts.timeZone` (ör. 'UTC') verilirse
  * o bölgede gösterilir (yerel saate çevrilmez).
@@ -33,7 +49,7 @@ export function formatDate(iso, opts = {}) {
   try {
     return new Date(iso).toLocaleDateString(dateLocale(), {
       day: '2-digit',
-      month: 'short',
+      month: '2-digit',
       year: 'numeric',
       ...(opts.timeZone ? { timeZone: opts.timeZone } : {}),
     })
@@ -180,6 +196,14 @@ export function normalizePage(res) {
 }
 
 const UUID_G = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi
+
+// Kayıt cümlelerindeki işlem kimliği: "[ice alma 1c5f…]", "toplu oluşturma [1c5f…]", "[<uuid>]".
+const OPERATION_ID_G =
+  /\s*\[(?:i[cç]e alma [0-9a-f-]{8,36}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\]|(?<=toplu oluşturma|türetme|Türetildi)\s*\[[0-9a-f]{8}\]/gi
+
+/** Kayıt cümlesindeki işlem kimliği okuyana bir şey söylemez, ekranda yazılmaz. */
+export const withoutOperationIds = (text) =>
+  typeof text === 'string' ? text.replace(OPERATION_ID_G, '') : text
 
 /**
  * Metindeki ham UUID'leri `labels` (id -> ad/kod) haritasiyla okunur hale

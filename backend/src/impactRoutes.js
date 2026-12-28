@@ -16,6 +16,7 @@ import { getModel, componentKeyOf } from './dataModel.js';
 import { loadItem, itemOwnersBulk } from './reviewCommon.js';
 import {
   computeImpact,
+  impactOrigins,
   walkGraph,
   loadRows,
   placements,
@@ -27,15 +28,17 @@ import {
   IMPACT_DEFAULT_DEPTH,
 } from './impactEngine.js';
 import { planSuspect, clearSuspectTx, reviewEnds, CLEAR_RESOLUTIONS, suspectSettings } from './suspectEngine.js';
-import { contentFieldsChanged } from './versioning.js';
+import { contentFieldsChanged, suspectContentChangedTx } from './versioning.js';
 import { TEST_CONTENT_FIELDS } from './testRuns.js';
 import { sameValue } from './docBaselineCapture.js';
 import { cleanRichText } from './sanitize.js';
+import { tadValues } from './tadFields.js';
 import { loadDocument } from './specDocuments.js';
 import { documentDiff } from './docBaselines.js';
 import { buildTablesDocx } from './docxTables.js';
 import { XlsxStreamWriter, XLSX_STYLE } from './xlsxStream.js';
 import { recomputeStatusesBulk } from './cascade.js';
+import { MARKS, markText } from './markLabels.js';
 
 export const IMPACT_ENTITY_TYPES = ['requirement', 'testcase', 'documentNode', 'glossary'];
 const DIR_TR = { origin: 'Başlangıç', up: 'Yukarı', down: 'Aşağı', side: 'Yanal' };
@@ -83,31 +86,8 @@ async function resolveOrigins(req, pid, entityType, id) {
   if (!permits(perms, 'read', item.component ?? null))
     throw bad('Bu öğeyi okuma yetkiniz yok.', 403, 'PERMISSION_DENIED');
   if (entityType !== 'documentNode') return { item, perms, origins: [{ kind: entityType, id }], node: null };
-  const n = item.row;
-  if (n.requirementId) return { item, perms, origins: [{ kind: 'requirement', id: n.requirementId }], node: n };
-  if (n.testCaseId) return { item, perms, origins: [{ kind: 'testcase', id: n.testCaseId }], node: n };
-  // Baslik / metin / madde: bolumun icindeki ogeler.
-  const all = await prisma.documentNode.findMany({
-    where: { projectId: pid, documentId: n.documentId },
-    select: { id: true, parentNodeId: true, requirementId: true, testCaseId: true },
-  });
-  const kids = new Map();
-  for (const x of all) {
-    if (!kids.has(x.parentNodeId)) kids.set(x.parentNodeId, []);
-    kids.get(x.parentNodeId).push(x);
-  }
-  const origins = [];
-  const stack = [...(kids.get(n.id) || [])];
-  const seen = new Set();
-  while (stack.length && origins.length < 2000) {
-    const x = stack.pop();
-    if (seen.has(x.id)) continue;
-    seen.add(x.id);
-    if (x.requirementId) origins.push({ kind: 'requirement', id: x.requirementId });
-    else if (x.testCaseId) origins.push({ kind: 'testcase', id: x.testCaseId });
-    stack.push(...(kids.get(x.id) || []));
-  }
-  return { item, perms, origins, node: n };
+  const { origins, hiddenOrigins, originLimitReached } = await impactOrigins(prisma, pid, [item], perms);
+  return { item, perms, origins, node: item.row, scope: { hiddenOrigins, originLimitReached } };
 }
 
 function nodeHeader(node) {
@@ -125,30 +105,46 @@ function nodeHeader(node) {
 // ---------------------------------------------------------------------------
 //  Onerilen degisiklik: icerik degisimi mi? (gercek guncelleme yoluyla ayni kural)
 // ---------------------------------------------------------------------------
+const tadPart = (row) => tadValues(row.attributes);
+
 function proposedChange(entityType, row, changes) {
   const c = changes && typeof changes === 'object' && !Array.isArray(changes) ? changes : {};
   const fields = [];
   if (entityType === 'requirement') {
     const data = {};
-    for (const k of ['title', 'description', 'field'])
+    for (const k of ['title', 'description', 'field', 'text_id', 'plannedVerificationMethod'])
       if (typeof c[k] === 'string') data[k] = k === 'description' ? cleanRichText(c[k].trim()) : c[k].trim();
+    if (c.plannedVerificationMethod === null) data.plannedVerificationMethod = null;
     if (c.attributes && typeof c.attributes === 'object')
       data.attributes = { ...(row.attributes || {}), ...c.attributes };
     for (const k of ['priority', 'dal_level'])
       if (c[k] !== undefined) data.attributes = { ...(data.attributes || row.attributes || {}), [k]: c[k] };
-    for (const k of Object.keys(data)) if (k !== 'attributes' && data[k] !== row[k]) fields.push(k);
+    for (const k of Object.keys(data)) if (k !== 'attributes' && (data[k] ?? '') !== (row[k] ?? '')) fields.push(k);
     for (const k of ['priority', 'dal_level'])
       if (data.attributes && data.attributes[k] !== undefined && data.attributes[k] !== row.attributes?.[k])
         fields.push(`attributes.${k}`);
-    return { contentChange: contentFieldsChanged(row, data), fields };
+    return { contentChange: contentFieldsChanged(row, data), fields, data };
   }
   if (entityType === 'testcase') {
+    const data = {};
     for (const k of TEST_CONTENT_FIELDS) {
       if (c[k] === undefined) continue;
-      const v = k === 'description' && typeof c[k] === 'string' ? cleanRichText(c[k].trim()) : c[k];
-      if (!sameValue(v, row[k])) fields.push(k);
+      data[k] = k === 'description' && typeof c[k] === 'string' ? cleanRichText(c[k].trim()) : c[k];
+      if (!sameValue(data[k], row[k])) fields.push(k);
     }
-    return { contentChange: fields.length > 0, fields };
+    if (typeof c.text_id === 'string' && c.text_id.trim() !== (row.text_id ?? '')) {
+      data.text_id = c.text_id.trim();
+      fields.push('text_id');
+    }
+    // Test tanımının bölüm alanları da içeriktir (gerçek kayıt yolu aynı karşılaştırmayı yapar).
+    if (c.attributes && typeof c.attributes === 'object' && !Array.isArray(c.attributes)) {
+      data.attributes = { ...(row.attributes || {}), ...c.attributes };
+      const was = tadPart(row);
+      const now = tadPart(data);
+      for (const k of uniq([...Object.keys(was), ...Object.keys(now)]))
+        if (!sameValue(was[k], now[k])) fields.push(`attributes.${k}`);
+    }
+    return { contentChange: fields.length > 0, fields, data };
   }
   if (entityType === 'documentNode') {
     for (const k of ['heading', 'body', 'kind', 'clauseNo'])
@@ -156,6 +152,54 @@ function proposedChange(entityType, row, changes) {
     return { contentChange: fields.some((k) => k === 'heading' || k === 'body'), fields };
   }
   return { contentChange: Object.keys(c).length > 0, fields: Object.keys(c) };
+}
+
+const contentMoved = (entityType, a, b) => {
+  if (entityType === 'requirement') return contentFieldsChanged(a, b);
+  if (entityType === 'testcase')
+    return (
+      (a.text_id ?? '') !== (b.text_id ?? '') ||
+      TEST_CONTENT_FIELDS.some((k) => !sameValue(a[k], b[k])) ||
+      !sameValue(tadPart(a), tadPart(b))
+    );
+  return !sameValue(a.heading, b.heading) || !sameValue(a.body, b.body);
+};
+
+/**
+ * Madde açıldıktan sonra otomatik kaydedilen sürümler de kullanıcının değişikliğidir. `since` sürümünden
+ * bugüne satırları verir. Zincir okunamıyorsa (eski sunucu verisi, derece) "etki olabilir" sayılır.
+ * Sürüm içeriği yanıta yazılmaz.
+ */
+const SINCE_MAX = 200;
+async function openedVersion(pid, entityType, row, since) {
+  if (entityType === 'glossary' || !Number.isInteger(since) || since < 1 || since >= (row.version ?? 0)) return null;
+  const rows = await prisma.itemVersion.findMany({
+    where: { projectId: pid, itemKind: entityType, itemId: row.id, version: { gte: since, lte: row.version } },
+    orderBy: { version: 'asc' },
+    select: { version: true, data: true },
+    take: SINCE_MAX,
+  });
+  if (rows[0]?.version !== since || rows.at(-1).version !== row.version) return { row, moved: true, steps: null };
+  return {
+    row: { ...row, ...rows[0].data },
+    moved: rows.some((v, i) => i > 0 && contentMoved(entityType, rows[i - 1].data, v.data)),
+    steps: rows.map((v) => v.data),
+  };
+}
+
+/** K1: yalnız biçim değiştiyse bağlar şüpheli olmaz. Önizleme kayıtla aynı kuralı söyler. */
+async function wouldSuspect(entityType, row, data, opened) {
+  if (!data || (opened && !opened.steps)) return true;
+  const steps = [...(opened?.steps || [row]), { ...row, ...data }];
+  for (let i = 1; i < steps.length; i++) {
+    const before = steps[i - 1];
+    if (
+      contentMoved(entityType, before, steps[i]) &&
+      (await suspectContentChangedTx(prisma, entityType, before, steps[i]))
+    )
+      return true;
+  }
+  return false;
 }
 
 async function suspectPreview(pid, origin, perms) {
@@ -373,7 +417,7 @@ export async function writeImpactExport(req, res, pid, result, format, label, { 
           emptyText: '-',
         },
       ],
-      marking: `Gizlilik: ${marking}`,
+      marking: markText(MARKS.tr, marking),
     });
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
     res.setHeader('Content-Disposition', `attachment; filename="${base}.docx"`);
@@ -596,7 +640,7 @@ async function assertCanClear(req, pid, links) {
     if (!ok) denied.push(l.id);
   }
   if (denied.length)
-    throw bad('Bu bağları temizleme yetkiniz yok (approve).', 403, 'PERMISSION_DENIED', {
+    throw bad('Bu bağlantıları temizleme yetkiniz yok (approve).', 403, 'PERMISSION_DENIED', {
       linkIds: denied.slice(0, 200),
     });
 }
@@ -772,14 +816,28 @@ export function impactRouter() {
       const pid = req.params.pid;
       const q = req.query || {};
       const opts = parseOpts(q);
-      const { origins, perms, item, node } = await resolveOrigins(req, pid, req.params.entityType, req.params.id);
+      const { origins, perms, item, node, scope } = await resolveOrigins(
+        req,
+        pid,
+        req.params.entityType,
+        req.params.id,
+      );
       const format = q.format === undefined ? 'json' : String(q.format);
       if (!['json', 'xlsx', 'docx'].includes(format))
         throw bad('format json | xlsx | docx olmalıdır.', 400, 'INVALID_FORMAT');
       const result = await computeImpact(prisma, pid, origins, { ...opts, perms });
-      if (format !== 'json') return writeImpactExport(req, res, pid, result, format, item.code || req.params.id);
+      if (format !== 'json')
+        return writeImpactExport(req, res, pid, result, format, item.code || req.params.id, {
+          scopePartial: Boolean(scope?.hiddenOrigins || scope?.originLimitReached),
+        });
       const { _all, ...json } = result;
-      res.json({ entityType: req.params.entityType, entityId: req.params.id, node: nodeHeader(node), ...json });
+      res.json({
+        entityType: req.params.entityType,
+        entityId: req.params.id,
+        node: nodeHeader(node),
+        ...scope,
+        ...json,
+      });
     }),
   );
 
@@ -789,7 +847,12 @@ export function impactRouter() {
       const pid = req.params.pid;
       const b = req.body || {};
       const opts = parseOpts({ ...b, offset: b.offset, limit: b.limit, include: b.include, linkTypes: b.linkTypes });
-      const { origins, perms, item, node } = await resolveOrigins(req, pid, req.params.entityType, req.params.id);
+      const { origins, perms, item, node, scope } = await resolveOrigins(
+        req,
+        pid,
+        req.params.entityType,
+        req.params.id,
+      );
       const row = item.row;
       const full =
         req.params.entityType === 'requirement'
@@ -797,7 +860,11 @@ export function impactRouter() {
           : req.params.entityType === 'testcase'
             ? await prisma.testCase.findFirst({ where: { id: row.id, projectId: pid } })
             : row;
-      const { contentChange, fields } = proposedChange(req.params.entityType, full, b.changes);
+      // `sinceVersion`: istemcinin maddeyi açtığı sürüm. Verilmezse yalnız bekleyen değişiklik sorulur.
+      const opened = await openedVersion(pid, req.params.entityType, full, b.sinceVersion);
+      const change = proposedChange(req.params.entityType, opened?.row ?? full, b.changes);
+      const { fields } = change;
+      const contentChange = change.contentChange || Boolean(opened?.moved);
       const cosmetic = b.cosmetic === true;
       const base = {
         entityType: req.params.entityType,
@@ -817,10 +884,14 @@ export function impactRouter() {
       const result = await computeImpact(prisma, pid, origins, { ...opts, perms, contentChange: true });
       const { _all, ...json } = result;
       const sp =
-        cosmetic || !['requirement', 'testcase'].includes(origins[0]?.kind) || origins.length !== 1
+        cosmetic ||
+        !['requirement', 'testcase'].includes(origins[0]?.kind) ||
+        origins.length !== 1 ||
+        (['requirement', 'testcase'].includes(req.params.entityType) &&
+          !(await wouldSuspect(req.params.entityType, full, change.data, opened)))
           ? { links: [], total: 0, hidden: 0, cosmetic, mode: null }
           : await suspectPreview(pid, origins[0], perms);
-      res.json({ ...base, impact: 'some', ...json, suspectPreview: sp });
+      res.json({ ...base, impact: 'some', ...scope, ...json, suspectPreview: sp });
     }),
   );
 
@@ -836,7 +907,7 @@ export function impactRouter() {
     wrap(async (req, res) => {
       const pid = req.params.pid;
       const link = await prisma.traceabilityLink.findFirst({ where: { id: req.params.linkId, projectId: pid } });
-      if (!link) throw bad('Bağ bulunamadı.', 404, 'NOT_FOUND');
+      if (!link) throw bad('Bağlantı bulunamadı.', 404, 'NOT_FOUND');
       const status = req.query.status === 'all' ? undefined : req.query.status === 'cleared' ? 'cleared' : 'open';
       const causes = await prisma.suspectCause.findMany({
         where: { projectId: pid, linkId: link.id, ...(status ? { status } : {}) },
@@ -879,7 +950,7 @@ export function impactRouter() {
       if (!linkIds.length && !causeIds.length)
         throw bad('linkIds, causeIds ya da itemId zorunludur.', 400, 'INVALID_FIELD');
       if (linkIds.length + causeIds.length > 2000)
-        throw bad('Tek istekte en çok 2000 bağ veya neden gönderilebilir.', 400, 'TOO_MANY');
+        throw bad('Tek istekte en çok 2000 bağlantı veya neden gönderilebilir.', 400, 'TOO_MANY');
       const causeLinks = causeIds.length
         ? await prisma.suspectCause.findMany({
             where: { projectId: pid, id: { in: causeIds } },
@@ -889,7 +960,7 @@ export function impactRouter() {
       if (causeLinks.length !== causeIds.length) throw bad('Neden bulunamadı.', 404, 'CAUSE_NOT_FOUND');
       const allLinkIds = uniq([...linkIds, ...causeLinks.map((c) => c.linkId)]);
       const links = await prisma.traceabilityLink.findMany({ where: { projectId: pid, id: { in: allLinkIds } } });
-      if (links.length !== allLinkIds.length) throw bad('Bağ bulunamadı.', 404, 'NOT_FOUND');
+      if (links.length !== allLinkIds.length) throw bad('Bağlantı bulunamadı.', 404, 'NOT_FOUND');
       await assertCanClear(req, pid, links);
       const actor = actorOf(req);
       const out = await projectTx(pid, async (tx) => {
@@ -907,7 +978,7 @@ export function impactRouter() {
             field: linkIds.includes(x.linkId) ? 'suspectDirection' : 'suspectCauses',
             oldValue: auditValue({ ...x.before, resolution }),
             newValue: auditValue({ ...x.after, closedCauses: x.closedCauses }),
-            message: `Şüpheli ${linkIds.includes(x.linkId) ? 'bağ' : 'nedeni'} temizlendi (${resolution === 'updated' ? 'güncellendi' : 'gözden geçirildi, etkilenmiyor'}, ${l?.type ?? ''}).`,
+            message: `Şüpheli ${linkIds.includes(x.linkId) ? 'bağlantı' : 'nedeni'} temizlendi (${resolution === 'updated' ? 'güncellendi' : 'gözden geçirildi, etkilenmiyor'}, ${l?.type ?? ''}).`,
           });
         }
         return r0;
@@ -931,6 +1002,10 @@ export function impactRouter() {
       const q = req.query || {};
       const format = q.format === undefined ? 'json' : String(q.format);
       if (!['json', 'xlsx'].includes(format)) throw bad('format json | xlsx olmalıdır.', 400, 'INVALID_FORMAT');
+      if (format !== 'json') {
+        const { assertDocumentExport } = await import('./documentExportAccess.js');
+        await assertDocumentExport(prisma, req, doc.id);
+      }
       const report = await baselineImpactReport(req, pid, doc, q);
       if (format === 'json') return res.json(report);
       await audit(prisma, pid, {

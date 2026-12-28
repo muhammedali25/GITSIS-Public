@@ -10,6 +10,8 @@ import { useApp } from '../../context/AppContext.jsx'
 import { useAuth } from '../../context/AuthContext.jsx'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { Button } from '../../components/ui/index.js'
+import { IconPlus } from '../../components/common/Icons.jsx'
+import { PANEL_SECTION_ICONS } from '../../components/common/actionIcons.js'
 import ChangeRequestList from '../../components/changes/ChangeRequestList.jsx'
 import ChangeRequestWizard from '../../components/changes/ChangeRequestWizard.jsx'
 import ChangeRequestDetail from '../../components/changes/ChangeRequestDetail.jsx'
@@ -74,6 +76,7 @@ export default function ChangeRequestsPage({ onNavigate }) {
       set('mine', f.mine ? '1' : '')
       set('open', f.open ? '1' : '')
     }, true)
+  const create = () => patch((x) => x.set('new', '1'))
   const closeWizard = () =>
     patch((x) => {
       for (const k of [
@@ -91,18 +94,31 @@ export default function ChangeRequestsPage({ onNavigate }) {
     })
 
   return (
-    <div className="mx-auto max-w-[1400px] space-y-4" data-testid="change-requests-page">
+    <div className="space-y-3" data-testid="change-requests-page">
       {!crId && (
         <div className="gx-page-bar">
           <HeadingHelp title={t('cr.title')} help={t('cr.sub')}>
             <h1 className="text-base font-bold tracking-tight text-ui-text">{t('cr.title')}</h1>
           </HeadingHelp>
+          <div className="ml-auto flex items-center gap-2">
+            <Button onClick={() => setLogOpen(true)} data-testid="cr-open-log" data-icon-only="">
+              <PANEL_SECTION_ICONS.timeline size={16} />
+              <span className="max-sm:sr-only">{t('cr.log.open')}</span>
+            </Button>
+            {canCreate && (
+              <Button variant="soft" onClick={create} data-testid="cr-new" data-icon-only="">
+                <IconPlus size={16} />
+                <span className="max-sm:sr-only">{t('cr.new')}</span>
+              </Button>
+            )}
+          </div>
         </div>
       )}
       {crId ? (
         <ChangeRequestDetail
-          key={crId}
+          key={`${projectId}:${crId}`}
           projectId={projectId}
+          onNavigate={onNavigate}
           crId={crId}
           tab={params.get('tab') || 'general'}
           onTab={(k) =>
@@ -121,13 +137,8 @@ export default function ChangeRequestsPage({ onNavigate }) {
           onFilters={setFilters}
           onOpen={openCr}
           canCreate={canCreate}
-          onCreate={() => patch((x) => x.set('new', '1'))}
+          onCreate={create}
           reloadKey={reloadKey}
-          headerExtra={
-            <Button onClick={() => setLogOpen(true)} data-testid="cr-open-log">
-              {t('cr.log.title')}
-            </Button>
-          }
         />
       )}
       <ChangeRequestWizard

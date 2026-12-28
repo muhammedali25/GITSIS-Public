@@ -1,13 +1,41 @@
+import { localDay } from '../../utils/format.js'
+import { getUiLang } from '../../utils/uiLang.js'
+
+/** Günü sayılarla yazar: 27.12.2026, İngilizcede 27/12/2026. */
+export const shortDay = (day) =>
+  day
+    ? String(day)
+        .slice(0, 10)
+        .split('-')
+        .reverse()
+        .join(getUiLang() === 'en' ? '/' : '.')
+    : '—'
+
 export const METRICS = ['requirements', 'verified', 'covered', 'tests']
 
 export const hasCount = (value) => Number.isFinite(value) && value >= 0
 
-export function utcDay(value) {
+function utcDay(value) {
   if (typeof value !== 'string' || !value) return null
   const timestamp = Date.parse(value)
-  if (!Number.isFinite(timestamp)) return null
-  const day = new Date(timestamp).toISOString().slice(0, 10)
-  return /^\d{4}-\d{2}-\d{2}$/.test(value) && value !== day ? null : day
+  return Number.isFinite(timestamp) ? new Date(timestamp).toISOString().slice(0, 10) : null
+}
+
+/**
+ * Son tarihin takvim günü, sunucudaki overview.js ile aynı kural. Saati seçilmiş son tarih Türkiye
+ * gününe yazılır. Yalnız gün girilmişse (23:59:59Z) o gün kalır, çevrilirse ertesi güne kayardı.
+ */
+export function dueDay(value) {
+  const day = utcDay(value)
+  return day && !/T23:59:59(\.\d+)?Z$/.test(value) ? localDay(value) : day
+}
+
+/** Gün metni doğrulanıp aynen döner, zaman damgası Türkiye gününe çevrilir. */
+export function dayKey(value) {
+  const day = utcDay(value)
+  if (!day) return null
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value === day ? day : null
+  return localDay(value)
 }
 
 export function inRange(day, from, to) {
@@ -19,12 +47,12 @@ export function overviewHistory(data, { from, to, comparisonDay }) {
     return { series: [], latest: null, baseline: null }
   }
   const series = (data.series ?? [])
-    .filter((row) => inRange(utcDay(row.day), from, to))
-    .map((row) => ({ ...row, day: utcDay(row.day) }))
+    .filter((row) => inRange(dayKey(row.day), from, to))
+    .map((row) => ({ ...row, day: dayKey(row.day) }))
     .sort((a, b) => a.day.localeCompare(b.day))
   const latest = series.at(-1) ?? null
   const prior = data.prior
-  const priorDay = utcDay(prior?.day)
+  const priorDay = dayKey(prior?.day)
   let baseline = null
   if (latest && comparisonDay) {
     baseline = series.find((row) => row.day === comparisonDay && row.day < latest.day) ?? null
@@ -63,9 +91,9 @@ export function sparklinePoints(series, metric) {
   })
 }
 
-export function datesInRange(rows, key, from, to) {
+export function datesInRange(rows, key, from, to, dayOf = dayKey) {
   return (rows ?? [])
-    .map((row) => ({ ...row, day: utcDay(row[key]) }))
+    .map((row) => ({ ...row, day: dayOf(row[key]) }))
     .filter((row) => inRange(row.day, from, to))
     .sort((a, b) => Date.parse(a[key]) - Date.parse(b[key]))
 }
@@ -79,6 +107,8 @@ export function documentComparison(documents, approvals) {
       'approval',
       (doc) => {
         const round = roundByDocument.get(doc.id)
+        // Görüş yanıtları onay değildir.
+        if (['review', 'control'].includes(round?.stage)) return null
         return metricPercent(round?.decided, round?.total)
       },
       true,

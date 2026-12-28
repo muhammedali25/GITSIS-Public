@@ -54,8 +54,8 @@ export default function WorkbookPreview({ sample, free, onChange, lang }) {
     : rows.length + ' örnek satır'
   const mode = free
     ? en
-      ? 'One workbook'
-      : 'Tek çalışma kitabı'
+      ? 'One document'
+      : 'Tek doküman'
     : en
       ? 'Separate requirements'
       : 'Ayrı gereksinimler'
@@ -116,11 +116,11 @@ export default function WorkbookPreview({ sample, free, onChange, lang }) {
         >
           {free
             ? en
-              ? 'Split Into Items'
-              : 'Maddelere Ayır'
+              ? 'Split into items'
+              : 'Maddelere ayır'
             : en
-              ? 'Keep One Workbook'
-              : 'Tek Kitapta Topla'}
+              ? 'Import as one document'
+              : 'Tek doküman olarak al'}
         </Button>
       </div>
     </section>

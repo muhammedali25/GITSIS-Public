@@ -5,12 +5,14 @@
 //  Seçenekler sunucudan (`options`) gelir. Kaydetme manage_documents ister.
 //  `ProfileFields` dışa aktarma penceresinde de (kayıtsız ezme için) kullanılır.
 // ============================================================================
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import Mark from '../common/Mark.jsx'
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useLang } from '../../context/LanguageContext.jsx'
 import ExportPageFields from './ExportPageFields.jsx'
 import { Badge, Button, Select } from '../ui/index.js'
 import { CLEARANCE_LEVELS, clearanceDisplay } from '../../utils/clearance.js'
 import { emitNotice } from '../../utils/notify.js'
+import { libraryFile } from '../../utils/libraryFile.js'
 import * as svc from '../../services/templateService.js'
 import { listAttributes } from '../../services/dataService.js'
 import {
@@ -37,6 +39,14 @@ const inputCls =
   'ui-focus h-8 w-full rounded-md border border-ui-field bg-ui-surface px-2.5 text-[13px] text-ui-text disabled:opacity-60'
 
 const IMAGE_EXT = /\.(png|jpe?g)$/i
+
+// Scope navigation to the open form. Never change a selection on the user's behalf.
+export function focusExportField(root, key) {
+  const field = root?.querySelector(`[data-export-field="${key}"]:enabled`)
+  if (!field) return
+  field.focus({ preventScroll: true })
+  field.scrollIntoView?.({ block: 'center' })
+}
 
 /**
  * Alanlar (kontrollü). `form` profileToForm biçimindedir; `options` sunucudan; `attrs` özel öznitelikler
@@ -70,6 +80,8 @@ export function ProfileFields({
     isAttrColumn(c) ? attrCols.find((a) => a.key === c)?.label || c.slice(5) : t(`tpl.col.${c}`)
   const available = [...builtin, ...attrCols.map((a) => a.key)]
   const unselected = available.filter((c) => !form.columns.includes(c))
+  const missingColumn =
+    unselected.find((col) => ['code', 'title', 'text'].includes(col)) ?? unselected[0]
   const toggleInclude = (k) =>
     set(
       'include',
@@ -95,6 +107,7 @@ export function ProfileFields({
               <input
                 type="radio"
                 name={`${idp}-layout`}
+                data-export-field={form.layout === l ? 'layout' : undefined}
                 checked={form.layout === l}
                 disabled={disabled}
                 onChange={() => set('layout', l)}
@@ -161,6 +174,7 @@ export function ProfileFields({
           </label>
           <input
             id={`${idp}-toc`}
+            data-export-field="tocDepth"
             type="number"
             min={1}
             max={9}
@@ -212,7 +226,7 @@ export function ProfileFields({
                       aria-label={t('tpl.prof.colUp', { name: labelOfCol(c) })}
                       onClick={() => set('columns', moveItem(form.columns, i, -1))}
                     >
-                      ↑
+                      <Mark>↑</Mark>
                     </button>
                     <button
                       type="button"
@@ -221,7 +235,7 @@ export function ProfileFields({
                       aria-label={t('tpl.prof.colDown', { name: labelOfCol(c) })}
                       onClick={() => set('columns', moveItem(form.columns, i, 1))}
                     >
-                      ↓
+                      <Mark>↓</Mark>
                     </button>
                     <button
                       type="button"
@@ -235,7 +249,7 @@ export function ProfileFields({
                         )
                       }
                     >
-                      ×
+                      <Mark>×</Mark>
                     </button>
                   </li>
                 ))}
@@ -265,6 +279,7 @@ export function ProfileFields({
                   type="button"
                   disabled={disabled}
                   data-column={c}
+                  data-export-field={c === missingColumn ? 'columns' : undefined}
                   onClick={() => set('columns', [...form.columns, c])}
                   className="ui-focus rounded-full border border-ui-field bg-ui-surface px-2.5 py-0.5 text-[12px] font-semibold text-ui-text-2 hover:bg-ui-surface-2 disabled:opacity-50"
                 >
@@ -328,6 +343,7 @@ export function ProfileFields({
           </label>
           <Select
             id={`${idp}-wm`}
+            data-export-field={form.watermark === 'never' ? 'watermarkText' : undefined}
             value={form.watermark}
             disabled={disabled}
             onChange={(e) => set('watermark', e.target.value)}
@@ -346,6 +362,7 @@ export function ProfileFields({
           </label>
           <input
             id={`${idp}-wmt`}
+            data-export-field="watermarkText"
             value={form.watermarkText}
             disabled={disabled || form.watermark === 'never'}
             maxLength={WATERMARK_MAX + 10}
@@ -403,6 +420,7 @@ export function ProfileFields({
                     </label>
                     <input
                       id={`${idp}-banner-${lv}`}
+                      data-export-field={`banner.${key}`}
                       value={form.classificationBanners[key] || ''}
                       disabled={disabled}
                       maxLength={BANNER_MAX + 20}
@@ -444,7 +462,7 @@ export function ProfileFields({
               <option value="">{t('tpl.prof.logoNone')}</option>
               {logos.map((d) => (
                 <option key={d.id} value={d.id}>
-                  {d.fileName}
+                  {libraryFile(d, t).fileName}
                 </option>
               ))}
             </Select>
@@ -459,7 +477,9 @@ export function ProfileFields({
 }
 
 export default function ExportProfileForm({ projectId, typeKey, canManage = false, onSaved }) {
-  const { t } = useLang()
+  const { t, lang } = useLang()
+  const fields = useRef(null)
+  const reasonId = useId()
   const [state, setState] = useState(null) // { profile, defaults, options }
   const [form, setForm] = useState(null)
   const [attrs, setAttrs] = useState([])
@@ -506,7 +526,8 @@ export default function ExportProfileForm({ projectId, typeKey, canManage = fals
 
   const save = async () => {
     setShowErrors(true)
-    if (Object.keys(errors).length) return
+    const first = Object.keys(errors)[0]
+    if (first) return focusExportField(fields.current, first)
     setBusy(true)
     setError('')
     try {
@@ -538,7 +559,7 @@ export default function ExportProfileForm({ projectId, typeKey, canManage = fals
     )
 
   return (
-    <div data-testid="export-profile-form" className="space-y-4">
+    <div ref={fields} data-testid="export-profile-form" className="space-y-4">
       {error && (
         <p
           role="alert"
@@ -549,6 +570,15 @@ export default function ExportProfileForm({ projectId, typeKey, canManage = fals
         </p>
       )}
       <p className="text-[12px] text-ui-text-3">{t('tpl.prof.intro')}</p>
+      {canManage && dirty && !busy && (
+        <p
+          role="status"
+          className="rounded-md bg-ui-warn-bg p-2 text-xs font-semibold text-ui-warn"
+          data-testid="profile-pending"
+        >
+          {t('tpl.prof.pending')}
+        </p>
+      )}
       <ProfileFields
         form={form}
         setForm={setForm}
@@ -581,7 +611,7 @@ export default function ExportProfileForm({ projectId, typeKey, canManage = fals
         </fieldset>
       )}
       <div className="flex flex-wrap items-end gap-3 border-t border-ui-line pt-3">
-        <div className="min-w-[260px] flex-1">
+        <div className="min-w-[min(260px,100%)] flex-1">
           <label htmlFor="ep-note" className="mb-1 block text-xs font-semibold text-ui-text-2">
             {t('tpl.prof.note')}
           </label>
@@ -607,6 +637,7 @@ export default function ExportProfileForm({ projectId, typeKey, canManage = fals
         <Button
           variant="primary"
           disabled={!canManage || !dirty}
+          aria-describedby={!canManage || !dirty ? reasonId : undefined}
           loading={busy}
           onClick={save}
           data-testid="profile-save"
@@ -614,7 +645,15 @@ export default function ExportProfileForm({ projectId, typeKey, canManage = fals
           {t('tpl.prof.save')}
         </Button>
       </div>
-      {!canManage && <p className="text-[12px] text-ui-text-3">{t('tpl.prof.readOnly')}</p>}
+      {(!canManage || !dirty) && (
+        <p id={reasonId} className="text-[12px] text-ui-text-3">
+          {!canManage
+            ? t('tpl.prof.readOnly')
+            : lang === 'en'
+              ? 'No changes to save.'
+              : 'Kaydedilecek değişiklik yok.'}
+        </p>
+      )}
     </div>
   )
 }

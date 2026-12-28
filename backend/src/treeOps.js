@@ -27,6 +27,9 @@ import { ensurePrimaryLinkTx, reconcileHierarchyTx, setParentTx, wouldCreateCycl
 import { lockProject } from './baselines.js';
 import { allocatePartNo, PART_NO_AUDIT_FIELD } from './partNo.js';
 import { assertEditableMany } from './editLocks.js';
+import { assertItemReviewReasonTx } from './placementHistory.js';
+import { assertTrashLinksOpenTx } from './linkStage.js';
+import { scopeReason } from './reason.js';
 
 // Proje kilidi beklemesi transaction suresine dahildir; N+1 relink'li birlestirme icin de
 // varsayilan 5 sn'lik sinir yetmez.
@@ -42,16 +45,18 @@ function bad(msg, status, code) {
 
 // Asama 1 (K4): her yapisal audit satiri AKTORLU yazilir (actor = User.id).
 async function auditTx(tx, projectId, actor, entry) {
-  await tx.auditLog.create({ data: { projectId, actor: actor ?? null, ...entry } });
+  await tx.auditLog.create({
+    data: { projectId, actor: actor ?? null, ...entry, reason: entry.reason || scopeReason() },
+  });
 }
 
 const asReq = (node) => node && { kind: 'requirement', node };
 function requireTrace(access, from, to, type) {
   const issue = access.issue(from, to, type);
-  if (issue === 'missing_end') throw bad('Bağ ucu bulunamadı.', 404, 'NOT_FOUND');
-  if (issue === 'locked') throw bad('Bağ ucu kilitli.', 403, 'LOCKED_ENDPOINT');
-  if (issue === 'invalid') throw bad('Bu madde bağına izin verilmiyor.', 400, 'LINK_RULE_FORBIDDEN');
-  if (issue) throw bad('Bağ kurma yetkiniz yok.', 403, 'PERMISSION_DENIED');
+  if (issue === 'missing_end') throw bad('Bağlantı ucu bulunamadı.', 404, 'NOT_FOUND');
+  if (issue === 'locked') throw bad('Bağlantı ucu kilitli.', 403, 'LOCKED_ENDPOINT');
+  if (issue === 'invalid') throw bad('Bu madde bağlantısına izin verilmiyor.', 400, 'LINK_RULE_FORBIDDEN');
+  if (issue) throw bad('Bağlantı kurma yetkiniz yok.', 403, 'PERMISSION_DENIED');
 }
 
 // ===========================================================================
@@ -113,6 +118,7 @@ export async function splitRequirement(prisma, projectId, reqId, newTitles, acto
       ? await tx.requirement.findFirst({ where: { projectId, id: original.parentId } })
       : null;
     if (original.parentId) requireTrace(access, asReq(parent), asReq(original), TREE_LINK_TYPE);
+    await assertItemReviewReasonTx(tx, [original.id, original.parentId]);
     const sourceNode = await tx.documentNode.findFirst({ where: { projectId, requirementId: reqId } });
     let place = null;
     let documentIds = null;
@@ -257,7 +263,10 @@ export async function mergeRequirements(prisma, projectId, ids, actor, { reason 
     });
     const movedChildren = await editableRequirementChildrenTx(tx, projectId, absorbedIds);
     const changedIds = [survivor.id, ...movedChildren.map((r) => r.id)];
+    // Emilen maddenin bağı kalana taşınır. Onaylı karşı uçta bu, bağı değiştirmektir.
+    await assertTrashLinksOpenTx(tx, projectId, uniqueIds, userId ?? actor);
     const clearanceLevel = Math.max(...rows.map((r) => r.clearanceLevel));
+    await assertItemReviewReasonTx(tx, [...absorbedIds, ...changedIds], reason);
     await guardPlacedItemChangesTx(tx, projectId, 'requirement', changedIds, userId ?? actor, 'content_changed');
     await tx.requirement.update({
       where: { id: survivor.id },

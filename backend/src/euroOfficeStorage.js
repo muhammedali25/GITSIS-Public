@@ -3,39 +3,55 @@ import { readZipEntries } from './zipUtil.js';
 
 export const MAX_OFFICE_BYTES = 20 * 1024 * 1024;
 export const officeHash = (bytes) => createHash('sha256').update(bytes).digest('hex');
-const invalid = () =>
+// `reason` is a fixed rule name for the server log. It never carries file content.
+const invalid = (reason = 'package') =>
   Object.assign(new Error('DOCX dosyası okunamadı veya desteklenmeyen etkin içerik taşıyor.'), {
     status: 422,
     code: 'EURO_INVALID_DOCX',
+    reason,
   });
 
 // The editor may return only a real, bounded Word document, never a macro, an
 // executable attachment, or a ZIP with conflicting paths. Do not convert it.
 export function validateOfficeFile(bytes) {
   try {
-    if (!Buffer.isBuffer(bytes) || !bytes.length || bytes.length > MAX_OFFICE_BYTES) throw invalid();
+    if (!Buffer.isBuffer(bytes) || !bytes.length) throw invalid();
+    if (bytes.length > MAX_OFFICE_BYTES) throw invalid('size');
     const names = new Set();
     let main = false,
       types = false;
     for (const item of readZipEntries(bytes, { maxEntries: 4096 })) {
       const name = item.name.toLowerCase();
       if (item.encrypted || names.has(name) || /(?:^xl[\\/]|vbaproject|activex\/|embeddings\/|\.exe$)/.test(name))
-        throw invalid();
+        throw invalid('part');
       names.add(name);
       const part = item.read();
       if (!name.endsWith('.xml') && !name.endsWith('.rels')) continue;
       const xml = part.toString('utf8');
-      if (/<!DOCTYPE|<!ENTITY|\0/i.test(xml)) throw invalid();
+      if (/<!DOCTYPE|<!ENTITY|\0/i.test(xml)) throw invalid('xml');
       if (name === 'word/document.xml') main = /<(?:\w+:)?document\b/.test(xml) && /<(?:\w+:)?body\b/.test(xml);
       if (name === '[content_types].xml')
         types =
           xml.includes('application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml') &&
           !/macroEnabled|vbaProject|spreadsheetml\.sheet\.main/i.test(xml);
     }
-    if (!main || !types || !names.has('_rels/.rels')) throw invalid();
+    if (!main || !types || !names.has('_rels/.rels')) throw invalid('structure');
     return bytes;
+  } catch (error) {
+    throw error?.code === 'EURO_INVALID_DOCX' ? error : invalid();
+  }
+}
+
+// A rejected editor save may be the author's only copy. This only recognizes a
+// readable package of the expected kind. It is not a safety check.
+export function isOfficePackage(bytes, format) {
+  const main = format === 'xlsx' ? 'xl/workbook.xml' : 'word/document.xml';
+  try {
+    if (!Buffer.isBuffer(bytes) || bytes.length > MAX_OFFICE_BYTES) return false;
+    const entry = readZipEntries(bytes, { maxEntries: 4096 }).find((item) => item.name === main);
+    return Boolean(entry && !entry.encrypted && entry.read().length);
   } catch {
-    throw invalid();
+    return false;
   }
 }
 

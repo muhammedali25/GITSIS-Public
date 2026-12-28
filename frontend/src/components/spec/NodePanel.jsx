@@ -16,6 +16,7 @@ import { formatDateTime } from '../../utils/format.js'
 import { nodeTitleOf } from './documentModel.js'
 import ItemVersionsTab from '../baselines/ItemVersionsTab.jsx'
 import { formatPercent } from '../../utils/percent.js'
+import CommentTextContext from './CommentTextContext.jsx'
 
 function Row({ label, children }) {
   return (
@@ -26,8 +27,13 @@ function Row({ label, children }) {
   )
 }
 
+// Blokta "Geçmiş" diye istenen bölüm burada sürüm listesidir.
+const requestedTab = (request) =>
+  request?.tab === 'history' ? 'versions' : request?.tab || 'comments'
+
 export default function NodePanel({
   node,
+  showTextContext = false,
   lock,
   onClose,
   onPrev,
@@ -36,25 +42,30 @@ export default function NodePanel({
   discussionsReadOnly = false,
   sectionQuality,
   reviewNotes,
+  // Yorum yazılamıyorsa nedeni ve yapılabilecek iş.
+  commentNote = null,
   commentRequest,
   canResolve,
   reviewCount = 0,
+  canRevert = false,
+  onReverted,
+  askRevertReason = true,
 }) {
   const { t } = useLang()
   const { projectId } = useApp()
   const uid = useId()
-  const [tab, setTab] = useState(commentRequest?.tab === 'quality' ? 'quality' : 'comments')
+  const [tab, setTab] = useState(() => requestedTab(commentRequest))
   const ctx = useDiscussionCtx()
   const threadsApi = useThreads(projectId, 'documentNode', node.id)
   const active = reviewNotes
     ? reviewCount
     : threadsApi.threads.filter((x) => x.status !== 'resolved').length
   useEffect(() => {
-    setTab(commentRequest?.tab === 'quality' ? 'quality' : 'comments')
+    setTab(requestedTab(commentRequest))
   }, [node.id, commentRequest])
   useEffect(() => {
     const req = ctx?.tabRequest
-    if (req && req.entityId === node.id) setTab(req.tab || 'comments')
+    if (req && req.entityId === node.id) setTab(requestedTab(req))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ctx?.tabRequest?.nonce, node.id])
   const shownTab =
@@ -69,7 +80,11 @@ export default function NodePanel({
       closeLabel={t('view.close')}
       onClose={onClose}
       testId="node-panel"
-      eyebrow={<Badge tone="neutral">{t(`spec.kind.${node.kind}`)}</Badge>}
+      eyebrow={
+        <span className="flex min-h-7 items-center text-xs font-medium text-ui-text-2">
+          {t(`spec.kind.${node.kind}`)}
+        </span>
+      }
       actions={
         <>
           <IconButton
@@ -99,7 +114,7 @@ export default function NodePanel({
         value={shownTab}
         onChange={setTab}
         testIdPrefix="node-tab-"
-        className={sectionQuality ? 'flex-wrap px-1 [&>button]:!px-2' : 'px-2'}
+        className={`mx-3 mt-2 ${sectionQuality ? 'flex-wrap [&>button]:!px-2' : ''}`}
         tabs={[
           ...(sectionQuality ? [{ key: 'quality', label: t('qa.tab') }] : []),
           { key: 'properties', label: t('shell.panel.tab.properties') },
@@ -109,7 +124,7 @@ export default function NodePanel({
               ? t('review.tab.discussionsCount', { n: active })
               : t('review.tab.discussions'),
           },
-          { key: 'versions', label: t('bl.tab.versions') },
+          { key: 'versions', label: t('view.tab.history') },
         ]}
       />
       {shownTab === 'quality' && (
@@ -119,8 +134,12 @@ export default function NodePanel({
       )}
       {shownTab === 'comments' && (
         <div {...tabPanelProps(`${uid}-node`, shownTab)} className="px-3 py-2.5">
+          {showTextContext && <CommentTextContext key={node.id} html={node.body} />}
+          {commentNote}
           {reviewNotes}
-          {(!reviewNotes || threadsApi.threads.some((t) => t.status === 'resolved')) && (
+          {(reviewNotes
+            ? threadsApi.threads.some((t) => t.status === 'resolved')
+            : !commentNote || threadsApi.threads.length > 0) && (
             <DiscussionTab
               compact
               canResolve={canResolve}
@@ -141,7 +160,9 @@ export default function NodePanel({
             itemId={node.id}
             docId={docId || node.documentId}
             currentVersion={node.version}
-            canRevert={false}
+            canRevert={canRevert}
+            onReverted={onReverted}
+            askRevertReason={askRevertReason}
           />
         </div>
       )}
@@ -183,7 +204,7 @@ export default function NodePanel({
                 </Badge>
               )}{' '}
               {a.sourceRemoved && (
-                <Badge tone="err" glyph="✕">
+                <Badge tone="warn" glyph="!">
                   {t('spec.src.removed')}
                 </Badge>
               )}

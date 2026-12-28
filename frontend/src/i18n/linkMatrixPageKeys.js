@@ -7,9 +7,9 @@
 
 export const LINK_MATRIX_PAGE_STRINGS = {
   tr: {
-    'lmp.sub':
-      'Bağları tablo olarak görün: hazır bir görünüm seçin, isterseniz sütunları değiştirin, gördüğünüzü dışa aktarın.',
-    'lmp.preset.tidm.desc': 'Müşteri maddeleri, uyum durumu ve onları karşılayan gereksinimler.',
+    'lmp.sub': 'Hangi madde hangi maddeye bağlı, tabloda görün ve Excel’e alın.',
+    'lmp.preset.tidm.desc':
+      'Seçilen dokümanların gereksinimleri, uyum durumu ve karşılayan maddeler.',
     'lmp.preset.gim.desc':
       'Müşteri maddesinden sistem ve alt sistem gereksinimine, teste uzanan zincir.',
     'lmp.preset.dm.desc': 'Her gereksinimin doğrulama yöntemi, testi ve sonucu.',
@@ -24,30 +24,30 @@ export const LINK_MATRIX_PAGE_STRINGS = {
     'lmp.docs.pick': '{code} dokümanını kapsama al',
     'lmp.docs.descendants': 'Alt dokümanları de kat',
     'lmp.docs.withDescendants': '{count} doküman seçili, alt dokümanlarıyla',
+    'lmp.docs.choose': 'Doküman seçin',
 
     'lmp.out.desc':
       'Teslim edilecek matrislerin hepsi aynı tablodan çıkar. Hazır görünümü seçin, isterseniz sütunları değiştirin, Excel ya da Word olarak indirin.',
     'lmp.out.presetsLabel': 'Hazır görünümle aç',
     'lmp.out.exchange': 'Değişim dosyası (ReqIF)',
     'lmp.out.exchangeDesc':
-      'Gereksinimleri ve bağları başka bir gereksinim aracına (örneğin DOORS) taşımak için.',
+      'Gereksinimleri ve bağlantıları başka bir gereksinim aracına (örneğin DOORS) taşımak için.',
     'lmp.out.reqif': 'ReqIF (.reqif)',
     'lmp.out.reqifz': 'ReqIF paketi (.reqifz)',
     'lmp.out.reqifzHint': 'Resimler dosyanın içinde taşınır.',
     'lmp.out.reqifDone': '{file} indirildi.',
     'lmp.out.reqifFailed': 'ReqIF dosyası indirilemedi.',
 
-    'lmp.palette.preset': 'Bağ matrisi: {name}',
+    'lmp.palette.preset': 'Bağlantı Tablosu: {name}',
     'lmp.ing.table': 'Tabloda göster',
-    'lmp.dash.noTest': 'Testi olmayanları matriste göster',
+    'lmp.dash.noTest': 'Testi olmayanları tabloda göster',
     'lmp.lw.prefilled': '{code} kaynak olarak seçildi. Sağdan bağlanacak maddeyi seçin.',
     'lmp.lw.sourceMissing': 'İstenen madde bulunamadı ya da görme yetkiniz yok.',
   },
   en: {
-    'lmp.sub':
-      'See the links as a table: pick a ready view, change the columns if you like, export what you see.',
+    'lmp.sub': 'See which item links to which in a table and export it.',
     'lmp.preset.tidm.desc':
-      'Customer clauses, their compliance status and the requirements meeting them.',
+      'Requirements in the selected documents, their compliance status and satisfying items.',
     'lmp.preset.gim.desc':
       'The chain from a customer clause to system and subsystem requirements and tests.',
     'lmp.preset.dm.desc': 'The verification method, test and result of every requirement.',
@@ -62,6 +62,7 @@ export const LINK_MATRIX_PAGE_STRINGS = {
     'lmp.docs.pick': 'Include document {code}',
     'lmp.docs.descendants': 'Include child documents',
     'lmp.docs.withDescendants': '{count} documents selected, with child documents',
+    'lmp.docs.choose': 'Choose a document',
 
     'lmp.out.desc':
       'All deliverable matrices come from the same table. Pick a ready view, change the columns if you like, download as Excel or Word.',
@@ -75,9 +76,9 @@ export const LINK_MATRIX_PAGE_STRINGS = {
     'lmp.out.reqifDone': '{file} downloaded.',
     'lmp.out.reqifFailed': 'The ReqIF file could not be downloaded.',
 
-    'lmp.palette.preset': 'Link matrix: {name}',
+    'lmp.palette.preset': 'Link Table: {name}',
     'lmp.ing.table': 'Show as table',
-    'lmp.dash.noTest': 'Show untested items in the matrix',
+    'lmp.dash.noTest': 'Show untested items in the table',
     'lmp.lw.prefilled': '{code} is selected as the source. Pick the item to link on the right.',
     'lmp.lw.sourceMissing': 'The requested item was not found or you cannot see it.',
   },

@@ -1,3 +1,4 @@
+import Mark from '../../common/Mark.jsx'
 import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useDocumentWindow } from '../../../context/DocumentWindow.jsx'
@@ -6,6 +7,7 @@ import usePopupDismiss from '../../../hooks/usePopupDismiss.js'
 import useViewportPopup from '../../../hooks/useViewportPopup.js'
 import { IconInfo, IconClose } from '../../common/Icons.jsx'
 import Tooltip from '../../ui/Tooltip.jsx'
+import CommonSectionStatus from './CommonSectionStatus.jsx'
 
 const labels = {
   en: {
@@ -51,15 +53,15 @@ const labels = {
     close: 'Kapat',
     note: 'Alt bölümlerdeki kayıtlı içerik, kapak bilgileri ve otomatik kayıtlar da sayılır. Doluluk, kalite veya onay durumunu göstermez.',
     unavailableNote: 'Özgün başlık kaldırılmış veya başlığa erişim izniniz yok.',
-    tools: 'Bölüm İşlemleri',
-    components: 'Ürün Ağacından Getir',
-    blockDiagram: 'Blok Diyagramı Ekle',
-    relate: 'Gereksinimlerle İlişkilendir',
-    diagram: 'Diyagram Ekle',
-    links: 'Gereksinim Bağla',
-    tests: 'Testleri İncele',
-    references: 'Referansları İncele',
-    versions: 'Sürümleri İncele',
+    tools: 'Bölüm işlemleri',
+    components: 'Ürün Ağacından getir',
+    blockDiagram: 'Blok diyagramı ekle',
+    relate: 'Gereksinimlerle ilişkilendir',
+    diagram: 'Diyagram ekle',
+    links: 'Gereksinim bağla',
+    tests: 'Testleri incele',
+    references: 'Referansları incele',
+    versions: 'Sürümleri incele',
     interfaces: 'Arayüz Yönetimi',
     counts: {
       interfaces: 'Arayüzler',
@@ -67,7 +69,7 @@ const labels = {
       electricalInterfaces: 'Elektriksel arayüzler',
       dataInterfaces: 'Veri arayüzleri',
     },
-    write: 'Metin Ekle',
+    write: 'Metin ekle',
     skip: 'Uygulanabilir Değil',
     none: 'Yoktur',
     skipHint: 'Bu bölüm doküman için geçerli değil.',
@@ -79,7 +81,16 @@ const tone = { complete: 'text-ui-ok', missing: 'text-ui-warn', unavailable: 'te
 const link =
   'ui-focus rounded px-1 py-0.5 font-medium text-ui-accent-soft-fg hover:underline disabled:opacity-50'
 
-export function SectionQuality({ sections, currentId, onJump, compact = false }) {
+export function SectionQuality({
+  sections,
+  currentId,
+  onJump,
+  compact = false,
+  projectId,
+  doc,
+  blocked,
+  onRefreshed,
+}) {
   const { lang } = useLang()
   const text = labels[lang] || labels.tr
   const [filter, setFilter] = useState(compact ? null : 'all')
@@ -131,6 +142,19 @@ export function SectionQuality({ sections, currentId, onJump, compact = false })
             ),
         )}
       </div>
+      {projectId &&
+        doc?.id &&
+        doc.purposeKey &&
+        ['kapsam', 'kimlik', 'sistem', 'ozet'].every((key, i) => sections[i]?.key === key) && (
+          <CommonSectionStatus
+            key={projectId + '/' + doc.id}
+            projectId={projectId}
+            doc={doc}
+            sections={sections}
+            blocked={blocked}
+            onRefreshed={onRefreshed}
+          />
+        )}
       <div id={id} hidden={!active}>
         {active && (
           <>
@@ -286,7 +310,10 @@ export function SectionTip({ section, canWrite, blocked, onAction, onDismiss, he
               aria-controls={groupId}
               onClick={() => setExpanded((open) => !open)}
             >
-              {text.tools} <span aria-hidden="true">{expanded ? '▴' : '▾'}</span>
+              {text.tools}{' '}
+              <span aria-hidden="true">
+                <Mark>{expanded ? '▴' : '▾'}</Mark>
+              </span>
             </button>
             <div
               id={groupId}

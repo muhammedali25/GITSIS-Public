@@ -12,6 +12,7 @@ import { clearanceDisplay } from '../../utils/clearance.js'
 import useDataModel from '../../hooks/useDataModel.js'
 import { useLangOptional } from '../../context/LanguageContext.jsx'
 import { valueLabel, normalizeField } from '../../utils/valueLabels.js'
+import { tadSummary } from '../spec/tadText.js'
 import {
   TEST_VERIFICATION_STYLES,
   TEST_VERIFICATION_LABEL_KEY,
@@ -233,7 +234,9 @@ export function AttrBadge({ def, value }) {
   if (def.key === 'priority') return <PriorityBadge value={value} />
   if (def.key === 'dal_level') return <DalBadge value={value} />
   if (def.dataType === 'select') return <Pill>{value}</Pill>
-  return <span className="text-xs text-slate-600 dark:text-slate-300">{String(value)}</span>
+  return (
+    <span className="text-xs text-slate-600 dark:text-slate-300">{String(tadSummary(value))}</span>
+  )
 }
 
 export default Pill

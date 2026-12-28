@@ -1,6 +1,8 @@
 // ============================================================================
 //  SuspectClearDialog.jsx — Şüpheli temizleme penceresi (12 §4.3): zorunlu gerekçe + çözüm
 //  (Etkilenmiyor / Güncellendi). Gönderim kapsamı (bağ / neden sayısı) başlıkta gösterilir.
+//  `causes` verilirse (maddenin Bağlantılar sekmesi) nedenler ve sürüm farkı formun üstünde durur.
+//  `causes: null` ve `loading: false` nedenlerin okunamadığını söyler, temizleme yine yapılabilir.
 // ============================================================================
 import { useEffect, useState } from 'react'
 import Modal from '../common/Modal.jsx'
@@ -8,9 +10,51 @@ import { useLang } from '../../context/LanguageContext.jsx'
 import { Button } from '../ui/index.js'
 import { errorText } from '../../utils/errors.js'
 import { SUSPECT_RESOLUTIONS } from '../../services/changeService.js'
+import { formatDateTime } from '../../utils/format.js'
+import CauseDiff from './CauseDiff.jsx'
 import { reasonOk } from './suspectUtils.js'
 
-export default function SuspectClearDialog({ open, scope, onClose, onConfirm }) {
+function Cause({ cause, projectId, initialOpen, t }) {
+  const [open, setOpen] = useState(initialOpen)
+  const versioned = cause.fromVersion != null && cause.toVersion != null
+  const diffable = Boolean(versioned && cause.originId && projectId)
+  return (
+    <li className="text-[13px] text-ui-text-2" data-testid={`sx-clear-cause-${cause.id}`}>
+      <div className="flex flex-wrap items-center gap-x-2">
+        <span className="font-mono text-xs font-bold text-ui-text">{cause.originCode}</span>
+        {versioned && (
+          <span className="tabular-nums">
+            {t('sx.cause.versions', { from: cause.fromVersion, to: cause.toVersion })}
+          </span>
+        )}
+        <span className="text-xs text-ui-text-3">
+          {[cause.changedByName, formatDateTime(cause.changedAt)].filter(Boolean).join(' · ')}
+        </span>
+        {diffable && (
+          <button
+            type="button"
+            className="ui-focus rounded text-xs font-semibold text-ui-accent-soft-fg underline"
+            aria-expanded={open}
+            onClick={() => setOpen((o) => !o)}
+          >
+            {t(open ? 'ec.sx.diffHide' : 'ec.sx.diffShow')}
+          </button>
+        )}
+      </div>
+      {open && diffable && <CauseDiff projectId={projectId} cause={cause} t={t} />}
+    </li>
+  )
+}
+
+export default function SuspectClearDialog({
+  open,
+  scope,
+  causes,
+  projectId,
+  loading = false,
+  onClose,
+  onConfirm,
+}) {
   const { t } = useLang()
   const [reason, setReason] = useState('')
   const [resolution, setResolution] = useState('not_affected')
@@ -35,14 +79,21 @@ export default function SuspectClearDialog({ open, scope, onClose, onConfirm }) 
       setBusy(false)
     }
   }
+  const showsCauses = causes !== undefined
+  const count = showsCauses ? causes?.length : scope?.causes
+  const subtitle = !scope
+    ? ''
+    : count
+      ? t('sx.clear.scope', { links: scope.links, causes: count })
+      : t('sx.clear.scopeLinks', { links: scope.links })
   return (
     <Modal
       persistent
       open={open}
       onClose={busy ? () => {} : onClose}
       title={t('sx.clear.title')}
-      subtitle={scope ? t('sx.clear.scope', { links: scope.links, causes: scope.causes }) : ''}
-      maxWidth="max-w-lg"
+      subtitle={subtitle}
+      maxWidth={showsCauses ? 'max-w-2xl' : 'max-w-lg'}
       footer={
         <>
           <Button
@@ -61,6 +112,33 @@ export default function SuspectClearDialog({ open, scope, onClose, onConfirm }) 
       }
     >
       <form onSubmit={submit} className="space-y-3" data-testid="sx-clear-form">
+        {loading && (
+          <p role="status" className="text-[13px] text-ui-text-3">
+            {t('app.loading')}
+          </p>
+        )}
+        {showsCauses && !loading && causes === null && (
+          <p role="alert" className="text-[13px] text-ui-err" data-testid="sx-clear-causes-error">
+            {t('sx.clear.causesError')}
+          </p>
+        )}
+        {!loading && causes?.length > 0 && (
+          <ul
+            className="max-h-72 space-y-2 overflow-y-auto"
+            aria-label={t('sx.causes')}
+            data-testid="sx-clear-causes"
+          >
+            {causes.map((cause, i) => (
+              <Cause
+                key={cause.id}
+                cause={cause}
+                projectId={projectId}
+                initialOpen={i === 0}
+                t={t}
+              />
+            ))}
+          </ul>
+        )}
         <fieldset>
           <legend className="mb-1 text-xs font-semibold text-ui-text-2">
             {t('sx.resolution.label')}

@@ -2,8 +2,7 @@
 //  MergeModal.jsx — Kardes gereksinimleri birlestirir (Issue #9 / Adim 7).
 //
 //  YIKICI ISLEM: en eski (createdAt) gereksinim hayatta kalir; digerlerinin
-//  tum baglari + alt gereksinimleri ona aktarilir ve kendileri SILINIR.
-//  Silinen text_id'ler audit kara listesinde kalir (asla yeniden uretilmez).
+//  baglari ve alt gereksinimleri ona aktarilir. Emilenler cop kutusuna tasinir.
 //
 //  Hayatta kalani UI da hesaplar (onizleme icin) ama KARAR BACKEND'INDIR;
 //  yanit dondukten sonra gercek survivor cagiran tarafta gosterilir.
@@ -26,7 +25,7 @@ export function predictSurvivor(nodes) {
 const MIN_REASON = 3
 
 export default function MergeModal({ open, nodes, onClose, onSubmit }) {
-  const { t } = useLang()
+  const { t, lang } = useLang()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [reason, setReason] = useState('')
@@ -53,11 +52,41 @@ export default function MergeModal({ open, nodes, onClose, onSubmit }) {
   }
 
   return (
-    <Modal persistent open={open} onClose={onClose} title={t('merge.title')}>
+    <Modal
+      persistent
+      open={open}
+      onClose={onClose}
+      title={t('merge.title')}
+      footer={
+        <>
+          <button
+            type="button"
+            onClick={handleSubmit}
+            disabled={busy || reason.trim().length < MIN_REASON}
+            data-testid="merge-submit"
+            className="btn-danger"
+          >
+            {t('merge.submit')}
+          </button>
+          <button type="button" onClick={onClose} className="btn-secondary" disabled={busy}>
+            {t('form.cancel')}
+          </button>
+        </>
+      }
+    >
       <div className="space-y-4">
         {/* Yikici islem uyarisi */}
         <div className="rounded-lg bg-rose-50 px-3 py-2 text-xs leading-relaxed text-rose-700 dark:bg-rose-900/30 dark:text-rose-300">
-          {t('merge.warning', { n: absorbed.length })}
+          <p className="font-semibold">
+            {lang === 'en'
+              ? `Selected · ${nodes.length} · Retained · 1 · Moved to trash · ${absorbed.length}`
+              : `Seçilen · ${nodes.length} · Korunacak · 1 · Çöp kutusuna taşınacak · ${absorbed.length}`}
+          </p>
+          <p className="mt-1">
+            {lang === 'en'
+              ? 'The oldest item keeps its ID and receives the links and child items. Comments stay with their original records. Retired codes cannot be reused. You cannot undo this merge here.'
+              : 'En eski madde kimliğini korur. Bağlantılar ve alt maddeler bu maddeye aktarılır. Yorumlar kendi kayıtlarında kalır. Çöp kutusuna taşınan kodlar yeniden kullanılamaz. Birleştirme buradan geri alınamaz.'}
+          </p>
         </div>
 
         {error && (
@@ -85,7 +114,7 @@ export default function MergeModal({ open, nodes, onClose, onSubmit }) {
 
         <div className="space-y-1.5">
           <div className="text-xs font-bold uppercase tracking-wide text-rose-600 dark:text-rose-400">
-            {t('merge.toDelete')}
+            {lang === 'en' ? 'Move to trash' : 'Çöp kutusuna taşınacaklar'}
           </div>
           {absorbed.map((n) => (
             <div
@@ -120,21 +149,6 @@ export default function MergeModal({ open, nodes, onClose, onSubmit }) {
             placeholder={t('merge.reasonPh')}
             onChange={(e) => setReason(e.target.value)}
           />
-        </div>
-
-        <div className="ui-dialog-actions border-t border-slate-100 pt-3 dark:border-slate-800">
-          <button
-            type="button"
-            onClick={handleSubmit}
-            disabled={busy || reason.trim().length < MIN_REASON}
-            data-testid="merge-submit"
-            className="rounded-lg bg-rose-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-rose-700 disabled:opacity-50"
-          >
-            {t('merge.submit')}
-          </button>
-          <button type="button" onClick={onClose} className="btn-secondary" disabled={busy}>
-            {t('form.cancel')}
-          </button>
         </div>
       </div>
     </Modal>

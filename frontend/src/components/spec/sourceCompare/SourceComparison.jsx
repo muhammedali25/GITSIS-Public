@@ -7,6 +7,7 @@ import { IconDownload } from '../../common/Icons.jsx'
 import { Button } from '../../ui/Button.jsx'
 import SourceTextPane from './SourceTextPane.jsx'
 import { rangeMatches, sourceChunkOffset, sourceItems } from './sourceComparisonModel.js'
+import { windowTitle } from '../../../utils/uiHeading.js'
 
 const NO_SOURCE = 'NO_SOURCE_DOCUMENT'
 const EMPTY = []
@@ -332,7 +333,7 @@ export default function SourceComparison({ historyActive = false, onClose, ...pr
     >
       <header className="flex flex-wrap items-center justify-between gap-2">
         <h2 id={heading} className="text-base font-semibold text-ui-text">
-          {t('sourceCompare.title')}
+          {windowTitle(t('sourceCompare.title'))}
         </h2>
         {onClose && (
           <Button size="sm" onClick={onClose} className="motion-reduce:transition-none">

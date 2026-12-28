@@ -5,6 +5,8 @@
 //  Kaydetmede `expectedVersion` gider (409 VERSION_CONFLICT yeniden yükletir). Proje panosunu yalnız
 //  proje lideri değiştirir; sunucu denetler.
 // ============================================================================
+import Mark from '../../components/common/Mark.jsx'
+import { BAR_ICONS } from '../../components/common/actionIcons.js'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useApp } from '../../context/AppContext.jsx'
 import HazardMetricsCards from '../../components/hazards/HazardMetricsCards.jsx'
@@ -70,7 +72,7 @@ function WidgetEditor({ w, i, count, docs, onChange, onMove, onRemove, t }) {
             aria-label={t('s10.dash.up')}
             data-testid={`dash-w-up-${i}`}
           >
-            ↑
+            <Mark>↑</Mark>
           </Button>
           <Button
             size="sm"
@@ -79,7 +81,7 @@ function WidgetEditor({ w, i, count, docs, onChange, onMove, onRemove, t }) {
             aria-label={t('s10.dash.down')}
             data-testid={`dash-w-down-${i}`}
           >
-            ↓
+            <Mark>↓</Mark>
           </Button>
           <Button size="sm" variant="danger" onClick={onRemove} data-testid={`dash-w-remove-${i}`}>
             {t('s10.dash.removeWidget')}
@@ -330,9 +332,9 @@ export default function DashboardsPage({ onNavigate }) {
     setDraft((d) => ({ ...d, widgets: d.widgets.map((x, j) => (j === i ? w : x)) }))
 
   return (
-    <div className="mx-auto w-full max-w-6xl space-y-3 p-4" data-testid="dashboards-page">
+    <div className="space-y-3" data-testid="dashboards-page">
       <div className="gx-page-bar">
-        <h1 className="text-base font-bold text-ui-text">{t('s10.dash.title')}</h1>
+        <h1 className="text-base font-bold tracking-tight text-ui-text">{t('s10.dash.title')}</h1>
         {!draft && list.rows.length > 0 && (
           <label className="flex min-w-0 flex-wrap items-center gap-2">
             <span className="text-xs font-semibold text-ui-text-2">{t('s10.dash.pick')}</span>
@@ -353,12 +355,14 @@ export default function DashboardsPage({ onNavigate }) {
         )}
         {!draft && (
           <div className="ml-auto flex flex-wrap items-center gap-2">
-            <Button onClick={startNew} data-testid="dash-new">
+            <Button onClick={startNew} data-testid="dash-new" data-icon-only="">
+              <BAR_ICONS.add size={16} />
               {t('s10.dash.new')}
             </Button>
             {canEditCurrent && (
               <>
-                <Button onClick={startEdit} data-testid="dash-edit">
+                <Button onClick={startEdit} data-testid="dash-edit" data-icon-only="">
+                  <BAR_ICONS.edit size={16} />
                   {t('s10.dash.edit')}
                 </Button>
                 <Button variant="danger" onClick={() => setDelOpen(true)} data-testid="dash-delete">
@@ -468,9 +472,6 @@ export default function DashboardsPage({ onNavigate }) {
             )}
           </ul>
           <div className="flex gap-2">
-            <Button onClick={() => setDraft(null)} disabled={saving}>
-              {t('form.cancel')}
-            </Button>
             <Button
               variant="primary"
               onClick={save}
@@ -479,6 +480,9 @@ export default function DashboardsPage({ onNavigate }) {
               data-testid="dash-save"
             >
               {t('s10.dash.save')}
+            </Button>
+            <Button onClick={() => setDraft(null)} disabled={saving}>
+              {t('form.cancel')}
             </Button>
           </div>
         </section>

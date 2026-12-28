@@ -3,10 +3,14 @@ import * as api from './apiClient.js'
 const coverPath = (projectId, documentId) =>
   `/projects/${encodeURIComponent(projectId)}/spec-documents/${encodeURIComponent(documentId)}/word-cover`
 
-export const getWordCover = (projectId, documentId) => api.get(coverPath(projectId, documentId))
+export const getWordCover = (projectId, documentId, config) =>
+  api.get(coverPath(projectId, documentId), undefined, config)
 
-export const saveWordCover = (projectId, documentId, expectedRevision, wordCover) =>
-  api.patch(coverPath(projectId, documentId), { expectedRevision, wordCover })
+export function saveWordCover(projectId, documentId, expectedRevision, wordCover, config) {
+  const path = coverPath(projectId, documentId)
+  const body = { expectedRevision, wordCover }
+  return config ? api.patch(path, body, config) : api.patch(path, body)
+}
 
 // Creation choices and the download allowlist share one catalog. A live document's
 // compatible formats still come from the server (e.g. test plans can include tests).
@@ -70,6 +74,25 @@ export function numberingKind(view, purpose) {
   if (formats.some((key) => TDK_BY_CONTENT.test.includes(key))) return 'test'
   // An empty document can have an authoring purpose before its first item exists.
   return ['requirement', 'test'].includes(purpose) ? purpose : null
+}
+
+/**
+ * Yeni gereksinimde seçilebilen TDK 28 grupları: `{ groups, defaultCode }`, seçilecek bir şey yoksa null.
+ * Kapak okunamazsa da null döner, numarayı sunucu varsayılan gruptan verir.
+ */
+export async function tdk28Groups(projectId, doc) {
+  const purpose = doc?.type?.authoringPurpose
+  if (!projectId || !doc?.id || doc.nativeWord || (purpose === 'text' && doc.officeAvailable))
+    return null
+  try {
+    const view = await getWordCover(projectId, doc.id)
+    const policy = view?.wordCover?.numbering
+    if (policy?.mode !== 'tdk28' || numberingKind(view, purpose) !== 'requirement') return null
+    const groups = view.numberingGroups?.[policy.level]
+    return groups?.length > 1 ? { groups, defaultCode: policy.group } : null
+  } catch {
+    return null
+  }
 }
 
 export function coverFields(view, format) {

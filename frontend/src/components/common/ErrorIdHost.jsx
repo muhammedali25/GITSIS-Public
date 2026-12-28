@@ -5,6 +5,7 @@
 //  kapanir. YALNIZ beklenmeyen hatalar (5xx) icin gosterilir; islenen 4xx
 // yanitlari, 401 (oturum) ve beklenen durumlar (AI kapali) gosterilmez.
 // ============================================================================
+import Mark from './Mark.jsx'
 import { useEffect, useState } from 'react'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { API_ERROR_EVENT } from '../../utils/notify.js'
@@ -46,7 +47,7 @@ export default function ErrorIdHost() {
         aria-label={t('common.close')}
         className="min-w-6 text-slate-400 hover:text-slate-600"
       >
-        ×
+        <Mark>×</Mark>
       </button>
     </div>
   )

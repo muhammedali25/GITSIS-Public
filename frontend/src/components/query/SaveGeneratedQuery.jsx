@@ -1,12 +1,14 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { createView } from '../../services/dataService.js'
 import { notifyEntityViewsChanged } from '../../hooks/useEntityViews.js'
 import Modal from '../common/Modal.jsx'
 import { Button, Input } from '../ui/index.js'
+import { windowTitle } from '../../utils/uiHeading.js'
 
 export default function SaveGeneratedQuery({ projectId, navKey, viewerId, query, valid }) {
   const { t } = useLang()
+  const formId = useId()
   const [open, setOpen] = useState(false)
   const [name, setName] = useState('')
   const [busy, setBusy] = useState(false)
@@ -60,8 +62,24 @@ export default function SaveGeneratedQuery({ projectId, navKey, viewerId, query,
           {t('localAi.querySaved')}
         </p>
       )}
-      <Modal open={open} onClose={close} title={t('localAi.saveQuery')} persistent>
-        <form onSubmit={save} className="space-y-3">
+      <Modal
+        open={open}
+        onClose={close}
+        title={windowTitle(t('localAi.saveQuery'))}
+        persistent
+        footer={
+          <Button
+            type="submit"
+            form={formId}
+            variant="primary"
+            disabled={!valid || !name.trim()}
+            loading={busy}
+          >
+            {t('localAi.saveQuery')}
+          </Button>
+        }
+      >
+        <form id={formId} onSubmit={save} className="space-y-3">
           <label className="block text-sm font-semibold">
             {t('localAi.viewName')}
             <Input
@@ -76,9 +94,6 @@ export default function SaveGeneratedQuery({ projectId, navKey, viewerId, query,
               {t('localAi.saveError')}
             </p>
           )}
-          <Button type="submit" variant="primary" disabled={!valid || !name.trim()} loading={busy}>
-            {t('localAi.saveQuery')}
-          </Button>
         </form>
       </Modal>
     </>

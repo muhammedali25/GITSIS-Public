@@ -9,8 +9,8 @@ import { useEffect, useRef, useState } from 'react'
 import { useLang } from '../context/LanguageContext.jsx'
 import Modal from '../components/common/Modal.jsx'
 import { suggestProjectPrefix } from '../services/dataService.js'
+import { AdminNote } from './AdminParts.jsx'
 import { cloneProject, plusErrorText } from './adminPlusService.js'
-import '../styles/admin-plus.css'
 
 export default function CloneProjectModal({ project, onClose, onCloned, onOpen }) {
   const { t } = useLang()
@@ -64,9 +64,24 @@ export default function CloneProjectModal({ project, onClose, onCloned, onOpen }
     // Kısmi kopya yok: yalnız okuma izni olmayan türler atlanır; sıfırsa satır hiç görünmez.
     const hidden = Object.values(result.skipped || {}).reduce((sum, v) => sum + (Number(v) || 0), 0)
     return (
-      <Modal open onClose={onClose} title={t('adp.clone.doneTitle')} maxWidth="max-w-lg">
+      <Modal
+        open
+        onClose={onClose}
+        title={t('adp.clone.doneTitle')}
+        maxWidth="max-w-lg"
+        footer={
+          <>
+            <button type="button" className="btn-primary" onClick={() => onOpen?.(result.project)}>
+              {t('adp.clone.open')}
+            </button>
+            <button type="button" className="btn-secondary" onClick={onClose}>
+              {t('common.close')}
+            </button>
+          </>
+        }
+      >
         <div className="space-y-3" data-testid="clone-result">
-          <div className="ap-note ap-note--ok" role="status">
+          <AdminNote tone="ok" inline role="status">
             {t('adp.clone.done', {
               name: result.project?.name,
               reqs: c.requirements ?? 0,
@@ -74,19 +89,9 @@ export default function CloneProjectModal({ project, onClose, onCloned, onOpen }
               links: c.links ?? 0,
               docs: c.documents ?? 0,
             })}
-          </div>
-          {hidden > 0 && (
-            <div className="ap-note ap-note--warn">{t('adp.clone.hidden', { n: hidden })}</div>
-          )}
-          <p className="text-sm text-slate-600 dark:text-slate-300">{t('adp.clone.notCopied')}</p>
-          <div className="flex justify-end gap-2">
-            <button type="button" className="btn-secondary" onClick={onClose}>
-              {t('common.close')}
-            </button>
-            <button type="button" className="btn-primary" onClick={() => onOpen?.(result.project)}>
-              {t('adp.clone.open')}
-            </button>
-          </div>
+          </AdminNote>
+          {hidden > 0 && <AdminNote inline>{t('adp.clone.hidden', { n: hidden })}</AdminNote>}
+          <p className="text-[13px] text-ui-text-2">{t('adp.clone.notCopied')}</p>
         </div>
       </Modal>
     )
@@ -100,14 +105,29 @@ export default function CloneProjectModal({ project, onClose, onCloned, onOpen }
       title={t('adp.clone.title')}
       subtitle={project.name}
       maxWidth="max-w-lg"
+      footer={
+        <>
+          <button
+            type="submit"
+            form="ap-clone-form"
+            className="btn-primary"
+            disabled={busy || !name.trim() || !codePrefix.trim()}
+          >
+            {busy ? t('adp.clone.working') : t('adp.clone.submit')}
+          </button>
+          <button type="button" className="btn-secondary" onClick={onClose} disabled={busy}>
+            {t('common.cancel')}
+          </button>
+        </>
+      }
     >
-      <form onSubmit={submit} className="space-y-3" data-testid="clone-form">
-        <p className="text-sm text-slate-600 dark:text-slate-300">{t('adp.clone.intro')}</p>
-        <p className="text-xs text-slate-500 dark:text-slate-400">{t('adp.clone.notCopied')}</p>
+      <form id="ap-clone-form" onSubmit={submit} className="space-y-3" data-testid="clone-form">
+        <p className="text-[13px] text-ui-text-2">{t('adp.clone.intro')}</p>
+        <p className="text-xs text-ui-text-3">{t('adp.clone.notCopied')}</p>
         {error && (
-          <div role="alert" className="ap-note ap-note--error">
+          <AdminNote tone="err" inline role="alert">
             {error}
-          </div>
+          </AdminNote>
         )}
         <div>
           <label className="label" htmlFor="ap-clone-name">
@@ -138,9 +158,7 @@ export default function CloneProjectModal({ project, onClose, onCloned, onOpen }
             }}
             required
           />
-          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-            {t('adp.clone.prefixHint')}
-          </p>
+          <p className="mt-1 text-xs text-ui-text-3">{t('adp.clone.prefixHint')}</p>
         </div>
         <div>
           <label className="label" htmlFor="ap-clone-desc">
@@ -154,18 +172,6 @@ export default function CloneProjectModal({ project, onClose, onCloned, onOpen }
             value={description}
             onChange={(e) => setDescription(e.target.value)}
           />
-        </div>
-        <div className="flex justify-end gap-2">
-          <button type="button" className="btn-secondary" onClick={onClose} disabled={busy}>
-            {t('common.cancel')}
-          </button>
-          <button
-            type="submit"
-            className="btn-primary"
-            disabled={busy || !name.trim() || !codePrefix.trim()}
-          >
-            {busy ? t('adp.clone.working') : t('adp.clone.submit')}
-          </button>
         </div>
       </form>
     </Modal>

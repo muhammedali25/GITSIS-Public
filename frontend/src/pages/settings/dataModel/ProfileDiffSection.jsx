@@ -126,7 +126,7 @@ export default function ProfileDiffSection({ projectId, model, canManage, mutate
       action={
         canManage && (
           <Button
-            variant="primary"
+            variant="soft"
             size="sm"
             disabled={!missingCount}
             onClick={() => setConfirm(true)}

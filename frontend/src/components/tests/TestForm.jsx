@@ -16,10 +16,17 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import Modal from '../common/Modal.jsx'
 import QualityTextarea from '../quality/QualityTextarea.jsx'
+import RichTextEditor from '../common/RichTextEditor.jsx'
+import { TadTextEditor } from '../spec/TadText.jsx'
+import { hasRichDefinition, isTadField, isTadRich } from '../spec/tadText.js'
+import { cleanEditorHtml } from '../../utils/richDom.js'
+import { isRichValue } from '../quality/qualityUtils.js'
 import { usePrompt } from '../../hooks/useDialogs.jsx'
 import useUnsavedGuard from '../../hooks/useUnsavedGuard.jsx'
 import { useApp } from '../../context/AppContext.jsx'
 import { useLang } from '../../context/LanguageContext.jsx'
+import TextIdField from '../common/TextIdField.jsx'
+import { textIdChange } from '../../utils/textIdChange.js'
 import { IconPlus } from '../common/Icons.jsx'
 import AssigneePicker from '../common/AssigneePicker.jsx'
 import ChangeNoteField from '../common/ChangeNoteField.jsx'
@@ -64,6 +71,9 @@ export default function TestForm({ open, onClose, editing }) {
   }
 
   const [stepRows, setStepRows] = useState([])
+  const [uploads, setUploads] = useState(0)
+  const richTest = Boolean(hasRichDefinition(editing))
+  const richDescription = richTest || isRichValue(editing?.description)
   const [form, setForm] = useState(EMPTY)
   const [customAttrs, setCustomAttrs] = useState({})
   const [error, setError] = useState('')
@@ -85,8 +95,11 @@ export default function TestForm({ open, onClose, editing }) {
     let nextAttrs
     if (editing) {
       nextForm = {
+        text_id: editing.text_id,
         title: editing.title || '',
-        description: descriptionForTextarea(editing.description),
+        description: richDescription
+          ? editing.description || ''
+          : descriptionForTextarea(editing.description),
         field: editing.field || '',
         assigneeIds: assigneeIdsOf(editing),
         verificationMethod: editing.verificationMethod || DEFAULT_VERIFICATION_METHOD,
@@ -106,7 +119,15 @@ export default function TestForm({ open, onClose, editing }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, editing])
 
-  const dirty = open && JSON.stringify([form, stepRows, customAttrs]) !== baseline.current
+  const dirty =
+    open && (uploads > 0 || JSON.stringify([form, stepRows, customAttrs]) !== baseline.current)
+  const richBlocked =
+    uploads > 0 ||
+    (richTest &&
+      (form.preconditions.length > 10000 ||
+        Object.entries(customAttrs).some(
+          ([k, v]) => isTadField(k) && isTadRich(v) && v.length > 20000,
+        )))
   const { requestClose, dialog: guardDialog } = useUnsavedGuard({ open, dirty, onClose })
 
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }))
@@ -134,6 +155,7 @@ export default function TestForm({ open, onClose, editing }) {
 
   // Düzenleme gövdesi: kaydetme ve "Etkiyi göster" önizlemesi aynı gövdeyi kullanır.
   const buildBody = () => ({
+    ...textIdChange(editing?.text_id, form.text_id),
     steps: stepsFromForm(stepRows).steps || [],
     verificationMethod: form.verificationMethod,
     preconditions: form.preconditions,
@@ -151,7 +173,7 @@ export default function TestForm({ open, onClose, editing }) {
 
   const handleSubmit = async (e) => {
     e.preventDefault()
-    if (!canSave || saving) return
+    if (!canSave || saving || richBlocked) return
     // Baslik ARTIK ZORUNLU DEGIL — bos birakilirsa listelerde tanim baslik
     // yerine (kalin + ortalanmis) gosterilir.
     const parsed = stepsFromForm(stepRows)
@@ -173,6 +195,7 @@ export default function TestForm({ open, onClose, editing }) {
     setSaving(true)
     try {
       const payload = {
+        ...textIdChange(editing?.text_id, form.text_id),
         steps: parsed.steps,
         verificationMethod: form.verificationMethod,
         preconditions: form.preconditions,
@@ -221,21 +244,22 @@ export default function TestForm({ open, onClose, editing }) {
       subtitle={isEdit ? editing?.text_id : t('test.fill')}
       footer={
         <>
-          <button type="button" onClick={requestClose} className="btn-secondary">
-            {t('form.cancel')}
-          </button>
           <button
             type="submit"
             form="test-form"
-            disabled={saving || !canSave}
+            disabled={saving || !canSave || richBlocked}
             className="btn-primary disabled:opacity-60"
           >
             {saving ? t('form.saving') : isEdit ? t('form.saveChanges') : t('form.createTest')}
+          </button>
+          <button type="button" onClick={requestClose} className="btn-secondary">
+            {t('form.cancel')}
           </button>
         </>
       }
     >
       <form id="test-form" onSubmit={handleSubmit} className="space-y-4">
+        <TextIdField original={editing?.text_id} value={form.text_id} onChange={set('text_id')} />
         {error && (
           <div
             role="alert"
@@ -250,17 +274,30 @@ export default function TestForm({ open, onClose, editing }) {
           <label className="label" htmlFor={`${uid}-desc`}>
             {t('form.desc')}
           </label>
-          <QualityTextarea
-            entityType="testcase"
-            itemType={isEdit ? editing.type : type}
-            entityId={editing?.id}
-            autoFocus={!isEdit}
-            id={`${uid}-desc`}
-            className="input min-h-[96px] resize-y"
-            value={form.description}
-            onChange={set('description')}
-            placeholder={t('test.descPh')}
-          />
+          {richDescription ? (
+            <RichTextEditor
+              inputId={`${uid}-desc`}
+              ariaLabel={t('form.desc')}
+              value={cleanEditorHtml(form.description)}
+              onChange={(description) => setForm((f) => ({ ...f, description }))}
+              onUploadDelta={setUploads}
+              itemClearance={editing?.clearanceLevel}
+              minHeight={96}
+              quality={{ itemType: editing.type, entityType: 'testcase', entityId: editing.id }}
+            />
+          ) : (
+            <QualityTextarea
+              entityType="testcase"
+              itemType={isEdit ? editing.type : type}
+              entityId={editing?.id}
+              autoFocus={!isEdit}
+              id={`${uid}-desc`}
+              className="input min-h-[96px] resize-y"
+              value={form.description}
+              onChange={set('description')}
+              placeholder={t('test.descPh')}
+            />
+          )}
         </div>
 
         <div>
@@ -300,14 +337,26 @@ export default function TestForm({ open, onClose, editing }) {
             <label className="label" htmlFor="tc-preconditions">
               {t('tv.preconditions')}
             </label>
-            <textarea
-              id="tc-preconditions"
-              className="input min-h-[42px] resize-y"
-              value={form.preconditions}
-              maxLength={10000}
-              onChange={set('preconditions')}
-              placeholder={t('tv.preconditionsPh')}
-            />
+            {richTest ? (
+              <TadTextEditor
+                id="tc-preconditions"
+                label={t('tv.preconditions')}
+                value={form.preconditions}
+                onChange={(preconditions) => setForm((f) => ({ ...f, preconditions }))}
+                onUploadDelta={setUploads}
+                itemClearance={editing?.clearanceLevel}
+                limit={10000}
+              />
+            ) : (
+              <textarea
+                id="tc-preconditions"
+                className="input min-h-[42px] resize-y"
+                value={form.preconditions}
+                maxLength={10000}
+                onChange={set('preconditions')}
+                placeholder={t('tv.preconditionsPh')}
+              />
+            )}
           </div>
         </div>
         <div>
@@ -315,6 +364,9 @@ export default function TestForm({ open, onClose, editing }) {
             {t('tv.steps')}
           </span>
           <StepsEditor
+            rich={richTest}
+            onUploadDelta={setUploads}
+            itemClearance={editing?.clearanceLevel}
             projectId={projectId}
             entityId={isEdit ? editing?.id : undefined}
             rows={stepRows}
@@ -363,6 +415,7 @@ export default function TestForm({ open, onClose, editing }) {
             personnel={personnel}
             value={form.assigneeIds}
             onChange={(ids) => setForm((f) => ({ ...f, assigneeIds: ids }))}
+            component={model.componentOf(editing?.type ?? type)}
           />
         </div>
 
@@ -370,6 +423,22 @@ export default function TestForm({ open, onClose, editing }) {
             ozel her turlu ek alan — Oznitelik Yoneticisi'nden tanimlanir. */}
         <DynamicAttributeFields
           entityType="testcase"
+          renderText={
+            richTest
+              ? (def, id, value) =>
+                  isTadField(def.key) && isTadRich(editing.attributes?.[def.key]) ? (
+                    <TadTextEditor
+                      id={id}
+                      label={def.label}
+                      value={value}
+                      onChange={(next) => setCustomAttr(def.key, next)}
+                      onUploadDelta={setUploads}
+                      itemClearance={editing.clearanceLevel}
+                      limit={20000}
+                    />
+                  ) : null
+              : undefined
+          }
           values={customAttrs}
           onChange={setCustomAttr}
         />

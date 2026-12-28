@@ -94,12 +94,6 @@ export default function DefectCreateDialog({
       footer={
         created ? (
           <>
-            <Button onClick={onClose} disabled={busy}>
-              {t('common.close')}
-            </Button>
-            <Button onClick={save} loading={busy} data-testid="defect-save">
-              {t('s10.def.saveEdits')}
-            </Button>
             {onOpenDefect && (
               <Button
                 variant="primary"
@@ -109,14 +103,20 @@ export default function DefectCreateDialog({
                 {t('s10.def.goto')}
               </Button>
             )}
+            <Button onClick={save} loading={busy} data-testid="defect-save">
+              {t('s10.def.saveEdits')}
+            </Button>
+            <Button onClick={onClose} disabled={busy}>
+              {t('common.close')}
+            </Button>
           </>
         ) : (
           <>
-            <Button onClick={onClose} disabled={busy}>
-              {t('form.cancel')}
-            </Button>
             <Button variant="primary" onClick={create} loading={busy} data-testid="defect-create">
               {t('s10.def.openBtn')}
+            </Button>
+            <Button onClick={onClose} disabled={busy}>
+              {t('form.cancel')}
             </Button>
           </>
         )

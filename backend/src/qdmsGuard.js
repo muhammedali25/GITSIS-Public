@@ -1,6 +1,8 @@
 import { Prisma } from '@prisma/client';
 import { bad, fail, prisma } from './chainCommon.js';
 
+export { documentStatusOf, qdmsDisplayStatus } from './documentStatus.js';
+
 // Aktivasyon belge bazlı ve kalıcıdır. ENV, son tarih ve proje ayarları bu kapıyı açamaz.
 const guardFields = { documentId: true, stage: true };
 
@@ -21,14 +23,8 @@ export function qdmsContentLocked(process) {
   return Boolean(process && !['draft', 'review', 'control'].includes(process.stage));
 }
 
-// A projection only. Keep historical classic approval fields and votes intact.
-export function qdmsDisplayStatus(process) {
-  if (['approved', 'publishing', 'published'].includes(process.stage)) return 'approved';
-  return process.stage === 'draft' ? 'draft' : 'in_review';
-}
-
 function managedError() {
-  return bad('Bu işlem için belgenin kendi süreç panelini kullanın.', 409, 'QDMS_MANAGED');
+  return bad('Bu işlem için dokümanın kendi süreç panelini kullanın.', 409, 'QDMS_MANAGED');
 }
 
 // Belgeyi önce mevcut proje/gizlilik kurallarıyla yükleyen çağrılar içindir.
@@ -37,8 +33,14 @@ export async function assertLegacyDocumentAllowed(db, documentId) {
 }
 
 function requireOwner(process, ownerId, userId) {
-  if (!userId || userId !== ownerId) throw bad('İçeriği yalnız belge sahibi düzenleyebilir.', 403, 'QDMS_OWNER_ONLY');
-  if (qdmsContentLocked(process)) throw bad('Bu aşamada belge değiştirilemez.', 409, 'QDMS_CONTENT_LOCKED');
+  if (!userId || userId !== ownerId) throw bad('İçeriği yalnız doküman sahibi düzenleyebilir.', 403, 'QDMS_OWNER_ONLY');
+  if (qdmsContentLocked(process)) {
+    const message =
+      process.stage === 'approval'
+        ? 'Doküman onay bekliyor. İçeriği ve bağlantıları değiştirmek için dokümanı düzenlemeye geri gönderin.'
+        : 'Doküman bu aşamada kilitli. İçeriği ve bağlantıları değiştirmek için taslak bir sürüm kullanın.';
+    throw bad(message, 409, 'QDMS_CONTENT_LOCKED');
+  }
 }
 
 export async function assertQdmsEdit(db, doc, userId, patch = {}) {
@@ -65,7 +67,7 @@ export async function assertQdmsEdit(db, doc, userId, patch = {}) {
 
 // İç denetim. Gizli veya çöp kutusundaki maddeyi yerleştirilmemiş sayma.
 // Bu sorgu erişim vermez ve belge kimliğini istemciye döndürmez.
-const ownerError = () => bad('İçeriği yalnız belge sahibi düzenleyebilir.', 403, 'DOCUMENT_OWNER_ONLY');
+const ownerError = () => bad('İçeriği yalnız doküman sahibi düzenleyebilir.', 403, 'DOCUMENT_OWNER_ONLY');
 
 async function itemGuard(db, pid, entityType, itemId) {
   const [row] = await db.$queryRaw`
@@ -85,6 +87,14 @@ export async function assertQdmsItemEdit(db, pid, entityType, itemId, req) {
   if (row) assertPlacementEdit(row, req.auth?.userId);
 }
 
+// Üst maddeyi değiştirmek ağaçta taşımaktır. Süreci başlamamış, onaylanmamış dokümanda
+// yazma izni yeter. Öbür dokümanlarda içerik kuralı geçerlidir.
+export async function assertQdmsItemMove(db, pid, itemId, req) {
+  const row = await itemGuard(db, pid, 'requirement', itemId);
+  if (row && (row.stage || row.status === 'approved' || row.approvalCompletedAt))
+    assertPlacementEdit(row, req.auth?.userId);
+}
+
 // Shared by single writes and all document placements in a bulk deletion.
 export function assertPlacementEdit(row, userId) {
   if (row.stage) return requireOwner(row, row.ownerId, userId);
@@ -101,7 +111,7 @@ export async function assertProposalTarget(db, pid, item, actorId) {
   if (!['requirement', 'testcase', 'documentNode'].includes(item.entityType)) return;
   const row = await itemGuard(db, pid, item.entityType, item.entityId);
   if (row && (!actorId || actorId !== row.ownerId)) {
-    throw bad('Belgedeki bir madde için değişiklik isteğinizi yorum olarak iletin.', 409, 'DOCUMENT_COMMENTS_ONLY');
+    throw bad('Dokümandaki bir madde için değişiklik isteğinizi yorum olarak iletin.', 409, 'DOCUMENT_COMMENTS_ONLY');
   }
 }
 
@@ -112,7 +122,7 @@ export async function qdmsLegacyApprovalGuard(req, res, next) {
     const { pid, docId } = req.params;
     if (docId) {
       const doc = await prisma.document.findFirst({ where: { id: docId, projectId: pid }, select: { id: true } });
-      if (!doc) throw bad('Belge bulunamadı.', 404, 'DOCUMENT_NOT_FOUND');
+      if (!doc) throw bad('Doküman bulunamadı.', 404, 'DOCUMENT_NOT_FOUND');
       await assertLegacyDocumentAllowed(prisma, doc.id);
     } else {
       const { entityId, entityType } = req.body ?? {};

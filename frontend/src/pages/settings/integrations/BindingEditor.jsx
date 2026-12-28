@@ -123,9 +123,6 @@ export default function BindingEditor({
       maxWidth="max-w-4xl"
       footer={
         <>
-          <Button onClick={onClose} disabled={busy}>
-            {t('form.cancel')}
-          </Button>
           <Button
             variant="primary"
             onClick={save}
@@ -134,6 +131,9 @@ export default function BindingEditor({
             data-testid="bind-save"
           >
             {cur ? t('int.bind.save') : t('int.bind.create')}
+          </Button>
+          <Button onClick={onClose} disabled={busy}>
+            {t('form.cancel')}
           </Button>
         </>
       }

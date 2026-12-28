@@ -4,6 +4,7 @@ import { useLang } from '../../context/LanguageContext.jsx'
 
 const statuses = ['draft', 'inReview', 'completed', 'obsolete']
 const maxDiagramNodes = 12
+const maxPairDocuments = 200
 const nameOf = (doc) => doc.title || doc.code
 const keyOf = (a, b) => JSON.stringify(a < b ? [a, b] : [b, a])
 const rel = (key) => 'ov50.relations.' + key
@@ -40,7 +41,29 @@ export function connections(docs, products, links, focus) {
   return [...pairs.values()]
 }
 
-function RadialDiagram({ nodes, edges, selected, onSelect, productCountsAvailable, t }) {
+// Dokümanın farklı komşu sayısı. Büyük kapsamda ürün çiftleri üretilmez, yalnız bağlantılar sayılır.
+function neighbourCounts(docs, products, links) {
+  const degree = new Map(docs.map((doc) => [doc.id, 0]))
+  const usable = docs.length <= maxPairDocuments ? products : null
+  for (const { a, b } of connections(docs, usable, links, null)) {
+    degree.set(a, degree.get(a) + 1)
+    degree.set(b, degree.get(b) + 1)
+  }
+  return degree
+}
+
+function edgeText(edge, kindLabel, t) {
+  const names = [...new Set(edge.links.map(kindLabel))]
+  const shared = edge.products.size
+  return [
+    names.length > 1 ? `${names[0]} +${names.length - 1}` : names[0],
+    shared > 0 && t(rel('sharedCount'), { n: shared }),
+  ]
+    .filter(Boolean)
+    .join(' · ')
+}
+
+function RadialDiagram({ nodes, edges, selected, onSelect, kindLabel, t }) {
   const points = new Map(
     nodes.map((doc, i) => {
       const angle = (2 * Math.PI * i) / nodes.length - Math.PI / 2
@@ -65,6 +88,7 @@ function RadialDiagram({ nodes, edges, selected, onSelect, productCountsAvailabl
           b = points.get(edge.b)
         if (!a || !b) return null
         const active = selected === edge.a || selected === edge.b
+        const text = edgeText(edge, kindLabel, t)
         const x = (a.x + b.x) / 2,
           y = (a.y + b.y) / 2
         return (
@@ -77,9 +101,9 @@ function RadialDiagram({ nodes, edges, selected, onSelect, productCountsAvailabl
               stroke="currentColor"
               className={active ? 'text-brand-600 dark:text-brand-300' : 'text-slate-400'}
               strokeWidth={active ? 3 : 1.5}
-              strokeDasharray={edge.products.size ? undefined : '5 3'}
+              strokeDasharray={edge.links.length ? undefined : '5 3'}
             />
-            {productCountsAvailable && (
+            {text && (
               <text
                 x={x}
                 y={y}
@@ -91,8 +115,7 @@ function RadialDiagram({ nodes, edges, selected, onSelect, productCountsAvailabl
                 strokeWidth="3"
                 paintOrder="stroke"
               >
-                <title>{t(rel('shared'))}</title>
-                {edge.products.size}
+                {text}
               </text>
             )}
           </g>
@@ -178,7 +201,7 @@ function StatusRings({ docs, t, onNavigate }) {
               <li key={doc.id}>
                 <button
                   type="button"
-                  className="ui-focus text-start text-ui-accent underline"
+                  className="ui-focus text-start text-ui-accent-soft-fg hover:underline"
                   onClick={() => onNavigate('spec-document', 'doc=' + encodeURIComponent(doc.id))}
                 >
                   {nameOf(doc)}
@@ -203,19 +226,29 @@ function Relations({ docs, products, links, onNavigate }) {
   const { t } = useLang()
   const [choice, setChoice] = useState('')
   const byId = useMemo(() => new Map(docs.map((doc) => [doc.id, doc])), [docs])
-  const allFit = docs.length <= maxDiagramNodes
-  const selected = byId.has(choice) ? choice : allFit ? '' : docs[0].id
+  const degree = useMemo(() => neighbourCounts(docs, products, links), [docs, products, links])
+  const linked = docs.filter((doc) => degree.get(doc.id) > 0)
+  const allFit = linked.length <= maxDiagramNodes
+  const busiest = allFit
+    ? null
+    : [...linked].sort(
+        (a, b) =>
+          degree.get(b.id) - degree.get(a.id) || (a.code || '').localeCompare(b.code || '', 'tr'),
+      )[0]
+  const selected = byId.has(choice) ? choice : allFit ? '' : busiest.id
   const edges = useMemo(
     () => connections(docs, products, links, allFit ? null : selected),
     [docs, products, links, selected, allFit],
   )
   const related = edges.filter(({ a, b }) => a === selected || b === selected)
   const shown = allFit
-    ? docs
+    ? linked
     : [byId.get(selected), ...related.map(({ a, b }) => byId.get(a === selected ? b : a))].slice(
         0,
         maxDiagramNodes,
       )
+  const withProducts = edges.some((edge) => edge.products.size > 0)
+  const unlinked = docs.length - linked.length
   const kindLabel = (link) =>
     LINK_KINDS.includes(link.kind) ? relationLabel(t, link) : t(rel('recorded'))
   return (
@@ -243,15 +276,16 @@ function Relations({ docs, products, links, onNavigate }) {
             edges={edges}
             selected={selected}
             onSelect={setChoice}
-            productCountsAvailable={Array.isArray(products)}
+            kindLabel={kindLabel}
             t={t}
           />
-          {Array.isArray(products) && <p className="text-xs text-ui-text-2">{t(rel('legend'))}</p>}
+          {withProducts && <p className="text-xs text-ui-text-2">{t(rel('legend'))}</p>}
         </>
       )}
       {!allFit && related.length + 1 > shown.length && (
         <p>{t(rel('limit'), { shown: shown.length })}</p>
       )}
+      {linked.length > 0 && unlinked > 0 && <p>{t(rel('unlinked'), { n: unlinked })}</p>}
       {!Array.isArray(products) && <p>{t(rel('noProducts'))}</p>}
       {!Array.isArray(links) && <p>{t(rel('noLinks'))}</p>}
       {edges.length > 0 ? (
@@ -260,7 +294,7 @@ function Relations({ docs, products, links, onNavigate }) {
             <caption className="sr-only">{t(rel('network'))}</caption>
             <thead>
               <tr>
-                {['pair', 'shared', 'links'].map((key) => (
+                {(withProducts ? ['pair', 'shared', 'links'] : ['pair', 'links']).map((key) => (
                   <th key={key} scope="col">
                     {t(rel(key))}
                   </th>
@@ -280,10 +314,12 @@ function Relations({ docs, products, links, onNavigate }) {
                       {nameOf(byId.get(a))} · {nameOf(byId.get(b))}
                       {highlighted && <span className="block text-xs">{t(rel('highlight'))}</span>}
                     </th>
-                    <td>
-                      {Array.isArray(products) ? edge.products.size : '—'}{' '}
-                      {Array.from(edge.products.values()).filter(Boolean).join(', ')}
-                    </td>
+                    {withProducts && (
+                      <td>
+                        {edge.products.size}{' '}
+                        {Array.from(edge.products.values()).filter(Boolean).join(', ')}
+                      </td>
+                    )}
                     <td>
                       {edge.links.length
                         ? edge.links.map((link, i) => (
@@ -303,7 +339,11 @@ function Relations({ docs, products, links, onNavigate }) {
           </table>
         </div>
       ) : (
-        Array.isArray(products) && <p className="my-3">{t(rel('noRelations'))}</p>
+        <p className="my-3">
+          {t(
+            rel(linked.length ? 'selectedNone' : Array.isArray(links) ? 'noneYet' : 'noRelations'),
+          )}
+        </p>
       )}
       <StatusRings docs={docs} onNavigate={onNavigate} t={t} />
     </div>

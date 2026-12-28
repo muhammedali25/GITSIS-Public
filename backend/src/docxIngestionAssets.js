@@ -7,22 +7,40 @@ import { runExtractTask } from './extractWorker.js';
 import { permits, userPermissions } from './permissions.js';
 import { prepareRichText } from './richRefs.js';
 import { cleanRichText } from './sanitize.js';
+import { readWorkbookSource } from './xlsxAppendices.js';
 
 const unverifiable = () =>
   bad(
-    'Word içeriği kesinleştirme için doğrulanamadı. Kaynak dosyadan yeni bir öneri oluşturun.',
+    'Kaynak içerik kesinleştirme için doğrulanamadı. Kaynak dosyadan yeni bir öneri oluşturun.',
     409,
     'DOCX_RICH_UNVERIFIED',
   );
 
 export async function readDocxMaterial(db, pid, proposal, selected) {
-  const expectedDigest = proposal.summary?._docxSourceDigest;
+  const expectedDigest = proposal.summary?._docxSourceDigest ?? proposal.summary?._xlsxSourceDigest;
+  const ext = proposal.summary?._docxSourceDigest ? '.docx' : '.xlsx';
   if (!expectedDigest) throw unverifiable();
   const file = await db.projectDocument.findFirst({
-    where: { id: proposal.sourceDocumentId, projectId: pid, ext: '.docx' },
+    where: { id: proposal.sourceDocumentId, projectId: pid, ext },
     select: { id: true, extractedText: true, content: true },
   });
   if (!file) throw unverifiable();
+  if (ext === '.xlsx') {
+    const workbook = await readWorkbookSource(file, expectedDigest);
+    const units = candidateUnitMap({ units: workbook.sheets.flatMap((sheet) => sheet.units) });
+    const used = new Set();
+    for (const candidate of selected) {
+      const blocks = candidateRichPlan(candidate, units);
+      if (!blocks || candidate.rule !== 'xlsx-appendix') throw unverifiable();
+      for (const digest of imageDigestsInOrder(blocks)) used.add(digest);
+    }
+    const images = new Map(
+      workbook.images
+        .filter((asset) => used.has(asset.digest))
+        .map((asset) => [asset.digest, { ...asset, data: Buffer.from(asset.data, 'base64') }]),
+    );
+    return { id: file.id, ext, text: file.extractedText, digest: expectedDigest, units, images };
+  }
   let parsed;
   try {
     parsed = await runExtractTask(
@@ -55,7 +73,7 @@ export async function lockDocxMaterial(tx, pid, file, material) {
   const [row] = await tx.$queryRaw`
     SELECT id, "fileName", "extractedText", "clearanceLevel", encode(sha256(content), 'hex') AS digest
     FROM "ProjectDocument"
-    WHERE id = ${file.id} AND "projectId" = ${pid} AND ext = '.docx' AND "clearanceLevel" <= ${currentClearance() ?? 1}
+    WHERE id = ${file.id} AND "projectId" = ${pid} AND ext = ${material.ext === '.xlsx' ? '.xlsx' : '.docx'} AND "clearanceLevel" <= ${currentClearance() ?? 1}
     FOR SHARE`;
   if (!row || row.digest !== material.digest || row.extractedText !== material.text) throw unverifiable();
   return row;
@@ -71,7 +89,7 @@ export async function loadDocxMaterial(tx, req, material, source, author, grant)
     !permits(permissions, ...grant) ||
     level < source.clearanceLevel
   )
-    throw bad('Word kaynağına veya madde oluşturma yetkisine erişim değişti.', 403, 'PERMISSION_DENIED');
+    throw bad('Kaynak dosyaya veya madde oluşturma yetkisine erişim değişti.', 403, 'PERMISSION_DENIED');
   return {
     ...material,
     source,
@@ -87,7 +105,7 @@ export async function loadDocxMaterial(tx, req, material, source, author, grant)
 function assertImagePublication(context) {
   if (!permits(context.permissions, 'read') || !permits(context.permissions, 'write'))
     throw bad(
-      'Word görsellerini belge kütüphanesine eklemek için yazma ve kaynak dosya erişimi gerekir.',
+      'Görselleri belge kütüphanesine eklemek için yazma ve kaynak dosya erişimi gerekir.',
       403,
       'DOCX_IMAGE_UPLOAD_DENIED',
     );
@@ -121,7 +139,7 @@ async function libraryImage(tx, pid, context, digest) {
     file = await tx.projectDocument.create({
       data: {
         projectId: pid,
-        fileName: `word-image-${randomUUID()}${ext}`,
+        fileName: `${context.ext === '.xlsx' ? 'excel' : 'word'}-image-${randomUUID()}${ext}`,
         ext,
         mimeType: asset.mime,
         size: bytes.length,
@@ -140,7 +158,10 @@ async function libraryImage(tx, pid, context, digest) {
       entityType: 'document',
       entityId: file.id,
       actor: context.actor,
-      message: 'Kaynak Word belgesinden kütüphaneye bir görsel eklendi.',
+      message:
+        context.ext === '.xlsx'
+          ? 'Kaynak Excel belgesinden kütüphaneye bir görsel eklendi.'
+          : 'Kaynak Word belgesinden kütüphaneye bir görsel eklendi.',
     });
   }
   const result = { ...file, width: asset.w, height: asset.h };
@@ -154,7 +175,7 @@ export async function candidateBody(tx, pid, candidate, destination, material) {
   if (!ready && !edit) return textToHtml(candidate.text);
   if (!material) throw unverifiable();
   if (destination < material.source.clearanceLevel)
-    throw bad('Hedef dokümanın gizlilik derecesi kaynak Word dosyasının altında.', 409, 'DOCX_DESTINATION_CLEARANCE');
+    throw bad('Hedef dokümanın gizlilik derecesi kaynak dosyanın altında.', 409, 'DOCX_DESTINATION_CLEARANCE');
   if (destination > material.level)
     throw bad('Hedef dokümanın gizlilik derecesi bu işlemin sınırını aşıyor.', 403, 'INVALID_CLEARANCE');
   const original = ready ? (edit?.blocks ?? candidateRichPlan(candidate, material.units)) : [];

@@ -13,6 +13,7 @@ import { activeRoleMap, effectiveRoleKey, projectRolePermissions, PROJECT_LEAD_R
 import { OVERSIGHT_ROLE } from './systemRoles.js';
 import { createCounter, bumpCounter } from './idGen.js';
 import { htmlToText } from './wordDiff.js';
+import { TAD_RICH, tadHtml, tadTextKeys } from './tadRich.js';
 import { canReadHazards, hazardLevel } from './hazardScope.js';
 
 export const ITEM_TYPES = ['requirement', 'testcase', 'documentNode'];
@@ -263,7 +264,7 @@ export const FIELD_DEFS = {
   testcase: {
     title: { kind: 'text', max: 500 },
     description: { kind: 'html', max: 1_000_000 },
-    preconditions: { kind: 'text', max: 100_000 },
+    preconditions: { kind: 'text', max: 10_000 },
     verificationMethod: { kind: 'enum', values: ['Test', 'Analysis', 'Demonstration', 'Inspection'] },
   },
   documentNode: {
@@ -301,6 +302,12 @@ export function fieldValue(item, field) {
 /** Onerilen degeri dogrular ve saklama bicimine cevirir. */
 export function normalizeProposedValue(item, field, value, cleanHtml) {
   const def = fieldDef(item, field);
+  // Formatted test text is cleaned like the editor's own save. Literal text stays literal.
+  const formatted =
+    item.entityType === 'testcase' && (field === 'preconditions' || tadTextKeys.includes(def.key))
+      ? tadHtml(value)
+      : null;
+  if (formatted !== null) value = TAD_RICH + cleanHtml(formatted);
   if (def.kind === 'json') {
     try {
       return JSON.stringify(value === undefined ? null : value);
@@ -316,7 +323,7 @@ export function normalizeProposedValue(item, field, value, cleanHtml) {
       try {
         return normalizePlannedMethod(value) ?? '';
       } catch {
-        throw bad(`"${field}" T, D, A, C, I anahtarlarından biri ya da birkaçı olmalı.`, 400, 'INVALID_FIELD');
+        throw bad(`"${field}" T, D, A, C, I, E anahtarlarından biri ya da birkaçı olmalı.`, 400, 'INVALID_FIELD');
       }
     }
     if (value !== '' && !def.values.includes(value))
@@ -332,7 +339,8 @@ export function normalizeProposedValue(item, field, value, cleanHtml) {
 /** Saklanan deger -> guncelleme govdesi (normal guncelleme yolu icin). */
 export function updateBodyFor(item, field, stored) {
   const def = fieldDef(item, field);
-  if (def.kind === 'json') return { [def.key]: JSON.parse(stored) };
+  // The update path merges `attributes`. At the top level it reads only the two legacy keys.
+  if (def.kind === 'json') return { attributes: { [def.key]: JSON.parse(stored) } };
   if (def.kind === 'enum') return { [field]: stored === '' ? null : stored };
   return { [field]: stored };
 }
@@ -412,6 +420,58 @@ export async function itemOwnersBulk(db, pid, items) {
 
 export async function itemOwners(db, pid, item) {
   return (await itemOwnersBulk(db, pid, [item])).get(`${item.entityType}:${item.entityId}`) || [];
+}
+
+/**
+ * Ogelerin yer aldigi dokumanlar ve sahipleri. Yerlesmis ogeyi yalniz dokuman sahibi
+ * degistirebilir (qdmsGuard.assertPlacementEdit); atanan kisi icin itemOwnersBulk kullanilir.
+ * Dugum ve dokuman ayri ust duzey sorgularla okunur: gorunmeyen dokuman haritada yoktur.
+ * itemKind / itemType: dugumdeki maddenin turu (sahibin okuma izni icin); baslik ve metinde null.
+ * @returns {Promise<Map<string, { id, code, title, ownerId, native: boolean, nodeId, itemKind, itemType }>>}
+ *   `${entityType}:${entityId}` -> dokuman
+ */
+export async function itemDocumentsBulk(db, refs) {
+  const KEYS = { documentNode: 'id', requirement: 'requirementId', testcase: 'testCaseId' };
+  const nodes = [];
+  for (let i = 0; i < refs.length; i += 5000) {
+    const part = refs.slice(i, i + 5000);
+    const OR = Object.entries(KEYS)
+      .map(([type, key]) => [key, part.filter((r) => r.entityType === type).map((r) => r.entityId)])
+      .filter(([, ids]) => ids.length)
+      .map(([key, ids]) => ({ [key]: { in: ids } }));
+    if (!OR.length) continue;
+    nodes.push(
+      ...(await db.documentNode.findMany({
+        where: { OR },
+        select: {
+          id: true,
+          documentId: true,
+          requirementId: true,
+          testCaseId: true,
+          requirement: { select: { type: true } },
+          testCase: { select: { type: true } },
+        },
+      })),
+    );
+  }
+  const out = new Map();
+  if (!nodes.length) return out;
+  const docs = await db.document.findMany({
+    where: { id: { in: [...new Set(nodes.map((n) => n.documentId))] } },
+    select: { id: true, code: true, title: true, ownerId: true, euroOfficeHash: true },
+  });
+  const docOf = new Map(docs.map(({ euroOfficeHash, ...d }) => [d.id, { ...d, native: Boolean(euroOfficeHash) }]));
+  for (const n of nodes) {
+    const doc = docOf.get(n.documentId);
+    if (!doc) continue;
+    const item = {
+      nodeId: n.id,
+      itemKind: n.requirement ? 'requirement' : n.testCase ? 'testcase' : null,
+      itemType: (n.requirement ?? n.testCase)?.type ?? null,
+    };
+    for (const [type, key] of Object.entries(KEYS)) if (n[key]) out.set(`${type}:${n[key]}`, { ...doc, ...item });
+  }
+  return out;
 }
 
 // --- Proje uyeleri ve rolleri -------------------------------------------------------

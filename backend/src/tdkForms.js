@@ -2,6 +2,8 @@
 // Reuse their borders, fonts, merged cells, tabs, paragraph and row properties.
 // Only the packaged templates use this layout. Content goes into escaped text nodes.
 import { xmlEscape } from './xlsxStream.js';
+import { bindTdkHeadings } from './tdkIndexXml.js';
+import { TadWordCell } from './tadWordCell.js';
 
 const mounts = { sign: 'imzalar', change: 'degisiklik_gecmisi', authors: 'tdk.yazarlar', abbr: 'tdk.kisaltmalar' };
 const required = {
@@ -31,7 +33,7 @@ const required = {
   tdk22: ['totals', 'outcomes', 'problems', 'deviations', 'log', 'abbr'],
 };
 
-export function prepareForms(pkg, mode) {
+export function prepareForms(pkg, mode, fmt) {
   const forms = Object.create(null);
   const documentXml = pkg.text('word/document.xml').replace(/<w:tbl\b[^>]*>[\s\S]*?<\/w:tbl>/g, (xml) => {
     const key = /<w:tblCaption\b[^>]*w:val="gitsis\.([a-z]+)"/.exec(xml)?.[1];
@@ -43,7 +45,7 @@ export function prepareForms(pkg, mode) {
   });
   for (const key of ['sign', 'change', ...(required[mode] || [])])
     if (!forms[key]) throw new Error('Eksik TDK tablosu: ' + key);
-  return { documentXml, forms };
+  return { documentXml: bindTdkHeadings(documentXml, mode, fmt), forms };
 }
 
 const textRuns = (value) =>
@@ -55,6 +57,12 @@ const textRuns = (value) =>
     .join('<w:br/>');
 function fill(cell, value) {
   if (value == null) return cell;
+  if (value instanceof TadWordCell) {
+    const size = cell.match(/<w:tcW\b[^>]*>/)?.[0] || '';
+    const width = size.includes('w:type="dxa"') && Number(size.match(/w:w="(\d+)"/)?.[1]);
+    const style = cell.match(/<w:pStyle\b[^>]*w:val="([\w-]+)"/)?.[1] || 'TDKCell';
+    return cell.slice(0, cell.search(/<w:p\b/)) + value.paragraphs(width || 2600, style) + '</w:tc>';
+  }
   const ppr = cell.match(/<w:pPr\b[^>]*\/>|<w:pPr\b[^>]*>[\s\S]*?<\/w:pPr>/)?.[0] || '';
   const rpr = cell.match(/<w:rPr\b[^>]*\/>|<w:rPr\b[^>]*>[\s\S]*?<\/w:rPr>/)?.[0] || '';
   return cell.slice(0, cell.search(/<w:p\b/)) + '<w:p>' + ppr + '<w:r>' + rpr + textRuns(value) + '</w:r></w:p></w:tc>';
@@ -66,11 +74,20 @@ function line(row, values) {
 function draw(form, rows) {
   return form.start + rows.join('') + form.end;
 }
-export function repeatForm(form, headerCount, records, first) {
+export function repeatForm(form, headerCount, records, first, groupTitles) {
   const head = form.rows.slice(0, headerCount);
   if (first) head[0] = line(head[0], first);
   const rows = records.length ? records : [[]];
-  return draw(form, [...head, ...rows.map((record) => line(form.rows[headerCount], record))]);
+  const body = [];
+  for (const [index, record] of rows.entries()) {
+    const title = groupTitles?.get(index + 1);
+    if (title) {
+      // Reuse the merged caption cell, without repeating this group at every page break.
+      body.push(line(form.rows[0], [title]).replace(/<w:tblHeader\b[^>]*\/>/g, ''));
+    }
+    body.push(line(form.rows[headerCount], record));
+  }
+  return draw(form, [...head, ...body]);
 }
 export function valueForm(form, values, start = 0, title) {
   const rows = form.rows.map((r, i) =>
@@ -83,7 +100,16 @@ export function frontForms(ctx) {
   const { preparedBy, controllers, approver, revisions } = history;
   const signature = (person) => [null, [person?.name, person?.title].filter(Boolean), null, person?.date || '', ''];
   const s = forms.sign.rows;
-  const sign = [s[0], line(s[1], signature(preparedBy))];
+  // The third column wraps in the English TDK22. Allow two lines and
+  // leave room for font substitution when the document is paginated.
+  let header = s[0];
+  if (ctx.tdk === 'tdk22' && ctx.lang === 'en') {
+    header = header.replace(/<w:trHeight\b[^>]*\/>/, (tag) => {
+      if (!tag.includes('w:val="396"') || !tag.includes('w:hRule="exact"')) return tag;
+      return tag.replace('w:hRule="exact"', 'w:hRule="atLeast"').replace('w:val="396"', 'w:val="567"');
+    });
+  }
+  const sign = [header, line(s[1], signature(preparedBy))];
   if (s.length === 6) sign.push(line(s[2], signature(null)));
   for (let i = 0; i < Math.max(2, controllers.length); i++)
     sign.push(line(s[s.length - (i === 0 ? 3 : 2)], signature(controllers[i])));

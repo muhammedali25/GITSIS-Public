@@ -1,4 +1,6 @@
+import { BAR_ICONS } from '../../components/common/actionIcons.js'
 import HeadingHelp from '../../components/common/HeadingHelp.jsx'
+import FilterFoldButton, { useFilterFold } from '../../components/common/FilterFold.jsx'
 import ContextActions, { actionTarget } from '../../components/ui/ContextActions.jsx'
 // ============================================================================
 //  SearchPage.jsx — "Ara" (Aşama 2b-3, Y-3): sunucu tarafı tam metin arama sayfası (araçlar).
@@ -15,8 +17,23 @@ import { useLang } from '../../context/LanguageContext.jsx'
 import { useProject } from '../../context/ProjectContext.jsx'
 import useHazardModule from '../../hooks/useHazardModule.js'
 import useReadAccessScope from '../../hooks/useReadAccessScope.js'
-import { Badge, Button, EmptyState, Menu, VocabBadge } from '../../components/ui/index.js'
+import {
+  Badge,
+  Button,
+  EmptyState,
+  Field,
+  IconButton,
+  Input,
+  Menu,
+  Select,
+  SkeletonRows,
+  VocabBadge,
+} from '../../components/ui/index.js'
+import LoadError from '../../components/common/LoadError.jsx'
+import { LIST_HEAD, ROWS } from '../../components/common/pageClasses.js'
+import { IconClose, IconSearch } from '../../components/common/Icons.jsx'
 import ItemStatusBadge from '../../components/approval/ItemStatusBadge.jsx'
+import StageBadge from '../../components/spec/StageBadge.jsx'
 import HighlightedText from '../../components/search/HighlightedText.jsx'
 import { useSpecDocuments } from '../../components/spec/useSpecResources.js'
 import { isAbort, searchEverywhere, searchProject } from '../../services/searchService.js'
@@ -52,15 +69,21 @@ const STATUS_KEY_OF_TYPE = {
   hazard: 'hz.status.',
 }
 export function resultStatusText(r, t) {
+  // Süreçteki doküman gözden geçirme, kontrol veya onay adımında olabilir.
+  if (r.type === 'document' && r.status === 'in_review') return t('ov50.relations.inReview')
   const prefix = STATUS_KEY_OF_TYPE[r.type]
   if (prefix && t(prefix + r.status) !== prefix + r.status) return t(prefix + r.status)
   return statusLabel(r.status, t)
 }
 /**
  * Sonuç satırının durum rozetleri. Gereksinim ve testte ONAY ile DOĞRULAMA ayrı rozetlerdir; onay
- * yalnız karar verilmişse yazılır (arama oyları ve yaşam döngüsünü bilmez). Diğer türler tek etiket.
+ * yalnız karar verilmişse yazılır (arama oyları ve yaşam döngüsünü bilmez). Dokümanda listedeki aşama
+ * rozeti kullanılır. Diğer türler tek etiket.
  */
-function ResultStatus({ r, t }) {
+function ResultStatus({ r, doc, t }) {
+  // Arama yanıtı süreçteki dokümanın adımını bilmez. Adım yalnız proje listesinden okunabiliyorsa yazılır.
+  if (r.type === 'document' && (doc || (r.status && r.status !== 'in_review')))
+    return <StageBadge doc={doc || r} />
   if (r.type !== 'requirement' && r.type !== 'testcase')
     return r.status ? <Badge tone="info">{resultStatusText(r, t)}</Badge> : null
   const decided = r.approvalStatus === 'Approved' || r.approvalStatus === 'Rejected'
@@ -104,17 +127,14 @@ export function paramsFromFilters(f) {
   return p
 }
 
-function ResultRow({ r, onOpen, showProject, onFilter, t }) {
+function ResultRow({ r, doc, onOpen, showProject, onFilter, t }) {
   const { lang } = useLang()
   const en = lang === 'en'
   const type = t(`nav2.search.type.${r.type}`)
   const caption = r.code || r.title || type
   const crumbs = r.breadcrumb?.length ? r.breadcrumb : null
   return (
-    <li
-      {...actionTarget}
-      className="flex items-center gap-1 border-b border-ui-line pr-2 last:border-b-0"
-    >
+    <li {...actionTarget} className="flex items-start gap-1 pr-[7px] hover:bg-ui-surface-2">
       <a
         href="#open"
         data-context-delegate=""
@@ -125,12 +145,14 @@ function ResultRow({ r, onOpen, showProject, onFilter, t }) {
           e.preventDefault()
           onOpen(r)
         }}
-        className="ui-focus block min-w-0 flex-1 px-3 py-2.5 hover:bg-ui-surface-2"
+        className="ui-focus block min-w-0 flex-1 px-4 py-3"
       >
-        <div className="flex flex-wrap items-center gap-2">
-          <Badge tone="neutral">{t(`nav2.search.type.${r.type}`)}</Badge>
+        <div className="flex min-h-5 flex-wrap items-center gap-x-3 gap-y-1">
+          <span className="w-28 text-xs text-ui-text-2 max-sm:w-auto">
+            {t(`nav2.search.type.${r.type}`)}
+          </span>
           {r.code && (
-            <span className="font-mono text-xs font-bold text-ui-text">
+            <span className="font-mono text-xs text-ui-text-2">
               <HighlightedText text={r.code} ranges={r.codeRanges} />
             </span>
           )}
@@ -139,7 +161,7 @@ function ResultRow({ r, onOpen, showProject, onFilter, t }) {
               <HighlightedText text={r.title} ranges={r.titleRanges} />
             </span>
           )}
-          <ResultStatus r={r} t={t} />
+          <ResultStatus r={r} doc={doc} t={t} />
           {r.severity && <Badge tone="warn">{severityText(r.severity, t)}</Badge>}
           {showProject && r.projectName && (
             <Badge tone="neutral" data-testid="result-project">
@@ -150,41 +172,46 @@ function ResultRow({ r, onOpen, showProject, onFilter, t }) {
         {crumbs && (
           <div
             data-testid="result-breadcrumb"
-            className="mt-0.5 truncate text-xs text-ui-text-3"
+            className="mt-1 truncate text-xs text-ui-text-2 sm:pl-[7.75rem]"
             aria-label={t('nav2.search.location')}
           >
             {crumbs.join(' › ')}
           </div>
         )}
         {r.snippet?.text && (
-          <p data-testid="result-snippet" className="mt-1 text-[13px] leading-snug text-ui-text-2">
+          <p
+            data-testid="result-snippet"
+            className="mt-1 text-[13px] leading-5 text-ui-text-2 sm:pl-[7.75rem]"
+          >
             {r.snippet.before ? '… ' : ''}
             <HighlightedText text={r.snippet.text} ranges={r.snippet.ranges} />
             {r.snippet.after ? ' …' : ''}
           </p>
         )}
       </a>
-      <ContextActions
-        label={`${caption} · ${en ? 'Result Actions' : 'Sonuç İşlemleri'}`}
-        items={[
-          resultLink(r) && {
-            key: 'open',
-            label: en ? 'Open Result' : 'Sonucu Aç',
-            onSelect: () => onOpen(r),
-          },
-          RESULT_TYPES.includes(r.type) && {
-            key: 'type',
-            label: en ? `Show Only This Type · ${type}` : `Yalnız Bu Türü Göster · ${type}`,
-            onSelect: () => onFilter({ types: [r.type] }),
-          },
-          r.status &&
-            STATUSES.includes(r.status) && {
-              key: 'status',
-              label: en ? 'Show Same Status' : 'Aynı Durumdakileri Göster',
-              onSelect: () => onFilter({ status: r.status }),
+      <span className="py-1.5">
+        <ContextActions
+          label={`${caption} · ${en ? 'Result actions' : 'Sonuç işlemleri'}`}
+          items={[
+            resultLink(r) && {
+              key: 'open',
+              label: en ? 'Open result' : 'Sonucu aç',
+              onSelect: () => onOpen(r),
             },
-        ]}
-      />
+            RESULT_TYPES.includes(r.type) && {
+              key: 'type',
+              label: en ? `Show Only This Type · ${type}` : `Yalnız Bu Türü Göster · ${type}`,
+              onSelect: () => onFilter({ types: [r.type] }),
+            },
+            r.status &&
+              STATUSES.includes(r.status) && {
+                key: 'status',
+                label: en ? 'Show same status' : 'Aynı durumdakileri göster',
+                onSelect: () => onFilter({ status: r.status }),
+              },
+          ]}
+        />
+      </span>
     </li>
   )
 }
@@ -198,6 +225,7 @@ function ProjectSearch({ projectId }) {
   const filters = useMemo(() => filtersFromParams(params), [params])
   const [draft, setDraft] = useState(filters.q)
   const [searchResult, setState] = useState(null)
+  const [attempt, setAttempt] = useState(0)
   const [tableError, setTableError] = useState(null)
   const [saved, setSaved] = useState(() => readSavedSearches(currentUser?.id, projectId))
   const [saveName, setSaveName] = useState('')
@@ -205,6 +233,7 @@ function ProjectSearch({ projectId }) {
   const readRequest = useRef(null)
   const tableRequest = useRef(null)
   const { documents } = useSpecDocuments(projectId, can('read'))
+  const documentById = useMemo(() => new Map(documents.map((d) => [d.id, d])), [documents])
 
   useEffect(() => setDraft(filters.q), [filters.q])
   useEffect(
@@ -246,6 +275,7 @@ function ProjectSearch({ projectId }) {
             items: res.items || [],
             counts: res.counts || {},
             total: res.total ?? (res.items || []).length,
+            similar: res.similar === true,
             next: res.nextCursor || null,
           })
       })
@@ -258,12 +288,12 @@ function ProjectSearch({ projectId }) {
           counts: {},
           total: 0,
           next: null,
-          error: e?.message,
+          error: e,
         })
       })
     return () => ctl.abort()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, projectId, currentUser?.id])
+  }, [key, projectId, currentUser?.id, attempt])
 
   const loadMore = async () => {
     const ctl = readRequest.current
@@ -287,7 +317,7 @@ function ProjectSearch({ projectId }) {
       }))
     } catch (e) {
       if (ctl.signal.aborted || isAbort(e)) return
-      setState((s) => ({ ...s, status: 'error', error: e?.message }))
+      setState((s) => ({ ...s, status: 'error', error: e }))
     }
   }
 
@@ -372,44 +402,55 @@ function ProjectSearch({ projectId }) {
   }
 
   const busy = state.status === 'loading'
+  const fold = useFilterFold('md')
+  const activeFilters =
+    filters.types.length +
+    [filters.doc, filters.status, filters.level, allProjects].filter(Boolean).length
   return (
-    <div className="mx-auto max-w-5xl" data-testid="search-page">
-      <div className="gx-page-bar mb-3">
-        <HeadingHelp title={t('nav2.search.title')} help={t('nav2.search.sub')}>
+    <div className="space-y-3" data-testid="search-page">
+      <div className="gx-page-bar">
+        <HeadingHelp
+          title={t('nav2.search.title')}
+          help={`${t('nav2.search.sub')} ${t('nav2.search.syntax')}`}
+        >
           <h1 className="text-base font-bold tracking-tight text-ui-text">
             {t('nav2.search.title')}
           </h1>
         </HeadingHelp>
+        <FilterFoldButton fold={fold} count={activeFilters} className="ml-auto" />
         <form
           role="search"
           onSubmit={onSubmit}
           className="flex min-w-0 flex-1 basis-72 flex-wrap items-center gap-2"
         >
-          <input
+          <Input
             type="search"
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             aria-label={t('nav2.search.input')}
             placeholder={t('nav2.search.placeholder')}
             data-testid="search-input"
-            className="ui-focus h-9 min-w-0 flex-1 rounded-md border border-ui-field bg-ui-surface px-3 text-sm text-ui-text placeholder:text-ui-text-3"
+            className="!h-[--ui-h-bar] min-w-0 flex-1"
           />
-          <Button type="submit" variant="primary" data-testid="search-submit">
+          <Button type="submit" className="!h-[--ui-h-bar]" data-testid="search-submit">
             {t('nav2.search.go')}
           </Button>
         </form>
       </div>
-      <p className="mb-3 text-xs text-ui-text-3">{t('nav2.search.syntax')}</p>
 
-      <div className="grid gap-4 md:grid-cols-[15rem_minmax(0,1fr)]">
-        <aside aria-label={t('nav2.search.filters')} className="space-y-4">
-          <fieldset>
-            <legend className="mb-1 text-xs font-bold uppercase tracking-wide text-ui-text-3">
+      <div className="grid items-start gap-3 md:grid-cols-[16rem_minmax(0,1fr)]">
+        <aside
+          id={fold.id}
+          aria-label={t('nav2.search.filters')}
+          className={`card grid grid-cols-2 content-start gap-3 p-4 md:grid-cols-1 ${fold.className}`}
+        >
+          <fieldset className="max-md:col-span-2">
+            <legend className="mb-1 text-xs font-semibold text-ui-text-2">
               {t('nav2.search.f.scope')}
             </legend>
-            <div className="flex gap-3 text-[13px]">
+            <div className="flex flex-wrap gap-x-3 text-[13px]">
               {['project', 'all'].map((sc) => (
-                <label key={sc} className="flex items-center gap-1.5">
+                <label key={sc} className="flex min-h-6 cursor-pointer items-center gap-2">
                   <input
                     type="radio"
                     name="scope"
@@ -423,18 +464,21 @@ function ProjectSearch({ projectId }) {
             </div>
           </fieldset>
 
-          <fieldset>
-            <legend className="mb-1 text-xs font-bold uppercase tracking-wide text-ui-text-3">
+          <fieldset className="max-md:col-span-2">
+            <legend className="mb-1 text-xs font-semibold text-ui-text-2">
               {t('nav2.search.f.type')}
             </legend>
-            <div className="space-y-1">
+            <div className="grid grid-cols-2 gap-x-6 md:grid-cols-1">
               {RESULT_TYPES.filter(
                 (ty) =>
                   ty !== 'hazard' ||
                   (hazardModule.enabled && hazardModule.projectId === projectId) ||
                   state.counts.hazard > 0,
               ).map((ty) => (
-                <label key={ty} className="flex items-center gap-1.5 text-[13px]">
+                <label
+                  key={ty}
+                  className="flex min-h-6 cursor-pointer items-center gap-2 text-[13px]"
+                >
                   <input
                     type="checkbox"
                     checked={filters.types.includes(ty)}
@@ -443,23 +487,19 @@ function ProjectSearch({ projectId }) {
                   />
                   <span className="flex-1">{t(`nav2.search.type.${ty}`)}</span>
                   {state.counts[ty] != null && (
-                    <span className="text-xs text-ui-text-3">{state.counts[ty]}</span>
+                    <span className="text-xs tabular-nums text-ui-text-2">{state.counts[ty]}</span>
                   )}
                 </label>
               ))}
             </div>
           </fieldset>
 
-          <label className="block text-[13px]">
-            <span className="mb-1 block text-xs font-bold uppercase tracking-wide text-ui-text-3">
-              {t('nav2.search.f.doc')}
-            </span>
-            <select
+          <Field label={t('nav2.search.f.doc')}>
+            <Select
               value={filters.doc}
               onChange={(e) => setFilters({ doc: e.target.value })}
               data-testid="filter-doc"
               disabled={filters.scope === 'all'}
-              className="ui-focus h-8 w-full rounded-md border border-ui-field bg-ui-surface px-2 text-[13px]"
             >
               <option value="">{t('nav2.search.any')}</option>
               {documents.map((d) => (
@@ -467,18 +507,14 @@ function ProjectSearch({ projectId }) {
                   {d.code} — {d.title}
                 </option>
               ))}
-            </select>
-          </label>
+            </Select>
+          </Field>
 
-          <label className="block text-[13px]">
-            <span className="mb-1 block text-xs font-bold uppercase tracking-wide text-ui-text-3">
-              {t('nav2.search.f.status')}
-            </span>
-            <select
+          <Field label={t('nav2.search.f.status')}>
+            <Select
               value={filters.status}
               onChange={(e) => setFilters({ status: e.target.value })}
               data-testid="filter-status"
-              className="ui-focus h-8 w-full rounded-md border border-ui-field bg-ui-surface px-2 text-[13px]"
             >
               <option value="">{t('nav2.search.any')}</option>
               {STATUSES.map((s) => (
@@ -486,18 +522,14 @@ function ProjectSearch({ projectId }) {
                   {t(`nav2.search.status.${s}`)}
                 </option>
               ))}
-            </select>
-          </label>
+            </Select>
+          </Field>
 
-          <label className="block text-[13px]">
-            <span className="mb-1 block text-xs font-bold uppercase tracking-wide text-ui-text-3">
-              {t('nav2.search.f.level')}
-            </span>
-            <select
+          <Field label={t('nav2.search.f.level')}>
+            <Select
               value={filters.level}
               onChange={(e) => setFilters({ level: e.target.value })}
               data-testid="filter-level"
-              className="ui-focus h-8 w-full rounded-md border border-ui-field bg-ui-surface px-2 text-[13px]"
             >
               <option value="">{t('nav2.search.any')}</option>
               {LEVELS.map((l) => (
@@ -505,18 +537,15 @@ function ProjectSearch({ projectId }) {
                   {t(`nav2.search.level.${l}`)}
                 </option>
               ))}
-            </select>
-          </label>
+            </Select>
+          </Field>
 
-          <section aria-labelledby="saved-h">
-            <h2
-              id="saved-h"
-              className="mb-1 text-xs font-bold uppercase tracking-wide text-ui-text-3"
-            >
+          <section aria-labelledby="saved-h" className="max-md:col-span-2">
+            <h2 id="saved-h" className="mb-1 text-xs font-semibold text-ui-text-2">
               {t('nav2.search.saved')}
             </h2>
             {saved.length === 0 && (
-              <p className="text-xs text-ui-text-3">{t('nav2.search.savedNone')}</p>
+              <p className="text-xs text-ui-text-2">{t('nav2.search.savedNone')}</p>
             )}
             <ul className="space-y-1">
               {saved.map((s) => (
@@ -536,38 +565,32 @@ function ProjectSearch({ projectId }) {
                         { replace: true },
                       )
                     }
-                    className="ui-focus min-w-0 flex-1 truncate rounded px-1.5 py-1 text-left text-[13px] hover:bg-ui-surface-3"
+                    className="ui-focus min-w-0 flex-1 truncate rounded py-1 text-left text-[13px] text-ui-text-2 hover:text-ui-text"
                     title={s.q}
                   >
                     {s.name}
                   </button>
-                  <button
-                    type="button"
-                    aria-label={t('nav2.search.savedDelete', { name: s.name })}
+                  <IconButton
+                    label={t('nav2.search.savedDelete', { name: s.name })}
                     onClick={() => setSaved(deleteSavedSearch(currentUser?.id, projectId, s.id))}
-                    className="min-w-6 ui-focus rounded px-1.5 text-ui-text-3 hover:text-ui-err"
+                    className="-mr-[9px]"
                   >
-                    ×
-                  </button>
+                    <IconClose size={14} />
+                  </IconButton>
                 </li>
               ))}
             </ul>
             {filters.q.trim() && (
-              <form onSubmit={doSave} className="mt-2 flex gap-1">
-                <input
+              <form onSubmit={doSave} className="mt-2 flex gap-2">
+                <Input
                   value={saveName}
                   onChange={(e) => setSaveName(e.target.value)}
                   aria-label={t('nav2.search.saveName')}
                   placeholder={t('nav2.search.saveName')}
                   data-testid="save-name"
-                  className="ui-focus h-7 min-w-0 flex-1 rounded-md border border-ui-field bg-ui-surface px-2 text-xs"
+                  className="min-w-0 flex-1"
                 />
-                <Button
-                  size="sm"
-                  type="submit"
-                  disabled={!saveName.trim()}
-                  data-testid="save-submit"
-                >
+                <Button type="submit" disabled={!saveName.trim()} data-testid="save-submit">
                   {t('nav2.search.save')}
                 </Button>
               </form>
@@ -575,8 +598,12 @@ function ProjectSearch({ projectId }) {
           </section>
         </aside>
 
-        <section aria-label={t('nav2.search.results')} aria-busy={busy}>
-          <div className="mb-2 flex min-h-8 flex-wrap items-center gap-2">
+        <section
+          aria-label={t('nav2.search.results')}
+          aria-busy={busy}
+          className="card min-w-0 overflow-hidden"
+        >
+          <div className={state.status === 'idle' ? 'sr-only' : LIST_HEAD}>
             <p role="status" data-testid="search-status" className="text-[13px] text-ui-text-2">
               {busy
                 ? t('nav2.search.searching')
@@ -585,13 +612,18 @@ function ProjectSearch({ projectId }) {
                   : ''}
             </p>
             {tableTargets.length > 0 && (
-              <div className="ml-auto">
+              <div className="-my-1 ml-auto">
                 <Menu
                   label={t('nav2.search.openTable')}
                   align="end"
-                  buttonProps={{ 'data-testid': 'search-open-table' }}
+                  buttonProps={{ 'data-testid': 'search-open-table', 'data-icon-only': '' }}
                   triggerClassName="ui-focus inline-flex h-8 items-center rounded-md border border-ui-field bg-ui-surface px-2.5 text-[13px] font-semibold text-ui-text hover:bg-ui-surface-2"
-                  trigger={<>{t('nav2.search.openTable')}</>}
+                  trigger={
+                    <>
+                      <BAR_ICONS.table size={16} />
+                      {t('nav2.search.openTable')}
+                    </>
+                  }
                   items={tableTargets.map((target) => {
                     const { result, count, part } = target
                     const local = result.projectId === projectId
@@ -618,29 +650,53 @@ function ProjectSearch({ projectId }) {
             )}
           </div>
 
-          {tableError && <p role="alert">{tableError}</p>}
-          {state.status === 'error' && (
-            <p role="alert" className="rounded-md bg-ui-err-bg px-3 py-2 text-[13px] text-ui-err">
-              {state.error || t('nav2.search.error')}
+          {tableError && (
+            <p role="alert" className="border-b border-ui-line px-4 py-3 text-[13px] text-ui-err">
+              {tableError}
             </p>
           )}
+          {busy && <SkeletonRows label={t('nav2.search.searching')} />}
+          {state.status === 'error' && (
+            <LoadError
+              error={state.error}
+              title={t('nav2.search.error')}
+              onRetry={state.items.length === 0 ? () => setAttempt((n) => n + 1) : null}
+            />
+          )}
           {state.status === 'idle' && (
-            <EmptyState title={t('nav2.search.start')} hint={t('nav2.search.startHint')} />
+            <EmptyState
+              icon={<IconSearch size={32} />}
+              title={t('nav2.search.start')}
+              hint={t('nav2.search.startHint')}
+            />
           )}
           {state.status === 'ready' && state.items.length === 0 && (
-            <EmptyState title={t('nav2.search.none')} hint={t('nav2.search.noneHint')} />
+            <EmptyState
+              icon={<IconSearch size={32} />}
+              title={t('nav2.search.none')}
+              hint={t('nav2.search.noneHint')}
+            />
+          )}
+          {state.similar && state.items.length > 0 && (
+            <p
+              data-testid="search-similar"
+              className="border-b border-ui-line px-4 py-3 text-[13px] text-ui-text-2"
+            >
+              {t('nav2.search.similar')}
+            </p>
           )}
           {state.items.length > 0 && (
             <ol
               ref={listRef}
               onKeyDown={onListKey}
               aria-label={t('nav2.search.results')}
-              className="overflow-hidden rounded-lg border border-ui-line bg-ui-surface"
+              className={ROWS}
             >
               {state.items.map((r) => (
                 <ResultRow
                   key={`${r.projectId}:${r.type}:${r.id}`}
                   r={r}
+                  doc={r.type === 'document' ? documentById.get(r.id) : null}
                   onOpen={open}
                   onFilter={setFilters}
                   showProject={filters.scope === 'all'}
@@ -650,7 +706,7 @@ function ProjectSearch({ projectId }) {
             </ol>
           )}
           {state.next && (
-            <div className="mt-3 text-center">
+            <div className="border-t border-ui-line px-4 py-3 text-center">
               <Button
                 onClick={loadMore}
                 loading={state.status === 'more'}

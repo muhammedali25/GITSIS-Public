@@ -29,6 +29,9 @@ import { VERIFICATION_METHODS, verificationMethodLabel } from '../../utils/testV
 import { errorText } from '../../utils/errors.js'
 import { skipReasonText } from '../../utils/bulkReasons.js'
 import { CLEARANCE_LEVELS, clearanceDisplay } from '../../utils/clearance.js'
+import { commonComponentOf } from '../../utils/permissions.js'
+
+const UNDO_SECONDS = 10
 
 /** Alan seçenekleri: [{ key, label, kind }] — kind değer girişinin türünü belirler. */
 export function bulkFieldOptions({ t, entityType, attrDefs, isLead }) {
@@ -59,8 +62,10 @@ export default function BulkFieldModal({
   onDone,
   // Adım 12 (A1) "Aşağı doldur": { fieldKey, value, people, mode } — pencere alan ve değer seçili açılır.
   preset = null,
+  // Gözden geçirmeye gönderilmiş dokümanda gerekçe zorunludur ve bütün maddelere aynı metin yazılır.
+  noteRequired = false,
 }) {
-  const { t } = useLang()
+  const { t, lang } = useLang()
   const { attributeDefs, fields, components, personnel, projectId, refresh } = useApp()
   const { isProjectLead } = useAuth()
   const { methods } = usePlannedMethods()
@@ -152,11 +157,12 @@ export default function BulkFieldModal({
   }
   // Boş değer yalnız "temizle" anlamlı alanlarda geçerli.
   const canPreview =
-    opt.kind === 'assignees'
+    (!noteRequired || note.trim().length >= 3) &&
+    (opt.kind === 'assignees'
       ? mode === 'replace' || people.length > 0
       : opt.kind === 'clearance'
         ? value !== ''
-        : true
+        : true)
 
   const run = async (dryRun) => {
     setBusy(true)
@@ -177,13 +183,16 @@ export default function BulkFieldModal({
       if (dryRun) {
         setPreview({
           ...out,
+          selectedIds: new Set(ids),
+          projectId,
+          entityType,
           versions: Object.fromEntries(out.results.map((r) => [r.id, r.version])),
         })
         setPhase('preview')
       } else {
         setResult(out)
         setPhase('done')
-        if (out.results.some((r) => r.undo)) setUndoLeft(10)
+        if (out.results.some((r) => r.undo)) setUndoLeft(UNDO_SECONDS)
         await refresh?.()
         onDone?.(out)
       }
@@ -204,8 +213,19 @@ export default function BulkFieldModal({
           const { assignees, ...set } = r.undo
           return { id: r.id, version: r.newVersion, set, ...(assignees ? { assignees } : {}) }
         })
-      const out = await bulkUpdate(projectId, withCrBody({ entityType, label: 'undo', items }, cr))
-      setUndone(out.counts)
+      const out = await bulkUpdate(
+        projectId,
+        withCrBody(
+          {
+            entityType,
+            label: 'undo',
+            items,
+            ...(noteRequired ? { changeNote: note.trim() } : {}),
+          },
+          cr,
+        ),
+      )
+      setUndone(out)
       setUndoLeft(0)
       await refresh?.()
     } catch (e) {
@@ -316,6 +336,14 @@ export default function BulkFieldModal({
   const counts = preview?.counts
   const appliable = counts?.willChange || 0
   const list = (phase === 'done' ? result : preview)?.results || []
+  const selectionChanged =
+    phase === 'preview' &&
+    (projectId !== preview.projectId ||
+      entityType !== preview.entityType ||
+      ids.length !== preview.selectedIds.size ||
+      ids.some((id) => !preview.selectedIds.has(id)))
+  const undoCount = result?.results?.filter((row) => row.undo).length || 0
+  const en = lang === 'en'
 
   return (
     <Modal
@@ -342,28 +370,28 @@ export default function BulkFieldModal({
           )}
           {phase === 'preview' && (
             <>
-              <Button onClick={() => setPhase('choose')} data-testid="bulk-back">
-                {t('tbl2.back')}
-              </Button>
               <Button
                 variant="primary"
                 onClick={() => run(false)}
                 loading={busy}
-                disabled={appliable === 0}
+                disabled={appliable === 0 || selectionChanged}
                 data-testid="bulk-apply"
               >
                 {t('tbl2.bulk.apply', { n: appliable })}
               </Button>
+              <Button onClick={() => setPhase('choose')} data-testid="bulk-back">
+                {t('tbl2.back')}
+              </Button>
             </>
           )}
-          <Button onClick={onClose} data-testid="bulk-close">
-            {phase === 'done' ? t('tbl2.close') : t('tbl2.cancel')}
-          </Button>
           {phase === 'done' && undoLeft > 0 && !undone && (
             <Button onClick={undo} loading={busy} data-testid="bulk-undo">
               {t('tbl2.bulk.undo', { n: undoLeft })}
             </Button>
           )}
+          <Button onClick={onClose} data-testid="bulk-close">
+            {phase === 'done' ? t('tbl2.close') : t('tbl2.cancel')}
+          </Button>
         </div>
       }
     >
@@ -434,7 +462,13 @@ export default function BulkFieldModal({
                     </button>
                   ))}
                 </div>
-                <AssigneePicker personnel={personnel} value={people} onChange={setPeople} />
+                <AssigneePicker
+                  personnel={personnel}
+                  value={people}
+                  onChange={setPeople}
+                  component={commonComponentOf(entityType, rows)}
+                  anyone={mode === 'remove'}
+                />
               </div>
             )}
             <ChangeLinkField
@@ -448,12 +482,16 @@ export default function BulkFieldModal({
               bulk
               hideWhenNone
             />
-            <ChangeNoteField value={note} onChange={setNote} variant="ui" />
+            <ChangeNoteField value={note} onChange={setNote} variant="ui" required={noteRequired} />
           </>
         )}
         {(phase === 'preview' || phase === 'done') && (
           <>
-            <p className="text-sm font-semibold text-ui-text" data-testid="bulk-summary">
+            <p
+              role="status"
+              className="text-sm font-semibold text-ui-text"
+              data-testid="bulk-summary"
+            >
               {phase === 'preview'
                 ? t('tbl2.bulk.summary.preview', {
                     change: counts.willChange,
@@ -466,14 +504,52 @@ export default function BulkFieldModal({
                     skip: result.counts.skipped,
                   })}
             </p>
+            {selectionChanged && (
+              <p role="alert" className="text-sm text-ui-warn">
+                {en
+                  ? 'The selection changed. Go back and preview the current selection.'
+                  : 'Seçim değişti. Geri dönüp güncel seçimi önizleyin.'}
+              </p>
+            )}
+            {phase === 'preview' && !selectionChanged && appliable > 0 && (
+              <p className="text-sm text-ui-text-2">
+                {opt.kind === 'clearance'
+                  ? en
+                    ? 'Raising the classification cannot be undone.'
+                    : 'Gizlilik derecesini yükseltme işlemi geri alınamaz.'
+                  : en
+                    ? `After applying, you have ${UNDO_SECONDS} seconds in this window to undo changes to this field.`
+                    : `Uyguladıktan sonra bu alandaki değişiklikleri bu pencerede ${UNDO_SECONDS} saniye içinde geri alabilirsiniz.`}
+              </p>
+            )}
+            {phase === 'done' && !undone && undoCount > 0 && (
+              <p className="text-sm text-ui-text-2" data-testid="bulk-undo-scope">
+                {undoLeft > 0
+                  ? en
+                    ? `Undo only changes “${opt.label}” for ${undoCount} eligible item(s).`
+                    : `Geri alma yalnızca ${undoCount} maddenin “${opt.label}” alanını kapsar.`
+                  : en
+                    ? 'The undo period has ended.'
+                    : 'Geri alma süresi doldu.'}
+              </p>
+            )}
             {undone && (
-              <p
+              <div
                 role="status"
-                className="rounded-md bg-ui-ok-bg px-3 py-2 text-sm font-semibold text-ui-ok"
+                className={`rounded-md px-3 py-2 text-sm font-semibold ${undone.counts.skipped ? 'bg-ui-warn-bg text-ui-warn' : 'bg-ui-ok-bg text-ui-ok'}`}
                 data-testid="bulk-undone"
               >
-                {t('tbl2.bulk.undone', { change: undone.changed, skip: undone.skipped })}
-              </p>
+                {en
+                  ? `Restored · ${undone.counts.changed} · Unchanged · ${undone.counts.unchanged ?? 0} · Skipped · ${undone.counts.skipped}`
+                  : `${undone.counts.changed} madde eski değerine döndü · ${undone.counts.unchanged ?? 0} değişmedi · ${undone.counts.skipped} atlandı`}
+                {undone.results
+                  ?.filter((row) => row.status === 'skipped')
+                  .map((row) => (
+                    <p key={row.id} className="font-normal">
+                      {[row.textId, skipReasonText(row, t)].filter(Boolean).join(' · ')}
+                    </p>
+                  ))}
+              </div>
             )}
             <div className="max-h-[46vh] overflow-auto rounded-md border border-ui-line">
               <table className="w-full text-[13px]" data-testid="bulk-result-table">

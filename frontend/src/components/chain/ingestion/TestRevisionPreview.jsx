@@ -1,10 +1,42 @@
 import { Fragment, useState } from 'react'
+import { SourceWarnings } from './TransferCheck.jsx'
 import { useLang } from '../../../context/LanguageContext.jsx'
+import FrontMatterNotice from './FrontMatterNotice.jsx'
 import { Button } from '../../ui/index.js'
 import { useTriage } from './useTriage.js'
 import { importError } from './importError.js'
+import { RequestDetails } from '../ChainUi.jsx'
+import { requestRef } from '../chainUtils.js'
+import TadDetails, { tadFieldLabel } from './TadDetails.jsx'
+import { TadWorkbookReview } from './TadTableGuide.jsx'
 
 const reasons = {
+  TAD_CATEGORY: [
+    'Test kategorisi hedef belgedeki hazırlık bölümüyle eşleştirilemedi. 4. bölümdeki kategori kimliğini kontrol edin.',
+    'The test category could not be matched to its preparation section. Check the category ID in Section 4.',
+  ],
+  TAD_INVALID_ID: [
+    'Test veya kategori kimliğinin biçimini kontrol edin.',
+    'Check the format of the test or category ID.',
+  ],
+  TAD_REFERENCE_REVIEW: [
+    'Word çapraz başvurularındaki değerleri kontrol edin.',
+    'Check the values of Word cross-references.',
+  ],
+  TAD_NO_ID: [
+    'Test başlığında kod yok. Otomatik eşleştirme yapılmadı.',
+    'No test ID in the heading. Not matched.',
+  ],
+  TAD_NO_PROCEDURE: [
+    'Adım tablosu bulunamadı. Kaynaktaki ekleri kontrol edin.',
+    'No steps found. Check the source appendices.',
+  ],
+  TAD_INCOMPLETE_STEP: ['Adım veya beklenen sonuç eksik.', 'Missing step or expected result.'],
+  INVALID_TEST_DEFINITION: [
+    'Test içeriğini ve adım sınırlarını kontrol edin.',
+    'Check test content and step limits.',
+  ],
+  INVALID_FIELD: ['Kaynak alanı uzunluk sınırını aşıyor.', 'A field exceeds its length limit.'],
   APPROVAL_LOCKED: ['Test kilitli.', 'Test is locked.'],
   TEST_NOT_MATCHED: [
     'Bu kod hedefte yok. Yeni test oluşturulmayacak.',
@@ -65,6 +97,14 @@ export function TestChanges({ row, en }) {
           before={diff.previousPreconditions}
           after={row.preconditions}
         />
+        {Object.entries(diff.previousTadAttributes ?? {}).map(([k, value]) => (
+          <Values
+            key={k}
+            label={tadFieldLabel(row, k, en)}
+            before={value}
+            after={row.attributes[k]}
+          />
+        ))}
         {Array.from({ length: Math.max(prev.length, next.length) }, (_, i) => (
           <Fragment key={i}>
             <Values
@@ -99,8 +139,23 @@ export default function TestRevisionPreview({
   const [leaving, setLeaving] = useState(false)
   const error = saveStatus === 'error' || saveStatus === 'conflict'
   const pending = reloading || leaving
-  const changed = candidates.filter((c) => c.diff?.status === 'changed')
+  const creation = proposal.summary?.testImport === true
+  const structured = creation || candidates.some((c) => c.tad)
+  const changed = candidates.filter((c) => (creation ? !c.issue : c.diff?.status === 'changed'))
   const selected = changed.filter((c) => c.decision === 'requirement').length
+  const blocked = candidates.filter((c) =>
+    creation ? c.issue : c.diff?.status === 'blocked',
+  ).length
+  const fill = async (id, tadFill) => {
+    if (pending || error) return
+    setLeaving(true)
+    try {
+      triage.apply({ op: 'set', id, decision: 'requirement', tadFill })
+      await triage.flush()
+    } finally {
+      setLeaving(false)
+    }
+  }
   const proceed = async (next) => {
     if (pending) return
     setLeaving(true)
@@ -119,27 +174,121 @@ export default function TestRevisionPreview({
       className="flex min-h-0 flex-1 flex-col gap-3 text-ui-text"
     >
       <div className="space-y-1">
-        <h2 className="font-bold">{en ? 'Test Revision Preview' : 'Test Revizyonu Önizlemesi'}</h2>
+        <h2 className="font-bold">
+          {creation
+            ? en
+              ? 'New Test Description Document · TDK 21'
+              : 'Yeni Test Açıklama Dokümanı · TDK 21'
+            : en
+              ? 'Test Revision Preview'
+              : 'Test Revizyonu Önizlemesi'}
+        </h2>
         <p className="text-[13px] text-ui-text-2">
-          {en
-            ? 'Review the highlighted fields. Only selected matching tests will change. Other tests will be kept.'
-            : 'Vurgulanan alanları inceleyin. Yalnızca seçtiğiniz eşleşen testler güncellenir. Diğer testler korunur.'}
+          {creation
+            ? en
+              ? 'Test cases keep their source IDs and steps. Section 3 shows preparation titles without IDs. Section 4 shows category and test IDs.'
+              : 'Testler kaynak kimliklerini ve adımlarını korur. 3. bölümde hazırlık başlıkları kimliksiz gösterilir. Kategori ve test kimlikleri 4. bölümde yer alır.'
+            : en
+              ? 'Review the highlighted fields. Only selected matching tests will change. Other tests will be kept.'
+              : 'Vurgulanan alanları inceleyin. Yalnızca seçtiğiniz eşleşen testler güncellenir. Diğer testler korunur.'}
         </p>
+        {structured && (
+          <>
+            <p className="text-xs text-ui-text-2">
+              {en
+                ? 'Exact requirement IDs can add verification links where the document map and permissions allow. Existing links are kept. Verdicts are excluded.'
+                : 'Tam eşleşen gereksinim kodları için belge haritası ve yetkiler izin veriyorsa doğrulama bağı eklenir. Mevcut bağlar korunur. Test sonuçları aktarılmaz.'}
+            </p>
+            <div className="flex flex-wrap items-center gap-3 text-sm font-medium">
+              <span>
+                {candidates.length} {en ? 'cases' : 'test'} ·{' '}
+                {candidates.reduce((s, r) => s + r.steps.length, 0)} {en ? 'steps' : 'adım'}
+              </span>
+              {blocked > 0 && (
+                <span className="text-ui-warn">
+                  {blocked} {en ? 'excluded' : 'test aktarım dışında'}
+                </span>
+              )}
+              {changed.length > 1 && (
+                <Button
+                  disabled={pending || error}
+                  onClick={() =>
+                    triage.apply({
+                      op: 'bulk',
+                      ids: changed.map((r) => r.id),
+                      decision: selected === changed.length ? 'reject' : 'requirement',
+                    })
+                  }
+                >
+                  {selected === changed.length
+                    ? en
+                      ? 'Clear selection'
+                      : 'Seçimi kaldır'
+                    : en
+                      ? 'Select all eligible'
+                      : 'Uygun olanları seç'}
+                </Button>
+              )}
+            </div>
+          </>
+        )}
       </div>
       <div className="min-h-0 flex-1 space-y-2 overflow-auto pb-2">
-        {candidates.map((row) => {
+        <FrontMatterNotice report={proposal.summary?.frontMatter} />
+        <TadWorkbookReview
+          review={
+            proposal.summary?.sheetReview ??
+            (/\.xlsx$/i.test(proposal.sourceFileName || '') ? {} : null)
+          }
+          en={en}
+        />
+        {proposal.summary?.transfer?.source?.warnings?.length > 0 && (
+          <div className="rounded-lg border border-ui-line p-3 text-sm text-ui-warn" role="status">
+            <p>
+              {en
+                ? 'Parts of the source may be missing. Compare the reported locations with the file before saving.'
+                : 'Kaynakta aktarılmamış içerik olabilir. Kaydetmeden önce aşağıdaki konumları dosyayla karşılaştırın.'}
+            </p>
+            <SourceWarnings source={proposal.summary.transfer.source} expanded />
+          </div>
+        )}
+        {candidates.map((row, index) => {
           const status = row.diff?.status
-          const editable = status === 'changed'
-          const code = row.diff?.textId || row.textId || row.clauseNo || '—'
-          const reason = reasons[row.diff?.code]?.[en ? 1 : 0]
+          const category = row.tad?.category
+          const position = category?.position ?? 1
+          const first = !index || position !== (candidates[index - 1]?.tad?.category?.position ?? 1)
+          const editable = creation ? !row.issue : status === 'changed'
+          const code =
+            row.diff?.textId ||
+            row.textId ||
+            row.clauseNo ||
+            (creation && !row.issue ? (en ? 'Automatic ID' : 'Otomatik ID') : '—')
+          const reason = reasons[row.diff?.code ?? row.issue]?.[en ? 1 : 0]
+          const action = creation ? (en ? 'Import' : 'İçe aktar') : en ? 'Update' : 'Güncelle'
           return (
             <article
               key={row.id}
               className="overflow-hidden rounded-xl border border-ui-line bg-ui-surface"
             >
+              {category && (
+                <p className="break-words px-3 py-1 text-xs font-medium text-ui-text-2">
+                  {row.diff?.changedFields?.includes('category')
+                    ? en
+                      ? 'Move to category'
+                      : 'Taşınacağı kategori'
+                    : en
+                      ? 'Source category'
+                      : 'Kaynak kategorisi'}{' '}
+                  · 4.{position} {category.code && '[' + category.code + '] '}
+                  {category.title}
+                </p>
+              )}
               <div className="flex flex-wrap items-center justify-between gap-2 bg-ui-surface-2 px-3 py-2 text-[13px]">
                 <h3 className="break-words font-semibold">
                   {code} · {row.title || row.diff?.previousTitle}
+                  {row.textId && row.textId !== code && (
+                    <span className="ml-2 font-normal text-ui-text-2">({row.textId})</span>
+                  )}
                 </h3>
                 {editable ? (
                   <label className="flex items-center gap-2 font-semibold">
@@ -147,7 +296,7 @@ export default function TestRevisionPreview({
                       type="checkbox"
                       disabled={pending || error}
                       checked={row.decision === 'requirement'}
-                      aria-label={(en ? 'Update ' : 'Güncelle ') + code}
+                      aria-label={action + ' ' + code + (creation ? ' ' + row.title : '')}
                       onChange={(e) =>
                         triage.apply({
                           op: 'set',
@@ -156,7 +305,7 @@ export default function TestRevisionPreview({
                         })
                       }
                     />
-                    {en ? 'Update' : 'Güncelle'}
+                    {action}
                   </label>
                 ) : status === 'unchanged' ? (
                   <span>{en ? 'Unchanged' : 'Değişmedi'}</span>
@@ -169,14 +318,40 @@ export default function TestRevisionPreview({
                   </span>
                 )}
               </div>
-              <TestChanges row={row} en={en} />
+              {row.tad?.sourceOnly && (
+                <p className="break-words px-3 py-2 text-sm text-ui-warn">
+                  {en
+                    ? 'Source reference saved as text. Check it in the Link Center before linking.'
+                    : 'Kaynak referansı metin olarak korunur. Otomatik bağlantı kurulmaz. Bağlantı Merkezi’nde kontrol edin.'}{' '}
+                  <strong>
+                    {Array.isArray(row.tad.addressed)
+                      ? row.tad.addressed.join(', ')
+                      : row.tad.addressed}
+                  </strong>
+                </p>
+              )}
+              {creation || row.tad ? (
+                <TadDetails
+                  row={row}
+                  en={en}
+                  preparation={first ? candidates[0]?.tad?.outline?.preparations?.[position] : null}
+                  creation={creation}
+                  onFill={(data) => fill(row.id, data)}
+                  disabled={pending || error}
+                >
+                  <TestChanges row={row} en={en} />
+                </TadDetails>
+              ) : (
+                <TestChanges row={row} en={en} />
+              )}
             </article>
           )
         })}
       </div>
       {error && (
         <div role="alert" className="text-sm text-ui-err">
-          {importError(saveError, t, 'chain.ing.save.error')}
+          {importError({ code: saveError?.code }, t, 'chain.ing.save.error')}
+          <RequestDetails id={requestRef(saveError)} />
           <Button
             disabled={pending}
             onClick={() => (saveStatus === 'conflict' ? triage.reload() : triage.retry())}
@@ -184,10 +359,10 @@ export default function TestRevisionPreview({
             {saveStatus === 'conflict'
               ? en
                 ? 'Reload'
-                : 'Yeniden Yükle'
+                : 'Yeniden yükle'
               : en
                 ? 'Retry'
-                : 'Tekrar Dene'}
+                : 'Tekrar dene'}
           </Button>
         </div>
       )}
@@ -196,16 +371,20 @@ export default function TestRevisionPreview({
           {en ? 'Back' : 'Geri'}
         </Button>
         <span role="status" className="flex-1">
-          {en
-            ? `${selected} of ${changed.length} changes selected`
-            : `${changed.length} değişiklikten ${selected} tanesi seçildi`}
+          {creation
+            ? en
+              ? selected + ' tests selected'
+              : selected + ' test seçildi'
+            : en
+              ? `${selected} of ${changed.length} changes selected`
+              : `${changed.length} değişiklikten ${selected} tanesi seçildi`}
         </span>
         <Button
           variant="primary"
           disabled={!selected || pending || error}
           onClick={() => proceed(true)}
         >
-          {en ? 'Review Selection' : 'Seçimi İncele'}
+          {en ? 'Review selection' : 'Seçimi incele'}
         </Button>
       </div>
     </section>

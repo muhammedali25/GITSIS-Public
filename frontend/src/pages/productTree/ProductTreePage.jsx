@@ -1,3 +1,5 @@
+import Mark from '../../components/common/Mark.jsx'
+import { BAR_ICONS, VIEW_ICONS } from '../../components/common/actionIcons.js'
 import HeadingHelp from '../../components/common/HeadingHelp.jsx'
 // ============================================================================
 //  ProductTreePage.jsx — "Ürün ağacı" sayfası (Belgeler çalışma alanı). Tek çerçeve: üstte tek
@@ -10,20 +12,23 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useApp } from '../../context/AppContext.jsx'
 import { useLang } from '../../context/LanguageContext.jsx'
-import { IntegrationPreview } from '../../components/integrations/IntegrationPreview.jsx'
-import { Button, EmptyState, IconButton, Menu, Skeleton, Tabs } from '../../components/ui/index.js'
-import LoadError from '../../components/common/LoadError.jsx'
+import CmsBomImport from './CmsBomImport.jsx'
+import * as cmsApi from '../../services/apiClient.js'
 import {
-  IconDoc,
-  IconFilter,
-  IconMore,
-  IconPlus,
-  IconSearch,
-} from '../../components/common/Icons.jsx'
-import { readThemeColors } from '../../components/docmap/exportMap.js'
+  Button,
+  EmptyState,
+  IconButton,
+  Menu,
+  Skeleton,
+  Tabs,
+  ToolbarActions,
+} from '../../components/ui/index.js'
+import LoadError from '../../components/common/LoadError.jsx'
+import { IconFilter, IconMore, IconPlus, IconSearch } from '../../components/common/Icons.jsx'
 import { useProjectName } from '../../components/docmap/useProjectName.js'
 import { isTypingTarget, usePageShortcuts } from '../../components/shell/shortcuts.js'
 import { useUiPref } from '../../utils/uiPrefs.js'
+import { useThemeTraits } from '../../utils/themeTraits.js'
 import { specDocumentPath } from '../../utils/routes.js'
 import { emitNotice } from '../../utils/notify.js'
 import { useProductTree } from './useProductTree.js'
@@ -34,11 +39,13 @@ import ProductTreeList from './ProductTreeList.jsx'
 import ExplodedBranch from './ExplodedBranch.jsx'
 import ProductTreePanel from './ProductTreePanel.jsx'
 import DocumentDrawer from './DocumentDrawer.jsx'
+import BranchDialog from './BranchDialog.jsx'
+import { keyboardMove } from './listMoves.js'
 import ProductItemDialog from './ProductItemDialog.jsx'
 import DeleteItemDialog from './DeleteItemDialog.jsx'
 import LevelNamesDialog from './LevelNamesDialog.jsx'
 import LinkRequirementsDialog from './LinkRequirementsDialog.jsx'
-import { exportTree } from './exportTree.js'
+import { exportTree, readLevelColors, readTreeColors } from './exportTree.js'
 import '../../styles/motion-product-tree.css'
 
 const SEARCH_DEBOUNCE_MS = 180
@@ -63,62 +70,51 @@ const Glyph = ({ d, size = 16 }) => (
 const UNDO = 'M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11'
 const REDO = 'm15 14 5-5-5-5M20 9H9.5a5.5 5.5 0 0 0 0 11H13'
 
-function PartFilter({ index, parts, active, onToggle }) {
-  const { lang } = useLang()
+/** Parça sayısı ve bağlantı elemanlarını gizleyen süzgecin yazıları. */
+function partFilterCopy(lang, active, visible, hidden) {
   const en = lang === 'en'
-  const helpId = useId()
-  const countId = useId()
-  const product = index.roots.length === 1 && index.order.length > 1
-  const visible = parts.order.length - Number(product)
-  const hidden = index.order.length - parts.order.length
-  const label = en ? ['Main Units', 'All Parts'] : ['Ana Birimler', 'Tüm Parçalar']
   const action = en ? (active ? 'Show' : 'Hide') : active ? 'gösterin' : 'gizleyin'
-  const help = en
-    ? `${action} fasteners and connectors. Counts include parts in collapsed branches.`
-    : `Bağlantı elemanlarını ve konektörleri ${action}. Sayılara kapalı dallardaki parçalar dahildir.`
-  return (
-    <div className="flex max-w-full flex-wrap items-center gap-x-2 gap-y-1">
-      <Button
-        size="sm"
-        variant={active ? 'primary' : 'secondary'}
-        className="min-h-8 min-w-28"
-        data-testid="pt-part-filter"
-        data-mode={active ? 'main' : 'all'}
-        aria-describedby={`${helpId} ${countId}`}
-        title={help}
-        onClick={onToggle}
-      >
-        <IconFilter size={14} />
-        {active ? label[1] : label[0]}
-      </Button>
-      <span id={helpId} className="sr-only">
-        {help}
-      </span>
-      <output
-        id={countId}
-        data-testid="pt-part-count"
-        className="whitespace-nowrap text-xs tabular-nums text-ui-text-2"
-        aria-live="polite"
-        aria-atomic="true"
-      >
-        {en ? `${visible} visible · ${hidden} hidden` : `${visible} görünür · ${hidden} gizli`}
-      </output>
-    </div>
-  )
+  return {
+    label: en ? (active ? 'All parts' : 'Main units') : active ? 'Tüm parçalar' : 'Ana birimler',
+    help: en
+      ? `${action} fasteners and connectors. Counts include parts in collapsed branches.`
+      : `Bağlantı elemanlarını ve konektörleri ${action}. Sayılara kapalı dallardaki parçalar dahildir.`,
+    count: en
+      ? `${visible} ${visible === 1 ? 'part' : 'parts'}${hidden ? ` · ${hidden} hidden` : ''}`
+      : `${visible} parça${hidden ? ` · ${hidden} gizli` : ''}`,
+  }
 }
 
 export default function ProductTreePage() {
   const { t, lang } = useLang()
+  const undoScope =
+    lang === 'en'
+      ? 'Includes document links. Undo history clears when you leave this page.'
+      : 'Doküman bağlantıları dahildir. Sayfadan ayrılınca geri alma geçmişi temizlenir.'
   const { projectId } = useApp()
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
   const projectName = useProjectName()
   const tree = useProductTree(projectId)
   usePageShortcuts('productTree')
+  const { glyphs, glass } = useThemeTraits()
+  const partHelpId = useId()
+  const partCountId = useId()
 
   const [view, setView] = useUiPref('productTreeView', 'tree')
   const [mainOnly, setMainOnly] = useState(false)
-  const [expanded, setExpanded] = useState(() => new Set())
+  // open: açık dallar (iki görünüm). auto: ilk açılışta sığmadığı için yalnız tuvalde kapalı duranlar.
+  const [branches, setBranches] = useState(() => ({ open: new Set(), auto: new Set() }))
+  const expanded = branches.open
+  const treeExpanded = useMemo(
+    () =>
+      branches.auto.size
+        ? new Set([...branches.open].filter((id) => !branches.auto.has(id)))
+        : branches.open,
+    [branches],
+  )
+  // Açılış kararı proje başına bir kez verilir; keep: kullanıcının ya da bağlantının açtığı dallar.
+  const opening = useRef({ done: false, keep: new Set() })
   const [selectedId, setSelectedId] = useState(null)
   const [panelOpen, setPanelOpen] = useState(false)
   const [drawerOpen, setDrawerOpen] = useState(false)
@@ -129,6 +125,44 @@ export default function ProductTreePage() {
   const [focusTarget, setFocusTarget] = useState(null)
   const [full, setFull] = useState(false)
   const [cmsOpen, setCmsOpen] = useState(false)
+  // CMS'te aktarılmış ağacın daha yeni revizyonu varsa panel kapalıyken de düğmede görünsün.
+  const [cmsStatus, setCmsStatus] = useState(null)
+  const [cmsRetry, setCmsRetry] = useState(0)
+  const cmsState = cmsStatus?.projectId === projectId ? cmsStatus.state : 'loading'
+  const [cmsAlerts, setCmsAlerts] = useState(0)
+  const loadCmsAlerts = useCallback(() => {
+    if (!projectId) return
+    cmsApi
+      .get('/projects/' + encodeURIComponent(projectId) + '/cms/tree-alerts')
+      .then((d) => setCmsAlerts(Array.isArray(d?.items) ? d.items.length : 0))
+      .catch(() => setCmsAlerts(0))
+  }, [projectId])
+  useEffect(() => {
+    let active = true
+    setCmsAlerts(0)
+    setCmsStatus(null)
+    if (projectId)
+      cmsApi
+        .get('/projects/' + encodeURIComponent(projectId) + '/cms/status')
+        .then((data) => {
+          if (!active) return
+          const available = data?.treeReady ?? data?.ready
+          setCmsStatus({
+            projectId,
+            state: available ? 'ready' : data?.treeReason || 'unconfigured',
+          })
+          if (available) loadCmsAlerts()
+        })
+        .catch(() => {
+          if (active) setCmsStatus({ projectId, state: 'error' })
+        })
+    return () => {
+      active = false
+    }
+  }, [projectId, loadCmsAlerts, cmsRetry])
+  useEffect(() => {
+    setCmsOpen(false)
+  }, [projectId])
   const frameRef = useRef(null)
   const searchRef = useRef(null)
   const canvasApi = useRef(null)
@@ -152,7 +186,11 @@ export default function ProductTreePage() {
     treeIntroDone.current = false
     setMainOnly(false)
     setSeededProject(projectId)
-    setExpanded(defaultExpanded(index, tree.items.length <= CULL_AT ? Infinity : 2))
+    opening.current = { done: false, keep: new Set() }
+    setBranches({
+      open: defaultExpanded(index, tree.items.length <= CULL_AT ? Infinity : 2),
+      auto: new Set(),
+    })
   }, [ready, seededProject, projectId, index, tree.items.length])
 
   // Seçili kalem silindiyse seçim düşer; geçici kimlik gerçeğe dönünce seçim izler.
@@ -168,26 +206,33 @@ export default function ProductTreePage() {
   }, [selectedId])
 
   const expand = useCallback((ids) => {
-    setExpanded((prev) => {
-      let next = null
-      for (const id of ids)
-        if (id && !prev.has(id)) {
-          next = next || new Set(prev)
-          next.add(id)
-        }
-      return next || prev
+    for (const id of ids) if (id) opening.current.keep.add(id)
+    setBranches((prev) => {
+      const missing = ids.filter((id) => id && (!prev.open.has(id) || prev.auto.has(id)))
+      if (!missing.length) return prev
+      const auto = new Set(prev.auto)
+      for (const id of missing) auto.delete(id)
+      return { open: new Set([...prev.open, ...missing]), auto }
     })
   }, [])
-  const onToggle = useCallback((id, force) => {
-    setExpanded((prev) => {
-      const open = force === undefined ? !prev.has(id) : Boolean(force)
-      if (open === prev.has(id)) return prev
-      const next = new Set(prev)
-      if (open) next.add(id)
-      else next.delete(id)
-      return next
-    })
-  }, [])
+  const onToggle = useCallback(
+    (id, force) => {
+      opening.current.keep.add(id)
+      setBranches((prev) => {
+        const shown = prev.open.has(id) && !(treeView && prev.auto.has(id))
+        const want = force === undefined ? !shown : Boolean(force)
+        if (want === shown) return prev
+        const open = new Set(prev.open)
+        const auto = new Set(prev.auto)
+        auto.delete(id)
+        if (want) open.add(id)
+        else open.delete(id)
+        return { open, auto }
+      })
+    },
+    [treeView],
+  )
+  const onAutoClose = useCallback((auto) => setBranches((prev) => ({ ...prev, auto })), [])
   // Dışarıdan (arama, panel, yol, bağ) seçilen kalemin kapalı ataları açılır; görünüm kaydırması
   // tuvalde / listede kalem çizilince yapılır.
   const revealedFor = useRef(null)
@@ -198,14 +243,18 @@ export default function ProductTreePage() {
     }
     revealedFor.current = selectedId
     const anc = ancestorIds(index, selectedId)
-    if (anc.some((a) => !expanded.has(a))) expand(anc)
-  }, [selectedId, index, expanded, expand])
+    if (anc.some((a) => !treeExpanded.has(a))) expand(anc)
+  }, [selectedId, index, treeExpanded, expand])
 
+  const setAll = (open) => {
+    opening.current.done = true
+    setBranches({ open, auto: new Set() })
+  }
   const expandAll = () => {
     canvasApi.current?.ungroupAll?.()
-    setExpanded(defaultExpanded(index, Infinity))
+    setAll(defaultExpanded(index, Infinity))
   }
-  const collapseAll = () => setExpanded(new Set())
+  const collapseAll = () => setAll(new Set())
 
   // Paylaşılan ağaç: ekleme / taşıma hedef dalı açar, yeni kalemi seçer (panel, liste, pencere
   // aynı nesneyi kullanır).
@@ -221,8 +270,9 @@ export default function ProductTreePage() {
         }
         return item
       },
+      openMove: (itemId) => setDialog({ kind: 'move', itemId }),
       move: (id, to) => {
-        if (to?.parentId) expand([to.parentId])
+        if (to?.parentId) expand([to.parentId, ...ancestorIds(index, to.parentId)])
         return tree.move(id, to)
       },
     }),
@@ -320,6 +370,17 @@ export default function ProductTreePage() {
     },
     [drawerOpen],
   )
+  // Ağacın boş yerine basınca parça ayrıntısı kapanır; seçim ve çekmece yerinde kalır.
+  const closePanel = useCallback(() => setPanelOpen(false), [])
+  const onListBlank = (e) => {
+    const at = e.target
+    if (!panelOpen || !e.currentTarget.contains(at)) return
+    if (
+      at === e.currentTarget ||
+      (at.closest('.ptp-list') && !at.closest('[role="treeitem"], button'))
+    )
+      closePanel()
+  }
   const docHref = useCallback((docId) => specDocumentPath(projectId, docId), [projectId])
   const openDoc = useCallback(
     (docId) => navigate(specDocumentPath(projectId, docId)),
@@ -448,7 +509,7 @@ export default function ProductTreePage() {
   }, [tree, toggleFull])
 
   const doExport = async (kind) => {
-    const layout = canvasApi.current?.layout?.()
+    const layout = canvasApi.current?.exportLayout?.()
     if (!layout) return
     try {
       await exportTree(kind, {
@@ -456,7 +517,8 @@ export default function ProductTreePage() {
         byId: tree.byId,
         levelName: tree.levelName,
         docCount: (id) => (tree.docIdsOf(id) || []).length,
-        colors: readThemeColors(frameRef.current),
+        colors: readTreeColors(frameRef.current, glass),
+        levels: readLevelColors(frameRef.current),
         project: projectName,
       })
     } catch {
@@ -464,6 +526,39 @@ export default function ProductTreePage() {
     }
   }
 
+  const canOpenCms = ready && tree.canEdit && !full
+  const adjacent = (dir) =>
+    visibleSelection ? keyboardMove(tree, visibleSelection, dir, partTree) : null
+  // Seyrek işler menüdedir; kart seçilince başlık satırı değişmez.
+  const moveItems =
+    tree.canArrange && ready && visibleSelection
+      ? [
+          ...['up', 'down'].map((dir) => {
+            const target = adjacent(dir)
+            const [tr, en] = dir === 'up' ? ['Yukarı Taşı', 'Move Up'] : ['Aşağı Taşı', 'Move Down']
+            return {
+              key: 'move-' + dir,
+              testId: 'pt-move-' + dir,
+              label: lang === 'en' ? en : tr,
+              disabled: !target?.valid,
+              separatorBefore: dir === 'up',
+              onSelect: () =>
+                quiet(
+                  view3.move(visibleSelection, {
+                    parentId: target.parentId,
+                    index: target.index,
+                  }),
+                ),
+            }
+          }),
+          {
+            key: 'move',
+            testId: 'pt-move',
+            label: lang === 'en' ? 'Move' : 'Taşı',
+            onSelect: () => view3.openMove(visibleSelection),
+          },
+        ]
+      : []
   const moreItems = [
     {
       key: 'expandAll',
@@ -476,6 +571,15 @@ export default function ProductTreePage() {
       label: t('pt.tb.collapseAll'),
       onSelect: collapseAll,
       disabled: !ready || empty,
+    },
+    ...moveItems,
+    {
+      key: 'deleted',
+      testId: 'pt-deleted',
+      label: lang === 'en' ? 'Deleted parts' : 'Silinen parçalar',
+      onSelect: () => setDialog({ kind: 'deleted' }),
+      hidden: !(tree.canArrange && ready),
+      separatorBefore: true,
     },
     {
       key: 'levels',
@@ -516,21 +620,40 @@ export default function ProductTreePage() {
     onRequestLinkDocs: linkDocs,
     onRequestLinkReqs: linkReqs,
     onLevels: tree.canManageLevels ? () => setDialog({ kind: 'levels' }) : undefined,
-    onCms:
-      ready && tree.canEdit && !full
-        ? (id) => {
-            select(id)
-            setCmsOpen(true)
-          }
-        : undefined,
+    onCms: canOpenCms
+      ? (id) => {
+          select(id)
+          setCmsOpen(true)
+        }
+      : undefined,
   }
   const selectedItem = parts.byId.get(selectedId)
   const count = matchList.length
+  const filterable = ready && !empty
+  const partCopy = partFilterCopy(
+    lang,
+    mainOnly,
+    parts.order.length,
+    index.order.length - parts.order.length,
+  )
+  const filterProps = {
+    'data-testid': 'pt-part-filter',
+    'data-mode': mainOnly ? 'main' : 'all',
+    'data-toolbar-keep': '',
+    'aria-describedby': `${partHelpId} ${partCountId}`,
+    'aria-description': partCopy.help,
+    onClick: () => {
+      setMainOnly((current) => !current)
+      setActiveMatch(-1)
+      setFocusTarget(null)
+      if (search.q) setSearch((s) => ({ ...s, nonce: s.nonce + 1 }))
+    },
+  }
 
   let body
   if (tree.status === 'error') {
     body = (
-      <div className="flex flex-1 items-start justify-center p-6">
+      <div className="pt-ground flex flex-1 items-center justify-center p-6">
         <LoadError
           error={tree.error}
           onRetry={tree.reload}
@@ -557,9 +680,13 @@ export default function ProductTreePage() {
         introRef={treeIntroDone}
         tree={view3}
         partTree={partTree}
-        expanded={expanded}
+        opening={opening}
+        onAutoClose={onAutoClose}
+        expanded={treeExpanded}
+        exportExpanded={expanded}
         onToggle={onToggle}
         selectedId={visibleSelection}
+        onBlank={closePanel}
         onSelect={select}
         {...partCommands}
         matches={matches}
@@ -590,6 +717,10 @@ export default function ProductTreePage() {
     )
   }
 
+  const found = count
+    ? t('pt.search.pos', { i: Math.min(count, Math.max(0, activeMatch) + 1), n: count })
+    : t('pt.search.none')
+
   return (
     <div
       ref={frameRef}
@@ -598,37 +729,40 @@ export default function ProductTreePage() {
       }`}
       data-testid="pt-page"
     >
-      <div className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-ui-line px-2 py-1">
+      <header className="gx-page-bar border-b border-ui-line">
         <HeadingHelp title={t('pt.nav')} help={t('pt.sub')}>
           <h1 className="text-base font-bold tracking-tight text-ui-text">{t('pt.nav')}</h1>
+          {filterable && (
+            <output
+              id={partCountId}
+              data-testid="pt-part-count"
+              className="ml-1.5 whitespace-nowrap text-[13px] tabular-nums text-ui-text-2 max-xl:sr-only"
+              aria-live="polite"
+              aria-atomic="true"
+            >
+              {partCopy.count}
+            </output>
+          )}
         </HeadingHelp>
         <Tabs
           variant="segment"
           idPrefix="pt-view"
           ariaLabel={t('pt.view.label')}
           tabs={[
-            { key: 'tree', label: t('pt.view.tree') },
-            { key: 'list', label: t('pt.view.list') },
+            { key: 'tree', label: t('pt.view.tree'), icon: VIEW_ICONS.tree },
+            { key: 'list', label: t('pt.view.list'), icon: VIEW_ICONS.list },
           ]}
           value={treeView ? 'tree' : 'list'}
           onChange={(v) => setView(v)}
           testIdPrefix="pt-view"
         />
-        {ready && !empty && (
-          <PartFilter
-            index={index}
-            parts={parts}
-            active={mainOnly}
-            onToggle={() => {
-              setMainOnly((current) => !current)
-              setActiveMatch(-1)
-              setFocusTarget(null)
-              if (search.q) setSearch((s) => ({ ...s, nonce: s.nonce + 1 }))
-            }}
-          />
+        {filterable && (
+          <span id={partHelpId} className="sr-only">
+            {partCopy.help}
+          </span>
         )}
-        <div className="relative min-w-36 max-w-56 flex-1 basis-36">
-          <span className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-ui-text-3">
+        <div className="pt-find gx-group relative min-w-36 max-w-64 flex-1 basis-36">
+          <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ui-text-3">
             <IconSearch size={14} />
           </span>
           <input
@@ -649,114 +783,165 @@ export default function ProductTreePage() {
             placeholder={t('pt.search.placeholder')}
             aria-label={t('pt.search.label')}
             data-testid="pt-search"
-            className="ui-focus h-8 w-full rounded-md border border-ui-field bg-ui-surface pl-7 pr-14 text-[13px] text-ui-text placeholder:text-ui-text-3"
+            className={`ui-focus h-8 w-full rounded-md border border-ui-field bg-ui-surface pl-8 text-[13px] text-ui-text placeholder:text-ui-text-3 pr-3`}
+            style={search.q ? { paddingRight: `calc(${found.length}ch + 1.25rem)` } : undefined}
           />
           {search.q && (
             <span
-              className="absolute right-2 top-1/2 -translate-y-1/2 text-xs tabular-nums text-ui-text-3"
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-xs tabular-nums text-ui-text-3"
               aria-live="polite"
               data-testid="pt-search-count"
             >
-              {count
-                ? t('pt.search.pos', { i: Math.min(count, Math.max(0, activeMatch) + 1), n: count })
-                : t('pt.search.none')}
+              {found}
             </span>
           )}
         </div>
-        <div className="flex-1" />
-        <div className="flex flex-wrap items-center gap-1">
-          {tree.canEdit && (
-            <>
-              <IconButton
-                label={t('pt.tb.undo')}
-                shortcut="Ctrl+Z"
-                size="sm"
-                disabled={!tree.canUndo}
-                onClick={() => quiet(tree.undo())}
-                data-testid="pt-undo"
-              >
-                <Glyph d={UNDO} />
-              </IconButton>
-              <IconButton
-                label={t('pt.tb.redo')}
-                shortcut="Ctrl+Y"
-                size="sm"
-                disabled={!tree.canRedo}
-                onClick={() => quiet(tree.redo())}
-                data-testid="pt-redo"
-              >
-                <Glyph d={REDO} />
-              </IconButton>
-            </>
-          )}
-          <Button
-            size="sm"
-            variant="secondary"
-            aria-pressed={drawerOpen}
-            onClick={toggleDrawer}
-            disabled={!ready}
-            className="ml-1"
-            data-testid="pt-docs-toggle"
+        <div className="ml-auto flex flex-wrap items-center gap-1">
+          <ToolbarActions
+            menu={
+              <Menu
+                label={t('pt.tb.more')}
+                trigger={<IconMore size={16} />}
+                items={moreItems}
+                buttonProps={{ 'data-testid': 'pt-more' }}
+              />
+            }
           >
-            <IconDoc size={14} />
-            {t('pt.tb.documents')}
-          </Button>
-          {tree.canEdit && (
+            {tree.canEdit && (
+              <>
+                <IconButton
+                  label={`${t('pt.tb.undo')} · ${undoScope}`}
+                  aria-label={t('pt.tb.undo')}
+                  aria-description={undoScope}
+                  shortcut="Ctrl+Z"
+                  disabled={!tree.canUndo}
+                  onClick={() => quiet(tree.undo())}
+                  data-toolbar-keep="icon"
+                  data-testid="pt-undo"
+                >
+                  <Glyph d={UNDO} />
+                </IconButton>
+                <IconButton
+                  label={t('pt.tb.redo')}
+                  shortcut="Ctrl+Y"
+                  disabled={!tree.canRedo}
+                  onClick={() => quiet(tree.redo())}
+                  data-toolbar-keep="icon"
+                  data-testid="pt-redo"
+                >
+                  <Glyph d={REDO} />
+                </IconButton>
+                <Button
+                  variant="soft"
+                  onClick={() => addChild(null)}
+                  disabled={!ready}
+                  data-toolbar-keep=""
+                  data-testid="pt-add-root"
+                  data-icon-only=""
+                >
+                  <BAR_ICONS.addProduct size={14} />
+                  {t('pt.addRoot')}
+                </Button>
+              </>
+            )}
+            {filterable &&
+              (glyphs ? (
+                <IconButton label={partCopy.label} className="relative" {...filterProps}>
+                  <IconFilter size={16} />
+                  {mainOnly && (
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute right-2 top-2 h-1.5 w-1.5 rounded-full bg-ui-accent ring-2 ring-ui-surface"
+                    />
+                  )}
+                </IconButton>
+              ) : (
+                <Button
+                  variant={mainOnly ? 'soft' : 'secondary'}
+                  className="min-w-28"
+                  title={partCopy.help}
+                  {...filterProps}
+                >
+                  <IconFilter size={14} />
+                  {partCopy.label}
+                </Button>
+              ))}
             <Button
-              size="sm"
-              variant="primary"
-              onClick={() => addChild(null)}
+              variant={drawerOpen ? 'soft' : glyphs ? 'ghost' : 'secondary'}
+              aria-pressed={drawerOpen}
+              data-toolbar-keep=""
+              onClick={toggleDrawer}
               disabled={!ready}
-              data-testid="pt-add-root"
+              data-testid="pt-docs-toggle"
+              data-icon-only=""
             >
-              <IconPlus size={14} />
-              {t('pt.addRoot')}
+              <BAR_ICONS.panel size={14} />
+              {t('pt.tb.documents')}
             </Button>
-          )}
-          {ready && tree.canEdit && !full && (
-            <Button
-              size="sm"
-              variant="ghost"
-              aria-expanded={cmsOpen}
-              title={t('cms.bom')}
-              onClick={() => setCmsOpen((v) => !v)}
-            >
-              CMS · Beta {cmsOpen ? '▴' : '▾'}
-            </Button>
-          )}
-          <Menu
-            label={t('pt.tb.more')}
-            trigger={<IconMore size={16} />}
-            items={moreItems}
-            buttonProps={{ 'data-testid': 'pt-more' }}
-          />
-        </div>
-      </div>
-
-      {ready && tree.canEdit && !full && cmsOpen && (
-        <div className="max-h-[28%] shrink-0 overflow-y-auto border-b border-ui-line px-3 py-2">
-          <IntegrationPreview
-            title={t('cms.bom')}
-            hint={t('cms.bomHint')}
-            actions={[t('cms.preview'), t('cms.import')]}
-            testId="cms-bom-beta"
-          >
-            {['projectPick', 'configuration', 'revision', 'branch', 'levels'].map((key) => (
-              <select
-                key={key}
-                disabled
-                aria-label={t('cms.' + key)}
-                className="h-7 max-w-full cursor-not-allowed rounded-md border border-ui-line bg-ui-surface px-1 text-xs text-ui-text-2"
+            {canOpenCms && (
+              <Button
+                variant="ghost"
+                aria-expanded={cmsOpen}
+                title={t('cms.bom')}
+                onClick={() => setCmsOpen((v) => !v)}
               >
-                <option>{t('cms.' + key)}</option>
-              </select>
-            ))}
-          </IntegrationPreview>
+                CMS
+                {cmsAlerts > 0 && (
+                  <span
+                    className="ml-1 rounded bg-ui-warn-bg px-1 text-xs font-semibold text-ui-warn"
+                    data-testid="cms-bom-alert-badge"
+                  >
+                    {t('cms.bomAlertBadge', { n: cmsAlerts })}
+                  </span>
+                )}{' '}
+                <Mark>{cmsOpen ? '▴' : '▾'}</Mark>
+              </Button>
+            )}
+          </ToolbarActions>
+        </div>
+      </header>
+
+      {canOpenCms && cmsOpen && (
+        <div className="max-h-[60%] shrink-0 overflow-y-auto border-b border-ui-line px-3 py-2">
+          {cmsState === 'ready' ? (
+            <CmsBomImport
+              key={projectId}
+              projectId={projectId}
+              onImported={() => {
+                tree.reload?.()
+                loadCmsAlerts()
+              }}
+              onAlertsChange={setCmsAlerts}
+            />
+          ) : (
+            <div role="status" className="flex flex-wrap items-center gap-2 text-sm text-ui-text">
+              {cmsState === 'loading'
+                ? lang === 'tr'
+                  ? 'CMS bağlantısı kontrol ediliyor…'
+                  : 'Checking CMS connection…'
+                : cmsState === 'clearance'
+                  ? lang === 'tr'
+                    ? 'CMS ağacını görüntülemek için erişim düzeyiniz yetersiz.'
+                    : 'Your clearance does not permit viewing this CMS tree.'
+                  : cmsState === 'error'
+                    ? lang === 'tr'
+                      ? 'CMS bağlantı durumu alınamadı.'
+                      : 'Unable to check the CMS connection.'
+                    : lang === 'tr'
+                      ? 'Bu kurulumda CMS hizmeti etkin değil. İT bağlantıyı açtığında buradan CMS projesini ve aktarılacak parçaları seçebilirsiniz.'
+                      : 'CMS is not enabled on this installation. Once connected, choose a CMS project and the parts to import here.'}
+              {cmsState !== 'loading' && (
+                <Button size="sm" variant="ghost" onClick={() => setCmsRetry((n) => n + 1)}>
+                  {t('cms.reloadSettings')}
+                </Button>
+              )}
+            </div>
+          )}
         </div>
       )}
 
-      <div className="flex min-h-0 flex-1">
-        <div className="relative min-h-0 min-w-0 flex-1">
+      <div className="flex min-h-0 flex-1" data-pt-frame="">
+        <div className="relative min-h-0 min-w-0 flex-1" onClick={onListBlank}>
           {body}
           {ready && (
             <DocumentDrawer
@@ -769,7 +954,7 @@ export default function ProductTreePage() {
         </div>
         {ready && panelOpen && selectedItem && (
           <div
-            className="flex w-[22rem] max-w-[45%] shrink-0 flex-col border-l border-ui-line bg-ui-surface"
+            className="pt-side ui-glass-float flex w-[22rem] max-w-[45%] shrink-0 flex-col border-l border-ui-line bg-ui-surface"
             data-testid="pt-panel-dock"
           >
             <ProductTreePanel
@@ -797,6 +982,24 @@ export default function ProductTreePage() {
             closeDialog()
             openPanel(id)
             requestFocus(id)
+          }}
+        />
+      )}
+      {tree.canArrange && ['move', 'deleted'].includes(dialog?.kind) && (
+        <BranchDialog
+          key={projectId}
+          tree={view3}
+          projectId={projectId}
+          itemId={dialog.itemId}
+          onClose={closeDialog}
+          onDone={(id, parent) => {
+            setMainOnly(false)
+            setQuery('')
+            if (parent) expand([parent, ...ancestorIds(index, parent)])
+            canvasApi.current?.ungroupAll?.()
+            setSelectedId(id)
+            requestFocus(id)
+            closeDialog()
           }}
         />
       )}
@@ -832,21 +1035,23 @@ export default function ProductTreePage() {
   )
 }
 
-/** Yüklenirken: ağacın silueti (bir kök, üç çocuk). */
+/** Yüklenirken: ağacın silueti, kartlarla aynı ölçü ve aralıkta. */
 function TreeSkeleton({ label }) {
+  const card = 'h-20 w-56 shrink-0 rounded-xl'
   return (
     <div
       role="status"
       aria-busy="true"
       aria-label={label}
-      className="flex h-full flex-col items-center gap-16 bg-ui-surface-2 pt-12"
+      className="gx-wait pt-ground flex h-full flex-col items-center justify-center gap-12 overflow-hidden"
       data-testid="pt-skeleton"
     >
-      <Skeleton className="h-[88px] w-[224px] rounded-xl" />
-      <div className="flex gap-7">
-        <Skeleton className="h-[88px] w-[224px] rounded-xl" />
-        <Skeleton className="h-[88px] w-[224px] rounded-xl" />
-        <Skeleton className="hidden h-[88px] w-[224px] rounded-xl md:block" />
+      <Skeleton className={card} />
+      <div className="flex justify-center gap-8">
+        <Skeleton className={card} />
+        <Skeleton className={`${card} max-md:hidden`} />
+        <Skeleton className={`${card} max-xl:hidden`} />
+        <Skeleton className={`${card} max-xl:hidden`} />
       </div>
     </div>
   )
@@ -855,10 +1060,7 @@ function TreeSkeleton({ label }) {
 /** Boş ağaç: tek satır ve tek düğme. */
 function EmptyTree({ t, canEdit, onAdd }) {
   return (
-    <div
-      className="flex h-full items-center justify-center bg-ui-surface-2 p-6"
-      data-testid="pt-empty"
-    >
+    <div className="pt-ground flex h-full items-center justify-center p-6" data-testid="pt-empty">
       <EmptyState
         title={canEdit ? t('pt.empty.title') : t('pt.empty.readOnly')}
         action={

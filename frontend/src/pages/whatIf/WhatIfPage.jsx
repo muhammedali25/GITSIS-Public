@@ -1,3 +1,4 @@
+import { BAR_ICONS } from '../../components/common/actionIcons.js'
 import { useCallback, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Button } from '../../components/ui/index.js'
@@ -83,7 +84,7 @@ function NewScenario({ pid, t, open, back }) {
 function ScenarioBar({ title, children }) {
   return (
     <div className="gx-page-bar">
-      <h1 className="text-base font-bold">{title}</h1>
+      <h1 className="text-base font-bold tracking-tight">{title}</h1>
       {children}
     </div>
   )
@@ -106,7 +107,8 @@ function ScenarioList({ pid, t, open, create, canCreate, canEditEffort }) {
       <ScenarioBar title={t.title}>
         <div className="ml-auto flex flex-wrap items-center gap-2">
           {canCreate && (
-            <Button variant="primary" onClick={() => leave(create)}>
+            <Button variant="soft" onClick={() => leave(create)} data-icon-only="">
+              <BAR_ICONS.add size={16} />
               {t.newScenario}
             </Button>
           )}
@@ -143,7 +145,7 @@ function ScenarioList({ pid, t, open, create, canCreate, canEditEffort }) {
               >
                 {s.code} · {s.name}
               </button>
-              <span className="text-sm text-ui-muted">
+              <span className="text-sm text-ui-text-3">
                 {t[s.visibility]} · {t[s.status] || s.status}
               </span>
             </li>
@@ -181,7 +183,7 @@ function Workspace({ pid, t, canCreate, canEditEffort }) {
     if (await confirmLeave()) navigate({})
   }
   return (
-    <main className="mx-auto w-full min-w-0 max-w-6xl space-y-4 p-4 text-ui-text">
+    <main className="min-w-0 space-y-3 text-ui-text">
       {(id || (isNew && canCreate)) && <ScenarioBar title={t.title} />}
       {id ? (
         <WhatIfPlan key={id} pid={pid} id={id} t={t} back={back} />

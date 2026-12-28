@@ -12,7 +12,8 @@ import { useProject } from '../../context/ProjectContext.jsx'
 import { Select } from '../../components/ui/index.js'
 import ImportFlowBar from '../../components/importHub/ImportFlowBar.jsx'
 import RoundTripLoader from '../../components/roundtrip/RoundTripLoader.jsx'
-import { ChainPageHeader } from '../../components/chain/ChainUi.jsx'
+import PageBar from '../../components/common/PageBar.jsx'
+import { FILL_PAGE, FILL_SCROLL } from '../../components/common/pageClasses.js'
 import { listSpecDocuments } from '../../services/specDocumentsService.js'
 import { takeHandedFileOnce } from '../../utils/importHandoff.js'
 import { canApplyRoundTrip } from '../../utils/templateUtils.js'
@@ -36,12 +37,13 @@ export default function RoundTripPage() {
     }
   }, [projectId])
   return (
-    <div className="flex min-h-0 flex-1 flex-col" data-testid="roundtrip-page">
-      <ImportFlowBar flow="roundTrip" />
-      <ChainPageHeader title={t('tpl.rt.title')} sub={t('tpl.rt.sub')} />
-      <div className="min-h-0 flex-1 space-y-4 overflow-auto px-4 pb-6">
-        <div className="max-w-md">
-          <label htmlFor="rt-doc" className="mb-1 block text-xs font-semibold text-ui-text-2">
+    <div className={`flex min-h-0 flex-1 flex-col gap-3 ${FILL_PAGE}`} data-testid="roundtrip-page">
+      <PageBar title={t('tpl.rt.title')} help={t('tpl.rt.sub')}>
+        <ImportFlowBar flow="roundTrip" />
+      </PageBar>
+      <div className={`space-y-3 ${FILL_SCROLL}`}>
+        <div className="card grid items-start gap-x-6 gap-y-2 p-4 lg:grid-cols-2">
+          <label htmlFor="rt-doc" className="text-[13px] font-semibold leading-8 text-ui-text">
             {t('tpl.rt.pickDoc')}
           </label>
           <Select
@@ -60,7 +62,7 @@ export default function RoundTripPage() {
             ))}
           </Select>
           {handed && !doc && (
-            <p className="mt-1 text-[12px] text-ui-info">
+            <p className="text-[13px] text-ui-text-2 lg:col-start-2">
               {t('tpl.rt.handed', { name: handed.name })}
             </p>
           )}

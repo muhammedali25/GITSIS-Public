@@ -19,7 +19,7 @@ export default function ShortcutsHelp({ open, onClose }) {
       onClose={onClose}
       title={t('shell.sc.title')}
       subtitle={t('shell.sc.sub')}
-      maxWidth="max-w-xl"
+      maxWidth="max-w-[45rem]"
     >
       <ShortcutSearch key={String(open)} />
       <p className="mt-4 text-xs text-ui-text-3">{t('shell.sc.note')}</p>
@@ -68,16 +68,18 @@ function ShortcutSearch() {
                 >
                   <span className="text-ui-text">{t(it.labelKey)}</span>
                   <span className="flex shrink-0 items-center gap-1">
-                    {it.keys.map((k, i) => (
-                      <span key={k + i} className="flex items-center gap-1">
-                        {i > 0 && (
-                          <span className="text-xs text-ui-text-3">
-                            {it.keys[0] === 'g' ? t('shell.sc.then') : '+'}
-                          </span>
-                        )}
-                        <kbd className="ui-kbd">{cap(k)}</kbd>
-                      </span>
-                    ))}
+                    {[it.keys, it.also].filter(Boolean).map((combo, n) =>
+                      combo.map((k, i) => (
+                        <span key={n + k + i} className="flex items-center gap-1">
+                          {(i > 0 || n > 0) && (
+                            <span className="text-xs text-ui-text-3">
+                              {i === 0 ? '/' : combo[0] === 'g' ? t('shell.sc.then') : '+'}
+                            </span>
+                          )}
+                          <kbd className="ui-kbd">{cap(k)}</kbd>
+                        </span>
+                      )),
+                    )}
                   </span>
                 </li>
               ))}

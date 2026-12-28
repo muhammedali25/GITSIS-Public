@@ -1,16 +1,21 @@
-import ContextActions, { actionTarget } from '../components/ui/ContextActions.jsx'
 // ============================================================================
 //  ProjectSelect.jsx  —  Proje Secim / Yonetim ekrani.
-//  Girisin ardindan dogrudan Dashboard yerine bu ekran gelir. Iki bolum:
+//  Girisin ardindan dogrudan Dashboard yerine bu ekran gelir.
 //    - Kayitli Projeler  : DB'den gelen projeler (tiklaninca o projenin
 //      kapsaminda calisma alanina girilir).
-//    - Proje Olustur     : ad + kod oneki yeter (Enter ile kaydet); kimlik
-//      onekleri ve aciklama kapali "Gelismis" bolumundedir. Belge haritasi: hazir belge seti /
+//    - Erişim gereken projeler yalnızca talep penceresini açar.
+//    - Proje Olustur     : ad yeter (Enter ile kaydet); kod oneki addan onerilir ve
+//      tur kisaltmalariyla birlikte kapali "Kayit numaralari" bolumundedir. Belge haritasi: hazir belge seti /
 //      belge adi secimi YOKTUR; proje belgesiz baslar, belgeler ad + kisa kodla kurulur.
 //  Her proje kendi ID kapsaminda izole veri tutar.
 // ============================================================================
+import AdminTools from '../admin/AdminTools.jsx'
+import { AdminNote } from '../admin/AdminParts.jsx'
+import HeadingHelp from '../components/common/HeadingHelp.jsx'
+import { ADMIN_ICONS, BAR_ICONS } from '../components/common/actionIcons.js'
+import ContextActions, { actionTarget } from '../components/ui/ContextActions.jsx'
 import { useCrossProjectWork } from '../hooks/useCrossProjectWork.js'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { useProject } from '../context/ProjectContext.jsx'
 import { useAuth } from '../context/AuthContext.jsx'
 import { useLang } from '../context/LanguageContext.jsx'
@@ -29,31 +34,26 @@ import { canViewProjectDeletions, isSystemAdmin } from '../utils/capabilities.js
 import {
   IconPlus,
   IconTrash,
-  IconChevron,
   IconUsers,
-  IconHistory,
   IconSettings,
   IconCopy,
   IconLock,
   IconUnlock,
   IconMore,
 } from '../components/common/Icons.jsx'
-import { Button, Input } from '../components/ui/index.js'
+import { Badge, Button, EmptyState, Input, SearchInput } from '../components/ui/index.js'
 import CreationField from '../components/creation/CreationField.jsx'
 import MembersModal from '../components/projects/MembersModal.jsx'
+import ProjectAccessCards from '../components/projects/ProjectAccessCards.jsx'
+import { useProjectAccessCatalog } from '../components/projects/useProjectAccessCatalog.js'
+import { foldLoose } from '../utils/search.js'
 import CloneProjectModal from '../admin/CloneProjectModal.jsx'
 import { archiveProject, unarchiveProject, plusErrorText } from '../admin/adminPlusService.js'
 import { useConfirm } from '../hooks/useDialogs.jsx'
-import '../styles/admin-plus.css'
+import '../styles/admin-shell.css'
 import '../styles/motion-shell.css'
+import { windowTitle } from '../utils/uiHeading.js'
 
-// "Proje ayrıntıları" içindeki alanlara ait sunucu hataları: bölüm açılır ki ilgili alan görünsün.
-const DETAIL_ERROR_CODES = [
-  'INVALID_PROFILE',
-  'INVALID_PREFIX',
-  'DUPLICATE_PREFIX',
-  'UNKNOWN_ITEM_TYPE',
-]
 // Veri modeli (madde tipleri / bağ kuralları) her yeni projede genel sistem mühendisliği modelidir;
 // önek listesi bu modelden gelir. Profil artık kullanıcıya sorulmaz ve gönderilmez.
 const DATA_MODEL_PROFILE = 'general'
@@ -67,8 +67,10 @@ function CreateModal({ open, onClose }) {
   const [codePrefix, setCodePrefix] = useState('')
   const prefixTouched = useRef(false)
   const [error, setError] = useState('')
+  const [invalidField, setInvalidField] = useState(null)
   const [saving, setSaving] = useState(false)
   const [detailsOpen, setDetailsOpen] = useState(false)
+  const [engineering, setEngineering] = useState(true)
   // Veri modeli profili yalnız madde tipi kimlik öneklerini listelemek için okunur (sunucu varsayılanı aynı).
   const [profiles, setProfiles] = useState([])
   // Madde tipi kimlik önekleri: veri modelinin tipleri varsayılanlarıyla gelir; burada değiştirilen
@@ -89,6 +91,7 @@ function CreateModal({ open, onClose }) {
 
   useEffect(() => {
     if (!open) return undefined
+    setInvalidField(null)
     let alive = true
     listDocumentProfiles()
       .then((r) => alive && setProfiles(Array.isArray(r) ? r : []))
@@ -121,8 +124,27 @@ function CreateModal({ open, onClose }) {
   const submit = async (e) => {
     e.preventDefault()
     if (saving) return
-    if (!name.trim()) return setError(t('proj.nameRequired'))
-    if (!codePrefix.trim()) return setError(t('proj.prefixRequired'))
+    const form = e.currentTarget
+    let prefix = codePrefix.trim()
+    // Ad yazılıp hemen "Oluştur"a basılırsa önerilen önek daha gelmemiştir. Beklenir.
+    if (name.trim() && !prefix && !prefixTouched.current) {
+      setSaving(true)
+      const res = await suggestProjectPrefix(name.trim()).catch(() => null)
+      setSaving(false)
+      prefix = res?.suggestion || ''
+      setCodePrefix(prefix)
+    }
+    const missing = !name.trim() ? 'proj-name' : !prefix ? 'proj-code-prefix' : null
+    setInvalidField(missing)
+    if (missing) {
+      setError('')
+      const field = form.elements.namedItem(missing)
+      if (missing === 'proj-name') return field.focus()
+      // Kod öneki kapalı bölümdedir. Bölüm açılmadan odak alamaz.
+      setDetailsOpen(true)
+      requestAnimationFrame(() => field.focus())
+      return
+    }
     if (profileTypes.some(prefixBad)) {
       setDetailsOpen(true)
       return setError(t('proj.typePrefix.invalid'))
@@ -133,23 +155,26 @@ function CreateModal({ open, onClose }) {
     setSaving(true)
     setError('')
     try {
-      const base = [name.trim(), description.trim(), codePrefix.trim()]
+      const base = [name.trim(), description.trim(), prefix]
       // Belge profili ve şablon gönderilmez; belgeler proje içinde oluşturulur.
       const prefixArg = Object.keys(overrides).length ? overrides : undefined
-      const created = prefixArg
-        ? await createProject(...base, undefined, undefined, prefixArg)
-        : await createProject(...base)
+      const extra = engineering
+        ? prefixArg && [undefined, undefined, prefixArg]
+        : [undefined, undefined, prefixArg, undefined, { engineering: false }]
+      const created = await createProject(...base, ...(extra || []))
       setTypePrefixes({})
       setName('')
       setDescription('')
       setCodePrefix('')
+      setEngineering(true)
       prefixTouched.current = false
       setDetailsOpen(false)
       onClose()
       // Yeni proje doğrudan boş belge haritasında açılır; "Aç" tıklaması gerekmez.
       if (created?.id) openProject(created.id)
     } catch (err) {
-      if (DETAIL_ERROR_CODES.includes(err?.code)) setDetailsOpen(true)
+      // Reddedilen değer kapalı bölümde olabilir.
+      if (err?.status === 400) setDetailsOpen(true)
       setError(errorText(err, t, t('form.saveError')))
     } finally {
       setSaving(false)
@@ -160,7 +185,7 @@ function CreateModal({ open, onClose }) {
     <Modal
       open={open}
       onClose={saving ? undefined : onClose}
-      title={t('creation.project')}
+      title={windowTitle(t('creation.project'))}
       maxWidth="max-w-lg"
       persistent
       footer={
@@ -174,11 +199,11 @@ function CreateModal({ open, onClose }) {
         </>
       }
     >
-      <form id="proj-form" onSubmit={submit} className="space-y-3">
+      <form id="proj-form" noValidate onSubmit={submit} className="space-y-3">
         {error && (
-          <div role="alert" className="rounded-md bg-ui-err-bg px-3 py-2 text-xs text-ui-err">
+          <AdminNote tone="err" inline role="alert">
             {error}
-          </div>
+          </AdminNote>
         )}
         <div>
           <label className="mb-1 block text-xs font-semibold text-ui-text-2" htmlFor="proj-name">
@@ -189,40 +214,52 @@ function CreateModal({ open, onClose }) {
             value={name}
             onChange={(e) => {
               setName(e.target.value)
+              if (invalidField === 'proj-name' && e.target.value.trim()) setInvalidField(null)
               if (!prefixTouched.current) setCodePrefix('')
             }}
             placeholder={t('proj.namePh')}
+            aria-invalid={invalidField === 'proj-name'}
+            aria-describedby={invalidField === 'proj-name' ? 'proj-name-error' : undefined}
             required
             disabled={saving}
           />
+          {invalidField === 'proj-name' && (
+            <p id="proj-name-error" role="alert" className="mt-1 text-xs text-ui-err">
+              {t('proj.nameRequired')}
+            </p>
+          )}
         </div>
         <div>
-          <CreationField label={t('creation.prefix')} help={t('creation.prefixHelp')}>
-            <Input
-              id="proj-code-prefix"
-              className="font-mono"
-              value={codePrefix}
-              onChange={(e) => {
-                prefixTouched.current = true
-                setCodePrefix(e.target.value)
-              }}
-              placeholder={t('proj.prefixPh')}
-              maxLength={40}
-              required
+          <label className="mb-1 block text-xs font-semibold text-ui-text-2" htmlFor="proj-desc">
+            {t('proj.desc')}
+          </label>
+          <textarea
+            id="proj-desc"
+            className="input min-h-[64px] resize-y"
+            disabled={saving}
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            placeholder={t('proj.descPh')}
+          />
+        </div>
+        <div>
+          <label className="flex items-center gap-2 text-sm text-ui-text">
+            <input
+              type="checkbox"
+              className="ui-focus h-4 w-4 accent-brand-600"
+              data-testid="proj-engineering"
+              checked={engineering}
               disabled={saving}
-              aria-describedby="proj-code-prefix-hint"
+              aria-describedby="proj-engineering-help"
+              onChange={(e) => setEngineering(e.target.checked)}
             />
-          </CreationField>
+            {t('proj.engineering')}
+          </label>
           <p
-            id="proj-code-prefix-hint"
-            aria-live="polite"
-            aria-atomic="true"
-            className="mt-1.5 text-xs text-ui-text-2"
+            id="proj-engineering-help"
+            className="mt-1 pl-6 text-xs leading-relaxed text-ui-text-2"
           >
-            {t('creation.example')}{' '}
-            <code className="font-semibold text-ui-text [overflow-wrap:anywhere]">
-              {codePrefix.trim() || (lang === 'en' ? 'PRJ-01' : 'PRJ-01')}-{examplePrefix}-001
-            </code>
+            {t('proj.engineering.help')}
           </p>
         </div>
         <details
@@ -235,6 +272,47 @@ function CreateModal({ open, onClose }) {
             {t('proj.details')}
           </summary>
           <div className="mt-2 space-y-3">
+            <div>
+              <CreationField label={t('creation.prefix')} help={t('creation.prefixHelp')}>
+                <Input
+                  id="proj-code-prefix"
+                  className="font-mono"
+                  value={codePrefix}
+                  onChange={(e) => {
+                    prefixTouched.current = true
+                    setCodePrefix(e.target.value)
+                    if (invalidField === 'proj-code-prefix' && e.target.value.trim())
+                      setInvalidField(null)
+                  }}
+                  placeholder={t('proj.prefixPh')}
+                  maxLength={40}
+                  required
+                  disabled={saving}
+                  aria-invalid={invalidField === 'proj-code-prefix'}
+                  aria-describedby={
+                    invalidField === 'proj-code-prefix'
+                      ? 'proj-code-prefix-error proj-code-prefix-hint'
+                      : 'proj-code-prefix-hint'
+                  }
+                />
+              </CreationField>
+              {invalidField === 'proj-code-prefix' && (
+                <p id="proj-code-prefix-error" role="alert" className="mt-1 text-xs text-ui-err">
+                  {t('proj.prefixRequired')}
+                </p>
+              )}
+              <p
+                id="proj-code-prefix-hint"
+                aria-live="polite"
+                aria-atomic="true"
+                className="mt-1.5 text-xs text-ui-text-2"
+              >
+                {t('creation.example')}{' '}
+                <code className="font-semibold text-ui-text [overflow-wrap:anywhere]">
+                  {codePrefix.trim() || (lang === 'en' ? 'PRJ-01' : 'PRJ-01')}-{examplePrefix}-001
+                </code>
+              </p>
+            </div>
             {profileTypes.length > 0 && (
               <fieldset data-testid="type-prefixes" disabled={saving}>
                 <legend className="label">{t('proj.typePrefix.title')}</legend>
@@ -262,32 +340,43 @@ function CreateModal({ open, onClose }) {
                 </div>
               </fieldset>
             )}
-            <div>
-              <label className="label" htmlFor="proj-desc">
-                {t('proj.desc')}
-              </label>
-              <textarea
-                id="proj-desc"
-                className="input min-h-[64px] resize-y"
-                disabled={saving}
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                placeholder={t('proj.descPh')}
-              />
-            </div>
           </div>
         </details>
+        {!detailsOpen && codePrefix.trim() && (
+          <p className="text-xs text-ui-text-2 [overflow-wrap:anywhere]" data-testid="proj-number">
+            {t('proj.numberExample', { code: `${codePrefix.trim()}-${examplePrefix}-001` })}
+          </p>
+        )}
       </form>
     </Modal>
   )
 }
 
 export default function ProjectSelect() {
-  const { projects, loading, error, openProject, removeProject, refreshProjects } = useProject()
+  const auth = useAuth()
+  // Do not carry the search, request draft or decision notes across accounts.
+  return <ProjectPicker key={auth.currentUser?.id} auth={auth} />
+}
+
+function ProjectPicker({ auth }) {
+  const {
+    projects,
+    loading,
+    error,
+    accessRemoved,
+    dismissAccessRemoved,
+    openProject,
+    removeProject,
+    refreshProjects,
+  } = useProject()
   // Projeler arası görev kutusu rozeti (GET /api/me/work/counts): proje başına bekleyen iş sayısı.
   const work = useCrossProjectWork()
-  const { currentUser, logout, canCreateProject, refreshCapabilities } = useAuth()
-  const { t, lang, toggleLang } = useLang()
+  const { currentUser, logout, canCreateProject, refreshCapabilities } = auth
+  const { t, lang } = useLang()
+  const catalog = useProjectAccessCatalog(currentUser?.id, refreshProjects)
+  const [search, setSearch] = useState('')
+  const projectSearchId = useId()
+  const searchLabel = lang === 'en' ? 'Search by project name' : 'Proje adına göre ara'
   const visitScope =
     !loading && projects.length && currentUser?.id && !isSystemAdmin(currentUser)
       ? JSON.stringify([
@@ -340,9 +429,32 @@ export default function ProjectSelect() {
   const [cloneSource, setCloneSource] = useState(null)
   const [actionError, setActionError] = useState('')
   const { ask: askConfirm, dialog: confirmDialog } = useConfirm()
-  const archivedCount = projects.filter((p) => p.archivedAt).length
+  // The lists can temporarily overlap during approval. Only context rows can open a workspace.
+  const memberIds = new Set(projects.map((project) => project.id))
+  const locked = catalog.projects.filter((project) => !memberIds.has(project.id))
+  const archivedCount =
+    projects.filter((p) => p.archivedAt).length + locked.filter((p) => p.archived).length
   const showArchived = view === 'archived' && archivedCount > 0
-  const visibleProjects = projects.filter((p) => Boolean(p.archivedAt) === showArchived)
+  const needle = foldLoose(search.trim())
+  const matches = (p) => !needle || foldLoose(p.name).includes(needle)
+  const visibleProjects = projects.filter(
+    (p) => Boolean(p.archivedAt) === showArchived && matches(p),
+  )
+  const visibleLocked = locked.filter((p) => p.archived === showArchived && matches(p))
+  const refreshing = loading || catalog.loading
+  // Projeler gelince sayfa zıplamasın diye kilitli olanlar ilk listeyle birlikte belirir. Sonraki
+  // yenilemede kalırlar: yoksa açık talep penceresi kapanır, yazılan gerekçe silinirdi.
+  const listed = useRef(false)
+  if (!loading) listed.current = true
+  const emptyView =
+    !refreshing && !catalog.failed && !visibleProjects.length && !visibleLocked.length
+  const noMembership =
+    !loading &&
+    !error &&
+    !canManageProjects &&
+    !projects.length &&
+    !needle &&
+    (visibleLocked.length > 0 || catalog.loading || catalog.failed)
   const handleArchive = async (p) => {
     setActionError('')
     if (!p.archivedAt) return setArchiveTarget(p)
@@ -368,12 +480,12 @@ export default function ProjectSelect() {
     [
       {
         key: 'open',
-        label: lang === 'en' ? 'Open Project' : 'Projeyi Aç',
+        label: lang === 'en' ? 'Open project' : 'Projeyi aç',
         onSelect: () => openProject(p.id),
       },
       isLeadOf(p) && {
         key: 'members',
-        label: lang === 'en' ? 'Manage Members' : 'Üyeleri Yönet',
+        label: lang === 'en' ? 'Manage members' : 'Üyeleri yönet',
         icon: <IconUsers size={14} />,
         onSelect: () => handleMembers(p),
         testId: `project-members-${p.id}`,
@@ -389,8 +501,8 @@ export default function ProjectSelect() {
         key: 'archive',
         label: p.archivedAt
           ? lang === 'en'
-            ? 'Restore From Archive'
-            : 'Arşivden Çıkar'
+            ? 'Restore from archive'
+            : 'Arşivden çıkar'
           : t('adp.archive.archive'),
         icon: p.archivedAt ? <IconUnlock size={14} /> : <IconLock size={14} />,
         onSelect: () => handleArchive(p),
@@ -398,7 +510,7 @@ export default function ProjectSelect() {
       },
       isLeadOf(p) && {
         key: 'delete',
-        label: lang === 'en' ? 'Delete Project' : 'Projeyi Sil',
+        label: lang === 'en' ? 'Delete project' : 'Projeyi sil',
         icon: <IconTrash size={14} />,
         onSelect: () => handleDelete(p),
         danger: true,
@@ -408,238 +520,346 @@ export default function ProjectSelect() {
     ].filter(Boolean)
 
   return (
-    <div className="min-h-screen bg-slate-100 dark:bg-slate-950">
-      {/* Ust bar */}
-      <header className="flex items-center justify-between border-b border-slate-200 bg-white/80 px-6 py-3.5 backdrop-blur dark:border-slate-800 dark:bg-slate-900/80">
-        <div className="flex items-center gap-3">
-          <Logo size={36} />
-          <div className="leading-tight">
-            <BrandName nameClassName="text-sm font-extrabold tracking-tight text-slate-900 dark:text-white" />
-            <div className="text-xs text-slate-400">{t('proj.pickToStart')}</div>
-          </div>
-        </div>
-        <div className="flex items-center gap-2">
-          <button onClick={toggleLang} className="btn-secondary !px-2.5 text-xs font-bold">
-            {lang === 'tr' ? 'TR' : 'EN'}
-          </button>
-          <span className="hidden text-sm text-slate-500 sm:inline dark:text-slate-400">
-            {currentUser?.name}
+    <div className="gx-projects flex h-screen flex-col overflow-hidden bg-ui-bg">
+      <header className="flex shrink-0 items-start gap-3 border-b border-ui-line bg-ui-surface p-3">
+        <span className="gx-topbar contents">
+          <span className="gx-bar-brand flex shrink-0 items-center gap-2 max-sm:hidden">
+            <Logo size={28} className="shrink-0" />
+            <BrandName nameClassName="text-[13px] font-extrabold tracking-tight text-ui-text" />
           </span>
-          <button onClick={logout} className="btn-ghost text-sm">
-            {t('topbar.logout')}
-          </button>
-        </div>
-      </header>
-
-      <main className="mx-auto max-w-5xl px-6 py-10">
-        <div className="mb-8 flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
-              {t('proj.savedTitle')}
-            </h1>
-            <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">{t('proj.savedSub')}</p>
-          </div>
-          <div className="flex items-center gap-2">
+        </span>
+        <section className="gx-page-bar flex min-w-0 flex-1 items-center gap-3">
+          <HeadingHelp
+            title={t('proj.savedTitle')}
+            help={
+              lang === 'en'
+                ? 'Open a project or select a locked project to request access.'
+                : 'Bir proje açın veya erişim talep etmek için kilitli bir proje seçin.'
+            }
+          >
+            <h1 className="text-base font-bold text-ui-text">{t('proj.savedTitle')}</h1>
+          </HeadingHelp>
+          {!loading && visibleProjects.length > 0 && (
+            <span className="gx-page-count whitespace-nowrap text-[13px] tabular-nums text-ui-text-2 max-sm:hidden">
+              {t(visibleProjects.length === 1 ? 'adp.count.projects.one' : 'adp.count.projects', {
+                n: visibleProjects.length,
+              })}
+            </span>
+          )}
+          <AdminTools user={currentUser || {}} onLogout={logout}>
             {canViewProjectDeletions(currentUser) && (
-              <button onClick={() => setDeletedLogOpen(true)} className="btn-secondary">
-                <IconHistory size={16} /> {t('proj.deletedLog')}
-              </button>
+              <Button onClick={() => setDeletedLogOpen(true)} data-icon-only="">
+                <ADMIN_ICONS.deletions size={17} /> {t('proj.deletedLog')}
+              </Button>
             )}
             {canManageProjects && (
-              <button onClick={() => setCreateOpen(true)} className="btn-primary">
-                <IconPlus size={18} /> {t('proj.new')}
-              </button>
+              <Button variant="primary" onClick={() => setCreateOpen(true)} data-icon-only="">
+                <BAR_ICONS.add size={17} /> {t('proj.new')}
+              </Button>
             )}
-          </div>
+          </AdminTools>
+        </section>
+      </header>
+
+      <main
+        id="main-content"
+        data-fill="false"
+        className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-y-contain p-3"
+      >
+        <div className="gx-project-tools flex shrink-0 items-center gap-2">
+          <SearchInput
+            id={projectSearchId}
+            className={`min-w-0 flex-1 ${emptyView && needle ? '[&::-webkit-search-cancel-button]:hidden' : ''}`}
+            aria-label={searchLabel}
+            placeholder={searchLabel}
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+          />
+          {archivedCount > 0 && (
+            <div
+              className="gx-seg flex shrink-0"
+              role="group"
+              aria-label={t('adp.archive.viewLabel')}
+            >
+              <button
+                type="button"
+                className="ui-focus"
+                aria-pressed={!showArchived}
+                onClick={() => setView('active')}
+              >
+                {t('adp.archive.viewActive')}
+              </button>
+              <button
+                type="button"
+                className="ui-focus"
+                aria-pressed={showArchived}
+                onClick={() => setView('archived')}
+                data-testid="projects-archive-filter"
+              >
+                {t('adp.archive.viewArchived', { n: archivedCount })}
+              </button>
+            </div>
+          )}
+          <Button onClick={catalog.refresh} loading={refreshing} data-icon-only="">
+            <BAR_ICONS.refresh size={16} />
+            {lang === 'en' ? 'Refresh projects' : 'Projeleri yenile'}
+          </Button>
         </div>
 
         {error && (
-          <div
+          <AdminNote
+            tone="err"
             role="alert"
-            className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-rose-300 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300"
+            action={
+              <Button size="sm" onClick={catalog.refresh} disabled={loading}>
+                {t('mx.retry')}
+              </Button>
+            }
           >
-            <span>
-              {t('proj.loadError')}: {error}
-            </span>
-            <Button type="button" size="sm" onClick={() => refreshProjects()} disabled={loading}>
-              {t('mx.retry')}
-            </Button>
-          </div>
+            {t('proj.loadError')}: {error}
+          </AdminNote>
+        )}
+
+        {accessRemoved && (
+          <AdminNote
+            tone="info"
+            role="alert"
+            data-testid="project-access-removed"
+            action={
+              <Button size="sm" onClick={dismissAccessRemoved}>
+                {t('common.close')}
+              </Button>
+            }
+          >
+            {t('ps.accessRemoved', { name: accessRemoved.name })}
+          </AdminNote>
         )}
 
         {actionError && (
-          <div role="alert" className="ap-note ap-note--error mb-6">
+          <AdminNote tone="err" role="alert">
             {actionError}
-          </div>
-        )}
-        {!loading && archivedCount > 0 && (
-          <div className="ap-seg mb-4" role="group" aria-label={t('adp.archive.viewLabel')}>
-            <button type="button" aria-pressed={!showArchived} onClick={() => setView('active')}>
-              {t('adp.archive.viewActive')}
-            </button>
-            <button
-              type="button"
-              aria-pressed={showArchived}
-              onClick={() => setView('archived')}
-              data-testid="projects-archive-filter"
-            >
-              {t('adp.archive.viewArchived', { n: archivedCount })}
-            </button>
-          </div>
+          </AdminNote>
         )}
 
         {loading ? (
-          <div className="flex items-center justify-center py-20 text-slate-400">
-            <div className="h-8 w-8 animate-spin rounded-full border-2 border-slate-300 border-t-brand-600" />
-          </div>
-        ) : error ? null : projects.length > 0 && visibleProjects.length === 0 ? (
-          <div
-            className="card py-10 text-center text-sm text-slate-500 dark:text-slate-400"
-            data-testid="projects-all-archived"
-          >
-            {t('adp.archive.allArchived')}
-          </div>
-        ) : projects.length === 0 ? (
-          <div className="card flex flex-col items-center justify-center gap-3 py-16 text-center">
-            <p className="text-base font-semibold text-slate-600 dark:text-slate-300">
-              {t('proj.empty')}
-            </p>
-            <p className="max-w-md text-sm text-slate-400">
-              {canManageProjects ? t('proj.emptySub') : t('proj.emptyNoCreate')}
-            </p>
-            {canManageProjects && (
-              <button onClick={() => setCreateOpen(true)} className="btn-primary mt-2">
-                <IconPlus size={18} /> {t('proj.new')}
-              </button>
+          <p className="gx-wait px-4 text-[13px] text-ui-text-3">{t('app.loading')}</p>
+        ) : error ? null : emptyView ? (
+          <div className="card flex flex-1 items-center justify-center">
+            {needle ? (
+              <div role="status">
+                <EmptyState
+                  illustration="search"
+                  title={
+                    lang === 'en'
+                      ? 'No matching projects in this view.'
+                      : 'Bu görünümde aramanızla eşleşen proje yok.'
+                  }
+                  action={
+                    <Button
+                      onClick={() => {
+                        setSearch('')
+                        document.getElementById(projectSearchId)?.focus()
+                      }}
+                    >
+                      {lang === 'en' ? 'Clear search' : 'Aramayı temizle'}
+                    </Button>
+                  }
+                />
+              </div>
+            ) : archivedCount > 0 ? (
+              <div data-testid="projects-all-archived">
+                <EmptyState
+                  icon={<ADMIN_ICONS.projects size={32} />}
+                  title={lang === 'en' ? 'There are no active projects.' : 'Etkin proje yok.'}
+                  hint={
+                    lang === 'en'
+                      ? 'Select Archive to see archived projects.'
+                      : 'Arşivdeki projeleri görmek için Arşiv’i seçin.'
+                  }
+                />
+              </div>
+            ) : (
+              <EmptyState
+                icon={<ADMIN_ICONS.projects size={32} />}
+                title={t('proj.empty')}
+                hint={canManageProjects ? t('proj.emptySub') : t('proj.emptyNoCreate')}
+                action={
+                  canManageProjects && (
+                    <Button variant="soft" onClick={() => setCreateOpen(true)}>
+                      <IconPlus size={16} /> {t('proj.new')}
+                    </Button>
+                  )
+                }
+              />
             )}
           </div>
         ) : (
-          <div className="sx-stagger-grid grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {visibleProjects.map((p) => {
-              const c = p._count || {}
-              const visit = visitBadges.get(p.id)
-              const actions = cardActions(p)
-              return (
-                <div
-                  key={p.id}
-                  onClick={() => openProject(p.id)}
-                  {...actionTarget}
-                  role="button"
-                  tabIndex={0}
-                  onKeyDown={(e) => {
-                    actionTarget.onKeyDown(e)
-                    if (e.defaultPrevented) return
-                    if (e.key === 'Enter' || e.key === ' ') openProject(p.id)
-                  }}
-                  className="card group flex cursor-pointer flex-col gap-3 p-5 text-left transition-all hover:-translate-y-0.5 hover:shadow-lg"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <h3 className="min-w-0 flex-1 [overflow-wrap:anywhere] text-lg font-bold text-slate-900 group-hover:text-brand-600 dark:text-white dark:group-hover:text-brand-400">
-                      {p.name}
-                    </h3>
-                    {actions.length > 0 && (
-                      // Menü gövdeye taşınır ama React olayları karta kabarcıklanır: kart açılmasın.
-                      <span
-                        className="-mr-1.5 -mt-1 shrink-0"
-                        onClick={(e) => e.stopPropagation()}
-                        onKeyDown={(e) => e.stopPropagation()}
+          visibleProjects.length > 0 && (
+            <div className="sx-stagger-grid gx-project-grid">
+              {visibleProjects.map((p) => {
+                const c = p._count || {}
+                // Mühendislik ekranları kapalı projede test sayısı ve doğrulama oranı anlamsızdır.
+                const engineering = p.expertModules?.engineering !== false
+                const visit = visitBadges.get(p.id)
+                const actions = cardActions(p)
+                const stats = [
+                  engineering
+                    ? `${c.requirements ?? 0} ${t('proj.stat.reqs')}`
+                    : t('proj.stat.items', { n: c.requirements ?? 0 }),
+                  engineering && `${c.testCases ?? 0} ${t('proj.stat.tests')}`,
+                  `${c.links ?? 0} ${t('proj.stat.links')}`,
+                ].filter(Boolean)
+                return (
+                  <div
+                    key={p.id}
+                    onClick={() => openProject(p.id)}
+                    {...actionTarget}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) => {
+                      actionTarget.onKeyDown(e)
+                      if (e.defaultPrevented) return
+                      if (e.key === 'Enter' || e.key === ' ') openProject(p.id)
+                    }}
+                    className="card gx-project-card ui-focus"
+                  >
+                    <div className="flex min-h-8 items-start gap-2">
+                      <h3 className="min-w-0 flex-1 py-1.5 text-[15px] font-semibold leading-5 text-ui-text [overflow-wrap:anywhere]">
+                        {p.name}
+                      </h3>
+                      {p.archivedAt && (
+                        <span className="flex h-8 items-center">
+                          <Badge data-testid={`project-archived-${p.id}`}>
+                            {t('adp.archive.tag')}
+                          </Badge>
+                        </span>
+                      )}
+                      {actions.length > 0 && (
+                        // Menü gövdeye taşınır ama React olayları karta kabarcıklanır: kart açılmasın.
+                        <span
+                          className="gx-project-more -mr-2 shrink-0"
+                          onClick={(e) => e.stopPropagation()}
+                          onKeyDown={(e) => e.stopPropagation()}
+                        >
+                          <ContextActions
+                            label={t('proj.card.moreFor', { name: p.name })}
+                            trigger={<IconMore size={16} />}
+                            items={actions}
+                            testId={`project-more-${p.id}`}
+                          />
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[13px] leading-5 text-ui-text-2 [overflow-wrap:anywhere]">
+                      {p.description || t('proj.noDesc')}
+                    </p>
+                    <div className="mt-auto space-y-1 text-xs leading-4 text-ui-text-2">
+                      {(p.myRoleKey || p.myRoleName) && (
+                        <p data-testid={`project-role-${p.id}`}>
+                          {t('proj.myRole')}: {roleDisplayName(p.myRoleKey, p.myRoleName, t)}
+                        </p>
+                      )}
+                      <p className="tabular-nums">
+                        {typeof p.documentCount === 'number' && (
+                          <span
+                            data-testid={`project-documents-${p.id}`}
+                            className="whitespace-nowrap"
+                          >
+                            {t('proj.documents', { n: p.documentCount })}
+                          </span>
+                        )}
+                        {stats.map((text, i) => (
+                          <span key={text}>
+                            {(i > 0 || typeof p.documentCount === 'number') && ' · '}
+                            <span className="whitespace-nowrap">{text}</span>
+                          </span>
+                        ))}
+                      </p>
+                    </div>
+                    {engineering && typeof p.verifiedPercent === 'number' && (
+                      <div
+                        data-testid={`project-verified-${p.id}`}
+                        className="space-y-2 text-xs leading-4 text-ui-text-2"
+                        title={t('at.verified.definition')}
                       >
-                        <ContextActions
-                          label={t('proj.card.moreFor', { name: p.name })}
-                          trigger={<IconMore size={16} />}
-                          items={actions}
-                          testId={`project-more-${p.id}`}
-                        />
-                      </span>
+                        <div className="flex items-center justify-between tabular-nums">
+                          <span>{t('proj.verified')}</span>
+                          <span>%{p.verifiedPercent}</span>
+                        </div>
+                        <div
+                          role="progressbar"
+                          aria-label={t('proj.verified')}
+                          aria-valuemin={0}
+                          aria-valuemax={100}
+                          aria-valuenow={p.verifiedPercent}
+                          className="h-1 overflow-hidden rounded-full bg-ui-line"
+                        >
+                          <div
+                            className="h-full rounded-full bg-ui-accent"
+                            style={{ width: `${p.verifiedPercent}%` }}
+                          />
+                        </div>
+                      </div>
+                    )}
+                    {(work[p.id] > 0 || visit) && (
+                      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs leading-4 text-ui-text-2">
+                        {work[p.id] > 0 && (
+                          <button
+                            type="button"
+                            data-testid={`project-work-${p.id}`}
+                            aria-label={t('ps.openWork', { name: p.name, n: work[p.id] })}
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              openProject(p.id, 'review')
+                            }}
+                            onKeyDown={(e) => e.stopPropagation()}
+                            className="ui-focus gx-hit rounded text-left font-semibold text-ui-accent hover:underline"
+                          >
+                            {t('review.inbox.projectWork', { n: work[p.id] })}
+                          </button>
+                        )}
+                        {visit && (
+                          <p data-testid={`project-visit-${p.id}`}>
+                            {t(
+                              visit.sinceSource === 'default'
+                                ? 'visit.projectBadgeDefault'
+                                : 'visit.projectBadge',
+                              { count: visit.total.toLocaleString(lang) },
+                            )}
+                          </p>
+                        )}
+                      </div>
                     )}
                   </div>
-                  {p.archivedAt && (
-                    <span
-                      className="ap-archived-tag w-fit"
-                      data-testid={`project-archived-${p.id}`}
-                    >
-                      {t('adp.archive.tag')}
-                    </span>
-                  )}
-                  <p className="min-h-[40px] flex-1 text-sm text-slate-500 dark:text-slate-400">
-                    {p.description || t('proj.noDesc')}
-                  </p>
-                  {(p.myRoleKey || p.myRoleName) && (
-                    <p
-                      data-testid={`project-role-${p.id}`}
-                      className="text-xs font-semibold text-slate-500 dark:text-slate-400"
-                    >
-                      {t('proj.myRole')}:{' '}
-                      <span className="text-slate-700 dark:text-slate-200">
-                        {roleDisplayName(p.myRoleKey, p.myRoleName, t)}
-                      </span>
-                    </p>
-                  )}
-                  <div className="flex flex-wrap gap-2 text-xs font-semibold">
-                    <span className="rounded-full bg-brand-50 px-2 py-0.5 text-brand-700 dark:bg-brand-950/40 dark:text-brand-300">
-                      {c.requirements ?? 0} {t('proj.stat.reqs')}
-                    </span>
-                    <span className="rounded-full bg-fuchsia-50 px-2 py-0.5 text-fuchsia-700 dark:bg-fuchsia-950/40 dark:text-fuchsia-300">
-                      {c.testCases ?? 0} {t('proj.stat.tests')}
-                    </span>
-                    <span className="rounded-full bg-slate-100 px-2 py-0.5 text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-                      {c.links ?? 0} {t('proj.stat.links')}
-                    </span>
-                  </div>
-                  {typeof p.verifiedPercent === 'number' && (
-                    <div
-                      data-testid={`project-verified-${p.id}`}
-                      className="flex flex-col gap-1"
-                      title={t('at.verified.definition')}
-                    >
-                      <div className="flex items-center justify-between text-xs font-semibold text-slate-600 dark:text-slate-300">
-                        <span>{t('proj.verified')}</span>
-                        <span>%{p.verifiedPercent}</span>
-                      </div>
-                      <div
-                        role="progressbar"
-                        aria-label={t('proj.verified')}
-                        aria-valuemin={0}
-                        aria-valuemax={100}
-                        aria-valuenow={p.verifiedPercent}
-                        className="h-1.5 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700"
-                      >
-                        <div
-                          className="h-full rounded-full bg-emerald-500"
-                          style={{ width: `${p.verifiedPercent}%` }}
-                        />
-                      </div>
-                    </div>
-                  )}
-                  {work[p.id] > 0 && (
-                    <p
-                      data-testid={`project-work-${p.id}`}
-                      className="text-xs font-semibold text-amber-700 dark:text-amber-300"
-                    >
-                      ● {t('review.inbox.projectWork', { n: work[p.id] })}
-                    </p>
-                  )}
-                  {visit && (
-                    <p
-                      data-testid={`project-visit-${p.id}`}
-                      className="w-fit max-w-full rounded-md bg-ui-accent-soft px-2 py-1 text-xs font-semibold text-ui-accent-soft-fg"
-                    >
-                      {t(
-                        visit.sinceSource === 'default'
-                          ? 'visit.projectBadgeDefault'
-                          : 'visit.projectBadge',
-                        { count: visit.total.toLocaleString(lang) },
-                      )}
-                    </p>
-                  )}
-                  <div className="flex items-center gap-1 text-xs font-bold text-brand-600 opacity-0 transition-opacity group-hover:opacity-100 dark:text-brand-400">
-                    {t('proj.open')} <IconChevron size={14} />
-                  </div>
-                </div>
-              )
-            })}
-          </div>
+                )
+              })}
+            </div>
+          )
         )}
+        {noMembership && (
+          <AdminNote tone="info">
+            {lang === 'en'
+              ? 'You have not been assigned to a project yet.'
+              : 'Henüz bir projeye atanmadınız.'}
+          </AdminNote>
+        )}
+        {catalog.loading && !loading && (
+          <p role="status" className="gx-wait px-4 text-[13px] text-ui-text-3">
+            {lang === 'en' ? 'Loading other projects…' : 'Diğer projeler yükleniyor…'}
+          </p>
+        )}
+        {catalog.failed && (
+          <AdminNote tone="err" role="alert">
+            {lang === 'en'
+              ? 'Could not load other projects. Refresh the project list to try again.'
+              : 'Diğer projeler yüklenemedi. Tekrar denemek için proje listesini yenileyin.'}
+          </AdminNote>
+        )}
+        <ProjectAccessCards
+          projects={listed.current ? visibleLocked : []}
+          refreshing={refreshing}
+          requestAccess={catalog.requestAccess}
+        />
       </main>
 
       <CreateModal open={createOpen} onClose={() => setCreateOpen(false)} />

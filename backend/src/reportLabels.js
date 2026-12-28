@@ -19,6 +19,7 @@ export const ENUM_LABELS = {
   // Test dogrulama hukmu (TestCase.verificationStatus) + supheli bag
   testVerdict: {
     'Not Run': { tr: 'Koşulmadı', en: 'Not run' },
+    Provisional: { tr: 'Ön koşum', en: 'Preliminary run' },
     Passed: { tr: 'Geçti', en: 'Passed' },
     Failed: { tr: 'Kaldı', en: 'Failed' },
     Blocked: { tr: 'Engellendi', en: 'Blocked' },
@@ -58,9 +59,9 @@ export const ENUM_LABELS = {
     noMethod: { tr: 'Yöntemi olmayan', en: 'Without method' },
     noVerifyingItem: { tr: 'Doğrulayan maddesi olmayan', en: 'Without verifying item' },
     clauses: { tr: 'Başlangıç gereksinimleri', en: 'Starting requirements' },
-    clausesWithoutSystem: { tr: 'Alt bağı olmayan başlangıçlar', en: 'Starts without child requirements' },
+    clausesWithoutSystem: { tr: 'Alt bağlantısı olmayan başlangıçlar', en: 'Starts without child requirements' },
     systemWithoutSubsystem: {
-      tr: 'Başka alt bağı olmayan ilk alt gereksinimler',
+      tr: 'Başka alt bağlantısı olmayan ilk alt gereksinimler',
       en: 'Direct children without further requirements',
     },
     leavesWithoutTest: { tr: 'Testi olmayan uç gereksinim', en: 'Leaf requirements without test' },

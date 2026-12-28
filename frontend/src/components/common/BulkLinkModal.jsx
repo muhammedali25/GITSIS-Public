@@ -16,7 +16,9 @@ import useDataModel from '../../hooks/useDataModel.js'
 import { linkRule, parentRule } from '../../utils/targetRules.js'
 import TargetRuleHint from './TargetRuleHint.jsx'
 import { getDisplayLabel } from '../../utils/format.js'
+import { emitNotice } from '../../utils/notify.js'
 import { IconLink } from './Icons.jsx'
+import { reasonText } from '../links/LinkDropDialog.jsx'
 
 const KNOWN_SKIP_REASONS = ['duplicate', 'already_linked', 'self']
 
@@ -32,11 +34,22 @@ export function summarizeSkipped(skipped) {
 /** Atlanan kayitlari "2 zaten bagli, 1 yinelenen" biciminde okunur metne cevirir. */
 function skippedText(skipped, t) {
   const c = summarizeSkipped(skipped)
+  // Sunucunun bildirdigi neden kullaniciya aynen soylenir; ayni nedenler toplanir.
+  const others = new Map()
+  for (const s of Array.isArray(skipped) ? skipped : []) {
+    if (KNOWN_SKIP_REASONS.includes(s?.reason)) continue
+    const why = (s?.code && reasonText(t, s.code, s.reason)) || ''
+    others.set(why, (others.get(why) || 0) + 1)
+  }
   return [
     c.already_linked && t('bulk.link.skip.already_linked', { count: c.already_linked }),
     c.duplicate && t('bulk.link.skip.duplicate', { count: c.duplicate }),
     c.self && t('bulk.link.skip.self', { count: c.self }),
-    c.other && t('bulk.link.skip.other', { count: c.other }),
+    ...[...others].map(([why, count]) =>
+      why
+        ? t('bulk.link.skip.reason', { count, reason: why.replace(/\.$/, '') })
+        : t('bulk.link.skip.other', { count }),
+    ),
   ]
     .filter(Boolean)
     .join(' · ')
@@ -53,11 +66,10 @@ export default function BulkLinkModal({ open, onClose, subjectKind, sources = []
   const [result, setResult] = useState(null)
 
   useEffect(() => {
-    if (open) {
-      setTargetId('')
-      setError('')
-      setResult(null)
-    }
+    // Completing a batch clears the parent selection while the result is still open.
+    if (!open) setResult(null)
+    setTargetId('')
+    setError('')
   }, [open, sources])
 
   const config = useMemo(() => {
@@ -71,7 +83,7 @@ export default function BulkLinkModal({ open, onClose, subjectKind, sources = []
       const parentType = common[0]
       return {
         type: LINK_TYPE.SATISFIES,
-        label: t('bulk.link.satisfies', { parent: parentType }),
+        label: t('bulk.link.satisfies'),
         candidates: requirements.filter((r) => r.type === parentType),
         rule: parentRule(sources[0].type),
         otherTypeCount: requirements.filter((r) => r.type !== parentType).length,
@@ -86,7 +98,7 @@ export default function BulkLinkModal({ open, onClose, subjectKind, sources = []
       // baglar backend'de sessizce atlanir.
       return {
         type: LINK_TYPE.VERIFIES,
-        label: t('bulk.link.verifies', { types: allowed.join(' / ') }),
+        label: t('bulk.link.verifies'),
         candidates: requirements.filter((r) => allowed.includes(r.type)),
         rule: linkRule('verifies', testType),
         otherTypeCount: requirements.filter((r) => !allowed.includes(r.type)).length,
@@ -126,11 +138,15 @@ export default function BulkLinkModal({ open, onClose, subjectKind, sources = []
         // Bazi kaynaklar atlandi: kullanici nedenini gormeden modal kapanmasin.
         setResult({ linked: res?.linked ?? 0, skipped })
       } else {
+        if (Number.isInteger(res?.linked))
+          emitNotice('bulk.link.partial', 'success', { count: res.linked })
         onClose()
       }
     } catch (err) {
       // 409 NO_LINKS_CREATED: hicbir bag kurulamadi; atlanma nedenleri govdede.
-      if (err?.code === 'NO_LINKS_CREATED') {
+      if (err?.cancelled) {
+        // Gerekçe penceresinden vazgeçildi: seçim durur.
+      } else if (err?.code === 'NO_LINKS_CREATED') {
         const why = skippedText(err.data?.skipped, t)
         setError(t('bulk.link.noneCreated') + (why ? ` (${why})` : ''))
       } else {
@@ -147,7 +163,7 @@ export default function BulkLinkModal({ open, onClose, subjectKind, sources = []
       open={open}
       onClose={onClose}
       title={t('bulk.link.title')}
-      subtitle={t('bulk.link.subtitle', { count: sources.length })}
+      subtitle={result ? undefined : t('bulk.link.subtitle', { count: sources.length })}
       maxWidth="max-w-lg"
       footer={
         <div className="ui-dialog-actions">
@@ -167,11 +183,7 @@ export default function BulkLinkModal({ open, onClose, subjectKind, sources = []
         </div>
       }
     >
-      {config?.unavailable ? (
-        <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-700 dark:bg-amber-950/30 dark:text-amber-300">
-          {t('bulk.link.topLevel')}
-        </p>
-      ) : result ? (
+      {result ? (
         <div
           role="status"
           data-testid="bulk-link-result"
@@ -179,9 +191,14 @@ export default function BulkLinkModal({ open, onClose, subjectKind, sources = []
         >
           <p className="font-semibold">{t('bulk.link.partial', { count: result.linked })}</p>
           <p data-testid="bulk-link-skipped">
-            {t('bulk.link.skippedPrefix')}: {skippedText(result.skipped, t)}
+            {t('bulk.link.skippedPrefix')} · {result.skipped.length} ·{' '}
+            {skippedText(result.skipped, t)}
           </p>
         </div>
+      ) : config?.unavailable ? (
+        <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-700 dark:bg-amber-950/30 dark:text-amber-300">
+          {t('bulk.link.topLevel')}
+        </p>
       ) : !config ? null : (
         <div className="space-y-4">
           <div className="flex items-center gap-2 text-sm font-bold text-brand-700 dark:text-brand-300">

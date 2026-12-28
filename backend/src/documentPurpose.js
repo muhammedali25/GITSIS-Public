@@ -2,6 +2,7 @@ import { bad } from './chainCommon.js';
 import { purposeCatalog } from './purposeCatalog.js';
 import { validPeriod } from './tdkExtensions.js';
 import { collectTdkData } from './tdkData.js';
+import { linkedDocuments } from './documentReferences.js';
 import { documentItemRows, documentLevel } from './documentRounds.js';
 import { assertClearance } from './access.js';
 
@@ -9,13 +10,27 @@ import { assertClearance } from './access.js';
 // from the client. Older documents may have a manually selected cover only.
 export function requestedPurpose(body, custom) {
   const { purposeKey: key, purposeLanguage: language = 'tr', purposePeriod: period } = body;
-  if (key === undefined && period === undefined && body.purposeLanguage === undefined) return null;
+  if (
+    key === undefined &&
+    period === undefined &&
+    body.purposeLanguage === undefined &&
+    body.tadNumbering === undefined
+  )
+    return null;
   const definition = typeof key === 'string' && Object.hasOwn(purposeCatalog, key) && purposeCatalog[key];
   if (!definition || !custom || definition.content !== custom.content || !['tr', 'en'].includes(language))
     throw bad('Seçilen amaç doküman türüne uygun değil.', 400, 'DOCUMENT_PURPOSE_INVALID');
   if (body.outline !== undefined || (body.status !== undefined && body.status !== 'draft'))
     throw bad('Hazır başlıklar yalnızca yeni bir taslakta kullanılabilir.', 400, 'DOCUMENT_PURPOSE_CONFLICT');
   const cover = { format: key, purposeKey: key, language };
+  if (key === 'tdk21') {
+    const mode = body.tadNumbering === undefined ? 'categorized' : body.tadNumbering;
+    if (!['categorized', 'sequential'].includes(mode))
+      throw bad('Test numaralandırma seçimi geçersiz.', 400, 'TAD_NUMBERING');
+    // Old clients can still submit "sequential". New TADs always use category series.
+    cover.tadNumbering = 'categorized';
+  } else if (body.tadNumbering !== undefined)
+    throw bad('Test numaralandırma yalnız TAD için kullanılabilir.', 400, 'TAD_NUMBERING');
   if (key === 'tdk38') {
     if (!period || !validPeriod(period))
       throw bad('Rapor döneminin başlangıç ve bitiş tarihlerini kontrol edin.', 400, 'WORD_COVER_PERIOD');
@@ -59,10 +74,13 @@ export function purposeView(cover, nodes) {
   const { purposeKey, purposeNodes, language, details } = cover;
   if (!purposeKey || !Object.hasOwn(purposeCatalog, purposeKey)) return {};
   const visible = new Set(nodes.filter((n) => n.kind === 'heading').map((n) => n.id));
+  const waitingForCategory = purposeKey === 'tdk21' && cover.tadNumbering === 'categorized' && !purposeNodes?.durumlar;
+  const sections = purposeCatalog[purposeKey].sections;
   return {
     purposeKey,
     purposeLanguage: language,
-    purposeGuide: purposeCatalog[purposeKey].sections.map((s) => {
+    ...(purposeKey === 'tdk21' ? { tadNumbering: 'categorized' } : {}),
+    purposeGuide: (waitingForCategory ? sections.filter((s) => s.key !== 'durumlar') : sections).map((s) => {
       const id = purposeNodes?.[s.key];
       return {
         ...s,
@@ -110,16 +128,9 @@ export async function purposeSummary(db, doc, view, perms) {
             where: { projectId: doc.projectId, testCaseId: { in: testIds } },
           })
         : 0;
-    const links = await db.documentLink.findMany({
-      where: { projectId: doc.projectId, OR: [{ fromDocumentId: doc.id }, { toDocumentId: doc.id }] },
-      select: { fromDocumentId: true, toDocumentId: true },
-    });
-    const ids = [...new Set(links.flatMap((l) => [l.fromDocumentId, l.toDocumentId]))].filter((id) => id !== doc.id);
-    counts.references = ids.length
-      ? await db.document.count({
-          where: { projectId: doc.projectId, id: { in: ids }, clearanceLevel: { lte: level } },
-        })
-      : 0;
+    counts.references = (
+      await linkedDocuments(db, { projectId: doc.projectId, documentId: doc.id, level, perms, countOnly: true })
+    ).length;
     // The basic templates produce per-item links, not a graph projection.
     delete counts.traces;
   }
@@ -134,11 +145,12 @@ export async function purposeSummary(db, doc, view, perms) {
 }
 
 // A copy gets its own heading IDs. Do not copy a document number, signatures,
-// contract details, or numbering policy to a new draft.
+// contract details, or project-specific identifier counters to a new draft.
 export async function copyPurpose(tx, source, targetId, nodeMap) {
   if (!source.purposeKey) return;
   const { purposeKey, language } = source;
   const cover = { format: purposeKey, purposeKey, language };
+  if (purposeKey === 'tdk21') cover.tadNumbering = 'categorized';
   if (purposeKey === 'tdk38' && validPeriod(source.details))
     cover.details = { periodStart: source.details.periodStart, periodEnd: source.details.periodEnd };
   const ids = Object.entries(source.purposeNodes || {})

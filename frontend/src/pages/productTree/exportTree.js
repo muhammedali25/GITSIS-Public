@@ -1,6 +1,6 @@
 // ============================================================================
 //  exportTree.js — Ürün ağacını (o an açık dallarla) SVG / PNG olarak dışa aktarır. Tuvaldeki
-//  yerleşimin aynısı: bağlar, kartlar (seviye rengi, stok no, ad, seviye adı, sayaçlar).
+//  yerleşimin aynısı: bağlar, kartlar (seviye adı ve rengi, ad, stok no, sayılar; sıfır yazılmaz).
 //  Renkler o anki temadan okunur (belge haritası dışa aktarma yardımcıları).
 // ============================================================================
 import {
@@ -10,12 +10,45 @@ import {
   readThemeColors,
   saveBlob,
   svgToPng,
+  wrap,
 } from '../../components/docmap/exportMap.js'
 import { slugify } from '../../components/docmap/mapTools.js'
-import { CARD_H, NODE_W, edgePath } from './treeLayout.js'
+import { CARD_H, CARD_PAD, NODE_W, edgePath, nameWidth } from './treeLayout.js'
 
-const LEVEL_PALETTE = ['blue', 'violet', 'green', 'amber', 'rose', 'slate']
+const LEVELS = ['blue', 'violet', 'green', 'amber', 'rose', 'slate']
 const PAD = 32
+const ICON_LINK =
+  'M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1.5 1.5M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1.5-1.5'
+const ICON_DOC =
+  'M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5zM14 3v5h5M9 13h6M9 17h4'
+
+const light = (rgb) => (rgb?.match(/\d+/g) || []).reduce((sum, n) => sum + Number(n), 0)
+
+/**
+ * Dışa aktarma renkleri. Camlı temada kart zeminden açıktır; hazır zemin karttan açık gelirse
+ * sayfanın zemini alınır.
+ */
+export function readTreeColors(el, glass) {
+  const c = readThemeColors(el)
+  if (!glass || !el || light(c.bg) <= light(c.surface)) return c
+  const rgb = getComputedStyle(el).getPropertyValue('--ui-bg').match(/\d+/g)
+  return rgb?.length === 3 ? { ...c, bg: `rgb(${rgb.join(',')})` } : c
+}
+
+/** Tuvaldeki seviye renkleri (--pt-*); tema değişince dışa aktarılan görsel de değişir. */
+export function readLevelColors(el) {
+  if (!el || typeof getComputedStyle !== 'function') return null
+  const cs = getComputedStyle(el)
+  const get = (name) => {
+    const rgb = cs.getPropertyValue(name).match(/\d+/g)
+    return rgb?.length === 3 ? `rgb(${rgb.join(',')})` : undefined
+  }
+  return LEVELS.map((_, i) => ({
+    col: get(`--pt-c-${i + 1}`),
+    tint: get(`--pt-t-${i + 1}`),
+    ink: get(`--pt-i-${i + 1}`),
+  }))
+}
 
 /** `<proje>-urun-agaci-<yyyy-mm-dd>` */
 export function treeFileName(project, date = new Date()) {
@@ -31,49 +64,71 @@ export function treeFileName(project, date = new Date()) {
  * @param {(depth:number)=>string} o.levelName
  * @param {(id:string)=>number} o.docCount
  * @param {object} [o.colors] readThemeColors()
+ * @param {Array<object>} [o.levels] readLevelColors()
  * @returns {{svg:string, width:number, height:number}}
  */
-export function buildTreeSvg({ layout, byId, levelName, docCount, colors }) {
+export function buildTreeSvg({ layout, byId, levelName, docCount, colors, levels }) {
   const c = colors || readThemeColors(null)
   const b = layout.bounds || { x: 0, y: 0, w: 1, h: 1 }
   const width = Math.ceil(b.w + PAD * 2)
   const height = Math.ceil(b.h + PAD * 2)
   const ox = PAD - b.x
   const oy = PAD - b.y
+  const cardW = layout.nodes.get(layout.order[0])?.w ?? NODE_W
+  const cardH = layout.cardH ?? CARD_H
+  const inner = cardW - 2 * CARD_PAD
+  // Sayı sağ iç boşluğa dayanır, simgesi solundadır.
+  const count = (icon, n, y) => {
+    if (!n) return ''
+    const right = cardW - CARD_PAD
+    const x = right - String(n).length * 6.7 - 16
+    return (
+      `<path transform="translate(${x.toFixed(1)} ${y - 10}) scale(0.5)" d="${icon}" fill="none" stroke="${c.text3}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>` +
+      `<text x="${right}" y="${y}" font-size="12" text-anchor="end" fill="${c.text3}">${n}</text>`
+    )
+  }
   const parts = []
   parts.push(
     `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" font-family="${esc(FONT)}">`,
-    `<defs><clipPath id="pt-card-clip"><rect width="${NODE_W}" height="${CARD_H}" rx="12"/></clipPath></defs>`,
+    `<defs><clipPath id="pt-card-clip"><rect width="${cardW}" height="${cardH}" rx="12"/></clipPath></defs>`,
     `<rect width="100%" height="100%" fill="${c.bg}"/>`,
     `<g transform="translate(${ox} ${oy})">`,
   )
+  // Saydamlık gruptadır: üst üste binen gövde parçaları koyulaşmaz.
+  parts.push(`<g fill="none" stroke="${c.text3}" stroke-width="1.5" opacity="0.6">`)
   for (const e of layout.edges) {
     const p = layout.nodes.get(e.from)
     const ch = layout.nodes.get(e.to)
-    if (!p || !ch) continue
-    parts.push(
-      `<path d="${edgePath(p, ch)}" fill="none" stroke="${c.text3}" stroke-opacity="0.6" stroke-width="1.5"/>`,
-    )
+    if (p && ch) parts.push(`<path d="${edgePath(p, ch)}"/>`)
   }
+  parts.push('</g>')
   for (const id of layout.order) {
     const n = layout.nodes.get(id)
     const it = byId.get(id)
     if (!n || !it) continue
-    const pal = c.palette?.[LEVEL_PALETTE[(n.depth - 1) % LEVEL_PALETTE.length]] || {}
-    const col = pal.col || c.text3
-    const tint = pal.tint || c.surface
-    const ink = pal.ink || c.text
-    const lvl = clip(levelName(n.depth), 120, 12)
-    const lvlW = Math.min(124, 14 + lvl.length * 6.6)
+    const at = (n.depth - 1) % LEVELS.length
+    const pal = c.palette?.[LEVELS[at]] || {}
+    const col = levels?.[at]?.col || pal.col || c.text3
+    const tint = levels?.[at]?.tint || pal.tint || c.surface
+    const ink = levels?.[at]?.ink || pal.ink || c.text
+    const lvl = clip(levelName(n.depth), inner - 60, 12)
+    const lvlW = Math.min(inner - 40, 16 + nameWidth(lvl) * 0.92)
+    const name = wrap(it.name || '', inner, 13, layout.lines || 1)
     parts.push(
       `<g transform="translate(${n.x} ${n.y})">`,
-      `<rect width="${NODE_W}" height="${CARD_H}" rx="12" fill="${c.surface}" stroke="${c.line}"/>`,
-      `<rect width="${NODE_W}" height="3" fill="${col}" clip-path="url(#pt-card-clip)"/>`,
-      `<rect x="10" y="10" width="${lvlW.toFixed(1)}" height="20" rx="10" fill="${tint}"/>`,
-      `<text x="18" y="24" font-size="12" font-weight="600" fill="${ink}">${esc(lvl)}</text>`,
-      `<text x="${NODE_W - 12}" y="24" font-size="12" text-anchor="end" fill="${c.text3}">${docCount(id)} · ${Number(it.requirementCount) || 0}</text>`,
-      `<text x="10" y="48" font-size="12" font-family="ui-monospace, monospace" fill="${c.text3}">${esc(clip(it.partNo || '', 200, 12))}</text>`,
-      `<text x="10" y="68" font-size="13" font-weight="600" fill="${c.text}">${esc(clip(it.name || '', 200, 13))}</text>`,
+      `<rect width="${cardW}" height="${cardH}" rx="12" fill="${c.surface}" stroke="${c.line}"/>`,
+      `<rect width="${cardW}" height="3" fill="${col}" clip-path="url(#pt-card-clip)"/>`,
+      `<rect x="${CARD_PAD}" y="${CARD_PAD}" width="${lvlW.toFixed(1)}" height="20" rx="10" fill="${tint}"/>`,
+      `<text x="${(CARD_PAD + lvlW / 2).toFixed(1)}" y="${CARD_PAD + 14}" font-size="12" font-weight="600" text-anchor="middle" fill="${ink}">${esc(lvl)}</text>`,
+      count(ICON_LINK, Number(it.requirementCount) || 0, CARD_PAD + 14),
+      ...name.map(
+        (line, i) =>
+          `<text x="${CARD_PAD}" y="${CARD_PAD + 42 + i * 18}" font-size="13" font-weight="600" fill="${c.text}">${esc(line)}</text>`,
+      ),
+      it.partNo
+        ? `<text x="${CARD_PAD}" y="${cardH - CARD_PAD - 6}" font-size="12" font-family="ui-monospace, monospace" fill="${c.text3}">${esc(clip(it.partNo, inner - 44, 12))}</text>`
+        : '',
+      count(ICON_DOC, docCount(id), cardH - CARD_PAD - 6),
       `</g>`,
     )
   }

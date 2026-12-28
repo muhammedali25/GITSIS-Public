@@ -45,11 +45,14 @@ export function formatDiffValue(value, { emptyLabel = '—' } = {}) {
 }
 
 /** Bir fark satirindaki alan degisikliklerini "alan: eski -> yeni" olarak birlestirir. */
-export function describeFields(fields, { emptyLabel = '—' } = {}) {
+export function describeFields(
+  fields,
+  { emptyLabel = '—', fieldName = (field) => field, entityType } = {},
+) {
   return (fields || [])
     .map(
       (f) =>
-        `${f.field}: ${formatDiffValue(f.from, { emptyLabel })} -> ${formatDiffValue(f.to, { emptyLabel })}`,
+        `${fieldName(f.field, entityType)}: ${formatDiffValue(f.from, { emptyLabel })} -> ${formatDiffValue(f.to, { emptyLabel })}`,
     )
     .join(' | ')
 }
@@ -62,20 +65,27 @@ export function changedEntityTypes(summary) {
   })
 }
 
-/** Fark girdilerini duruma gore filtreler ('all' => hepsi). */
-export function filterEntries(entries, { status = 'all', entityType = 'all', query = '' } = {}) {
-  const q = String(query || '')
-    .trim()
+const searchable = new Set(['text_id', 'term', 'title', 'name', 'label', 'key'])
+const fold = (text) =>
+  String(text ?? '')
+    .normalize('NFC')
     .toLocaleLowerCase('tr')
+
+/** Search the displayed identity on either side, never arbitrary record payloads. */
+export function filterEntries(entries, { status = 'all', entityType = 'all', query = '' } = {}) {
+  const q = fold(query).trim()
   return (entries || []).filter((e) => {
     if (status !== 'all' && e.status !== status) return false
     if (entityType !== 'all' && e.entityType !== entityType) return false
     if (!q) return true
     return (
-      String(e.label || '')
-        .toLocaleLowerCase('tr')
-        .includes(q) ||
-      (e.fields || []).some((f) => String(f.field).toLocaleLowerCase('tr').includes(q))
+      fold(e.label).includes(q) ||
+      (e.fields || []).some((f) => {
+        if (fold(f.field).includes(q)) return true
+        if (!searchable.has(f.field) && !(f.field === 'description' && e.status !== 'changed'))
+          return false
+        return [f.from, f.to].some((value) => typeof value === 'string' && fold(value).includes(q))
+      })
     )
   })
 }
@@ -86,7 +96,7 @@ export function filterEntries(entries, { status = 'all', entityType = 'all', que
  */
 export function diffToCsv(
   diff,
-  { headers = DEFAULT_CSV_HEADERS, labelOf = (s) => s, emptyLabel = '—' } = {},
+  { headers = DEFAULT_CSV_HEADERS, labelOf = (s) => s, emptyLabel = '—', fieldName } = {},
 ) {
   const lines = [headers.map(csvCell).join(CSV_SEPARATOR)]
   for (const entry of diff?.entries || []) {
@@ -95,7 +105,7 @@ export function diffToCsv(
         labelOf(entry.entityType),
         entry.label,
         labelOf(entry.status),
-        describeFields(entry.fields, { emptyLabel }),
+        describeFields(entry.fields, { emptyLabel, fieldName, entityType: entry.entityType }),
       ]
         .map(csvCell)
         .join(CSV_SEPARATOR),
@@ -129,6 +139,7 @@ export function buildDiffPrintHtml({
   headers,
   diff,
   labelOf = (s) => s,
+  fieldName,
   emptyLabel = '—',
   generatedAt = new Date(),
 }) {
@@ -140,7 +151,7 @@ export function buildDiffPrintHtml({
         `<td>${escapeHtml(labelOf(entry.entityType))}</td>` +
         `<td class="mono">${escapeHtml(entry.label)}</td>` +
         `<td class="num">${escapeHtml(labelOf(entry.status))}</td>` +
-        `<td>${escapeHtml(describeFields(entry.fields, { emptyLabel }))}</td></tr>`,
+        `<td>${escapeHtml(describeFields(entry.fields, { emptyLabel, fieldName, entityType: entry.entityType }))}</td></tr>`,
     )
     .join('')
   return `<!doctype html>

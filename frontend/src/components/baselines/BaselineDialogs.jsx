@@ -33,7 +33,7 @@ export function SignatureStatusDialog({
     try {
       setState({
         loading: false,
-        data: await getDocBaseline(projectId, docId, baselineId),
+        data: await getDocBaseline(projectId, docId, baselineId, { text: 0 }),
         error: '',
       })
     } catch (e) {

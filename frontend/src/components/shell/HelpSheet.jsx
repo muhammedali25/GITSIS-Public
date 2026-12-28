@@ -1,13 +1,11 @@
 // ============================================================================
-//  HelpSheet.jsx — "Yardım" yan sayfası (madde 28): sağdan açılır; aranabilir kısa "nasıl yapılır"
-//  kartları (belge oluştur, belgeleri bağla, madde yaz, içe aktar, onaya gönder, matris al, dışa
-//  aktar, haritada çalışma, hesap ve görünüm) + klavye kısayolları bağlantısı. Kullanım kılavuzu PDF'i yalnız çalışan arayüzü anlatmaz
-//  ve sunucudan sunulmaz; bu yüzden bağlantısı YOKTUR (kartlar arayüzden yazıldı).
+//  HelpSheet.jsx — "Yardım" yan sayfası (madde 28, 48): sağdan açılır; aranabilir kısa "nasıl
+//  yapılır" kartları + klavye kısayolları bağlantısı. Yönetim konsolu kendi kartlarını verir.
+//  Arama sözcük sözcüktür; `help.card.<id>.words` yalnız aranır, ekranda yazılmaz.
 //  Modal değildir: Esc kapatır, odak açılışta arama kutusuna gider ve kapanınca iade edilir.
 //  U40: açılan her kartın altında anlattığı yere götüren tek "Oraya git" düğmesi vardır
 //  (`onGo(page)` verilirse o; yoksa yönlendirici içinde etkin projenin sayfasına gidilir).
-//  Kartların sonunda belge onayı durum sözlüğü vardır (Taslak, Onayda, Düzeltme istendi, Onaylandı,
-//  Geçersiz); onay belge düzeyindedir, madde başı "reddedildi" yoktur (07-belge-onayi).
+//  Durum sözlüğü doküman rozetleriyle aynı aşama adlarını kullanır.
 // ============================================================================
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -15,62 +13,135 @@ import { useInRouterContext, useNavigate, useLocation } from 'react-router-dom'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { foldLoose } from '../../utils/search.js'
 import { IconArrowRight, IconClose, IconKeyboard } from '../common/Icons.jsx'
-import { projectPath } from '../../utils/routes.js'
+import { projectPath, projectsPath } from '../../utils/routes.js'
 import { SearchInput } from '../ui/index.js'
+import { stages as STATUS_TERMS, stageText } from '../spec/docStage.js'
 import '../../styles/shell-plus.css'
 
+// Günlük işten uzman konulara.
 export const HELP_CARDS = [
+  'openProject',
+  'addMember',
+  'reader',
   'createDoc',
-  'linkDocs',
-  'mapWork',
-  'vModel',
   'writeItem',
-  'import',
   'approval',
-  'matrix',
+  'work',
+  'versions',
+  'linkDocs',
+  'suspect',
+  'mapWork',
+  'groups',
+  'import',
   'export',
+  'matrix',
+  'trash',
+  'search',
   'account',
+  'vModel',
 ]
 
-/** Kartın anlattığı yer (sayfa anahtarı, utils/routes.js). */
+/** Proje listesi; proje sayfası değildir. */
+export const PROJECTS_TARGET = 'projects'
+
+/** Kartın anlattığı yer: sayfa anahtarı (utils/routes.js), gerekirse `?sorgu` ile. */
 export const HELP_TARGETS = {
+  openProject: PROJECTS_TARGET,
+  addMember: 'project-settings?tab=members',
+  reader: 'spec-documents',
   createDoc: 'spec-documents',
-  linkDocs: 'spec-documents',
-  mapWork: 'spec-documents',
-  vModel: 'v-model-guide',
   writeItem: 'spec-documents',
-  import: 'import',
   approval: 'spec-documents',
-  matrix: 'outputs',
-  export: 'spec-documents',
+  work: 'review',
+  versions: 'snapshots',
+  linkDocs: 'spec-documents',
+  suspect: 'link-workbench',
+  mapWork: 'spec-documents',
+  groups: 'spec-documents',
+  import: 'import',
+  export: 'outputs',
+  matrix: 'link-matrix',
+  trash: 'trash',
+  search: 'search',
   account: 'account',
+  vModel: 'v-model-guide',
 }
 
-/** Durum sözlüğü: belge onayının durum adları (ad: eksikD.help.term.*, açıklama: eksikD.help.status.*). */
-export const STATUS_TERMS = ['draft', 'open', 'changes', 'completed', 'obsolete']
+/** Yönetim konsolunun kartları; hedef konsolun sekmesidir. */
+export const ADMIN_HELP_CARDS = [
+  'adminUser',
+  'adminPassword',
+  'adminLead',
+  'adminBackup',
+  'adminLogs',
+]
+export const ADMIN_HELP_TARGETS = {
+  adminUser: 'users',
+  adminPassword: 'users',
+  adminLead: 'projects',
+  adminBackup: 'backup',
+  adminLogs: 'logs',
+}
+
+export { STATUS_TERMS }
 
 /** Yönlendirici içinde etkin projenin sayfasına giden düğme (yönlendirici yoksa çizilmez). */
-function RouterGo({ page, onDone, children }) {
+function RouterGo({ page, search, onDone, children }) {
   const navigate = useNavigate()
   const pid = /^\/p\/([^/]+)/.exec(useLocation().pathname)?.[1] || null
   if (!pid) return null
   return children(() => {
-    navigate(projectPath(decodeURIComponent(pid), page))
+    navigate(
+      page === PROJECTS_TARGET
+        ? projectsPath()
+        : projectPath(decodeURIComponent(pid), page) + (search ? `?${search}` : ''),
+    )
     onDone?.()
   })
 }
 
-/** Kart listesi, sorguya göre süzülmüş (başlık + gövde; Türkçe i/ı duyarsız). */
+const wordsIn = (query) =>
+  foldLoose(String(query || '').trim())
+    .split(/\s+/)
+    .filter(Boolean)
+const hasWords = (words, text) => {
+  const hay = foldLoose(text)
+  return words.every((word) => hay.includes(word))
+}
+// Eş anlamlısı yazılmamış kartta `t` anahtarı geri döner; anahtar aranmaz.
+const synonymsOf = (id, t) => {
+  const key = `help.card.${id}.words`
+  const value = t(key)
+  return value === key ? '' : value
+}
+
+/** Sorgunun her sözcüğü başlıkta, gövdede ya da eş anlamlılarda geçen kartlar (i/ı duyarsız). */
 export function filterHelpCards(cards, query, t) {
-  const q = foldLoose(String(query || '').trim())
-  if (!q) return cards
+  const words = wordsIn(query)
+  if (!words.length) return cards
   return cards.filter((id) =>
-    foldLoose(`${t(`help.card.${id}.title`)} ${t(`help.card.${id}.body`)}`).includes(q),
+    hasWords(
+      words,
+      `${t(`help.card.${id}.title`)} ${t(`help.card.${id}.body`)} ${synonymsOf(id, t)}`,
+    ),
   )
 }
 
-export default function HelpSheet({ open, onClose, onShortcuts, onGo = null }) {
-  const { t } = useLang()
+/**
+ * `onGo(page, search)`: "Oraya git" düğmesinin gezinmesi. `canGo(id)`: kişinin açamayacağı yerin
+ * düğmesi çizilmez, kart kalır.
+ */
+export default function HelpSheet({
+  open,
+  onClose,
+  onShortcuts = null,
+  onGo = null,
+  canGo = null,
+  cards: allCards = HELP_CARDS,
+  targets = HELP_TARGETS,
+  showStatus = true,
+}) {
+  const { lang, t } = useLang()
   const uid = useId()
   const inRouter = useInRouterContext()
   const [query, setQuery] = useState('')
@@ -90,21 +161,35 @@ export default function HelpSheet({ open, onClose, onShortcuts, onGo = null }) {
     }
   }, [open])
 
-  const cards = useMemo(() => filterHelpCards(HELP_CARDS, query, t), [query, t])
-  const statusShown = useMemo(() => {
-    const q = foldLoose(String(query || '').trim())
-    if (!q) return true
-    const text = [
-      t('eksikD.help.status.title'),
-      ...STATUS_TERMS.map((k) => `${t(`eksikD.help.term.${k}`)} ${t(`eksikD.help.status.${k}`)}`),
-    ].join(' ')
-    return foldLoose(text).includes(q)
-  }, [query, t])
+  const cards = useMemo(() => filterHelpCards(allCards, query, t), [allCards, query, t])
   if (!open) return null
 
+  const terms = STATUS_TERMS.map((key) => ({
+    key,
+    label: stageText(key, t),
+    description:
+      key === 'approval'
+        ? t('eksikD.help.status.approval', {
+            open: t('bo.state.open'),
+            changes: t('bo.st.changes'),
+          })
+        : t(`eksikD.help.status.${key}`),
+  }))
+  const archive = t('eksikD.help.status.archive', { archive: t('adp.archive.tag') })
+  const words = wordsIn(query)
+  const statusShown =
+    showStatus &&
+    [
+      t('eksikD.help.status.title'),
+      // Arama eş anlamlıyı da bulsun, ekranda standart durum adı kalsın.
+      ...(lang === 'tr' ? ['inceleme'] : []),
+      ...terms.map((term) => `${term.label} ${term.description}`),
+      archive,
+    ].some((text) => hasWords(words, text))
+
   const goButton = (id) => {
-    const page = HELP_TARGETS[id]
-    if (!page) return null
+    if (!targets[id] || (canGo && !canGo(id))) return null
+    const [page, search = ''] = targets[id].split('?')
     const render = (go) => (
       <button
         type="button"
@@ -119,12 +204,12 @@ export default function HelpSheet({ open, onClose, onShortcuts, onGo = null }) {
     )
     if (onGo)
       return render(() => {
-        onGo(page)
+        onGo(page, search)
         onClose?.()
       })
     if (!inRouter) return null
     return (
-      <RouterGo page={page} onDone={onClose}>
+      <RouterGo page={page} search={search} onDone={onClose}>
         {render}
       </RouterGo>
     )
@@ -220,29 +305,30 @@ export default function HelpSheet({ open, onClose, onShortcuts, onGo = null }) {
               {t('eksikD.help.status.title')}
             </h3>
             <dl className="mt-1 space-y-1 text-[13px] leading-5">
-              {STATUS_TERMS.map((k) => (
-                <div key={k}>
-                  <dt className="inline font-semibold text-ui-text">
-                    {t(`eksikD.help.term.${k}`)}:
-                  </dt>{' '}
-                  <dd className="inline text-ui-text-2">{t(`eksikD.help.status.${k}`)}</dd>
+              {terms.map(({ key, label, description }) => (
+                <div key={key}>
+                  <dt className="font-semibold text-ui-text">{label}</dt>
+                  <dd className="m-0 text-ui-text-2">{description}</dd>
                 </div>
               ))}
             </dl>
+            <p className="mt-2 text-[13px] leading-5 text-ui-text-2">{archive}</p>
           </section>
         )}
       </div>
-      <footer className="border-t border-ui-line px-4 py-3">
-        <button
-          type="button"
-          onClick={onShortcuts}
-          data-testid="help-shortcuts"
-          className="ui-focus inline-flex items-center gap-2 rounded-md px-1 py-1 text-[13px] font-semibold text-ui-accent-soft-fg hover:underline"
-        >
-          <IconKeyboard size={14} />
-          {t('help.shortcuts')}
-        </button>
-      </footer>
+      {onShortcuts && (
+        <footer className="border-t border-ui-line px-4 py-3">
+          <button
+            type="button"
+            onClick={onShortcuts}
+            data-testid="help-shortcuts"
+            className="ui-focus inline-flex items-center gap-2 rounded-md px-1 py-1 text-[13px] font-semibold text-ui-accent-soft-fg hover:underline"
+          >
+            <IconKeyboard size={14} />
+            {t('help.shortcuts')}
+          </button>
+        </footer>
+      )}
     </aside>,
     document.body,
   )

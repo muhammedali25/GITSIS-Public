@@ -1,4 +1,7 @@
 import { useId } from 'react'
+import { IconChevron } from '../../components/common/Icons.jsx'
+import { ROW } from '../../components/common/pageClasses.js'
+import { Select } from '../../components/ui/index.js'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { CLEARANCE_LEVELS, clearanceDisplay } from '../../utils/clearance.js'
 
@@ -13,13 +16,20 @@ export default function DocumentClassSettings({ value, onChange, disabled }) {
     onChange({ ...value, levels })
   }
   return (
-    <details className="rounded-lg border border-ui-line px-3 py-2 text-[13px] text-ui-text">
-      <summary className="ui-focus cursor-pointer font-medium">
-        {t('docClass.label')} — {clearanceDisplay(value.defaultLevel, t)}
+    <details className="group text-[13px] text-ui-text">
+      <summary className={`ui-focus cursor-pointer rounded ${ROW}`}>
+        <span className="text-ui-text-2">{t('docClass.label')}</span>
+        <span className="flex items-center gap-2 font-semibold">
+          {clearanceDisplay(value.defaultLevel, t)}
+          <IconChevron
+            size={16}
+            className="rotate-90 text-ui-text-3 group-open:-rotate-90 motion-safe:transition-transform"
+          />
+        </span>
       </summary>
-      <fieldset className="mt-3 space-y-2" disabled={disabled} aria-describedby={hint}>
-        <legend className="text-xs text-ui-text-2">{t('docClass.available')}</legend>
-        <div className="grid gap-2 sm:grid-cols-2">
+      <fieldset className="space-y-3 pb-3" disabled={disabled} aria-describedby={hint}>
+        <legend className="pb-2 text-xs text-ui-text-2">{t('docClass.available')}</legend>
+        <div className="grid grid-cols-2 gap-x-6 gap-y-2">
           {CLEARANCE_LEVELS.map((level) => (
             <label key={level} className="flex items-center gap-2">
               <input
@@ -32,10 +42,10 @@ export default function DocumentClassSettings({ value, onChange, disabled }) {
             </label>
           ))}
         </div>
-        <label className="flex flex-wrap items-center gap-2">
+        <label className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
           {t('docClass.default')}
-          <select
-            className="ui-focus rounded-md border border-ui-field bg-ui-surface px-2 py-1"
+          <Select
+            className="!w-44"
             value={value.defaultLevel}
             onChange={(e) => onChange({ ...value, defaultLevel: Number(e.target.value) })}
           >
@@ -44,7 +54,7 @@ export default function DocumentClassSettings({ value, onChange, disabled }) {
                 {clearanceDisplay(level, t)}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
         <p className="text-xs text-ui-text-2" id={hint}>
           {t('docClass.hint')}

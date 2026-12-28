@@ -1,0 +1,378 @@
+/* ============================================================================
+   motion-rail.css — Simgelerin hareketi. Her parça anlamına göre oynar: klasör açılıp içinden sayfa
+   çıkar, harita bağları çizilir, ağaç dallanır, zil sallanır, çöpün kapağı kalkar. Parçalar simge
+   dosyalarında adlandırılır; `--n` parçanın sırasıdır. Hareket üstüne gelince ya da klavyeyle
+   odaklanınca bir kez, sonuna kadar oynar (utils/iconMotion.js).
+   ============================================================================ */
+.gx-rail-icon svg,
+svg[data-play] {
+  overflow: visible;
+}
+/* Klasörden çıkan sayfa yalnız hareket sırasında görünür. */
+.rg-sheet {
+  opacity: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-motion='reduced']) svg[data-play] {
+    --rg: 620ms;
+    --rg-step: 65ms;
+    --rg-spring: cubic-bezier(0.3, 1.5, 0.45, 1);
+    --rg-flow: cubic-bezier(0.45, 0, 0.15, 1);
+
+    & * {
+      transform-box: view-box;
+      transform-origin: 12px 12px;
+    }
+    & :is(.rg-pop, .rg-grow, .rg-join-l, .rg-join-r, .rg-turn, .rg-beat, .rg-globe, .rg-blink) {
+      transform-box: fill-box;
+      transform-origin: center;
+    }
+    & .rg-draw {
+      stroke-dasharray: var(--len, 44);
+      animation: rg-draw var(--rg) calc(var(--n) * var(--rg-step)) var(--rg-flow) backwards;
+    }
+    & .rg-pop {
+      animation: rg-pop 480ms calc(var(--n) * var(--rg-step)) var(--rg-spring) backwards;
+    }
+    & .rg-grow {
+      transform-origin: bottom;
+      animation: rg-grow 520ms calc(var(--n) * var(--rg-step)) var(--rg-spring) backwards;
+    }
+    & .rg-flap {
+      transform-origin: 12px 20px;
+      animation: rg-flap 760ms ease-in-out;
+    }
+    & .rg-sheet {
+      animation: rg-sheet 760ms ease-in-out;
+    }
+    & .rg-dip {
+      animation: rg-dip 560ms 120ms ease-in-out;
+    }
+    & :is(.rg-right, .rg-left, .rg-up, .rg-down, .rg-ne, .rg-sw) {
+      animation: rg-push 640ms calc(var(--n) * var(--rg-step)) ease-in-out;
+    }
+    & .rg-right {
+      --to: 3px 0;
+      --back: -1.2px 0;
+    }
+    & .rg-left {
+      --to: -3px 0;
+      --back: 1.2px 0;
+    }
+    & .rg-up {
+      --to: 0 -2.4px;
+      --back: 0 0.8px;
+    }
+    & .rg-down {
+      --to: 0 2.4px;
+      --back: 0 -0.8px;
+    }
+    & .rg-ne {
+      --to: 2px -2px;
+      --back: -0.7px 0.7px;
+    }
+    & .rg-sw {
+      --to: -2px 2px;
+      --back: 0.7px -0.7px;
+    }
+    & .rg-turn {
+      animation: rg-turn 560ms var(--rg-spring);
+    }
+    & .rg-orbit {
+      animation: rg-turn 820ms var(--rg-spring);
+    }
+    & .rg-spin {
+      animation: rg-spin 900ms var(--rg-flow);
+    }
+    & .rg-beat {
+      animation: rg-beat 560ms calc(var(--n) * var(--rg-step)) ease-in-out;
+    }
+    & .rg-nod {
+      transform-origin: 12px 20px;
+      animation: rg-ring 820ms ease-in-out;
+    }
+    & .rg-sift {
+      animation: rg-sift 640ms ease-in-out;
+    }
+    & .rg-seek {
+      animation: rg-seek 820ms ease-in-out;
+    }
+    & .rg-wave {
+      transform-origin: 5px 12px;
+      animation: rg-wave 820ms ease-in-out;
+    }
+    & .rg-blink {
+      animation: rg-blink 520ms ease-in-out;
+    }
+    & .rg-globe {
+      animation: rg-globe 900ms var(--rg-flow);
+    }
+    & .rg-shut {
+      animation: rg-shut 560ms var(--rg-spring);
+    }
+    & .rg-fly {
+      animation: rg-fly 760ms ease-in-out;
+    }
+    & .rg-twinkle {
+      transform-origin: 12px 10px;
+      animation: rg-twinkle 700ms var(--rg-spring);
+    }
+    & .rg-join-l {
+      --from: -4px 0;
+      animation: rg-join 560ms var(--rg-spring) backwards;
+    }
+    & .rg-join-r {
+      --from: 4px 0;
+      animation: rg-join 560ms var(--rg-spring) backwards;
+    }
+    & .rg-wrench {
+      transform-origin: 5px 19px;
+      animation: rg-wrench 820ms ease-in-out;
+    }
+    & .rg-rewind {
+      animation: rg-rewind 900ms calc(var(--n) * var(--rg-step)) var(--rg-flow);
+    }
+    & .rg-lid {
+      transform-origin: 20px 6px;
+      animation: rg-lid 720ms ease-in-out;
+    }
+    & .rg-quarter {
+      transform-origin: 17.5px 6px;
+      animation: rg-quarter 640ms var(--rg-spring);
+    }
+    & .rg-ring {
+      transform-origin: 12px 2.5px;
+      animation: rg-ring 900ms calc(var(--n) * 50ms) ease-in-out;
+    }
+    & .rg-lift {
+      animation: rg-lift 680ms ease-in-out;
+    }
+    & .rg-write {
+      animation: rg-write 820ms ease-in-out;
+    }
+  }
+  /* Parçasız simgeler: dişli çeyrek tur döner, öbürleri yaylanarak yerine oturur. */
+  html:not([data-motion='reduced']) svg[data-play]:not(:has([class*='rg-'])) {
+    animation: rg-settle 560ms cubic-bezier(0.3, 1.5, 0.45, 1);
+  }
+  html:not([data-motion='reduced']) .gx-rail-button[data-glyph='settings'] svg[data-play] {
+    animation: rg-gear 820ms cubic-bezier(0.3, 1.3, 0.45, 1);
+  }
+}
+@keyframes rg-draw {
+  from {
+    stroke-dashoffset: var(--len, 44);
+    opacity: 0;
+  }
+  12% {
+    opacity: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes rg-pop {
+  from {
+    transform: scale(0.3);
+    opacity: 0;
+  }
+  45% {
+    opacity: 1;
+  }
+}
+@keyframes rg-grow {
+  from {
+    transform: scaleY(0.05);
+  }
+}
+@keyframes rg-flap {
+  35%,
+  60% {
+    transform: skewX(-9deg) scaleY(0.72);
+  }
+}
+@keyframes rg-sheet {
+  0%,
+  100% {
+    transform: translateY(5px);
+    opacity: 0;
+  }
+  38%,
+  60% {
+    transform: translateY(-1px);
+    opacity: 1;
+  }
+}
+@keyframes rg-dip {
+  40% {
+    transform: translateY(1.8px);
+  }
+  72% {
+    transform: translateY(-0.6px);
+  }
+}
+@keyframes rg-push {
+  42% {
+    translate: var(--to);
+  }
+  74% {
+    translate: var(--back);
+  }
+}
+@keyframes rg-join {
+  from {
+    translate: var(--from);
+    opacity: 0.3;
+  }
+}
+@keyframes rg-wrench {
+  28% {
+    transform: rotate(-20deg);
+  }
+  56% {
+    transform: rotate(14deg);
+  }
+  80% {
+    transform: rotate(-4deg);
+  }
+}
+@keyframes rg-rewind {
+  to {
+    transform: rotate(-360deg);
+  }
+}
+@keyframes rg-lid {
+  38%,
+  58% {
+    transform: translateY(-2px) rotate(16deg);
+  }
+}
+@keyframes rg-quarter {
+  from {
+    transform: rotate(-90deg) scale(0.6);
+  }
+}
+@keyframes rg-ring {
+  18% {
+    transform: rotate(14deg);
+  }
+  38% {
+    transform: rotate(-11deg);
+  }
+  58% {
+    transform: rotate(7deg);
+  }
+  78% {
+    transform: rotate(-3deg);
+  }
+}
+@keyframes rg-lift {
+  35%,
+  52% {
+    transform: translateY(-2.4px);
+  }
+  74% {
+    transform: translateY(0.4px);
+  }
+}
+@keyframes rg-write {
+  20% {
+    transform: translate(-2.5px, 0.5px);
+  }
+  40% {
+    transform: translate(0.5px, -1px);
+  }
+  60% {
+    transform: translate(-1.5px, 0.8px);
+  }
+  80% {
+    transform: translate(1px, -0.5px);
+  }
+}
+@keyframes rg-settle {
+  from {
+    scale: 0.72;
+    rotate: -10deg;
+  }
+}
+@keyframes rg-gear {
+  to {
+    transform: rotate(120deg);
+  }
+}
+@keyframes rg-turn {
+  from {
+    transform: rotate(-90deg);
+  }
+}
+@keyframes rg-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes rg-beat {
+  40% {
+    transform: scale(1.16);
+  }
+  74% {
+    transform: scale(0.96);
+  }
+}
+@keyframes rg-sift {
+  20% {
+    transform: translateX(-2px) rotate(-7deg);
+  }
+  45% {
+    transform: translateX(2px) rotate(7deg);
+  }
+  70% {
+    transform: translateX(-1px) rotate(-3deg);
+  }
+}
+@keyframes rg-seek {
+  25% {
+    transform: translate(-2px, -1px);
+  }
+  50% {
+    transform: translate(0.5px, -2.4px);
+  }
+  75% {
+    transform: translate(1.6px, 0.6px);
+  }
+}
+@keyframes rg-wave {
+  30% {
+    transform: skewY(-9deg);
+  }
+  65% {
+    transform: skewY(7deg);
+  }
+}
+@keyframes rg-blink {
+  45% {
+    transform: scaleY(0.12);
+  }
+}
+@keyframes rg-globe {
+  50% {
+    transform: scaleX(-1);
+  }
+}
+@keyframes rg-shut {
+  from {
+    transform: translateY(-3.2px);
+  }
+}
+@keyframes rg-fly {
+  38% {
+    transform: translate(3px, -3px) rotate(6deg);
+  }
+  70% {
+    transform: translate(-0.8px, 0.8px);
+  }
+}
+@keyframes rg-twinkle {
+  from {
+    transform: scale(0.35) rotate(-90deg);
+  }
+}

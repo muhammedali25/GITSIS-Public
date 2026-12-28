@@ -4,6 +4,7 @@
 //  gerekçe ister; kapalı plana test eklenemez / çıkarılamaz (409 PLAN_CLOSED).
 // ============================================================================
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { windowTitle } from '../../utils/uiHeading.js'
 import { useApp } from '../../context/AppContext.jsx'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { Badge, Button } from '../ui/index.js'
@@ -14,6 +15,7 @@ import * as vs from '../../services/verificationService.js'
 import { errorText } from '../../utils/errors.js'
 import { TEST_VERIFICATION_LABEL_KEY } from '../../utils/testVerification.js'
 import { formatDateTime } from '../../utils/format.js'
+import { foldLoose } from '../../utils/search.js'
 
 const FIELD =
   'ui-focus h-8 w-full rounded-md border border-ui-field bg-ui-surface px-2 text-[13px] text-ui-text'
@@ -32,7 +34,7 @@ function AddTestsModal({ open, onClose, candidates, onAdd }) {
     }
   }, [open])
   const shown = candidates.filter((c) =>
-    `${c.text_id} ${c.title || ''}`.toLowerCase().includes(q.trim().toLowerCase()),
+    foldLoose(`${c.text_id} ${c.title || ''}`).includes(foldLoose(q).trim()),
   )
   const toggle = (id) =>
     setSel((s) => {
@@ -57,7 +59,7 @@ function AddTestsModal({ open, onClose, candidates, onAdd }) {
       persistent
       open={open}
       onClose={busy ? () => {} : onClose}
-      title={t('s10.plan.addTests')}
+      title={windowTitle(t('s10.plan.addTests'))}
       maxWidth="max-w-xl"
       footer={
         <>
@@ -155,14 +157,14 @@ function NewCycleModal({ open, onClose, envs, onCreate }) {
       persistent
       open={open}
       onClose={busy ? () => {} : onClose}
-      title={t('s10.plan.newCycle')}
+      title={windowTitle(t('s10.plan.newCycle'))}
       footer={
         <>
-          <Button onClick={onClose} disabled={busy}>
-            {t('form.cancel')}
-          </Button>
           <Button variant="primary" onClick={submit} loading={busy} data-testid="cycle-create">
             {t('s10.plan.createCycle')}
+          </Button>
+          <Button onClick={onClose} disabled={busy}>
+            {t('form.cancel')}
           </Button>
         </>
       }

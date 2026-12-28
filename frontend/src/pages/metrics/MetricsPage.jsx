@@ -127,9 +127,11 @@ export default function MetricsPage() {
   }
 
   return (
-    <div className="mx-auto w-full max-w-6xl space-y-4 p-4" data-testid="metrics-page">
+    <div className="space-y-3" data-testid="metrics-page">
       <div className="gx-page-bar">
-        <h1 className="mr-auto text-base font-bold text-ui-text">{t('s10.met.title')}</h1>
+        <h1 className="mr-auto text-base font-bold tracking-tight text-ui-text">
+          {t('s10.met.title')}
+        </h1>
         <label className="flex min-w-0 flex-wrap items-center gap-2">
           <span className="text-xs font-semibold text-ui-text-2">{t('s10.met.document')}</span>
           <select

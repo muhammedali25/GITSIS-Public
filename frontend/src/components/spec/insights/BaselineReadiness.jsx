@@ -21,8 +21,15 @@ function totalsOf(checks) {
   return { blockers, warnings }
 }
 
-function CheckSummary({ checks, t }) {
+function CheckSummary({ checks, empty, t }) {
   const { blockers, warnings } = totalsOf(checks)
+  // Yazısı olmayan dokümanda denetlenecek madde de yoktur, "engel yok" yanıltır.
+  if (empty)
+    return (
+      <Badge tone="neutral" glyph="–" data-testid="readiness-summary">
+        {t('di.readiness.empty')}
+      </Badge>
+    )
   return (
     <span className="inline-flex flex-wrap gap-1" data-testid="readiness-summary">
       <Badge tone={blockers ? 'err' : 'ok'} glyph={blockers ? '!' : '✓'}>
@@ -198,7 +205,9 @@ function Readiness({ projectId, documentId, accessKey, onGoTo, compact, refreshK
     check: page.check,
     offset: page.offset,
   })
-  const summary = state.data && <CheckSummary checks={state.data.checks || []} t={t} />
+  const summary = state.data && (
+    <CheckSummary checks={state.data.checks || []} empty={state.data.empty} t={t} />
+  )
   const body = <ReadinessBody {...state} {...{ page, setPage, onGoTo, t, lang }} />
 
   if (compact) {
@@ -253,12 +262,14 @@ function Mark({ projectId, documentId, accessKey, refreshKey }) {
     ? t('di.readiness.blockers', { n: blockers })
     : t('di.readiness.noBlockers')
   const warningText = warnings ? t('di.readiness.warnings', { n: warnings }) : ''
-  const [tone, glyph, text] = blockers
-    ? ['err', '!', blockerText]
-    : warnings
-      ? ['warn', '◐', warningText]
-      : ['ok', '✓', t('di.readiness.ready')]
-  const detail = [blockerText, warningText].filter(Boolean).join(' · ')
+  const [tone, glyph, text] = data.empty
+    ? ['neutral', '–', t('di.readiness.empty')]
+    : blockers
+      ? ['err', '!', blockerText]
+      : warnings
+        ? ['warn', '◐', warningText]
+        : ['ok', '✓', t('di.readiness.ready')]
+  const detail = data.empty ? text : [blockerText, warningText].filter(Boolean).join(' · ')
   return (
     <Badge
       tone={tone}

@@ -10,6 +10,9 @@ export const EKSIK_B_STRINGS = {
     'spec.toast.moved': 'Blok taşındı.',
     'spec.toast.undo': 'Geri al',
     'spec.toast.undone': 'Geri alındı.',
+    'spec.toast.removed':
+      '“{name}” dokümandan kaldırıldı. Çöp Kutusu’ndan da geri yükleyebilirsiniz.',
+    'spec.toast.undoReason': 'Kaldırma işlemi geri alındı',
     'spec.toast.close': 'Bildirimi kapat',
     // U27: dar ekranda içindekiler, arama ve Değiştir çekmecesi ("ana hat" sözlükte baseline için yasak).
     'spec.outline.open': 'İçindekiler',
@@ -19,8 +22,6 @@ export const EKSIK_B_STRINGS = {
     'spec.sc.next': 'Sonraki blok',
     'spec.sc.prev': 'Önceki blok',
     'spec.sc.edit': 'Seçili bloğu düzenle',
-    'spec.sc.indent': 'Bir düzey içeri al',
-    'spec.sc.outdent': 'Bir düzey yukarı al',
     'spec.sc.moveUp': 'Bloğu yukarı taşı',
     'spec.sc.moveDown': 'Bloğu aşağı taşı',
     'spec.sc.remove': 'Dokümandan kaldır',
@@ -38,6 +39,9 @@ export const EKSIK_B_STRINGS = {
     'spec.toast.moved': 'Block moved.',
     'spec.toast.undo': 'Undo',
     'spec.toast.undone': 'Undone.',
+    'spec.toast.removed':
+      '“{name}” was removed from the document. You can also restore it from the trash.',
+    'spec.toast.undoReason': 'Removal undone',
     'spec.toast.close': 'Dismiss the notification',
     'spec.outline.open': 'Contents',
     'spec.outline.drawer': 'Contents, search and replace',
@@ -45,8 +49,6 @@ export const EKSIK_B_STRINGS = {
     'spec.sc.next': 'Next block',
     'spec.sc.prev': 'Previous block',
     'spec.sc.edit': 'Edit the selected block',
-    'spec.sc.indent': 'Indent one level',
-    'spec.sc.outdent': 'Outdent one level',
     'spec.sc.moveUp': 'Move the block up',
     'spec.sc.moveDown': 'Move the block down',
     'spec.sc.remove': 'Remove from document',

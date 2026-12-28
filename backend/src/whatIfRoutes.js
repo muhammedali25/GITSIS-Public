@@ -27,6 +27,7 @@ import {
   editSource,
   currentScope,
   prepareValue,
+  assertOperationRefs,
   identity,
   currentField,
   safeRich,
@@ -363,6 +364,7 @@ async function replacePlan(tx, pid, id, a, body) {
     const value = prepareValue(op, target);
     const key = `${identity(op.target)}:${op.field}`;
     const unchanged = sameOperation(previous.get(op.operationId), op);
+    if (!unchanged) assertOperationRefs(op, target, value.stored);
     if (!unchanged && value.base === undefined) throw targetNotFound();
     if (!unchanged && target.version !== baseVersion) throw conflict(target.version);
     if ((!unchanged || projected.has(key)) && value.stored === (projected.get(key) ?? value.base))

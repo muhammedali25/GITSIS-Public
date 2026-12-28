@@ -27,6 +27,11 @@ export async function updateUser(id, body) {
   return api.patch(`/admin/users/${id}`, body)
 }
 
+/** Kişinin sahibi olduğu dokümanlar: { total, documents: [{ code, project }] }. */
+export async function ownedDocuments(id) {
+  return api.get(`/admin/users/${id}/owned-documents`)
+}
+
 /** Kilitli hesabin failedAttempts/lockedUntil alanlarini temizler. */
 export async function unlockUser(id) {
   return api.post(`/admin/users/${id}/unlock`)
@@ -47,24 +52,27 @@ export async function resolveUserRole(params) {
   return api.get('/admin/resolve-role', params)
 }
 
-// --- Sistem rolleri (Issue #101) ---------------------------------------------
+// --- Roller (Issue #101) -----------------------------------------------------
 
-/** Tum sistem rollerini listeler (cekirdek + ozel). */
+/** Butun rolleri listeler (hazir ve yoneticinin actigi). */
 export async function listSystemRoles() {
   return api.get('/admin/system-roles')
 }
 
-/** Yeni (ozel) sistem rolu olusturur: { key, name, permissions? }. */
+/** Yeni rol olusturur: { key, name, permissions? }. */
 export async function createSystemRole(body) {
   return api.post('/admin/system-roles', body)
 }
 
-/** Rol guncelle: { name?, permissions?, isActive? }. */
+/**
+ * Rol guncelle: { name?, description?, permissions?, isActive?, confirmInUse? }.
+ * Kullanilan rol kapatilirken sunucu 409 ROLE_CLOSE_CONFIRM ile { people, projects } doner.
+ */
 export async function updateSystemRole(key, body) {
   return api.patch(`/admin/system-roles/${key}`, body)
 }
 
-/** Rol siler (yalnizca ozel roller; sistem rolleri backend reddeder). */
+/** Rol siler (yalniz yoneticinin actigi roller, hazir rolleri backend reddeder). */
 export async function deleteSystemRole(key) {
   return api.del(`/admin/system-roles/${key}`)
 }

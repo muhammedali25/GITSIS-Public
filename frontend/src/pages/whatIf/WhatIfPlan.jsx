@@ -1,3 +1,4 @@
+import Mark from '../../components/common/Mark.jsx'
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { Button } from '../../components/ui/index.js'
 import {
@@ -259,7 +260,7 @@ function Editor({ pid, row, t, reload, back, selectedAnalysis, selectAnalysis })
           <span className="font-mono">{row.code}</span>
           <h2 className="break-words text-xl font-semibold">{row.name}</h2>
         </div>
-        <p className="text-sm text-ui-muted">
+        <p className="text-sm text-ui-text-3">
           {t[row.visibility]} · {t[row.status] || row.status} · {t.version} {row.planVersion}
         </p>
         {row.description && (
@@ -301,7 +302,7 @@ function Editor({ pid, row, t, reload, back, selectedAnalysis, selectAnalysis })
               ) : fieldOperation(op) ? (
                 <>
                   {!standalone && (
-                    <p className="mt-1 text-sm text-ui-muted">{fieldLabel(op.field, t)}</p>
+                    <p className="mt-1 text-sm text-ui-text-3">{fieldLabel(op.field, t)}</p>
                   )}
                   <div className="whitespace-pre-wrap break-words font-medium">
                     {displayField(op.field, op.proposedValue, t)}
@@ -337,7 +338,7 @@ function Editor({ pid, row, t, reload, back, selectedAnalysis, selectAnalysis })
                   disabled={saving || i === 0}
                   onClick={() => move(i, i - 1)}
                 >
-                  ↑
+                  <Mark>↑</Mark>
                 </Button>
                 <Button
                   size="sm"
@@ -345,7 +346,7 @@ function Editor({ pid, row, t, reload, back, selectedAnalysis, selectAnalysis })
                   disabled={saving || i === ops.length - 1}
                   onClick={() => move(i, i + 1)}
                 >
-                  ↓
+                  <Mark>↓</Mark>
                 </Button>
                 <Button
                   disabled={saving}

@@ -2,6 +2,7 @@
 //  BulkActionBar.jsx  —  Birden fazla satir secildiginde tablonun hemen ustunde
 //  beliren "Toplu Islemler" paneli. Secim sayisini gosterir; Toplu Sil ve
 //  (destekleniyorsa) Toplu Linkle / Toplu Ata eylemlerini sunar.
+//  Tek asıl iş düğmedir, ötekiler tek menüdedir. Silme menünün en altındadır.
 //
 //  Issue #120: "Toplu Ata" yalnizca `onAssign` verilir VE `canAssign` true
 //  olursa gorunur — izin kurali tek tek duzenlemeyle aynidir (write).
@@ -9,12 +10,15 @@
 import {
   IconTrash,
   IconLink,
+  IconRefresh,
   IconUsers,
   IconClose,
   IconEdit,
   IconCopy,
   IconPlay,
 } from './Icons.jsx'
+import ContextActions from '../ui/ContextActions.jsx'
+import { Button, IconButton } from '../ui/index.js'
 import '../../styles/motion-lists.css'
 import { useLang } from '../../context/LanguageContext.jsx'
 
@@ -35,96 +39,90 @@ export default function BulkActionBar({
   onClear,
   canLink = true,
   canAssign = true,
+  // Liste kartının üst şeridinde durur: seçim yapılınca liste aşağı kaymaz.
+  inline = false,
 }) {
   const { t } = useLang()
   if (!count || count < 2) return null
   // Hicbir eylem yetkisi yoksa serit hic cizilmez (silme yetkisiz kullaniciya
   // "Toplu Sil" gostermek 403 ile biter).
-  const showAssign = canAssign && Boolean(onAssign)
-  const showLink = canLink && Boolean(onLink)
-  const showDelete = Boolean(onDelete)
-  const showEdit = Boolean(onEdit)
-  const showDuplicate = Boolean(onDuplicate)
-  const showTransition = Boolean(onTransition)
-  const showRun = Boolean(onRun)
-  const actions = [showAssign, showLink, showDelete, showEdit, showDuplicate, showTransition]
-  if (!showRun && !actions.some(Boolean)) return null
+  const actions = [
+    onRun && { key: 'run', Icon: IconPlay, label: t('tf.run'), onSelect: onRun },
+    onEdit && { key: 'edit', Icon: IconEdit, label: t('tbl2.bulk.btn'), onSelect: onEdit },
+    onTransition && {
+      key: 'transition',
+      Icon: IconRefresh,
+      label: t('wf.bulk.btn'),
+      onSelect: onTransition,
+    },
+    onDuplicate && {
+      key: 'duplicate',
+      Icon: IconCopy,
+      label: t('tbl2.dup.btn'),
+      onSelect: onDuplicate,
+    },
+    canAssign &&
+      onAssign && {
+        key: 'assign',
+        Icon: IconUsers,
+        label: t('bulk.assignBtn'),
+        onSelect: onAssign,
+      },
+    canLink &&
+      onLink && { key: 'link', Icon: IconLink, label: t('bulk.linkBtn'), onSelect: onLink },
+    onDelete && {
+      key: 'delete',
+      Icon: IconTrash,
+      label: t('bulk.deleteBtn'),
+      onSelect: onDelete,
+      danger: true,
+    },
+  ].filter(Boolean)
+  if (!actions.length) return null
+  // Silme yalnız tek iş olduğunda düğmedir.
+  const [{ Icon, ...main }, ...rest] = actions
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-brand-200 bg-brand-50/70 px-4 py-3 shadow-sm dark:border-brand-900/50 dark:bg-brand-950/30">
-      <div className="flex items-center gap-3">
-        <span className="inline-flex h-8 min-w-8 items-center justify-center rounded-full bg-brand-600 overflow-hidden px-2 text-sm font-bold text-white">
+    <div
+      className={
+        inline
+          ? 'flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2'
+          : 'flex min-h-11 flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-xl border border-ui-line bg-ui-accent-soft/40 px-4 py-1.5'
+      }
+    >
+      <div className="min-w-0 text-[13px]">
+        <div className="overflow-hidden font-semibold text-ui-text">
           <span key={count} className="ml-roll">
-            {count}
-          </span>
-        </span>
-        <div className="text-sm">
-          <div className="font-bold text-brand-800 dark:text-brand-200">{t('bulk.title')}</div>
-          <div className="text-xs text-brand-600 dark:text-brand-300">
             {t('bulk.selected', { count })}
-          </div>
-          {note && (
-            <div className="text-xs text-ui-text-2" data-testid="bulk-note">
-              {note}
-            </div>
-          )}
+          </span>
         </div>
+        {note && (
+          <div className="text-xs text-ui-text-2" data-testid="bulk-note">
+            {note}
+          </div>
+        )}
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        {showRun && (
-          <button onClick={onRun} data-testid="bulk-run-btn" className="btn-primary !py-1.5">
-            <IconPlay size={16} /> {t('tf.run')}
-          </button>
-        )}
-        {showEdit && (
-          <button onClick={onEdit} data-testid="bulk-edit-btn" className="btn-secondary !py-1.5">
-            <IconEdit size={16} /> {t('tbl2.bulk.btn')}
-          </button>
-        )}
-        {showTransition && (
-          <button
-            onClick={onTransition}
-            data-testid="bulk-transition-btn"
-            className="btn-secondary !py-1.5"
-          >
-            {t('wf.bulk.btn')}
-          </button>
-        )}
-        {showDuplicate && (
-          <button
-            onClick={onDuplicate}
-            data-testid="bulk-duplicate-btn"
-            className="btn-secondary !py-1.5"
-          >
-            <IconCopy size={16} /> {t('tbl2.dup.btn')}
-          </button>
-        )}
-        {showAssign && (
-          <button
-            onClick={onAssign}
-            data-testid="bulk-assign-btn"
-            className="btn-secondary !py-1.5"
-          >
-            <IconUsers size={16} /> {t('bulk.assignBtn')}
-          </button>
-        )}
-        {showLink && (
-          <button onClick={onLink} className="btn-secondary !py-1.5">
-            <IconLink size={16} /> {t('bulk.linkBtn')}
-          </button>
-        )}
-        {showDelete && (
-          <button
-            onClick={onDelete}
-            data-testid="bulk-delete-btn"
-            className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3 py-1.5 text-sm font-bold text-white transition-colors hover:bg-rose-700"
-          >
-            <IconTrash size={16} /> {t('bulk.deleteBtn')}
-          </button>
-        )}
-        <button onClick={onClear} className="btn-ghost !px-2 !py-1.5" title={t('bulk.clear')}>
+        <Button
+          variant={main.danger ? 'danger' : 'soft'}
+          onClick={main.onSelect}
+          data-testid={`bulk-${main.key}-btn`}
+        >
+          <Icon size={16} /> {main.label}
+        </Button>
+        <ContextActions
+          label={t('bulk.title')}
+          testId="bulk-more"
+          items={rest.map(({ Icon: ItemIcon, ...item }) => ({
+            ...item,
+            icon: <ItemIcon size={16} />,
+            testId: `bulk-${item.key}-btn`,
+            primary: true, // hepsi ilk düzeyde durur, ikinci menü açılmaz
+          }))}
+        />
+        <IconButton label={t('bulk.clear')} onClick={onClear}>
           <IconClose size={16} />
-        </button>
+        </IconButton>
       </div>
     </div>
   )

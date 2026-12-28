@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useMatch } from 'react-router-dom'
 import { useLang } from '../../context/LanguageContext.jsx'
+import { DocStatusBadge } from '../../components/spec/specBadges.jsx'
 import {
   Badge,
   Button,
@@ -18,8 +19,9 @@ import SidePanel from '../../components/ui/SidePanel.jsx'
 import { IconLink, IconMore, IconPlus, IconUnlink } from '../../components/common/Icons.jsx'
 import { emitNotice } from '../../utils/notify.js'
 import { errorText } from '../../utils/errors.js'
-import { specDocumentPath } from '../../utils/routes.js'
+import { projectPath, specDocumentPath } from '../../utils/routes.js'
 import ProductItemDialog from './ProductItemDialog.jsx'
+import { statusKey } from './ProductTreeNode.jsx'
 import { DOCUMENT_MIME, MAX_TREE_DEPTH, hasDocumentDrag, quiet } from './listMoves.js'
 import '../../styles/motion-product-tree-panel.css'
 
@@ -165,6 +167,15 @@ function SectionHead({ title, count, action }) {
   )
 }
 
+function LinkedDocumentStatus({ status }) {
+  const key = statusKey(status)
+  return ['draft', 'in_review', 'approved', 'obsolete'].includes(key) ? (
+    <DocStatusBadge status={key} />
+  ) : (
+    <VocabBadge family="lifecycle" value={status} />
+  )
+}
+
 function ItemPanel({
   tree,
   item,
@@ -287,7 +298,7 @@ function ItemPanel({
                   <button
                     type="button"
                     onClick={() => onSelect?.(p.id)}
-                    className="ui-focus max-w-[10rem] truncate rounded px-0.5 hover:text-ui-text hover:underline"
+                    className="ui-focus max-w-[10rem] truncate rounded hover:text-ui-text hover:underline"
                   >
                     {p.name}
                   </button>
@@ -310,6 +321,18 @@ function ItemPanel({
             displayClass="whitespace-pre-wrap text-[13px] text-ui-text-2"
             testId="ptp-desc"
           />
+          {tree.canConfigureSystemInfo && projectId && !item.id.startsWith('tmp-') && (
+            <Link
+              className="ui-focus mt-2 flex min-h-6 w-fit items-center rounded text-xs font-semibold text-ui-accent-soft-fg hover:underline"
+              to={
+                projectPath(projectId, 'project-settings') +
+                '?tab=general&section=system-info&componentId=' +
+                encodeURIComponent(item.id)
+              }
+            >
+              {t('ptp.f.generalDescription')}
+            </Link>
+          )}
         </div>
 
         <section
@@ -338,7 +361,7 @@ function ItemPanel({
           {docs.length === 0 ? (
             <p className="py-1 text-xs text-ui-text-3">{t('ptp.docs.none')}</p>
           ) : (
-            <ul className="space-y-0.5">
+            <ul className="-mx-1 space-y-0.5">
               {docs.map((d) => (
                 <li
                   key={d.id}
@@ -350,9 +373,11 @@ function ItemPanel({
                     to={specDocumentPath(projectId, d.id)}
                     className="ui-focus flex min-w-0 flex-1 items-center gap-2 rounded px-1 py-0.5 text-[13px]"
                   >
-                    <span className="shrink-0 font-mono text-xs text-ui-text-2">{d.code}</span>
+                    <span className="min-w-10 shrink-0 font-mono text-xs text-ui-text-2">
+                      {d.code}
+                    </span>
                     <span className="min-w-0 flex-1 truncate text-ui-text">{d.title}</span>
-                    {d.status && <VocabBadge family="lifecycle" value={d.status} />}
+                    {d.status && <LinkedDocumentStatus status={d.status} />}
                   </Link>
                   {canEdit && (
                     <IconButton
@@ -396,7 +421,7 @@ function ItemPanel({
           {kids.length === 0 ? (
             <p className="py-1 text-xs text-ui-text-3">{t('ptp.kids.none')}</p>
           ) : (
-            <ul className="space-y-0.5">
+            <ul className="-mx-1 space-y-0.5">
               {kids.map((c) => (
                 <li key={c.id}>
                   <button
@@ -404,9 +429,9 @@ function ItemPanel({
                     onClick={() => onSelect?.(c.id)}
                     className="ui-focus flex w-full items-center gap-2 rounded-md px-1 py-0.5 text-left text-[13px] hover:bg-ui-surface-2"
                   >
-                    <span className="shrink-0 font-mono text-xs text-ui-text-2">
-                      {c.partNo || '—'}
-                    </span>
+                    {c.partNo && (
+                      <span className="shrink-0 font-mono text-xs text-ui-text-2">{c.partNo}</span>
+                    )}
                     <span className="min-w-0 flex-1 truncate text-ui-text">{c.name}</span>
                   </button>
                 </li>

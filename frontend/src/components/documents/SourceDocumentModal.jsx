@@ -5,16 +5,19 @@
 //  Dokuman meta bilgisi liste ucundan bulunur (ayri bir uc gerektirmez);
 //  dokuman silinmisse kullaniciya bunu soyler.
 // ============================================================================
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import DocumentPreviewModal from '../common/DocumentPreviewModal.jsx'
 import { listDocuments, downloadDocument } from '../../services/dataService.js'
 import { ConfirmModal } from '../common/ConfirmModal.jsx'
 import { useLang } from '../../context/LanguageContext.jsx'
+import { libraryFile } from '../../utils/libraryFile.js'
 
 export default function SourceDocumentModal({ requirement, projectId, onClose }) {
   const { t } = useLang()
   const [doc, setDoc] = useState(null)
   const [missing, setMissing] = useState(false)
+  // Pencere `doc` değişince dosyayı yeniden okur, bu yüzden nesne sabit kalır.
+  const shown = useMemo(() => doc && libraryFile(doc, t), [doc, t])
 
   useEffect(() => {
     if (!requirement?.sourceDocumentId) return
@@ -51,12 +54,12 @@ export default function SourceDocumentModal({ requirement, projectId, onClose })
       />
     )
   }
-  if (!doc) return null
+  if (!shown) return null
 
   return (
     <DocumentPreviewModal
       open
-      doc={doc}
+      doc={shown}
       projectId={projectId}
       onClose={onClose}
       onDownload={(d) => downloadDocument(projectId, d.id)}

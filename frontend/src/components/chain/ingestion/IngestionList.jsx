@@ -2,7 +2,9 @@
 //  IngestionList.jsx — İçe alma taslakları ve geçmişi (GET /ingestions): devam et / at.
 // ============================================================================
 import { Fragment, useLayoutEffect, useRef, useState } from 'react'
-import { Badge, Button } from '../../ui/index.js'
+import { Badge, Button, EmptyState, Select, SkeletonRows } from '../../ui/index.js'
+import { IconHistory } from '../../common/Icons.jsx'
+import { TH } from '../../common/pageClasses.js'
 import { useLang } from '../../../context/LanguageContext.jsx'
 import * as chain from '../../../services/chainService.js'
 import ReasonModal from '../../common/ReasonModal.jsx'
@@ -56,56 +58,55 @@ export default function IngestionList({ projectId, canIngest, onResume, onOpenDo
   }, [projectId, status, refreshKey, reload])
 
   return (
-    <section
-      aria-labelledby="ing-list-h"
-      className="rounded-lg border border-ui-line bg-ui-surface"
-    >
-      <header className="flex flex-wrap items-center gap-2 border-b border-ui-line px-3 py-2">
-        <h2 id="ing-list-h" className="text-[13px] font-bold text-ui-text">
+    <section aria-labelledby="ing-list-h" className="card overflow-hidden">
+      <header className="flex flex-wrap items-center min-h-11 gap-2 border-b border-ui-line px-4 py-1.5">
+        <h2 id="ing-list-h" className="text-sm font-bold text-ui-text">
           {t('chain.ing.list.title')}
         </h2>
-        <Button size="sm" disabled={rows === null} onClick={() => setReload((n) => n + 1)}>
-          {t('transfer.queryCommit')}
-        </Button>
-        <select
-          value={status}
-          onChange={(e) => setStatus(e.target.value)}
-          aria-label={t('chain.ing.list.status')}
-          className="ui-focus ml-auto h-7 rounded-md border border-ui-field bg-ui-surface px-2 text-[12px] text-ui-text"
-        >
-          <option value="">{t('chain.ing.list.all')}</option>
-          {Object.keys(TONE).map((s) => (
-            <option key={s} value={s}>
-              {t(`chain.ing.status.${s}`)}
-            </option>
-          ))}
-        </select>
+        <div className="ml-auto flex items-center gap-2">
+          <Select
+            value={status}
+            onChange={(e) => setStatus(e.target.value)}
+            aria-label={t('chain.ing.list.status')}
+            className="!w-auto"
+          >
+            <option value="">{t('chain.ing.list.all')}</option>
+            {Object.keys(TONE).map((s) => (
+              <option key={s} value={s}>
+                {t(`chain.ing.status.${s}`)}
+              </option>
+            ))}
+          </Select>
+          <Button disabled={rows === null} onClick={() => setReload((n) => n + 1)}>
+            {t('transfer.queryCommit')}
+          </Button>
+        </div>
       </header>
       <ErrorBanner>{error && chainErrorText(error, t)}</ErrorBanner>
       {rows === null ? (
-        <p className="p-3 text-[13px] text-ui-text-3">{t('chain.loading')}</p>
+        !error && <SkeletonRows rows={3} label={t('chain.loading')} />
       ) : rows.length === 0 ? (
-        <p className="p-4 text-center text-[13px] text-ui-text-3">{t('chain.ing.list.empty')}</p>
+        <EmptyState icon={<IconHistory size={32} />} title={t('chain.ing.list.empty')} />
       ) : (
         <table
           className="w-full border-collapse text-left text-[13px]"
           data-testid="ingestion-list"
         >
-          <thead className="bg-ui-surface-2 text-[11px] font-bold uppercase tracking-wide text-ui-text-3">
+          <thead className="border-b border-ui-line text-xs text-ui-text-2">
             <tr>
-              <th scope="col" className="px-3 py-1">
+              <th scope="col" className={TH}>
                 {t('chain.ing.list.file')}
               </th>
-              <th scope="col" className="px-2 py-1">
+              <th scope="col" className={TH}>
                 {t('chain.ing.list.status')}
               </th>
-              <th scope="col" className="px-2 py-1 text-right">
+              <th scope="col" className={`text-right ${TH}`}>
                 {t('chain.ing.list.counts')}
               </th>
-              <th scope="col" className="px-2 py-1">
+              <th scope="col" className={TH}>
                 {t('chain.ing.list.date')}
               </th>
-              <th scope="col" className="px-2 py-1" />
+              <th scope="col" className={TH} />
             </tr>
           </thead>
           <tbody>
@@ -120,7 +121,7 @@ export default function IngestionList({ projectId, canIngest, onResume, onOpenDo
                     data-testid="ingestion-row"
                     data-status={p.status}
                   >
-                    <td className="px-3 py-1.5">
+                    <td className="px-4 py-2">
                       <span className="font-semibold text-ui-text">{p.sourceFileName}</span>
                       {p.previousDocumentId && (
                         <Badge tone="info" className="ml-2">
@@ -128,12 +129,12 @@ export default function IngestionList({ projectId, canIngest, onResume, onOpenDo
                         </Badge>
                       )}
                     </td>
-                    <td className="px-2 py-1.5">
+                    <td className="px-4 py-2">
                       <Badge tone={s.undoneAt ? 'neutral' : TONE[p.status] || 'neutral'}>
                         {s.undoneAt ? t('importUndo.done') : t(`chain.ing.status.${p.status}`)}
                       </Badge>
                     </td>
-                    <td className="px-2 py-1.5 text-right tabular-nums text-ui-text-2">
+                    <td className="px-4 py-2 text-right tabular-nums text-ui-text-2">
                       {p.status === 'ocr_required'
                         ? '—'
                         : t('chain.ing.list.countsValue', {
@@ -141,16 +142,16 @@ export default function IngestionList({ projectId, canIngest, onResume, onOpenDo
                             und: s.undecided ?? 0,
                           })}
                     </td>
-                    <td className="px-2 py-1.5 text-ui-text-3">
+                    <td className="px-4 py-2 text-ui-text-2">
                       {formatDateTime(p.updatedAt || p.createdAt)}
                     </td>
-                    <td className="px-2 py-1.5 text-right">
+                    <td className="px-4 py-2 text-right">
                       <span className="inline-flex flex-wrap justify-end gap-1">
                         {(p.status === 'draft' || p.status === 'ocr_required') && canIngest && (
                           <>
                             <Button
                               size="sm"
-                              variant="primary"
+                              variant="soft"
                               onClick={() => onResume(p)}
                               data-testid="resume-btn"
                             >

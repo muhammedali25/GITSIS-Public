@@ -60,6 +60,32 @@ export async function recipientAccess(tx, publicationId, ids) {
   return new Set(rows.map((r) => r.userId));
 }
 
+/**
+ * Yayin kapsami dokuman sahibine kapali olan talep hedefleri. db.js suzgeci yalniz istegi yapana bakar.
+ * @param {Array<{ id: string, ownerId: string }>} targets
+ * @returns {Promise<Set<string>>} hedef kimlikleri
+ */
+export async function targetsClosedToOwner(db, targets) {
+  const out = new Set();
+  if (!targets.length) return out;
+  const ids = targets.map((t) => t.id);
+  // Talebin basligi da kapali olabilir (revisionChangeRequest).
+  const bound = await db.$queryRaw`
+    SELECT t.id, b."publicationId" FROM "ChangeRequestTarget" t
+      JOIN "WhatIfPublishedArtifact" b ON b."targetId" = t.id WHERE t.id = ANY(${ids}::text[])
+    UNION SELECT t.id, b."publicationId" FROM "ChangeRequestTarget" t
+      JOIN "WhatIfPublishedArtifact" b ON b."changeRequestId" = t."changeRequestId"
+      JOIN "WhatIfPublicationRef" m ON m."publicationId" = b."publicationId" AND m.kind = 'revisionChangeRequest'
+     WHERE t.id = ANY(${ids}::text[])`;
+  const ownerOf = new Map(targets.map((t) => [t.id, t.ownerId]));
+  for (const publicationId of new Set(bound.map((b) => b.publicationId))) {
+    const own = bound.filter((b) => b.publicationId === publicationId).map((b) => b.id);
+    const readers = await recipientAccess(db, publicationId, [...new Set(own.map((id) => ownerOf.get(id)))]);
+    for (const id of own) if (!readers.has(ownerOf.get(id))) out.add(id);
+  }
+  return out;
+}
+
 export async function visibleTargetProposals(db, pid, targets, actor, level) {
   if (!targets.length) return new Map();
   const ids = targets.map((t) => t.id);

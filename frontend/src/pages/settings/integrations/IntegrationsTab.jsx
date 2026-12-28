@@ -104,7 +104,7 @@ export default function IntegrationsTab() {
           {lead && (
             <div className="ml-auto">
               <Button
-                variant="primary"
+                variant="soft"
                 disabled={st.endpoints.length === 0}
                 onClick={() => setEdit('new')}
                 data-testid="bind-add"
@@ -136,7 +136,7 @@ export default function IntegrationsTab() {
       </section>
 
       {st.bindings.length === 0 ? (
-        <section className="card" data-testid="bind-empty">
+        <section className="card p-5" data-testid="bind-empty">
           <EmptyState title={t('int.bind.empty')} hint={t('int.bind.emptyHint')} />
         </section>
       ) : (

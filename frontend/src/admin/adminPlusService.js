@@ -41,6 +41,8 @@ export const getSystemStatus = (probe = false) =>
   api.get('/admin/system-status', probe ? { probe: 1 } : undefined, { timeout: 30000 })
 export const getBackupInfo = () => api.get('/admin/backup')
 export const runBackupNow = () => api.post('/admin/backup/run', {})
+/** Yedeklerin başka bir sistemle alındığı beyanı (57). */
+export const setExternalBackup = (external) => api.put('/admin/backup/external', { external })
 
 // --- 42: arşiv --------------------------------------------------------------------
 export const archiveProject = (pid, reason) => api.post(`/projects/${pid}/archive`, { reason })
@@ -53,6 +55,11 @@ export const adminUnarchiveProject = (pid, reason) =>
 // --- 43: içerikli kopya --------------------------------------------------------------
 export const cloneProject = (pid, body) =>
   api.post(`/projects/${pid}/clone`, body, { timeout: 600000 })
+
+// --- X23: üyeyi çıkarma ------------------------------------------------------------------
+/** Gövde {confirm: true, replacementId?}: açık iş onayı. Onaysız istek 409 MEMBER_HAS_OPEN_WORK döner. */
+export const removeProjectMember = (pid, userId, body) =>
+  api.del(`/projects/${pid}/members/${userId}`, body)
 
 // --- 44: çöp kutusu toplu ----------------------------------------------------------------
 export const trashBulk = (pid, body) =>
@@ -74,6 +81,7 @@ const PLUS_CODES = [
   'BACKUP_RUNNING',
   'CONFIRM_COUNT_MISMATCH',
   'PROJECT_LEAD_REQUIRED',
+  'RESET_REQUEST_CLOSED',
 ]
 /** Bu alanın kodları kendi anahtarlarıyla (ap.err.*); diğerleri ortak errorText ile çevrilir. */
 export function plusErrorText(err, t, fallback = '') {

@@ -7,24 +7,24 @@
 //  ec.sx.*     Şüpheli bağlar: nedenin satır içi farkı
 export const EKSIK_C_STRINGS = {
   tr: {
-    'ec.gap.noParent': 'Üst bağı yok',
-    'ec.gap.noChild': 'Alt bağı yok',
+    'ec.gap.noParent': 'Üst bağlantısı yok',
+    'ec.gap.noChild': 'Alt bağlantısı yok',
     'ec.gap.noTest': 'Testi yok',
 
     'ec.lw.gap': 'Eksik: {gap}',
-    'ec.lw.backMatrix': 'Matrise dön',
+    'ec.lw.backMatrix': 'Tabloya dön',
     'ec.lw.backReport': 'Rapora dön',
-    'ec.lw.gapFilter': '{pane}: eksik bağ süzgeci',
-    'ec.lw.gapAll': 'Tüm öğeler',
+    'ec.lw.gapFilter': '{pane}: eksik bağlantı süzgeci',
+    'ec.lw.gapAll': 'Tüm maddeler',
     // Var olan anahtarın metni değişir (U15: eski "Yalnız bağsız").
-    'lw.pane.unlinked': 'Hiç bağı olmayanlar',
-    'ec.lw.gap.noParent': 'Üst bağı yok',
+    'lw.pane.unlinked': 'Hiç bağlantısı olmayanlar',
+    'ec.lw.gap.noParent': 'Üst bağlantısı yok',
     'ec.lw.gap.noTest': 'Testi yok',
 
     'ec.orph.th.action': 'Eylem',
     'ec.orph.open': '{code} maddesini aç',
-    'ec.orph.link': 'Bağ kur',
-    'ec.orph.linkHint': '{code} için bağ kur',
+    'ec.orph.link': 'Bağlantı kur',
+    'ec.orph.linkHint': '{code} için bağlantı kur',
     'ec.orph.shown': '{n} / {total} satır gösteriliyor.',
     'ec.orph.more': 'Daha fazla göster',
 
@@ -33,14 +33,14 @@ export const EKSIK_C_STRINGS = {
     'ec.trace.upTerm': 'Atandığı gereksinimler',
     'ec.trace.down': 'Onu karşılayan alt gereksinimler',
     'ec.trace.tests': 'Doğrulayan testler',
-    'ec.trace.suspectReview': '{code} ile şüpheli bağı gözden geçirin',
-    'ec.trace.addParent': 'Üst bağı yok: üst bağ ekleyin',
-    'ec.trace.addTest': 'Testi yok: test bağı ekleyin',
+    'ec.trace.suspectReview': '{code} ile şüpheli bağlantıyı gözden geçirin',
+    'ec.trace.addParent': 'Üst bağlantısı yok: üst bağlantı ekleyin',
+    'ec.trace.addTest': 'Testi yok: test bağlantısı ekleyin',
 
-    'ec.link.created': 'Bağ kuruldu: {from} → {to}',
+    'ec.link.created': 'Bağlantı kuruldu: {from} → {to}',
     'ec.link.undo': 'Geri al',
-    'ec.link.undoAria': '{from} → {to} bağını geri alın',
-    'ec.link.undone': 'Bağ geri alındı.',
+    'ec.link.undoAria': '{from} → {to} bağlantısını geri alın',
+    'ec.link.undone': 'Bağlantı geri alındı.',
     'ec.link.undoReason': 'Geri alındı',
     'ec.link.keys': 'Enter ilk eşleşmeyi seçer, Ctrl+Enter bağlar.',
 
@@ -54,7 +54,7 @@ export const EKSIK_C_STRINGS = {
     'ec.gap.noTest': 'No test',
 
     'ec.lw.gap': 'Missing: {gap}',
-    'ec.lw.backMatrix': 'Back to the matrix',
+    'ec.lw.backMatrix': 'Back to the table',
     'ec.lw.backReport': 'Back to the report',
     'ec.lw.gapFilter': '{pane}: missing link filter',
     'ec.lw.gapAll': 'All items',

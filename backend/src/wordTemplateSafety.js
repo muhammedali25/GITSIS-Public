@@ -1,7 +1,7 @@
 // Template parts are copied into a deliverable. Inspect resolved XML names and decoded
 // attributes, including parts that the placeholder writer itself never edits.
 import { posix } from 'node:path';
-import { attribute, elementText, readDocxXml } from './docxSafePackage.js';
+import { attribute, elementText, readDocxXml, unusedOleDefault } from './docxSafePackage.js';
 
 const office = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const mainMime = 'application/vnd.openxmlformats-officedocument.wordprocessingml.';
@@ -147,9 +147,10 @@ export function inspectTemplateParts(pkg, report, parsePlaceholder) {
       }
       if (part === '[Content_Types].xml') {
         if (root.name !== 'types:Types' || !/<Types\b/.test(xml)) invalid();
+        const inert = unusedOleDefault(root, pkg.names);
         for (const row of root.children) {
           const type = attribute(row, 'ContentType') || '';
-          if (/vba|macroEnabled|activeX|oleObject|svg/i.test(type)) unsupported();
+          if (/vba|macroEnabled|activeX|oleObject|svg/i.test(type) && !inert(row)) unsupported();
           if (attribute(row, 'PartName') === '/word/document.xml') {
             if (![mainMime + 'document.main+xml', mainMime + 'template.main+xml'].includes(type)) invalid();
             report.isTemplateFile = type === mainMime + 'template.main+xml';

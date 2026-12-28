@@ -44,6 +44,7 @@ export const RUN_RESULTS = Object.values(RUN_RESULT);
 // Adim bazli sonuc: kosum sonucuna ek olarak 'Not Run' (adim atlandi).
 export const STEP_RESULTS = [...RUN_RESULTS, 'Not Run'];
 export const VERIFICATION_STATUS = {
+  PROVISIONAL: 'Provisional',
   NOT_RUN: 'Not Run',
   PASSED: 'Passed',
   FAILED: 'Failed',

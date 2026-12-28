@@ -83,7 +83,7 @@ import { lockMap, assertEditableMany } from './editLocks.js';
 import { richContentForm } from './richText.js';
 import { currentClearance } from './access.js';
 import { cleanRichText } from './sanitize.js';
-import { checkWellFormed } from './xmlCheck.js';
+import { toXhtml } from './reqifExporter.js';
 import { createZip } from './zipUtil.js';
 
 const SYSTEM = 'doors';
@@ -161,12 +161,12 @@ export function normalizeProfileContent(raw, model = currentModel()) {
   const itemType = (v, label) => {
     const t = str(v, label, 120);
     if (t !== undefined && !types.includes(t))
-      throw bad(`${label}: bilinmeyen gereksinim tipi "${t}".`, 400, 'INVALID_PROFILE');
+      throw bad(`${label}: bilinmeyen gereksinim türü "${t}".`, 400, 'INVALID_PROFILE');
     return t;
   };
   const out = { defaultItemType: itemType(raw.defaultItemType, 'defaultItemType') || null };
   if (raw.modules?.length > 200 || raw.attributes?.length > 300 || raw.relations?.length > 100)
-    throw bad('Profil en fazla 200 modül, 300 alan ve 100 bağ kuralı içerebilir.', 400, 'INVALID_PROFILE');
+    throw bad('Profil en fazla 200 modül, 300 alan ve 100 bağlantı kuralı içerebilir.', 400, 'INVALID_PROFILE');
   if (raw.modules !== undefined && !Array.isArray(raw.modules))
     throw bad('modules dizi olmalı.', 400, 'INVALID_PROFILE');
   out.modules = (raw.modules || []).slice(0, 200).map((m, i) => {
@@ -202,7 +202,7 @@ export function normalizeProfileContent(raw, model = currentModel()) {
     const doors = str(r.doors, `relations[${i}].doors`, 200, { required: true });
     const linkType = str(r.linkType, `relations[${i}].linkType`, 120, { required: true });
     if (!model.linkTypeKeys().includes(linkType))
-      throw bad(`relations[${i}].linkType bilinmeyen bağ tipi: ${linkType}.`, 400, 'INVALID_PROFILE');
+      throw bad(`relations[${i}].linkType bilinmeyen bağlantı türü: ${linkType}.`, 400, 'INVALID_PROFILE');
     const upper = r.upper === undefined ? 'target' : r.upper;
     if (!['target', 'source'].includes(upper))
       throw bad(`relations[${i}].upper target | source olmalı.`, 400, 'INVALID_PROFILE');
@@ -213,7 +213,7 @@ export function normalizeProfileContent(raw, model = currentModel()) {
     new Set(out.modules.map((x) => lc(x.match))).size !== out.modules.length ||
     new Set(out.relations.map((x) => lc(x.doors))).size !== out.relations.length
   )
-    throw bad('Modül veya bağ tipi birden fazla kurala eşlenmiş.', 400, 'INVALID_PROFILE');
+    throw bad('Modül veya bağlantı türü birden fazla kurala eşlenmiş.', 400, 'INVALID_PROFILE');
   if (!isObj(csv)) throw bad('csv nesne olmalı.', 400, 'INVALID_PROFILE');
   out.csv = {
     identityColumn: str(csv.identityColumn, 'csv.identityColumn', 200) || 'Absolute Number',
@@ -1109,7 +1109,7 @@ async function applyRelations(req, pid, profile, parsed, batchTag, accepted) {
             if (previousIds.length > 1 || previousIds.some((r) => r.entityId !== current?.id)) throw identityConflict();
             if (previousIds.length) return false;
           }
-          if (from.locked || to.locked) throw bad('Bağ ucu kilitli.', 409, 'APPROVAL_LOCKED');
+          if (from.locked || to.locked) throw bad('Bağlantı ucu kilitli.', 409, 'APPROVAL_LOCKED');
           await assertEditableMany(tx, 'requirement', [fromId, toId], actorOf(fresh));
           for (const id of [fromId, toId]) await assertQdmsItemEdit(tx, pid, 'requirement', id, fresh);
           const link = current || (await ops.createTx(tx, pid, pair, { ...prepared, fromR, toR }, actorOf(fresh)));
@@ -1135,7 +1135,7 @@ async function applyRelations(req, pid, profile, parsed, batchTag, accepted) {
             entityId: link.id,
             actor: actorOf(req),
             newValue: auditValue({ relationId: rel.relationId, group: g?.name || null }),
-            message: `DOORS bağ kimliği eşlendi: ${rel.relationId} ${batchTag}`,
+            message: `DOORS bağlantı kimliği eşlendi: ${rel.relationId} ${batchTag}`,
           });
           return !current;
         }),
@@ -1148,7 +1148,7 @@ async function applyRelations(req, pid, profile, parsed, batchTag, accepted) {
         res.errors.push({
           relationId: rel.relationId,
           code: e.status < 500 ? e.code || 'ERROR' : 'ERROR',
-          message: 'Bağ veya kimlik eklenemedi. Uçları, yönü ve yetkinizi denetleyin.',
+          message: 'Bağlantı veya kimlik eklenemedi. Uçları, yönü ve yetkinizi denetleyin.',
         });
     }
   }
@@ -1374,28 +1374,6 @@ const escText = (s) =>
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;');
-
-/** Temizlenmiş HTML → iyi biçimli xhtml:div. Başarısız dönüşümü reddet. */
-export function toXhtml(html, imagePaths) {
-  let x = cleanRichText(html || '').replace(INVALID_XML, '');
-  if (imagePaths) {
-    x = x.replace(/<img\b[^<>]*>/gi, (tag) =>
-      tag.replace(/data-file-id="([0-9a-f-]{36})"/gi, (_, id) => {
-        const name = imagePaths.get(id.toLowerCase());
-        if (!name) throw bad('Görsel paketlenemedi.', 400, 'REQIF_MEDIA_INVALID');
-        return `src="${escAttr(name)}"`;
-      }),
-    );
-  }
-  if ((String(html || '').match(/<img\b/gi) || []).length !== (x.match(/<img\b/gi) || []).length)
-    throw bad('Görsel paketlenemedi.', 400, 'REQIF_MEDIA_INVALID');
-  x = x.replace(/&nbsp;/g, '&#160;').replace(/&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-f]+);)/gi, '&amp;');
-  x = x.replace(/<(br|hr|img|col)(\s[^>]*?)?\s*\/?>/gi, (_m, t, a = '') => `<${t}${a || ''}/>`);
-  x = x.replace(/<(\/?)([a-zA-Z][a-zA-Z0-9]*)(?=[\s/>])/g, '<$1xhtml:$2');
-  const wrapped = `<xhtml:div>${x}</xhtml:div>`;
-  if (checkWellFormed(`<r xmlns:xhtml="http://www.w3.org/1999/xhtml">${wrapped}</r>`).ok) return wrapped;
-  throw bad('Zengin metin XHTML olarak yazılamadı. Kaynak biçimini denetleyin.', 400, 'INVALID_FORMAT');
-}
 
 /** Saf yazici: DOORS ReqIF (modul basina SPECIFICATION, bag modulu basina RELATION-GROUP). */
 export function buildDoorsReqif({ title, now = new Date(), attrs, specs, relations, groups }) {
@@ -1629,7 +1607,8 @@ async function exportDoors(req, pid, profile, q) {
         take: REIMPORT_MAX_ROWS + 1,
       })
     : [];
-  if (links.length > REIMPORT_MAX_ROWS) throw bad('Çok fazla bağ var. Modülleri ayrı aktarın.', 413, 'TOO_MANY_ROWS');
+  if (links.length > REIMPORT_MAX_ROWS)
+    throw bad('Çok fazla bağlantı var. Modülleri ayrı aktarın.', 413, 'TOO_MANY_ROWS');
   const linkIds = new Map();
   const bindings = await prisma.externalIdentity.findMany({
     where: { projectId: pid, system: SYSTEM, entityType: 'link', entityId: { in: links.map((l) => l.id) } },
@@ -1649,7 +1628,7 @@ async function exportDoors(req, pid, profile, q) {
     if (matches.length > 1) throw identityConflict();
     const rule = matches[0];
     if (!rule && !idn)
-      throw bad('Eşlenmemiş bağ tipi var. Profilin bağ eşlemelerini tamamlayın.', 400, 'INVALID_PROFILE');
+      throw bad('Eşlenmemiş bağlantı türü var. Profilin bağlantı eşlemelerini tamamlayın.', 400, 'INVALID_PROFILE');
     const upper = idn?.meta?.upper || rule?.upper || 'target';
     const [srcReq, tgtReq] = upper === 'target' ? [l.toId, l.fromId] : [l.fromId, l.toId];
     const s = objOfReq.get(srcReq);
@@ -1689,7 +1668,7 @@ async function exportDoors(req, pid, profile, q) {
         objects: reqIds.length,
         relations: relations.length,
       }),
-      message: `DOORS'a dışa aktarma (${profile.key}): ${reqIds.length} nesne, ${relations.length} bağ.`,
+      message: `DOORS'a dışa aktarma (${profile.key}): ${reqIds.length} nesne, ${relations.length} bağlantı.`,
     }),
   );
   return { xml, images, objects: reqIds.length, relations: relations.length };

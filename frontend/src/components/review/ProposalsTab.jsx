@@ -44,7 +44,10 @@ export function ProposalCard({
   const open = p.status === 'open'
   const hasAppliedDiff = p.status === 'partially_accepted' && p.appliedDiff
   const hasRichDiff =
-    p.diff?.tables?.length > 0 || p.diff?.formattingOnly || p.diff?.tableComparisonIncomplete
+    p.diff?.tables?.length > 0 ||
+    p.diff?.formattingOnly ||
+    p.diff?.structureChanged ||
+    p.diff?.tableComparisonIncomplete
   const label =
     fieldLabel ||
     t(`review.proposal.field.${p.field.startsWith('attributes.') ? 'attr' : p.field}`, {
@@ -128,7 +131,7 @@ export function ProposalCard({
             <>
               <Button
                 size="sm"
-                variant="primary"
+                variant="soft"
                 disabled={busy}
                 onClick={() => onAction('accept', p)}
                 data-testid={`proposal-accept-${p.id}`}
@@ -272,12 +275,7 @@ export default function ProposalsTab({
     <div className="space-y-3" data-testid="proposals-tab">
       <div className="flex flex-wrap items-center gap-2">
         {canPropose && (
-          <Button
-            size="sm"
-            variant="primary"
-            onClick={() => setEditor({})}
-            data-testid="proposal-new"
-          >
+          <Button size="sm" variant="soft" onClick={() => setEditor({})} data-testid="proposal-new">
             {t('review.proposal.new')}
           </Button>
         )}

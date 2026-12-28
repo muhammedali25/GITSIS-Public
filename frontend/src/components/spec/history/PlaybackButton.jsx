@@ -4,18 +4,11 @@ import { prefersReducedMotion } from '../../../utils/motion.js'
 import './versionMotion.css'
 
 export default function PlaybackButton({ playback }) {
-  const { lang } = useLang()
-  const en = lang === 'en'
+  const { t } = useLang()
   const countId = useId()
   const { available, button, playing, toggle, index, total, duration } = playback
   if (!available) return null
-  const label = playing
-    ? en
-      ? 'Pause Playback'
-      : 'Oynatmayı Duraklat'
-    : en
-      ? 'Play Saved Changes'
-      : 'Kayıtlı Değişiklikleri Oynat'
+  const label = playing ? t('spec.s.pausePlayback') : t('spec.s.playSavedChanges')
   return (
     <button
       type="button"
@@ -30,7 +23,7 @@ export default function PlaybackButton({ playback }) {
         <path d={playing ? 'M2 1h3v10H2zM7 1h3v10H7z' : 'M2 1l9 5-9 5z'} />
       </svg>
       <span className="hidden min-w-16 sm:inline">
-        {playing ? (en ? 'Pause' : 'Duraklat') : en ? 'Play' : 'Oynat'}
+        {playing ? t('spec.s.pause') : t('spec.s.play')}
       </span>
       <span
         id={countId}

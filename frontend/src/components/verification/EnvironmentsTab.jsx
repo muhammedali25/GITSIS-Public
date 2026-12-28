@@ -62,9 +62,6 @@ function EnvDialog({ env, onClose, onSaved }) {
       title={env?.id ? t('s10.env.edit') : t('s10.env.new')}
       footer={
         <>
-          <Button onClick={onClose} disabled={busy}>
-            {t('form.cancel')}
-          </Button>
           <Button
             variant="primary"
             onClick={submit}
@@ -73,6 +70,9 @@ function EnvDialog({ env, onClose, onSaved }) {
             data-testid="env-save"
           >
             {t('s10.env.save')}
+          </Button>
+          <Button onClick={onClose} disabled={busy}>
+            {t('form.cancel')}
           </Button>
         </>
       }

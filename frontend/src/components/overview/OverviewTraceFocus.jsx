@@ -3,6 +3,7 @@ import { useApp } from '../../context/AppContext.jsx'
 import { useLang } from '../../context/LanguageContext.jsx'
 import useReadAccessScope from '../../hooks/useReadAccessScope.js'
 import { resultLink } from '../../utils/searchUtils.js'
+import { foldLoose } from '../../utils/search.js'
 import { LINK_TYPE } from '../../utils/constants.js'
 
 export function traceFocusRows(requirements, tests, links, sourceId) {
@@ -37,7 +38,7 @@ function TraceContents({ requirements, testCases, links, onNavigate }) {
     [requirements, testCases, links, sourceId],
   )
   const matches = requirements.filter((r) =>
-    `${r.text_id} ${r.title || ''}`.toLocaleLowerCase().includes(query.toLocaleLowerCase()),
+    foldLoose(`${r.text_id} ${r.title || ''}`).includes(foldLoose(query)),
   )
   const highlighted = new Set([focusId || sourceId])
   for (const edge of rows.edges) {

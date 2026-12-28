@@ -1,4 +1,3 @@
-import HeadingHelp from '../components/common/HeadingHelp.jsx'
 // ============================================================================
 //  ExternalSystemsPage.jsx — Yönetim konsolu "Dış bağlantılar" (Adım 11, 18 §3, §11): OpenProject uçlarının
 //  listesi (köken, etkin gizlilik tavanı, anahtar var / yok, son sınama, kuyruk sayaçları, bağlı proje),
@@ -8,7 +7,11 @@ import HeadingHelp from '../components/common/HeadingHelp.jsx'
 // ============================================================================
 import { useCallback, useEffect, useState } from 'react'
 import { useLang } from '../context/LanguageContext.jsx'
-import { Badge, Button, EmptyState } from '../components/ui/index.js'
+import { ADMIN_ICONS, BAR_ICONS } from '../components/common/actionIcons.js'
+import { IconTrash } from '../components/common/Icons.jsx'
+import { Badge, EmptyState } from '../components/ui/index.js'
+import { AdminAction, AdminCount, AdminLoading, AdminNote, RowButton } from './AdminParts.jsx'
+import { IconPlug, IconPower } from './adminGlyphs.jsx'
 import ReasonModal from '../components/common/ReasonModal.jsx'
 import ExternalEndpointForm from './ExternalEndpointForm.jsx'
 import {
@@ -22,29 +25,26 @@ import { formatDateTime } from '../utils/format.js'
 import { clearanceDisplay } from '../utils/clearance.js'
 
 const JOB_KEYS = ['pending', 'running', 'done', 'dead']
+const FACT_ID = {
+  origin: 'ep-origin',
+  effectiveCeiling: 'ep-ceiling',
+  lastTest: 'ep-last-test',
+  bindings: 'ep-bindings',
+  queue: 'ep-jobs',
+}
 
 function TestResult({ r, t }) {
   if (!r) return null
   return r.ok ? (
-    <p
-      role="status"
-      className="mt-2 rounded-md border border-ui-ok/40 bg-ui-ok-bg px-3 py-1.5 text-[13px] text-ui-ok"
-      data-testid="ep-test-ok"
-    >
-      <span aria-hidden="true">✓ </span>
+    <AdminNote tone="ok" inline role="status" data-testid="ep-test-ok">
       {t('int.test.ok')}
       {r.user ? ` — ${t('int.test.user', { name: r.user })}` : ''}
-    </p>
+    </AdminNote>
   ) : (
-    <p
-      role="alert"
-      className="mt-2 rounded-md border border-ui-err/40 bg-ui-err-bg px-3 py-1.5 text-[13px] text-ui-err"
-      data-testid="ep-test-fail"
-    >
-      <span aria-hidden="true">✕ </span>
+    <AdminNote tone="err" inline role="alert" data-testid="ep-test-fail">
       {t('int.test.fail')}: {r.message}
-      {r.code && <span className="ml-1 font-mono text-xs">({r.code})</span>}
-    </p>
+      {r.code && ` (${r.code})`}
+    </AdminNote>
   )
 }
 
@@ -95,184 +95,158 @@ export default function ExternalSystemsPage() {
     load()
   }
 
-  if (st.loading) return <p className="text-sm text-slate-500">{t('app.loading')}</p>
+  if (st.loading) return <AdminLoading text={t('app.loading')} />
   if (st.error)
     return (
-      <p role="alert" className="text-sm text-rose-600" data-testid="ext-error">
+      <AdminNote tone="err" role="alert" data-testid="ext-error">
         {st.error}
-      </p>
+      </AdminNote>
     )
   const { data } = st
   const rows = data?.data || []
 
   return (
-    <div className="mx-auto max-w-5xl space-y-4" data-testid="external-systems-page">
-      <section className="card p-4 space-y-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <HeadingHelp title={t('int.ext.title')} help={t('int.ext.intro')}>
-            <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-              {t('int.ext.title')}
-            </h2>
-          </HeadingHelp>
-          <Badge tone="info" data-testid="ext-ceiling">
-            {t('int.ext.ceiling', { level: clearanceDisplay(data.installationMaxClearance, t) })}
-          </Badge>
-          <div className="ml-auto">
-            <Button variant="primary" onClick={() => setEdit('new')} data-testid="ext-add">
-              {t('int.ext.add')}
-            </Button>
-          </div>
-        </div>
-        {data.disabled && (
-          <p
-            role="alert"
-            className="rounded-md border border-ui-err/50 bg-ui-err-bg px-3 py-2 text-[13px] font-semibold text-ui-err"
-            data-testid="ext-disabled"
-          >
-            <span aria-hidden="true">⚠ </span>
-            {t('int.ext.disabled')}
-          </p>
-        )}
-        {notice && (
-          <p
-            role="status"
-            className="text-[13px] font-medium text-emerald-700 dark:text-emerald-300"
-            data-testid="ext-notice"
-          >
-            {notice}
-          </p>
-        )}
-        {error && (
-          <p
-            role="alert"
-            className="text-[13px] font-medium text-rose-600"
-            data-testid="ext-op-error"
-          >
-            {error}
-          </p>
-        )}
-      </section>
+    <div className="gx-admin-page" data-testid="external-systems-page">
+      <AdminCount unit="adp.count.links" total={rows.length} />
+      <AdminAction onClick={() => setEdit('new')} data-testid="ext-add">
+        {t('int.ext.add')}
+      </AdminAction>
+      {data.disabled && (
+        <AdminNote tone="err" role="alert" data-testid="ext-disabled">
+          {t('int.ext.disabled')}
+        </AdminNote>
+      )}
+      {notice && (
+        <AdminNote tone="ok" role="status" data-testid="ext-notice">
+          {notice}
+        </AdminNote>
+      )}
+      {error && (
+        <AdminNote tone="err" role="alert" data-testid="ext-op-error">
+          {error}
+        </AdminNote>
+      )}
+      <AdminNote tone="info" data-testid="ext-ceiling">
+        {t('int.ext.ceiling', { level: clearanceDisplay(data.installationMaxClearance, t) })}
+      </AdminNote>
 
       {rows.length === 0 ? (
-        <section className="card" data-testid="ext-empty">
-          <EmptyState title={t('int.ext.empty')} hint={t('int.ext.emptyHint')} />
+        <section className="card flex flex-1 items-center justify-center" data-testid="ext-empty">
+          <EmptyState
+            icon={<ADMIN_ICONS.integrations size={32} />}
+            title={t('int.ext.empty')}
+            hint={<span data-testid="ext-purpose">{t('int.ext.purpose')}</span>}
+          />
         </section>
       ) : (
-        <ul className="space-y-3" aria-label={t('int.ext.list')}>
+        <ul className="card shrink-0 divide-y divide-ui-line" aria-label={t('int.ext.list')}>
           {rows.map((ep) => {
             const tr = tests[ep.id]
-            const warnClearance = ep.effectiveMaxClearance < ep.maxClearance
-            return (
-              <li key={ep.id} className="card p-4 space-y-2" data-testid="ep-row" data-id={ep.id}>
-                <div className="flex flex-wrap items-center gap-2">
-                  <h3 className="min-w-0 truncate text-sm font-bold text-slate-900 dark:text-white">
-                    {ep.name}
-                  </h3>
-                  <Badge tone="neutral">OpenProject</Badge>
-                  <Badge
-                    tone={ep.isActive ? 'ok' : 'neutral'}
-                    glyph={ep.isActive ? '●' : '○'}
-                    data-testid="ep-active-badge"
-                  >
-                    {ep.isActive ? t('int.ep.stateActive') : t('int.ep.statePassive')}
-                  </Badge>
-                  {ep.allowHttp && (
-                    <Badge tone="err" glyph="⚠" data-testid="ep-http-badge">
-                      {t('int.ep.httpBadge')}
-                    </Badge>
+            const facts = [
+              ['origin', originOf(ep.baseUrl) || ep.baseUrl],
+              [
+                'effectiveCeiling',
+                <>
+                  {clearanceDisplay(ep.effectiveMaxClearance, t)}
+                  {ep.effectiveMaxClearance < ep.maxClearance && (
+                    <span className="block text-xs text-ui-text-3">
+                      {t('int.ep.ceilingCapped', { n: clearanceDisplay(ep.maxClearance, t) })}
+                    </span>
                   )}
-                  <Badge
-                    tone={ep.hasCredential ? 'ok' : 'warn'}
-                    glyph={ep.hasCredential ? '✓' : '!'}
-                    data-testid="ep-credential-badge"
+                </>,
+              ],
+              [
+                'lastTest',
+                ep.lastTestAt
+                  ? `${ep.lastTestOk ? t('int.ep.testOk') : t('int.ep.testFailed')} · ${formatDateTime(ep.lastTestAt)}`
+                  : t('int.ep.neverTested'),
+              ],
+              ['bindings', ep.bindings ?? 0],
+              [
+                'queue',
+                JOB_KEYS.map((k, i) => (
+                  <span
+                    key={k}
+                    className={k === 'dead' && ep.jobs?.[k] ? 'text-ui-err' : undefined}
                   >
-                    {ep.hasCredential
-                      ? t('int.ep.credentialSaved')
-                      : t('int.ep.credentialNoneShort')}
-                  </Badge>
-                  {ep.hasCaPem && <Badge tone="info">{t('int.ep.caSaved')}</Badge>}
+                    {i > 0 && ' · '}
+                    <span className="whitespace-nowrap">
+                      {t(`int.job.status.${k}`)}: {ep.jobs?.[k] ?? 0}
+                    </span>
+                  </span>
+                )),
+              ],
+            ]
+            return (
+              <li key={ep.id} className="space-y-3 p-4" data-testid="ep-row" data-id={ep.id}>
+                <div className="flex min-h-8 items-center gap-3">
+                  <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
+                    <h3 className="min-w-0 text-sm font-bold text-ui-text">{ep.name}</h3>
+                    {ep.isActive ? (
+                      <span className="text-[13px] text-ui-text-2" data-testid="ep-active-badge">
+                        {t('int.ep.stateActive')}
+                      </span>
+                    ) : (
+                      <Badge data-testid="ep-active-badge">{t('int.ep.statePassive')}</Badge>
+                    )}
+                    {ep.hasCredential ? (
+                      <span
+                        className="text-[13px] text-ui-text-2"
+                        data-testid="ep-credential-badge"
+                      >
+                        {t('int.ep.credentialSaved')}
+                      </span>
+                    ) : (
+                      <Badge tone="warn" data-testid="ep-credential-badge">
+                        {t('int.ep.credentialNoneShort')}
+                      </Badge>
+                    )}
+                    {ep.hasCaPem && (
+                      <span className="text-[13px] text-ui-text-2">{t('int.ep.caSaved')}</span>
+                    )}
+                    {ep.allowHttp && (
+                      <Badge tone="err" data-testid="ep-http-badge">
+                        {t('int.ep.httpBadge')}
+                      </Badge>
+                    )}
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1 max-sm:flex-wrap">
+                    {[
+                      ['test', IconPlug, 'test', () => runTest(ep)],
+                      ['edit', BAR_ICONS.edit, 'edit', () => setEdit(ep)],
+                      [
+                        'toggle',
+                        IconPower,
+                        ep.isActive ? 'deactivate' : 'activate',
+                        () => setToggle(ep),
+                      ],
+                      ['delete', IconTrash, 'delete', () => setDel(ep)],
+                    ].map(([key, icon, label, run]) => (
+                      <RowButton
+                        key={key}
+                        icon={icon}
+                        label={t(`int.ep.${label}`)}
+                        name={ep.name}
+                        disabled={key === 'test' && tr === 'busy'}
+                        onClick={run}
+                        data-testid={`ep-${key}`}
+                      />
+                    ))}
+                  </div>
                 </div>
-                <dl className="grid gap-x-4 gap-y-1 text-[13px] sm:grid-cols-2">
-                  <div className="flex gap-1">
-                    <dt className="font-semibold text-slate-600 dark:text-slate-300">
-                      {t('int.ep.origin')}:
-                    </dt>
-                    <dd className="min-w-0 break-all font-mono text-[12px]" data-testid="ep-origin">
-                      {originOf(ep.baseUrl) || ep.baseUrl}
-                    </dd>
-                  </div>
-                  <div className="flex gap-1">
-                    <dt className="font-semibold text-slate-600 dark:text-slate-300">
-                      {t('int.ep.effectiveCeiling')}:
-                    </dt>
-                    <dd data-testid="ep-ceiling">
-                      {clearanceDisplay(ep.effectiveMaxClearance, t)}
-                      {warnClearance && (
-                        <span className="ml-1 text-[12px] text-ui-warn">
-                          ({t('int.ep.ceilingCapped', { n: clearanceDisplay(ep.maxClearance, t) })})
-                        </span>
-                      )}
-                    </dd>
-                  </div>
-                  <div className="flex gap-1">
-                    <dt className="font-semibold text-slate-600 dark:text-slate-300">
-                      {t('int.ep.lastTest')}:
-                    </dt>
-                    <dd data-testid="ep-last-test">
-                      {ep.lastTestAt ? (
-                        <>
-                          <span aria-hidden="true">{ep.lastTestOk ? '✓ ' : '✕ '}</span>
-                          {ep.lastTestOk ? t('int.ep.testOk') : t('int.ep.testFailed')} ·{' '}
-                          {formatDateTime(ep.lastTestAt)}
-                        </>
-                      ) : (
-                        t('int.ep.neverTested')
-                      )}
-                    </dd>
-                  </div>
-                  <div className="flex gap-1">
-                    <dt className="font-semibold text-slate-600 dark:text-slate-300">
-                      {t('int.ep.bindings')}:
-                    </dt>
-                    <dd data-testid="ep-bindings">{ep.bindings ?? 0}</dd>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-1 sm:col-span-2">
-                    <dt className="font-semibold text-slate-600 dark:text-slate-300">
-                      {t('int.ep.queue')}:
-                    </dt>
-                    <dd className="flex flex-wrap gap-1" data-testid="ep-jobs">
-                      {JOB_KEYS.map((k) => (
-                        <Badge key={k} tone={k === 'dead' && ep.jobs?.[k] ? 'err' : 'neutral'}>
-                          {t(`int.job.status.${k}`)}: {ep.jobs?.[k] ?? 0}
-                        </Badge>
-                      ))}
-                    </dd>
-                  </div>
+                <dl className="grid gap-x-4 gap-y-3 text-[13px] sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-[repeat(3,minmax(0,1fr))_5rem_21rem]">
+                  {facts.map(([key, value]) => (
+                    <div key={key} className="min-w-0">
+                      <dt className="text-xs text-ui-text-3">{t(`int.ep.${key}`)}</dt>
+                      <dd
+                        className="mt-1 tabular-nums text-ui-text [overflow-wrap:anywhere]"
+                        data-testid={FACT_ID[key]}
+                      >
+                        {value}
+                      </dd>
+                    </div>
+                  ))}
                 </dl>
-                <div className="flex flex-wrap gap-2 pt-1">
-                  <Button
-                    size="sm"
-                    onClick={() => runTest(ep)}
-                    loading={tr === 'busy'}
-                    data-testid="ep-test"
-                  >
-                    {t('int.ep.test')}
-                  </Button>
-                  <Button size="sm" onClick={() => setEdit(ep)} data-testid="ep-edit">
-                    {t('int.ep.edit')}
-                  </Button>
-                  <Button size="sm" onClick={() => setToggle(ep)} data-testid="ep-toggle">
-                    {ep.isActive ? t('int.ep.deactivate') : t('int.ep.activate')}
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="danger"
-                    onClick={() => setDel(ep)}
-                    data-testid="ep-delete"
-                  >
-                    {t('int.ep.delete')}
-                  </Button>
-                </div>
                 {tr && tr !== 'busy' && <TestResult r={tr} t={t} />}
               </li>
             )

@@ -4,6 +4,8 @@
 //  JSON içe aktarma, silme (gerekçeli) ve seçili kural seti için düzenle + dene çalışma alanı.
 //  Yetki: ingest_document (okuma: her üye). Sözleşme: 13 §5.
 // ============================================================================
+import { FILL_PAGE, FILL_SCROLL } from '../../components/common/pageClasses.js'
+import { BAR_ICONS } from '../../components/common/actionIcons.js'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useAuth } from '../../context/AuthContext.jsx'
 import { useLang } from '../../context/LanguageContext.jsx'
@@ -124,7 +126,7 @@ export default function CaptureRulesPage() {
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col" data-testid="capture-rules-page">
+    <div className={`flex min-h-0 flex-1 flex-col ${FILL_PAGE}`} data-testid="capture-rules-page">
       <ImportFlowBar flow="captureRules" />
       <ChainPageHeader
         title={t('tpl.cap.title')}
@@ -144,23 +146,33 @@ export default function CaptureRulesPage() {
                   e.target.value = ''
                 }}
               />
-              <Button size="sm" onClick={() => fileRef.current?.click()} data-testid="list-import">
+              <Button
+                size="sm"
+                onClick={() => fileRef.current?.click()}
+                data-testid="list-import"
+                data-icon-only=""
+              >
+                <BAR_ICONS.import size={16} />
                 {t('tpl.cap.importJson')}
               </Button>
               <Button
-                variant="primary"
+                variant="soft"
                 size="sm"
                 onClick={() => open('new')}
                 data-testid="new-ruleset"
+                data-icon-only=""
               >
+                <BAR_ICONS.add size={16} />
                 {t('tpl.cap.new')}
               </Button>
             </>
           )
         }
       />
-      <ErrorBanner onDismiss={() => setError('')}>{error}</ErrorBanner>
-      <div className="min-h-0 flex-1 overflow-auto px-4 pb-6">
+      <ErrorBanner className="mb-3" onDismiss={() => setError('')}>
+        {error}
+      </ErrorBanner>
+      <div className={FILL_SCROLL}>
         <section
           aria-labelledby="rs-list-h"
           className="mb-3 overflow-x-auto rounded-lg border border-ui-line bg-ui-surface"

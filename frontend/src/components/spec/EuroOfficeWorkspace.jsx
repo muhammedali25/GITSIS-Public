@@ -1,21 +1,24 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useImperativeHandle, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import ContextActions, { actionTarget } from '../ui/ContextActions.jsx'
 import { useDocumentWindow } from '../../context/DocumentWindow.jsx'
 import * as api from '../../services/apiClient.js'
 import { saveBlob } from '../../utils/download.js'
-import { nativeDocumentFormat } from '../../utils/documentView.js'
-import { uiHeading } from '../../utils/uiHeading.js'
-import { registerDirty } from '../../utils/unsavedChanges.js'
+import { documentFileName, nativeDocumentFormat } from '../../utils/documentView.js'
+import { hasTranslation, translate } from '../../i18n/translate.js'
+import { askChangeReason } from '../../utils/changeReason.js'
+import { rejectedCells, rejectedText } from '../../utils/corruptFile.js'
+import { formatDateTime, formatTime } from '../../utils/format.js'
+import { emitNotice } from '../../utils/notify.js'
+import { registerCloser, registerDirty } from '../../utils/unsavedChanges.js'
 import './EuroOfficeWorkspace.css'
-import { bindOfficeTheme } from './officePalette.js'
+import { bindOfficeTheme, isSaveKey, officeDocument } from './officePalette.js'
 import {
   IconAlert,
   IconCheck,
   IconDoc,
   IconDownload,
   IconEdit,
-  IconEye,
   IconRefresh,
   IconTrash,
 } from '../common/Icons.jsx'
@@ -57,155 +60,12 @@ function loadEditor() {
 }
 
 const actionIcons = {
-  finish: IconCheck,
-  apply: IconCheck,
+  save: IconCheck,
+  saveClose: IconCheck,
+  resume: IconEdit,
   download: IconDownload,
   retry: IconRefresh,
-  remove: IconTrash,
-  resume: IconEdit,
-}
-
-const labels = {
-  tr: {
-    editor: 'Klasik Metin Editörü',
-    sheet: {
-      editor: 'Hesap Tablosu Editörü',
-      modify: 'Hesap Tablosunu Düzenle',
-      open: 'Hesap tablosu açılıyor…',
-      loadFailed: 'Hesap Tablosu Yüklenemedi',
-      review: 'Yorumlarınızı dokümanın yorum panelinden ekleyin.',
-      incompatible: 'Bu hesap tablosu açılamadı. Kayıtlı XLSX dosyanız korundu.',
-      incomplete: 'Hesap tablosu eksiksiz yüklenemedi. Kayıtlı XLSX dosyanız korundu.',
-    },
-    draftFile: 'Taslak',
-    modify: 'Dokümanı Düzenle',
-    compactSave: 'Kaydet',
-    details: 'Editörden Çık Ve Doküman Bilgilerini Aç',
-    view: 'Salt okunur',
-    edit: 'Düzenleme',
-    open: 'Editör açılıyor…',
-    loadFailed: 'Doküman yüklenemedi',
-    loadHelp: 'Editör dosyayı açamadı. Kayıtlı dokümanınız korunuyor. Yeniden deneyebilirsiniz.',
-    review: 'Onay sürecinde yorumlarınızı GİTSİS üzerinden ekleyin.',
-    live: 'Düzenlemeler önce taslağa yazılır.',
-    dirty: 'Değişiklikler editörle eşitleniyor…',
-    finish: 'Düzenlemeyi bitir ve kaydet',
-    close: 'Kapat',
-    retry: 'Tekrar dene',
-    closing: 'Editörün kapanması bekleniyor. Açık bir uyarı varsa yanıtlayın.',
-    waiting: 'Son değişikliklerin sunucuya ulaşması bekleniyor…',
-    saving: 'Doküman kaydediliyor…',
-    draft: 'Taslak revizyonu',
-    download: 'Taslağı indir',
-    apply: 'Taslağı uygula',
-    discard: 'Taslağı sil',
-    cancelSession: 'Oturumu iptal et',
-    keep: 'Taslağı koru ve kapat',
-    back: 'Geri dön',
-    resume: 'Düzenlemeye devam et',
-    leave: 'Düzenlemeyi bitirmek istiyor musunuz?',
-    leaveHelp:
-      'Kaydettiğinizde son taslak dokümana uygulanır. Korunan taslağı oturum kapandıktan sonra 24 saat içinde uygulayabilirsiniz.',
-    recovery: 'Kaydedilmemiş taslak',
-    recoveryHelp:
-      'Bu taslak henüz dokümana uygulanmadı. Oturum kapandıktan sonra 24 saat içinde uygulayın veya bir kopyasını indirin.',
-    prior:
-      'Önceki oturum henüz kapanmadı. Başka bir sekmede açıksa önce orada düzenlemeyi bitirin.',
-    confirm: 'Oturum ve taslağı silinsin mi?',
-    confirmHelp:
-      'Bu işlem geri alınamaz. Açık oturumdaki değişiklikler de kaybolabilir. Gerekirse önce taslağı indirin.',
-    remove: 'Evet, taslağı sil',
-    incomplete:
-      'Dokümanın tamamı aynı gizlilik derecesiyle DOCX’e aktarılamadı. Görselleri, tabloları ve atıfları kontrol edin. Özgün doküman korundu.',
-    incompatible:
-      'Bu dokümanda klasik metin editörüne aktarılamayan öğeler var. Mevcut düzenleyicide çalışabilirsiniz.',
-    changed:
-      'Doküman veya sürecin aşaması değişti. Son değişiklikleri korumak için taslağınızı indirin ve dokümanı yeniden açın.',
-    openingError: 'Editör açılamadı. Bağlantınızı kontrol edip tekrar deneyin.',
-    editorError: 'Editör yanıt vermedi. Son değişiklikler henüz taslağa ulaşmamış olabilir.',
-    checkError: 'Son kayıt durumu doğrulanamadı. Tekrar deneyin veya varsa taslağı indirin.',
-    failed: 'Son değişiklikler alınamadı. Varsa kurtarılabilen son taslağı indirin.',
-    applyError: 'Taslak uygulanamadı. Durumu yeniden kontrol edin veya taslağı indirin.',
-    deleteError: 'Taslak silinemedi. Durumu yeniden kontrol edin.',
-    downloadError: 'Taslak indirilemedi. Tekrar deneyin.',
-    pending: 'Taslak durumu doğrulanana kadar bu pencereyi açık tutun.',
-    busy: 'İşlem sürüyor…',
-    leavePending: 'Kaydetmeden çık',
-    risk: 'Son değişiklikler doğrulanamadı. Çıkarsanız yalnızca sunucuya ulaşan taslak kurtarılabilir.',
-    exit: 'Yine de çık',
-    readOnlyDraft: 'Taslağı yalnızca düzenleme yetkisi olan kullanıcı uygulayabilir.',
-  },
-  en: {
-    sheet: {
-      editor: 'Spreadsheet Editor',
-      modify: 'Edit Spreadsheet',
-      open: 'Opening spreadsheet…',
-      loadFailed: 'Spreadsheet Could Not Be Loaded',
-      review: 'Use the document comments panel to add comments.',
-      incompatible: 'This spreadsheet could not be opened. Your saved XLSX file is intact.',
-      incomplete: 'The spreadsheet could not be loaded in full. Your saved XLSX file is intact.',
-    },
-    loadFailed: 'Document could not be loaded',
-    loadHelp:
-      'The editor could not open this file. Your saved document is intact. You can try again.',
-    editor: 'Classic Text Editor',
-    draftFile: 'Draft',
-    modify: 'Edit Document',
-    compactSave: 'Save',
-    details: 'Close Editor and Show Document Details',
-    view: 'Read only',
-    edit: 'Editing',
-    open: 'Opening editor…',
-    review: 'Add review comments in GİTSİS during approval.',
-    live: 'Changes are written to a draft first.',
-    dirty: 'Synchronizing editor changes…',
-    finish: 'Finish editing and save',
-    close: 'Close',
-    retry: 'Retry',
-    closing: 'Waiting for the editor to close. Respond to any open prompt.',
-    waiting: 'Waiting for the server to receive the final changes…',
-    saving: 'Saving document…',
-    draft: 'Draft revision',
-    download: 'Download draft',
-    apply: 'Apply draft',
-    discard: 'Delete draft',
-    cancelSession: 'Cancel session',
-    keep: 'Keep draft and close',
-    back: 'Go back',
-    resume: 'Continue editing',
-    leave: 'Finish editing?',
-    leaveHelp:
-      'Saving applies the final draft to the document. Kept drafts are available for 24 hours after the session closes.',
-    recovery: 'Unsaved draft',
-    recoveryHelp:
-      'This draft has not been applied to the document. Download or apply it within 24 hours after the session closes.',
-    prior:
-      'The previous session is still open. If it is running in another tab, finish editing there first.',
-    confirm: 'Delete the session and its draft?',
-    confirmHelp:
-      'This cannot be undone. Edits in an open session may also be lost. Download a copy first if needed.',
-    remove: 'Yes, delete draft',
-    openingError: 'Could not open the editor. Check your connection and try again.',
-    editorError: 'The editor did not respond. Recent changes may not have reached the draft.',
-    checkError:
-      'Could not confirm the final save status. Retry or download the draft if available.',
-    failed: 'Could not retrieve the latest changes. Download the last available draft if possible.',
-    applyError: 'Could not apply the draft. Check its status again or download a copy.',
-    deleteError: 'Could not delete the draft. Check its status again.',
-    downloadError: 'Could not download the draft. Please try again.',
-    pending: 'Keep this window open until the draft status is confirmed.',
-    busy: 'Working…',
-    leavePending: 'Leave without saving',
-    risk: 'Recent changes are unconfirmed. If you leave, only the draft received by the server can be recovered.',
-    exit: 'Leave anyway',
-    incomplete:
-      'The full DOCX could not be created at the same classification. Review images, tables and references. The original is unchanged.',
-    incompatible:
-      'This document contains items that the classic editor cannot import. You can keep using the current editor.',
-    changed:
-      'The document or workflow changed. Download a copy of your draft and reopen the document.',
-    readOnlyDraft: 'Only a user with edit permission can apply this draft.',
-  },
+  discard: IconTrash,
 }
 
 const initial = {
@@ -213,10 +73,41 @@ const initial = {
   revision: 0,
   editable: false,
   issue: null,
+  refusal: null,
+  expiresAt: null,
+  // Not yet with the editor server, still in an open cell, not yet in the document.
   dirty: false,
+  typing: false,
+  changed: false,
+  savedAt: null,
   busy: false,
+  saving: false,
+  // An earlier session was found while opening. `resumed`: its draft is open in this editor.
+  previous: false,
+  resumed: false,
+  prompt: null,
+  finishing: null,
+  sealed: false,
+  choices: null,
+  picked: [],
 }
 const validRevision = (n) => Number.isSafeInteger(n) && n > 0
+const pause = (ms) => new Promise((done) => setTimeout(done, ms))
+const theme = () => (document.documentElement.classList.contains('dark') ? 'dark' : 'light')
+// The server read the file and refused it. The author can only take the copy back.
+const refusals = ['rejected', 'oversize']
+const refusalOf = ({ rejected, limit, reason, cells, total }) =>
+  rejected === true
+    ? { issue: limit === true ? 'oversize' : 'rejected', refusal: { reason, cells, total } }
+    : { issue: null, refusal: null }
+const wordsFor = (language, spreadsheet) => (key, vars) => {
+  const sheet = 'spec.office.sheet.' + key
+  return translate(
+    spreadsheet && hasTranslation(sheet) ? sheet : 'spec.office.' + key,
+    vars,
+    language,
+  )
+}
 
 // Use the signed configuration as issued. A viewer must never mount an
 // editing workbook, even if ownership changed while the request was pending.
@@ -230,9 +121,23 @@ function matchesEditor(config, spreadsheet, writable) {
 }
 
 // One controller per document. Never put the signed config, URLs or server errors in UI state.
-function sessionController({ root, permission, language, spreadsheet, host, update, finish }) {
+function sessionController({
+  root,
+  permission,
+  reasonNeeded,
+  language,
+  spreadsheet,
+  title,
+  draftName,
+  print,
+  host,
+  update,
+  saved,
+  finish,
+}) {
   const abort = new AbortController()
   const { signal } = abort
+  const say = wordsFor(language, spreadsheet)
   let editor,
     session,
     path,
@@ -241,21 +146,118 @@ function sessionController({ root, permission, language, spreadsheet, host, upda
     deadline,
     generation = 0
   let state = { ...initial }
+  // What the closing editor is for: 'save', 'keep' or 'release'.
   let intent = null
   let frameToken = 0
   let unbindTheme
   let closedWithoutDraft = false
+  let serverState = 'editing'
   let sheetChanged = false
+  let opened = false
+  let reserving = false
+  let note = null
+  let saving = null
+  let released = null
+  let afterExit = null
+  // Edits as the editor reports them, as its server receives them, and as GİTSİS has a copy.
+  let edits = 0
+  let handed = 0
+  let copied = 0
+  // Typed in since the server last heard of it. Without typing the session ends after a week.
+  let typed = false
+  let idleAsked = false
+  // The last copy asked for, until it comes: `{ mark, after }`.
+  let asked = null
+  // A save went out and its answer never came.
+  let lost = false
+  // The file the open editor started from, or its last save.
+  let source = ''
+  // A save with the editor open. `closeNext`: the window closes when it is done.
+  let running = null
+  let closeNext = false
+  let confirmed = false
+  // The change request question over the open editor. One answer covers the session.
+  let answer = null
+  let answered = false
+  // A continued draft whose editor has not opened yet.
+  let unopened = false
 
   function patch(fields) {
     if (signal.aborted) return
+    const touched = fields.dirty || fields.revision > 0
     // Editor synchronization does not commit the draft to the reviewed workbook.
-    if (spreadsheet && (fields.dirty || fields.revision > 0)) {
+    if (spreadsheet && touched) {
       sheetChanged = true
       if (host.hasAttribute('data-sheet-source')) host.dataset.sheetSource = ''
     }
-    state = { ...state, ...fields }
+    // The editor reports `false` once it has sent the text away. That is not a save.
+    state = { ...state, ...fields, changed: touched ? true : (fields.changed ?? state.changed) }
     update(state)
+  }
+  function edited() {
+    edits++
+    typed = true
+    patch({ dirty: true })
+  }
+  function delivered() {
+    handed = edits
+    patch({ dirty: false })
+  }
+  // The editor's own API, reached as in sheetSelection.js. Another version may lack parts of it.
+  function sdk() {
+    const win = officeDocument(host.querySelector('iframe'))?.defaultView
+    return win?.Common?.UI?.Themes?.api || win?.Asc?.editor
+  }
+  // Text typed into a cell is not in the workbook until the cell is left, and nothing reports it.
+  // Runs before every decision about unsaved changes.
+  function commitTyping() {
+    if (!opened || !state.editable) return
+    try {
+      const own = sdk()
+      own?.asc_closeCellEditor?.()
+      if (!state.dirty && own?.asc_isDocumentModified?.()) edited()
+    } catch {
+      /* Another editor version must never block saving or closing. */
+    }
+  }
+  function watchTyping() {
+    if (!spreadsheet || !state.editable) return
+    const token = frameToken
+    try {
+      // 0 left, 1 entered, 2 still empty. Above that the cell holds text or a formula.
+      sdk()?.asc_registerCallback?.('asc_onEditCell', (mode) => {
+        if (token !== frameToken) return
+        if (mode > 2) typed = true
+        patch({ typing: mode > 2 })
+      })
+    } catch {
+      /* The cell is then only committed on save and close. */
+    }
+  }
+  // Hands everything typed so far to the editor server. `true` keeps it from starting a save.
+  async function flush() {
+    commitTyping()
+    const due = edits
+    for (let turn = 0; handed < due && turn < 100 && !signal.aborted; turn++) {
+      try {
+        const own = sdk()
+        if (turn % 10 === 0) own?.asc_Save?.(true)
+        if (turn > 10 && own?.asc_isDocumentModified?.() === false) delivered()
+      } catch {
+        /* The editor's own events still tell when it is done. */
+      }
+      if (handed < due) await pause(100)
+    }
+    return handed >= due
+  }
+  // The server keeps everything this editor holds, so closing it needs no question.
+  const untouched = () =>
+    unopened
+      ? edits === 0
+      : !state.changed && !state.dirty && !state.typing && !validRevision(state.revision)
+  function settle(result) {
+    saving?.resolve(result)
+    saving = null
   }
   function stopPoll() {
     clearTimeout(timer)
@@ -267,6 +269,7 @@ function sessionController({ root, permission, language, spreadsheet, host, upda
     unbindTheme?.()
     unbindTheme = undefined
     ++frameToken
+    opened = false
     clearTimeout(watchdog)
     const current = editor
     editor = null
@@ -277,28 +280,109 @@ function sessionController({ root, permission, language, spreadsheet, host, upda
     }
     host.replaceChildren()
   }
+  // Gives an unchanged session back, so the document does not look open elsewhere.
+  // Never aborted with the window. A session that belongs to another tab is left alone.
+  function release() {
+    if (!path || !state.editable || state.previous || !untouched()) return Promise.resolve(false)
+    // The key says that this very editor gives a continued draft back.
+    const body = unopened ? { key: session.config.document.key } : {}
+    released ??= api.post(path + '/close', body, { timeout: 10000 }).then(
+      () => true,
+      (err) => {
+        released = null
+        if (err?.code === 'EURO_SESSION_CHANGED') patch({ changed: true })
+        return false
+      },
+    )
+    return released
+  }
   function dispose() {
     stopPoll()
+    void release()
     abort.abort()
     destroy()
+    settle({ ok: false })
   }
   function exit(changed) {
     if (signal.aborted) return
+    settle({ ok: changed === true || !state.changed })
+    const done = afterExit
     dispose()
     finish(changed)
+    done?.()
   }
+  // The document has the changes and the session is over.
+  function complete() {
+    saved()
+    exit(true)
+  }
+  function restart() {
+    stopPoll()
+    destroy()
+    session = path = intent = released = asked = null
+    edits = handed = copied = 0
+    unopened = answered = lost = false
+    patch(initial)
+    void connect()
+  }
+  // One reason covers every save of this session.
+  async function askReason() {
+    note ||= await askChangeReason({
+      itemLabel: title,
+      hint: say('reasonHint'),
+      confirmLabel: say('reasonConfirm'),
+    })
+    return Boolean(note)
+  }
+  const applyDraft = (body) =>
+    api.post(path + '/apply', body, {
+      signal,
+      timeout: 60000,
+      ownNote: true,
+      ...(note ? { headers: { 'X-Change-Note': encodeURIComponent(note) } } : {}),
+    })
   async function mutate(remove = false) {
     if (signal.aborted || !permission.current || !state.editable || state.busy || !path || editor)
-      return
+      return settle({ ok: false })
     const revision = state.revision
-    if (!remove && (state.phase !== 'ready' || !validRevision(revision))) return
+    if (!remove && (state.phase !== 'ready' || !validRevision(revision)))
+      return settle({ ok: false })
     stopPoll()
-    patch({ busy: true, saving: !remove, issue: null })
+    patch({ busy: true, saving: remove ? 'discard' : 'save', issue: null })
+    const body = { revision, ...(state.choices ? { changeRequestIds: state.picked } : {}) }
     try {
-      if (remove) await api.del(path, undefined, { signal })
-      else await api.post(path + '/apply', { revision }, { signal })
-      exit(!remove)
+      if (remove) {
+        await api.del(path, undefined, { signal })
+        if (signal.aborted) return
+        return afterExit ? exit(false) : restart()
+      }
+      try {
+        await applyDraft(body)
+      } catch (err) {
+        if (err?.code !== 'CHANGE_NOTE_REQUIRED' || signal.aborted) throw err
+        // Nothing was applied. Without a reason the draft simply stays.
+        note = null
+        if (!(await askReason())) {
+          patch({ busy: false, saving: false })
+          return settle({ ok: false, cancelled: true })
+        }
+        if (signal.aborted) return
+        await applyDraft(body)
+      }
+      complete()
     } catch (err) {
+      if (signal.aborted) return
+      // Nothing was applied. Several requests wait on this file, so its owner names the ones done.
+      if (err?.code === 'CHANGE_REQUEST_CHOICE' && Array.isArray(err.data?.changeRequests))
+        return patch({
+          phase: 'ready',
+          choices: err.data.changeRequests,
+          picked: [],
+          issue: null,
+          busy: false,
+          saving: false,
+        })
+      const named = !remove && err?.data?.reason && err.data.cells?.length
       // A lost response may hide a successful apply. Re-read before any further write.
       patch({
         phase: 'problem',
@@ -306,79 +390,454 @@ function sessionController({ root, permission, language, spreadsheet, host, upda
           ? 'deleteError'
           : err?.code === 'EURO_SOURCE_CHANGED'
             ? 'changed'
-            : 'applyError',
+            : named
+              ? 'rejected'
+              : 'saveFailed',
+        ...(named ? { refusal: err.data } : {}),
         busy: false,
         saving: false,
       })
+      settle({ ok: false })
     }
+  }
+
+  async function read() {
+    const active = typed
+    typed = false
+    if (active) idleAsked = false
+    let view
+    try {
+      view = await api.get(path, active ? { typed: 1 } : undefined, { signal })
+      if (!Number.isSafeInteger(view?.revision) || view.revision < 0) throw new Error()
+    } catch (err) {
+      typed ||= active
+      throw err
+    }
+    // A copy holds every edit up to the request it answers. Later copies hold them too.
+    if (asked && view.revision > asked.after) {
+      copied = asked.mark
+      asked = null
+    }
+    return view
+  }
+  async function newer(revision, ms) {
+    const until = Date.now() + ms
+    for (;;) {
+      await pause(700)
+      const view = await read()
+      if (view.state !== 'editing' || view.revision > revision || Date.now() >= until) return view
+    }
+  }
+  // The kept copy, once it holds every edit up to `mark`. Only GİTSİS asks the editor server for
+  // copies. With none on its way, 'unchanged' therefore means that the last one holds everything.
+  async function freshCopy(mark) {
+    for (let turn = 0; turn < 2; turn++) {
+      const { result, revision } = await api.post(path + '/save', {}, { signal }).catch((err) => {
+        // The request may have arrived all the same. Its copy then counts for the next attempt.
+        if (!(err?.status < 500)) asked ||= { mark, after: state.revision }
+        throw err
+      })
+      if (result === 'requested') asked = { mark, after: revision }
+      else if (!asked) return read()
+      const view = await newer(asked.after, 60000)
+      if (view.state !== 'editing' || copied >= mark) return view
+      // Not here in time. The next attempt goes on waiting for the same copy.
+      if (asked) break
+    }
+    throw new Error()
+  }
+  // The same question as for a closed draft, asked over the open editor. Null when cancelled.
+  function choose(choices) {
+    return new Promise((done) => {
+      answer = (picked) => {
+        answer = null
+        patch({ prompt: null, choices: null, picked: [], saving: picked && 'save' })
+        done(picked)
+      }
+      patch({ prompt: 'choose', choices, picked: [], saving: false })
+    })
+  }
+  // Writes the open editor's changes to the document. Throws when any of them may be missing.
+  async function write() {
+    if (!(await flush())) throw new Error()
+    const mark = handed
+    if (!state.changed) return { mark }
+    let view = await freshCopy(mark)
+    let body = answered ? { changeRequestIds: [] } : {}
+    for (let turn = 0; ; turn++) {
+      if (view.state !== 'editing') throw Object.assign(new Error(), { over: true })
+      // Nothing is kept: the save whose answer was lost had succeeded, or every edit was undone.
+      if (view.revision === 0) return lost ? { mark, officeHash: '' } : { mark }
+      patch({ revision: view.revision, expiresAt: view.expiresAt })
+      if (view.rejected) throw Object.assign(new Error(), { fields: refusalOf(view) })
+      try {
+        const done = await applyDraft({ revision: view.revision, live: true, ...body })
+        answered ||= Boolean(body.changeRequestIds)
+        return { mark, officeHash: done.officeHash || '', savedAt: done.savedAt }
+      } catch (err) {
+        if (signal.aborted) throw err
+        if (err?.code === 'CHANGE_NOTE_REQUIRED') {
+          note = null
+          if (!(await askReason())) return { cancelled: true }
+        } else if (err?.code === 'CHANGE_REQUEST_CHOICE') {
+          const picked = await choose(err.data?.changeRequests || [])
+          if (!picked) return { cancelled: true }
+          body = { changeRequestIds: picked }
+        } else {
+          // A newer copy came, or the answer was lost. Look before writing again.
+          if (turn > 2 || (err?.status < 500 && err.code !== 'EURO_DRAFT_MOVED')) throw err
+          lost ||= !(err?.status < 500)
+          view = await read()
+        }
+      }
+    }
+  }
+  async function saveOpen() {
+    stopPoll()
+    patch({ saving: 'save', issue: null })
+    // Short enough not to hold anyone up, long enough to be seen.
+    const seen = pause(400)
+    let done
+    let failed
+    try {
+      done = await write()
+    } catch (err) {
+      failed = err || {}
+      // The editor server has closed the session. Its last copy may be waiting.
+      if (failed.status === 410)
+        failed = await read().then(
+          (view) => ({ over: view.state !== 'editing' }),
+          (error) => (error?.status === 410 ? { fields: { issue: 'ended' } } : {}),
+        )
+    }
+    await seen
+    if (signal.aborted) return null
+    const written = done?.officeHash !== undefined
+    if (written) saved()
+    // Closed meanwhile, for example because the right to edit was withdrawn.
+    if (!editor || state.phase === 'closing') return { ok: Boolean(done && !done.cancelled) }
+    if (failed?.over) {
+      intent = 'save'
+      patch({ finishing: 'save' })
+      waitForDraft()
+      return null
+    }
+    if (done && !done.cancelled) {
+      const clean = edits === done.mark && !state.dirty && !state.typing
+      if (written) source = done.officeHash
+      asked = null
+      lost = false
+      sheetChanged = !clean
+      if (spreadsheet) host.dataset.sheetSource = clean ? source : ''
+      else host.dataset.officeSource = source
+      patch({
+        revision: 0,
+        changed: !clean,
+        refusal: null,
+        saving: false,
+        ...(written ? { savedAt: done.savedAt || new Date().toISOString() } : {}),
+      })
+      void poll()
+      return { ok: true }
+    }
+    const { code, data, fields } = failed || {}
+    patch({
+      saving: false,
+      ...(failed &&
+        (fields ||
+          (data?.reason && data.cells?.length
+            ? { issue: 'rejected', refusal: data }
+            : { issue: code === 'EURO_SOURCE_CHANGED' ? 'changed' : 'saveError' }))),
+    })
+    if (state.issue !== 'ended') void poll()
+    return { ok: false, ...(failed ? {} : { cancelled: true }) }
+  }
+  function startSave() {
+    running = saveOpen().then((result) => {
+      const leaving = closeNext
+      running = null
+      closeNext = false
+      // Without a result the final copy is awaited and saved when it comes.
+      if (!result) return
+      settle(result)
+      if (!leaving || state.phase !== 'live') return
+      patch({ sealed: false, prompt: null })
+      if (!result.ok) afterExit = null
+      else if (state.changed) patch({ prompt: 'leave' })
+      else {
+        confirmed = true
+        requestFinish('release')
+      }
+    })
   }
 
   async function poll() {
     const current = ++generation
     const live = Boolean(editor)
     try {
-      const res = await api.get(path, undefined, { signal })
+      const res = await read()
       if (signal.aborted || current !== generation) return
-      const { state: status, revision } = res
-      if (!Number.isSafeInteger(revision) || revision < 0) throw new Error()
-      if (status === 'applied') return exit(true)
+      const { state: status, revision, expiresAt } = res
+      if (status === 'applied') return complete()
+      const { issue: refused, refusal } = refusalOf(res)
+      const empty = status === 'closed' && revision === 0
+      // The editor may still deliver a change it had not reported before the close.
+      const late = empty && Boolean(released) && state.changed
       if (live) {
-        closedWithoutDraft = status === 'closed' && revision === 0
-        // A force-save during editing is a recovery point, never a commit.
+        serverState = status
+        closedWithoutDraft = empty
+        // A force-save during editing is a recovery point, never a commit. Report a
+        // new refusal at once. Otherwise an unanswered editor keeps its own notice.
+        const settled =
+          ['checkError', ...refusals].includes(state.issue) ||
+          (refused && revision !== state.revision)
         patch({
           revision,
-          issue: status === 'failed' ? 'failed' : state.issue === 'checkError' ? null : state.issue,
+          expiresAt,
+          refusal,
+          issue: status === 'failed' ? refused || 'failed' : (!settled && state.issue) || refused,
         })
-      } else if (status === 'closed' && revision === 0) {
+        if (res.idle && endIdle()) return
+      } else if (empty && !late) {
+        if (state.previous) return restart()
+        released = Promise.resolve(true)
+        if (intent === 'save' || state.changed) emitNotice('spec.office.nothingSaved', 'info')
         return exit(false)
       } else if (status === 'ready' && validRevision(revision)) {
-        patch({ phase: 'ready', revision, issue: null, prompt: null })
-        if (intent === 'apply') {
+        patch({ phase: 'ready', revision, expiresAt, issue: null, prompt: null })
+        if (intent === 'save') {
           intent = null
           await mutate()
         } else if (intent === 'keep') exit(false)
         return
-      } else if (status !== 'editing' || Date.now() >= deadline) {
-        patch({ phase: 'problem', revision, issue: status === 'failed' ? 'failed' : 'checkError' })
-        return
+      } else if (
+        (status !== 'editing' && !late) ||
+        // Another tab may stay open for hours. Only an own save has a time limit.
+        (!state.previous && Date.now() >= deadline)
+      ) {
+        const issue = status === 'failed' ? refused || 'failed' : 'checkError'
+        patch({ phase: 'problem', revision, expiresAt, refusal, issue })
+        return settle({ ok: false })
       } else patch({ revision, phase: state.previous ? 'prior' : 'waiting' })
-    } catch {
+    } catch (err) {
       if (signal.aborted || current !== generation) return
       if (!live) {
+        if (state.previous && err?.status === 410) return restart()
         patch({ phase: 'problem', issue: 'checkError' })
-        return
+        return settle({ ok: false })
       }
+      // Ended in another tab. Nothing typed from now on could be saved.
+      if (err?.status === 410) return patch({ issue: 'ended' })
       patch({ issue: 'checkError' })
     }
-    if (!signal.aborted && current === generation) timer = setTimeout(poll, live ? 4500 : 1200)
+    if (!signal.aborted && current === generation)
+      timer = setTimeout(poll, live || Date.now() >= deadline ? 4500 : 1200)
+  }
+  // Nobody has typed here for a week. The editor closes and the server keeps what is unsaved.
+  function endIdle() {
+    commitTyping()
+    if (running) answer?.(null)
+    if (typed || running || state.busy || state.sealed || !['open', 'live'].includes(state.phase))
+      return false
+    // An editor that does not answer is asked once. Its own error message then stays.
+    if (idleAsked) return false
+    idleAsked = true
+    patch({ prompt: null })
+    emitNotice('spec.office.idleClosed', 'info')
+    requestFinish(untouched() ? 'release' : 'keep')
+    return true
   }
   function waitForDraft() {
     stopPoll()
     destroy()
     deadline = Date.now() + 90000
-    patch({ phase: 'waiting', issue: null })
+    patch({ phase: 'waiting', issue: null, saving: false, sealed: false })
+    void poll()
+  }
+  // Back to the open editor. Nothing was closed and nothing was lost.
+  function stay(fields) {
+    clearTimeout(watchdog)
+    intent = null
+    confirmed = false
+    patch({ phase: opened ? 'live' : 'open', finishing: null, sealed: false, ...fields })
+    settle({ ok: false })
     void poll()
   }
   function requestFinish(action) {
-    if (!editor || state.phase === 'closing' || state.busy) return
+    if (!editor || state.phase === 'closing' || state.busy) return settle({ ok: false })
     if (!state.editable) return exit(false)
     intent = action
     clearTimeout(watchdog)
     stopPoll()
-    patch({ phase: 'closing', issue: null })
+    patch({ phase: 'closing', finishing: action, issue: null, saving: false, sealed: false })
     const notClosed = () => {
-      if (signal.aborted || state.phase !== 'closing') return
-      intent = null
-      patch({ phase: 'live', issue: 'editorError' })
-      void poll()
+      if (signal.aborted || state.phase !== 'closing' || state.sealed) return
+      stay({ issue: action === 'release' ? 'closeError' : 'editorError' })
     }
     watchdog = setTimeout(notClosed, 30000)
-    try {
-      if (typeof editor.requestClose === 'function') editor.requestClose()?.catch?.(notClosed)
-      else waitForDraft()
-    } catch {
-      notClosed()
+    const ask = () => {
+      try {
+        if (typeof editor.requestClose === 'function') editor.requestClose()?.catch?.(notClosed)
+        else if (action === 'release') void leave()
+        else waitForDraft()
+      } catch {
+        notClosed()
+      }
     }
+    if (!state.dirty) return ask()
+    // The editor would ask about text it has not sent yet. It goes first.
+    void flush().then(() => {
+      if (!signal.aborted && state.phase === 'closing' && !state.sealed) ask()
+    })
+  }
+  // Closes an unchanged session. The frame takes no more input while the server answers.
+  async function leave() {
+    clearTimeout(watchdog)
+    stopPoll()
+    patch({ phase: 'closing', finishing: 'release', sealed: true, issue: null })
+    const ok = await release()
+    if (signal.aborted) return
+    if (ok && untouched()) return exit(confirmed)
+    stay(untouched() ? { issue: 'closeError' } : { prompt: 'leave' })
+  }
+  function save() {
+    // A second click joins the running save. An answered change request question continues it.
+    if (saving && (running || !state.choices || state.busy)) return saving.promise
+    if (!saving) {
+      saving = {}
+      saving.promise = new Promise((done) => {
+        saving.resolve = done
+      })
+    }
+    const { promise } = saving
+    if (!state.editable || !permission.current || state.phase === 'closing') {
+      if (closeNext) patch({ sealed: false })
+      closeNext = false
+      settle({ ok: false })
+    } else if (signal.aborted) settle({ ok: false })
+    else if (editor) startSave()
+    else void mutate()
+    return promise
+  }
+  // Ctrl+S does what the save button does, and nothing while that button is away.
+  function saveKey() {
+    if (editor && state.phase === 'live' && !state.prompt && !state.busy && permission.current)
+      void save()
+  }
+  // Starts the editor with the configuration the server has just signed.
+  function launch(DocEditor) {
+    const target = document.createElement('div')
+    target.id = 'euro-office-editor-' + ++nextEditor
+    host.replaceChildren(target)
+    const token = ++frameToken
+    const active = () => !signal.aborted && token === frameToken
+    const applyTheme = (loading) => {
+      if (!active()) return
+      unbindTheme?.()
+      unbindTheme = bindOfficeTheme(host.querySelector('iframe'), {
+        loading,
+        spreadsheet,
+        onPrint: print,
+        onSave: saveKey,
+      })
+    }
+    const events = {
+      ...session.config.events,
+      onDocumentReady: () => {
+        if (!active() || opened) return
+        opened = true
+        unopened = false
+        source = session.officeHash || ''
+        if (spreadsheet) host.dataset.sheetSource = sheetChanged ? '' : source
+        else host.dataset.officeSource = source
+        applyTheme(false)
+        watchTyping()
+        if (state.phase !== 'open') return
+        clearTimeout(watchdog)
+        patch({ phase: 'live', issue: null })
+      },
+      onDocumentStateChange: (event) => {
+        if (!active()) return
+        if (event?.data) edited()
+        else delivered()
+      },
+      onRequestClose: () => {
+        if (!active() || state.sealed) return
+        if (!state.editable) exit(false)
+        else if (state.phase !== 'closing') close()
+        else if (intent !== 'release') waitForDraft()
+        else if (state.changed) stay({ prompt: 'leave' })
+        else void leave()
+      },
+      onError: () => {
+        if (active()) patch({ issue: 'editorError' })
+      },
+    }
+    watchdog = setTimeout(() => {
+      if (active() && state.phase === 'open') patch({ issue: 'editorError' })
+    }, 30000)
+    editor = new DocEditor(target.id, { ...session.config, events })
+    const frame = host.querySelector('iframe')
+    if (frame) {
+      frame.addEventListener('load', () => applyTheme(state.phase === 'open'), { once: true })
+      frame.tabIndex = 0
+      frame.title = say('editor')
+    }
+    if (state.editable) void poll()
+  }
+  // Continues with the kept draft in a new editor. The draft stays until it is saved.
+  async function resume() {
+    if (signal.aborted || state.busy || state.phase !== 'ready' || !permission.current) return
+    stopPoll()
+    patch({ busy: true, issue: null })
+    const before = state
+    try {
+      const DocEditor = await loadEditor()
+      if (signal.aborted) return
+      if (reasonNeeded.current && !(await askReason())) return patch({ busy: false })
+      if (signal.aborted) return
+      const reply = await api.post(path + '/resume', {
+        revision: before.revision,
+        lang: language,
+        theme: theme(),
+      })
+      session = reply
+      released = null
+      edits = handed = copied = 0
+      asked = null
+      lost = false
+      unopened = true
+      sheetChanged = true
+      closedWithoutDraft = false
+      serverState = 'editing'
+      // The window has gone meanwhile. The draft waits for the next opening.
+      if (signal.aborted) return void giveBack()
+      if (reply?.editable !== true || !matchesEditor(reply.config, spreadsheet, true))
+        throw new Error()
+      patch({ ...initial, editable: true, resumed: true, revision: before.revision })
+      launch(DocEditor)
+    } catch (err) {
+      if (signal.aborted) return
+      destroy()
+      if (unopened) await giveBack()
+      // Continued in another tab, or a newer draft. Otherwise the document itself has changed.
+      const view = [409, 410].includes(err?.status) && (await read().catch(() => ({})))
+      if (signal.aborted) return
+      if (view && (view.state !== 'ready' || view.revision !== before.revision)) {
+        patch({ busy: false })
+        return waitForDraft()
+      }
+      patch({
+        ...before,
+        busy: false,
+        ...(view ? { phase: 'problem', issue: 'changed' } : { issue: 'openingError' }),
+      })
+    }
+  }
+  function giveBack() {
+    unopened = false
+    const key = session?.config?.document?.key
+    return api.post(path + '/close', { key }, { timeout: 10000 }).catch(() => {})
   }
   async function connect() {
     let edit = permission.current
@@ -388,12 +847,29 @@ function sessionController({ root, permission, language, spreadsheet, host, upda
       const DocEditor = await loadEditor()
       if (signal.aborted) return
       if (!session) {
+        // Asked before the editor takes the keyboard. Cancelling opens nothing.
+        if (edit && reasonNeeded.current && !note) {
+          const given = await askReason()
+          if (signal.aborted) return
+          if (!given) return exit(false)
+        }
         edit = edit && permission.current
         closedWithoutDraft = false
+        serverState = 'editing'
         sheetChanged = false
-        const theme = document.documentElement.classList.contains('dark') ? 'dark' : 'light'
-        session = await api.post(root, { edit, lang: language, theme }, { signal })
-        if (signal.aborted) return
+        released = null
+        reserving = edit
+        // Not aborted with the window. An answer that comes too late is given back at once.
+        const reply = await api.post(root, { edit, lang: language, theme: theme() })
+        reserving = false
+        if (signal.aborted) {
+          if (edit && reply?.editable === true && reply.id)
+            void api
+              .post(root + '/' + encodeURIComponent(reply.id) + '/close', {}, { timeout: 10000 })
+              .catch(() => {})
+          return
+        }
+        session = reply
         const editable =
           edit &&
           permission.current &&
@@ -408,52 +884,9 @@ function sessionController({ root, permission, language, spreadsheet, host, upda
         path = root + '/' + encodeURIComponent(session.id)
         patch({ editable })
       }
-      const target = document.createElement('div')
-      target.id = 'euro-office-editor-' + ++nextEditor
-      host.replaceChildren(target)
-      const token = ++frameToken
-      const active = () => !signal.aborted && token === frameToken
-      const applyTheme = (loading) => {
-        if (!active()) return
-        unbindTheme?.()
-        unbindTheme = bindOfficeTheme(host.querySelector('iframe'), { loading, spreadsheet })
-      }
-      const events = {
-        ...session.config.events,
-        onDocumentReady: () => {
-          if (active() && state.phase === 'open') {
-            if (spreadsheet) host.dataset.sheetSource = sheetChanged ? '' : session.officeHash || ''
-            else host.dataset.officeSource = session.officeHash || ''
-            applyTheme(false)
-            clearTimeout(watchdog)
-            patch({ phase: 'live', issue: null })
-          }
-        },
-        onDocumentStateChange: (event) => {
-          if (active()) patch({ dirty: Boolean(event?.data) })
-        },
-        onRequestClose: () => {
-          if (!active()) return
-          if (!state.editable) exit(false)
-          else if (state.phase === 'closing') waitForDraft()
-          else patch({ prompt: 'leave' })
-        },
-        onError: () => {
-          if (active()) patch({ issue: 'editorError' })
-        },
-      }
-      watchdog = setTimeout(() => {
-        if (active() && state.phase === 'open') patch({ issue: 'editorError' })
-      }, 30000)
-      editor = new DocEditor(target.id, { ...session.config, events })
-      const frame = host.querySelector('iframe')
-      if (frame) {
-        frame.addEventListener('load', () => applyTheme(state.phase === 'open'), { once: true })
-        frame.tabIndex = 0
-        frame.title = spreadsheet ? labels[language].sheet.editor : labels[language].editor
-      }
-      if (state.editable) void poll()
+      launch(DocEditor)
     } catch (err) {
+      reserving = false
       if (signal.aborted) return
       destroy()
       if (edit && err?.status === 409 && err.code === 'EURO_DRAFT_EXISTS' && err.data?.sessionId) {
@@ -464,7 +897,7 @@ function sessionController({ root, permission, language, spreadsheet, host, upda
         const why = {
           EURO_INCOMPLETE_EXPORT: 'incomplete',
           EURO_UNSUPPORTED_CONTENT: 'incompatible',
-          EURO_SOURCE_CHANGED: 'changed',
+          EURO_SOURCE_CHANGED: 'changedOpening',
         }
         patch({ phase: 'error', issue: why[err?.code] || 'openingError' })
       }
@@ -475,10 +908,7 @@ function sessionController({ root, permission, language, spreadsheet, host, upda
     patch({ busy: true })
     try {
       const blob = await api.downloadBlob(path + '/download', { signal })
-      if (!signal.aborted) {
-        const extension = spreadsheet ? 'xlsx' : 'docx'
-        saveBlob(blob, `${labels[language].draftFile}-${state.revision}.${extension}`)
-      }
+      if (!signal.aborted) saveBlob(blob, draftName(state.revision))
       if (state.issue === 'downloadError') patch({ issue: null })
     } catch {
       patch({ issue: 'downloadError' })
@@ -489,33 +919,40 @@ function sessionController({ root, permission, language, spreadsheet, host, upda
   function retry() {
     if (signal.aborted || state.busy) return
     if (state.phase === 'error') return void connect()
-    if (editor) {
-      if (!state.editable || (state.phase === 'open' && !state.dirty)) {
-        stopPoll()
-        destroy()
-        if (session?.editable && !permission.current) return waitForDraft()
-        if (closedWithoutDraft) session = null
-        return void connect()
-      }
+    if (!editor) {
+      if (state.issue === 'saveFailed') intent = 'save'
+      return waitForDraft()
+    }
+    if (state.issue === 'saveError') return void save()
+    if (state.issue === 'closeError') return close()
+    if (!state.editable || (state.phase === 'open' && untouched())) {
       stopPoll()
-      patch({ issue: null })
-      void poll()
-    } else waitForDraft()
+      destroy()
+      if (session?.editable && (!permission.current || serverState === 'ready'))
+        return waitForDraft()
+      if (closedWithoutDraft) session = null
+      return void connect()
+    }
+    stopPoll()
+    patch({ issue: null })
+    void poll()
   }
-  function close() {
-    if (state.busy || signal.aborted) return
-    if (state.prompt) return patch({ prompt: null })
-    if (state.phase === 'closing') return
-    if (
-      state.phase === 'open' &&
-      state.issue === 'editorError' &&
-      !state.dirty &&
-      !validRevision(state.revision)
-    )
-      return exit(false)
-    if (editor && state.editable) return patch({ prompt: 'leave' })
-    if (['waiting', 'prior', 'problem'].includes(state.phase)) return patch({ prompt: 'risk' })
-    exit(false)
+  // `done` runs once the session is over. It waits through the question until the user cancels.
+  function close(done) {
+    if (signal.aborted) return
+    if (typeof done === 'function') afterExit = done
+    // The running save comes first. The window closes when nothing is left unsaved.
+    if (running) closeNext = true
+    if (running || state.busy || state.prompt || state.phase === 'closing') return
+    commitTyping()
+    const { phase, issue } = state
+    const ended = issue === 'ended'
+    const unsure = editor ? ended && state.changed : phase === 'waiting' || issue === 'checkError'
+    if (unsure) patch({ prompt: 'risk' })
+    else if (!editor || !state.editable || ended) exit(false)
+    else if (!untouched()) patch({ prompt: 'leave' })
+    else if (opened) requestFinish('release')
+    else void leave()
   }
   // Defer the POST so a discarded StrictMode mount never allocates an extra session.
   queueMicrotask(() => {
@@ -526,17 +963,53 @@ function sessionController({ root, permission, language, spreadsheet, host, upda
     close,
     retry,
     download,
-    mutate,
+    save,
+    saveKey,
+    resume,
     exit,
+    keep: () => {
+      answer?.(null)
+      patch({ prompt: null })
+      requestFinish('keep')
+    },
+    discard: () => {
+      patch({ prompt: null })
+      void mutate(true)
+    },
+    // For the page around the editor. A viewer or a closed editor holds nothing.
+    free: async () => {
+      if (reserving) return false
+      if (!state.editable) return true
+      if (running) await running
+      if (signal.aborted) return true
+      if (state.phase === 'closing') return false
+      commitTyping()
+      patch({ sealed: true })
+      const ok = (await release()) && !state.changed
+      if (!ok) patch({ sealed: false })
+      return ok
+    },
+    changed: () => state.changed || state.typing,
+    answer: () => answer?.(state.picked),
+    pick: (id, on) =>
+      patch({ picked: on ? [...state.picked, id] : state.picked.filter((x) => x !== id) }),
+    skipChoice: () => {
+      patch({ choices: null, picked: [] })
+      settle({ ok: false, cancelled: true })
+    },
     prompt: (value) => {
       if (value === 'discard') stopPoll()
-      if (!value && state.prompt === 'discard' && state.phase === 'prior')
-        timer = setTimeout(poll, 1200)
+      if (!value) {
+        answer?.(null)
+        afterExit = null
+        if (state.prompt === 'discard' && state.phase === 'prior') timer = setTimeout(poll, 1200)
+      }
       patch({ prompt: value })
     },
-    end: (action) => {
-      patch({ prompt: null })
-      requestFinish(action)
+    saveFromPrompt: () => {
+      closeNext = true
+      patch({ prompt: null, sealed: true })
+      void save()
     },
   }
 }
@@ -551,6 +1024,10 @@ export default function EuroOfficeWorkspace({
   fileActions = [],
   toolbar,
   onRequestEdit,
+  sessionRef,
+  onChanged,
+  onSaved,
+  onPrint,
 }) {
   if (doc?.type?.authoringPurpose !== 'text' || !projectId || !doc.id) return null
   const spreadsheet = nativeDocumentFormat(doc) === 'xlsx'
@@ -565,9 +1042,8 @@ export default function EuroOfficeWorkspace({
       language={lang === 'en' ? 'en' : 'tr'}
       onClose={onClose}
       edit={isOwner && canEdit === true && doc.rights?.canEditContent !== false}
-      {...{ isOwner, fileActions }}
-      toolbar={toolbar}
-      onRequestEdit={onRequestEdit}
+      {...{ isOwner, fileActions, toolbar, onRequestEdit, sessionRef }}
+      {...{ onChanged, onSaved, onPrint }}
     />
   )
 }
@@ -583,38 +1059,68 @@ function Workspace({
   onRequestEdit,
   isOwner,
   fileActions,
+  sessionRef,
+  onChanged,
+  onSaved,
+  onPrint,
 }) {
   const host = useRef(null)
   const controller = useRef(null)
   const closeRef = useRef(onClose)
+  const changedRef = useRef(onChanged)
+  const savedRef = useRef(onSaved)
+  const printRef = useRef(onPrint)
+  const docRef = useRef(doc)
   const languageRef = useRef(language)
   const permission = useRef(edit)
-  const { hostRef } = useDocumentWindow()
+  const reasonNeeded = useRef(false)
+  const { hostRef, paused } = useDocumentWindow()
   const [state, setState] = useState(initial)
   const panel = useRef(null)
-  const base = labels[language]
-  const t = spreadsheet ? { ...base, ...base.sheet } : base
-  const { phase, revision, editable, issue, busy, prompt } = state
+  const say = wordsFor(language, spreadsheet)
+  const { phase, revision, editable, issue, busy, prompt, finishing } = state
   const draft = validRevision(revision)
   const live = ['open', 'live', 'closing'].includes(phase)
   const ready = phase === 'ready'
   const problem = phase === 'problem'
   const waiting = phase === 'waiting'
   const writable = editable && edit
-  const title = doc.title || doc.documentNumber || doc.code || t.editor
+  const choices = writable && (ready || prompt === 'choose') ? state.choices : null
+  // One main action for a kept draft. The rest waits in the menu.
+  const keptMenu = ready && draft && writable && !choices && isOwner
+  const title = doc.title || doc.documentNumber || doc.code || say('editor')
+  const titleRef = useRef(title)
+  // A draft of an earlier session is already kept. Leaving it again loses nothing.
+  const unsaved = editable && (state.changed || state.typing) && !state.previous
   useEffect(() => {
     closeRef.current = onClose
+    changedRef.current = onChanged
+    savedRef.current = onSaved
+    printRef.current = onPrint
+    docRef.current = doc
     languageRef.current = language
     permission.current = edit
-  }, [onClose, language, edit])
+    reasonNeeded.current = doc.rights?.reasonRequired === true
+    titleRef.current = title
+  }, [onClose, onChanged, onSaved, onPrint, language, edit, doc, title])
   useEffect(() => {
     const instance = sessionController({
       root,
       permission,
+      reasonNeeded,
       spreadsheet,
       language: languageRef.current,
+      title: titleRef.current,
+      draftName: (revision) =>
+        documentFileName(
+          docRef.current,
+          spreadsheet ? 'xlsx' : 'docx',
+          wordsFor(languageRef.current, spreadsheet)('draftFile') + '-' + revision,
+        ),
+      print: () => printRef.current?.(),
       host: host.current,
       update: setState,
+      saved: () => savedRef.current?.(),
       finish: (changed) => closeRef.current(changed),
     })
     controller.current = instance
@@ -623,139 +1129,172 @@ function Workspace({
       instance.dispose()
     }
   }, [root, spreadsheet])
+  useImperativeHandle(
+    sessionRef,
+    () => ({
+      save: () => controller.current?.save() ?? Promise.resolve({ ok: true }),
+      release: () => controller.current?.free() ?? Promise.resolve(true),
+      get changed() {
+        return controller.current?.changed() ?? false
+      },
+    }),
+    [],
+  )
   // Never remount a live signed editor on a permission refresh.
   useEffect(() => {
-    if (!edit && editable && phase === 'live' && !issue) controller.current?.end('keep')
+    const answering = !issue || ['saveError', 'changed', ...refusals].includes(issue)
+    if (!edit && editable && phase === 'live' && answering) controller.current?.keep()
   }, [edit, editable, phase, issue])
+  // The page itself has nothing to save. Its editor may be open in the window in front.
+  useEffect(() => {
+    if (paused) return
+    const key = (event) => {
+      if (!isSaveKey(event)) return
+      event.preventDefault()
+      if (!event.repeat) controller.current?.saveKey()
+    }
+    window.addEventListener('keydown', key, true)
+    return () => window.removeEventListener('keydown', key, true)
+  }, [paused])
+  // The window asks the editor before it closes, even when nothing has changed yet.
   useEffect(() => {
     if (!editable) return
-    const unregister = registerDirty(hostRef)
+    return registerCloser(hostRef, (done) =>
+      controller.current ? controller.current.close(done) : done(),
+    )
+  }, [editable, hostRef])
+  useEffect(() => {
+    if (!unsaved) return
+    const unregister = registerDirty(hostRef, { office: true })
     function warn(event) {
       event.preventDefault()
       event.returnValue = ''
     }
     window.addEventListener('beforeunload', warn)
+    changedRef.current?.(true)
     return () => {
       unregister()
       window.removeEventListener('beforeunload', warn)
+      changedRef.current?.(false)
     }
-  }, [editable, hostRef])
+  }, [unsaved, hostRef])
   useEffect(() => {
     if (prompt || ready || problem || phase === 'prior' || phase === 'error') panel.current?.focus()
-  }, [prompt, ready, problem, phase])
-  const action = (key, fn, kind = '') => {
+  }, [prompt, ready, problem, phase, choices])
+  // A cancelled question hands the keyboard back to the editor.
+  const asked = useRef(false)
+  useEffect(() => {
+    if (asked.current && !prompt && live) host.current?.querySelector('iframe')?.focus()
+    asked.current = Boolean(prompt)
+  }, [prompt, live])
+
+  const action = (key, onClick, kind = '') => {
     const Icon = actionIcons[key]
     return (
-      <button type="button" className={'eow-button ' + kind} disabled={busy} onClick={fn}>
+      <button type="button" className={'eow-button ' + kind} disabled={busy} onClick={onClick}>
         {Icon && <Icon size={16} />}
-        {uiHeading(t[key], language)}
+        {say(key)}
       </button>
     )
   }
-  const finish = () => controller.current?.end('apply')
+  const close = () => controller.current?.close()
+  const save = () => void controller.current?.save()
   const getDraft = () => controller.current?.download()
   const tryAgain = () => controller.current?.retry()
-  const save = action('finish', finish, 'eow-primary')
-  const download = isOwner && action('download', getDraft)
-  const retry = action('retry', tryAgain)
-  const close = () => controller.current?.close()
-  const message =
-    phase === 'live' ? (editable ? (state.dirty ? t.dirty : t.live) : t.view) : t[phase]
-  const opening = phase === 'open' && !state.dirty && !draft
+  const cancel = () => controller.current?.prompt(null)
+  // Asking the server again cannot change a refused or outdated file. Offer its copy instead.
+  const final = ['changed', 'ended', ...refusals].includes(issue)
+  const download = isOwner && draft && action('download', getDraft, final ? 'eow-primary' : '')
+  const closedKey = { hyperlink: 'closedLink', formula: 'closedFormula' }[state.refusal?.reason]
+  const word = (key, vars) => translate(key, vars, language)
+  // The open editor can still be corrected. A closed one only leaves the kept copy.
+  const named =
+    issue === 'rejected' && closedKey
+      ? live
+        ? rejectedText(word, state.refusal)
+        : state.refusal.cells?.length &&
+          say(closedKey, { cells: rejectedCells(word, state.refusal) })
+      : ''
+  const issueText =
+    issue && (named || say('error.' + (issue === 'failed' && !draft ? 'failedEmpty' : issue)))
+  const opening = phase === 'open' && (!state.changed || state.resumed)
   const loadFailed = opening && issue === 'editorError'
-  const heading =
-    prompt === 'discard'
-      ? t.confirm
-      : prompt === 'risk'
-        ? t.leavePending
-        : prompt
-          ? t.leave
-          : ready
-            ? t.recovery
-            : t.editor
-  const canFinish = writable && (phase === 'live' || (issue && !opening))
-  const canStart = isOwner && phase === 'live' && !writable && onRequestEdit
-  const sessionMenu = !prompt && phase !== 'closing' && !waiting && !loadFailed && (
-    <ContextActions
-      label={title}
-      items={[
-        (live ? issue : problem || phase === 'error') && {
-          key: 'retry',
-          label: uiHeading(t.retry, language),
-          onSelect: tryAgain,
-          disabled: busy,
-        },
-        live &&
-          canFinish && {
-            key: 'finish',
-            label: uiHeading(t.finish, language),
-            onSelect: finish,
-            disabled: busy,
-          },
-        isOwner &&
-          draft && {
-            key: 'download',
-            label: uiHeading(t.download, language),
-            onSelect: getDraft,
-            disabled: busy,
-          },
-        live &&
-          writable &&
-          draft && {
-            key: 'inspect',
-            label: language === 'en' ? 'Review Recoverable Draft' : 'Kurtarılabilir Taslağı İncele',
-            onSelect: close,
-            disabled: busy,
-          },
-      ]}
-    />
+  // Another attempt could not succeed. The author can only take the text out.
+  const savable = writable && !['changed', 'ended'].includes(issue)
+  const canFinish = savable && (phase === 'live' || (phase === 'open' && issue && !opening))
+  const status = finishing && ['closing', 'waiting'].includes(phase) ? finishing : ''
+  const heading = prompt
+    ? say(
+        { discard: draft ? 'discardAsk' : 'endPrior', risk: 'risk', choose: 'choose' }[prompt] ||
+          'leave',
+      )
+    : choices
+      ? say('choose')
+      : ready
+        ? say('recovery')
+        : problem && issue === 'changed'
+          ? say('sourceChanged')
+          : waiting && status
+            ? say('state.' + status)
+            : say('editor')
+  const kept = !editable ? 'view' : unsaved ? 'changed' : 'clean'
+  const statusText =
+    status || state.saving
+      ? say('state.' + (status || state.saving))
+      : opening
+        ? say('opening')
+        : issue === 'saveError'
+          ? say('error.saveError')
+          : kept === 'clean' && state.savedAt
+            ? say('savedAt', { time: formatTime(state.savedAt) })
+            : say('state.' + kept)
+  const choiceList = choices && (
+    <div className="eow-choices" role="group" aria-label={say('choose')}>
+      {choices.map((c) => (
+        <label key={c.id}>
+          <input
+            type="checkbox"
+            checked={state.picked.includes(c.id)}
+            disabled={busy}
+            onChange={(e) => controller.current?.pick(c.id, e.target.checked)}
+          />
+          <span>
+            {c.code} · {c.title}
+            {c.intendedChange && <small>{c.intendedChange}</small>}
+          </span>
+        </label>
+      ))}
+    </div>
   )
   const controls = !prompt && live && phase !== 'closing' && !loadFailed && (
     <div {...actionTarget} className="eow-controls" lang={language}>
-      {phase === 'live' &&
-        !writable &&
-        (canStart ? (
-          <button type="button" className="eow-button" disabled={busy} onClick={onRequestEdit}>
-            <IconEdit size={15} />
-            {t.modify}
-          </button>
-        ) : (
-          <span title={t.view} aria-label={t.view} role="img">
-            <IconEye size={16} />
-          </span>
-        ))}
-      {canFinish && (
-        <button
-          type="button"
-          className="eow-button eow-primary"
-          title={uiHeading(t.finish, language)}
-          aria-label={uiHeading(t.finish, language)}
-          disabled={busy}
-          onClick={finish}
-        >
-          <IconCheck size={16} />
-          {t.compactSave}
+      {isOwner && phase === 'live' && !writable && onRequestEdit && (
+        <button type="button" className="eow-button" disabled={busy} onClick={onRequestEdit}>
+          <IconEdit size={15} />
+          {say('edit')}
         </button>
       )}
-      <button
-        type="button"
-        className="eow-button eow-details"
-        onClick={close}
-        title={t.details}
-        aria-label={t.details}
-        disabled={busy}
-      >
-        <IconDoc size={16} />
-      </button>
-      {isOwner && (
-        <ContextActions
-          label={title}
-          items={[
-            canStart && { key: 'edit', label: t.modify, onSelect: onRequestEdit, disabled: busy },
-            ...fileActions,
-          ]}
-        />
-      )}
+      {canFinish && action('save', save, 'eow-primary')}
+      <ContextActions
+        label={title}
+        items={[
+          isOwner &&
+            draft && {
+              key: 'download',
+              label: say('download'),
+              onSelect: getDraft,
+              disabled: busy,
+            },
+          ...fileActions,
+          {
+            key: 'close',
+            label: say('close'),
+            onSelect: close,
+            disabled: busy,
+            separatorBefore: true,
+          },
+        ]}
+      />
     </div>
   )
   return (
@@ -776,7 +1315,7 @@ function Workspace({
             hidden={!live}
             aria-busy={opening && !issue}
             aria-hidden={loadFailed || undefined}
-            inert={prompt || loadFailed ? '' : undefined}
+            inert={prompt || loadFailed || state.sealed ? '' : undefined}
           />
           {opening && !prompt && !issue && (
             <div className="eow-loading" role="status">
@@ -786,35 +1325,32 @@ function Workspace({
                 <span />
                 <span />
               </div>
-              {t.open}
+              {say('opening')}
             </div>
           )}
           {loadFailed && !prompt && (
             <div className="eow-shade">
               <section className="eow-panel eow-load-error" role="alert">
                 <IconAlert size={26} />
-                <h3>{uiHeading(t.loadFailed, language)}</h3>
-                <p>{t.loadHelp}</p>
+                <h3 data-preserve-case="">{say('loadFailed')}</h3>
+                <p>{say('loadHelp')}</p>
                 <div className="eow-actions">
+                  {action('retry', tryAgain, 'eow-primary')}
                   {action('close', close)}
-                  {action('retry', () => controller.current?.retry(), 'eow-primary')}
                 </div>
               </section>
             </div>
           )}
-          {live &&
-            !prompt &&
-            !loadFailed &&
-            ((!opening && phase === 'open') || issue || phase === 'closing') && (
-              <div className="eow-status">
-                <span role={issue ? 'alert' : 'status'}>{issue ? t[issue] : message}</span>
-                {issue && phase !== 'closing' && retry}
-                {issue === 'editorError' &&
-                  editable &&
-                  action('leavePending', () => controller.current?.prompt('risk'))}
-                {issue && draft && download}
-              </div>
-            )}
+          {live && !prompt && !loadFailed && (issue || (phase === 'closing' && !state.sealed)) && (
+            <div className="eow-status">
+              <span role={issue ? 'alert' : 'status'}>{issue ? issueText : say('closing')}</span>
+              {issue && !final && action('retry', tryAgain)}
+              {editable &&
+                ['editorError', 'saveError', 'closeError'].includes(issue) &&
+                action('leavePending', () => controller.current?.prompt('risk'))}
+              {issue && download}
+            </div>
+          )}
           {(prompt || !live) && (
             <div className="eow-shade">
               <section
@@ -823,85 +1359,112 @@ function Workspace({
                 tabIndex={-1}
                 className="eow-panel"
                 aria-label={heading}
+                onKeyDown={(e) => {
+                  if (e.key !== 'Escape' || !prompt || busy) return
+                  e.preventDefault()
+                  e.stopPropagation()
+                  cancel()
+                }}
               >
-                <h3>{uiHeading(heading, language)}</h3>
+                <h3 data-preserve-case="">{heading}</h3>
                 {prompt ? (
                   <>
                     <p>
-                      {prompt === 'leave'
-                        ? t.leaveHelp
-                        : prompt === 'risk'
-                          ? t.risk
-                          : t.confirmHelp}
-                    </p>
-                    {prompt === 'leave' && draft && (
-                      <p>
-                        {t.draft} {revision}
-                      </p>
-                    )}
-                    {issue === 'downloadError' && (
-                      <p className="eow-error" role="alert">
-                        {t.downloadError}
-                      </p>
-                    )}
-                    <div className="eow-actions">
-                      {action(prompt === 'leave' ? 'resume' : 'back', () =>
-                        controller.current?.prompt(null),
+                      {say(
+                        { discard: 'discardHelp', risk: 'riskHelp', choose: 'chooseHelp' }[
+                          prompt
+                        ] || 'leaveHelp',
                       )}
+                    </p>
+                    {choiceList}
+                    <div className="eow-actions">
                       {prompt === 'leave' && (
                         <>
-                          {action('keep', () => controller.current?.end('keep'))}
-                          {draft && download}
-                          {writable && save}
+                          {savable &&
+                            action(
+                              'saveClose',
+                              () => controller.current?.saveFromPrompt(),
+                              'eow-primary',
+                            )}
+                          {action('keepClose', () => controller.current?.keep())}
                         </>
                       )}
+                      {prompt === 'choose' &&
+                        action('save', () => controller.current?.answer(), 'eow-primary')}
                       {prompt === 'risk' &&
                         action('exit', () => controller.current?.exit(false), 'eow-danger')}
-                      {prompt === 'discard' && (
-                        <>
-                          {draft && download}
-                          {action(
-                            'remove',
-                            () => {
-                              controller.current?.prompt(null)
-                              void controller.current?.mutate(true)
-                            },
-                            'eow-danger',
-                          )}
-                        </>
-                      )}
+                      {prompt === 'discard' &&
+                        action(
+                          draft ? 'discard' : 'endPrior',
+                          () => controller.current?.discard(),
+                          'eow-danger',
+                        )}
+                      {action('cancel', cancel)}
                     </div>
                   </>
                 ) : (
                   <>
-                    {(waiting || phase === 'prior') && <p role="status">{t[phase]}</p>}
-                    {ready && <p>{writable ? t.recoveryHelp : t.readOnlyDraft}</p>}
-                    {draft && (
+                    {(waiting || phase === 'prior') && <p role="status">{say(phase)}</p>}
+                    {ready && (
                       <p>
-                        {t.draft} {revision}
+                        {choices
+                          ? say('chooseHelp')
+                          : writable
+                            ? say('recoveryHelp', { date: formatDateTime(state.expiresAt) })
+                            : say('readOnlyDraft')}
                       </p>
                     )}
+                    {choiceList}
                     {issue && (
                       <p className="eow-error" role="alert">
-                        {t[issue]}
+                        {issueText}
                       </p>
                     )}
-                    {busy && <p role="status">{state.saving ? t.saving : t.busy}</p>}
+                    {state.saving && <p role="status">{say('state.' + state.saving)}</p>}
                     <div className="eow-actions">
-                      {!waiting && action(ready ? 'keep' : 'close', close)}
-                      {draft && !waiting && download}
-                      {(problem || phase === 'error') && retry}
-                      {sessionMenu}
-                      {!waiting &&
+                      {ready &&
                         writable &&
+                        (choices
+                          ? action('save', save, 'eow-primary')
+                          : action('resume', () => controller.current?.resume(), 'eow-primary'))}
+                      {(phase === 'error' || (problem && !final)) &&
+                        action('retry', tryAgain, 'eow-primary')}
+                      {(problem || phase === 'prior' || (ready && !writable)) && download}
+                      {writable &&
+                        !choices &&
+                        !waiting &&
+                        !keptMenu &&
                         action(
-                          draft ? 'discard' : 'cancelSession',
+                          draft ? 'discard' : 'endPrior',
                           () => controller.current?.prompt('discard'),
                           'eow-danger',
                         )}
-                      {ready &&
-                        writable &&
-                        action('apply', () => controller.current?.mutate(), 'eow-primary')}
+                      {keptMenu && (
+                        <ContextActions
+                          label={title}
+                          items={[
+                            {
+                              key: 'download',
+                              label: say('download'),
+                              onSelect: getDraft,
+                              disabled: busy,
+                            },
+                            {
+                              key: 'discard',
+                              label: say('discard'),
+                              icon: <IconTrash size={16} />,
+                              onSelect: () => controller.current?.prompt('discard'),
+                              disabled: busy,
+                              danger: true,
+                              separatorBefore: true,
+                            },
+                          ]}
+                        />
+                      )}
+                      {!waiting &&
+                        (choices
+                          ? action('cancel', () => controller.current?.skipChoice())
+                          : action('close', close))}
                     </div>
                   </>
                 )}
@@ -909,15 +1472,9 @@ function Workspace({
             </div>
           )}
         </div>
-        {live && (
-          <div {...actionTarget} className="eow-footer" role="status" title={t.review}>
-            <span>{phase === 'live' ? message : t.pending}</span>
-            {draft && (
-              <span>
-                {t.draft} {revision}
-              </span>
-            )}
-            {sessionMenu}
+        {live && !opening && (
+          <div {...actionTarget} className="eow-footer" role="status">
+            {statusText}
           </div>
         )}
       </div>

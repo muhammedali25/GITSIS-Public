@@ -202,6 +202,50 @@ const wrap = (fn) => (req, res) =>
     sendServerError(res, 'documents', e, { status, body: { error: 'Sunucu hatası.', code: 'SERVER_ERROR' } });
   });
 
+// Word ve Excel'den cikan gorsel anlamsiz bir adla saklanir. Kaynaginin adi ve o kaynaktaki sirasi
+// eklenir, ekran okunur adi bunlardan kurar. Ad ve sira yalniz cagiranin gordugu `rows` icinden
+// cikar: gorulemeyen kaynagin adi, gorulemeyen gorselin varligi sizmaz.
+export function withImageOrigins(rows, links) {
+  const names = new Map(rows.map((row) => [row.id, row.fileName]));
+  const sources = new Map(links.map((link) => [link.imageDocumentId, link.sourceDocumentId]));
+  const counts = new Map();
+  const origins = new Map();
+  const images = rows.filter((row) => sources.has(row.id));
+  images.sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1));
+  for (const { id } of images) {
+    const name = names.get(sources.get(id)) ?? null;
+    const group = name === null ? null : sources.get(id);
+    counts.set(group, (counts.get(group) || 0) + 1);
+    origins.set(id, { derivedFrom: name, derivedIndex: counts.get(group) });
+  }
+  return rows.map((row) => ({ ...row, ...origins.get(row.id) }));
+}
+
+// Baska bir kayitla (tehlike kaniti) donen dosyalara kutuphanedekiyle ayni kaynak ad ve sira eklenir.
+// Aralarinda Word ya da Excel gorseli yoksa kutuphane okunmaz.
+export async function withLibraryOrigins(db, projectId, level, files) {
+  const derived = files.length
+    ? await db.docxDerivedImage.findFirst({
+        where: { projectId, imageDocumentId: { in: files.map((file) => file.id) } },
+        select: { imageDocumentId: true },
+      })
+    : null;
+  if (!derived) return files;
+  const rows = await db.projectDocument.findMany({
+    where: { projectId, clearanceLevel: { lte: level } },
+    select: { id: true, fileName: true, createdAt: true },
+  });
+  const links = await db.docxDerivedImage.findMany({
+    where: { projectId },
+    select: { sourceDocumentId: true, imageDocumentId: true },
+  });
+  const origins = new Map(withImageOrigins(rows, links).map((row) => [row.id, row]));
+  return files.map((file) => {
+    const { derivedFrom, derivedIndex } = origins.get(file.id) || {};
+    return derivedIndex ? { ...file, derivedFrom, derivedIndex } : file;
+  });
+}
+
 // --- Liste -----------------------------------------------------------------
 router.get(
   '/',
@@ -212,7 +256,11 @@ router.get(
       select: META_SELECT,
       orderBy: { createdAt: 'desc' },
     });
-    res.json(rows);
+    const links = await prisma.docxDerivedImage.findMany({
+      where: { projectId: req.params.pid },
+      select: { sourceDocumentId: true, imageDocumentId: true },
+    });
+    res.json(withImageOrigins(rows, links));
   }),
 );
 

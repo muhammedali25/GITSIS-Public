@@ -21,6 +21,7 @@ export const createProject = (
   templateId,
   typePrefixes,
   documentTypeNames,
+  expertModules,
 ) =>
   api.post('/projects', {
     name,
@@ -33,6 +34,7 @@ export const createProject = (
     ...(typePrefixes && Object.keys(typePrefixes).length ? { typePrefixes } : {}),
     // Belge adları / kısaltmaları (yalnız varsayılandan farklı olanlar): { '<tip>': { name?, shortCode? } }.
     ...(documentTypeNames && Object.keys(documentTypeNames).length ? { documentTypeNames } : {}),
+    ...(expertModules ? { expertModules } : {}),
   })
 export const suggestProjectPrefix = (name) => api.get('/projects/prefix-suggestion', { name })
 //  Oturumdaki kullanicinin BU PROJEDEKI rolu + izin kumesi:
@@ -76,8 +78,8 @@ export const withExpectedVersion = (data, record) =>
   record?.version != null && data?.expectedVersion === undefined
     ? { ...data, expectedVersion: record.version }
     : data
-export const updateRequirement = (pid, id, data, record) =>
-  api.put(`/projects/${pid}/requirements/${id}`, withExpectedVersion(data, record))
+export const updateRequirement = (pid, id, data, record, ...config) =>
+  api.put(`/projects/${pid}/requirements/${id}`, withExpectedVersion(data, record), ...config)
 // Alt gereksinimi olan kayit: `opts.childPolicy` 'reject' (varsayilan, 409
 // HAS_CHILDREN) | 'reparent' (+ `newParentId`) | 'cascade' (alt agac Cop Kutusu'na).
 const childOpts = (opts) => {
@@ -155,7 +157,7 @@ export const ensurePartNumbers = (pid) => api.post(`/projects/${pid}/part-number
 //  kardesler, ustsuz dugum, dongu, derinlik asimi, numarasiz bilesen.
 export const checkPartNumbers = (pid) => api.get(`/projects/${pid}/part-numbers/check`)
 //  Elle duzenleme. Cakisma => 409, bicim ihlali => 400 (hicbir sey yazilmaz).
-//  `partNoBlock`: bu dalin cocuklarina verecegi onek (orn. AMTB -> "320").
+//  `partNoBlock`: bu dalin cocuklarina verecegi onek (orn. MODA -> "320").
 export const setPartNo = (pid, id, payload) =>
   api.patch(`/projects/${pid}/requirements/${id}/part-no`, payload)
 //  Parca No bicimi + kok blok adimi (proje bazli; yazma yalnizca PM).
@@ -204,8 +206,8 @@ export const createTestCase = (pid, data, config) =>
   config === undefined
     ? api.post(`/projects/${pid}/testcases`, data)
     : api.post(`/projects/${pid}/testcases`, data, config)
-export const updateTestCase = (pid, id, data, record) =>
-  api.put(`/projects/${pid}/testcases/${id}`, withExpectedVersion(data, record))
+export const updateTestCase = (pid, id, data, record, ...config) =>
+  api.put(`/projects/${pid}/testcases/${id}`, withExpectedVersion(data, record), ...config)
 // Kosumlar (append-only): yeni kosum kaydi ve gecmis. Dogrulama sonucu
 // yalnizca burada kaydedilir; tanim onayindan bagimsizdir.
 export const listTestRuns = (pid, id) => api.get(`/projects/${pid}/testcases/${id}/runs`)
@@ -310,7 +312,7 @@ export const listAudit = async (pid, params) => {
   const res = await api.get(`/projects/${pid}/audit`, params)
   return Array.isArray(res) ? res : res?.data || []
 }
-//  Denetim kaydi disa aktarimi: format 'csv' | 'jsonl'; filtreler listeyle ayni.
+//  Denetim kaydi disa aktarimi: format 'xlsx' | 'csv' | 'jsonl'; filtreler ve `lang` params icinde.
 //  Uc yoksa (404) cagiran "kullanilamiyor" mesaji gosterir.
 export const exportAudit = (pid, format, params) =>
   api.downloadFile(`/projects/${pid}/audit/export`, {

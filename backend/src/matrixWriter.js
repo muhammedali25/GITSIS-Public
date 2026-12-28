@@ -17,6 +17,7 @@
 //  başlığı + DOCX alt bilgisi + Kapsam sayfası. Bu dosya veritabanına erişmez.
 // ============================================================================
 import { plainText } from './chainCommon.js';
+import { MARKS, markLabel, markText } from './markLabels.js';
 import { XlsxStreamWriter, XLSX_STYLE, MAX_CELL_CHARS } from './xlsxStream.js';
 import { buildTablesDocx } from './docxTables.js';
 
@@ -279,7 +280,7 @@ const L = (lang) => (lang === 'en' ? 'en' : 'tr');
 
 /** Excel sayfa adı: yasak karakterler atılır, en çok 31 karakter. */
 export function sheetNameOf(preset, lang, fallback) {
-  const name = SHEET_NAMES[preset]?.[L(lang)] || fallback || (L(lang) === 'en' ? 'Link matrix' : 'Bağ matrisi');
+  const name = SHEET_NAMES[preset]?.[L(lang)] || fallback || (L(lang) === 'en' ? 'Link matrix' : 'Bağlantı matrisi');
   return (
     String(name)
       .replace(/[[\]:*?/\\]/g, ' ')
@@ -368,7 +369,7 @@ export async function writeMatrix(res, spec) {
   const marking = Math.min(5, Math.max(1, Number(spec.marking) || 1));
   const info = [
     ...(spec.info || []),
-    [en ? 'Classification' : 'Gizlilik', String(marking)],
+    [MARKS[lang].marking, markLabel(MARKS[lang], marking)],
     [en ? 'Note' : 'Not', READ_ONLY_NOTE[lang]],
   ];
   res.setHeader('Cache-Control', 'no-store');
@@ -393,7 +394,7 @@ export async function writeMatrix(res, spec) {
           }),
         },
       ],
-      marking: `${en ? 'Classification' : 'Gizlilik'}: ${marking}`,
+      marking: markText(MARKS[lang], marking),
     });
     return res.end(buf);
   }

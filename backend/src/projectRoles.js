@@ -7,8 +7,9 @@
 //     sistem muhendisi, ucuncusunde test sorumlusu olabilir.
 //   - Proje icindeki ETKIN rol = uyelik.roleKey; NULL (goc oncesi satir) ise
 //     User.roleKey'e duser — migrateProjectRoles bu satirlari kalici doldurur.
-//   - User.roleKey yalniz (a) SISTEM seviyesi yetenekler (proje acma =
-//     create_project, admin) ve (b) yeni uyelikte onerilen varsayilan roldur.
+//   - Projeye kisinin TASIDIGI rollerden biri yazilir (userRoles.js). SISTEM
+//     seviyesi yetenekler (proje acma = create_project) yoneticinin verdigi
+//     rollerden gelir; User.roleKey birincil rolun aynasidir.
 //   - Proje lideri = proje rolu 'pm'. Her projede en az bir AKTIF proje lideri
 //     kalmalidir (son lideri cikarma / dusurme / pasiflestirme 409
 //     LAST_PROJECT_LEAD). Admin, lidersiz projeye yeni lider atayabilir
@@ -18,6 +19,7 @@
 //   - Gizlilik (clearance) kurallari degismez; ayrica uygulanir.
 // ============================================================================
 import { PROJECT_LEAD_ROLE, NON_PROJECT_ROLE_KEYS, OVERSIGHT_ROLE } from './systemRoles.js';
+import { grantedRoleKeys, loadRoleRows } from './userRoles.js';
 
 export { PROJECT_LEAD_ROLE };
 
@@ -93,10 +95,10 @@ export async function resolveProjectRole(db, projectId, userId) {
 export async function assertAssignableRole(db, roleKey) {
   if (typeof roleKey !== 'string' || !roleKey.trim()) throw bad('roleKey alanı zorunludur.', 400, 'ROLE_REQUIRED');
   const key = roleKey.trim();
-  if (NON_PROJECT_ROLE_KEYS.has(key)) throw bad('Admin rolü proje rolü olarak atanamaz.', 400, 'INVALID_PROJECT_ROLE');
+  if (NON_PROJECT_ROLE_KEYS.has(key)) throw bad('Admin rolü projede verilemez.', 400, 'INVALID_PROJECT_ROLE');
   // 2.3: Yönetici sistem düzeyinde bir gözetim rolüdür; projeye üye rolü olarak verilmez.
   if (key === 'yonetici')
-    throw bad('Yönetici rolü proje rolü olarak atanamaz; bütün projeleri zaten görür.', 400, 'INVALID_PROJECT_ROLE');
+    throw bad('Yönetici rolü projede verilemez. Bütün projeleri zaten görür.', 400, 'INVALID_PROJECT_ROLE');
   const role = await db.systemRole.findUnique({ where: { key } });
   if (!role || !role.isActive) throw bad('Geçersiz veya pasif rol.', 400, 'INVALID_PROJECT_ROLE');
   return role;
@@ -155,15 +157,22 @@ export async function projectsWhereSoleLead(db, userId) {
 }
 
 // --- Sistem seviyesi yetenekler ----------------------------------------------
-/** { createProject, admin } — yalniz User.roleKey (sistem rolu) uzerinden. */
+/** { createProject, projectDeletions, admin }: yoneticinin VERDIGI rollerden (projeden tasinan sayilmaz). */
 export async function capabilitiesOf(db, user) {
-  const admin = user?.roleKey === 'admin';
-  let createProject = false;
-  if (!admin && user?.roleKey) {
-    const role = await db.systemRole.findUnique({ where: { key: String(user.roleKey) } });
-    createProject = Boolean(role?.isActive && role.permissions?.create_project?.enabled);
-  }
-  return { createProject, admin };
+  if (user?.roleKey === 'admin') return { createProject: false, projectDeletions: false, admin: true };
+  if (!user?.id) return { createProject: false, projectDeletions: false, admin: false };
+  const granted = grantedRoleKeys({ ...user, roleRows: await loadRoleRows(db, user.id) });
+  const roles = granted.length
+    ? await db.systemRole.findMany({
+        where: { key: { in: granted }, isActive: true },
+        select: { permissions: true },
+      })
+    : [];
+  return {
+    createProject: roles.some((r) => Boolean(r.permissions?.create_project?.enabled)),
+    projectDeletions: granted.includes(PROJECT_LEAD_ROLE),
+    admin: false,
+  };
 }
 
 // --- Kod oneki onerisi (Y-8) -------------------------------------------------

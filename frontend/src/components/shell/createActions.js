@@ -5,7 +5,9 @@
 //  V3: gereksinim ve test belgelerin içinde yazılır; tablo sayfalarına giden "yeni gereksinim / test"
 //  eylemleri yalnız "tables" uzman modülü açıkken sunulur (`features`; verilmezse hepsi açık sayılır).
 // ============================================================================
-export function buildCreateActions({ can, t, features = null }) {
+import { flowAllowed } from '../importHub/importFlows.js'
+
+export function buildCreateActions({ can, t, features = null, isProjectLead = false }) {
   const out = []
   const tables = !features || features.tables === true
   const reqs = [['req-system', 'shell.new.reqSystem']]
@@ -34,20 +36,27 @@ export function buildCreateActions({ can, t, features = null }) {
       search: 'new=1',
       group: 'change',
     })
-  // 2b-3 (K-1): tek içe aktarma girişi.
-  out.push({
-    id: 'new:import',
-    label: t('nav2.imp.new'),
-    page: 'import',
-    search: '',
-    group: 'import',
-  })
-  out.push({
-    id: 'new:document',
-    label: t('shell.new.document'),
-    page: 'document-library',
-    search: '',
-    group: 'document',
-  })
+  // Viewing capture rules or taking a Word copy out is not an import action.
+  if (
+    can('manage_documents') ||
+    ['customerDoc', 'requirementSheet', 'traceability', 'doors'].some((flow) =>
+      flowAllowed(flow, can, { isProjectLead }),
+    )
+  )
+    out.push({
+      id: 'new:import',
+      label: t('nav2.imp.new'),
+      page: 'import',
+      search: '',
+      group: 'import',
+    })
+  if (can('write'))
+    out.push({
+      id: 'new:document',
+      label: t('shell.new.document'),
+      page: 'document-library',
+      search: '',
+      group: 'document',
+    })
   return out
 }

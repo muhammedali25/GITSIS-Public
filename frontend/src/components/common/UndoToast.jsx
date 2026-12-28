@@ -4,7 +4,8 @@
 //  ucunu cagirir. Ayrica sunucu hatasini ve atlanan (kilitli) kayit sayisini
 //  gosterir.
 // ============================================================================
-import { IconReset, IconTrash } from './Icons.jsx'
+import { TOOL_ICONS } from './actionIcons.js'
+import { IconTrash } from './Icons.jsx'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { hierarchyErrorKey } from '../../utils/hierarchyOps.js'
 
@@ -73,7 +74,7 @@ export default function UndoToast({
               onClick={onUndo}
               className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-white/10 px-3 py-1.5 text-sm font-bold text-white transition-colors hover:bg-white/20"
             >
-              <IconReset size={16} /> {t('bulk.undo.btn')}
+              <TOOL_ICONS.undo size={16} /> {t('bulk.undo.btn')}
             </button>
           </div>
         )}

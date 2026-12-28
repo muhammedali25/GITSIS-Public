@@ -70,11 +70,17 @@ export const placeRequirements = (pid, docId, body) =>
 
 // --- Düğümler ---------------------------------------------------------------
 const nodesPath = (pid, docId) => `${base(pid)}/spec-documents/${encodeURIComponent(docId)}/nodes`
-export const createNode = (pid, docId, body) => api.post(nodesPath(pid, docId), body)
+export const createNode = (pid, docId, body, ...config) =>
+  api.post(nodesPath(pid, docId), body, ...config)
+export const createTadCategory = (pid, docId, body) =>
+  api.post(`${base(pid)}/spec-documents/${encodeURIComponent(docId)}/tad-categories`, body)
+/** Gerekçeyi çağıran toplar (writingService `ownNote`). */
 export const patchNode = (pid, docId, nodeId, body) =>
-  api.patch(`${nodesPath(pid, docId)}/${encodeURIComponent(nodeId)}`, body)
-export const moveNode = (pid, docId, nodeId, body) =>
-  api.post(`${nodesPath(pid, docId)}/${encodeURIComponent(nodeId)}/move`, body || {})
+  api.patch(`${nodesPath(pid, docId)}/${encodeURIComponent(nodeId)}`, body, { ownNote: true })
+export const moveNode = (pid, docId, nodeId, body, ...config) =>
+  api.post(`${nodesPath(pid, docId)}/${encodeURIComponent(nodeId)}/move`, body || {}, ...config)
+/** Geri alma nedenini istekle gönderir. Gönderilmiş dokümanda ikinci kez sorulmaz. */
+export const withNote = (note) => ({ headers: { 'X-Change-Note': encodeURIComponent(note) } })
 export const indentNode = (pid, docId, nodeId) =>
   api.post(`${nodesPath(pid, docId)}/${encodeURIComponent(nodeId)}/indent`, {})
 export const outdentNode = (pid, docId, nodeId) =>
@@ -88,6 +94,9 @@ export const convertNode = (pid, docId, nodeId, to, reason) =>
   api.post(`${nodesPath(pid, docId)}/${encodeURIComponent(nodeId)}/convert`, { to, reason })
 export const deleteNode = (pid, docId, nodeId, reason) =>
   api.del(`${nodesPath(pid, docId)}/${encodeURIComponent(nodeId)}`, reason ? { reason } : {})
+/** Dokümandan kaldırılan bölümü çöp kutusundan eski yerine koyar. */
+export const restoreRemovedNodes = (pid, archiveId, reason) =>
+  api.post(`${base(pid)}/trash-plus/${encodeURIComponent(archiveId)}/restore`, { reason })
 
 // --- Madde düzenleme kilidi (onay `locked` alanından AYRIDIR) -----------------
 /** kind: 'requirement' | 'testcase' | 'documentNode' (documentNode için docId şart). */
@@ -191,6 +200,9 @@ export const SPEC_ERROR_CODES = [
   'INVALID_DERIVATION',
   'INVALID_METHOD',
   'INVALID_FIELD',
+  'TAD_NUMBERING',
+  'TAD_CATEGORY',
+  'TAD_CATEGORY_FULL',
   'REASON_REQUIRED',
   'PERMISSION_DENIED',
   'PROJECT_LEAD_REQUIRED',

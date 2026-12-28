@@ -8,17 +8,17 @@ import {
   assertDocumentWorkflowAllowsEdit,
 } from './workflowRoutes.js';
 import { loadMapItemLinks } from './mapItemLinks.js';
-import { projectTxFor, qdmsWriteError } from './chainCommon.js';
+import { projectTxFor, qdmsWriteError, safeFileName } from './chainCommon.js';
 import { withDocxWriteScope } from './docxWriteScope.js';
 import { assertQdmsEdit } from './qdmsGuard.js';
 import { assertChangeNoteTx } from './changeNotePolicy.js';
 import { inspectReqifPackage, embedReqifMedia } from './reqifPackage.js';
-import { bindReqifImages, packageReqifImages } from './reqifImages.js';
+import { attachInlineImages, bindReqifImages, packageReqifImages } from './reqifImages.js';
 import { indexIdentity, uniqueMatch, identityConflict } from './reqifIdentity.js';
 import path from 'path';
 import { createPrismaClient } from './db.js';
 import { randomUUID, createHash } from 'node:crypto';
-import { currentClearance, assertFullProjectClearance } from './access.js';
+import { assertClearance, currentClearance, assertFullProjectClearance, withAccessScope } from './access.js';
 import { runExtractTask } from './extractWorker.js';
 import { runXlsxTask } from './xlsxProcess.js';
 import multer from 'multer';
@@ -40,13 +40,25 @@ import { assertPermission, userPermissions, allowedTypes, permits } from './perm
 import { contentFieldsChanged } from './versioning.js';
 import { itemUpdater } from './itemUpdaters.js';
 import { linkPermitted } from './linkOps.js';
-import { buildReqIFChunks } from './reqifExporter.js';
+import { buildReqIFChunks, fieldXhtml, toXhtml } from './reqifExporter.js';
 import { adoptParentFromLinkTx } from './hierarchy.js';
+import { assertItemReviewReasonTx } from './placementHistory.js';
+import { scopeReason } from './reason.js';
 import { lockMap } from './editLocks.js';
 import { changeRequestBlockedIds } from './changeRequests.js';
 import { ZipStreamWriter } from './zipUtil.js';
-import { prepareRichText } from './richRefs.js';
+import {
+  collectRichRefs,
+  hasUnknownRichData,
+  loadRichContext,
+  prepareRichText,
+  richRefsClearance,
+} from './richRefs.js';
+import { TAD_RICH, hideMissingLinks, tadFromHtml, tadHtml, tadRichFields, tadTextKeys } from './tadRich.js';
+import { tadDefs, withTadDefs } from './tadFields.js';
 import { XlsxStreamWriter, XLSX_STYLE } from './xlsxStream.js';
+import { localDay, localMinute } from './localTime.js';
+import { MARKS, markLabel, markText } from './markLabels.js';
 import { cleanRichText } from './sanitize.js';
 import { nextTextIdBatch, isTextIdUsed, registerTextId, validateClientTextId } from './idGen.js';
 import {
@@ -55,7 +67,7 @@ import {
   inheritedChildBlock,
   configOf,
   blockOf,
-  isPartNoUsed,
+  partNoHolder,
   isAcceptedPartNo,
   registerPartNo,
 } from './partNo.js';
@@ -120,7 +132,7 @@ function assertExportRows(count, label, limit = EXPORT_LIMITS.maxRows) {
     throw bad(
       'EXPORT_ROW_LIMIT',
       `${label} için ${count} satır üretilecek. En fazla ${limit} satır dışa aktarılabilir. ` +
-        'Katman veya filtreyle kapsamı daraltın.',
+        'Katman veya süzgeçle kapsamı daraltın.',
       413,
     );
   }
@@ -138,7 +150,8 @@ function chunk(list, size) {
 
 // 5xx'te ic hata metni (Prisma/PG/JSZip) istemciye DONMEZ; ayrinti yalniz
 // sunucu logunda. 4xx mesajlari (bilincli is kurali) aynen kalir.
-function fail(res, e, label = 'traceability') {
+function fail(res, error, label = 'traceability') {
+  const e = qdmsWriteError(error) ?? error;
   if (e?.code === 'P2002') return res.status(409).json({ error: 'Kayıt zaten mevcut.', code: 'DUPLICATE_RECORD' });
   const status = Number.isInteger(e?.status) && e.status >= 400 && e.status < 600 ? e.status : 500;
   if (status >= 500) {
@@ -146,7 +159,7 @@ function fail(res, e, label = 'traceability') {
   }
   return res.status(status).json({
     error: e?.message || 'Geçersiz istek.',
-    ...(TRACE_ERROR_CODES.has(e?.code) ? { code: e.code } : {}),
+    ...(TRACE_ERROR_CODES.has(e?.code) ? { code: e.code, ...(e.extra ?? {}) } : {}),
   });
 }
 
@@ -282,7 +295,26 @@ const GITSIS_ROUNDTRIP_KEYS = {
   gitsis_sourceforeignid: 'sourceForeignId',
   // Adim 10: yasam dongusu durumu bilgi amaclidir; ice aktarmada okunmaz, oznitelik de olmaz.
   gitsis_workflowstate: null,
+  // Önkoşul ve adımlar bilgi amaçlıdır. Alınmaz, yalnız varlığı bildirilir.
+  gitsis_test_preconditions: 'preconditions',
+  gitsis_test_steps: 'steps',
 };
+const TAD_KEYS = new Set(tadDefs.map((d) => d.key));
+// Adım tablosu alınmadığı için adıma bağlı notlar da alınmaz.
+const STEP_NOTE_KEYS = ['tad_groups', 'tad_steprefs'];
+
+// Dosyadaki metin kayıttakiyle aynı yazılıyorsa saklanan biçim kalır, yeni sürüm oluşmaz.
+const standardHtml = (html) => toXhtml(html.trim(), undefined, { strict: true });
+const keepHtml = (html, stored) =>
+  stored && html !== stored && standardHtml(html) === standardHtml(stored) ? stored : html;
+const fieldForm = (value) => {
+  const html = tadHtml(value);
+  const read = html === null ? value : tadFromHtml(html);
+  return tadHtml(read) === null ? read.replace(/\r\n?/g, '\n').trim() : fieldXhtml(read);
+};
+const keepField = (value, stored) =>
+  typeof stored === 'string' && fieldForm(value) === fieldForm(stored) ? stored : value;
+const hasContent = (html) => /<(?:img|table|hr)\b/i.test(html) || html.replace(/<[^<>]*>/g, '').trim() !== '';
 function splitGitsisAttributes(customAttributes, gitsis = false) {
   const known = {};
   const attrBag = Object.create(null);
@@ -326,14 +358,15 @@ router.post('/import', handleFileUpload, async (req, res) => {
         return `Satır ${row}: Eksik kod alanlarını doldurun — ${columns}.`;
       });
       return res.status(400).json({
-        error: `${invalidCount} satırda kod eksik. Hiçbir bağ eklenmedi. İlk ${details.length} hata gösteriliyor.`,
+        error: `${invalidCount} satırda kod eksik. Hiçbir bağlantı eklenmedi. İlk ${details.length} hata gösteriliyor.`,
         code: 'INVALID_IMPORT_ROWS',
         invalidCount,
         missingCodes,
         details,
       });
     }
-    if (!rows.length) throw bad('NO_IMPORT_LINKS', 'Aktarılacak bağ bulunamadı. A, F ve H sütunlarını kontrol edin.');
+    if (!rows.length)
+      throw bad('NO_IMPORT_LINKS', 'Aktarılacak bağlantı bulunamadı. A, F ve H sütunlarını kontrol edin.');
 
     // Proje kapsamındaki gereksinim/testleri tek seferde çek (N+1 gider)
     const [requirements, tests] = await Promise.all([
@@ -376,7 +409,7 @@ router.post('/import', handleFileUpload, async (req, res) => {
       const dupKey = `${reqObj.id}|${testObj.id}|${item.linkType}`;
       if (firstRowOf.has(dupKey)) {
         errors.push(
-          `Satır ${rowNum}: "${item.reqTextId}" → "${item.testTextId}" bağı dosyada yinelenmiş (satır ${firstRowOf.get(dupKey)} ile aynı).`,
+          `Satır ${rowNum}: "${item.reqTextId}" → "${item.testTextId}" bağlantısı dosyada yinelenmiş (satır ${firstRowOf.get(dupKey)} ile aynı).`,
         );
         continue;
       }
@@ -432,6 +465,10 @@ router.post('/import', handleFileUpload, async (req, res) => {
             const hit = checkMap(data.fromId, data.toId, data.type);
             if (!hit.ok) throw bad(hit.code, 'Satır ' + rowNum + ' — ' + hit.error, 400);
           }
+          await assertItemReviewReasonTx(
+            tx,
+            fresh.flatMap(({ data }) => [data.fromId, data.toId]),
+          );
           const withIds = fresh.map((p) => ({ ...p.data, id: randomUUID(), createdBy: userId }));
           for (const part of chunk(withIds, CHUNK)) await tx.traceabilityLink.createMany({ data: part });
           const linkAudits = fresh.map((p, i) => ({
@@ -440,8 +477,9 @@ router.post('/import', handleFileUpload, async (req, res) => {
             entityType: 'link',
             entityId: withIds[i].id,
             textId: `${p.reqObj.text_id} -> ${p.testObj.text_id}`,
-            message: `Bağ kuruldu (Excel içe aktarma): ${p.reqObj.text_id} «${p.data.type}» ${p.testObj.text_id}.`,
+            message: `Bağlantı kuruldu (Excel içe aktarma): ${p.reqObj.text_id} «${p.data.type}» ${p.testObj.text_id}.`,
             actor: userId,
+            reason: scopeReason(),
           }));
           for (const part of chunk(linkAudits, CHUNK)) await tx.auditLog.createMany({ data: part });
         }
@@ -452,7 +490,7 @@ router.post('/import', handleFileUpload, async (req, res) => {
             projectId: pid,
             action: 'IMPORT',
             entityType: 'traceability_link',
-            message: `İzlenebilirlik içe aktarımı tamamlandı. ${imported} bağ eklendi, ${skippedLocked.length} bağ kilitli kayıt nedeniyle atlandı.`,
+            message: `İzlenebilirlik içe aktarımı tamamlandı. ${imported} bağlantı eklendi, ${skippedLocked.length} bağlantı kilitli kayıt nedeniyle atlandı.`,
             actor: userId,
           },
         });
@@ -557,6 +595,7 @@ async function importReqif(req, res, previewOnly) {
         .json({ error: 'Dosyada içe aktarılacak gereksinim (SPEC-OBJECT) bulunamadı.', code: 'REQIF_NO_OBJECTS' });
     }
     const mediaSummary = embedReqifMedia(parsed, pkg);
+    if (sourceToolId === 'Gitsis') attachInlineImages(parsed, pkg);
     const duplicates = new Set(
       parserWarnings.filter((w) => w.code === 'DUPLICATE_IDENTIFIER').map((w) => w.identifier),
     );
@@ -610,7 +649,7 @@ async function importReqif(req, res, previewOnly) {
       ];
       if (unknownTypes.length)
         return res.status(400).json({
-          error: `Dosyadaki madde tipleri bu projenin veri modelinde tanımlı değil: ${unknownTypes.join(', ')}. Önce veri modeline ekleyin.`,
+          error: `Dosyadaki madde türleri bu projenin veri modelinde tanımlı değil: ${unknownTypes.join(', ')}. Önce veri modeline ekleyin.`,
           code: 'UNKNOWN_ITEM_TYPES',
           unknownItemTypes: unknownTypes,
         });
@@ -620,7 +659,7 @@ async function importReqif(req, res, previewOnly) {
       ];
       if (unknownLinks.length)
         return res.status(400).json({
-          error: `Dosyadaki bağ tipleri bu projenin veri modelinde tanımlı değil: ${unknownLinks.join(', ')}. Önce veri modeline ekleyin.`,
+          error: `Dosyadaki bağlantı türleri bu projenin veri modelinde tanımlı değil: ${unknownLinks.join(', ')}. Önce veri modeline ekleyin.`,
           code: 'UNKNOWN_LINK_TYPES',
           unknownLinkTypes: unknownLinks,
         });
@@ -808,6 +847,8 @@ async function importReqif(req, res, previewOnly) {
         },
       };
       let skippedEmpty = 0;
+      let withoutSteps = 0;
+      let removedImages = 0;
       for (const item of liveItems) {
         const label = item.title || item.externalId;
         if (duplicates.has(item.externalId)) {
@@ -839,6 +880,7 @@ async function importReqif(req, res, previewOnly) {
           description ||= existing.description || '';
           addWarning(`"${item.externalId}": boş gelen başlık veya açıklama için mevcut içerik korundu.`);
         }
+        if (existing && isGitsisSource) description = keepHtml(description, existing.description);
         if (existing?.locked || existing?.approvalStatus === 'Approved') {
           // KILIT: onayli kayit icerik aktarimiyla DEGISTIRILMEZ.
           skippedLocked++;
@@ -859,18 +901,38 @@ async function importReqif(req, res, previewOnly) {
         // dogrulanir (gecersiz deger -> kayit hata listesine); tanimsiz
         // Gitsis oznitelikleri yazilmaz (uyari); yabanci (DOORS) oznitelikler
         // eskisi gibi ham saklanir.
-        const defs = item.target.isTest ? defsTest : defsReq;
-        const defKeys = new Set(defs.map((d) => d.key));
         if (Object.keys(attrBag).some((k) => Object.hasOwn(foreign, k))) throw identityConflict();
+        let stepInfo = Boolean(known.preconditions || known.steps);
         const incoming = Object.create(null);
         const extra = Object.create(null);
-        for (const [k, v] of Object.entries({ ...attrBag, ...foreign })) {
-          if (defKeys.has(k)) incoming[k] = v;
-          else if (k in foreign || LEGACY_ATTRIBUTE_KEYS.includes(k)) extra[k] = v;
-          else addWarning(`"${label}": tanımsız öznitelik "${k}" atlandı.`);
-        }
         let attributes;
         try {
+          let defs = defsReq;
+          if (item.target.isTest) {
+            for (const k of STEP_NOTE_KEYS)
+              if (Object.hasOwn(attrBag, k) && !defsTest.some((d) => d.key === k)) {
+                stepInfo = true;
+                delete attrBag[k];
+              }
+            // Test metinleri projede tanımsız olsa da normal düzenlemede olduğu gibi kabul edilir.
+            defs = withTadDefs(defsTest, attrBag);
+            for (const { owner, key, html, limit } of tadRichFields({ attributes: attrBag })) {
+              const cleaned = cleanRichText(html);
+              removedImages += (html.match(/<img\b/gi) || []).length - (cleaned.match(/<img\b/gi) || []).length;
+              if (!hasContent(cleaned)) delete owner[key];
+              else if (TAD_RICH.length + cleaned.length > limit)
+                throw bad('RICH_TEXT_TOO_LARGE', `Biçimlendirme dahil en fazla ${limit} karakter girilebilir.`, 413);
+              else owner[key] = TAD_RICH + cleaned;
+            }
+            for (const k of tadTextKeys)
+              if (typeof attrBag[k] === 'string') attrBag[k] = keepField(attrBag[k], existing?.attributes?.[k]);
+          }
+          const defKeys = new Set(defs.map((d) => d.key));
+          for (const [k, v] of Object.entries({ ...attrBag, ...foreign })) {
+            if (defKeys.has(k)) incoming[k] = v;
+            else if (k in foreign || LEGACY_ATTRIBUTE_KEYS.includes(k)) extra[k] = v;
+            else addWarning(`"${label}": tanımsız öznitelik "${k}" atlandı.`);
+          }
           const merged = validateAndMergeAttributes(
             defs,
             incoming,
@@ -900,7 +962,8 @@ async function importReqif(req, res, previewOnly) {
           let preserved = 0;
           for (const [key, value] of Object.entries(attributes)) {
             if (JSON.stringify(previous[key]) === JSON.stringify(value)) continue;
-            if (allowed.has(key) && key !== 'reqifExternalId' && key !== 'reqifForeignId') changes[key] = value;
+            const editable = allowed.has(key) || (item.target.isTest && TAD_KEYS.has(key));
+            if (editable && key !== 'reqifExternalId' && key !== 'reqifForeignId') changes[key] = value;
             else preserved++;
           }
           if (preserved) addWarning(`"${label}": ${preserved} kaynak kimliği veya tanımsız alan değiştirilmedi.`);
@@ -912,7 +975,7 @@ async function importReqif(req, res, previewOnly) {
         if (existing) await need('write', component);
         else {
           if (!currentModel().isCreatableType(item.target.isTest ? 'test' : 'requirement', item.target.type))
-            throw bad('INVALID_FORMAT', 'Kaynak madde tipi yeni kayda kapalı.');
+            throw bad('INVALID_FORMAT', 'Kaynak madde türü yeni kayda kapalı.');
           await need(item.target.isTest ? 'add_test' : 'add_requirement', component);
         }
 
@@ -952,6 +1015,7 @@ async function importReqif(req, res, previewOnly) {
           await assertWorkflowAllowsEditTx(tx, pid, entityType, existing, { req: fresh, next });
           if (contentFieldsChanged(existing, next)) await assertChangeNoteTx(tx, pid, entityType, existing.id, null);
         }
+        if (!existing && stepInfo) withoutSteps++;
         plan.push({
           item,
           existing,
@@ -963,13 +1027,33 @@ async function importReqif(req, res, previewOnly) {
       // Önizlemede de aynı üst eşleşmesini, bağ yetkisini ve gizlilik mirasını uygula.
       // Mevcut kayıtların üstünü değiştirme.
       const english = req.acceptsLanguages('tr', 'en') === 'en';
+      if (withoutSteps)
+        addWarning(
+          english
+            ? `Preconditions and steps are not taken from the file. New tests to complete by hand: ${withoutSteps}.`
+            : `${withoutSteps} yeni testin önkoşulları ve adımları dosyadan alınmadı. Bunları testlere elle ekleyin.`,
+        );
+      // Test alanında bulunamayan görsel alınmaz. Aynı görselin açıklamada olması aktarımı durdurur.
+      const bindImages = async () => {
+        const images = await bindReqifImages(tx, fresh, pid, pkg, plan, previewOnly);
+        const removed = removedImages + images.removed;
+        if (removed)
+          addWarning(
+            english
+              ? `Pictures in test fields that were not found in the file and were left out: ${removed}.`
+              : `Test alanlarındaki ${removed} görsel dosyada bulunamadığı için alınmadı.`,
+          );
+        return { attached: images.attached, unused: Math.max(0, mediaSummary.unused - images.read) };
+      };
       const assertSatisfies = (parent, child) => {
         const from = { kind: 'requirement', node: parent };
         const to = { kind: 'requirement', node: child };
         if (!linkPermitted(perms, currentModel().linkType(TREE_LINK_TYPE), from, to)) {
           throw bad(
             'PERMISSION_DENIED',
-            english ? 'You do not have permission to create a Satisfies link.' : 'Satisfies bağı kurma yetkiniz yok.',
+            english
+              ? 'You do not have permission to create a Satisfies link.'
+              : 'Satisfies bağlantısı kurma yetkiniz yok.',
             403,
           );
         }
@@ -1032,7 +1116,7 @@ async function importReqif(req, res, previewOnly) {
         addWarning(
           english
             ? 'Place new items in linked documents before assigning a parent.'
-            : 'Yeni maddeleri önce haritada bağlı dokümanlara yerleştirin. Üst madde bağı kurulmadı.',
+            : 'Yeni maddeleri önce haritada bağlı dokümanlara yerleştirin. Üst madde bağlantısı kurulmadı.',
         );
       }
       for (const p of newReqPlans) {
@@ -1085,7 +1169,7 @@ async function importReqif(req, res, previewOnly) {
         )
         .digest('hex');
       if (previewOnly) {
-        const attached = await bindReqifImages(tx, fresh, pid, pkg, plan, true);
+        const { attached, unused } = await bindImages();
         return {
           fingerprint,
           objects: requirements.length,
@@ -1097,7 +1181,7 @@ async function importReqif(req, res, previewOnly) {
           skipped: skippedLocked + skippedBlocked + skippedEmpty + rejected,
           embedded: mediaSummary.embedded,
           attached,
-          unused: Math.max(0, mediaSummary.unused - attached),
+          unused,
           warningCount: parserWarnings.length + warningCount,
           parserWarnings: parserWarnings.slice(0, 100),
           warnings,
@@ -1177,22 +1261,59 @@ async function importReqif(req, res, previewOnly) {
           if (!p.existing && p.clearance <= level) pendingItemCodes.set(p.newId, p.text_id);
         }
       }
-      const attached = await bindReqifImages(tx, fresh, pid, pkg, plan, false);
-      const unused = Math.max(0, mediaSummary.unused - attached);
+      const { attached, unused } = await bindImages();
       if (unused) addWarning(`${unused} arşiv eki desteklenen bir görselle eşleştirilemedi.`);
-      for (const p of plan) {
-        if (!p.data.description.includes('data-')) continue;
-        const linked = p.data.description.replace(/<a data-item-id="([a-f0-9-]{36})">/gi, (tag, id) => {
+      const relink = (html) =>
+        html.replace(/<a data-item-id="([a-f0-9-]{36})">/gi, (tag, id) => {
           const target = referenceTargets.get(id.toLowerCase());
           return target ? `<a data-item-id="${target}">` : tag;
         });
-        p.data.description = await prepareRichText(tx, pid, linked, {
+      const testFields = [];
+      for (const p of plan) {
+        const clearanceLevel = p.existing?.clearanceLevel ?? p.clearance;
+        for (const field of tadRichFields({ attributes: p.data.attributes }, p.existing))
+          if (field.owner[field.key] !== field.old)
+            testFields.push({ ...field, p, clearanceLevel, html: relink(field.html) });
+        if (!p.data.description.includes('data-')) continue;
+        const html = await prepareRichText(tx, pid, relink(p.data.description), {
           pendingItemCodes,
           previousHtml: p.existing?.description,
           perms,
-          clearanceLevel: p.existing?.clearanceLevel ?? p.clearance,
+          clearanceLevel,
         });
+        p.data.description = p.existing && isGitsisSource ? keepHtml(html, p.existing.description) : html;
       }
+      // Test alanında hedefi bulunamayan iç atıf, eski dosyalarda aktarımı durdurmaz. Metni kalır.
+      const targets = await loadRichContext(tx, pid, collectRichRefs(testFields.map((f) => f.html)), perms, {
+        withFiles: false,
+      });
+      let plainLinks = 0;
+      for (const { p, owner, key, old, clearanceLevel, html } of testFields) {
+        const previousHtml = tadHtml(old) || '';
+        const kept = collectRichRefs(previousHtml);
+        const { items, docs, nodes } = targets.refs;
+        const known = {
+          items: {
+            has: (id) => items.has(id) || kept.itemIds.has(id) || (!p.existing && pendingItemCodes.has(id)),
+          },
+          docs: { has: (id) => docs.has(id) || kept.docIds.has(id) },
+          nodes: { has: (id) => nodes.has(id) || kept.nodeIds.has(id) },
+        };
+        const linked = hideMissingLinks(html, known, (text) => {
+          plainLinks++;
+          return text;
+        });
+        const ready = await prepareRichText(tx, pid, linked, { pendingItemCodes, previousHtml, perms, clearanceLevel });
+        const value = hasContent(ready) ? keepField(TAD_RICH + ready, old) : old;
+        if (value === undefined) delete owner[key];
+        else owner[key] = value;
+      }
+      if (plainLinks)
+        addWarning(
+          english
+            ? `Internal references in test fields without a target, kept as plain text: ${plainLinks}.`
+            : `Test alanlarında hedefi bulunamayan ${plainLinks} iç atıf düz metin olarak alındı.`,
+        );
 
       // --- 3) Yeni kayıtlar toplu, mevcut kayıtlar normal düzenleme yolundan.
       let createdReqs = 0;
@@ -1294,6 +1415,7 @@ async function importReqif(req, res, previewOnly) {
           byDepth.get(e.depth).push(e.row);
         }
         let partNoMissing = 0;
+        const taken = new Set(); // bu aktarımda verilen numaralar
         for (const depth of [...byDepth.keys()].sort((a, b) => a - b)) {
           const rowsAtDepth = byDepth.get(depth);
           for (const row of rowsAtDepth) {
@@ -1313,13 +1435,15 @@ async function importReqif(req, res, previewOnly) {
                   addWarning(`"${row.text_id}": dosyadaki Parça No (${wanted}) biçime uymuyor; yeni numara atandı.`);
                 } else if (expectBlock && block && block !== expectBlock) {
                   addWarning(`"${row.text_id}": Parça No ${wanted} üst düğümün bloğuna uymuyor; yeni numara atandı.`);
-                } else if (await isPartNoUsed(tx, pid, wanted)) {
-                  addWarning(`"${row.text_id}": Parça No ${wanted} bu projede zaten kullanılmış; yeni numara atandı.`);
-                } else if (await registerPartNo(tx, pid, wanted)) {
+                } else if (taken.has(wanted) || (await partNoHolder(tx, pid, wanted))) {
+                  addWarning(`"${row.text_id}": Parça No ${wanted} bu projede zaten kullanılıyor; yeni numara atandı.`);
+                } else {
+                  await registerPartNo(tx, pid, wanted);
                   kept = wanted;
                 }
               }
               row.partNo = kept ?? (await allocatePartNo(tx, pid, row.parentId || null, project));
+              taken.add(row.partNo);
               auditRows.push({
                 projectId: pid,
                 action: 'PARTNO_ASSIGN',
@@ -1400,7 +1524,7 @@ async function importReqif(req, res, previewOnly) {
           WHERE "projectId" = ${pid} AND "fromId" = ANY(${endpointIds}::text[])
             AND "toId" = ANY(${endpointIds}::text[]) LIMIT 100001`
           : [];
-      if (existingLinks.length > 100000) throw bad('EXTRACT_LIMIT', 'Bağ kapsamını daraltın.', 413);
+      if (existingLinks.length > 100000) throw bad('EXTRACT_LIMIT', 'Bağlantı kapsamını daraltın.', 413);
       const linkKey = (fromId, toId, type) => `${fromId}|${toId}|${type}`;
       const seenLinks = new Set(existingLinks.map((l) => linkKey(l.fromId, l.toId, l.type)));
 
@@ -1512,7 +1636,7 @@ async function importReqif(req, res, previewOnly) {
         });
         if (!verdict.ok) {
           skippedLinks++;
-          addWarning(`Bağ kurulamadı (${src.type} ↔ ${tgt.type}): ${verdict.error}`);
+          addWarning(`Bağlantı kurulamadı (${src.type} ↔ ${tgt.type}): ${verdict.error}`);
           continue;
         }
 
@@ -1571,6 +1695,10 @@ async function importReqif(req, res, previewOnly) {
         queueLink(fromObj, toObj, linkType);
       }
 
+      await assertItemReviewReasonTx(
+        tx,
+        pendingLinks.flatMap((l) => [l.fromId, l.toId]),
+      );
       for (const part of chunk(pendingLinks, CHUNK)) await tx.traceabilityLink.createMany({ data: part });
       for (let off = 0; off < pendingLinks.length; off += CHUNK) {
         await tx.auditLog.createMany({
@@ -1580,8 +1708,9 @@ async function importReqif(req, res, previewOnly) {
             entityType: 'link',
             entityId: l.id,
             textId: `${pendingLinkMeta[off + i].from} -> ${pendingLinkMeta[off + i].to}`,
-            message: `Bağ kuruldu (ReqIF içe aktarma): ${pendingLinkMeta[off + i].from} «${l.type}» ${pendingLinkMeta[off + i].to}.`,
+            message: `Bağlantı kuruldu (ReqIF içe aktarma): ${pendingLinkMeta[off + i].from} «${l.type}» ${pendingLinkMeta[off + i].to}.`,
             actor: userId,
+            reason: scopeReason(),
           })),
         });
       }
@@ -1592,7 +1721,7 @@ async function importReqif(req, res, previewOnly) {
         addWarning(
           english
             ? `"${child.text_id}": Satisfies links retained. Check the parent candidates, clearance and possible cycles.`
-            : `"${child.text_id}": Satisfies bağları korundu. Üst adaylarını, gizlilik düzeyini ve olası döngüleri denetleyin.`,
+            : `"${child.text_id}": Satisfies bağlantıları korundu. Üst adaylarını, gizlilik düzeyini ve olası döngüleri denetleyin.`,
         );
       }
       // Ortak güncelleyicilerin durum yayılımını aynı işlemde tek kez yap.
@@ -1628,7 +1757,7 @@ async function importReqif(req, res, previewOnly) {
           projectId: pid,
           action: 'IMPORT',
           entityType: 'requirement',
-          message: `ReqIF içe aktarma ${outcome}: ${createdReqs} yeni gereksinim, ${changedRequirements} güncellendi, ${createdTests} yeni test, ${changedTestCases} güncellendi, ${retiredCount} numara emekliye ayrıldı (kaynakta silinmiş), ${pendingLinks.length} bağ eklendi, ${skippedLinks + skippedLockedLinks} bağ atlandı, ${skippedLocked + skippedBlocked} kayıt engellendi, ${rejected} hata reddedildi, ${warningCount} uyarı${noteSummary ? ` (ayrıştırıcı: ${noteSummary})` : ''}.`,
+          message: `ReqIF içe aktarma ${outcome}: ${createdReqs} yeni gereksinim, ${changedRequirements} güncellendi, ${createdTests} yeni test, ${changedTestCases} güncellendi, ${retiredCount} numara emekliye ayrıldı (kaynakta silinmiş), ${pendingLinks.length} bağlantı eklendi, ${skippedLinks + skippedLockedLinks} bağlantı atlandı, ${skippedLocked + skippedBlocked} kayıt engellendi, ${rejected} hata reddedildi, ${warningCount} uyarı${noteSummary ? ` (ayrıştırıcı: ${noteSummary})` : ''}.`,
           clearanceLevel: level,
           actor: userId,
         },
@@ -1684,7 +1813,7 @@ async function importReqif(req, res, previewOnly) {
     const errorNote = rejected ? `, ${rejected} kayıt hatalı (reddedildi)` : '';
     return res.status(200).json({
       success: true,
-      message: `ReqIF ${hasIssues ? 'uyarılarla içe aktarıldı' : 'başarıyla içe aktarıldı'}: ${result.importedRequirements} yeni, ${result.changedRequirements} güncellendi${testNote}${retiredNote}, ${result.importedLinks} bağ eklendi${lockedNote}${errorNote}.`,
+      message: `ReqIF ${hasIssues ? 'uyarılarla içe aktarıldı' : 'başarıyla içe aktarıldı'}: ${result.importedRequirements} yeni, ${result.changedRequirements} güncellendi${testNote}${retiredNote}, ${result.importedLinks} bağlantı eklendi${lockedNote}${errorNote}.`,
       stats,
       skippedLocked: result.skippedLocked,
       skippedLockedItems,
@@ -1698,7 +1827,7 @@ async function importReqif(req, res, previewOnly) {
       partial: hasIssues,
     });
   } catch (error) {
-    fail(res, qdmsWriteError(error) ?? error, 'ReqIF import');
+    fail(res, error, 'ReqIF import');
   }
 }
 
@@ -1711,6 +1840,81 @@ function failExport(res, e, label) {
     return;
   }
   fail(res, e, label);
+}
+
+/**
+ * Excel dosyasının derecesi: basılan gereksinim, test ve bağların en yükseği. Okunamayan uç basılmaz ve
+ * sayılmaz. `texts` açıklamaların da basıldığını söyler, o zaman metindeki atıfların hedefi de sayılır.
+ */
+async function workbookMarking(req, pid, scope, { treeLinks = [], texts = false } = {}) {
+  const clr = currentClearance() ?? 5;
+  const [{ level }] = await prisma.$queryRaw`
+    SELECT GREATEST(1, MAX(r."clearanceLevel"), MAX(v.level))::int AS level
+    FROM "Requirement" r
+    LEFT JOIN (
+      SELECT l."fromId", GREATEST(l."clearanceLevel", t."clearanceLevel") AS level
+      FROM "TraceabilityLink" l
+      JOIN "TestCase" t ON t."id" = l."toId" AND t."projectId" = l."projectId"
+      WHERE l."projectId" = ${pid} AND l."type" = 'Verifies' AND l."clearanceLevel" <= ${clr}
+        AND t."clearanceLevel" <= ${clr} AND t."deletedAt" IS NULL AND t.type = ANY(${scope.testTypes}::text[])
+    ) v ON v."fromId" = r."id"
+    WHERE r."projectId" = ${pid} AND r."clearanceLevel" <= ${clr} AND r."deletedAt" IS NULL
+      AND r.type = ANY(${scope.reqTypes}::text[])`;
+  let marking = level;
+  for (const link of treeLinks) marking = Math.max(marking, link.clearanceLevel);
+  if (!texts || marking >= clr) return marking;
+  const perms = await userPermissions(prisma, req);
+  let after = '';
+  for (;;) {
+    const part = await prisma.requirement.findMany({
+      where: {
+        projectId: pid,
+        type: { in: scope.reqTypes },
+        text_id: { gt: after },
+        description: { contains: 'data-', mode: 'insensitive' },
+      },
+      orderBy: { text_id: 'asc' },
+      take: EXPORT_LIMITS.chunk,
+      select: { text_id: true, description: true },
+    });
+    const htmls = part.map((r) => r.description);
+    if (htmls.some((html) => hasUnknownRichData(html))) return clr;
+    const refs = await richRefsClearance(prisma, pid, collectRichRefs(htmls), perms, { files: false });
+    marking = Math.max(marking, refs.references);
+    if (part.length < EXPORT_LIMITS.chunk) return marking;
+    after = part[part.length - 1].text_id;
+  }
+}
+
+/** Dereceyi denetler, denetim kaydını ve başlıkları yazar. Kayıt yazılamazsa dosya üretilmez. */
+async function openWorkbook(req, res, pid, marking, { fileStem, report, message }) {
+  assertClearance(marking);
+  await withAccessScope(marking, async () => {
+    await prisma.auditLog.create({
+      data: {
+        projectId: pid,
+        action: 'EXPORT',
+        entityType: 'link-matrix',
+        actor: req.auth?.userId ?? null,
+        field: 'xlsx',
+        clearanceLevel: marking,
+        newValue: JSON.stringify({ format: 'xlsx', report, marking }),
+        message,
+      },
+    });
+  });
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Classification-Level', String(marking));
+  // Not: HTTP header'ı non-ASCII kabul etmez; dosya adı ISO-8859-1 güvenli.
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  res.setHeader('Content-Disposition', `attachment; filename="${fileStem}_${new Date().getTime()}.xlsx"`);
+}
+
+/** Derece yazım sırasında yükselirse damga eksik kalır. Akış kesilir, dosya tamamlanmaz. */
+function assertPrintedLevel(rows, marking) {
+  if (rows.some((row) => row.level > marking))
+    throw bad('EXPORT_CHANGED', 'Gizlilik derecesi çıktı sırasında değişti. Yeniden deneyin.', 409);
 }
 
 async function writeWithBackpressure(res, data) {
@@ -1819,20 +2023,27 @@ router.get('/export/reqif', async (req, res) => {
     }
     // ReqIF parca parca uretilir (buildReqIFChunks); tek dev dizge kurulmaz.
     res.set('Cache-Control', 'no-store');
+    const imagePaths = new Map();
     const images = await packageReqifImages(prisma, pid, [...requirements, ...testCases], {
       zipped: format === 'reqifz',
       perms: await userPermissions(prisma, req),
+      imagePaths,
     });
     const reqifArgs = { projectName: project?.name, requirements, testCases, links };
     // Kimlik çakışmasını ZIP başlığını dahi göndermeden yakala.
-    const stream = buildReqIFChunks(reqifArgs, { withWorkflowState, strictIdentifiers: true });
+    const stream = buildReqIFChunks(reqifArgs, {
+      withWorkflowState,
+      strictIdentifiers: true,
+      imagePaths,
+      english: req.acceptsLanguages('tr', 'en') === 'en',
+    });
     const first = await stream.next();
     const writeReqIF = async (write) => {
       if (!first.done) await write(first.value);
       for await (const part of stream) await write(part);
     };
 
-    const baseName = `Gitsis_${layer ? layer.replace(/\s+/g, '_') : 'Export'}_${Date.now()}`;
+    const baseName = [safeFileName(project?.name), layer && safeFileName(layer), localDay()].filter(Boolean).join('_');
     if (format === 'reqifz') {
       res.setHeader('Content-Type', 'application/octet-stream');
       res.setHeader('Content-Disposition', `attachment; filename="${baseName}.reqifz"`);
@@ -1892,10 +2103,6 @@ router.get('/export/matrix', async (req, res) => {
     // (kullanmayan projede cikti bayt bayt bugunku gibi).
     const withState = await lifecycleInUse(prisma, pid, scope);
 
-    // Not: HTTP header'ı non-ASCII kabul etmez; dosya adı ISO-8859-1 güvenli.
-    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-    res.setHeader('Content-Disposition', `attachment; filename="Traceability_Matrix_${new Date().getTime()}.xlsx"`);
-
     // Generic items take their reporting level from their visible document.
     // Never infer the level from a code or a user-entered title.
     const levels = new Map([
@@ -1929,6 +2136,13 @@ router.get('/export/matrix', async (req, res) => {
         rowIds: new Set(otherLinks.map((l) => l.fromId)),
         colIds: new Set(otherLinks.map((l) => l.toId)),
       });
+    const marking = await workbookMarking(req, pid, scope, { treeLinks: satLinks, texts: true });
+    await openWorkbook(req, res, pid, marking, {
+      fileStem: 'Traceability_Matrix',
+      report: 'matrix',
+      message: 'İzlenebilirlik matrisi dışa aktarıldı (xlsx).',
+    });
+    const banner = markText(MARKS.tr, marking);
     const xlsx = new XlsxStreamWriter(res, ['Traceability Matrix', 'Summary', ...SAT_SHEETS.map((x) => x.name)]);
     await xlsx.start();
 
@@ -1938,7 +2152,7 @@ router.get('/export/matrix', async (req, res) => {
 
     // D1: son sutun bag gerekcesi (yasam dongusu sutunundan sonra; onceki sutunlar yerinde kalir).
     const matrixWidths = [12, 20, 30, 12, 10, 10, 20, 15, 12, 12, ...(withState ? [18] : []), 30];
-    await xlsx.addSheet('Traceability Matrix', { widths: matrixWidths }, async (sheet) => {
+    await xlsx.addSheet('Traceability Matrix', { widths: matrixWidths, banner }, async (sheet) => {
       await sheet.addRow(
         [
           'Gereksinim ID',
@@ -1952,7 +2166,7 @@ router.get('/export/matrix', async (req, res) => {
           'Test Durum',
           'Kapsama (%)',
           ...(withState ? ['Yaşam Döngüsü Durumu'] : []),
-          'Bağ Gerekçesi',
+          'Bağlantı Gerekçesi',
         ],
         XLSX_STYLE.HEADER_BLUE,
       );
@@ -1977,7 +2191,8 @@ router.get('/export/matrix', async (req, res) => {
                    t."id" AS "testId",
                    t."text_id" AS "testTextId",
                    t."title" AS "testTitle",
-                   t."status" AS "testStatus"
+                   t."status" AS "testStatus",
+                   GREATEST(r."clearanceLevel", l."clearanceLevel", t."clearanceLevel") AS level
             FROM (
               SELECT * FROM "Requirement" rr
               WHERE rr."projectId" = ${pid} AND rr."clearanceLevel" <= ${clr} AND rr."deletedAt" IS NULL AND rr.type = ANY(${reqTypes}::text[])
@@ -1993,6 +2208,7 @@ router.get('/export/matrix', async (req, res) => {
               ON t."id" = l."toId" AND t."projectId" = r."projectId" AND t."clearanceLevel" <= ${clr} AND t."deletedAt" IS NULL AND t.type = ANY(${testTypes}::text[])
             ORDER BY r."text_id", t."text_id"`;
         if (joinRows.length === 0) break;
+        assertPrintedLevel(joinRows, marking);
 
         // Sunum amaçlı gruplama (veri eşleştirme değil): gereksinim başına satırlar.
         const groups = [];
@@ -2072,7 +2288,7 @@ router.get('/export/matrix', async (req, res) => {
       }
     });
 
-    await xlsx.addSheet('Summary', { widths: [25, 20] }, async (sheet) => {
+    await xlsx.addSheet('Summary', { widths: [25, 20], banner }, async (sheet) => {
       await sheet.addRow(['Traceability Matrix Özeti'], XLSX_STYLE.TITLE);
       await sheet.addRow(['']);
       await sheet.addRow(['Proje:', projectName]);
@@ -2084,11 +2300,12 @@ router.get('/export/matrix', async (req, res) => {
       await sheet.addRow(['Toplam Bağlantılar:', totalLinks]);
       await sheet.addRow([
         'Not:',
-        `Bu sayfa yalnızca Verifies bağlarını içerir; ${satisfiesLinks} Satisfies bağı ise "Satisfies ..." sayfalarında matris (Kullanıcı↔Sistem, Sistem↔Yazılım/Donanım, Kullanıcı↔Alt Sistem) olarak yer alır.`,
+        `Bu sayfa yalnızca Verifies bağlantılarını içerir; ${satisfiesLinks} Satisfies bağlantısı ise "Satisfies ..." sayfalarında matris (Kullanıcı↔Sistem, Sistem↔Yazılım/Donanım, Kullanıcı↔Alt Sistem) olarak yer alır.`,
       ]);
       const coverage = totalRequirements > 0 ? `%${((linkedRequirements / totalRequirements) * 100).toFixed(2)}` : '%0';
       await sheet.addRow(['Kapsama Oranı (Req):', coverage]);
-      await sheet.addRow(['Export Tarihi:', new Date().toLocaleString('tr-TR')]);
+      await sheet.addRow(['Export Tarihi:', localMinute(new Date())]);
+      await sheet.addRow([`${MARKS.tr.marking}:`, markLabel(MARKS.tr, marking)]);
     });
 
     // Satisfies matrisleri (satir = ust gereksinim, sutun = alt gereksinim; X = bag, X? = supheli bag).
@@ -2096,16 +2313,20 @@ router.get('/export/matrix', async (req, res) => {
     const live = { deletedAt: null, clearanceLevel: { lte: clr } };
     const reqRows = await prisma.requirement.findMany({
       where: { projectId: pid, ...live, type: { in: reqTypes } },
-      select: { id: true, text_id: true, title: true, type: true },
+      select: { id: true, text_id: true, title: true, type: true, clearanceLevel: true },
       orderBy: { text_id: 'asc' },
     });
+    assertPrintedLevel(
+      reqRows.map((r) => ({ level: r.clearanceLevel })),
+      marking,
+    );
     for (const def of SAT_SHEETS) {
       const rowsOf = reqRows.filter((r) => (def.rowIds ? def.rowIds.has(r.id) : levelById.get(r.id) === def.parent));
       const colsOf = reqRows.filter((r) => (def.colIds ? def.colIds.has(r.id) : levelById.get(r.id) === def.child));
       const cellOf = new Map(
         (def.rowIds ? otherLinks : satLinks).map((l) => [`${l.fromId}|${l.toId}`, l.isSuspect ? 'X?' : 'X']),
       );
-      await xlsx.addSheet(def.name, { widths: [24, 36, 8, ...colsOf.map(() => 6)] }, async (sheet) => {
+      await xlsx.addSheet(def.name, { widths: [24, 36, 8, ...colsOf.map(() => 6)], banner }, async (sheet) => {
         await sheet.addRow(
           ['Üst Gereksinim ID', 'Başlık', 'Σ', ...colsOf.map((c) => c.text_id)],
           XLSX_STYLE.HEADER_BLUE,
@@ -2148,16 +2369,20 @@ router.get('/export/detailed', async (req, res) => {
     const totalTests = await prisma.testCase.count({ where: { projectId: pid, type: { in: testTypes } } });
     const totalLinksAllTypes = await readableTraceLinks(pid, scope, { count: true });
 
-    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-    res.setHeader('Content-Disposition', `attachment; filename="Detayli_Traceability_${new Date().getTime()}.xlsx"`);
-
+    const marking = await workbookMarking(req, pid, scope);
+    await openWorkbook(req, res, pid, marking, {
+      fileStem: 'Detayli_Traceability',
+      report: 'detailed',
+      message: 'Ayrıntılı izlenebilirlik raporu dışa aktarıldı (xlsx).',
+    });
+    const banner = markText(MARKS.tr, marking);
     const xlsx = new XlsxStreamWriter(res, ['Detaylı Traceability', 'Summary']);
     await xlsx.start();
 
     let totalReqs = 0;
     let linkedReqs = 0;
 
-    await xlsx.addSheet('Detaylı Traceability', { widths: [10, 25, 50, 15, 15, 12, 12] }, async (sheet) => {
+    await xlsx.addSheet('Detaylı Traceability', { widths: [10, 25, 50, 15, 15, 12, 12], banner }, async (sheet) => {
       await sheet.addRow(
         ['Req ID', 'Gereksinim Başlığı', 'Test Bağlantıları', 'Link Tipi', 'Kapsama', 'Durum', 'Onay Durumu'],
         XLSX_STYLE.HEADER_NAVY,
@@ -2182,7 +2407,8 @@ router.get('/export/detailed', async (req, res) => {
                      FILTER (WHERE t."id" IS NOT NULL),
                    ''
                  ) AS "linkTypes",
-                 COUNT(l."id")::int AS "forwardCount"
+                 COUNT(l."id")::int AS "forwardCount",
+                 GREATEST(r."clearanceLevel", MAX(l."clearanceLevel"), MAX(t."clearanceLevel")) AS level
           FROM (
             SELECT * FROM "Requirement" rr
             WHERE rr."projectId" = ${pid} AND rr."clearanceLevel" <= ${clr} AND rr."deletedAt" IS NULL AND rr.type = ANY(${reqTypes}::text[])
@@ -2196,9 +2422,10 @@ router.get('/export/detailed', async (req, res) => {
             AND EXISTS (SELECT 1 FROM "TestCase" vt WHERE vt.id = l."toId" AND vt."projectId" = r."projectId" AND vt."clearanceLevel" <= ${clr} AND vt."deletedAt" IS NULL AND vt.type = ANY(${testTypes}::text[]))
           LEFT JOIN "TestCase" t
             ON t."id" = l."toId" AND t."projectId" = r."projectId" AND t."clearanceLevel" <= ${clr} AND t."deletedAt" IS NULL AND t.type = ANY(${testTypes}::text[])
-          GROUP BY r."id", r."text_id", r."title", r."status", r."approvalStatus"
+          GROUP BY r."id", r."text_id", r."title", r."status", r."approvalStatus", r."clearanceLevel"
           ORDER BY r."text_id"`;
         if (rows.length === 0) break;
+        assertPrintedLevel(rows, marking);
         totalReqs += rows.length;
         lastTextId = rows[rows.length - 1].reqTextId;
 
@@ -2234,7 +2461,7 @@ router.get('/export/detailed', async (req, res) => {
       }
     });
 
-    await xlsx.addSheet('Summary', { widths: [30, 25] }, async (sheet) => {
+    await xlsx.addSheet('Summary', { widths: [30, 25], banner }, async (sheet) => {
       await sheet.addRow(['Detaylı Traceability Raporu'], XLSX_STYLE.TITLE);
       await sheet.addRow(['']);
       await sheet.addRow(['Proje ID:', pid]);
@@ -2244,7 +2471,8 @@ router.get('/export/detailed', async (req, res) => {
       await sheet.addRow(['Test ile İzlenen Gereksinimler:', linkedReqs]);
       await sheet.addRow(['Toplam Bağlantılar:', totalLinksAllTypes]);
       await sheet.addRow(['Kapsama Oranı:', `%${((linkedReqs / (totalReqs || 1)) * 100).toFixed(2)}`]);
-      await sheet.addRow(['Export Tarihi:', new Date().toLocaleString('tr-TR')]);
+      await sheet.addRow(['Export Tarihi:', localMinute(new Date())]);
+      await sheet.addRow([`${MARKS.tr.marking}:`, markLabel(MARKS.tr, marking)]);
     });
     await xlsx.finish();
   } catch (error) {

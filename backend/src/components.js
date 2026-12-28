@@ -34,7 +34,7 @@ import {
   blockOf,
   inheritedChildBlock,
   configOf,
-  isPartNoUsed,
+  partNoConflict,
   acceptedFormatsText,
   isAcceptedPartNo,
   nextPartNoInBlock,
@@ -43,6 +43,9 @@ import {
   usedPartNos,
   withProjectLock,
 } from './partNo.js';
+import { assertReviewReasonTx } from './changeNotePolicy.js';
+import { assertItemReviewReasonTx } from './placementHistory.js';
+import { scopeReason } from './reason.js';
 
 const bad = (msg, status, code) => Object.assign(new Error(msg), { status, code });
 
@@ -206,12 +209,9 @@ async function validatePartNo(prisma, projectId, value, selfId = null) {
   if (clashRequirement) {
     throw bad(`Parça numarası zaten kullanımda: ${partNo} (${clashRequirement.text_id}).`, 409, 'DUPLICATE_PART_NO');
   }
-  // REQ-35: ömur boyu benzersizlik — silinmis/emekli numara bilesen yolundan da
-  // yeniden verilemez (kendi mevcut numarasina geri donus serbest degildir:
-  // `selfId`'in su anki numarasi yukarida canli olarak zaten ayri degerlendirildi).
-  if (await isPartNoUsed(prisma, projectId, partNo)) {
-    throw bad(`Parça numarası daha önce kullanıldığı için yeniden verilemez: ${partNo}.`, 409, 'PART_NO_RETIRED');
-  }
+  // Gizlilik yüzünden görülmeyen ya da çöpte duran kayıt. Silinmiş parçanın numarası serbesttir.
+  const conflict = await partNoConflict(prisma, projectId, partNo);
+  if (conflict) throw conflict;
   return partNo;
 }
 
@@ -264,9 +264,7 @@ async function createComponentTx(prisma, projectId, input) {
   assertClearance(clearanceLevel);
   // Numara kalici kayda (kara liste) YAZILIR; proje kilidi altinda oldugumuz icin
   // onerilen numara baska istege gitmis olamaz.
-  if (partNo && !(await registerPartNo(prisma, projectId, partNo))) {
-    throw bad(`Parça numarası zaten kullanımda: ${partNo}.`, 409, 'DUPLICATE_PART_NO');
-  }
+  if (partNo) await registerPartNo(prisma, projectId, partNo);
   return prisma.component.create({
     data: {
       projectId,
@@ -300,9 +298,7 @@ async function updateComponentTx(prisma, projectId, id, input) {
     // Degismeyen numara yeniden dogrulanmaz/kaydedilmez (kendi numarasi kara listede).
     if (next !== (before.partNo || '')) {
       data.partNo = await validatePartNo(prisma, projectId, input.partNo, before.id);
-      if (data.partNo && !(await registerPartNo(prisma, projectId, data.partNo))) {
-        throw bad(`Parça numarası zaten kullanımda: ${data.partNo}.`, 409, 'DUPLICATE_PART_NO');
-      }
+      if (data.partNo) await registerPartNo(prisma, projectId, data.partNo);
     }
   }
   if (input.partNoBlock !== undefined) {
@@ -319,7 +315,7 @@ async function updateComponentTx(prisma, projectId, id, input) {
         throw bad('Bileşen kendi alt kırılımının altına taşınamaz.', 400, 'HIERARCHY_CYCLE');
       }
       const byId = new Map(rows.map((r) => [r.id, r]));
-      if (depthOf(byId, parentId) + 1 >= MAX_COMPONENT_DEPTH) {
+      if (depthOf(byId, parentId) + 1 + heightOf(rows, before.id) >= MAX_COMPONENT_DEPTH) {
         throw bad(`Bileşen kırılımı en fazla ${MAX_COMPONENT_DEPTH} seviye olabilir.`, 400, 'MAX_DEPTH');
       }
     }
@@ -627,6 +623,11 @@ export async function linkDocuments(
       ).map((r) => r.documentId),
     );
     const fresh = docs.filter((d) => !existing.has(d.id));
+    // Kalem bağı dokümanın gözden geçirilen bilgisidir. Dal ekleme ve sıralama gerekçe istemez.
+    await assertReviewReasonTx(
+      tx,
+      fresh.map((d) => d.id),
+    );
     if (fresh.length)
       await tx.componentDocument.createMany({
         data: fresh.map((d) => ({ projectId, componentId: component.id, documentId: d.id, createdBy: actor })),
@@ -655,7 +656,8 @@ export async function unlinkDocument(prisma, projectId, id, documentId, { after 
       where: { projectId, componentId: component.id, documentId: String(documentId || '') },
       include: { document: { select: { id: true, code: true, clearanceLevel: true } } },
     });
-    if (!link) throw bad('Bu kalemde böyle bir belge bağı yok.', 404, 'COMPONENT_DOCUMENT_NOT_FOUND');
+    if (!link) throw bad('Bu kalemde böyle bir belge bağlantısı yok.', 404, 'COMPONENT_DOCUMENT_NOT_FOUND');
+    await assertReviewReasonTx(tx, link.documentId);
     await tx.componentDocument.delete({ where: { id: link.id } });
     await syncPrimaryComponents(tx, [link.documentId]);
     const result = { component, document: link.document };
@@ -783,6 +785,10 @@ async function setRequirementComponentTx(prisma, projectId, requirementIds, comp
       });
     }
   }
+  await assertItemReviewReasonTx(
+    prisma,
+    changed.map((r) => r.id),
+  );
   if (changed.length)
     await prisma.requirement.updateMany({
       where: { projectId, id: { in: changed.map((r) => r.id) } },
@@ -806,6 +812,7 @@ async function setRequirementComponentTx(prisma, projectId, requirementIds, comp
         message: next
           ? `Gereksinim bileşene bağlandı: "${r.text_id}".`
           : `Gereksinimin bileşen bağlantısı kaldırıldı: "${r.text_id}".`,
+        reason: scopeReason(),
       })),
     });
   return { count, skipped };
@@ -839,7 +846,15 @@ export async function importFromPbs(prisma, projectId) {
 async function importFromPbsTx(prisma, projectId) {
   const requirements = await prisma.requirement.findMany({
     where: { projectId },
-    select: { id: true, parentId: true, title: true, text_id: true, partNo: true, partNoBlock: true },
+    select: {
+      id: true,
+      parentId: true,
+      title: true,
+      text_id: true,
+      partNo: true,
+      partNoBlock: true,
+      componentId: true,
+    },
   });
   const byId = new Map(requirements.map((r) => [r.id, r]));
   const childrenOf = new Map();
@@ -851,6 +866,12 @@ async function importFromPbsTx(prisma, projectId) {
   for (const list of childrenOf.values()) {
     list.sort((a, b) => String(a.text_id || '').localeCompare(String(b.text_id || ''), undefined, { numeric: true }));
   }
+  // Bağsız madde, alt kırılımı varsa ya da bir üstün altındaysa bileşene bağlanacaktır.
+  const roots = new Set((childrenOf.get(null) || []).map((r) => r.id));
+  await assertItemReviewReasonTx(
+    prisma,
+    requirements.filter((r) => !r.componentId && (childrenOf.has(r.id) || !roots.has(r.id))).map((r) => r.id),
+  );
 
   const existing = await prisma.component.findMany({
     where: { projectId },

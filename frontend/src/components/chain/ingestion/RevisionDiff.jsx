@@ -11,7 +11,9 @@ import { Badge } from '../../ui/index.js'
 import { useLang } from '../../../context/LanguageContext.jsx'
 import Redline from '../../review/Redline.jsx'
 import { wordDiff } from '../chainUtils.js'
+import { plannedMethodCodes } from '../../../utils/plannedMethods.js'
 import { DIFF_STATES, diffCounts } from '../../../utils/templateUtils.js'
+import { StoredImages } from './RichConflict.jsx'
 
 const TONE = {
   new: 'ok',
@@ -45,9 +47,47 @@ const LABEL_KEY = {
 }
 export const diffLabelKey = (state) => LABEL_KEY[state]
 
-/** Satır rozetleri: birincil durum + taşındı / yeniden numaralandı / onaylı. */
-export function DiffBadges({ cand }) {
+const KINDS = ['image', 'table', 'text', 'item']
+/** Tablo, görsel, metin ya da madde. */
+export const contentKind = (kind, t) => t(`imp.rev.kind.${KINDS.includes(kind) ? kind : 'text'}`)
+
+/** Yeni dosyada olmayan içerik: türü, bölümü ve metni ya da küçük resmi. Burada hiçbir şey silinmez. */
+export function RemovedList({ items = [], projectId }) {
   const { t } = useLang()
+  if (!items.length) return null
+  return (
+    <details
+      data-testid="missing-items"
+      className="rounded-md border border-ui-line bg-ui-surface-2 text-[13px]"
+    >
+      <summary className="ui-focus cursor-pointer rounded-md px-3 py-2 font-semibold text-ui-text-2">
+        {t('imp.rev.missing', { n: items.length })}
+      </summary>
+      <ul className="max-h-72 space-y-2 overflow-y-auto border-t border-ui-line px-3 py-2">
+        {items.map((item) => (
+          <li key={item.nodeId} className="min-w-0 break-words text-ui-text">
+            <span className="font-semibold">{contentKind(item.kind, t)}</span>
+            {(item.section || item.clauseNo) && (
+              <span className="text-ui-text-2">
+                {' · '}
+                {[item.clauseNo, item.section].filter(Boolean).join(' ')}
+              </span>
+            )}
+            {item.text && <span className="block text-ui-text-2">{item.text}</span>}
+            <StoredImages projectId={projectId} ids={item.images} size="max-h-20" />
+            {item.mergedInto && (
+              <span className="block text-xs text-ui-text-2">{t('tpl.diff.mergedInto')}</span>
+            )}
+          </li>
+        ))}
+      </ul>
+    </details>
+  )
+}
+
+/** Satır rozetleri: birincil durum + taşındı / yeniden numaralandı / onaylı. `plain`: yüzde yazılmaz. */
+export function DiffBadges({ cand, plain = false }) {
+  const { t, lang } = useLang()
   const d = cand.diff
   if (!d) return null
   return (
@@ -64,6 +104,13 @@ export function DiffBadges({ cand }) {
           </Badge>
         )}
       </div>
+      {d.methodChanged && (
+        <p className="text-xs text-ui-text-2">
+          {lang === 'en' ? 'Verification method' : 'Doğrulama yöntemi'}{' '}
+          {plannedMethodCodes(d.previousMethod, lang) || '—'} →{' '}
+          {plannedMethodCodes(cand.plannedVerificationMethod, lang)}
+        </p>
+      )}
       {d.renumbered && d.previousClauseNo && (
         <p className="text-[11px] text-ui-text-3" data-testid="diff-prev-no">
           {t('tpl.diff.wasNo', { no: d.previousClauseNo })}
@@ -84,7 +131,7 @@ export function DiffBadges({ cand }) {
           {t('tpl.diff.mergedFrom', { n: d.mergedFrom.length })}
         </p>
       )}
-      {d.similarity != null && d.match === 'similarity' && (
+      {!plain && d.similarity != null && d.match === 'similarity' && (
         <p className="text-[11px] text-ui-text-3">
           {t('tpl.diff.similarity', { p: Math.round(d.similarity * 100) })}
         </p>

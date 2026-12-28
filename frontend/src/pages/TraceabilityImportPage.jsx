@@ -1,4 +1,3 @@
-import HeadingHelp from '../components/common/HeadingHelp.jsx'
 // frontend/src/pages/TraceabilityImportPage.jsx
 import { useRef, useState } from 'react'
 import FileField from '../components/common/FileField.jsx'
@@ -10,6 +9,8 @@ import { importReqIF } from '../services/dataService'
 import { useSafeAuth } from '../hooks/useSafeAuth.js'
 import useDataModel from '../hooks/useDataModel.js'
 import { takeHandedFile } from '../utils/importHandoff.js'
+import PageBar from '../components/common/PageBar.jsx'
+import { Button } from '../components/ui/index.js'
 import ImportFlowBar from '../components/importHub/ImportFlowBar.jsx'
 import ReqifSummary, { reqifMessage } from '../components/doors/ReqifSummary.jsx'
 
@@ -265,17 +266,14 @@ function ImportForm({ activeProjectId }) {
   }
 
   return (
-    <div className="p-6 max-w-2xl mx-auto">
-      <ImportFlowBar flow="traceability" />
-      <div className="gx-page-bar mb-4">
-        <HeadingHelp title={t('timp.title')} help={t('timp.intro')}>
-          <h1 className="text-base font-bold">{t('timp.title')}</h1>
-        </HeadingHelp>
-      </div>
+    <div className="space-y-3">
+      <PageBar title={t('timp.title')} help={t('timp.intro')}>
+        <ImportFlowBar flow="traceability" />
+      </PageBar>
       <div
         role="note"
         data-testid="import-writes-now"
-        className="mb-6 rounded-md border border-ui-line bg-ui-warn-bg px-4 py-3 text-[13px] text-ui-warn"
+        className="rounded-xl border border-ui-line bg-ui-warn-bg px-4 py-3 text-[13px] text-ui-warn"
       >
         <p className="font-semibold">{t('eksikD.timp.writesNow')}</p>
         <p className="mt-1">{t('eksikD.timp.retire')}</p>
@@ -284,7 +282,7 @@ function ImportForm({ activeProjectId }) {
       <fieldset
         disabled={loading}
         aria-busy={loading}
-        className="min-w-0 border-2 border-dashed border-gray-300 rounded-lg p-5 text-center bg-slate-50 dark:bg-slate-800 dark:border-slate-700"
+        className="min-w-0 rounded-xl border-2 border-dashed border-ui-field bg-ui-surface-2 px-6 py-8 text-center"
       >
         <FileField
           inputRef={fileInputRef}
@@ -297,15 +295,13 @@ function ImportForm({ activeProjectId }) {
 
         {needsAgree && (
           <div className="mb-4">
-            <button
-              type="button"
-              className="rounded-md border border-ui-line px-3 py-2 text-sm font-semibold text-ui-text"
+            <Button
               data-testid="reqif-preview"
               disabled={loading || !importType}
               onClick={() => handleUpload(true)}
             >
               {lang === 'en' ? 'Preview without saving' : 'Kaydetmeden önizle'}
-            </button>
+            </Button>
             {preview && <ReqifSummary data={preview} preview />}
           </div>
         )}
@@ -321,17 +317,17 @@ function ImportForm({ activeProjectId }) {
             <span>{t('eksikD.timp.agree')}</span>
           </label>
         )}
-        <button
+        <Button
+          variant="soft"
           onClick={() => handleUpload()}
           disabled={
             !file ||
             loading ||
             (needsAgree && (!importType || !agreed || (previewRequired && !preview)))
           }
-          className="btn-primary px-6 py-2 rounded-md font-bold disabled:opacity-50"
         >
           {loading ? t('timp.processing') : t('timp.run')}
-        </button>
+        </Button>
       </fieldset>
       {summary && <ReqifSummary data={summary} />}
 
@@ -340,12 +336,12 @@ function ImportForm({ activeProjectId }) {
           role={message.type === 'error' ? 'alert' : 'status'}
           data-testid="import-message"
           data-kind={message.type}
-          className={`mt-4 p-4 rounded-md text-sm ${
+          className={`rounded-xl px-4 py-3 text-[13px] ${
             message.type === 'success'
-              ? 'bg-green-100 text-green-800 dark:bg-emerald-950/40 dark:text-emerald-200'
+              ? 'bg-ui-ok-bg text-ui-ok'
               : message.type === 'warning'
-                ? 'bg-amber-50 text-amber-800 border border-amber-200 dark:bg-amber-950/30 dark:text-amber-200 dark:border-amber-900/50'
-                : 'bg-red-100 text-red-800 dark:bg-rose-950/40 dark:text-rose-200'
+                ? 'bg-ui-warn-bg text-ui-warn'
+                : 'bg-ui-err-bg text-ui-err'
           }`}
         >
           {message.text}
@@ -356,7 +352,7 @@ function ImportForm({ activeProjectId }) {
         <div
           role="alert"
           data-testid="import-row-errors"
-          className="mt-3 p-4 rounded-md text-sm bg-red-50 text-red-800 border border-red-200 dark:bg-rose-950/30 dark:text-rose-200 dark:border-rose-900/50"
+          className="rounded-xl bg-ui-err-bg px-4 py-3 text-[13px] text-ui-err"
         >
           <p className="font-semibold mb-1">{t('tur2.timp.rejected', { n: rowErrors.length })}</p>
           <ul className="list-disc list-inside space-y-0.5">
@@ -371,7 +367,7 @@ function ImportForm({ activeProjectId }) {
         <div
           role="status"
           data-testid="import-skipped-locked"
-          className="mt-3 p-4 rounded-md text-sm bg-amber-50 text-amber-800 border border-amber-200 dark:bg-amber-950/30 dark:text-amber-200 dark:border-amber-900/50"
+          className="rounded-xl bg-ui-warn-bg px-4 py-3 text-[13px] text-ui-warn"
         >
           <p className="font-semibold mb-1">{t('tur2.timp.locked', { n: locked.count })}</p>
           {locked.items.length > 0 && (
@@ -397,7 +393,7 @@ function ImportForm({ activeProjectId }) {
         <div
           role="alert"
           data-testid="import-skipped-blocked"
-          className="mt-3 p-4 rounded-md text-sm bg-amber-50 text-amber-800 border border-amber-200 dark:bg-amber-950/30 dark:text-amber-200 dark:border-amber-900/50"
+          className="rounded-xl bg-ui-warn-bg px-4 py-3 text-[13px] text-ui-warn"
         >
           <p className="font-semibold mb-1">{t('p7.skipped.title', { n: blocked.count })}</p>
           <p className="mb-1">{t('p7.skipped.hint')}</p>
@@ -419,7 +415,7 @@ function ImportForm({ activeProjectId }) {
       )}
 
       {warnings.length > 0 && (
-        <div className="mt-3 p-4 rounded-md text-sm bg-amber-50 text-amber-800 border border-amber-200 dark:bg-amber-950/30 dark:text-amber-200 dark:border-amber-900/50">
+        <div className="rounded-xl bg-ui-warn-bg px-4 py-3 text-[13px] text-ui-warn">
           <p className="font-semibold mb-1">{t('timp.warnings', { n: warnings.length })}</p>
           <ul className="list-disc list-inside space-y-0.5">
             {warnings.map((w, i) => (

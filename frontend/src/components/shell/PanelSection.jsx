@@ -11,7 +11,10 @@ export default function PanelSection({ id, title, icon: Icon = null, open, onTog
   const bodyId = `${uid}-body`
   const headId = `${uid}-head`
   return (
-    <section className="rounded-lg border border-ui-line bg-ui-surface" data-section={id}>
+    <section
+      className="gx-panel-section rounded-lg border border-ui-line bg-ui-surface"
+      data-section={id}
+    >
       <h3>
         <button
           type="button"

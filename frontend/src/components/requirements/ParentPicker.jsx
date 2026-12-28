@@ -7,6 +7,7 @@
 import { useMemo, useState } from 'react'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { getDisplayLabel } from '../../utils/format.js'
+import { foldLoose } from '../../utils/search.js'
 import TargetRuleHint from '../common/TargetRuleHint.jsx'
 
 const MAX_OPTIONS = 100
@@ -30,10 +31,8 @@ export default function ParentPicker({
   const [query, setQuery] = useState('')
 
   const options = useMemo(() => {
-    const q = query.trim().toLocaleLowerCase('tr-TR')
-    const matches = q
-      ? candidates.filter((r) => parentLabel(r).toLocaleLowerCase('tr-TR').includes(q))
-      : candidates
+    const q = foldLoose(query).trim()
+    const matches = q ? candidates.filter((r) => foldLoose(parentLabel(r)).includes(q)) : candidates
     const shown = matches.slice(0, MAX_OPTIONS)
     const selected = candidates.find((r) => r.id === value)
     if (selected && !shown.some((r) => r.id === selected.id)) shown.unshift(selected)

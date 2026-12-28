@@ -13,7 +13,7 @@ const ROWS = [
   ],
   [
     'cell.reason.PERMISSION_DENIED',
-    'Bu tipte kayıtları düzenleme yetkiniz yok.',
+    'Bu türde kayıtları düzenleme yetkiniz yok.',
     'You may not edit records of this type.',
   ],
   [
@@ -36,6 +36,16 @@ const ROWS = [
     'cell.reason.CHANGE_REQUEST_REQUIRED',
     'İmzalı bir doküman Baseline’ında; düzenleme onaylı bir değişiklik talebi gerektirir.',
     'It is in a signed document Baseline; editing needs an approved change request.',
+  ],
+  [
+    'cell.reason.ownerOnly',
+    'Bu madde bir dokümanda. Bu işlemi yalnız doküman sahibi yapar.',
+    'This item is in a document. Only the document owner can do this.',
+  ],
+  [
+    'cell.reason.documentLocked',
+    'Bu maddenin dokümanı onayda ya da onaylı. Madde şimdi değiştirilemez.',
+    'The document of this item is in approval or approved. The item cannot be changed now.',
   ],
   // Kayıt hataları (hücrede, yazılan değer korunur)
   [

@@ -102,16 +102,16 @@ export default function DuplicateDialog({
       subtitle={t('tbl2.dup.subtitle', { count: rows.length })}
       maxWidth="max-w-xl"
       footer={
-        <div className="flex items-center justify-end gap-2">
-          <Button onClick={onClose} data-testid="dup-close">
-            {result ? t('tbl2.close') : t('tbl2.cancel')}
-          </Button>
+        <>
           {!result && (
             <Button variant="primary" onClick={submit} loading={busy} data-testid="dup-submit">
               {t('tbl2.dup.submit', { n: rows.length })}
             </Button>
           )}
-        </div>
+          <Button onClick={onClose} data-testid="dup-close">
+            {result ? t('tbl2.close') : t('tbl2.cancel')}
+          </Button>
+        </>
       }
     >
       <div className="space-y-4" data-testid="duplicate-dialog">

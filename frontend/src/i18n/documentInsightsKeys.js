@@ -12,7 +12,7 @@ export const DOCUMENT_INSIGHT_STRINGS = {
     'di.map.quality': 'Kalite',
     'di.map.review': 'Gözden geçirme',
     'di.map.unavailable': 'Veri yok',
-    'di.map.health.red': 'Açık bulgu veya şüpheli bağ',
+    'di.map.health.red': 'Açık bulgu veya şüpheli bağlantı',
     'di.map.health.amber': 'Eksik kapsam, onay veya açık TBD',
     'di.map.health.green': 'Kapsama ve onay tamam',
     'di.map.health.empty': 'Öğe yok',
@@ -39,6 +39,7 @@ export const DOCUMENT_INSIGHT_STRINGS = {
     'di.readiness.next': 'Sonraki sayfa',
     'di.readiness.checkOption': '{label} · {n} {severity}',
     'di.readiness.qualityGate': 'Onay için kalite koşulu etkin',
+    'di.readiness.empty': 'Boş',
   },
   en: {
     'di.map.title': 'Document minimap',
@@ -80,5 +81,6 @@ export const DOCUMENT_INSIGHT_STRINGS = {
     'di.readiness.next': 'Next page',
     'di.readiness.checkOption': '{label} · {n} {severity}',
     'di.readiness.qualityGate': 'Quality conditions apply to approval',
+    'di.readiness.empty': 'Empty',
   },
 }

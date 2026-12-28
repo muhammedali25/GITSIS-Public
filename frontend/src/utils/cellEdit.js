@@ -116,6 +116,10 @@ export function patchBody(f, value, row, extra = {}) {
   return body
 }
 
+// Maddenin dokümanından gelen engeller (backend qdmsGuard.assertPlacementEdit).
+const OWNER_CODES = ['DOCUMENT_OWNER_ONLY', 'QDMS_OWNER_ONLY']
+const DOCUMENT_CODES = [...OWNER_CODES, 'DOCUMENT_APPROVED', 'QDMS_CONTENT_LOCKED']
+
 /** Hata kodu -> hücrede nasıl ele alınacağı: { kind, retry }. kind: conflict | locked | note | cr | other. */
 export function failureKindOf(err) {
   const code = err?.code
@@ -129,6 +133,7 @@ export function failureKindOf(err) {
       'WORKFLOW_LOCKED',
       'WORKFLOW_STATE_ROLE',
       'PERMISSION_DENIED',
+      ...DOCUMENT_CODES,
     ].includes(code)
   )
     return 'locked'
@@ -143,6 +148,10 @@ const REASON_KEY = {
   WORKFLOW_LOCKED: 'cell.reason.WORKFLOW_LOCKED',
   WORKFLOW_STATE_ROLE: 'cell.reason.WORKFLOW_STATE_ROLE',
   CHANGE_REQUEST_REQUIRED: 'cell.reason.CHANGE_REQUEST_REQUIRED',
+  DOCUMENT_OWNER_ONLY: 'cell.reason.ownerOnly',
+  QDMS_OWNER_ONLY: 'cell.reason.ownerOnly',
+  DOCUMENT_APPROVED: 'cell.reason.documentLocked',
+  QDMS_CONTENT_LOCKED: 'cell.reason.documentLocked',
 }
 
 /**
@@ -159,6 +168,20 @@ export function cellReasonText(reason, t) {
     state: reason.stateName || reason.state || '',
     roles: Array.isArray(reason.roles) ? reason.roles.join(', ') : '',
   })
+}
+
+/**
+ * Maddenin dokümanı hangi işleri kapatıyor: { edit, move } nedenleri, kapalı değilse ''. Tablo ve panel
+ * bunu kullanır. Karar sunucunun yanıtınındır (`item`). `known` ({ reason, managed }) sayfanın bildiğidir:
+ * yanıt gelene kadar ve metindeki doküman kodu için kullanılır. Düzenle ve Sil `edit` ile kapanır. Taşımayı
+ * sunucu yalnız onay süreci başlamış dokümanda (QDMS_ kodları) reddeder.
+ */
+export function documentBlock(item, t, known = null) {
+  if (!item) return { edit: known?.reason || '', move: (known?.managed && known.reason) || '' }
+  const reason = (item.reasons || []).find((r) => DOCUMENT_CODES.includes(r.code))
+  if (!reason) return { edit: '', move: '' }
+  const edit = (OWNER_CODES.includes(reason.code) && known?.reason) || cellReasonText(reason, t)
+  return { edit, move: reason.code.startsWith('QDMS_') ? edit : '' }
 }
 
 /** Toplu düzenlenebilirlik yanıtı öğesi: yalnızca çözülebilir neden (CHANGE_REQUEST_REQUIRED) varsa hücre düzenlenebilir. */

@@ -1,3 +1,5 @@
+import { localDay } from '../../utils/format.js'
+
 export const OVERVIEW_DENSITIES = ['comfortable', 'standard', 'compact']
 export const MAX_OVERVIEW_RANGE_DAYS = 366
 export const MAX_OVERVIEW_VIEW_NAME = 80
@@ -8,6 +10,7 @@ const datePattern = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/
 
 const record = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
 const identifier = (value) => typeof value === 'string' && value.trim() !== ''
+// Gün metni üzerinde hesap içindir, bugünü localDay verir.
 const dayString = (date) => date.toISOString().slice(0, 10)
 
 function widgetList(value) {
@@ -37,7 +40,7 @@ export function isOverviewTarget(value) {
 }
 
 export function defaultOverviewPrefs(widgetIds, now = new Date()) {
-  const to = dayString(now)
+  const to = localDay(now)
   return {
     order: widgetList(widgetIds),
     pinned: [],

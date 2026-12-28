@@ -389,7 +389,7 @@ function DoorsSession({
                 </p>
                 <div className="md:col-span-2">
                   <Button
-                    variant="primary"
+                    variant="soft"
                     disabled={moduleNeeded}
                     loading={busy}
                     onClick={runPreview}
@@ -471,6 +471,7 @@ function DoorsSession({
                 value={cr}
                 onChange={setCr}
                 bulk
+                autoLink={false}
               />
             </div>
             <label className="flex items-center gap-2 text-[13px]">
@@ -487,7 +488,7 @@ function DoorsSession({
                 {t('tpl.reimp.selected', { n: selectionCount(sel) })}
               </span>
               <Button
-                variant="primary"
+                variant="soft"
                 disabled={!applicable}
                 loading={busy}
                 onClick={doApply}

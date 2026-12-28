@@ -42,6 +42,7 @@ import {
   readProfile,
   writeSession,
 } from '../services/sessionStore.js'
+import BootScreen from '../components/common/BootScreen.jsx'
 import { translate } from '../i18n/translate.js'
 import { hasUnsavedChanges } from '../utils/unsavedChanges.js'
 import {
@@ -62,7 +63,7 @@ const AuthContext = createContext(null)
 /** Giriş yanıtından oturum kaydı (login ve yerinde yeniden giriş ortak). */
 function sessionFromLogin(res) {
   const { accessToken, user } = res || {}
-  if (user?.id == null || !accessToken) throw new Error('Kullanıcı adı veya şifre yanlış.')
+  if (user?.id == null || !accessToken) throw new Error('Kullanıcı adı veya parola yanlış.')
   // Issue #101: PM tespiti tek kanonik kuralla (roleKey==='pm' OR serbest-metin fallback).
   const isPM = user.roleKey === 'pm' || user.role === PM_ROLE
   return {
@@ -75,6 +76,8 @@ function sessionFromLogin(res) {
     role: user.role,
     // Issue #101: sistem rol anahtari — rol/izin eslemesi icin kanonik kaynak.
     roleKey: user.roleKey || (isPM ? 'pm' : null),
+    // Kisinin butun rolleri. Eski sunucu yanitinda yalniz `roleKey` vardir.
+    roleKeys: user.roleKeys ?? (user.roleKey ? [user.roleKey] : []),
     // Issue #101: izin matrisi SystemRole'den cozulur (login payload'dan gelir).
     permissions: user.permissions || null,
     // Sistem yetenekleri (proje bagimsiz): { createProject, admin }.
@@ -405,17 +408,7 @@ export function AuthProvider({ children }) {
         ROLES,
       }}
     >
-      {restoring ? (
-        <div
-          role="status"
-          aria-busy="true"
-          className="flex min-h-screen items-center justify-center bg-slate-100 text-sm text-slate-600 dark:bg-slate-950 dark:text-slate-300"
-        >
-          {translate('auth.session.restoring')}
-        </div>
-      ) : (
-        children
-      )}
+      {restoring ? <BootScreen>{translate('auth.session.restoring')}</BootScreen> : children}
     </AuthContext.Provider>
   )
 }

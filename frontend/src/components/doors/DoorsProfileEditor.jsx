@@ -4,6 +4,7 @@
 //  için proje öznitelik tanımları), bağ tipi eşlemesi + üst uç (bağ tipleri VERİ MODELİNDEN), CSV kimlik
 //  sütunu, geri aktarma metin biçimi. Kayıt GEREKÇELİdir ve `version` ile gider (409 VERSION_CONFLICT).
 // ============================================================================
+import Mark from '../common/Mark.jsx'
 import { useEffect, useMemo, useState } from 'react'
 import { useLang } from '../../context/LanguageContext.jsx'
 import useDataModel from '../../hooks/useDataModel.js'
@@ -129,9 +130,6 @@ export default function DoorsProfileEditor({
       maxWidth="max-w-5xl"
       footer={
         <>
-          <Button onClick={onClose} disabled={busy}>
-            {t('form.cancel')}
-          </Button>
           <Button
             variant="primary"
             onClick={submit}
@@ -140,6 +138,9 @@ export default function DoorsProfileEditor({
             data-testid="doors-profile-save"
           >
             {t('int.doors.profile.save')}
+          </Button>
+          <Button onClick={onClose} disabled={busy}>
+            {t('form.cancel')}
           </Button>
         </>
       }
@@ -227,7 +228,7 @@ export default function DoorsProfileEditor({
                 aria-label={t('int.doors.removeRow')}
                 onClick={() => delRow('modules', i)}
               >
-                ✕
+                <Mark>✕</Mark>
               </Button>
             </div>
           ))}
@@ -303,7 +304,7 @@ export default function DoorsProfileEditor({
                 aria-label={t('int.doors.removeRow')}
                 onClick={() => delRow('attributes', i)}
               >
-                ✕
+                <Mark>✕</Mark>
               </Button>
             </div>
           ))}
@@ -368,7 +369,7 @@ export default function DoorsProfileEditor({
                 aria-label={t('int.doors.removeRow')}
                 onClick={() => delRow('relations', i)}
               >
-                ✕
+                <Mark>✕</Mark>
               </Button>
             </div>
           ))}

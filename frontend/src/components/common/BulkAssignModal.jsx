@@ -20,6 +20,7 @@ import AssigneePicker from './AssigneePicker.jsx'
 import { useApp } from '../../context/AppContext.jsx'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { IconUsers, IconAlert } from './Icons.jsx'
+import { commonComponentOf } from '../../utils/permissions.js'
 
 const MODES = ['add', 'replace', 'remove']
 
@@ -160,6 +161,8 @@ export default function BulkAssignModal({
             personnel={personnel}
             value={ids}
             onChange={setIds}
+            component={commonComponentOf(entity, rows)}
+            anyone={mode === 'remove'}
           />
           {mode === 'replace' && ids.length === 0 && (
             <p className="mt-1.5 text-xs font-medium text-amber-700 dark:text-amber-400">

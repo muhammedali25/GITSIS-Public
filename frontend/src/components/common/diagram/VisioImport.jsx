@@ -3,6 +3,7 @@ import Modal from '../Modal.jsx'
 import { drawDiagram } from './diagramCanvas.js'
 import { WIDTH, HEIGHT, encodeDiagram } from './diagramModel.js'
 import { useDiagramText } from './useDiagramText.js'
+import { windowTitle } from '../../../utils/uiHeading.js'
 
 function failure(error) {
   return ['visioEmpty', 'visioUnsupported', 'visioLimit'].includes(error?.message)
@@ -101,15 +102,12 @@ export default function VisioImport({ file, replacing, onBack, onAccept }) {
     <Modal
       open
       persistent
-      title={t('visioImport')}
+      title={windowTitle(t('visioImport'))}
       maxWidth="diagram-dialog"
       onClose={onBack}
       footer={
         <>
           {replacing && page && <span className="visio-replace">{t('visioReplace')}</span>}
-          <button type="button" className="btn-secondary" onClick={onBack}>
-            {t('cancel')}
-          </button>
           <button
             type="button"
             className="btn-primary"
@@ -117,6 +115,9 @@ export default function VisioImport({ file, replacing, onBack, onAccept }) {
             onClick={() => onAccept(page.model)}
           >
             {t('visioUse')}
+          </button>
+          <button type="button" className="btn-secondary" onClick={onBack}>
+            {t('cancel')}
           </button>
         </>
       }

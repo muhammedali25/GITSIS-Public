@@ -26,6 +26,16 @@ export function findAll(text, query) {
   return out
 }
 
+const upperTr = (s) => s.toLocaleUpperCase('tr')
+/** Yerine yazılanı bulunan sözcüğün büyük küçük harfine uydurur. */
+export function matchCase(hit, query, replacement) {
+  // Kullanıcı aramada büyük harf yazdıysa kendi yazdığı geçerlidir.
+  if (!hit || !replacement || /\p{Lu}/u.test(query)) return replacement
+  const letters = hit.replace(/[^\p{L}]/gu, '')
+  if (letters.length > 1 && letters === upperTr(letters)) return upperTr(replacement)
+  return /^\p{Lu}/u.test(hit) ? upperTr(replacement[0]) + replacement.slice(1) : replacement
+}
+
 /** Düz metinde değiştir. @returns {{ text, count }} */
 export function replacePlain(text, query, replacement) {
   const s = String(text ?? '')
@@ -34,13 +44,19 @@ export function replacePlain(text, query, replacement) {
   let out = ''
   let at = 0
   for (const h of hits) {
-    out += s.slice(at, h.start) + replacement
+    out += s.slice(at, h.start) + matchCase(s.slice(h.start, h.end), query, replacement)
     at = h.end
   }
   return { text: out + s.slice(at), count: hits.length }
 }
 
 const SKIP_SELECTOR = '[contenteditable="false"],a[data-item-id],a[data-doc-id],script,style'
+
+function* editableTextNodes(body) {
+  const walker = body.ownerDocument.createTreeWalker(body, 4 /* SHOW_TEXT */)
+  for (let n = walker.nextNode(); n; n = walker.nextNode())
+    if (!n.parentElement?.closest(SKIP_SELECTOR)) yield n
+}
 
 /** Zengin metinde (HTML) yalnız metin düğümlerinde değiştir. @returns {{ html, count }} */
 export function replaceInHtml(html, query, replacement) {
@@ -49,12 +65,8 @@ export function replaceInHtml(html, query, replacement) {
     return { html: src, count: 0 }
   const doc = new DOMParser().parseFromString(`<body>${src}</body>`, 'text/html')
   const body = doc.body
-  const walker = doc.createTreeWalker(body, 4 /* SHOW_TEXT */)
-  const nodes = []
-  for (let n = walker.nextNode(); n; n = walker.nextNode()) nodes.push(n)
   let count = 0
-  for (const n of nodes) {
-    if (n.parentElement?.closest?.(SKIP_SELECTOR)) continue
+  for (const n of editableTextNodes(body)) {
     const r = replacePlain(n.nodeValue, query, replacement)
     if (r.count) {
       n.nodeValue = r.text
@@ -102,4 +114,30 @@ export function planReplace(node, query, replacement) {
     }
   }
   return { fields, count }
+}
+
+// Preview a changed, eligible field only. Keep rich text inside the same editable
+// text node as the replacement, without serializing markup or protected chips.
+export function replacementExample(item, query, replacement) {
+  if (!item) return null
+  for (const { field, value, rich } of replaceableFields(item.node)) {
+    if (!Object.hasOwn(item.fields, field)) continue
+    if (!rich) return excerpt(value, item.fields[field])
+    const { body } = new DOMParser().parseFromString(`<body>${value}</body>`, 'text/html')
+    for (const node of editableTextNodes(body)) {
+      const before = node.nodeValue
+      const { text } = replacePlain(before, query, replacement)
+      if (text !== before) return excerpt(before, text)
+    }
+  }
+  return null
+}
+
+function excerpt(before, after) {
+  if (before === after) return null
+  let at = 0
+  while (before[at] === after[at]) at++
+  const start = Math.max(0, at - 48)
+  const clip = (s) => (start ? '…' : '') + s.slice(start, at + 96) + (s.length > at + 96 ? '…' : '')
+  return { before: clip(before), after: clip(after) }
 }

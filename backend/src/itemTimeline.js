@@ -1,5 +1,6 @@
 import { activePublishedSourceGate, auditPublicationGate } from './whatIfPublication.js';
 import { getScopeValue } from './access.js';
+import { effectiveResultSql } from './testRuns.js';
 // ============================================================================
 //  itemTimeline.js — Adim 12 (sozlesme 19 §5): ogenin hikayesi.
 //    GET /api/projects/:pid/items/:entityType/:id/timeline?types=&limit=&cursor=&order=desc|asc
@@ -28,7 +29,7 @@ import { prisma, bad, wrap } from './chainCommon.js';
 import { currentClearance } from './access.js';
 import { userPermissions, permits, allowedTypes } from './permissions.js';
 import { componentKeyOf, currentModel } from './dataModel.js';
-import { signatureRolesOf, signatureSummary } from './docBaselines.js';
+import { signatureRolesOf, signatureSummary, versionApprovals } from './docBaselines.js';
 import { addVersionContentChanges } from './timelineContentChanges.js';
 
 const S = Prisma.sql;
@@ -60,14 +61,22 @@ const STRUCTURE_ACTIONS = [
   'NODE_ADD',
   'NODE_MOVE',
   'NODE_TRANSFER',
-  'NODE_REMOVE',
-  'SOFT_DELETE',
+  'DELETE',
   'RESTORE',
   'UNLOCK',
   'LOCK_BREAK',
   'ITEM_REVERT',
   'CHANGE_COSMETIC',
 ];
+/** Doküman satırında duran yapı kayıtları. Hangi maddeyi anlattıkları oldValue / newValue içindedir. */
+const DOCUMENT_ACTIONS = ['NODE_DELETE', 'NODE_ITEM_TRASHED', 'NODE_RESTORE', 'NODE_UNFILED_ON_RESTORE'];
+const parsed = (raw) => {
+  try {
+    return JSON.parse(raw || 'null');
+  } catch {
+    return null;
+  }
+};
 
 /** Hidden events leave SQL only as a null marker: no kind, timestamp or content. */
 export async function timelineEventRows(db, query) {
@@ -77,8 +86,12 @@ export async function timelineEventRows(db, query) {
   return rows.map(({ event }) => {
     if (!event) return { visible: false };
     // JSON timestamps are restored to the Date values returned by the former raw queries.
-    for (const [key, value] of Object.entries(event))
-      if (value && (key === 'at' || key.endsWith('At'))) event[key] = new Date(value);
+    for (const [key, value] of Object.entries(event)) {
+      if (!value || (key !== 'at' && !key.endsWith('At'))) continue;
+      // PostgreSQL to_jsonb strips the zone from Prisma's timestamp(3) UTC values.
+      const bare = typeof value === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?$/.test(value);
+      event[key] = new Date(bare ? value + 'Z' : value);
+    }
     return event;
   });
 }
@@ -102,7 +115,7 @@ async function loadItem(req, pid, entityType, id) {
  * uzerinden tek bir toplamdir (tur basina gizli sayi sizmasin); `kinds` yalniz gorunur
  * olaylarin zenginlestirilmesini (yapi iletileri, baseline imza durumu) sinirlar.
  */
-async function collect(pid, entityType, item, ctx, kinds) {
+async function collect(req, pid, entityType, item, ctx, kinds) {
   const L = ctx.level;
   const id = item.id;
   const RT = arr(ctx.reqTypes);
@@ -204,7 +217,7 @@ async function collect(pid, entityType, item, ctx, kinds) {
              AND l.type = ANY(${arr(ctx.verificationTypes)}))`;
     q.push(
       eventsQuery`SELECT 'testRun' AS kind, r."executedAt" AS at, ${visTest('t')} AS visible,
-          r.id AS "runId", r.result, r."executedByName", r."testVersion", r.environment, r.build, r."cycleId",
+          r.id AS "runId", ${effectiveResultSql} AS result, r."executedByName", r."testVersion", r.environment, r.build, r."cycleId",
           t.id AS "testCaseId", t.text_id AS "testCode"
         FROM "TestRun" r JOIN "TestCase" t ON t.id = r."testCaseId"
         WHERE r."projectId" = ${pid} AND ${scope}
@@ -275,15 +288,21 @@ async function collect(pid, entityType, item, ctx, kinds) {
           CASE WHEN a.action IN ('LINK', 'UNLINK') THEN substring(a.message from '«([^»]*)»') END AS "linkType",
           CASE WHEN a.action = 'MOVE' OR a.action LIKE 'NODE\\_%' THEN a."oldValue" END AS "_old",
           CASE WHEN a.action = 'MOVE' OR a.action LIKE 'NODE\\_%' THEN a."newValue" END AS "_new",
-          CASE WHEN a.action IN ('LINK', 'UNLINK', 'MOVE', 'RESTORE') OR a.action LIKE 'NODE\\_%' THEN NULL ELSE left(a.message, 400) END AS message
+          CASE WHEN a.action IN ('LINK', 'UNLINK', 'MOVE', 'RESTORE', 'DELETE') OR a.action LIKE 'NODE\\_%' THEN NULL ELSE left(a.message, 400) END AS message
         FROM "AuditLog" a LEFT JOIN "User" u ON u.id = a.actor
         WHERE ${auditPublicationGate(Prisma.sql`a.id`, pid, getScopeValue('readerId'), L)} AND a."projectId" = ${pid} AND a.action = ANY(${arr(STRUCTURE_ACTIONS)}) AND a."entityType" IS DISTINCT FROM 'verificationActivity'
           AND (a."entityId" = ${id} OR (a.action IN ('LINK', 'UNLINK') AND (a."textId" LIKE ${`${code} -> %`} OR a."textId" LIKE ${`% -> ${code}`})))
         ORDER BY a."createdAt" DESC LIMIT ${SOURCE_CAP}`,
+      documentEvents(pid, entityType, id, ctx),
     );
   }
   const lists = await Promise.all(q);
-  const events = lists.flat();
+  const all = lists.flat();
+  // Dokümandaki madde çöpe giderken iki satır yazılır: maddenin ve dokümanın satırı. Tek olay gösterilir.
+  const trashed = all.filter((e) => e.visible && e.action === 'NODE_ITEM_TRASHED');
+  const events = all.filter(
+    (e) => !(e.visible && e.action === 'DELETE' && trashed.some((x) => Math.abs(x.at - e.at) < 5000)),
+  );
   if (kinds.has('structure'))
     await rebuildStructure(
       pid,
@@ -292,12 +311,17 @@ async function collect(pid, entityType, item, ctx, kinds) {
       events.filter((e) => e.kind === 'structure' && e.visible),
       visReq,
     );
-  // Baseline imza durumu (toplu: imzaci + imza + proje rol listesi).
-  const baselineIds = kinds.has('baseline')
-    ? [...new Set(events.filter((e) => e.kind === 'baseline' && e.visible).map((e) => e.baselineId))]
-    : [];
+  // Baseline onayi ve imza durumu (toplu: onay kaniti, imzaci, imza, proje rol listesi).
+  const versions = new Map(
+    events.filter((e) => kinds.has('baseline') && e.kind === 'baseline' && e.visible).map((e) => [e.baselineId, e]),
+  );
+  const baselineIds = [...versions.keys()];
   if (baselineIds.length) {
-    const [project, signatories, signatures] = await Promise.all([
+    const [approvals, project, signatories, signatures] = await Promise.all([
+      versionApprovals(
+        req,
+        [...versions.values()].map((e) => ({ id: e.baselineId, documentId: e.documentId })),
+      ),
       prisma.project.findUnique({ where: { id: pid }, select: { baselineSignatureRoles: true } }),
       prisma.$queryRaw`SELECT "snapshotId", meaning, "userId", required FROM "BaselineSignatory" WHERE "snapshotId" = ANY(${arr(baselineIds)})`,
       prisma.$queryRaw`SELECT "snapshotId", meaning, "signerId", decision FROM "BaselineSignature" WHERE "snapshotId" = ANY(${arr(baselineIds)})`,
@@ -310,11 +334,71 @@ async function collect(pid, entityType, item, ctx, kinds) {
           signatories.filter((x) => x.snapshotId === e.baselineId),
           signatures.filter((x) => x.snapshotId === e.baselineId),
         );
+        e.approval = approvals.get(e.baselineId) ?? null;
         e.signatureStatus = sum.status;
         e.signed = sum.signed;
       }
   }
   return events;
+}
+
+/**
+ * Maddenin dokümandan kaldırılması ve geri dönmesi. Adaylar maddenin durduğu dokümanlardan dizinle
+ * bulunur, eşleşme kayıttaki kimlikle doğrulanır. Kapalı kayıt içeriksiz işaret olarak döner.
+ */
+async function documentEvents(pid, entityType, id, ctx) {
+  const field = Prisma.raw(entityType === 'testcase' ? `'testCaseId'` : `'requirementId'`);
+  const places = await prisma.$queryRaw`
+    SELECT DISTINCT "itemId" AS "nodeId", data ->> 'documentId' AS "documentId" FROM "ItemVersion"
+     WHERE "projectId" = ${pid} AND "itemKind" = 'documentNode' AND data ->> ${field} = ${id}`;
+  const documents = [...new Set(places.map((p) => p.documentId).filter(Boolean))];
+  if (!documents.length) return [];
+  const nodes = new Set(places.map((p) => p.nodeId));
+  const [rows, readable] = await Promise.all([
+    prisma.$queryRaw`
+      SELECT a.action, a."entityId", a."createdAt" AS at, a."clearanceLevel", a."textId", a.reason, a.actor,
+             a."oldValue", a."newValue", u.name AS "actorName"
+        FROM "AuditLog" a LEFT JOIN "User" u ON u.id = a.actor
+       WHERE ${auditPublicationGate(Prisma.sql`a.id`, pid, getScopeValue('readerId'), ctx.level)}
+         AND a."projectId" = ${pid} AND a."entityType" = 'spec-document'
+         AND a."entityId" = ANY(${arr(documents)}) AND a.action = ANY(${arr(DOCUMENT_ACTIONS)})
+       ORDER BY a."createdAt" DESC LIMIT ${SOURCE_CAP}`,
+    ctx.readDocs
+      ? prisma.$queryRaw`
+          SELECT id FROM "Document" WHERE "projectId" = ${pid} AND id = ANY(${arr(documents)})
+             AND "clearanceLevel" <= ${ctx.level}`
+      : [],
+  ]);
+  const open = new Set(readable.map((d) => d.id));
+  const out = [];
+  for (const row of rows) {
+    const old = parsed(row.oldValue);
+    const back = parsed(row.newValue);
+    const entry = Array.isArray(old)
+      ? old.find((x) => x && (x.requirementId === id || x.testCaseId === id || (x.redacted && nodes.has(x.id))))
+      : [old?.nodeId, ...(back?.moved ?? []), ...(back?.recreated ?? [])].some((x) => nodes.has(x)) && {};
+    if (!entry) continue;
+    if (row.clearanceLevel > ctx.level || (entry.clearanceLevel ?? 1) > ctx.level) {
+      out.push({ visible: false });
+      continue;
+    }
+    const seen = open.has(row.entityId);
+    out.push({
+      kind: 'structure',
+      at: row.at,
+      visible: true,
+      action: row.action,
+      textId: seen ? row.textId : null,
+      field: null,
+      reason: row.reason,
+      actor: row.actor,
+      actorName: row.actorName,
+      message: null,
+      ...(seen ? { documentId: row.entityId } : {}),
+      _doc: seen ? row.textId : null,
+    });
+  }
+  return out;
 }
 
 /** MOVE denetim satirinin eski / yeni ust kimligi (JSON { parentId } ya da duz kimlik). */
@@ -330,12 +414,18 @@ function parentIdOf(v) {
   }
 }
 const NODE_MESSAGES = {
-  NODE_ADD: 'Belgeye eklendi.',
-  NODE_MOVE: 'Belgede taşındı.',
-  NODE_REMOVE: 'Belgeden çıkarıldı.',
+  NODE_ADD: 'Dokümana eklendi.',
+  NODE_MOVE: 'Dokümanda taşındı.',
+};
+const DOCUMENT_MESSAGES = {
+  // Doküman okuyana kapalıysa kodu da varlığı da ayrıca söylenmez.
+  NODE_DELETE: (doc) => (doc ? `${doc} dokümanından kaldırıldı.` : 'Dokümandan kaldırıldı.'),
+  NODE_ITEM_TRASHED: (doc) => (doc ? `Çöp kutusuna taşındı (${doc}).` : 'Çöp kutusuna taşındı.'),
+  NODE_RESTORE: (doc) => (doc ? `${doc} dokümanına geri yüklendi.` : 'Geri yüklendi.'),
+  NODE_UNFILED_ON_RESTORE: () => 'Geri yüklendi, doküman dışında kaldı.',
 };
 const HIDDEN_ITEM = 'erişilemeyen öğe';
-const HIDDEN_DOC = 'erişilemeyen belge';
+const HIDDEN_DOC = 'erişilemeyen doküman';
 
 /**
  * Gorunur yapi olaylarinin iletisini gorunur kayitlardan yeniden kurar (ham denetim iletisi
@@ -372,20 +462,25 @@ async function rebuildStructure(pid, item, ctx, rows, visReq) {
   for (const e of rows) {
     if (e.action === 'LINK' || e.action === 'UNLINK') {
       const [from, to] = String(e.textId ?? '').split(' -> ');
-      const verb = e.action === 'LINK' ? 'Bağ kuruldu' : 'Bağ koparıldı';
+      const verb = e.action === 'LINK' ? 'Bağlantı kuruldu' : 'Bağlantı koparıldı';
       e.message = e.linkType ? `${verb}: ${from} «${e.linkType}» ${to}.` : `${verb}: ${from} -> ${to}.`;
     } else if (e.action === 'MOVE') {
       const o = parentLabel(parentIdOf(e._old));
       const n = parentLabel(parentIdOf(e._new));
       e.message = `Ağaçta taşındı: ${item.text_id} ${o ? `(eski üst: ${o})` : '(kökten)'} -> ${n ?? 'kök'}.`;
     } else if (e.action === 'NODE_TRANSFER') {
-      e.message = `Öğe belgeler arası taşındı: ${item.text_id} ${docLabel(e._old)} -> ${docLabel(e._new)}.`;
+      e.message = `Öğe dokümanlar arasında taşındı: ${item.text_id} ${docLabel(e._old)} -> ${docLabel(e._new)}.`;
+    } else if (DOCUMENT_MESSAGES[e.action]) {
+      e.message = DOCUMENT_MESSAGES[e.action](e._doc);
     } else if (e.action.startsWith('NODE_')) {
-      e.message = NODE_MESSAGES[e.action] || 'Belge düğümü değişti.';
+      e.message = NODE_MESSAGES[e.action] || 'Dokümandaki yeri değişti.';
     } else if (e.action === 'RESTORE') {
       // Denetim iletisi geri kurulan / atlanan bag sayisini tasir; bu sayi okuyanin
       // goremedigi uclara giden baglari da icerir -> sabit ileti.
       e.message = 'Çöp kutusundan geri yüklendi.';
+    } else if (e.action === 'DELETE') {
+      // Ham ileti dokümanın kodunu taşıyabilir.
+      e.message = 'Çöp kutusuna taşındı.';
     }
   }
 }
@@ -443,7 +538,7 @@ export async function itemTimeline(req, pid, entityType, id, query = {}) {
     testTypes: allowedTypes(perms, 'read', 'testcase'),
     verificationTypes: currentModel().verificationLinkTypes,
   };
-  const all = await collect(pid, entityType, row, ctx, kinds);
+  const all = await collect(req, pid, entityType, row, ctx, kinds);
   // Gorunmeyen olaylar listelenmez; yalniz TUM turler uzerinden tek bir toplam doner
   // (turu / zamani / tur basina sayisi degil): `types` suzgeci `redacted`i degistirmez.
   const redacted = all.filter((e) => !e.visible).length;

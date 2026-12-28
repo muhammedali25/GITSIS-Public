@@ -7,17 +7,15 @@
 export const V_MODEL_STRINGS = {
   tr: {
     'vdg.view.label': 'Görünüm',
-    'vdg.view.diagram': 'Doküman haritası',
     'vdg.view.list': 'Liste',
 
     'vdg.parent.label': 'Üst doküman',
     'vdg.parent.help':
-      'Gereksinimin türetildiği veya testin doğruladığı dokümanı seçin. Bağ, doküman haritasında görünür.',
+      'Gereksinimin türetildiği veya testin doğruladığı dokümanı seçin. Bağlantı, doküman haritasında görünür.',
     'vdg.parent.none': '(yok)',
   },
   en: {
     'vdg.view.label': 'View',
-    'vdg.view.diagram': 'Document map',
     'vdg.view.list': 'List',
 
     'vdg.parent.label': 'Upper document',

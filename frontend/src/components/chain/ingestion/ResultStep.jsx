@@ -6,10 +6,12 @@
 // ============================================================================
 import { useState } from 'react'
 import { Link, useInRouterContext } from 'react-router-dom'
-import { ImportUndoAction } from '../../importHub/ImportUndoPanel.jsx'
-import { Badge, Button } from '../../ui/index.js'
+import { ImportUndoAction, countText } from '../../importHub/ImportUndoPanel.jsx'
+import { IconChevron } from '../../common/Icons.jsx'
+import { Badge, Button, Menu } from '../../ui/index.js'
 import { useLang } from '../../../context/LanguageContext.jsx'
-import { SpecLink } from '../ChainUi.jsx'
+import { specLink } from '../chainUtils.js'
+import { contentKind } from './RevisionDiff.jsx'
 import { projectPath } from '../../../utils/routes.js'
 import { conflictReasonKey } from '../../../utils/templateUtils.js'
 import { saveBlob } from '../../../utils/download.js'
@@ -39,6 +41,17 @@ function PLink({ to, children, testId, className = '' }) {
   )
 }
 
+/** Güncellenemeyen içeriğin nedeni, sade cümleyle. */
+function conflictText(c, t) {
+  if (c.reason === 'DOCX_RICH_REVISION_REVIEW')
+    return t(c.partial ? 'imp.rev.partial' : 'imp.rev.edited')
+  // Sunucu düzenleyenin adını yalnız iletide, tırnak içinde yazar.
+  const holder = c.reason === 'ITEM_LOCKED' && /"([^"]+)"/.exec(c.message || '')?.[1]
+  if (holder) return t('spec.err.ITEM_LOCKED', { name: holder })
+  const key = conflictReasonKey(c.reason)
+  return key ? t(key) : c.message || t('chain.ing.result.reason.locked')
+}
+
 const impactPath = (pid, it) =>
   `${projectPath(pid, 'impact')}?${new URLSearchParams({
     type: it.entityType === 'testcase' ? 'testcase' : 'requirement',
@@ -61,7 +74,7 @@ function ImpactSummary({ projectId, impact, t }) {
     <section
       aria-labelledby="rev-impact-h"
       data-testid="result-impact"
-      className="space-y-2 rounded-lg border border-ui-line bg-ui-surface p-3"
+      className="space-y-2 rounded-xl border border-ui-line bg-ui-surface p-3"
     >
       <h3 id="rev-impact-h" className="text-[13px] font-bold text-ui-text">
         {t('tpl.result.impact.title')}
@@ -184,25 +197,33 @@ export default function ResultStep({ projectId, result, onGo, onRestart }) {
   }
   if (result.undoneAt || (undoneId && undoneId === result.undoId))
     return (
-      <div className="space-y-3 p-4">
+      <div className="space-y-3">
         <p role="status">{t('importUndo.done')}</p>
         <Button onClick={onRestart}>{t('chain.ing.result.again')}</Button>
       </div>
     )
   return (
-    <div className="mx-auto w-full max-w-3xl space-y-4 px-4 py-6" data-testid="commit-result">
+    <div className="space-y-3" data-testid="commit-result">
       <div
         className={`rounded-lg border p-4 ${review ? 'border-ui-warn/40 bg-ui-warn-bg' : 'border-ui-ok/40 bg-ui-ok-bg'}`}
       >
         <h2 className={`text-base font-bold ${review ? 'text-ui-warn' : 'text-ui-ok'}`}>
           {t(
-            review
-              ? 'transfer.review'
-              : result.appended
-                ? 'transfer.appendDone'
-                : 'fileIntent.ready',
+            rev?.conflicts?.length
+              ? 'imp.rev.incomplete'
+              : review
+                ? 'transfer.review'
+                : result.appended
+                  ? 'transfer.appendDone'
+                  : rev
+                    ? 'imp.rev.done'
+                    : 'fileIntent.ready',
+            { n: rev?.conflicts?.length },
           )}
         </h2>
+        {rev?.conflicts?.length > 0 && (
+          <p className="mt-1 text-[13px] text-ui-text">{t('imp.rev.notApplied')}</p>
+        )}
         <p className="mt-1 text-[13px] text-ui-text">
           {t('chain.ing.result.doc')}: <span className="font-mono font-bold">{result.code}</span>
         </p>
@@ -215,6 +236,11 @@ export default function ResultStep({ projectId, result, onGo, onRestart }) {
       ))}
       {result.missingRules?.length > 0 && (
         <p className="text-[13px] text-ui-warn">{t('transfer.missingRules')}</p>
+      )}
+      {result.counts && (
+        <p className="text-[13px] text-ui-text-2" data-testid="result-counts">
+          {countText(result.counts, t)}
+        </p>
       )}
       {result.created && (
         <ul className="flex flex-wrap gap-2" data-testid="result-created">
@@ -269,37 +295,32 @@ export default function ResultStep({ projectId, result, onGo, onRestart }) {
               <h3 className="text-[13px] font-bold text-ui-warn">
                 {t('chain.ing.result.conflicts', { n: rev.conflicts.length })}
               </h3>
-              <p className="text-[12px] text-ui-text-2">{t('chain.ing.result.conflictsHint')}</p>
-              <ul data-testid="conflict-list" className="mt-2 space-y-1.5">
+              <ul data-testid="conflict-list" className="mt-2 space-y-2">
                 {rev.conflicts.map((c, index) => (
                   <li
-                    key={`${c.requirementId ?? index}-${c.reason}`}
+                    key={`${c.nodeId ?? c.requirementId ?? index}-${c.reason}`}
                     data-testid="conflict-row"
-                    className="flex flex-wrap items-center gap-2 text-[13px]"
+                    className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1 text-[13px]"
                   >
-                    {c.requirementId && (
-                      <SpecLink
-                        projectId={projectId}
-                        documentId={result.documentId}
-                        requirementId={c.requirementId}
-                      >
-                        {c.textId}
-                      </SpecLink>
-                    )}
-                    <Badge tone="err" data-testid="conflict-reason">
-                      {t(conflictReasonKey(c.reason) || 'chain.ing.result.reason.locked')}
-                    </Badge>
-                    {c.removed && <Badge tone="neutral">{t('tpl.diff.markedRemoved')}</Badge>}
-                    {c.reason === 'DOCX_RICH_REVISION_REVIEW' ? (
-                      <span className="min-w-0 flex-1 text-[12px] text-ui-text-2">
-                        {t('chain.ing.rich.revisionConflict')}
+                    <span className="min-w-0 flex-1 break-words">
+                      <span className="font-semibold text-ui-text">
+                        {[c.kind && contentKind(c.kind, t), c.textId, c.label]
+                          .filter(Boolean)
+                          .join(' · ')}
                       </span>
-                    ) : (
-                      c.message && (
-                        <span className="min-w-0 flex-1 text-[12px] text-ui-text-2">
-                          {c.message}
-                        </span>
-                      )
+                      {c.section && <span className="text-ui-text-2"> · {c.section}</span>}
+                      <span
+                        className="block text-[12px] text-ui-text-2"
+                        data-testid="conflict-reason"
+                      >
+                        {conflictText(c, t)}
+                        {c.removed && ` ${t('imp.rev.gone')}`}
+                      </span>
+                    </span>
+                    {(c.requirementId || c.nodeId) && result.documentId && (
+                      <PLink to={specLink(projectId, result.documentId, c.requirementId, c.nodeId)}>
+                        {t('imp.rev.open')}
+                      </PLink>
                     )}
                   </li>
                 ))}
@@ -344,35 +365,38 @@ export default function ResultStep({ projectId, result, onGo, onRestart }) {
         <ImportUndoAction
           projectId={projectId}
           undoId={result.undoId}
+          kind={rev ? 'revision' : undefined}
           onBusy={setUndoBusy}
           onUndone={() => setUndoneId(result.undoId)}
         />
       )}
       <div className={undoBusy ? 'hidden' : 'flex flex-wrap gap-2'}>
-        <Button variant="primary" onClick={() => onGo('spec', result)} data-testid="open-document">
+        <Button variant="soft" onClick={() => onGo('spec', result)} data-testid="open-document">
           {t('chain.ing.result.open')}
         </Button>
         <Button onClick={() => onGo('table', result)} data-testid="go-table">
           {t('lmp.ing.table')}
         </Button>
-        {receipt && <Button onClick={saveReport}>{t('transfer.report')}</Button>}
-        <PLink
-          to={projectPath(projectId, 'spec-documents')}
-          testId="result-map"
-          className="self-center text-[13px]"
-        >
-          {t('transfer.map')}
-        </PLink>
-        <PLink
-          to={projectPath(projectId, 'link-workbench')}
-          testId="result-links"
-          className="self-center text-[13px]"
-        >
-          {t('transfer.links')}
-        </PLink>
-        <Button variant="ghost" onClick={onRestart}>
-          {t('chain.ing.result.again')}
-        </Button>
+        <Menu
+          label={t('shell.moreActions')}
+          tooltip={false}
+          buttonProps={{ 'data-testid': 'result-more' }}
+          triggerClassName="ui-focus inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-[13px] font-semibold text-ui-text hover:bg-ui-surface-3"
+          trigger={
+            <>
+              {t('shell.moreActions')}
+              <IconChevron size={14} className="rotate-90" />
+            </>
+          }
+          items={[
+            { key: 'again', label: t('chain.ing.result.again'), onSelect: onRestart },
+            { key: 'links', label: t('transfer.links'), onSelect: () => onGo('links', result) },
+            { key: 'map', label: t('transfer.map'), onSelect: () => onGo('map', result) },
+            ...(receipt
+              ? [{ key: 'report', label: t('transfer.report'), onSelect: saveReport }]
+              : []),
+          ]}
+        />
       </div>
     </div>
   )

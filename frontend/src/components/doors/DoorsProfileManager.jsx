@@ -69,11 +69,7 @@ export default function DoorsProfileManager({
               testId="doors-profile-import-file"
               ariaLabel={t('int.doors.profile.import')}
             />
-            <Button
-              variant="primary"
-              onClick={() => setEdit('new')}
-              data-testid="doors-profile-add"
-            >
+            <Button variant="soft" onClick={() => setEdit('new')} data-testid="doors-profile-add">
               {t('int.doors.profile.add')}
             </Button>
           </div>

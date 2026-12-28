@@ -34,12 +34,18 @@ RUN node scripts/check-linux-paths.mjs --git off
 RUN --mount=type=secret,id=build_ca,target=/run/secrets/build_ca,required=false \
     if [ -f /run/secrets/build_ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/build_ca; fi \
     && pnpm --filter gitsis-frontend run build
+# Dosya izinleri kaynak klasörünün umask değerine bağlı kalmaz.
+RUN chmod -R a+rX,go-w frontend/dist frontend/nginx
 
 FROM ${NGINX_IMAGE} AS final
 COPY --from=builder /app/frontend/dist /usr/share/nginx/html
-COPY frontend/nginx/default.conf /etc/nginx/conf.d/default.conf
-COPY frontend/nginx/security-headers.conf frontend/nginx/proxy-api.conf /etc/nginx/snippets/
-COPY frontend/nginx/realip.conf.example /etc/nginx/realip/realip.conf.example
+COPY --from=builder /app/frontend/nginx/default.conf /etc/nginx/conf.d/default.conf
+COPY --from=builder /app/frontend/nginx/security-headers.conf /app/frontend/nginx/proxy-api.conf /etc/nginx/snippets/
+COPY --from=builder /app/frontend/nginx/realip.conf.example /etc/nginx/realip/realip.conf.example
+# nginx kullanıcısı bu dosyaları okuyabilmeli. Alpine find "-readable" bilmez, izin bitine bakılır.
+RUN closed="$(find /usr/share/nginx/html /etc/nginx/conf.d /etc/nginx/snippets /etc/nginx/realip \
+      \( -type f ! -perm -004 -o -type d ! -perm -005 \) -print 2>&1)"; \
+    test -z "$closed" || { echo "nginx kullanıcısı okuyamıyor:" >&2; echo "$closed" | head -20 >&2; exit 1; }
 EXPOSE 8080
 
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 CMD wget -qO- http://127.0.0.1:8080/nginx-health || exit 1

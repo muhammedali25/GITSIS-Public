@@ -4,6 +4,9 @@
 //  gereksinimi -> test maddesi -> yöntem -> doğrulama durumu (06 §10.2). Yinelenen hücreler
 //  birleşik hücre (rowSpan) gibi okunur, boşluklar vurgulanır.
 // ============================================================================
+import { FILL_PAGE, FILL_SCROLL } from '../../components/common/pageClasses.js'
+import { canExportDocumentScope } from '../../utils/documentExportScope.js'
+import { useSafeAuth } from '../../hooks/useSafeAuth.js'
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { useMatrixMotion } from '../../components/matrix/useMatrixMotion.js'
 import { useSearchParams } from 'react-router-dom'
@@ -117,8 +120,11 @@ export default function TraceMatrixReportPage() {
   const { t, lang } = useLang()
   const { activeProjectId: projectId } = useProject()
   const [params, setParams] = useSearchParams()
-  const { docs } = useCustomerDocs(projectId)
+  const auth = useSafeAuth()
+  const { docs, loading: docsLoading } = useCustomerDocs(projectId)
   const [docId, setDocId] = useState(params.get('doc') || '')
+  const canExport =
+    !docId || (!docsLoading && canExportDocumentScope(projectId, [docId], docs, auth))
   const [gap, setGap] = useState('')
   const [error, setError] = useState('')
 
@@ -161,7 +167,7 @@ export default function TraceMatrixReportPage() {
   const truncated = rep.next && rep.rows.length >= LOAD_ALL_MAX
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col" data-testid="trace-report-page">
+    <div className={`flex min-h-0 flex-1 flex-col ${FILL_PAGE}`} data-testid="trace-report-page">
       <ChainPageHeader
         title={t('chain.trm.title')}
         sub={t('chain.trm.sub')}
@@ -181,22 +187,26 @@ export default function TraceMatrixReportPage() {
                 </option>
               ))}
             </select>
-            <ExportButton
-              projectId={projectId}
-              path={chain.traceMatrixExportPath}
-              params={{ ...(docId ? { customerDocumentId: docId } : {}), format: 'xlsx', lang }}
-              fallbackName="izlenebilirlik-matrisi.xlsx"
-              label="XLSX"
-              onError={setError}
-              testId="export-xlsx"
-            />
+            {canExport && (
+              <ExportButton
+                projectId={projectId}
+                path={chain.traceMatrixExportPath}
+                params={{ ...(docId ? { customerDocumentId: docId } : {}), format: 'xlsx', lang }}
+                fallbackName="izlenebilirlik-matrisi.xlsx"
+                label="XLSX"
+                onError={setError}
+                testId="export-xlsx"
+              />
+            )}
           </>
         }
       />
-      <ErrorBanner onDismiss={() => setError('')}>{error}</ErrorBanner>
+      <ErrorBanner className="mb-3" onDismiss={() => setError('')}>
+        {error}
+      </ErrorBanner>
 
       {s && (
-        <div className="flex flex-wrap gap-2 px-4 pb-2" data-testid="trace-summary">
+        <div className="flex flex-wrap gap-2 pb-3" data-testid="trace-summary">
           <SummaryTile testId="tile-clauses" label={t('chain.trm.sum.clauses')} value={s.clauses} />
           <SummaryTile
             testId="tile-noSystem"
@@ -226,7 +236,7 @@ export default function TraceMatrixReportPage() {
         </div>
       )}
 
-      <div className="flex flex-wrap items-center gap-2 px-4 pb-2 text-[12px] text-ui-text-3">
+      <div className="flex flex-wrap items-center gap-2 pb-3 text-[12px] text-ui-text-3">
         <span className="font-semibold text-ui-text-2">{t('chain.trm.legend')}</span>
         <span className="rounded bg-ui-err-bg px-1.5 py-0.5 text-ui-err">
           {t('chain.trm.legend.err')}
@@ -244,7 +254,7 @@ export default function TraceMatrixReportPage() {
         </span>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-auto px-4 pb-16">
+      <div className={FILL_SCROLL}>
         {rep.loading ? (
           <p className="p-4 text-[13px] text-ui-text-3">{t('chain.loading')}</p>
         ) : rows.length === 0 ? (

@@ -17,6 +17,7 @@ import {
   projectName,
 } from '../utils/readableAddress.js'
 import { listSpecDocuments, getSpecDocument } from '../services/specDocumentsService.js'
+import BootScreen from '../components/common/BootScreen.jsx'
 import { useLangOptional } from './LanguageContext.jsx'
 
 const ShareContext = createContext(null)
@@ -24,6 +25,10 @@ export const useProjectAddress = () => useContext(ShareContext)
 const directory = (pid) => {
   let listing
   const nodes = new Map()
+  // Back/forward returns the translated URL. Resolve an address already
+  // emitted by this project and actor synchronously so the loading screen
+  // doesn't unmount the editor and shelf for a single render.
+  const historyEntries = new Map()
   async function convert(location, project, reverse = false) {
     let docs = [],
       items = []
@@ -54,12 +59,22 @@ const directory = (pid) => {
   }
   return {
     convert,
+    rememberRoute(key, display, { pathname, search, hash }) {
+      if (!key) return
+      historyEntries.set(key, { address: addressText(display), path: { pathname, search, hash } })
+      if (historyEntries.size > 64) historyEntries.delete(historyEntries.keys().next().value)
+    },
+    recalledRoute(location) {
+      const hit = historyEntries.get(location.key)
+      return hit?.address === addressText(location) ? hit : null
+    },
     remember(doc, list) {
       nodes.set(doc, Promise.resolve(list))
     },
     invalidate() {
       listing = null
       nodes.clear()
+      historyEntries.clear()
     },
   }
 }
@@ -85,8 +100,11 @@ export default function ProjectAddress({
   const incoming = Boolean(actor && external)
   const internal = location.pathname.startsWith('/p/')
   const label = project && projectName(project)
+  const remembered = incoming && cache.recalledRoute(location)
+  const active =
+    remembered || (resolved?.location === location && resolved.cache === cache ? resolved : null)
   useEffect(() => {
-    if (!incoming || !pid) return
+    if (!incoming || !pid || remembered) return
     let alive = true
     cache.convert(location, project, true).then(
       async (path) => {
@@ -103,24 +121,67 @@ export default function ProjectAddress({
     return () => {
       alive = false
     }
-  }, [incoming, location, pid, cache, project])
+  }, [incoming, location, pid, cache, project, remembered])
   const share = useCallback(
     async (search) => {
       if (!project || !label) throw Error('missing project')
-      const source = incoming ? resolved?.path : location
+      const source = incoming ? active?.path : location
       if (!source) throw Error('missing address')
       const addr = await cache.convert({ ...source, search }, project)
       return new URL(addressText(addr), window.location.origin).href
     },
-    [project, label, incoming, resolved, location, cache],
+    [project, label, incoming, active, location, cache],
   )
-  const active = resolved?.location === location && resolved.cache === cache ? resolved : null
   const virtual = incoming && active?.path ? { ...location, ...active.path } : location
+  // The readable row name can change on save without a router navigation.
+  // Update only the already resolved, active entry. Never resolve a missing
+  // address from a cached id or let a parked document replace this URL.
+  const refreshId = useRef(0)
+  useLayoutEffect(
+    () => () => {
+      refreshId.current += 1
+    },
+    [cache, location],
+  )
+  const remember = useCallback(
+    (doc, list) => {
+      cache.remember(doc, list)
+      const source = incoming ? active?.path : location
+      if (!source || !project || !actor || !source.pathname.startsWith('/p/' + pid + '/')) return
+      const params = new URLSearchParams(source.search)
+      if (params.get('doc') !== doc || !params.has('node')) return
+      const path = addressText(source)
+      const before = addressText(window.location)
+      const state = window.history.state
+      if (state?.gitsisPath !== path || state.gitsisDisplay !== before) return
+      const ticket = ++refreshId.current
+      cache
+        .convert(source, project)
+        .then((display) => {
+          const next = addressText(display)
+          if (
+            ticket !== refreshId.current ||
+            current.current !== location ||
+            before === next ||
+            addressText(window.location) !== before ||
+            window.history.state?.gitsisPath !== path
+          )
+            return
+          window.history.replaceState({ ...window.history.state, gitsisDisplay: next }, '', next)
+          if (!incoming) cache.rememberRoute(location.key, display, source)
+        })
+        .catch(() => {
+          // Leave the existing entry untouched if the descriptor cannot be refreshed.
+        })
+    },
+    [cache, incoming, active?.path, location, project, actor, pid],
+  )
   useLayoutEffect(() => {
-    if (!incoming || !active?.path || current.current !== location) return
+    if (!incoming || remembered || !active?.path || current.current !== location) return
     const display = addressText(active.display || location)
     const currentAddress = addressText(window.location)
     if (currentAddress !== addressText(location) && currentAddress !== display) return
+    cache.rememberRoute(location.key, active.display || location, active.path)
     window.history.replaceState(
       {
         ...window.history.state,
@@ -130,10 +191,10 @@ export default function ProjectAddress({
       '',
       display,
     )
-  }, [incoming, active, location])
+  }, [incoming, active, location, cache, remembered])
   const tools = useMemo(
-    () => ({ share, remember: cache.remember, invalidate: cache.invalidate }),
-    [cache, share],
+    () => ({ share, remember, invalidate: cache.invalidate }),
+    [cache, share, remember],
   )
   useLayoutEffect(() => {
     if (
@@ -155,6 +216,7 @@ export default function ProjectAddress({
       .convert(location, project)
       .then((display) => {
         if (!alive || current.current !== location || original !== window.location.href) return
+        cache.rememberRoute(location.key, display, location)
         window.history.replaceState(
           {
             ...window.history.state,
@@ -187,11 +249,7 @@ export default function ProjectAddress({
           </div>
         </main>
       )
-    return (
-      <p role="status" className="p-6 text-ui-text">
-        {t('address.loading')}
-      </p>
-    )
+    return <BootScreen>{t('address.loading')}</BootScreen>
   }
   return (
     <ShareContext.Provider value={tools}>

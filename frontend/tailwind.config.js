@@ -1,3 +1,5 @@
+import palette from 'tailwindcss/colors'
+
 /** @type {import('tailwindcss').Config} */
 
 // Cam (yarı saydam) yüzey: yalnız ARKA PLAN yardımcılarında (bg-ui-surface,
@@ -7,6 +9,29 @@
 // bu değişkeni değiştirir; ayrıntı: src/index.css "CAM KATMANI".
 const glass = (token, alphaVar) =>
   `rgb(var(--ui-${token}) / calc(<alpha-value> * var(${alphaVar}, 1)))`
+
+// Eski palet sınıfları (bg-slate-100, text-rose-700 …): değişken tanımlı değilse Tailwind'in
+// kendi değeri geçerlidir, tema yalnız değişkeni verir (src/styles/theme-modern.css).
+// Saydamlık 1/255 adımına yuvarlanır: küçültücü sabit renkleri #rrggbbaa yazarken de böyle
+// yapar, böylece eski temaların çıktısı birebir aynı kalır.
+const alphaOf = (value) => {
+  const n = Number(value)
+  return Number.isFinite(n) ? Number((Math.round(n * 255) / 255).toFixed(6)) : value
+}
+const rgbOf = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(' ')
+const themed = (...names) =>
+  Object.fromEntries(
+    names.map((name) => [
+      name,
+      Object.fromEntries(
+        Object.entries(palette[name]).map(([step, hex]) => [
+          step,
+          ({ opacityValue = 1 }) =>
+            `rgb(var(--pal-${name}-${step}, ${rgbOf(hex)}) / ${alphaOf(opacityValue)})`,
+        ]),
+      ),
+    ]),
+  )
 
 export default {
   darkMode: 'class',
@@ -23,7 +48,22 @@ export default {
         sm: ['var(--ui-fs-sm, 0.875rem)', { lineHeight: 'var(--ui-lh-sm, 1.25rem)' }],
       },
       colors: {
-        // Aerospace / defense industrial palette
+        ...themed(
+          'slate',
+          'rose',
+          'red',
+          'amber',
+          'yellow',
+          'emerald',
+          'green',
+          'sky',
+          'blue',
+          'violet',
+          'purple',
+          'indigo',
+          'fuchsia',
+        ),
+        // Industrial palette
         ui: {
           bg: 'rgb(var(--ui-bg) / <alpha-value>)',
           surface: 'rgb(var(--ui-surface) / <alpha-value>)',
@@ -53,22 +93,24 @@ export default {
           neutral: 'rgb(var(--ui-neutral) / <alpha-value>)',
           'neutral-bg': 'rgb(var(--ui-neutral-bg) / <alpha-value>)',
         },
-        // Marka mavisi: mor dokunuşlu, canlı ama kurumsal (600 ve üstü beyaz
-        // metinle >= 4.5:1; --ui-accent ile aynı aile).
+        // Eski brand sınıfları da aynı mavi skalayı kullanır.
+        // 600/700 açık tema vurgu ve üzerine gelme, 300 koyu tema vurgusudur.
         brand: {
-          50: '#eef3ff',
-          100: '#e0e8ff',
-          200: '#c6d4ff',
-          300: '#a2b8ff',
-          400: '#7d98fb',
-          500: '#5878f6',
-          600: '#3461f5',
-          700: '#2a4fd8',
-          800: '#2742b8',
-          900: '#253a8f',
-          950: '#161f52',
+          50: 'rgb(var(--brand-50, 239 245 255) / <alpha-value>)',
+          100: 'rgb(var(--brand-100, 224 235 255) / <alpha-value>)',
+          200: 'rgb(var(--brand-200, 195 216 255) / <alpha-value>)',
+          300: 'rgb(var(--brand-300, 159 191 255) / <alpha-value>)',
+          400: 'rgb(var(--brand-400, 117 160 243) / <alpha-value>)',
+          500: 'rgb(var(--brand-500, 53 107 202) / <alpha-value>)',
+          600: 'rgb(var(--brand-600, 36 89 184) / <alpha-value>)',
+          700: 'rgb(var(--brand-700, 29 77 162) / <alpha-value>)',
+          800: 'rgb(var(--brand-800, 27 64 132) / <alpha-value>)',
+          900: 'rgb(var(--brand-900, 26 54 108) / <alpha-value>)',
+          950: 'rgb(var(--brand-950, 15 32 61) / <alpha-value>)',
         },
       },
+      // Tailwind'in olağan halka rengi (palet işlev olduğu için açıkça yazılır).
+      ringColor: { DEFAULT: 'rgb(59 130 246 / 0.5)' },
       // Yüzey dolguları cam katmanına bağlanır (yalnız arka plan).
       backgroundColor: {
         ui: {
@@ -96,12 +138,12 @@ export default {
       },
       // Köşeler bir kademe daha yuvarlak (sınıf adları değişmez).
       borderRadius: {
-        sm: '0.25rem',
-        DEFAULT: '0.375rem',
-        md: '0.5rem',
-        lg: '0.75rem',
-        xl: '1rem',
-        '2xl': '1.25rem',
+        sm: 'var(--ui-r-sm, 0.25rem)',
+        DEFAULT: 'var(--ui-r-base, 0.375rem)',
+        md: 'var(--ui-r-md, 0.5rem)',
+        lg: 'var(--ui-r-lg, 0.75rem)',
+        xl: 'var(--ui-r-xl, 1rem)',
+        '2xl': 'var(--ui-r-2xl, 1.25rem)',
       },
       // Tasarim belirtecleri (index.css :root / :root.dark). Rol adlariyla kullanilir.
       boxShadow: {

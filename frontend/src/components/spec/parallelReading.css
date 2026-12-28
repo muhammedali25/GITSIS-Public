@@ -1,0 +1,36 @@
+.gx-peer-row {
+  padding: 0.5rem;
+  border-radius: 0.5rem;
+  scroll-margin-block: 2rem;
+}
+.gx-peer-row:hover {
+  background: rgb(var(--ui-surface-2));
+}
+.gx-peer-row[aria-current='true'] {
+  background: rgb(var(--ui-accent-soft));
+  box-shadow: inset 3px 0 0 rgb(var(--ui-accent));
+}
+.gx-reading-page {
+  padding: 1rem 0.5rem;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+  scrollbar-gutter: stable;
+}
+.gx-reading-page > div + div {
+  margin-block-start: 0.85rem;
+}
+.gx-reading-page :is(.ep-print-h, .ep-print-title) {
+  font-weight: 650;
+}
+.gx-reading-page .ep-print-h0 {
+  font-size: 1.2rem;
+}
+.gx-reading-page :is(.ep-print-num, .ep-print-code) {
+  margin-inline-end: 0.6rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+.gx-reading-page .ep-print-steps {
+  list-style: decimal;
+  padding-inline-start: 1.5rem;
+}

@@ -3,6 +3,7 @@ import Modal from '../Modal.jsx'
 import { useT } from '../../rich/useT.js'
 import { useDiagramText } from './useDiagramText.js'
 import { useDiagramPreviews } from './useDiagramPreviews.js'
+import { windowTitle } from '../../../utils/uiHeading.js'
 
 export function previewSource(image) {
   const src = image.getAttribute('src') || ''
@@ -20,18 +21,18 @@ export default function DiagramImageDialog({ image, source, editing, close, save
   return (
     <Modal
       open
-      title={t(editing ? 'editAlt' : 'largeView')}
+      title={windowTitle(t(editing ? 'editAlt' : 'largeView'))}
       maxWidth={editing ? 'max-w-md' : 'max-w-6xl'}
       persistent={editing}
       onClose={close}
       footer={
         editing && (
           <>
-            <button type="button" className="btn-secondary" onClick={close}>
-              {t('cancel')}
-            </button>
             <button type="button" className="btn-primary" onClick={() => save(alt.trim())}>
               {t('saveAlt')}
+            </button>
+            <button type="button" className="btn-secondary" onClick={close}>
+              {t('cancel')}
             </button>
           </>
         )

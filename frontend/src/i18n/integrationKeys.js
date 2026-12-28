@@ -21,34 +21,39 @@ const ROWS = [
   ],
 
   // --- Yönetim konsolu: uçlar ------------------------------------------------------------------
-  ['int.ext.nav', 'Dış bağlantılar', 'External connections'],
+  ['int.ext.nav', 'Dış Bağlantılar', 'External Connections'],
   ['int.ext.title', 'Dış bağlantılar', 'External connections'],
-  ['int.ext.add', 'Uç ekle', 'Add an endpoint'],
+  ['int.ext.add', 'Bağlantı ekle', 'Add connection'],
   ['int.ext.list', 'Tanımlı uçlar', 'Defined endpoints'],
   [
     'int.ext.ceiling',
-    'Kurulum gizlilik tavanı: {level}',
-    'Installation clearance ceiling: {level}',
+    'Dışarı gönderilebilecek en yüksek tasnif derecesi: {level}',
+    'Highest classification that can be sent out: {level}',
   ],
   [
     'int.ext.intro',
-    'Ürün kapalı ağda çalışır. Dış çağrı yalnızca burada tek tek tanımladığınız iç ağ sunucusuna gider ve varsayılan olarak kapalıdır. Giden içerik, kurulum tavanı ile uçtaki tavanın küçüğüne uyar; hiçbir uç yokken hiçbir dış çağrı yapılmaz.',
-    'The product runs on a closed network. External calls go only to the internal-network server you define here one by one, and they are off by default. Outgoing content follows the lower of the installation ceiling and the endpoint ceiling; with no endpoint, no external call is made.',
+    'Ürün kapalı ağda çalışır. Dış çağrı yalnızca burada tek tek tanımladığınız iç ağ sunucusuna gider ve varsayılan olarak kapalıdır. Giden içerik, kurulum tavanı ile uçtaki tavanın küçüğüne uyar. Hiçbir uç yokken dışarıya hiçbir veri gönderilmez.',
+    'The product runs on a closed network. External calls go only to the internal-network server you define here one by one, and they are off by default. Outgoing content follows the lower of the installation ceiling and the endpoint ceiling. With no endpoint, no data is sent out.',
   ],
   [
     'int.ext.disabled',
-    'Acil kapatma açık (INTEGRATIONS_DISABLED): uçlar tanımlı olsa da hiçbir dış çağrı yapılmaz.',
-    'Emergency shutdown is on (INTEGRATIONS_DISABLED): no external call is made even when endpoints are defined.',
+    'Acil kapatma açık (INTEGRATIONS_DISABLED). Bağlantılar tanımlı olsa da dışarıya hiçbir veri gönderilmez.',
+    'Emergency shutdown is on (INTEGRATIONS_DISABLED). No data is sent out even when connections are defined.',
   ],
   [
     'int.ext.empty',
-    'Bağlantı tanımlı değil — hiçbir dış çağrı yapılmaz.',
-    'No connection is defined — no external call is made.',
+    'Bağlantı tanımlı değil, dışarıya hiçbir veri gönderilmez.',
+    'No connection is defined, so no data is sent out.',
   ],
   [
     'int.ext.emptyHint',
     'OpenProject sunucusunu eklediğinizde projeler, Proje Yürütücüsü aracılığıyla bu uca bağlanabilir.',
     'When you add an OpenProject server, projects can be bound to it by their project manager.',
+  ],
+  [
+    'int.ext.purpose',
+    'GİTSİS’i kurumunuzdaki başka bir programa bağlamak içindir. İhtiyacınız yoksa boş bırakın, hiçbir özellik eksik kalmaz.',
+    'Use this to connect GİTSİS to another program in your organisation. Leave it empty if you do not need it. Nothing else depends on it.',
   ],
   ['int.ep.loadError', 'Dış bağlantılar yüklenemedi.', 'External connections could not be loaded.'],
   ['int.ep.newTitle', 'Yeni dış bağlantı ucu', 'New external endpoint'],
@@ -138,7 +143,7 @@ const ROWS = [
     'At least 3 letters or digits; written to the audit trail.',
   ],
   ['int.ep.save', 'Kaydet', 'Save'],
-  ['int.ep.created', 'Uç eklendi.', 'The endpoint was added.'],
+  ['int.ep.created', 'Bağlantı eklendi.', 'Connection added.'],
   ['int.ep.saved', 'Uç kaydedildi.', 'The endpoint was saved.'],
   ['int.ep.problem.name', 'Ad zorunlu.', 'A name is required.'],
   ['int.ep.problem.baseUrl', 'Geçerli bir http(s) adresi girin.', 'Enter a valid http(s) address.'],
@@ -202,7 +207,7 @@ const ROWS = [
   ],
   [
     'int.ep.deactivateHint',
-    'Pasif uca hiçbir çağrı yapılmaz; bağlamalar ve kayıtlı bağlar korunur. Gerekçe yazın.',
+    'Pasif uca hiçbir çağrı yapılmaz; bağlamalar ve kayıtlı bağlantılar korunur. Gerekçe yazın.',
     'No call is made to a passive endpoint; bindings and saved links are kept. Write a reason.',
   ],
   ['int.ep.activated', 'Uç etkinleştirildi.', 'The endpoint was activated.'],
@@ -244,7 +249,7 @@ const ROWS = [
   ],
   [
     'int.bind.emptyHint',
-    'Bağlama eklenince öğe panellerinde “Dış bağlar” bölümü ve tablolarda isteğe bağlı “Dış durum” sütunu görünür.',
+    'Bağlama eklenince öğe panellerinde “Dış bağlantılar” bölümü ve tablolarda isteğe bağlı “Dış durum” sütunu görünür.',
     'Once a binding is added, the “External links” section appears in item panels and the optional “External status” column in tables.',
   ],
   ['int.bind.list', 'Bağlamalar', 'Bindings'],
@@ -271,8 +276,8 @@ const ROWS = [
   ],
   [
     'int.bind.dirHint.pull',
-    'Yalnızca var olan iş paketlerinin başlık, durum ve tipi çekilir; yeni iş paketi açılmaz.',
-    'Only the title, status and type of existing work packages are pulled; no new work package is created.',
+    'Yalnızca var olan iş paketlerinin başlık, durum ve türü çekilir. Yeni iş paketi açılmaz.',
+    'Only the title, status and type of existing work packages are pulled. No new work package is created.',
   ],
   [
     'int.bind.dirHint.both',
@@ -296,7 +301,7 @@ const ROWS = [
   ],
   ['int.bind.ceiling', 'Gizlilik tavanı: {level}', 'Clearance ceiling: {level}'],
   ['int.bind.mapSummary', 'Eşleme', 'Mapping'],
-  ['int.bind.mapTypes', '{n} tip eşlemesi', '{n} type mappings'],
+  ['int.bind.mapTypes', '{n} tür eşlemesi', '{n} type mappings'],
   ['int.bind.mapStatuses', '{n} durum önerisi', '{n} status suggestions'],
   ['int.bind.mapComment', 'Değişince yorum', 'Comment on change'],
   ['int.bind.mapInterval', 'Çekme: {n} dk', 'Pull: {n} min'],
@@ -307,7 +312,7 @@ const ROWS = [
   ['int.bind.deleteTitle', 'Bağlamayı kaldır', 'Remove the binding'],
   [
     'int.bind.deleteWarning',
-    'Bağlamanın dış bağları varsa kaldırılamaz (BINDING_IN_USE); önce bağları kaldırın ya da bağlamayı pasifleştirin.',
+    'Bağlamanın dış bağlantıları varsa kaldırılamaz (BINDING_IN_USE); önce bağlantıları kaldırın ya da bağlamayı pasifleştirin.',
     'A binding with external links cannot be removed (BINDING_IN_USE); remove the links first or deactivate the binding.',
   ],
   ['int.bind.deleted', 'Bağlama kaldırıldı.', 'The binding was removed.'],
@@ -315,7 +320,7 @@ const ROWS = [
   ['int.bind.deactivateTitle', 'Bağlamayı pasifleştir', 'Deactivate the binding'],
   [
     'int.bind.toggleHint',
-    'Pasif bağlamada iş işlenmez; kayıtlı bağlar korunur. Gerekçe yazın.',
+    'Pasif bağlamada iş işlenmez; kayıtlı bağlantılar korunur. Gerekçe yazın.',
     'No job is processed on a passive binding; saved links are kept. Write a reason.',
   ],
   ['int.bind.activated', 'Bağlama etkinleştirildi.', 'The binding was activated.'],
@@ -325,8 +330,8 @@ const ROWS = [
   ['int.bind.editTitle', 'Bağlamayı düzenle', 'Edit the binding'],
   [
     'int.bind.mapAfterCreate',
-    'Bağlama oluşturulunca eşleme için düzenleme açılır; orada “Bağlamayı sına” ile dış taraftaki tip ve durum listelerinden seçersiniz.',
-    'After the binding is created the editor opens for the mapping; there “Test the binding” lets you pick from the external type and status lists.',
+    'Bağlama oluşturulunca eşleme için düzenleme açılır. Orada “Bağlamayı sına” ile dış taraftaki tür ve durum listelerinden seçersiniz.',
+    'After the binding is created the editor opens for the mapping. There “Test the binding” lets you pick from the external type and status lists.',
   ],
   [
     'int.bind.testAfterSave',
@@ -360,20 +365,20 @@ const ROWS = [
   ['int.map.none', '— seçilmedi —', '— not selected —'],
   ['int.map.idPlaceholder', 'dış kimlik', 'external id'],
   ['int.map.invalid', 'Geçersiz değer.', 'Invalid value.'],
-  ['int.map.types', 'Gereksinim tipi → iş paketi tipi', 'Requirement type → work package type'],
+  ['int.map.types', 'Gereksinim türü → iş paketi türü', 'Requirement type → work package type'],
   [
     'int.map.typesHint',
-    'Dış projenin tip listesinden seçin. Eşlenmeyen tip için varsayılan tip kullanılır.',
+    'Dış projenin tür listesinden seçin. Eşlenmeyen tür için varsayılan tür kullanılır.',
     'Pick from the external project’s type list. The default type is used for an unmapped type.',
   ],
   [
     'int.map.typesHintNoTest',
-    'Dış tip listesi için “Bağlamayı sına”yı kullanın; sınamadan da dış tip kimliğini elle yazabilirsiniz.',
-    'Use “Test the binding” for the external type list; you can also type the external type id by hand.',
+    'Dış tür listesi için “Bağlamayı sına”yı kullanın. Sınamadan da dış tür kimliğini elle yazabilirsiniz.',
+    'Use “Test the binding” for the external type list. You can also type the external type id by hand.',
   ],
-  ['int.map.typeFor', '{type} için dış tip', 'External type for {type}'],
-  ['int.map.defaultType', 'Varsayılan iş paketi tipi', 'Default work package type'],
-  ['int.map.defectType', 'Kusur için iş paketi tipi', 'Work package type for defects'],
+  ['int.map.typeFor', '{type} için dış tür', 'External type for {type}'],
+  ['int.map.defaultType', 'Varsayılan iş paketi türü', 'Default work package type'],
+  ['int.map.defectType', 'Kusur için iş paketi türü', 'Work package type for defects'],
   ['int.map.priority', 'Kusur önemi → öncelik', 'Defect severity → priority'],
   [
     'int.map.priorityHint',
@@ -440,7 +445,7 @@ const ROWS = [
   ['int.jobs.retry', 'Yeniden dene', 'Retry'],
   ['int.jobs.retried', 'İş yeniden kuyruğa alındı.', 'The job was queued again.'],
   ['int.job.kind.create_work_package', 'İş paketi oluşturma', 'Work package creation'],
-  ['int.job.kind.verify_link', 'Bağ doğrulama', 'Link verification'],
+  ['int.job.kind.verify_link', 'Bağlantı doğrulama', 'Link verification'],
   ['int.job.kind.pull_status', 'Durum çekme', 'Status pull'],
   ['int.job.kind.post_comment', 'Yorum yazma', 'Comment posting'],
   ['int.job.status.pending', 'Bekliyor', 'Pending'],
@@ -449,14 +454,14 @@ const ROWS = [
   ['int.job.status.dead', 'Ölü', 'Dead'],
 
   // --- Öğe paneli: dış bağlar --------------------------------------------------------------------
-  ['int.item.tab', 'Dış bağlar', 'External links'],
-  ['int.item.title', 'Dış bağlar', 'External links'],
+  ['int.item.tab', 'Dış bağlantılar', 'External links'],
+  ['int.item.title', 'Dış bağlantılar', 'External links'],
   [
     'int.item.intro',
     'Dış sistemdeki iş paketleri düz metin olarak gösterilir. İşlemler kuyruğa alınır; sonuç arka planda işlenince burada görünür.',
     'Work packages in the external system are shown as plain text. Actions are queued; the result appears here once processed in the background.',
   ],
-  ['int.item.loadError', 'Dış bağlar yüklenemedi.', 'External links could not be loaded.'],
+  ['int.item.loadError', 'Dış bağlantılar yüklenemedi.', 'External links could not be loaded.'],
   [
     'int.item.empty',
     'Bu öğe bir dış kayda bağlı değil.',
@@ -465,8 +470,8 @@ const ROWS = [
   ['int.item.list', 'Bağlı dış kayıtlar', 'Linked external records'],
   [
     'int.item.noActiveBinding',
-    'Etkin bir bağlama yok; Proje Yürütücüsü Proje ayarları › Bağlantılar’dan etkinleştirebilir.',
-    'There is no active binding; the project manager can activate one under Project settings › Connections.',
+    'Etkin bir bağlama yok. Proje Yürütücüsü Proje Ayarları › Bağlantılar’dan etkinleştirebilir.',
+    'There is no active binding. The project manager can activate one under Project Settings › Connections.',
   ],
   [
     'int.item.noFreeBinding',
@@ -479,7 +484,7 @@ const ROWS = [
   ['int.item.number', 'İş paketi numarası', 'Work package number'],
   [
     'int.item.numberHint',
-    'Yalnızca sayı; varlık arka planda doğrulanır, yoksa bağ hata durumuna düşer.',
+    'Yalnızca sayı; varlık arka planda doğrulanır, yoksa bağlantı hata durumuna düşer.',
     'Digits only; the record is verified in the background and the link goes to an error state if it does not exist.',
   ],
   ['int.item.link', 'Bağla', 'Link'],
@@ -498,7 +503,11 @@ const ROWS = [
     'Kuyruğa alındı: dış durum arka planda çekilecek.',
     'Queued: the external status will be pulled in the background.',
   ],
-  ['int.item.done', 'Tamamlandı — dış bağlar güncel.', 'Done — the external links are up to date.'],
+  [
+    'int.item.done',
+    'Tamamlandı — dış bağlantılar güncel.',
+    'Done — the external links are up to date.',
+  ],
   [
     'int.item.waiting',
     'Kuyrukta — sonuç geldiğinde burada görünür.',
@@ -511,16 +520,16 @@ const ROWS = [
   ],
   [
     'int.item.dead',
-    'Başarısız (ölü) iş var; Proje Yürütücüsü Proje ayarları › Bağlantılar’dan yeniden deneyebilir:',
-    'There is a failed (dead) job; the project manager can retry it under Project settings › Connections:',
+    'Başarısız iş var. Proje Yürütücüsü Proje Ayarları › Bağlantılar’dan yeniden deneyebilir:',
+    'A job has failed. The project manager can retry it under Project Settings › Connections:',
   ],
   ['int.item.refresh', 'Yenile', 'Refresh'],
   ['int.item.refreshAll', 'Tümünü yenile', 'Refresh all'],
-  ['int.item.unlink', 'Bağı kaldır', 'Remove the link'],
-  ['int.item.unlinkTitle', 'Dış bağı kaldır', 'Remove the external link'],
+  ['int.item.unlink', 'Bağlantıyı kaldır', 'Remove the link'],
+  ['int.item.unlinkTitle', 'Dış bağlantıyı kaldır', 'Remove the external link'],
   [
     'int.item.unlinkHint',
-    'Yalnızca bu bağ kaldırılır; dış sistemdeki kayıt silinmez. Gerekçe yazın.',
+    'Yalnızca bu bağlantı kaldırılır; dış sistemdeki kayıt silinmez. Gerekçe yazın.',
     'Only this link is removed; the record in the external system is not deleted. Write a reason.',
   ],
   ['int.link.state.pending_create', 'Kuyrukta (oluşturulacak)', 'Queued (to be created)'],
@@ -535,7 +544,7 @@ const ROWS = [
     'The title arrives once the work package exists',
   ],
   ['int.link.status', 'Dış durum', 'External status'],
-  ['int.link.type', 'Tip', 'Type'],
+  ['int.link.type', 'Tür', 'Type'],
   ['int.link.synced', 'Son eşitleme', 'Last sync'],
   ['int.link.neverSynced', 'Henüz eşitlenmedi', 'Not synced yet'],
   ['int.link.open', 'Dış sistemde aç', 'Open in the external system'],
@@ -549,7 +558,7 @@ const ROWS = [
     'Dış sistemde bu kayıt bulunamadı.',
     'This record was not found in the external system.',
   ],
-  ['int.link.errorHint', 'Bağ işlenemedi.', 'The link could not be processed.'],
+  ['int.link.errorHint', 'Bağlantı işlenemedi.', 'The link could not be processed.'],
 
   // --- Kusur durum önerisi ------------------------------------------------------------------------
   ['int.sug.title', 'Dış durum önerisi', 'External status suggestion'],
@@ -593,7 +602,7 @@ const ROWS = [
   ['int.doors.profile.title', 'Eşleme profilleri', 'Mapping profiles'],
   [
     'int.doors.profile.intro',
-    'Profil; DOORS modüllerini madde tipine / dokümana, DOORS özniteliklerini hedef alanlara ve DOORS bağ türlerini GITSIS bağ türlerine eşler. Yerleşik öznitelik eşlemeleri hazır gelir.',
+    'Profil, DOORS modüllerini madde türüne veya dokümana, DOORS özniteliklerini hedef alanlara ve DOORS bağlantı türlerini GITSIS bağlantı türlerine eşler. Yerleşik öznitelik eşlemeleri hazır gelir.',
     'A profile maps DOORS modules to an item type / document, DOORS attributes to target fields and DOORS link types to GITSIS link types. Built-in attribute mappings come ready.',
   ],
   ['int.doors.profile.add', 'Profil oluştur', 'Create a profile'],
@@ -610,7 +619,7 @@ const ROWS = [
   ],
   ['int.doors.profile.nModules', '{n} modül', '{n} modules'],
   ['int.doors.profile.nAttrs', '{n} öznitelik', '{n} attributes'],
-  ['int.doors.profile.nRels', '{n} bağ türü', '{n} link types'],
+  ['int.doors.profile.nRels', '{n} bağlantı türü', '{n} link types'],
   ['int.doors.profile.exportJson', 'JSON dışa aktar', 'Export JSON'],
   [
     'int.doors.profile.exportError',
@@ -659,7 +668,7 @@ const ROWS = [
   ['int.doors.profile.newTitle', 'Yeni DOORS eşleme profili', 'New DOORS mapping profile'],
   [
     'int.doors.profile.newSub',
-    'Modül, öznitelik ve bağ türü eşlemeleri',
+    'Modül, öznitelik ve bağlantı türü eşlemeleri',
     'Module, attribute and link type mappings',
   ],
   ['int.doors.profile.editTitle', 'Eşleme profilini düzenle', 'Edit the mapping profile'],
@@ -680,13 +689,13 @@ const ROWS = [
     'Küçük harf, rakam, - ve _ ; sonradan değişmez.',
     'Lower-case letters, digits, - and _ ; it cannot be changed later.',
   ],
-  ['int.doors.profile.defaultType', 'Varsayılan madde tipi', 'Default item type'],
+  ['int.doors.profile.defaultType', 'Varsayılan madde türü', 'Default item type'],
   [
     'int.doors.profile.defaultTypeHint',
-    'Yeni nesnelerin tipi; modül satırında tip seçilmemişse bu kullanılır. Boşsa yeni nesne oluşturulamaz.',
-    'The type of new objects; used when a module row has no type. If empty, no new object can be created.',
+    'Modül satırında tür seçilmemişse yeni nesneler bu türle oluşur. Boşsa yeni nesne oluşturulamaz.',
+    'New objects get this type when a module row has no type. If empty, no new object can be created.',
   ],
-  ['int.doors.profile.noType', '— tip yok —', '— no type —'],
+  ['int.doors.profile.noType', '— tür yok —', '— no type —'],
   ['int.doors.profile.save', 'Kaydet', 'Save'],
   ['int.doors.profile.reason', 'Gerekçe', 'Reason'],
   [
@@ -706,13 +715,13 @@ const ROWS = [
     'This DOORS attribute is mapped twice.',
   ],
   ['int.doors.problem.attrTarget', 'Öznitelik anahtarı geçersiz.', 'The attribute key is invalid.'],
-  ['int.doors.problem.relLinkType', 'Bağ türü seçin.', 'Choose a link type.'],
+  ['int.doors.problem.relLinkType', 'Bağlantı türü seçin.', 'Choose a link type.'],
   [
     'int.doors.problem.reason',
     'Gerekçe zorunlu (en az 3 harf ya da rakam).',
     'A reason is required (at least 3 letters or digits).',
   ],
-  ['int.doors.modules.title', 'Modül → madde tipi / doküman', 'Module → item type / document'],
+  ['int.doors.modules.title', 'Modül → madde türü / doküman', 'Module → item type / document'],
   [
     'int.doors.modules.hint',
     'Modül adı (DOORS tam yolu) ya da kimliği. Doküman seçilirse yeni nesneler o dokümanın köküne yerleşir ve “dosyada yok” kapsamı modüldür.',
@@ -720,8 +729,8 @@ const ROWS = [
   ],
   ['int.doors.modules.add', 'Modül ekle', 'Add a module'],
   ['int.doors.modules.match', 'DOORS modül adı', 'DOORS module name'],
-  ['int.doors.modules.itemType', 'Madde tipi', 'Item type'],
-  ['int.doors.modules.defaultType', 'Varsayılan tip', 'Default type'],
+  ['int.doors.modules.itemType', 'Madde türü', 'Item type'],
+  ['int.doors.modules.defaultType', 'Varsayılan tür', 'Default type'],
   ['int.doors.modules.document', 'Doküman', 'Document'],
   ['int.doors.modules.noDocument', 'Doküman yok (yerleşim yapılmaz)', 'No document (no placement)'],
   ['int.doors.attrs.title', 'DOORS özniteliği → hedef alan', 'DOORS attribute → target field'],
@@ -748,18 +757,18 @@ const ROWS = [
   ['int.doors.target.attribute', 'Öznitelik: {name}', 'Attribute: {name}'],
   [
     'int.doors.rels.title',
-    'DOORS bağ türü → GITSIS bağ türü',
+    'DOORS bağlantı türü → GITSIS bağlantı türü',
     'DOORS link type → GITSIS link type',
   ],
   [
     'int.doors.rels.hint',
-    'Bağ türleri veri modelinden gelir. “Üst uç”, DOORS bağının hangi ucunun GITSIS’te üst olduğunu söyler; yanlış seçilirse bağ veri modeli kuralına takılır ve raporlanır.',
+    'Bağlantı türleri veri modelinden gelir. “Üst uç”, DOORS bağlantısının hangi ucunun GITSIS’te üst olduğunu söyler; yanlış seçilirse bağlantı veri modeli kuralına takılır ve raporlanır.',
     'Link types come from the data model. “Upper end” says which end of the DOORS link is the upper one in GITSIS; if wrong, the link hits the data model rule and is reported.',
   ],
-  ['int.doors.rels.add', 'Bağ türü ekle', 'Add a link type'],
-  ['int.doors.rels.doors', 'DOORS bağ türü adı', 'DOORS link type name'],
-  ['int.doors.rels.linkType', 'GITSIS bağ türü', 'GITSIS link type'],
-  ['int.doors.rels.pick', '— bağ türü seç —', '— choose a link type —'],
+  ['int.doors.rels.add', 'Bağlantı türü ekle', 'Add a link type'],
+  ['int.doors.rels.doors', 'DOORS bağlantı türü adı', 'DOORS link type name'],
+  ['int.doors.rels.linkType', 'GITSIS bağlantı türü', 'GITSIS link type'],
+  ['int.doors.rels.pick', '— bağlantı türü seç —', '— choose a link type —'],
   ['int.doors.rels.upper', 'Üst uç', 'Upper end'],
   [
     'int.doors.rels.upper.target',
@@ -833,10 +842,10 @@ const ROWS = [
     'A module name is needed for this file; type it and preview again.',
   ],
   ['int.doors.import.pickModuleOption', '— modül seç —', '— choose a module —'],
-  ['int.doors.import.relations', 'Bağ modüllerini de işle', 'Also process link modules'],
+  ['int.doors.import.relations', 'Bağlantı modüllerini de işle', 'Also process link modules'],
   [
     'int.doors.import.relationsHint',
-    'Önce müşteri / üst modülü, sonra alt modülü içe alın; bağlar iki ucun da GITSIS’te bulunduğu anda kurulur.',
+    'Önce müşteri / üst modülü, sonra alt modülü içe alın; bağlantılar iki ucun da GITSIS’te bulunduğu anda kurulur.',
     'Import the customer / upper module first, then the lower one; links are created once both ends exist in GITSIS.',
   ],
   [
@@ -852,18 +861,18 @@ const ROWS = [
   ['int.doors.import.applyError', 'Uygulanamadı.', 'It could not be applied.'],
   [
     'int.doors.import.needType',
-    'Yeni nesne oluşturmak için profilde (ya da modül satırında) bir madde tipi seçilmeli; önce profili düzenleyin.',
-    'To create new objects an item type must be chosen in the profile (or the module row); edit the profile first.',
+    'Yeni nesne oluşturmak için profilde (ya da modül satırında) bir madde türü seçilmeli. Önce profili düzenleyin.',
+    'To create new objects an item type must be chosen in the profile (or the module row). Edit the profile first.',
   ],
-  ['int.doors.result.relations', 'Bağ modülü sonucu', 'Link module result'],
-  ['int.doors.result.created', '{n} bağ kuruldu', '{n} links created'],
-  ['int.doors.result.existing', '{n} bağ zaten vardı', '{n} links already existed'],
-  ['int.doors.result.skipped', '{n} bağ atlandı', '{n} links skipped'],
+  ['int.doors.result.relations', 'Bağlantı modülü sonucu', 'Link module result'],
+  ['int.doors.result.created', '{n} bağlantı kuruldu', '{n} links created'],
+  ['int.doors.result.existing', '{n} bağlantı zaten vardı', '{n} links already existed'],
+  ['int.doors.result.skipped', '{n} bağlantı atlandı', '{n} links skipped'],
   // Rapor
   ['int.doors.report.title', 'DOORS dosya raporu', 'DOORS file report'],
   [
     'int.doors.report.noItemType',
-    'Bu modül için profilde madde tipi yok: yeni nesne oluşturulamaz, yalnız var olanlar güncellenebilir.',
+    'Bu modül için profilde madde türü yok: yeni nesne oluşturulamaz, yalnız var olanlar güncellenebilir.',
     'The profile has no item type for this module: new objects cannot be created, only existing ones can be updated.',
   ],
   ['int.doors.report.counters', 'Dosya sayaçları', 'File counters'],
@@ -904,17 +913,17 @@ const ROWS = [
     'Başlıklar gereksinim olmaz; raporlanır ve geri dışa aktarımda yer almaz.',
     'Headings do not become requirements; they are reported and not part of the export back.',
   ],
-  ['int.doors.report.relations', 'Bağ modülü', 'Link module'],
-  ['int.doors.report.relTotal', '{n} bağ', '{n} links'],
+  ['int.doors.report.relations', 'Bağlantı modülü', 'Link module'],
+  ['int.doors.report.relTotal', '{n} bağlantı', '{n} links'],
   ['int.doors.report.relMapped', '{n} eşlendi', '{n} mapped'],
   ['int.doors.report.relResolvable', '{n} şimdi kurulabilir', '{n} can be created now'],
   ['int.doors.report.relPending', '{n} uç bekliyor', '{n} ends pending'],
   [
     'int.doors.report.relPendingHint',
-    'Bağın bir ucu henüz GITSIS’te yok; üst modülü içe alınca ikinci içe almada kurulur.',
+    'Bağlantının bir ucu henüz GITSIS’te yok; üst modülü içe alınca ikinci içe almada kurulur.',
     'One end of the link is not in GITSIS yet; it is created on the second import once the upper module is imported.',
   ],
-  ['int.doors.report.relUnmapped', 'Eşlenmemiş bağ türleri', 'Unmapped link types'],
+  ['int.doors.report.relUnmapped', 'Eşlenmemiş bağlantı türleri', 'Unmapped link types'],
   [
     'int.doors.warn.DUPLICATE_IDENTIFIER',
     'Dosyada yinelenen kimlik (IDENTIFIER): {id}',
@@ -927,14 +936,14 @@ const ROWS = [
   ],
   [
     'int.doors.warn.DANGLING_RELATION',
-    'Bağ dosyada bulunmayan bir nesneye bağlı: {id}',
+    'Bağlantı dosyada bulunmayan bir nesneye bağlı: {id}',
     'The link points to an object that is not in the file: {id}',
   ],
   // Dışa aktarma
   ['int.doors.export.title', 'DOORS’a geri dışa aktar', 'Export back to DOORS'],
   [
     'int.doors.export.intro',
-    'Kimliği olan, okuyabildiğiniz gereksinimler kayıtlı DOORS kimlikleri, profildeki öznitelik adları ve iki ucu da dosyada olan bağlarla ReqIF olarak indirilir.',
+    'Kimliği olan, okuyabildiğiniz gereksinimler kayıtlı DOORS kimlikleri, profildeki öznitelik adları ve iki ucu da dosyada olan bağlantılarla ReqIF olarak indirilir.',
     'The requirements that have an identity and that you can read are downloaded as ReqIF with their saved DOORS identities, the attribute names of the profile and the links whose both ends are in the file.',
   ],
   ['int.doors.export.format', 'Biçim', 'Format'],
@@ -975,12 +984,12 @@ const ROWS = [
   ['int.doors.guide.reqif', 'ReqIF ile (önerilen)', 'With ReqIF (recommended)'],
   [
     'int.doors.guide.step.s1',
-    'File > ReqIF > Define Exports (proje yöneticisi): bir exchange tanımlayın ve veri değişimine girecek her modülü ekleyin (modül başına tanım). En az Object Heading (ReqIF.ChapterName), Object Text (ReqIF.Text), Absolute Number (ReqIF.ForeignID olarak) ve eşlemek istediğiniz özel öznitelikleri seçin. Bağ modüllerini de exchange’e ekleyin; yalnız exchange’deki modüller arasındaki bağlar dışa aktarılır.',
+    'File > ReqIF > Define Exports (proje yöneticisi): bir exchange tanımlayın ve veri değişimine girecek her modülü ekleyin (modül başına tanım). En az Object Heading (ReqIF.ChapterName), Object Text (ReqIF.Text), Absolute Number (ReqIF.ForeignID olarak) ve eşlemek istediğiniz özel öznitelikleri seçin. Bağlantı modüllerini de exchange’e ekleyin; yalnız exchange’deki modüller arasındaki bağlantılar dışa aktarılır.',
     'File > ReqIF > Define Exports (project manager): define an exchange and add every module that takes part (one definition per module). Select at least Object Heading (ReqIF.ChapterName), Object Text (ReqIF.Text), Absolute Number (as ReqIF.ForeignID) and the custom attributes you want to map. Add the link modules to the exchange too; only links between modules in the exchange are exported.',
   ],
   [
     'int.doors.guide.step.s2',
-    'File > ReqIF > Export ile .reqifz üretin ve “İçe aktar” sekmesinde profille önizleyin; birden fazla modül varsa modülü seçin. Önce müşteri / üst modülü, sonra alt modülü içe alın (bağlar iki ucun da GITSIS’te bulunduğu anda kurulur).',
+    'File > ReqIF > Export ile .reqifz üretin ve “İçe aktar” sekmesinde profille önizleyin; birden fazla modül varsa modülü seçin. Önce müşteri / üst modülü, sonra alt modülü içe alın (bağlantılar iki ucun da GITSIS’te bulunduğu anda kurulur).',
     'Produce a .reqifz with File > ReqIF > Export and preview it with a profile on the “Import” tab; choose the module if there are several. Import the customer / upper module first, then the lower one (links are created once both ends are in GITSIS).',
   ],
   [
@@ -1011,7 +1020,7 @@ const ROWS = [
   ],
   [
     'int.doors.guide.trap.direction',
-    'DOORS bağı kaynak → hedeftir; profilde “üst uç” doğru seçilmezse Karşılama bağı veri modeli kuralına takılır ve sonuç raporunda listelenir.',
+    'DOORS bağlantısı kaynak → hedeftir; profilde “üst uç” doğru seçilmezse Karşılama bağlantısı veri modeli kuralına takılır ve sonuç raporunda listelenir.',
     'A DOORS link goes source → target; if the “upper end” is not chosen correctly in the profile, the Satisfies link hits the data model rule and is listed in the result report.',
   ],
   [
@@ -1031,13 +1040,13 @@ const ROWS = [
   ],
   [
     'int.doors.guide.csvText',
-    'File > Export > Spreadsheet (ya da Text) ile görünümü dışa aktarın; görünümde Absolute Number sütunu bulunmalıdır (sütun adı profilde, varsayılan “Absolute Number”), ayrıca Object Heading, Object Text ve eşlenecek öznitelik sütunları. Yüklerken modül adını DOORS modül yoluyla aynı yazın. CSV’de bağ ve OLE bilgisi yoktur; geri dönüş yalnız ReqIF iledir.',
+    'File > Export > Spreadsheet (ya da Text) ile görünümü dışa aktarın; görünümde Absolute Number sütunu bulunmalıdır (sütun adı profilde, varsayılan “Absolute Number”), ayrıca Object Heading, Object Text ve eşlenecek öznitelik sütunları. Yüklerken modül adını DOORS modül yoluyla aynı yazın. CSV’de bağlantı ve OLE bilgisi yoktur; geri dönüş yalnız ReqIF iledir.',
     'Export the view with File > Export > Spreadsheet (or Text); the view must contain the Absolute Number column (the column name is in the profile, default “Absolute Number”) plus Object Heading, Object Text and the attribute columns to map. When uploading, write the module name exactly like the DOORS module path. A CSV has no link or OLE information; the way back is by ReqIF only.',
   ],
   ['int.doors.guide.verify', 'İlk kurulumda doğrulama', 'Checks at first setup'],
   [
     'int.doors.guide.verifyText',
-    'Küçük bir deneme exchange’i (müşteri + SRS + bir bağ modülü) ile başlayın: modül adları, başlık sayısı, OLE raporu, eşlenmemiş öznitelik ve bağ türleri kontrol edilmeli. Sonra DOORS’ta bir nesneyi değiştirip, birini silip, bir tane ekleyip yeniden dışa aktarın: önizlemede değişen / dosyada yok / yeni doğru çıkmalı. Son olarak GITSIS’ten dışa aktarıp DOORS’ta içe alın: nesneler yinelenmemeli, Absolute Number’lar değişmemeli.',
+    'Küçük bir deneme exchange’i (müşteri + SRS + bir bağlantı modülü) ile başlayın: modül adları, başlık sayısı, OLE raporu, eşlenmemiş öznitelik ve bağlantı türleri kontrol edilmeli. Sonra DOORS’ta bir nesneyi değiştirip, birini silip, bir tane ekleyip yeniden dışa aktarın: önizlemede değişen / dosyada yok / yeni doğru çıkmalı. Son olarak GITSIS’ten dışa aktarıp DOORS’ta içe alın: nesneler yinelenmemeli, Absolute Number’lar değişmemeli.',
     'Start with a small trial exchange (customer + SRS + one link module): check module names, the number of headings, the OLE report, unmapped attributes and link types. Then change one object, delete one and add one in DOORS and export again: the preview must show changed / missing in file / new correctly. Finally export from GITSIS and import in DOORS: objects must not be duplicated and Absolute Numbers must not change.',
   ],
 
@@ -1120,12 +1129,12 @@ const ROWS = [
   ],
   [
     'int.err.BINDING_IN_USE',
-    'Bağlamanın dış bağları var; önce bağları kaldırın ya da bağlamayı pasifleştirin.',
+    'Bağlamanın dış bağlantıları var; önce bağlantıları kaldırın ya da bağlamayı pasifleştirin.',
     'The binding has external links; remove the links first or deactivate the binding.',
   ],
   [
     'int.err.BINDING_IN_USE.n',
-    'Bağlamanın {n} dış bağı var; önce bağları kaldırın ya da bağlamayı pasifleştirin.',
+    'Bağlamanın {n} dış bağlantısı var; önce bağlantıları kaldırın ya da bağlamayı pasifleştirin.',
     'The binding has {n} external links; remove the links first or deactivate the binding.',
   ],
   [

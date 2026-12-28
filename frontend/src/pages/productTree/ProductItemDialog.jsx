@@ -166,9 +166,6 @@ export default function ProductItemDialog({
       maxWidth="max-w-md"
       footer={
         <>
-          <Button variant="ghost" onClick={onClose} disabled={busy}>
-            {t('form.cancel')}
-          </Button>
           <Button
             type="submit"
             form={formId}
@@ -177,6 +174,9 @@ export default function ProductItemDialog({
             data-testid="ptp-save"
           >
             {t('ptp.it.save')}
+          </Button>
+          <Button variant="ghost" onClick={onClose} disabled={busy}>
+            {t('form.cancel')}
           </Button>
         </>
       }

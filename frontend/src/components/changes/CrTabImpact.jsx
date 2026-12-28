@@ -2,23 +2,29 @@
 //  CrTabImpact.jsx — "Etki analizi": kayıtlı (dondurulmuş) analiz anlık görüntüsü, SHA-256 geçerliliği,
 //  görüntü geçmişi ve bugünkü etkiyle fark (12 §5.5). Yeni analiz `manage_change_requests` ile çalışır.
 // ============================================================================
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { Badge, Button, EmptyState, SkeletonRows } from '../ui/index.js'
 import ImpactSummary from '../impact/ImpactSummary.jsx'
 import ImpactTable from '../impact/ImpactTable.jsx'
+import { isTruncated } from '../impact/impactUtils.js'
 import {
   getCrImpactAnalysis,
   getCrImpactDiff,
   runCrImpactAnalysis,
 } from '../../services/changeService.js'
 import { formatDateTime } from '../../utils/format.js'
-import { crErrorText } from './crUtils.js'
+import { crErrorText, nothingToCount } from './crUtils.js'
 import { fieldLabel } from '../baselines/baselineUtils.js'
 import { auditValueLabel } from '../../utils/serverText.js'
+import { useCrItemCode } from './useCrItemCode.jsx'
 
 function DiffView({ diff }) {
   const { t } = useLang()
+  const direction = (n) =>
+    ['up', 'down', 'side'].includes(n.direction) && (
+      <Badge className="mr-1">{t(`ie.dir.${n.direction}`)}</Badge>
+    )
   const value = (field, v) => {
     if (v === null || v === undefined) return '—'
     if (typeof v === 'boolean') return t(v ? 'filt.yes' : 'filt.no')
@@ -26,6 +32,7 @@ function DiffView({ diff }) {
   }
   const row = (n) => (
     <li key={n.key}>
+      {direction(n)}
       <span className="font-mono font-bold">{n.code}</span> {n.title}
     </li>
   )
@@ -62,6 +69,7 @@ function DiffView({ diff }) {
           <ul className="text-ui-text-2">
             {diff.changed.map((n) => (
               <li key={n.key}>
+                {direction(n)}
                 <span className="font-mono font-bold">{n.code}</span>{' '}
                 {n.fields
                   .map(
@@ -78,29 +86,34 @@ function DiffView({ diff }) {
   )
 }
 
-export default function CrTabImpact({ projectId, cr, onReload }) {
+export default function CrTabImpact({ projectId, cr, onReload, onNavigate }) {
   const { t } = useLang()
   const [seq, setSeq] = useState(null)
+  const [filter, setFilter] = useState('both')
   const [snap, setSnap] = useState({ loading: true, data: null, error: '' })
   const [diff, setDiff] = useState(null)
   const [busy, setBusy] = useState('')
   const canRun = (cr.allowedActions || []).includes('impact_analysis')
-  const latest =
-    cr.impactAnalyses?.[cr.impactAnalyses.length - 1]?.seq ?? cr.impactAnalyses?.[0]?.seq
+  const latest = cr.impactAnalyses?.[0]?.seq
 
-  const load = useCallback(async () => {
+  useEffect(() => {
+    setFilter('both')
+    setDiff(null)
     if (!cr.impactAnalyses?.length) return setSnap({ loading: false, data: null, error: '' })
-    setSnap((s) => ({ ...s, loading: true }))
-    try {
-      const data = await getCrImpactAnalysis(projectId, cr.id, seq || undefined)
-      setSnap({ loading: false, data, error: '' })
-    } catch (err) {
-      setSnap({ loading: false, data: null, error: crErrorText(err, t) })
+    let active = true
+    setSnap({ loading: true, data: null, error: '' })
+    getCrImpactAnalysis(projectId, cr.id, seq || undefined).then(
+      (data) => {
+        if (active) setSnap({ loading: false, data, error: '' })
+      },
+      (err) => {
+        if (active) setSnap({ loading: false, data: null, error: crErrorText(err, t) })
+      },
+    )
+    return () => {
+      active = false
     }
   }, [projectId, cr.id, cr.impactAnalyses, seq, t])
-  useEffect(() => {
-    load()
-  }, [load])
 
   const run = async () => {
     setBusy('run')
@@ -118,7 +131,8 @@ export default function CrTabImpact({ projectId, cr, onReload }) {
   const showDiff = async () => {
     setBusy('diff')
     try {
-      setDiff(await getCrImpactDiff(projectId, cr.id, snap.data?.seq))
+      const result = await getCrImpactDiff(projectId, cr.id, snap.data.seq)
+      setDiff({ snapshot: snap.data, result })
     } catch (err) {
       setSnap((s) => ({ ...s, error: crErrorText(err, t) }))
     } finally {
@@ -126,13 +140,28 @@ export default function CrTabImpact({ projectId, cr, onReload }) {
     }
   }
   const d = snap.data
+  const totals = { ...d?.data?.totals, ...d?.summary }
+  // Erişim ya da derinlik yüzünden eksik kalan kayıt "etkilenen yok" demez.
+  const empty =
+    nothingToCount(totals) &&
+    !d.data?.nodes?.length &&
+    !isTruncated(d.data) &&
+    !d.data?.hiddenOrigins &&
+    !d.data?.originLimitReached
+  const scope = d?.data?.params?.direction
+  const table =
+    filter === 'both'
+      ? d?.data
+      : { ...d?.data, nodes: (d?.data?.nodes || []).filter((n) => n.direction === filter) }
+  const renderCode = useCrItemCode(projectId, onNavigate, d?.data?.nodes, 'impact')
   return (
     <div className="space-y-3" data-testid="cr-impact">
       <div className="flex flex-wrap items-center gap-2">
         {canRun && (
           <Button
-            variant="primary"
+            variant="soft"
             loading={busy === 'run'}
+            disabled={Boolean(busy)}
             onClick={run}
             data-testid="cr-impact-run"
           >
@@ -140,7 +169,12 @@ export default function CrTabImpact({ projectId, cr, onReload }) {
           </Button>
         )}
         {d && (
-          <Button loading={busy === 'diff'} onClick={showDiff} data-testid="cr-impact-diff">
+          <Button
+            loading={busy === 'diff'}
+            disabled={Boolean(busy)}
+            onClick={showDiff}
+            data-testid="cr-impact-diff"
+          >
             {t('cr.impact.diff')}
           </Button>
         )}
@@ -148,7 +182,8 @@ export default function CrTabImpact({ projectId, cr, onReload }) {
           <label className="ml-auto flex items-center gap-1.5 text-xs font-semibold text-ui-text-2">
             {t('cr.impact.history')}
             <select
-              value={seq ?? latest ?? ''}
+              value={seq ?? d?.seq ?? latest ?? ''}
+              disabled={Boolean(busy)}
               onChange={(e) => {
                 setSeq(Number(e.target.value))
                 setDiff(null)
@@ -179,28 +214,44 @@ export default function CrTabImpact({ projectId, cr, onReload }) {
       {snap.loading ? (
         <SkeletonRows rows={4} label={t('app.loading')} />
       ) : !d ? (
-        <EmptyState title={t('cr.impact.none')} hint={t('cr.impact.noneHint')} />
+        !snap.error && <EmptyState title={t('cr.impact.none')} hint={t('cr.impact.noneHint')} />
       ) : (
         <>
-          <p
-            className="flex flex-wrap items-center gap-2 text-[12px] text-ui-text-3"
-            data-testid="cr-impact-meta"
-          >
-            #{d.seq} · {formatDateTime(d.createdAt)} · {d.createdByName}
-            <Badge
-              tone={d.hashValid ? 'ok' : 'err'}
-              glyph={d.hashValid ? '✓' : '✕'}
-              data-testid="cr-impact-hash"
+          {(scope === 'up' || scope === 'down') && (
+            <p className="text-xs text-ui-text-2">
+              {t('cr.impact.singleDirection', { direction: t(`ie.dir.${scope}`) })}
+            </p>
+          )}
+          {empty ? (
+            <p className="text-[13px] text-ui-text" data-testid="cr-impact-empty">
+              {t('cr.impact.empty')}
+            </p>
+          ) : (
+            <ImpactSummary data={{ ...d.data, totals }} filter={filter} onFilter={setFilter} />
+          )}
+          {diff?.snapshot === d && <DiffView diff={diff.result} />}
+          {!empty && <ImpactTable data={table} renderCode={renderCode} />}
+          {/* Bozulmuş kayıt gizlenmez, bölüm açık gelir. */}
+          <details key={d.id} open={!d.hashValid || undefined}>
+            <summary className="ui-focus w-fit cursor-pointer rounded text-xs font-semibold text-ui-text-2">
+              {t('cr.impact.integrity')}
+            </summary>
+            <p
+              className="mt-1 flex flex-wrap items-center gap-2 text-[12px] text-ui-text-3"
+              data-testid="cr-impact-meta"
             >
-              {d.hashValid ? t('cr.impact.hashValid') : t('cr.impact.hashInvalid')}
-            </Badge>
-            <code className="font-mono text-[11px]" title={d.hash}>
-              SHA-256 {String(d.hash || '').slice(0, 12)}…
-            </code>
-          </p>
-          <ImpactSummary data={{ ...d.data, totals: d.summary || d.data?.totals }} />
-          {diff && <DiffView diff={diff} />}
-          <ImpactTable data={d.data} />
+              <Badge
+                tone={d.hashValid ? 'ok' : 'err'}
+                glyph={d.hashValid ? '✓' : '✕'}
+                data-testid="cr-impact-hash"
+              >
+                {d.hashValid ? t('cr.impact.hashValid') : t('cr.impact.hashInvalid')}
+              </Badge>
+              <code className="font-mono text-[11px]" title={d.hash}>
+                SHA-256 {String(d.hash || '').slice(0, 12)}…
+              </code>
+            </p>
+          </details>
         </>
       )}
     </div>

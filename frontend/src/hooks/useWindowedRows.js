@@ -174,7 +174,10 @@ export function useWindowedRows({
         rowBottom: bodyAbs + offs[index + 1],
         scrollPos,
         viewport: viewport(),
-        headerH: head ? head.getBoundingClientRect().height : 0,
+        // Başlığın altına uzayan listede üst boşluk da örtülü alandır.
+        headerH:
+          (head ? head.getBoundingClientRect().height : 0) +
+          (head && sc === wrap ? parseFloat(getComputedStyle(sc).paddingTop) || 0 : 0),
         align,
       })
       if (pos !== scrollPos) {

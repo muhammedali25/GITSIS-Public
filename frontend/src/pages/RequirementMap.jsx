@@ -28,6 +28,7 @@ import { useLang } from '../context/LanguageContext.jsx'
 import { useProject } from '../context/ProjectContext.jsx'
 import MindMapCanvas from '../components/traceability/MindMapCanvas.jsx'
 import ViewModal from '../components/common/ViewModal.jsx'
+import { localDay } from '../utils/format.js'
 import { componentKeyOf } from '../utils/permissions.js'
 import {
   MIND_MAP_BRANCH_COLORS,
@@ -185,8 +186,7 @@ export default function RequirementMap() {
   // --- Disa aktarim ---------------------------------------------------------
   //  Ekranda cizilen harita SANALLASTIRILDIGI icin gorsel, canli DOM'dan
   //  degil ayni duzenden uretilen bagimsiz SVG metninden olusturulur.
-  const baseName = () =>
-    `gereksinim-haritasi-${slugify(activeProject?.name)}-${new Date().toISOString().slice(0, 10)}`
+  const baseName = () => `gereksinim-haritasi-${slugify(activeProject?.name)}-${localDay()}`
 
   const exportSvg = () => {
     setExportError('')

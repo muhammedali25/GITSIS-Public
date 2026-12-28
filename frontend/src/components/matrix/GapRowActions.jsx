@@ -9,8 +9,9 @@
 import { useLang } from '../../context/LanguageContext.jsx'
 import { gapActionsOf } from './matrixModel.js'
 
+// Her satırda yinelendiği için kutusuzdur; yazısı sütun başlığıyla aynı çizgide başlar.
 const ACTION =
-  'ui-focus inline-flex h-6 items-center whitespace-nowrap rounded border border-ui-accent/50 bg-ui-surface px-1.5 text-xs font-semibold text-ui-accent-soft-fg hover:bg-ui-accent-soft'
+  'ui-focus inline-flex h-7 items-center whitespace-nowrap rounded px-2 text-xs font-semibold text-ui-accent-soft-fg hover:bg-ui-accent-soft'
 
 export default function GapRowActions({
   row,
@@ -26,7 +27,7 @@ export default function GapRowActions({
   if (!actions.length) return null
   const name = code || row?.cells?.['item.id'] || ''
   return (
-    <div className="flex flex-wrap gap-1" data-testid="gap-actions">
+    <div className="-ml-2 flex shrink-0" data-testid="gap-actions">
       {actions.map(({ key, target }) => {
         const label = t(key === 'derive' ? 'matrix.action.derive' : 'matrix.action.link')
         const hint = t(key === 'derive' ? 'matrix.action.deriveHint' : 'matrix.action.linkHint', {

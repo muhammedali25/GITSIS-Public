@@ -1,6 +1,54 @@
 // Kaynak içe alma için görünür gövdeyi tara. Geri aktarımın imzalı alanları
 // ve ilişki çözümü farklıdır. Bu katman hiçbir dosya veya URL açmaz.
-import { attribute, firstChild, readDocxXml } from './docxSafePackage.js';
+import { attribute, elementText, firstChild, readDocxXml } from './docxSafePackage.js';
+import { validDocxFill, validDocxGrid } from './richText.js';
+
+// Word stores the visible result separately. Import only that cached text,
+// never evaluate fields or resolve links. Leave unknown/empty fields flagged.
+function cachedReferences(paragraph, warn) {
+  const parts = [];
+  function collect(node) {
+    if (hiddenRun(node) || omitted.has(node.name)) return;
+    if (node.name === 'w:fldChar' || node.name === 'w:instrText' || node.name === 'w:t') parts.push(node);
+    else if (['w:p', 'w:hyperlink', 'w:r'].includes(node.name)) node.children.forEach(collect);
+  }
+  collect(paragraph);
+  if (!parts.some((n) => n.name === 'w:instrText')) return null;
+  const skip = new Set();
+  const stack = [];
+  const flattened = new Set();
+  for (const node of parts) {
+    const frame = stack.at(-1);
+    if (node.name === 'w:t') {
+      if (frame?.result && elementText(node).trim()) frame.visible = true;
+    } else if (node.name === 'w:instrText') {
+      if (!frame || frame.result) return null;
+      frame.instruction += elementText(node);
+      skip.add(node);
+    } else {
+      const type = attribute(node, 'w:fldCharType');
+      if (type === 'begin') stack.push({ instruction: '' });
+      else if (type === 'separate' && frame && !frame.result) {
+        const field = frame.instruction.trim();
+        frame.list = /^TOC\s+(?:\\[hz]\s+)*\\c\s+"(?:Tablo|Table|Şekil|Figure)"$/iu.test(field);
+        if (!frame.list) {
+          if (/^(?:PAGE)?REF\s+[\w.-]+(?:\s+\\(?:h|\*\s+MERGEFORMAT))*$/i.test(field))
+            flattened.add('DOCX_LINK_FLATTENED');
+          else if (/^SEQ\s+(?:Tablo|Table|Şekil|Figure)(?:\s+\\\*\s+(?:ARABIC|MERGEFORMAT))*$/iu.test(field))
+            flattened.add('DOCX_NUMBERING_PARTIAL');
+          else return null;
+        }
+        frame.result = true;
+      } else if (type === 'end' && frame?.visible) stack.pop();
+      else return null;
+      skip.add(node);
+    }
+  }
+  // A list of tables or figures may close in a different paragraph.
+  if (stack.length && !(stack.length === 1 && stack[0].list && stack[0].visible)) return null;
+  for (const code of flattened) warn(code);
+  return skip;
+}
 
 // Yalnız çalışır durumdaki doğrudan özellikler. rPrChange içindeki eski
 // değerler veya paragraf sonu işareti komşu metni gizlememeli.
@@ -24,7 +72,7 @@ export function hiddenRun(node) {
 // oluştur. Bu çıktı yalnız iç ayrıştırma içindir, belgeye geri yazılmaz.
 export function visibleSourceXml(xml, warnings) {
   if (!/(?:vanish|webHidden)(?=[\s/>])/.test(xml)) return xml;
-  const roots = readDocxXml(xml);
+  const roots = readDocxXml(xml, [], true);
   const containsHidden = (node) => hiddenRun(node) || node.children?.some(containsHidden);
   if (!roots.some(containsHidden)) return xml;
   warnings.add('DOCX_HIDDEN_CONTENT');
@@ -197,8 +245,77 @@ function imagePlacement(info, warn) {
   return placement;
 }
 
-export function sourceContent(pkg) {
+const gridEdges = ['w:top', 'w:left', 'w:bottom', 'w:right', 'w:insideH', 'w:insideV'];
+
+// The rich table writer supports a single uniform grid and flat RGB cell
+// fills. Keep theme, patterned, per-edge and partial styles on the warning path.
+function tableDecoration(node, parent) {
+  if (node.name === 'w:shd' && parent === 'w:tcPr') {
+    const fill = attribute(node, 'w:fill')?.toUpperCase();
+    if (
+      validDocxFill(fill) &&
+      !node.children.length &&
+      (attribute(node, 'w:val') ?? 'clear') === 'clear' &&
+      (attribute(node, 'w:color') ?? 'auto') === 'auto' &&
+      [...node.attrs.keys()].every((k) => ['w:fill', 'w:val', 'w:color'].includes(k))
+    )
+      return { docxFill: fill };
+  }
+  if (node.name !== 'w:tblBorders' || parent !== 'w:tblPr' || node.attrs.size) return null;
+  const edges = node.children.filter((n) => n.name !== '#text');
+  if (edges.length !== gridEdges.length || !gridEdges.every((name) => edges.some((e) => e.name === name))) return null;
+  const grid = new Set();
+  for (const edge of edges) {
+    if (
+      attribute(edge, 'w:val') !== 'single' ||
+      (attribute(edge, 'w:space') ?? '0') !== '0' ||
+      edge.children.length ||
+      [...edge.attrs.keys()].some((k) => !['w:val', 'w:sz', 'w:space', 'w:color'].includes(k))
+    )
+      return null;
+    grid.add(attribute(edge, 'w:sz') + ':' + attribute(edge, 'w:color')?.toUpperCase());
+  }
+  const [value] = grid;
+  return grid.size === 1 && validDocxGrid(value) ? { docxGrid: value } : null;
+}
+
+function templateTableStyle(node, parent, header) {
+  if (node.name === 'w:tblBorders' && parent === 'w:tblPr') {
+    return (
+      node.children.length === gridEdges.length &&
+      node.children.every(
+        (edge, i) =>
+          edge.name === gridEdges[i] &&
+          edge.attrs.size === 4 &&
+          attribute(edge, 'w:val') === 'single' &&
+          attribute(edge, 'w:sz') === '4' &&
+          attribute(edge, 'w:space') === '0' &&
+          attribute(edge, 'w:color') === '808080',
+      )
+    );
+  }
+  if (
+    node.name !== 'w:shd' ||
+    parent !== 'w:tcPr' ||
+    attribute(node, 'w:val') !== 'clear' ||
+    attribute(node, 'w:color') !== 'auto'
+  )
+    return false;
+  // The rich table reader explicitly maps D9E2F3 to <th>. The grey TDK
+  // heading instead relies on the row's own tblHeader flag.
+  if (attribute(node, 'w:fill') === 'D9E2F3') return node.attrs.size === 3;
+  return (
+    header &&
+    node.attrs.size === 5 &&
+    attribute(node, 'w:fill') === 'D9D9D9' &&
+    attribute(node, 'w:themeFill') === 'background1' &&
+    attribute(node, 'w:themeFillShade') === 'D9'
+  );
+}
+
+export function sourceContent(pkg, cellLabels) {
   const warnings = new Set();
+  let sections = 0;
   const inventory = { images: 0, tables: 0, unsupportedImages: 0, unsupportedDrawings: 0 };
   const issues = [];
   const warn = (code, at) => {
@@ -208,7 +325,8 @@ export function sourceContent(pkg) {
 
   function importPicture(node, at, allowed) {
     const options = representations(node);
-    const choices = options.map(picture);
+    const preview = pkg.visioPreviews?.get(node);
+    const choices = preview ? [preview] : options.map(picture);
     if (!choices.some(Boolean)) {
       if (
         node.name === 'mc:AlternateContent' &&
@@ -263,7 +381,8 @@ export function sourceContent(pkg) {
   }
 
   let bodyParagraph = 0;
-  function visit(node, at, parent, allowed) {
+  function visit(node, at, parent, allowed, cached, header = false) {
+    if (node.name === 'w:p') cached = cachedReferences(node, warn);
     if (omitted.has(node.name) || review.has(node.name)) warn('DOCX_REVIEW_MARKUP');
     if (omitted.has(node.name) || node.name === '#text') return node;
     if (hiddenRun(node)) {
@@ -280,21 +399,42 @@ export function sourceContent(pkg) {
       return mapped || { name: 'unsupported:drawing', children: [] };
     }
     if (node.name === 'w:tbl') at = { table: ++inventory.tables };
+    if (node.name === 'w:sectPr') sections++;
     if (node.name === 'w:hyperlink') warn('DOCX_LINK_FLATTENED');
-    if (node.name === 'w:numPr' && at.table) warn('DOCX_NUMBERING_PARTIAL');
     if (otherContent.has(node.name)) warn('DOCX_CONTENT_UNSUPPORTED');
-    if (formatting.has(node.name)) warn('DOCX_FORMAT_PARTIAL');
+    if (node.name === 'w:tr') {
+      const flag = firstChild(firstChild(node, 'w:trPr'), 'w:tblHeader');
+      header = Boolean(flag && !['0', 'false', 'off', 'none'].includes(attribute(flag, 'w:val')));
+    }
+    let decoration;
+    if (formatting.has(node.name) && !(pkg.generatedSgd && templateTableStyle(node, parent, header))) {
+      decoration = tableDecoration(node, parent);
+      if (!decoration) warn('DOCX_FORMAT_PARTIAL');
+    }
     let row = 0;
     let column = 0;
     let paragraph = 0;
     const next = allowed && containers.has(node.name);
     const children = [];
+    if (node.name === 'w:p' && at.table) {
+      const label = cellLabels?.get([at.table, at.row, at.column, at.paragraph].join(':'));
+      const numbering = firstChild(firstChild(node, 'w:pPr'), 'w:numPr');
+      if (label) {
+        // Only a text run. Never interpret a numbering pattern as markup.
+        children.push({
+          name: 'w:r',
+          children: [{ name: 'w:t', children: [{ name: '#text', text: label + ' ' }] }],
+        });
+      } else if (numbering && attribute(firstChild(numbering, 'w:numId'), 'w:val') !== '0')
+        warn('DOCX_NUMBERING_PARTIAL');
+    }
     for (const child of node.children) {
       let where = at;
       if (child.name === 'w:tr') where = { ...at, row: ++row };
       if (child.name === 'w:tc') where = { ...at, column: ++column };
       if (child.name === 'w:p') where = { ...at, paragraph: at.table ? ++paragraph : ++bodyParagraph };
-      const value = visit(child, where, node.name, next);
+      if (cached?.has(child)) continue;
+      const value = visit(child, where, node.name, next, cached, header);
       // Kenarlık ve bağlantı adresi taşınmaz. Görünen metin ve doğrulanmış
       // resimler yerlerinde kalır. Geri aktarımın daha katı okuyucusuna dokunma.
       if (child.name === 'w:pBdr') continue;
@@ -303,9 +443,19 @@ export function sourceContent(pkg) {
       } else children.push(value);
     }
     if (node.name === 'w:tbl') return { ...node, children, tableIndex: at.table };
-    return { ...node, children };
+    if (node.name === 'w:p' && cached?.size) return { ...node, children, cachedReference: true };
+    return { ...node, children, ...decoration };
   }
 
   const body = visit(pkg.body, {}, null, true);
+  // A single output section cannot faithfully represent mixed sections.
+  const size = sections === 1 && firstChild(firstChild(body, 'w:sectPr'), 'w:pgSz');
+  if (size) {
+    const orient = attribute(size, 'w:orient');
+    const width = Number(attribute(size, 'w:w'));
+    const height = Number(attribute(size, 'w:h'));
+    if (orient === 'landscape' || (!orient && Number.isFinite(width) && width > height && height > 0))
+      inventory.orientation = 'landscape';
+  }
   return { body, inventory, warnings, issues };
 }

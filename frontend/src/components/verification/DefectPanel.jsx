@@ -5,7 +5,10 @@
 //  Güncelleme `expectedVersion` ile gider (409 VERSION_CONFLICT yeniden yükletir).
 // ============================================================================
 import { useEffect, useMemo, useState } from 'react'
+import { windowTitle } from '../../utils/uiHeading.js'
 import { useApp } from '../../context/AppContext.jsx'
+import { useAuth } from '../../context/AuthContext.jsx'
+import { commandRecordLocation } from '../shell/actions/commandIntents.js'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { Badge, Button, Tabs, tabPanelProps } from '../ui/index.js'
 import Modal from '../common/Modal.jsx'
@@ -160,7 +163,7 @@ function LinkDialog({ open, onClose, onAdd, requirements, existing }) {
       persistent
       open={open}
       onClose={busy ? () => {} : onClose}
-      title={t('s10.def.linkReq')}
+      title={windowTitle(t('s10.def.linkReq'))}
       footer={
         <>
           <Button
@@ -208,8 +211,9 @@ function LinkDialog({ open, onClose, onAdd, requirements, existing }) {
   )
 }
 
-export default function DefectPanel({ defectId, canExecute, onChanged, onClose }) {
+export default function DefectPanel({ defectId, canExecute, onChanged, onClose, onNavigate }) {
   const { t } = useLang()
+  const { can, accessStatus, projectAccess } = useAuth()
   const { projectId, requirements, testCases, assignees } = useApp()
   const [state, setState] = useState({ loading: true, error: '', defect: null })
   const [tab, setTab] = useState('detail')
@@ -302,16 +306,29 @@ export default function DefectPanel({ defectId, canExecute, onChanged, onClose }
   const existingReq = new Set(
     (defect.links || []).filter((l) => l.entityType === 'requirement').map((l) => l.entityId),
   )
-  const labelOfLink = (l) => {
-    if (l.entityType === 'requirement') {
-      const r = reqById.get(l.entityId)
-      return r ? `${r.text_id} — ${r.title || ''}` : l.entityId
+  const linkedRecord = (link) => {
+    if (accessStatus !== 'ready' || projectAccess?.projectId !== projectId || !link.entityId)
+      return null
+    // Only the opening run has a proven parent test in the existing defect response.
+    const run = link.entityType === 'testrun'
+    if (run && link.entityId !== defect.testRunId) return null
+    const entityType = run ? 'testcase' : link.entityType
+    const row =
+      entityType === 'requirement'
+        ? reqById.get(link.entityId)
+        : entityType === 'testcase'
+          ? testById.get(run ? defect.testCaseId : link.entityId)
+          : null
+    if (!row?.type || row.deletedAt || (row.projectId && row.projectId !== projectId)) return null
+    const location = commandRecordLocation({ entityType, id: row.id, type: row.type })
+    if (!location || location.page === 'unknown-item-type' || !can('read', location.page))
+      return null
+    const label = [row.text_id, recordLabel(row)].filter(Boolean).join(' — ')
+    if (run) location.search += '&run=' + encodeURIComponent(link.entityId)
+    return {
+      ...location,
+      label: run ? [t('s10.def.runLink'), row.text_id].filter(Boolean).join(' · ') : label,
     }
-    if (l.entityType === 'testcase') {
-      const c = testById.get(l.entityId)
-      return c ? `${c.text_id} — ${c.title || ''}` : l.entityId
-    }
-    return t('s10.def.runLink')
   }
   const assignee = (assignees || []).find((a) => a.id === defect.assigneeId)
 
@@ -499,27 +516,47 @@ export default function DefectPanel({ defectId, canExecute, onChanged, onClose }
         {tab === 'links' && (
           <div className="space-y-2" data-testid="defect-links">
             <ul className="space-y-1">
-              {(defect.links || []).map((l) => (
-                <li
-                  key={l.id}
-                  data-testid="defect-link"
-                  data-kind={l.kind}
-                  className="flex flex-wrap items-center gap-2 rounded-md border border-ui-line bg-ui-surface px-3 py-1.5 text-[13px]"
-                >
-                  <Badge tone={l.kind === 'reveals' ? 'warn' : 'info'}>
-                    {t(`s10.def.kind.${l.kind}`)}
-                  </Badge>
-                  <span className="text-xs text-ui-text-3">
-                    {t(`s10.def.entity.${l.entityType}`)}
-                  </span>
-                  <span className="min-w-0 flex-1 truncate">{labelOfLink(l)}</span>
-                  {canExecute && (
-                    <Button size="sm" onClick={() => setUnlink(l)} data-testid="defect-link-remove">
-                      {t('s10.def.unlink')}
-                    </Button>
-                  )}
-                </li>
-              ))}
+              {(defect.links || []).map((l) => {
+                const target = linkedRecord(l)
+                return (
+                  <li
+                    key={l.id}
+                    data-testid="defect-link"
+                    data-kind={l.kind}
+                    className="flex flex-wrap items-center gap-2 rounded-md border border-ui-line bg-ui-surface px-3 py-1.5 text-[13px]"
+                  >
+                    <Badge tone={l.kind === 'reveals' ? 'warn' : 'info'}>
+                      {t(`s10.def.kind.${l.kind}`)}
+                    </Badge>
+                    <span className="text-xs text-ui-text-3">
+                      {t(`s10.def.entity.${l.entityType}`)}
+                    </span>
+                    {target && onNavigate ? (
+                      <button
+                        type="button"
+                        className="ui-focus min-w-0 flex-1 rounded text-left font-semibold text-ui-accent-soft-fg underline underline-offset-2 [overflow-wrap:anywhere]"
+                        disabled={Boolean(dirty)}
+                        onClick={() => onNavigate(target.page, target.search)}
+                      >
+                        {target.label}
+                      </button>
+                    ) : (
+                      <span className="min-w-0 flex-1 text-ui-text-2">
+                        {target?.label || t('s10.def.linkUnavailable')}
+                      </span>
+                    )}
+                    {canExecute && (
+                      <Button
+                        size="sm"
+                        onClick={() => setUnlink(l)}
+                        data-testid="defect-link-remove"
+                      >
+                        {t('s10.def.unlink')}
+                      </Button>
+                    )}
+                  </li>
+                )
+              })}
               {(defect.links || []).length === 0 && (
                 <li className="text-[13px] text-ui-text-3">{t('s10.def.noLinks')}</li>
               )}
@@ -583,7 +620,7 @@ export default function DefectPanel({ defectId, canExecute, onChanged, onClose }
           onChanged?.()
         }}
         title={t('s10.def.unlinkTitle')}
-        itemLabel={unlink ? labelOfLink(unlink) : ''}
+        itemLabel={unlink ? linkedRecord(unlink)?.label || t('s10.def.linkUnavailable') : ''}
         hint={t('s10.def.unlinkHint')}
         confirmLabel={t('s10.def.unlink')}
       />

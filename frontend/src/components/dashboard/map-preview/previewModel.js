@@ -1,6 +1,8 @@
+import { localDay } from '../../../utils/format.js'
+
 export const STATUS_KEYS = {
   draft: 'spec.status.draft',
-  inReview: 'spec.status.in_review',
+  inReview: 'ov50.relations.inReview',
   completed: 'spec.status.approved',
   obsolete: 'spec.status.obsolete',
 }
@@ -93,7 +95,7 @@ export function creationTimeline(documents, links, from, to) {
   let partial = false
   const timeOf = (value) => (typeof value === 'string' ? Date.parse(value) : NaN)
   function add(time) {
-    const day = new Date(time).toISOString().slice(0, 10)
+    const day = localDay(time)
     if ((!from || day >= from) && (!to || day <= to)) dates.add(time)
   }
   for (const doc of documents) {

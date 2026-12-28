@@ -3,17 +3,13 @@
 import { currentClearance } from './access.js';
 import { versionNumber } from './documentVersion.js';
 import { roundComplete } from './documentReviewHandoff.js';
+import { coverHistoryRows } from './coverSummary.js';
+import { recordLoss } from './wordExportQuality.js';
+import { localDate } from './localTime.js';
 
-const calendar = new Intl.DateTimeFormat('tr-TR', {
-  timeZone: 'Europe/Istanbul',
-  day: '2-digit',
-  month: '2-digit',
-  year: 'numeric',
-});
 function day(value) {
   if (!value || !(value instanceof Date || typeof value === 'string')) return '';
-  const date = new Date(value);
-  return Number.isFinite(date.getTime()) ? calendar.format(date) : '';
+  return localDate(value);
 }
 
 const text = (value) => (typeof value === 'string' ? value.trim() : '');
@@ -164,6 +160,7 @@ async function readBaselines(db, scope) {
     select: {
       id: true,
       version: true,
+      clearanceLevel: true,
       createdAt: true,
       documentVersionLabel: true,
       contentHash: true,
@@ -321,7 +318,8 @@ async function revisionChanges(db, ctx, snaps, en) {
 export async function tdkHistory(db, ctx) {
   const empty = { preparedBy: blank(), controllers: [], approver: blank(), revisions: [] };
   const { projectId, docRow: doc, wordPublication: publication } = ctx;
-  const level = Math.min(currentClearance() ?? ctx.marking, ctx.marking);
+  const reader = currentClearance() ?? ctx.marking;
+  const level = Math.min(reader, ctx.marking);
   if (
     ctx.preview ||
     !projectId ||
@@ -332,8 +330,12 @@ export async function tdkHistory(db, ctx) {
   )
     return empty;
   db = publication?.tx ?? db;
-  const scope = { projectId, documentId: doc.id, clearanceLevel: { lte: level } };
-  const flow = await readFlow(db, ctx, scope);
+  // Read up to the reader's own ceiling. Records above the marking are never
+  // printed. Only the fact that the history is incomplete is reported.
+  const scope = { projectId, documentId: doc.id, clearanceLevel: { lte: reader } };
+  const found = await readFlow(db, ctx, scope);
+  const flow = found && found.clearanceLevel > level ? null : found;
+  let hidden = Boolean(found && !flow && (found.controllerIds?.length || found.approverId));
   const events = reviewEvents(flow);
   const roles = await participants(db, ctx, flow, events, level);
   const en = (ctx.wordCover?.language ?? publication?.cover?.language) === 'en';
@@ -365,6 +367,10 @@ export async function tdkHistory(db, ctx) {
       (proof.approvedBy || proof.approverId) &&
       (!meta.qdms || day(publishedAt));
     if (!signed && !approved) continue;
+    if (snap.clearanceLevel > level) {
+      hidden = true;
+      continue;
+    }
     const publish = events.findLast((e) => e.action === 'publish' && e.baselineId === snap.id);
     const submit =
       publish &&
@@ -399,6 +405,9 @@ export async function tdkHistory(db, ctx) {
     previous = { root, number: snap.version, hash: snap.contentHash };
   }
 
+  // A recorded loss stops a publication, so the approval file keeps its own rules.
+  if (hidden && !ctx.qdms) recordLoss(ctx, 'history');
+
   const changes = await revisionChanges(db, ctx, released, en);
   for (const [i, snap] of released.entries()) Object.assign(revisions[i], changes.get(snap.id));
   const people = [roles.preparedBy, ...roles.controllers, roles.approver, ...revisions.map((r) => r.author)];
@@ -418,6 +427,10 @@ export async function tdkHistory(db, ctx) {
     preparedBy: person(roles.preparedBy),
     controllers: roles.controllers.map(person),
     approver: person(roles.approver),
-    revisions: revisions.map(({ author, ...row }) => ({ ...row, name: person(author).name })),
+    revisions: coverHistoryRows(
+      ctx,
+      revisions.map(({ author, ...row }) => ({ ...row, name: person(author).name })),
+      released.map((s) => s.id),
+    ),
   };
 }

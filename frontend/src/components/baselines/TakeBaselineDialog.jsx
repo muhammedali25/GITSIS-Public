@@ -135,9 +135,6 @@ export default function TakeBaselineDialog({ open, onClose, projectId, doc, onCr
     </div>
   ) : (
     <div className="flex items-center justify-end gap-2">
-      <Button onClick={onClose} disabled={busy} data-testid="take-cancel">
-        {t('form.cancel')}
-      </Button>
       <Button
         variant="primary"
         onClick={submit}
@@ -146,6 +143,9 @@ export default function TakeBaselineDialog({ open, onClose, projectId, doc, onCr
         data-testid="take-submit"
       >
         {t('bl.take.submit')}
+      </Button>
+      <Button onClick={onClose} disabled={busy} data-testid="take-cancel">
+        {t('form.cancel')}
       </Button>
     </div>
   )

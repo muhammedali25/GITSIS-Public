@@ -11,6 +11,7 @@ export function sourceInventory(hints, candidates) {
   return {
     images: rich.inventory?.images ?? verified,
     tables: rich.inventory?.tables ?? null,
+    ...(rich.inventory?.orientation === 'landscape' && { orientation: 'landscape' }),
     unsupportedImages: rich.inventory?.unsupportedImages ?? 0,
     unsupportedDrawings: rich.inventory?.unsupportedDrawings ?? 0,
     issues: rich.issues?.slice(0, 100) ?? [],

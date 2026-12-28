@@ -136,7 +136,7 @@ export default function DoorsExportPanel({ projectId, profiles }) {
       </p>
       <div className="flex flex-wrap items-center gap-3">
         <Button
-          variant="primary"
+          variant="soft"
           disabled={!canRun}
           loading={busy}
           onClick={run}

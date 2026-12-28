@@ -79,14 +79,6 @@ export default function useChangeRequired({ projectId, entityType, entityId, bul
       maxWidth="max-w-md"
       footer={
         <>
-          {inRouter && entityId && (
-            <RaiseButton
-              projectId={projectId}
-              entityType={entityType}
-              entityId={entityId}
-              onGo={() => finish(null)}
-            />
-          )}
           <Button
             variant="primary"
             disabled={!value.changeRequestId}
@@ -95,6 +87,14 @@ export default function useChangeRequired({ projectId, entityType, entityId, bul
           >
             {t('ct.required.retry')}
           </Button>
+          {inRouter && entityId && (
+            <RaiseButton
+              projectId={projectId}
+              entityType={entityType}
+              entityId={entityId}
+              onGo={() => finish(null)}
+            />
+          )}
           <Button onClick={() => finish(null)} data-testid="cr-required-cancel">
             {t('form.cancel')}
           </Button>

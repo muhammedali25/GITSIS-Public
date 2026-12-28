@@ -84,9 +84,6 @@ function LinkTypeDialog({ open, onClose, initial, model, onSubmit }) {
       maxWidth="max-w-2xl"
       footer={
         <>
-          <Button onClick={onClose} disabled={busy}>
-            {t('form.cancel')}
-          </Button>
           <Button
             variant="primary"
             loading={busy}
@@ -95,6 +92,9 @@ function LinkTypeDialog({ open, onClose, initial, model, onSubmit }) {
             data-testid="link-save"
           >
             {t('dm.save')}
+          </Button>
+          <Button onClick={onClose} disabled={busy}>
+            {t('form.cancel')}
           </Button>
         </>
       }
@@ -301,7 +301,7 @@ export default function LinkTypesSection({ projectId, model, canManage, usageOf,
       action={
         canManage && (
           <Button
-            variant="primary"
+            variant="soft"
             size="sm"
             onClick={() => setDialog({ initial: null })}
             data-testid="link-new"

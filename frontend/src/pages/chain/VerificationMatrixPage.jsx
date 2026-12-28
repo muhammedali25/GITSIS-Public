@@ -3,6 +3,8 @@
 //  Her gereksinim için planlanan yöntem (yetkiliyse satır içi düzenlenir), etkin yöntemler,
 //  doğrulayan maddeler ve sonuçları, toplu doğrulama durumu ve bayraklar (06 §10.3).
 // ============================================================================
+import { FILL_PAGE, FILL_SCROLL } from '../../components/common/pageClasses.js'
+import { canExportDocumentScope } from '../../utils/documentExportScope.js'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext.jsx'
@@ -51,10 +53,12 @@ export default function VerificationMatrixPage() {
 
 function VerificationMatrix({ projectId }) {
   const { t, lang } = useLang()
-  const { can, currentUser } = useAuth()
+  const auth = useAuth()
+  const { can, currentUser } = auth
   const [params, setParams] = useSearchParams()
   const [docs, setDocs] = useState([])
   const [docId, setDocId] = useState(params.get('doc') || '')
+  const canExport = !docId || canExportDocumentScope(projectId, [docId], docs, auth)
   const [flag, setFlag] = useState('')
   const [methodFilter, setMethodFilter] = useState('')
   const [error, setError] = useState('')
@@ -191,7 +195,7 @@ function VerificationMatrix({ projectId }) {
   const statusKeys = VERIFICATION_ORDER.filter((k) => statusCounts[k])
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col" data-testid="verification-page">
+    <div className={`flex min-h-0 flex-1 flex-col ${FILL_PAGE}`} data-testid="verification-page">
       <ChainPageHeader
         title={t('chain.vm.title')}
         sub={t('chain.vm.sub')}
@@ -211,32 +215,36 @@ function VerificationMatrix({ projectId }) {
                 </option>
               ))}
             </select>
-            <Button
-              size="sm"
-              disabled={busyDownload != null}
-              loading={busyDownload === 'export'}
-              onClick={() =>
-                download('export', (config) =>
-                  chain.downloadExport(
-                    projectId,
-                    chain.verificationMatrixExportPath,
-                    { ...queryParams, format: 'xlsx', lang },
-                    'dogrulama-matrisi.xlsx',
-                    config,
-                  ),
-                )
-              }
-              data-testid="export-xlsx"
-            >
-              XLSX
-            </Button>
+            {canExport && (
+              <Button
+                size="sm"
+                disabled={busyDownload != null}
+                loading={busyDownload === 'export'}
+                onClick={() =>
+                  download('export', (config) =>
+                    chain.downloadExport(
+                      projectId,
+                      chain.verificationMatrixExportPath,
+                      { ...queryParams, format: 'xlsx', lang },
+                      'dogrulama-matrisi.xlsx',
+                      config,
+                    ),
+                  )
+                }
+                data-testid="export-xlsx"
+              >
+                XLSX
+              </Button>
+            )}
           </>
         }
       />
-      <ErrorBanner onDismiss={() => setError('')}>{error}</ErrorBanner>
+      <ErrorBanner className="mb-3" onDismiss={() => setError('')}>
+        {error}
+      </ErrorBanner>
 
       {s && (
-        <div className="space-y-2 px-4 pb-2" data-testid="verification-summary">
+        <div className="space-y-2 pb-3" data-testid="verification-summary">
           <div className="flex flex-wrap gap-2">
             <SummaryTile
               testId="tile-requirements"
@@ -298,7 +306,7 @@ function VerificationMatrix({ projectId }) {
         </div>
       )}
 
-      <div className="flex flex-wrap items-center gap-2 px-4 pb-2 text-[12px] text-ui-text-3">
+      <div className="flex flex-wrap items-center gap-2 pb-3 text-[12px] text-ui-text-3">
         <label className="font-semibold text-ui-text-2" htmlFor="flag-sel">
           {t('chain.vm.flag')}
         </label>
@@ -320,7 +328,7 @@ function VerificationMatrix({ projectId }) {
         </span>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-auto px-4 pb-16">
+      <div className={FILL_SCROLL}>
         {rep.loading ? (
           <p className="p-4 text-[13px] text-ui-text-3">{t('chain.loading')}</p>
         ) : rows.length === 0 ? (

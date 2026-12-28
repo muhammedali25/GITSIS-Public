@@ -11,6 +11,7 @@ import { invalidateDocumentScope } from '../../hooks/useDocumentScope.js'
 import { useCallback, useEffect, useState } from 'react'
 import { takeHandedFileOnce } from '../../utils/importHandoff.js'
 import ImportFlowBar from '../../components/importHub/ImportFlowBar.jsx'
+import { canImportOfficeFile } from '../../components/importHub/OfficeImportDialog.jsx'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext.jsx'
 import { useLang } from '../../context/LanguageContext.jsx'
@@ -18,9 +19,11 @@ import { useProject } from '../../context/ProjectContext.jsx'
 import { EmptyState } from '../../components/ui/index.js'
 import * as chain from '../../services/chainService.js'
 import { listRuleSets } from '../../services/templateService.js'
-import { ChainPageHeader, ErrorBanner } from '../../components/chain/ChainUi.jsx'
+import PageBar from '../../components/common/PageBar.jsx'
+import { FILL_PAGE, FILL_SCROLL } from '../../components/common/pageClasses.js'
+import { ErrorBanner } from '../../components/chain/ChainUi.jsx'
 import { importError } from '../../components/chain/ingestion/importError.js'
-import { specLink } from '../../components/chain/chainUtils.js'
+import { requestRef, specLink } from '../../components/chain/chainUtils.js'
 import { documentTableSearch } from '../../utils/matrixUrl.js'
 import { projectPath } from '../../utils/routes.js'
 import SourceStep, {
@@ -45,24 +48,28 @@ export function resultHref(projectId, where, res) {
   if (where === 'spec') return specLink(projectId, res?.documentId)
   if (where === 'table' && res?.documentId)
     return `${projectPath(projectId, 'spec-document')}?${documentTableSearch(res.documentId)}`
+  if (where === 'map') return projectPath(projectId, 'spec-documents')
+  if (where === 'links') return projectPath(projectId, 'link-workbench')
   return null
 }
 
-function Stepper({ step, t, compact = false }) {
+const PAGE = `flex min-h-0 flex-1 flex-col gap-3 ${FILL_PAGE}`
+
+function Stepper({ step, t }) {
   const idx = STEPS.indexOf(step)
   return (
     <ol
       aria-label={t('chain.ing.steps')}
-      className={`flex flex-wrap items-center gap-2 text-[13px] ${compact ? '' : 'px-4 pb-2'}`}
+      className="flex min-w-0 flex-wrap items-center gap-2 text-[13px] max-sm:order-last max-sm:basis-full"
     >
       {STEPS.map((s, i) => (
         <li
           key={s}
           aria-current={i === idx ? 'step' : undefined}
-          className={`flex items-center gap-1.5 ${i === idx ? 'font-bold text-ui-text' : 'text-ui-text-3'}`}
+          className={`relative flex items-center gap-1.5 ${i === idx ? 'font-bold text-ui-text' : 'text-ui-text-3'}`}
         >
           <span
-            className={`flex h-5 w-5 items-center justify-center rounded-full text-[11px] font-bold ${
+            className={`flex h-5 w-5 items-center justify-center rounded-full text-xs font-semibold ${
               i < idx
                 ? 'bg-ui-ok text-ui-bg'
                 : i === idx
@@ -72,7 +79,8 @@ function Stepper({ step, t, compact = false }) {
           >
             {i < idx ? '✓' : i + 1}
           </span>
-          {t(`chain.ing.step.${s}`)}
+          {/* Dar ekranda adımlar tek satıra sığsın diye yalnız bulunulan adımın adı görünür. */}
+          <span className={i === idx ? '' : 'max-sm:sr-only'}>{t(`chain.ing.step.${s}`)}</span>
           {i < STEPS.length - 1 && <span aria-hidden="true" className="mx-1 h-px w-6 bg-ui-line" />}
         </li>
       ))}
@@ -88,10 +96,10 @@ export default function IngestionPage() {
   const { t } = useLang()
   if (!can('ingest_document'))
     return (
-      <>
-        <ChainPageHeader title={t('fileIntent.ingest.title')} />
+      <div className={PAGE}>
+        <PageBar title={t('fileIntent.ingest.title')} />
         <EmptyState title={t('chain.noPermission')} hint={t('fileIntent.permissionHint')} />
-      </>
+      </div>
     )
   if (
     !can('manage_documents') ||
@@ -101,10 +109,10 @@ export default function IngestionPage() {
     )
   )
     return (
-      <>
-        <ChainPageHeader title={t('fileIntent.ingest.title')} />
+      <div className={PAGE}>
+        <PageBar title={t('fileIntent.ingest.title')} />
         <EmptyState title={t('chain.noPermission')} hint={t('importUx.commitPermission')} />
-        <div className="min-h-0 flex-1 overflow-auto px-4">
+        <div className={FILL_SCROLL}>
           <IngestionList
             key={scope.key}
             projectId={activeProjectId}
@@ -112,13 +120,13 @@ export default function IngestionPage() {
             onOpenDoc={(id) => navigate(specLink(activeProjectId, id))}
           />
         </div>
-      </>
+      </div>
     )
   return <Wizard key={scope.key} />
 }
 
 function Wizard() {
-  const { t } = useLang()
+  const { t, lang } = useLang()
   const { can, currentUser } = useAuth()
   const { activeProjectId: projectId } = useProject()
   const app = useAppOptional()
@@ -126,9 +134,13 @@ function Wizard() {
   const [search] = useSearchParams()
   const [step, setStep] = useState('source')
   const [proposal, setProposal] = useState(null)
+  const [initialPurpose, setInitialPurpose] = useState(null)
   const [ocr, setOcr] = useState(null)
   const [result, setResult] = useState(null)
-  const [error, setError] = useState('')
+  const [undecided, setUndecided] = useState(null)
+  const [reviewOnly, setReviewOnly] = useState(false)
+  const [{ text: error, ref: errorRef }, setProblem] = useState({ text: '' })
+  const setError = useCallback((text, ref = '') => setProblem({ text, ref }), [])
   const [busy, setBusy] = useState(false)
   const [listKey, setListKey] = useState(0)
   // İçe aktar merkezinden devredilen dosya (tek seferlik).
@@ -136,6 +148,17 @@ function Wizard() {
   const [initialJob, setInitialJob] = useState(null)
   const [ocrBody, setOcrBody] = useState(null)
   const [handedFile, setHandedFile] = useState(() => takeHandedFileOnce('ingestion'))
+  const wordImport =
+    currentUser?.id && canImportOfficeFile(can)
+      ? {
+          projectId,
+          actorId: currentUser.id,
+          onCreated: (doc) => {
+            invalidateDocumentScope(projectId)
+            navigate(specLink(projectId, doc.id))
+          },
+        }
+      : null
   // 7a: yakalama kuralı setleri (kaynak adımındaki seçici); yüklenemezse yerleşik kurallarla sürer.
   const [ruleSets, setRuleSets] = useState([])
   const reloadRuleSets = useCallback(async () => {
@@ -150,8 +173,21 @@ function Wizard() {
     reloadRuleSets()
   }, [reloadRuleSets])
 
+  const backToTriage = async () => {
+    try {
+      setProposal(await chain.getIngestion(projectId, proposal.id))
+      setStep('triage')
+      return true
+    } catch (e) {
+      setError(importError({ code: e?.code }, t), requestRef(e))
+      return false
+    }
+  }
   const reset = () => {
+    setInitialPurpose(null)
+    setReviewOnly(false)
     setStep('source')
+    setUndecided(null)
     setProposal(null)
     setOcr(null)
     setResult(null)
@@ -163,6 +199,7 @@ function Wizard() {
 
   const resume = async (p) => {
     if (busy || sourceBusy) return
+    setInitialPurpose(null)
     setError('')
     setBusy(true)
     try {
@@ -189,6 +226,7 @@ function Wizard() {
           return setError(t('importUx.invalidThreshold'))
         const body = {
           sourceDocumentId: p.sourceDocumentId,
+          ...(p.summary?.testImport ? { testImport: true } : {}),
           ...(p.previousDocumentId ? { previousDocumentId: p.previousDocumentId } : {}),
           ...cached,
           ...(p.previousDocumentId && threshold !== 0.6 ? { similarityThreshold: threshold } : {}),
@@ -225,7 +263,7 @@ function Wizard() {
         setStep('triage')
       }
     } catch (e) {
-      setError(importError(e, t))
+      setError(importError({ code: e?.code }, t), requestRef(e))
     } finally {
       setBusy(false)
     }
@@ -236,22 +274,25 @@ function Wizard() {
     if (href) navigate(href)
   }
 
+  const tadFlow = proposal
+    ? proposal.summary?.testImport || proposal.summary?.testRevision
+    : search.get('tad') === '1'
+  const heading = tadFlow
+    ? lang === 'en'
+      ? 'Import Test Description'
+      : 'Test Açıklama Dokümanını İçe Aktar'
+    : t('fileIntent.ingest.title')
   return (
-    <div className="flex min-h-0 flex-1 flex-col" data-testid="ingestion-page">
-      <ImportFlowBar flow="customerDoc" />
-      {step === 'triage' && !ocr ? (
-        // Dar ekranda ayıklama tablosuna yer açmak için başlık ve adımlar tek satırda.
-        <div className="gx-page-bar shrink-0">
-          <h1 className="text-base font-bold text-ui-text">{t('fileIntent.ingest.title')}</h1>
-          <Stepper step="triage" t={t} compact />
-        </div>
-      ) : (
-        <>
-          <ChainPageHeader title={t('fileIntent.ingest.title')} sub={t('fileIntent.ingest.desc')} />
-          <Stepper step={ocr ? 'source' : step} t={t} />
-        </>
-      )}
-      <ErrorBanner onDismiss={() => setError('')}>{error}</ErrorBanner>
+    <div className={PAGE} data-testid="ingestion-page">
+      <PageBar title={heading} help={tadFlow ? null : t('fileIntent.ingest.desc')}>
+        <Stepper step={ocr ? 'source' : step} t={t} />
+        {!tadFlow && <ImportFlowBar flow="customerDoc" />}
+      </PageBar>
+      <div className="-mx-4 empty:hidden">
+        <ErrorBanner details={errorRef} onDismiss={() => setError('')}>
+          {error}
+        </ErrorBanner>
+      </div>
 
       {ocr && (
         <OcrRequired
@@ -267,8 +308,10 @@ function Wizard() {
       )}
 
       {!ocr && step === 'source' && (
-        <div className="min-h-0 flex-1 overflow-auto pb-6">
+        <div className={`space-y-3 ${FILL_SCROLL}`}>
           <SourceStep
+            wordImport={wordImport}
+            tad={search.get('tad') === '1'}
             key={listKey}
             initialJob={initialJob}
             busy={busy}
@@ -279,12 +322,14 @@ function Wizard() {
             can={can}
             projectId={projectId}
             initialDocId={search.get('doc') || ''}
+            initialTargetId={search.get('target') || ''}
             initialFile={handedFile}
             canIngest
             ruleSets={ruleSets}
             onRuleSetsReload={reloadRuleSets}
             attributeDefs={app?.attributeDefs}
-            onStarted={(p) => {
+            onStarted={(p, choice) => {
+              setInitialPurpose(choice ?? null)
               setProposal(p)
               setStep('triage')
             }}
@@ -293,10 +338,7 @@ function Wizard() {
               setListKey((k) => k + 1)
             }}
           />
-          <fieldset
-            disabled={busy || sourceBusy}
-            className="mx-auto min-w-0 max-w-4xl overflow-auto px-4"
-          >
+          <fieldset disabled={busy || sourceBusy} className="min-w-0 overflow-auto">
             <IngestionList
               projectId={projectId}
               canIngest
@@ -309,31 +351,38 @@ function Wizard() {
       )}
 
       {!ocr && step === 'triage' && proposal && (
-        <TriageStep
-          key={proposal.id}
-          actorId={currentUser?.id}
-          projectId={projectId}
-          proposal={proposal}
-          onBack={reset}
-          onNext={(p) => {
-            setProposal(p)
-            setStep('commit')
-          }}
-        />
+        // Ayıklama tablosu ve alttaki işlem şeridi pencerenin kenarına kadar uzanır.
+        <div className="-mx-3 -mb-3 flex min-h-0 flex-1 flex-col">
+          <TriageStep
+            wordImport={wordImport}
+            key={proposal.id}
+            actorId={currentUser?.id}
+            projectId={projectId}
+            proposal={proposal}
+            onBack={reset}
+            initialPurpose={initialPurpose}
+            reviewOnly={reviewOnly}
+            onNext={(p, options) => {
+              setProposal(p)
+              setReviewOnly(false)
+              setUndecided(options?.undecided ?? null)
+              setStep('commit')
+            }}
+          />
+        </div>
       )}
 
       {!ocr && step === 'commit' && proposal && (
-        <div className="min-h-0 flex-1 overflow-auto">
+        <div className={FILL_SCROLL}>
           <CommitStep
+            initialPurpose={initialPurpose}
+            initialUndecided={undecided}
+            wordImport={wordImport}
             projectId={projectId}
             proposal={proposal}
-            onBack={async () => {
-              try {
-                setProposal(await chain.getIngestion(projectId, proposal.id))
-                setStep('triage')
-              } catch (e) {
-                setError(importError(e, t))
-              }
+            onBack={backToTriage}
+            onShowReview={async () => {
+              if (await backToTriage()) setReviewOnly(true)
             }}
             onDone={(res) => {
               // Yeni belge ve gereksinimler proje koleksiyonlarına ve tabloların belge süzgecine hemen
@@ -348,7 +397,7 @@ function Wizard() {
       )}
 
       {!ocr && step === 'result' && result && (
-        <div className="min-h-0 flex-1 overflow-auto">
+        <div className={FILL_SCROLL}>
           <ResultStep projectId={projectId} result={result} onGo={go} onRestart={reset} />
         </div>
       )}

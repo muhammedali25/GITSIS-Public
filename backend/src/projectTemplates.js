@@ -240,7 +240,7 @@ export function validateTemplateContent(c) {
       if (!Array.isArray(c.dataModel[k]) || c.dataModel[k].length > 2000)
         fail(`dataModel.${k} dizi olmalı.`, `dataModel.${k}`);
     if (!c.dataModel.linkTypes.some((l) => l.definesTree))
-      fail('dataModel: ağacı tanımlayan bağ tipi (definesTree) yok.', 'dataModel.linkTypes');
+      fail('dataModel: ağacı tanımlayan bağlantı türü (definesTree) yok.', 'dataModel.linkTypes');
   }
   if (c.hazards !== undefined && c.hazards !== null) {
     if (typeof c.hazards !== 'object' || Array.isArray(c.hazards)) fail('hazards nesne olmalı.', 'hazards');

@@ -62,14 +62,15 @@ function decorate({ left, right, change, moved, positions }, index) {
 
 // Order by the right-hand edition. A deletion sits immediately before its next
 // surviving neighbour. Inserting a paragraph never shifts every comparison below it.
-export function parallelPage(left, right, changes, query) {
+// `moves: false`: Word dosyasında taşıma ayırt edilemez, sayaç 0 yerine null döner.
+export function parallelPage(left, right, changes, query, { moves = true } = {}) {
   const before = new Map(left.map((n) => [n.nodeId, n]));
   const after = new Set(right.map((n) => n.nodeId));
   const moved = new Set(),
     edited = new Set(),
     items = new Set();
   for (const c of changes) {
-    if (c.change === 'moved') moved.add(c.nodeId);
+    if (c.change === 'moved' || c.moved) moved.add(c.nodeId);
     if (c.change === 'changed' && c.nodeId) edited.add(c.nodeId);
     if (c.kind === 'item' && c.change === 'changed') items.add(c.entityId);
   }
@@ -109,6 +110,7 @@ export function parallelPage(left, right, changes, query) {
     counts[r.change]++;
     if (r.moved && r.change !== 'moved') counts.moved++;
   });
+  if (!moves) counts.moved = null;
   const limit = 100;
   const offset = Math.min(
     Math.max(0, Math.floor((Number(query.parallelOffset) || 0) / limit)) * limit,

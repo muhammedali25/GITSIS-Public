@@ -113,9 +113,6 @@ export default function HazardCreateDialog({
       maxWidth="max-w-3xl"
       footer={
         <>
-          <Button onClick={onClose} disabled={busy}>
-            {t('form.cancel')}
-          </Button>
           <Button
             variant="primary"
             onClick={submit}
@@ -124,6 +121,9 @@ export default function HazardCreateDialog({
             data-testid="hazard-create-confirm"
           >
             {t('hz.new.create')}
+          </Button>
+          <Button onClick={onClose} disabled={busy}>
+            {t('form.cancel')}
           </Button>
         </>
       }

@@ -41,6 +41,7 @@ import { writeReviewReport } from './reviewReport.js';
 import { analyzeItem } from './quality.js';
 import { loadQualityContext } from './qualityRoutes.js';
 import { DEFECT_OPEN } from './verification.js';
+import { runIsCurrent } from './testRuns.js';
 import { enumLabel } from './reportLabels.js';
 import {
   loadCatalog,
@@ -86,7 +87,7 @@ export const DO330_NOTICE =
   'Bu araç (GITSIS) DO-330’a göre nitelendirilmemiştir (araç nitelendirmesi yapılmamıştır). ' +
   'Paketteki otomatik denetim sonuçları kanıtın bağımsız olarak doğrulanmasının yerini tutmaz.';
 const MARKS = ['Tasnif Dışı', 'Hizmete Özel', 'Gizli', 'Çok Gizli', 'Çok Gizli'];
-export const markLabel = (level) => `${level} – ${MARKS[level - 1] || level}`;
+export const markLabel = (level) => MARKS[level - 1] || String(level);
 
 let TOOL_VERSION = null;
 export function toolVersion() {
@@ -1097,14 +1098,27 @@ async function frozenTestHashes(tests) {
   const s = (v) => (v === undefined || v === null ? null : String(v));
   const rows = await prisma.$queryRaw`
     SELECT x.id,
-           md5(concat_ws(chr(31), x.title, gitsis_rich_content(x.description), x.pre, x.vm, x.steps::jsonb::text)) AS h,
-           md5(concat_ws(chr(31), x.title, x.description, x.pre, x.vm, x.steps::jsonb::text)) AS lh
+           gitsis_test_hash(x.title, gitsis_rich_content(x.description), x.pre, x.vm, x.steps::jsonb, x.attrs::jsonb) AS h,
+           gitsis_test_hash(x.title, x.description, x.pre, x.vm, x.steps::jsonb, x.attrs::jsonb) AS lh,
+           gitsis_test_key(x.title, x.description, x.pre, x.vm, x.steps::jsonb, x.attrs::jsonb) AS k
       FROM unnest(${ids}::text[], ${tests.map((t) => s(t.data.title))}::text[],
                   ${tests.map((t) => s(t.data.description))}::text[], ${tests.map((t) => s(t.data.preconditions))}::text[],
                   ${tests.map((t) => s(t.data.verificationMethod))}::text[],
-                  ${tests.map((t) => JSON.stringify(t.data.steps ?? []))}::text[])
-           AS x(id, title, description, pre, vm, steps)`;
-  return new Map(rows.map((r) => [r.id, { h: r.h, lh: r.lh }]));
+                  ${tests.map((t) => JSON.stringify(t.data.steps ?? []))}::text[],
+                  ${tests.map((t) => JSON.stringify(t.data.attributes ?? {}))}::text[])
+           AS x(id, title, description, pre, vm, steps, attrs)`;
+  return new Map(rows.map(({ id, ...cur }) => [id, cur]));
+}
+
+/** Yakalanan koşum anahtar taşımaz, koşulan tanımın kopyasından hesaplanır. Biçim değişikliği koşumu bayatlatmaz. */
+async function frozenRunKeys(runs) {
+  const input = runs
+    .filter((r) => r.definitionSnapshot)
+    .map((r) => ({ id: r.id, def: r.definitionSnapshot, hash: r.contentHash }));
+  if (!input.length) return new Map();
+  const rows = await prisma.$queryRaw`SELECT r.id, gitsis_run_key(r.def, r.hash) AS k
+    FROM jsonb_to_recordset(${JSON.stringify(input)}::jsonb) AS r(id text, def jsonb, hash text)`;
+  return new Map(rows.map((r) => [r.id, r.k]));
 }
 
 // ---------------------------------------------------------------------------
@@ -1256,6 +1270,7 @@ export async function generateFiles(plan, ctx, io) {
     const tests = [...merged.items.values()].filter((x) => x.entityType === 'testcase');
     const hashes = await frozenTestHashes(tests);
     const runs = [...merged.testRuns.values()].sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0));
+    const keys = await frozenRunKeys(runs);
     const cycleIds = [...new Set(runs.map((r) => r.cycleId).filter(Boolean))];
     const envIds = [...new Set(runs.map((r) => r.environmentId).filter(Boolean))];
     const [cycles, envs] = await Promise.all([
@@ -1283,7 +1298,7 @@ export async function generateFiles(plan, ctx, io) {
     const runRows = runs.map((r) => {
       const t = testOf.get(r.testCaseId);
       const h = hashes.get(r.testCaseId);
-      const valid = Boolean(h && (r.contentHash === h.h || r.contentHash === h.lh));
+      const valid = Boolean(h && runIsCurrent({ contentHash: r.contentHash, contentKey: keys.get(r.id) }, h));
       if (valid) latestValid.set(r.testCaseId, r);
       return [
         r.testTextId || t?.data?.text_id || '',
@@ -1941,7 +1956,7 @@ const SIG_LABELS = {
 const BASIS_LABELS = { baseline: 'Baseline (donmuş)', live: 'Paket anındaki durum', package: 'Paket' };
 
 export function indexHtml(manifest) {
-  const banner = `<div class="banner">GİZLİLİK: ${esc(manifest.clearanceLabel).toLocaleUpperCase('tr-TR')}</div>`;
+  const banner = `<div class="banner">${esc(String(manifest.clearanceLabel).toLocaleUpperCase('tr-TR'))}</div>`;
   const rows = manifest.files
     .map(
       (f) =>

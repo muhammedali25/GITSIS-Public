@@ -12,7 +12,9 @@ import {
 import { useApp } from '../context/AppContext.jsx'
 import { useLang } from '../context/LanguageContext.jsx'
 import { StatCard, BreakdownBar, ScoreRing } from '../components/common/StatCard.jsx'
-import { computeCoverage, computeSatisfyCoverage, countByField } from '../utils/coverage.js'
+import { computeCoverage, countByField } from '../utils/coverage.js'
+import useLinkMatrix from '../hooks/useLinkMatrix.js'
+import { matrixRequestBody } from '../services/linkMatrixService.js'
 import {
   buildVerificationIndex,
   summarizeVerification,
@@ -31,8 +33,6 @@ import {
   IconList,
   IconLink,
   IconShield,
-  IconAlert,
-  IconTarget,
   IconChevron,
   IconCheckCircle,
 } from '../components/common/Icons.jsx'
@@ -69,16 +69,32 @@ function RoutedWorkspace(props) {
   )
 }
 
+// Açılan süzgecin ilk maddeleri. Sayı da liste de sunucunun aynı kuralından gelir.
+const NO_TEST = matrixRequestBody(
+  { preset: 'dm', gap: ['noTest'] },
+  { columns: ['item.id', 'item.title'] },
+)
+const NO_PARENT = matrixRequestBody(
+  { preset: 'rgim', gap: ['noParent'] },
+  { columns: ['item.id', 'item.title'] },
+)
+
 // Ayrıntılı hesaplamalar yalnızca proje kapsamındaki gelişmiş görünümde gerekir.
-function DashboardDetails({ onNavigate, children }) {
-  const { requirements, testCases, links, auditLog } = useApp()
+function DashboardDetails({ data, onNavigate, children }) {
+  const { projectId, requirements, testCases, links, auditLog } = useApp()
   const { t } = useLang()
 
   const cov = useMemo(
     () => computeCoverage(requirements, links, testCases),
     [requirements, links, testCases],
   )
-  const sat = useMemo(() => computeSatisfyCoverage(requirements, links), [requirements, links])
+  // "Testi yok" kuralı sunucudadır: doküman haritasına ve plana bakar, tarayıcıda yinelenmez.
+  const untested = useLinkMatrix({ projectId, body: NO_TEST, enabled: cov.total > 0, pageSize: 5 })
+  const noTest = cov.total === 0 ? 0 : untested.loading || untested.error ? null : untested.total
+  // null: sayı bilinmiyor (liste kesik ya da gereksinimleri okuma izni yok).
+  const noParent = data?.counts?.noParent ?? null
+  const byId = useMemo(() => new Map(requirements.map((r) => [r.id, r])), [requirements])
+  const orphans = useLinkMatrix({ projectId, body: NO_PARENT, enabled: noParent > 0, pageSize: 8 })
   const { lang } = useLang()
   // Gereksinimlerde manuel durum kalktı; anlamlı "durum" testlerin sonucudur.
   // Dagilim test DOGRULAMA SONUCUNA gore (Geçti / Kaldı / Engellendi / Eski /
@@ -130,7 +146,7 @@ function DashboardDetails({ onNavigate, children }) {
     metrics: (
       <>
         {/* Ust metrik kartlari */}
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
+        <div className="grid grid-cols-1 gap-x-6 gap-y-4 sm:grid-cols-2 xl:grid-cols-5">
           <KpiLink
             label={t('eke.kpi.open', { name: t('dash.totalReq') })}
             onOpen={() => onNavigate(...KPI_TARGETS.totalReq)}
@@ -226,18 +242,16 @@ function DashboardDetails({ onNavigate, children }) {
               label: t('ov50.kpi.howFor', { name: t('dash.satisfy') }),
               description: t('ov50.kpi.definition.satisfy'),
               formula: t('ov50.kpi.formula.satisfy', {
-                total: sat.total,
-                linked: sat.satisfiedCount,
-                open: sat.openCount,
+                open: noParent ?? '—',
               }),
             }}
           >
             <StatCard
               label={t('dash.satisfy')}
-              value={<AnimatedNumber value={sat.openCount} />}
-              sub={t('dash.satisfy.sub', { linked: sat.satisfiedCount, total: sat.total })}
+              value={noParent === null ? '—' : <AnimatedNumber value={noParent} />}
+              sub={t('dash.satisfy.sub')}
               icon={<IconLink size={18} />}
-              accent={sat.openCount > 0 ? 'rose' : 'emerald'}
+              accent={noParent > 0 ? 'rose' : noParent === 0 ? 'emerald' : undefined}
             />
           </KpiLink>
         </div>
@@ -246,21 +260,19 @@ function DashboardDetails({ onNavigate, children }) {
     coverage: (
       <>
         {/* Kapsam skoru + uyari */}
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-          <div className="card flex flex-col items-center justify-center gap-3 p-6">
-            <div className="flex items-center gap-2 text-sm font-bold text-slate-700 dark:text-slate-200">
-              <IconTarget size={18} /> {t('dash.scoreTitle')}
+        <div className="grid grid-cols-1 gap-x-6 gap-y-4 lg:grid-cols-3">
+          <div className="card flex flex-col items-center justify-center gap-3 p-4">
+            <div className="flex items-center gap-2 text-sm font-bold text-ui-text">
+              {t('dash.scoreTitle')}
             </div>
             <ScoreRing score={cov.score} />
-            <p className="text-center text-xs text-slate-500 dark:text-slate-400">
-              {t('dash.scoreDesc')}
-            </p>
+            <p className="text-center text-xs text-ui-text-2">{t('dash.scoreDesc')}</p>
           </div>
 
-          <div className="card p-6 lg:col-span-2">
+          <div className="card p-4 lg:col-span-2">
             <div className="mb-4 flex items-center justify-between">
-              <h3 className="flex items-center gap-2 text-sm font-bold text-slate-700 dark:text-slate-200">
-                <IconAlert size={18} className="text-rose-500" /> {t('dash.critTitle')}
+              <h3 className="flex items-center gap-2 text-sm font-bold text-ui-text">
+                {t('dash.critTitle')}
               </h3>
               {/* V6: testsiz gereksinimler Bağ matrisinin Doğrulama Matrisi görünümünde, "Testi yok" süzgeciyle. */}
               <button
@@ -272,7 +284,7 @@ function DashboardDetails({ onNavigate, children }) {
               </button>
             </div>
 
-            {cov.uncovered.length === 0 ? (
+            {noTest === null ? null : noTest === 0 ? (
               <div className="flex h-40 flex-col items-center justify-center gap-2 rounded-lg bg-emerald-50 text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-300">
                 <IconShield size={28} />
                 <p className="font-semibold">
@@ -280,28 +292,32 @@ function DashboardDetails({ onNavigate, children }) {
                 </p>
               </div>
             ) : (
-              <ul className="space-y-2">
-                {cov.uncovered.slice(0, 5).map((r) => (
-                  <li
-                    key={r.id}
-                    className="flex items-center justify-between gap-3 rounded-lg border border-rose-100 bg-rose-50/60 px-3 py-2 dark:border-rose-900/40 dark:bg-rose-950/20"
-                  >
-                    <div className="flex min-w-0 items-center gap-2.5">
-                      <span className="font-mono text-xs font-bold text-rose-600 dark:text-rose-400">
-                        {r.text_id}
-                      </span>
-                      <span className="truncate text-sm text-slate-700 dark:text-slate-200">
-                        {getDisplayLabel(r).text}
-                      </span>
-                    </div>
-                    <span className="shrink-0 rounded bg-rose-600 px-1.5 py-0.5 text-xs font-bold text-white">
-                      {r.dal_level}
-                    </span>
-                  </li>
-                ))}
-                {cov.uncovered.length > 5 && (
-                  <li className="pt-1 text-center text-xs text-slate-500 dark:text-slate-400">
-                    {t('dash.moreCrit', { n: cov.uncovered.length - 5 })}
+              <ul>
+                {untested.data
+                  .map((row) => ({ row, r: byId.get(row.itemId) }))
+                  .map(({ row, r }) => (
+                    <li
+                      key={row.rowKey}
+                      className="flex min-h-10 items-center justify-between gap-3 border-b border-ui-line py-1.5"
+                    >
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <span className="whitespace-nowrap font-mono text-xs font-semibold text-ui-accent-soft-fg">
+                          {row.cells['item.id']}
+                        </span>
+                        <span className="truncate text-sm text-ui-text">
+                          {r ? getDisplayLabel(r).text : row.cells['item.title']}
+                        </span>
+                      </div>
+                      {r?.dal_level && (
+                        <span className="shrink-0 text-xs font-semibold text-ui-text-2">
+                          {r.dal_level}
+                        </span>
+                      )}
+                    </li>
+                  ))}
+                {noTest > untested.data.length && (
+                  <li className="pt-1 text-center text-xs text-ui-text-2">
+                    {t('dash.moreCrit', { n: noTest - untested.data.length })}
                   </li>
                 )}
               </ul>
@@ -313,43 +329,44 @@ function DashboardDetails({ onNavigate, children }) {
     traceability: (
       <>
         {/* Satisfy (ust izlenebilirlik) acigi paneli */}
-        <div className="card p-6">
+        <div className="card p-4">
           <div className="mb-1 flex items-center gap-2">
-            <IconLink size={18} className="text-brand-500" />
-            <h3 className="text-sm font-bold text-slate-700 dark:text-slate-200">
-              {t('dash.satisfyTitle')}
-            </h3>
+            <h3 className="text-sm font-bold text-ui-text">{t('dash.satisfyTitle')}</h3>
           </div>
-          <p className="mb-4 text-xs text-slate-500 dark:text-slate-400">{t('dash.satisfyDesc')}</p>
+          <p className="mb-4 text-xs text-ui-text-2">{t('dash.satisfyDesc')}</p>
 
-          {sat.open.length === 0 ? (
+          {noParent === null ? null : noParent === 0 ? (
             <div className="flex h-28 flex-col items-center justify-center gap-2 rounded-lg bg-emerald-50 text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-300">
               <IconShield size={26} />
               <p className="font-semibold">{t('dash.allSatisfied')}</p>
             </div>
           ) : (
-            <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              {sat.open.slice(0, 8).map((r) => (
-                <li
-                  key={r.id}
-                  className="flex items-center justify-between gap-3 rounded-lg border border-rose-100 bg-rose-50/60 px-3 py-2 dark:border-rose-900/40 dark:bg-rose-950/20"
-                >
-                  <div className="flex min-w-0 items-center gap-2.5">
-                    <span className="font-mono text-xs font-bold text-rose-600 dark:text-rose-400">
-                      {r.text_id}
-                    </span>
-                    <span className="truncate text-sm text-slate-700 dark:text-slate-200">
-                      {getDisplayLabel(r).text}
-                    </span>
-                  </div>
-                  <span className="shrink-0 rounded bg-rose-600 px-1.5 py-0.5 text-xs font-bold text-white">
-                    {r.dal_level}
-                  </span>
-                </li>
-              ))}
-              {sat.open.length > 8 && (
-                <li className="col-span-full pt-1 text-center text-xs text-slate-500 dark:text-slate-400">
-                  {t('dash.moreSat', { n: sat.open.length - 8 })}
+            <ul className="grid grid-cols-1 gap-x-6 sm:grid-cols-2">
+              {orphans.data
+                .map((row) => ({ row, r: byId.get(row.itemId) }))
+                .map(({ row, r }) => (
+                  <li
+                    key={row.rowKey}
+                    className="flex min-h-10 items-center justify-between gap-3 border-b border-ui-line py-1.5"
+                  >
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <span className="whitespace-nowrap font-mono text-xs font-semibold text-ui-accent-soft-fg">
+                        {row.cells['item.id']}
+                      </span>
+                      <span className="truncate text-sm text-ui-text">
+                        {r ? getDisplayLabel(r).text : row.cells['item.title']}
+                      </span>
+                    </div>
+                    {r?.dal_level && (
+                      <span className="shrink-0 text-xs font-semibold text-ui-text-2">
+                        {r.dal_level}
+                      </span>
+                    )}
+                  </li>
+                ))}
+              {orphans.data.length > 0 && noParent > orphans.data.length && (
+                <li className="col-span-full pt-1 text-center text-xs text-ui-text-2">
+                  {t('dash.moreSat', { n: noParent - orphans.data.length })}
                 </li>
               )}
             </ul>
@@ -360,7 +377,7 @@ function DashboardDetails({ onNavigate, children }) {
     distributions: (
       <>
         {/* Kirilim cubuklari */}
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <div className="grid grid-cols-1 gap-x-6 gap-y-4 lg:grid-cols-2">
           <BreakdownBar
             title={t('dash.byVerification')}
             data={byVerification}
@@ -372,7 +389,7 @@ function DashboardDetails({ onNavigate, children }) {
             colorMap={testStatusBar}
           />
         </div>
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <div className="grid grid-cols-1 gap-x-6 gap-y-4 lg:grid-cols-2">
           <BreakdownBar title={t('dash.byDal')} data={byDal} colorMap={DAL_BAR} />
           <BreakdownBar title={t('dash.byCategory')} data={byCategory} colorMap={CATEGORY_BAR} />
         </div>
@@ -381,7 +398,7 @@ function DashboardDetails({ onNavigate, children }) {
     policy: (
       <>
         {/* Hiyerarsi tutarliligi + proje onay politikasi: salt okunur ozet; duzenleme Proje ayarlari'nda (2b-3, Y-7) */}
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <div className="grid grid-cols-1 gap-x-6 gap-y-4 lg:grid-cols-2">
           <HierarchyCheckSummary onNavigate={onNavigate} />
           <ApprovalPolicySummary onNavigate={onNavigate} />
         </div>
@@ -390,28 +407,24 @@ function DashboardDetails({ onNavigate, children }) {
     activity: (
       <>
         {/* Son aktiviteler */}
-        <div className="card p-5">
-          <h3 className="mb-3 text-sm font-bold text-slate-700 dark:text-slate-200">
-            {t('dash.recent')}
-          </h3>
-          <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+        <div className="card p-4">
+          <h3 className="mb-3 text-sm font-bold text-ui-text">{t('dash.recent')}</h3>
+          <ul className="divide-y divide-ui-line">
             {recentAudit.map((e) => (
               <li key={e.id} className="flex items-center justify-between gap-3 py-2.5 text-sm">
                 <div className="flex min-w-0 items-center gap-2.5">
-                  <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-xs font-bold text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+                  <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-xs font-bold text-slate-500 dark:bg-slate-800 dark:text-ui-text-2">
                     {actionLabel(e.action, t)}
                   </span>
-                  <span className="truncate text-slate-700 dark:text-slate-200">
-                    {auditText(e.message, t, lang)}
-                  </span>
+                  <span className="truncate text-ui-text">{auditText(e.message, t, lang)}</span>
                 </div>
-                <span className="shrink-0 text-xs text-slate-400">
+                <span className="shrink-0 text-xs text-ui-text-2">
                   {formatDateTime(e.createdAt)}
                 </span>
               </li>
             ))}
             {recentAudit.length === 0 && (
-              <li className="py-3 text-sm text-slate-400">{t('dash.noActivity')}</li>
+              <li className="py-3 text-sm text-ui-text-2">{t('dash.noActivity')}</li>
             )}
           </ul>
         </div>

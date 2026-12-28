@@ -4,12 +4,13 @@
 //  ya da null (boş tuval: bırakmak vazgeçmektir).
 //    - Kartın orta bölümü: kartın SON çocuğu olur.
 //    - Kartın sol / sağ şeridi ya da iki kardeş kart arasındaki boşluk: kardeşler arasına sıralanır.
+//      Satır sonunun arkası ile sonraki satır başının önü aynı sıradır.
 //    - Geçersiz: kendisi ('self'), kendi alt dalı ('descendant'), derinlik sınırı ('depth'),
 //      sunucuya henüz yazılmamış kalem ('pending').
 //  index: hedef üstün çocuk listesinde, sürüklenen kalem ÇIKARILDIKTAN sonraki sıra
 //  (POST /components/:id/move gövdesi).
 // ============================================================================
-import { CARD_H, H_GAP, NODE_W, ROW_H } from './treeLayout.js'
+import { H_GAP, V_GAP } from './treeLayout.js'
 import { MAX_DEPTH, childrenOf, descendantIds, parentIdOf, subtreeHeight } from './treeModel.js'
 
 /** Kartın sol / sağ kenarından bu oran kadarı "araya koy" bölgesidir. */
@@ -21,11 +22,12 @@ export const isPendingId = (id) => String(id || '').startsWith('tmp-')
 
 /** Satırdaki kart, işaretçinin solunda / altında / sağında. */
 function rowHit(layout, pt) {
-  const depth = Math.floor(pt.y / ROW_H) + 1
-  const ids = layout.rows?.get(depth)
+  const rowH = layout.cardH + V_GAP
+  const row = Math.floor(pt.y / rowH) + 1
+  const ids = layout.rows?.get(row)
   if (!ids || !ids.length) return null
-  const top = (depth - 1) * ROW_H
-  if (pt.y < top || pt.y > top + CARD_H) return null
+  const top = (row - 1) * rowH
+  if (pt.y < top || pt.y > top + layout.cardH) return null
   // Satır soldan sağa sıralı: ikili arama.
   let lo = 0
   let hi = ids.length - 1
@@ -33,7 +35,7 @@ function rowHit(layout, pt) {
     const mid = (lo + hi) >> 1
     const n = layout.nodes.get(ids[mid])
     if (pt.x < n.x) hi = mid - 1
-    else if (pt.x > n.x + NODE_W) lo = mid + 1
+    else if (pt.x > n.x + n.w) lo = mid + 1
     else return { on: ids[mid] }
   }
   return { left: hi >= 0 ? ids[hi] : null, right: lo < ids.length ? ids[lo] : null }
@@ -56,13 +58,13 @@ export function resolveDrop({ point, layout, index, dragId, maxDepth = MAX_DEPTH
   if (hit.on) {
     targetId = hit.on
     const n = layout.nodes.get(targetId)
-    const rel = (point.x - n.x) / NODE_W
+    const rel = (point.x - n.x) / n.w
     kind = rel < EDGE_ZONE ? 'before' : rel > 1 - EDGE_ZONE ? 'after' : 'child'
   } else {
     const { left, right } = hit
     const ln = left ? layout.nodes.get(left) : null
     const rn = right ? layout.nodes.get(right) : null
-    const dl = ln ? point.x - (ln.x + NODE_W) : Infinity
+    const dl = ln ? point.x - (ln.x + ln.w) : Infinity
     const dr = rn ? rn.x - point.x : Infinity
     const sameParent =
       ln && rn && parentIdOf(index, left) === parentIdOf(index, right) && dl + dr <= H_GAP * 3
@@ -122,7 +124,7 @@ export function insertionMarker(layout, index, drop) {
   if (!drop || (drop.kind !== 'before' && drop.kind !== 'after')) return null
   const n = layout.nodes.get(drop.targetId)
   if (!n) return null
-  const row = layout.rows.get(n.depth) || []
+  const row = layout.rows.get(n.row) || []
   const i = row.indexOf(drop.targetId)
   const pid = parentIdOf(index, drop.targetId)
   const sib = (j) => (j >= 0 && j < row.length && parentIdOf(index, row[j]) === pid ? row[j] : null)
@@ -130,7 +132,6 @@ export function insertionMarker(layout, index, drop) {
   const right = drop.kind === 'before' ? drop.targetId : sib(i + 1)
   const ln = left ? layout.nodes.get(left) : null
   const rn = right ? layout.nodes.get(right) : null
-  const x =
-    ln && rn ? (ln.x + NODE_W + rn.x) / 2 : ln ? ln.x + NODE_W + H_GAP / 2 : rn.x - H_GAP / 2
-  return { x, y: n.y, h: CARD_H, left, right }
+  const x = ln && rn ? (ln.x + ln.w + rn.x) / 2 : ln ? ln.x + ln.w + H_GAP / 2 : rn.x - H_GAP / 2
+  return { x, y: n.y, h: n.h, left, right }
 }

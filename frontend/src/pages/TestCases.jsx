@@ -38,6 +38,7 @@ import DuplicateDialog from '../components/common/DuplicateDialog.jsx'
 import ViewExcelMenu from '../components/common/ViewExcelMenu.jsx'
 import DocScopeBar from '../components/common/DocScopeBar.jsx'
 import { useDocumentScope } from '../hooks/useDocumentScope.js'
+import { ownerBlockOf } from '../utils/docTable.js'
 import UndoToast from '../components/common/UndoToast.jsx'
 import { useItemDeepLink } from '../hooks/useItemDeepLink.js'
 import { copyItemLink } from '../utils/routes.js'
@@ -199,6 +200,7 @@ export default function TestCases({
   const canFields = can('manage_fields')
   const canEditRow = () => can('write', comp)
   const canDeleteRow = () => can('delete', comp)
+  const ownerBlockFor = (r) => ownerBlockOf(dscope.placementFor(r), currentUser?.id, t)
   const canLinksRow = () => can('link_verifies', comp)
   // Koşum onaylı (kilitli) testte de yapılır; izin testin tipine göredir.
   const canRunRow = useCallback((r) => can('execute_test', componentKeyOf('test', r.type)), [can])
@@ -429,6 +431,7 @@ export default function TestCases({
         onCopyLink={(r) => copyItemLink(r.id)}
         canEdit={can('write', comp) && !viewRowLive.locked}
         onEdit={openEdit}
+        ownerBlock={ownerBlockFor(viewRowLive)}
         linkKind="test"
         canManageLinks={canLinksRow()}
         onOpenLinked={(item) => setLinkedRow(item.node)}
@@ -445,6 +448,7 @@ export default function TestCases({
             label: viewRowLive.locked ? t('tbl.lockedAction') : t('tbl.delete'),
             danger: true,
             disabled: Boolean(viewRowLive.locked),
+            closedBy: 'edit',
             onSelect: () => handleDelete(viewRowLive),
           },
         ].filter(Boolean)}
@@ -455,17 +459,24 @@ export default function TestCases({
   const anyEditable = editableRows.length > 0
   const lockedCount = selectedRows.length - editableRows.length
   const canChange = canEditRow() && anyEditable
+  const ownerOnlyNote =
+    canDeleteRow() && editableRows.some(ownerBlockFor) ? t('tbl.ownerOnlyBulk') : ''
   const bulkBlock = (
     <>
       <BulkActionBar
         count={sel.count}
         onRun={runnableRows.length ? startBatch : undefined}
         note={
-          lockedCount && (canEditRow() || canDeleteRow() || canLinksRow() || canAdd)
-            ? t('tf.batch.lockedSkipped', { n: lockedCount })
-            : null
+          [
+            lockedCount &&
+              (canEditRow() || canDeleteRow() || canLinksRow() || canAdd) &&
+              t('tf.batch.lockedSkipped', { n: lockedCount }),
+            ownerOnlyNote,
+          ]
+            .filter(Boolean)
+            .join(' ') || null
         }
-        onDelete={canDeleteRow() && anyEditable ? handleBulkDelete : undefined}
+        onDelete={canDeleteRow() && anyEditable && !ownerOnlyNote ? handleBulkDelete : undefined}
         onLink={canLinksRow() && anyEditable ? () => setBulkLinkOpen(true) : undefined}
         onAssign={canChange ? () => setBulkAssignOpen(true) : undefined}
         onEdit={canChange ? () => setBulkEditOpen(true) : undefined}
@@ -542,6 +553,7 @@ export default function TestCases({
         onManageLinks={panelMode ? undefined : setLinkTarget}
         canEditRow={canEditRow}
         canDeleteRow={canDeleteRow}
+        ownerBlockFor={ownerBlockFor}
         canManageLinksRow={canLinksRow}
         showApproval
         // Onay belge düzeyindedir (07-belge-onayi §5.2): tablo yalnız onay durumunu gösterir.
@@ -646,6 +658,7 @@ export default function TestCases({
         row={viewRowLive}
         onImpact={setImpactRow}
         canWrite={can('write', comp)}
+        ownerBlock={ownerBlockFor(viewRowLive)}
         onClose={() => setViewRow(null)}
         onSaveDescription={saveDescription}
         statusLabel={t('tbl.th.testResult')}
@@ -692,7 +705,7 @@ export default function TestCases({
     <div className={panelMode ? 'flex h-full min-h-0 flex-col' : 'space-y-4'}>
       {panelMode ? (
         <>
-          <div className="space-y-2.5 px-4 pb-2 pt-3 sm:px-5">
+          <div className="gx-list-head space-y-2.5 px-4 pb-2 pt-3 sm:px-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <div className="flex items-center gap-2">
@@ -733,7 +746,7 @@ export default function TestCases({
                   </button>
                 )}
                 {canAdd && (
-                  <button onClick={openCreate} className="btn-primary">
+                  <button data-icon-only="" onClick={openCreate} className="btn-primary">
                     <IconPlus size={18} /> {pageAddLabel(t, cfg.key)}
                   </button>
                 )}
@@ -782,6 +795,7 @@ export default function TestCases({
                 onSave={vw.update}
                 onSaveAs={vw.saveAs}
                 onMakeDefault={vw.makeDefault}
+                onRename={vw.rename}
                 onDelete={vw.remove}
                 canShare={isProjectLead}
               />
@@ -794,7 +808,7 @@ export default function TestCases({
             resizeLabel={t('shell.panel.resize')}
           >
             <div className="flex h-full min-h-0 flex-col">
-              <div className="space-y-2 px-4 sm:px-5">{bulkBlock}</div>
+              <div className="gx-list-note space-y-2 px-4 sm:px-5">{bulkBlock}</div>
               <div ref={tq.tableRef} className="min-h-0 flex-1 border-t border-ui-line">
                 {tableBlock}
               </div>
@@ -871,6 +885,7 @@ export default function TestCases({
               onSave={vw.update}
               onSaveAs={vw.saveAs}
               onMakeDefault={vw.makeDefault}
+              onRename={vw.rename}
               onDelete={vw.remove}
               canShare={isProjectLead}
             />

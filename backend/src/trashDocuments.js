@@ -281,7 +281,7 @@ export async function archiveDocument(tx, req, ctx) {
   const n = await tx.$executeRaw`INSERT INTO "TrashArchive" (id, "projectId", kind, "originalId", title,
     code, "clearanceLevel", "deletedBy", "deletedByName", "deleteReason", payload)
     VALUES (${archiveId}, ${pid}, 'document', ${id}, ${doc.title}, ${doc.code}, ${highest},
-      ${actor}, ${name}, ${reason}, ${JSON.stringify(payload)}::jsonb)`;
+      ${actor}, ${name}, ${reason ?? ''}, ${JSON.stringify(payload)}::jsonb)`;
   if (n !== 1) throw conflict();
   await withParentResyncTx(tx, id, () => tx.document.delete({ where: { id, projectId: pid } }));
   if (payload.removeType) {

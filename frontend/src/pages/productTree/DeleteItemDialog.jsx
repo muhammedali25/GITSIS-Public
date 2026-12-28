@@ -68,7 +68,13 @@ export default function DeleteItemDialog({ tree, open, itemId, onClose, onDelete
       title={t('ptp.del.title')}
       itemLabel={item ? [item.partNo, item.name].filter(Boolean).join(' · ') : ''}
       warning={warning}
-      hint={t('ptp.del.reasonHint')}
+      hint={
+        tree.canArrange
+          ? t('lang.code') === 'en'
+            ? 'You can restore this branch from Deleted Parts.'
+            : 'Bu dalı Silinen Parçalar bölümünden geri alabilirsiniz.'
+          : t('ptp.del.reasonHint')
+      }
       confirmLabel={t('ptp.delete')}
       confirmDisabled={!item || !impact || impact.itemId !== itemId || failed}
       onConfirm={async (reason) => {

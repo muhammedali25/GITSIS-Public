@@ -67,6 +67,11 @@ export const BADGE_VOCAB = {
       glyph: '◐',
       labelKey: TEST_VERIFICATION_LABEL_KEY[TEST_VERIFICATION.STALE],
     },
+    [TEST_VERIFICATION.PROVISIONAL]: {
+      tone: 'warn',
+      glyph: '◷',
+      labelKey: TEST_VERIFICATION_LABEL_KEY[TEST_VERIFICATION.PROVISIONAL],
+    },
   },
   // Yaşam döngüsü / onay durumu (depolanan değer: Draft, In Review, Approved, Rejected).
   lifecycle: {

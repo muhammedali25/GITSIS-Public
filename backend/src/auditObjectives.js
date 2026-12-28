@@ -50,7 +50,7 @@ import { effectiveHazardSettings } from './hazards.js';
 export const CHECK_KINDS = {
   upward_trace: {
     label: 'Yukarı izlenebilirlik kapsamı',
-    hint: 'Kullanıcı seviyesi dışındaki her gereksinimin ağaç bağıyla bir üst gereksinimi var.',
+    hint: 'Kullanıcı seviyesi dışındaki her gereksinimin ağaç bağlantısıyla bir üst gereksinimi var.',
   },
   downward_trace: {
     label: 'Aşağı izlenebilirlik',
@@ -69,7 +69,7 @@ export const CHECK_KINDS = {
     label: 'Açık engelleyici / önemli bulgu',
     hint: 'Paket anında açık engelleyici ya da önemli gözden geçirme bulgusu yok (canlı).',
   },
-  open_suspects: { label: 'Açık şüpheli bağ', hint: 'Baseline anında şüpheli işaretli bağ yok.' },
+  open_suspects: { label: 'Açık şüpheli bağlantı', hint: 'Baseline anında şüpheli işaretli bağlantı yok.' },
   open_tbd: { label: 'Açık TBD', hint: 'Baseline’daki metinlerde belirlenmemiş (TBD) ifade yok.' },
   signatures_complete: {
     label: 'İmzaların tamlığı',

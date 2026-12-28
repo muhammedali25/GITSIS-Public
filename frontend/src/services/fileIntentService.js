@@ -1,6 +1,7 @@
 import * as api from './apiClient.js'
 import { invalidateReads } from '../utils/readCache.js'
 import { invalidateDocumentScope } from '../hooks/useDocumentScope.js'
+import { corruptText, isCorruptError } from '../utils/corruptFile.js'
 
 const links = (pid, docId) =>
   `/projects/${encodeURIComponent(pid)}/spec-documents/${encodeURIComponent(docId)}/file-links`
@@ -30,8 +31,9 @@ export const inlineImage = (name) => /\.(png|jpe?g)$/i.test(name || '')
 export const scanImage = (name) => /\.(png|jpe?g|tiff?)$/i.test(name || '')
 export const spreadsheet = (name) => /\.xlsx?$/i.test(name || '')
 
-export function fileError(t, error) {
+export function fileError(t, error, fileName) {
   const code = error?.code || error?.data?.code
+  if (fileName && isCorruptError(error)) return corruptText(t, fileName)
   if (code === 'DOCUMENT_TOO_LARGE') return t('fileIntent.nodeLimit')
   if (error?.status === 415) return t('fileIntent.formatError')
   if (['ATTACHMENT_EXISTS', 'UNIQUE_VIOLATION', 'DOCUMENT_LINK_EXISTS'].includes(code))

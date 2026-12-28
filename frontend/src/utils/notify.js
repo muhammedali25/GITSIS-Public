@@ -6,9 +6,10 @@ export const NOTICE_EVENT = 'gitsis:notice'
 // apiClient basarisiz her istek icin yayar: { requestId, status, code }.
 export const API_ERROR_EVENT = 'gitsis:api-error'
 
-// kind: 'error' | 'success' | 'info'; params: i18n {placeholder} degerleri.
+// kind: 'error' | 'warning' | 'success' | 'info'; params: i18n {placeholder} degerleri.
 // Onay işareti (✓) yalnız onay/kaydetme tarzı bildirimlerde: anahtar bu desene uyarsa ya da
 // `opts.check` true ise gösterilir; `opts.check === false` her zaman kapatır.
+// `opts.action`: { labelKey, onClick } verilirse iletinin altında tek bağlantı çizilir (ör. Geri al).
 const CHECK_KEY = /(^|\.)(saved|approved|created)$|^ap\./
 // Hesap kilidi (oturum yenileme 423): kilit süresince her isteğin aynı hata bildirimi bastırılır;
 // kullanıcı tek bir açıklayıcı bildirim görür (apiClient.doRefresh).
@@ -23,7 +24,9 @@ const isMuted = (kind, params) =>
 export function emitNotice(key, kind = 'error', params = undefined, opts = undefined) {
   if (isMuted(kind, params)) return
   const check = opts?.check ?? CHECK_KEY.test(String(key))
-  window.dispatchEvent(new CustomEvent(NOTICE_EVENT, { detail: { key, kind, params, check } }))
+  const detail = { key, kind, params, check }
+  if (opts?.action) detail.action = opts.action
+  window.dispatchEvent(new CustomEvent(NOTICE_EVENT, { detail }))
 }
 
 /**

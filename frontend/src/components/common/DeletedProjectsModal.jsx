@@ -9,6 +9,7 @@ import Modal from './Modal.jsx'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { listProjectDeletions } from '../../services/dataService.js'
 import { formatDateTime } from '../../utils/format.js'
+import { windowTitle } from '../../utils/uiHeading.js'
 
 export default function DeletedProjectsModal({ open, onClose }) {
   const { t } = useLang()
@@ -37,7 +38,12 @@ export default function DeletedProjectsModal({ open, onClose }) {
   }, [open, t])
 
   return (
-    <Modal open={open} onClose={onClose} title={t('proj.deletedLog')} maxWidth="max-w-2xl">
+    <Modal
+      open={open}
+      onClose={onClose}
+      title={windowTitle(t('proj.deletedLog'))}
+      maxWidth="max-w-2xl"
+    >
       <div className="space-y-2">
         {loading && (
           <div className="flex justify-center py-8">

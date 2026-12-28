@@ -7,7 +7,7 @@
 import { useLang } from '../../context/LanguageContext.jsx'
 import { Badge } from '../ui/index.js'
 import ImpactFlags from './ImpactFlags.jsx'
-import { nodeIndex, nodeTypeText, reasonSentence } from './impactUtils.js'
+import { directionCount, nodeIndex, nodeTypeText, reasonSentence } from './impactUtils.js'
 import { FollowButton, FollowPanel, followable, useFollow } from './VerificationFollow.jsx'
 
 function Edge({ node, lang, dir }) {
@@ -123,11 +123,13 @@ function Hidden({ n }) {
 /** Yukarı yönde çocuklar (daha uzak üstler) ÖNCE, düğüm sonra çizilir: en uzak üstte. */
 function Branch({ tn, dir, idx, lang, onOpen, projectId }) {
   const node = idx.get(tn.key)
+  // The tree spans all pages. Only redactedHops denotes an inaccessible record.
+  if (!node) return null
   const kids = tn.children || []
   const body = (
     <div className="space-y-1">
-      {node && <Edge node={node} lang={lang} dir={dir} />}
-      {node ? <Card node={node} onOpen={onOpen} projectId={projectId} /> : <Hidden n={1} />}
+      <Edge node={node} lang={lang} dir={dir} />
+      <Card node={node} onOpen={onOpen} projectId={projectId} />
       {tn.redactedHops > 0 && <Hidden n={tn.redactedHops} />}
     </div>
   )
@@ -170,7 +172,7 @@ function Section({ id, title, count, empty, children }) {
         id={`impact-sec-${id}`}
         className="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-ui-text-3"
       >
-        {title} <span className="tabular-nums">({count})</span>
+        {title} <span className="tabular-nums">({count ?? '—'})</span>
       </h3>
       {count === 0 ? <p className="text-[13px] text-ui-text-3">{empty}</p> : children}
     </section>
@@ -182,13 +184,24 @@ export default function ImpactChain({ data, onOpen, projectId }) {
   const idx = nodeIndex(data)
   const tree = data?.tree || { up: [], down: [], side: [] }
   const origin = (data?.origins || [])[0]
-  const count = (dir) => (data?.nodes || []).filter((n) => n.direction === dir).length
+  const count = (dir) => directionCount(data, dir)
+  const empty = (dir) =>
+    data?.redacted?.[dir] ? t('ie.effect.noVisible') : t(`ie.chain.${dir}None`)
+  const pending = (dir) =>
+    count(dir) !== 0 &&
+    !(tree[dir] || []).some((tn) => idx.has(tn.key)) &&
+    (data.nextOffset != null || data.treeTruncated) && (
+      <p className="text-[13px] text-ui-text-3">
+        {t(data.nextOffset != null ? 'ie.effect.pending' : 'ie.truncatedTree')}
+      </p>
+    )
   const showUp = data?.direction !== 'down'
   const showDown = data?.direction !== 'up'
   return (
     <div data-testid="impact-chain" className="mx-auto max-w-4xl space-y-4">
       {showUp && (
-        <Section id="up" title={t('ie.chain.up')} count={count('up')} empty={t('ie.chain.upNone')}>
+        <Section id="up" title={t('ie.chain.up')} count={count('up')} empty={empty('up')}>
+          {pending('up')}
           <div className="space-y-2">
             {(tree.up || []).map((tn) => (
               <Branch
@@ -223,12 +236,8 @@ export default function ImpactChain({ data, onOpen, projectId }) {
         </div>
       )}
       {showDown && (
-        <Section
-          id="down"
-          title={t('ie.chain.down')}
-          count={count('down')}
-          empty={t('ie.chain.downNone')}
-        >
+        <Section id="down" title={t('ie.chain.down')} count={count('down')} empty={empty('down')}>
+          {pending('down')}
           <div className="space-y-2">
             {(tree.down || []).map((tn) => (
               <Branch
@@ -246,6 +255,7 @@ export default function ImpactChain({ data, onOpen, projectId }) {
       )}
       {count('side') > 0 && (
         <Section id="side" title={t('ie.chain.side')} count={count('side')} empty="">
+          {pending('side')}
           <div className="space-y-2">
             {(tree.side || []).map((tn) => (
               <Branch

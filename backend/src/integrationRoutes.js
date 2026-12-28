@@ -162,7 +162,7 @@ export function normalizeMapping(raw) {
     out.requirementTypes = {};
     for (const [t, id] of Object.entries(raw.requirementTypes)) {
       if (!model.typesOf('requirement').includes(t))
-        throw bad(`Bilinmeyen gereksinim tipi: ${t.slice(0, 60)}.`, 400, 'INVALID_MAPPING');
+        throw bad(`Bilinmeyen gereksinim türü: ${t.slice(0, 60)}.`, 400, 'INVALID_MAPPING');
       out.requirementTypes[t] = extId(id, 'Dış tip kimliği');
     }
   }
@@ -526,7 +526,7 @@ export function integrationProjectRouter({ adapters = INTEGRATION_ADAPTERS } = {
         if (used[0].n) {
           const visible = await visibleLinkCount(tx, req, pid, { bindingId: cur.id });
           throw bad(
-            'Bağlamanın dış bağları var; önce bağları kaldırın ya da bağlamayı pasifleştirin.',
+            'Bağlamanın dış bağlantıları var; önce bağlantıları kaldırın ya da bağlamayı pasifleştirin.',
             409,
             'BINDING_IN_USE',
             { links: visible, hiddenLinks: used[0].n > visible },
@@ -857,7 +857,7 @@ export function integrationProjectRouter({ adapters = INTEGRATION_ADAPTERS } = {
       const pid = req.params.pid;
       const reason = reasonOf(req, 'Gerekçe');
       const l = await prisma.externalLink.findFirst({ where: { id: String(req.params.id), projectId: pid } });
-      if (!l) throw bad('Dış bağ bulunamadı.', 404, 'NOT_FOUND');
+      if (!l) throw bad('Dış bağlantı bulunamadı.', 404, 'NOT_FOUND');
       const ent = await resolveEntity(req, pid, l.entityType, l.entityId, { write: true });
       await projectTx(pid, async (tx) => {
         // Dis cagrisi suren (kirasi gecerli) is varken bag kaldirilmaz: olusan dis kayit yetim kalir.
@@ -867,7 +867,7 @@ export function integrationProjectRouter({ adapters = INTEGRATION_ADAPTERS } = {
         });
         if (running)
           throw bad(
-            'Bu bağ için dış sistemde süren bir iş var; iş bitince yeniden deneyin.',
+            'Bu bağlantı için dış sistemde süren bir iş var; iş bitince yeniden deneyin.',
             409,
             'INTEGRATION_JOB_RUNNING',
           );
@@ -886,7 +886,7 @@ export function integrationProjectRouter({ adapters = INTEGRATION_ADAPTERS } = {
           actor: actorOf(req),
           reason,
           oldValue: auditValue({ externalId: l.externalId, endpointId: l.endpointId }),
-          message: `Dış bağ kaldırıldı: ${ent.code} ↔ #${l.externalId || '?'} (dış kayıt silinmedi).`,
+          message: `Dış bağlantı kaldırıldı: ${ent.code} ↔ #${l.externalId || '?'} (dış kayıt silinmedi).`,
         });
       });
       res.json({ ok: true });

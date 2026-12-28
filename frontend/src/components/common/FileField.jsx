@@ -21,6 +21,7 @@ function FileLabel({ file, lang }) {
 
 export default function FileField({
   accept,
+  selectedFiles,
   onChange,
   ariaLabel,
   testId,
@@ -30,7 +31,8 @@ export default function FileField({
   className = '',
 }) {
   const { lang, t } = useLang()
-  const [files, setFiles] = useState([])
+  const [picked, setFiles] = useState([])
+  const files = selectedFiles ?? picked
   const [expanded, setExpanded] = useState(false)
   const listId = useId()
   return (

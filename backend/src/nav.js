@@ -139,7 +139,7 @@ export async function deleteGroup(prisma, projectId, groupId) {
 export async function createItem(prisma, projectId, { groupId, pageKey, label, fieldFilter, typeFilter }) {
   if (!isValidPageKey(pageKey)) throw bad('Sayfa tipi geçersiz.', 'INVALID_FIELD');
   const cleanTypeFilter = typeFilter?.trim() || null;
-  if (!isValidTypeFilter(pageKey, cleanTypeFilter)) throw bad('Tip filtresi geçersiz.', 'INVALID_FIELD');
+  if (!isValidTypeFilter(pageKey, cleanTypeFilter)) throw bad('Tip süzgeci geçersiz.', 'INVALID_FIELD');
   return prisma.$transaction(async (tx) => {
     await materializeDefaults(tx, projectId);
     if (groupId) {
@@ -183,7 +183,7 @@ export async function updateItem(prisma, projectId, itemId, data) {
     }
     if (data.typeFilter !== undefined) {
       const cleanTypeFilter = String(data.typeFilter ?? '').trim() || null;
-      if (!isValidTypeFilter(item.pageKey, cleanTypeFilter)) throw bad('Tip filtresi geçersiz.', 'INVALID_FIELD');
+      if (!isValidTypeFilter(item.pageKey, cleanTypeFilter)) throw bad('Tip süzgeci geçersiz.', 'INVALID_FIELD');
       patch.typeFilter = cleanTypeFilter;
     }
     return tx.navItem.update({ where: { id: itemId }, data: patch });

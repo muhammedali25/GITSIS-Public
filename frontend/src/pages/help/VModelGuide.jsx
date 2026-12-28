@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useLang } from '../../context/LanguageContext.jsx'
+import HeadingHelp from '../../components/common/HeadingHelp.jsx'
 import { IconArrowLeft, IconArrowRight, IconClose } from '../../components/common/Icons.jsx'
 import GuideScene, { label, phases, steps } from './GuideScene.jsx'
 import './vModelGuide.css'
@@ -100,11 +101,11 @@ export default function VModelGuide({ onNavigate }) {
 
   const content = (
     <article className="vmg" ref={panel} aria-labelledby={titleId} data-testid="v-model-guide">
-      <header className="gx-page-bar">
-        <div>
+      <header>
+        <HeadingHelp title={t('vmg.title')} help={t('vmg.hint')}>
           <h2 id={titleId}>{t('vmg.title')}</h2>
-          <p>{t('vmg.hint')}</p>
-        </div>
+        </HeadingHelp>
+        <p>{t('vmg.audience')}</p>
         <div className="vmg-tools">
           <button
             type="button"
@@ -148,6 +149,7 @@ export default function VModelGuide({ onNavigate }) {
           <button
             type="button"
             ref={expanded ? undefined : fullscreenButton}
+            data-icon-only=""
             onClick={() => {
               setPreview(null)
               setExpanded(!expanded)

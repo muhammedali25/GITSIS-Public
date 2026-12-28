@@ -299,7 +299,9 @@ export function makeModel(raw) {
           .map((r) => r.toItemType),
       ).filter((k) => !active || isActiveType(k))
     },
-    // Aynı türün üst olabilmesi her gereksinime üst bağ zorunluluğu getirmez.
+    // Sunucudaki requirementParents.js canBeRoot kuralının tersi. Kapsam sayıları iki yanda aynı çıkar.
+    expectsParent: (key) => model.primaryParentTypes(key, { active: false }).length > 0,
+    // Aynı türün üst olabilmesi, ağaçta kök olmayı engellemez.
     canBeRoot: (key) => !model.primaryParentTypes(key, { active: false }).some((k) => k !== key),
     /** Ağaç bağ tipinde (izlenebilirlik bağı) izinli üst tipler ve alt tipler. */
     treeParentTypes(childKey, { active = true } = {}) {

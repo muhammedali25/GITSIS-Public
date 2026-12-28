@@ -54,6 +54,7 @@ import { computeImpact } from './impactEngine.js';
 import { parseOpts, writeImpactExport } from './impactRoutes.js';
 import { buildTablesDocx } from './docxTables.js';
 import { XlsxStreamWriter, XLSX_STYLE } from './xlsxStream.js';
+import { localDay } from './localTime.js';
 import { defaultHazardSettings, RECOMMENDED_PROFILES } from './hazardProfiles.js';
 import { hazardProjectOf } from './hazardQueries.js';
 import { hazardEndpointAuditValue } from './hazardAuditScope.js';
@@ -89,6 +90,7 @@ import {
   hazardCode,
   normTextList,
 } from './hazards.js';
+import { MARKS, markText } from './markLabels.js';
 
 const ldapSettings = createLdapSettingsService(prisma);
 const CODE_KIND = 'hazardCode';
@@ -562,7 +564,7 @@ async function coverageReport(req, pid, project) {
 // ---------------------------------------------------------------------------
 //  Tehlike kutugu disa aktarma
 // ---------------------------------------------------------------------------
-const fmtDate = (d) => (d ? new Date(d).toISOString().slice(0, 10) : '');
+const fmtDate = (d) => (d ? localDay(d) : '');
 const riskText = (r) => (r ? `${r.severityLabel} / ${r.probabilityLabel} → ${r.riskClassLabel}` : '');
 const STATUS_TR = {
   draft: 'Taslak',
@@ -702,7 +704,7 @@ function docxBuffer(data, projectName) {
     title: 'Tehlike Kütüğü',
     subtitle: projectName,
     info: [
-      ['Tarih', new Date().toISOString().slice(0, 10)],
+      ['Tarih', localDay()],
       ['Tehlike sayısı', String(data.list.length)],
     ],
     tables: [
@@ -739,12 +741,12 @@ function docxBuffer(data, projectName) {
         rows: data.list.flatMap((h) =>
           h.mitigationList.map((m) => [h.code, m.code, m.title, VERIF_TR[m.verification]]),
         ),
-        emptyText: 'Önlem bağı yok.',
+        emptyText: 'Önlem bağlantısı yok.',
       },
       { heading: 'Risk matrisi — başlangıç', ...grid('initial') },
       { heading: 'Risk matrisi — kalıntı', ...grid('residual') },
     ],
-    marking: `Gizlilik: ${data.clearance}`,
+    marking: markText(MARKS.tr, data.clearance),
   });
 }
 
@@ -1381,7 +1383,7 @@ export function hazardRouter() {
       if (!HAZARD_LINK_KINDS.includes(kind))
         throw bad(`kind ${HAZARD_LINK_KINDS.join(' | ')} olmalı.`, 400, 'INVALID_FIELD');
       if (kind === 'mitigation' && entityType !== 'requirement')
-        throw bad('Önlem bağı yalnız gereksinime kurulur.', 400, 'INVALID_LINK_KIND');
+        throw bad('Önlem bağlantısı yalnız gereksinime kurulur.', 400, 'INVALID_LINK_KIND');
       const source = { entityType, entityId: String(b.entityId || '') };
       const rationale = optText(b.rationale, 'rationale', 2000) ?? '';
       const out = await projectTx(pid, (tx) =>
@@ -1390,11 +1392,11 @@ export function hazardRouter() {
           const target = await findReadableHazardEndpoint(tx, pid, perms, source);
           if (!target) throw bad('Bağlanacak öğe bulunamadı.', 404, 'NOT_FOUND');
           if (HAZARD_LOCKED_STATUSES.has(cur.status))
-            throw bad('Bu durumdaki tehlikenin bağları değiştirilemez; önce yeniden açın.', 409, 'HAZARD_LOCKED', {
+            throw bad('Bu durumdaki tehlikenin bağlantıları değiştirilemez; önce yeniden açın.', 409, 'HAZARD_LOCKED', {
               status: cur.status,
             });
           if (cur.links.some((l) => l.entityType === entityType && l.entityId === target.id && l.kind === kind))
-            throw bad('Bu bağ zaten var.', 409, 'LINK_EXISTS');
+            throw bad('Bu bağlantı zaten var.', 409, 'LINK_EXISTS');
           const l = await tx.hazardLink.create({
             data: {
               projectId: pid,
@@ -1416,7 +1418,7 @@ export function hazardRouter() {
             actor: actorOf(req),
             clearanceLevel: next.clearanceLevel,
             newValue: auditValue(hazardEndpointAuditValue(l, target)),
-            message: `Tehlike bağı eklendi: ${cur.code} ${kind === 'mitigation' ? '← önlem' : '↔'} ${target.text_id}.`,
+            message: `Tehlike bağlantısı eklendi: ${cur.code} ${kind === 'mitigation' ? '← önlem' : '↔'} ${target.text_id}.`,
           });
           return l;
         }),
@@ -1437,18 +1439,18 @@ export function hazardRouter() {
       await assertManage(req);
       const pid = req.params.pid;
       await enabledProject(pid);
-      const reason = reasonOf(req, 'Bağ kaldırma gerekçesi');
+      const reason = reasonOf(req, 'Bağlantı kaldırma gerekçesi');
       const linkId = String(req.body?.linkId || '');
       await projectTx(pid, (tx) =>
         withHazardManager(tx, req, async ({ perms }) => {
           const cur = await loadHazard(tx, pid, req.params.id);
           if (HAZARD_LOCKED_STATUSES.has(cur.status))
-            throw bad('Bu durumdaki tehlikenin bağları değiştirilemez; önce yeniden açın.', 409, 'HAZARD_LOCKED', {
+            throw bad('Bu durumdaki tehlikenin bağlantıları değiştirilemez; önce yeniden açın.', 409, 'HAZARD_LOCKED', {
               status: cur.status,
             });
           const l = cur.links.find((x) => x.id === linkId && x.projectId === pid && x.clearanceLevel <= hazardLevel());
           const endpoint = l && (await findReadableHazardEndpoint(tx, pid, perms, l, { deleted: true }));
-          if (!endpoint) throw bad('Bağ bulunamadı.', 404, 'NOT_FOUND');
+          if (!endpoint) throw bad('Bağlantı bulunamadı.', 404, 'NOT_FOUND');
           await tx.hazardLink.delete({ where: { id: l.id } });
           await tx.hazard.update({ where: { id: cur.id }, data: { version: { increment: 1 } } });
           await audit(tx, pid, {
@@ -1460,7 +1462,7 @@ export function hazardRouter() {
             clearanceLevel: cur.clearanceLevel,
             oldValue: auditValue(hazardEndpointAuditValue(l, endpoint)),
             reason,
-            message: `Tehlike bağı kaldırıldı: ${cur.code}.`,
+            message: `Tehlike bağlantısı kaldırıldı: ${cur.code}.`,
           });
         }),
       );

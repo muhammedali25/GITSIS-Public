@@ -4,6 +4,8 @@
 //    kind 'page'  → sayfa anahtarı (dosya importHandoff ile devredilir)
 //    kind 'modal' → merkezde açılan mevcut modal (RequirementImportModal / ViewUpdateModal)
 // ============================================================================
+import { getModel } from '../../utils/dataModelStore.js'
+
 export const FLOW_DEFS = {
   customerDoc: {
     kind: 'page',
@@ -69,6 +71,16 @@ export function flowAllowed(flow, can, ctx = {}) {
     case 'viewUpdate':
     case 'reimport':
       return REQ_PAGES.some((p) => can('read', p) && can('write', p))
+    case 'traceability':
+      // Excel creates Verifies links. ReqIF uses the project's authoring type.
+      return Boolean(can('link_verifies') || getModel().authoringType('requirement', can))
+    case 'roundTrip': {
+      // Keep the proposal path for reviewers. Applying changes still checks write.
+      if (!can('read')) return false
+      if (can('review') || can('manage_documents')) return true
+      const model = getModel()
+      return model.reqTypes({ active: false }).some((key) => can('write', model.componentOf(key)))
+    }
     case 'doors':
       // Sunucu: önizle / uygula / profil yönetimi = proje lideri ya da `ingest_document`.
       return Boolean(ctx.isProjectLead || can('ingest_document'))

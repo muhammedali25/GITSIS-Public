@@ -13,7 +13,7 @@ import { IconPlus, IconTrash } from '../common/Icons.jsx'
 import { getDisplayLabel } from '../../utils/format.js'
 
 export default function SplitModal({ open, node, onClose, onSubmit }) {
-  const { t } = useLang()
+  const { t, lang } = useLang()
   const [titles, setTitles] = useState([''])
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -30,11 +30,11 @@ export default function SplitModal({ open, node, onClose, onSubmit }) {
   const setAt = (i, value) => setTitles((prev) => prev.map((tt, k) => (k === i ? value : tt)))
   const addRow = () => setTitles((prev) => [...prev, ''])
   const removeRow = (i) => setTitles((prev) => prev.filter((_, k) => k !== i))
+  const clean = titles.map((title) => title.trim()).filter(Boolean)
 
   const handleSubmit = async (e) => {
     e.preventDefault()
     // Bos basliklar gonderilmez (backend de filtreler, ama once burada).
-    const clean = titles.map((tt) => tt.trim()).filter(Boolean)
     if (clean.length === 0) {
       setError(t('split.needTitle'))
       return
@@ -52,8 +52,23 @@ export default function SplitModal({ open, node, onClose, onSubmit }) {
   }
 
   return (
-    <Modal persistent open={open} onClose={onClose} title={t('split.title')}>
-      <form onSubmit={handleSubmit} className="space-y-4">
+    <Modal
+      persistent
+      open={open}
+      onClose={onClose}
+      title={t('split.title')}
+      footer={
+        <>
+          <button type="submit" form="split-form" className="btn-primary" disabled={busy}>
+            {t('split.submit')}
+          </button>
+          <button type="button" onClick={onClose} className="btn-secondary" disabled={busy}>
+            {t('form.cancel')}
+          </button>
+        </>
+      }
+    >
+      <form id="split-form" onSubmit={handleSubmit} className="space-y-4">
         <div className="rounded-lg border border-slate-200 px-3 py-2 dark:border-slate-700">
           <div className="font-mono text-xs font-bold text-brand-700 dark:text-brand-300">
             {node.text_id}
@@ -65,7 +80,12 @@ export default function SplitModal({ open, node, onClose, onSubmit }) {
 
         {/* Semantigi kullaniciya ACIKCA anlat */}
         <div className="rounded-lg bg-slate-50 px-3 py-2 text-xs leading-relaxed text-slate-600 dark:bg-slate-800/60 dark:text-slate-300">
-          {t('split.info')}
+          <p>{t('split.info')}</p>
+          <p className="mt-1">
+            {lang === 'en'
+              ? 'Comments stay with the original item. Each new item gets its own ID.'
+              : 'Yorumlar asıl maddede kalır. Her yeni madde ayrı kimlik alır.'}
+          </p>
         </div>
 
         {error && (
@@ -106,14 +126,11 @@ export default function SplitModal({ open, node, onClose, onSubmit }) {
           </button>
         </div>
 
-        <div className="flex justify-end gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
-          <button type="button" onClick={onClose} className="btn-secondary" disabled={busy}>
-            {t('form.cancel')}
-          </button>
-          <button type="submit" className="btn-primary" disabled={busy}>
-            {t('split.submit')}
-          </button>
-        </div>
+        <p role="status" className="text-sm font-medium text-ui-text">
+          {lang === 'en'
+            ? `New items · ${clean.length} · Blank titles skipped · ${titles.length - clean.length}`
+            : `Yeni madde · ${clean.length} · Atlanacak boş başlık · ${titles.length - clean.length}`}
+        </p>
       </form>
     </Modal>
   )

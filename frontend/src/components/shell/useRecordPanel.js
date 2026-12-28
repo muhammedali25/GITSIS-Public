@@ -9,10 +9,11 @@
 import { useEffect, useRef } from 'react'
 import { readPref, writePref } from '../../utils/uiPrefs.js'
 import { useShell } from './ShellContext.jsx'
-import { dialogIsOpen, isTypingTarget } from './shortcuts.js'
+import { dialogIsOpen, isTypingTarget, usePageShortcuts } from './shortcuts.js'
 
 export function useRecordPanel({ enabled, rows, viewRow, setViewRow, ready, userId, navKey }) {
   const { setPanelOpen } = useShell()
+  usePageShortcuts('table', Boolean(enabled))
   const index = viewRow ? rows.findIndex((r) => r.id === viewRow.id) : -1
 
   const step = (delta) => {

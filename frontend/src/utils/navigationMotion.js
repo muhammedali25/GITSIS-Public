@@ -201,12 +201,16 @@ export function revealTheme(event, apply) {
     active.ready
       .then(() => {
         if (!nativeClip || transition !== active || !canMove()) return
+        // Tema sade geçiş istiyorsa (--ui-theme-fade, ms) daire yerine yalnız solma.
+        const fade = parseFloat(getComputedStyle(root).getPropertyValue('--ui-theme-fade'))
         wave = root.animate(
-          { clipPath: [`circle(0px at ${origin})`, `circle(${extent} at ${origin})`] },
+          fade
+            ? { opacity: [0, 1] }
+            : { clipPath: [`circle(0px at ${origin})`, `circle(${extent} at ${origin})`] },
           {
             id: 'gx-theme-wave',
             pseudoElement: '::view-transition-new(root)',
-            duration: 720,
+            duration: fade || 720,
             easing: 'cubic-bezier(0.36, 0.08, 0.22, 1)',
           },
         )

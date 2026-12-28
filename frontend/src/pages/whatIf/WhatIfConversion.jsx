@@ -136,7 +136,32 @@ function ConversionReview({ pid, row, record, t, disabled, onConverted }) {
       >
         {t.convert}
       </Button>
-      <Modal open={open} persistent title={t.convert} onClose={close}>
+      <Modal
+        open={open}
+        persistent
+        guarded={Boolean(attempt)}
+        title={t.convert}
+        onClose={close}
+        footer={
+          receipt ? null : attempt ? (
+            <>
+              <Button disabled={saving || disabled} variant="primary" onClick={() => send(attempt)}>
+                {t.retryConversion}
+              </Button>
+              <Button onClick={close} disabled={saving}>
+                {t.close}
+              </Button>
+            </>
+          ) : (
+            <>
+              <Button variant="primary" type="submit" form="what-if-form" disabled={!canPublish}>
+                {t.createDraftRequest}
+              </Button>
+              <Button onClick={close}>{t.cancel}</Button>
+            </>
+          )
+        }
+      >
         {receipt ? (
           <div className="space-y-3">
             <p role="status">
@@ -156,17 +181,10 @@ function ConversionReview({ pid, row, record, t, disabled, onConverted }) {
             <p role={saving ? 'status' : 'alert'}>
               {saving ? t.converting : t.conversionUncertain}
             </p>
-            <div className="flex flex-wrap gap-2">
-              <Button disabled={saving || disabled} variant="primary" onClick={() => send(attempt)}>
-                {t.retryConversion}
-              </Button>
-              <Button onClick={close} disabled={saving}>
-                {t.close}
-              </Button>
-            </div>
           </div>
         ) : (
           <form
+            id="what-if-form"
             className="min-w-0 space-y-3"
             onSubmit={(event) => {
               event.preventDefault()
@@ -256,12 +274,6 @@ function ConversionReview({ pid, row, record, t, disabled, onConverted }) {
                 {error.code === 'NO_CHANGE' ? t.conversionChanged : errorText(error, t)}
               </p>
             )}
-            <div className="flex flex-wrap gap-2">
-              <Button variant="primary" type="submit" disabled={!canPublish}>
-                {t.createDraftRequest}
-              </Button>
-              <Button onClick={close}>{t.cancel}</Button>
-            </div>
           </form>
         )}
       </Modal>

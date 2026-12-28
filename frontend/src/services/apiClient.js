@@ -11,6 +11,8 @@ import { ruleSentence, RULE_ERROR_CODES } from '../utils/ruleSentence.js'
 import { clearReadCache } from '../utils/readCache.js'
 import { emitDataWritten } from '../utils/dataEvents.js'
 import { beginRequest, endRequest } from '../utils/requestActivity.js'
+import { askChangeReason } from '../utils/changeReason.js'
+import { roleKeysOf } from '../utils/roles.js'
 import {
   CSRF_HEADERS,
   hasLegacyRefreshToken,
@@ -61,6 +63,15 @@ function postRefresh(legacyToken) {
     headers: { ...CSRF_HEADERS },
   })
 }
+
+// Yetkiyi belirleyen oturum alanları. Alanı taşımayan eski oturumda tek rol geçerlidir.
+const accessFingerprint = (user) =>
+  JSON.stringify([
+    user.roleKey ?? null,
+    [...roleKeysOf(user)].sort(),
+    user.permissions ?? null,
+    user.capabilities ?? null,
+  ])
 
 async function doRefresh(expectedActorId, { crossTabLock = false } = {}) {
   const s = readSession()
@@ -119,11 +130,7 @@ async function doRefresh(expectedActorId, { crossTabLock = false } = {}) {
     accessToken,
   })
   window.dispatchEvent(new CustomEvent('gitsis:auth-refreshed', { detail: profile }))
-  if (
-    user &&
-    (s.roleKey !== user.roleKey ||
-      JSON.stringify(s.permissions) !== JSON.stringify(user.permissions))
-  ) {
+  if (user && accessFingerprint(s) !== accessFingerprint({ ...s, ...user })) {
     window.dispatchEvent(new CustomEvent('gitsis:permissions-changed'))
   }
   return { accessToken }
@@ -205,6 +212,9 @@ const SELF_REPORTED_403 = [
   'WORKFLOW_ROLE',
   'INTEGRATION_CLEARANCE',
 ]
+
+// Giriş ve parola sıfırlama formları 403'ü kendi iletisiyle gösterir (genel bildirim YOK).
+const AUTH_FORM_URL = /\/auth\/(?:login|password-reset)(?:[/?#]|$)/
 
 // Oy uclarinin imza protokolu kodlari (401) — oturum suresi dolumu degildir.
 const SIGNATURE_CODES = ['SIGNATURE_REQUIRED', 'SIGNATURE_INVALID']
@@ -383,11 +393,41 @@ http.interceptors.response.use(
       // Dort-goz ilkesi / kilitli ust kayit / gizli alt kayit / AI gizlilik:
       // cagiran bilesen acik bir mesaj gosterir; genel "yetki yok" bildirimi
       // yaniltici olurdu.
-    } else if (status === 403) {
+    } else if (status === 403 && !AUTH_FORM_URL.test(cfg?.url || '')) {
       // Backend izinleri sunucuda uygular: sessiz basarisizlik olmasin.
       emitNotice('toast.forbidden')
     }
     return Promise.reject(err)
+  },
+)
+
+// Gözden geçirmeye gönderilmiş dokümanda gerekçe isteyen yanıt: nedeni bir kez sorar ve aynı isteği
+// yineler. Kendi not alanı olan çağıran `{ ownNote: true }` geçer. Vazgeçilirse özgün hata
+// `cancelled` işaretiyle döner; pencereyi kapatan kişiye ayrıca hata gösterilmez.
+http.interceptors.response.use(
+  (res) => res,
+  async (err) => {
+    const cfg = err?.config
+    const data = err?.response?.data
+    const asks =
+      err?.response?.status === 400 &&
+      data?.code === 'CHANGE_NOTE_REQUIRED' &&
+      data?.policy === 'review'
+    // `cancelled`: istek yenilenmiş belirteçle yinelendiyse aynı hata iç zincirden bir kez daha gelir.
+    if (!asks || !cfg || err.cancelled || cfg.ownNote || cfg._noteRetried)
+      return Promise.reject(err)
+    const reason = await askChangeReason()
+    if (!reason) {
+      err.cancelled = true
+      return Promise.reject(err)
+    }
+    // Pencere açıkken oturum başka kişiye geçtiyse istek onun adına gitmez.
+    checkActor(cfg.expectedActorId ?? cfg._gitsisActorId)
+    cfg._noteRetried = true
+    // Neden yazılırken erişim belirteci dolmuş olabilir: yineleme bir kez daha yenileyebilir.
+    cfg._retried = false
+    cfg.headers['X-Change-Note'] = encodeURIComponent(reason)
+    return http(cfg)
   },
 )
 
@@ -440,6 +480,8 @@ export function toError(err) {
   )
   if (ra != null) e.retryAfter = ra
   if (err?.refreshLocked) e.refreshLocked = true
+  // Gerekçe penceresi kapatıldı: çağıran hata iletisi göstermez.
+  if (err?.cancelled) e.cancelled = true
   return e
 }
 

@@ -3,6 +3,7 @@
 //  aynı yerde durur. Erişilebilirlik: role=radiogroup; Sol/Sağ ok tuşları geçiş yapar.
 // ============================================================================
 import { useLang } from '../../context/LanguageContext.jsx'
+import { SEGMENT } from '../ui/Tabs.jsx'
 
 export default function ViewSwitch({ value, onChange, disabled = false }) {
   const { t } = useLang()
@@ -19,7 +20,7 @@ export default function ViewSwitch({ value, onChange, disabled = false }) {
       role="radiogroup"
       aria-label={t('nav2.view.label')}
       data-testid="view-switch"
-      className="inline-flex gap-0.5 rounded-lg bg-ui-surface-3 p-0.5"
+      className={SEGMENT.wrap}
     >
       {opts.map((o) => {
         const on = value === o
@@ -35,9 +36,7 @@ export default function ViewSwitch({ value, onChange, disabled = false }) {
             disabled={disabled}
             onClick={() => !on && onChange(o)}
             onKeyDown={move}
-            className={`ui-focus inline-flex h-7 items-center rounded-md px-3 text-xs font-semibold transition-colors disabled:opacity-50 ${
-              on ? 'bg-ui-surface text-ui-text shadow-e1' : 'text-ui-text-2 hover:text-ui-text'
-            }`}
+            className={`${SEGMENT.item(on)} disabled:opacity-50`}
           >
             {t(`nav2.view.${o}`)}
           </button>

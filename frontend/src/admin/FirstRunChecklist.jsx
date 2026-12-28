@@ -1,60 +1,143 @@
 // ============================================================================
-//  FirstRunChecklist.jsx — Yönetim konsolunun "İlk kurulum" listesi. Temiz kurulumda
-//  yalnız `admin` vardır ve demo projenin lideri yoktur; liste canlı veriden
-//  (kullanıcılar, roller, lidersiz projeler) türetilir ve hepsi tamamlanınca
-//  kendiliğinden kaybolur. Veri alınamazsa (ör. yetki) sessizce gizlenir.
+//  FirstRunChecklist.jsx — Yönetim konsolunun "İlk kurulum" listesi. Liste canlı veriden
+//  (kullanıcılar, projeler) türetilir ve hepsi tamamlanınca kendiliğinden kaybolur. Zorunlu
+//  adımlar bitince elle de gizlenebilir; yürütücüsüz proje varken yine görünür.
+//  Veri alınamazsa (ör. yetki) sessizce gizlenir.
 // ============================================================================
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
+import { IconAlert, IconCheck } from '../components/common/Icons.jsx'
+import { Button } from '../components/ui/index.js'
 import { useAuth } from '../context/AuthContext.jsx'
 import { useLang } from '../context/LanguageContext.jsx'
 import { listAdminProjects, listSystemRoles, listUsers } from '../services/adminService.js'
+import { useUiPref } from '../utils/uiPrefs.js'
+import { getSystemStatus } from './adminPlusService.js'
+import AdminSlot from './AdminSlot.jsx'
 import { setupChecklist } from './leadEligibility.js'
 
 const STEP = {
   password: { labelKey: 'admin.setup.password', go: null },
-  leadUser: { labelKey: 'admin.setup.leadUser', go: 'users' },
+  leadUser: { labelKey: 'admin.setup.leadUser', go: 'createLead' },
+  firstProject: { labelKey: 'admin.setup.firstProject', go: null },
   assignLead: { labelKey: 'admin.setup.assignLead', go: 'projects' },
+  team: { labelKey: 'admin.setup.team', go: 'users' },
+}
+// Bunlar bitmeden liste gizlenemez.
+const REQUIRED = ['password', 'leadUser', 'firstProject']
+
+// Uyarının asıl sayfası; öbürleri Sistem Durumu'nda açıklanır.
+const CAUSE_PAGE = { backup: 'backup', smtp: 'smtp', ldap: 'ldap' }
+
+/** Sistem uyarısı, başlık satırında sayının yanında. Sorun yoksa hiç çizilmez. */
+function SystemWarning({ onGo }) {
+  const { t } = useLang()
+  const [problem, setProblem] = useState(null)
+  useEffect(() => {
+    let current = true
+    // Read the existing snapshot only. Never run the external connection probe.
+    getSystemStatus(false)
+      .then(({ overall, lines }) => {
+        if (current && ['warn', 'error'].includes(overall))
+          setProblem({ overall, cause: lines?.find((l) => l.level === overall)?.key })
+      })
+      .catch(() => {})
+    return () => {
+      current = false
+    }
+  }, [])
+  if (!problem) return null
+  const text = [
+    t(`adp.status.${problem.overall}`),
+    ...(problem.cause ? [t(`adp.status.k.${problem.cause}`)] : []),
+  ].join(': ')
+  return (
+    <AdminSlot name="count">
+      <button
+        type="button"
+        data-testid="admin-system-warning"
+        onClick={() => onGo(CAUSE_PAGE[problem.cause] || 'status')}
+        className="gx-admin-warning gx-page-count ui-focus"
+      >
+        <span className={problem.overall === 'error' ? 'text-ui-err' : 'text-ui-warn'}>
+          <IconAlert size={16} aria-hidden="true" />
+        </span>
+        <span className="truncate max-sm:sr-only">{text}</span>
+      </button>
+    </AdminSlot>
+  )
 }
 
-export default function FirstRunChecklist({ onGo, refreshKey = 0 }) {
+export default function FirstRunChecklist({ onGo, refreshKey = 0, users, roles, pending }) {
   const { currentUser } = useAuth()
-  const { t } = useLang()
-  const [state, setState] = useState(null)
-
-  const load = useCallback(async () => {
-    try {
-      const [projects, users, roles] = await Promise.all([
-        listAdminProjects(),
-        listUsers(),
-        listSystemRoles().catch(() => []),
-      ])
-      setState(setupChecklist({ currentUser, users, roles, projects }))
-    } catch {
-      setState(null)
-    }
-  }, [currentUser])
+  // Kullanıcı Yönetimi kendi listesini verir; sistem uyarısı yalnız orada görünür.
+  const onUsersPage = Array.isArray(users)
+  const [hidden, setHidden] = useUiPref('adminSetupHidden', false)
+  const [data, setData] = useState(null)
   useEffect(() => {
-    load()
-  }, [load, refreshKey])
+    let current = true
+    Promise.all([
+      listAdminProjects(),
+      onUsersPage ? null : listUsers(),
+      onUsersPage ? null : listSystemRoles().catch(() => []),
+    ])
+      .then(([projects, people, systemRoles]) => {
+        if (current) setData({ projects, people, systemRoles })
+      })
+      .catch(() => {
+        if (current) setData(null)
+      })
+    return () => {
+      current = false
+    }
+  }, [currentUser, refreshKey, onUsersPage])
 
-  if (!state || state.done) return null
+  const state =
+    !pending &&
+    Array.isArray(data?.projects) &&
+    setupChecklist({
+      currentUser,
+      users: users ?? data.people,
+      roles: roles ?? data.systemRoles,
+      projects: data.projects,
+    })
+  const canHide =
+    state &&
+    !state.orphaned.length &&
+    REQUIRED.every((key) => state.items.find((i) => i.key === key)?.done)
+  return (
+    <>
+      {onUsersPage && <SystemWarning onGo={onGo} />}
+      {state && !state.done && !(canHide && hidden) && (
+        <Checklist state={state} onGo={onGo} onHide={canHide ? () => setHidden(true) : null} />
+      )}
+    </>
+  )
+}
+
+function Checklist({ state, onGo, onHide }) {
+  const { t } = useLang()
   const doneCount = state.items.filter((i) => i.done).length
   return (
     <section
       aria-labelledby="first-run-title"
       data-testid="first-run-checklist"
-      className="mb-5 rounded-xl border border-brand-200 bg-brand-50/70 p-4 dark:border-brand-900/60 dark:bg-brand-950/20"
+      className="card shrink-0 p-4"
     >
-      <h2 id="first-run-title" className="text-sm font-bold text-slate-900 dark:text-white">
-        {t('admin.setup.title')}{' '}
-        <span className="font-normal text-slate-500 dark:text-slate-400">
-          ({doneCount}/{state.items.length})
-        </span>
-      </h2>
-      <p className="mt-0.5 text-[13px] text-slate-600 dark:text-slate-300">
-        {t('admin.setup.sub')}
-      </p>
-      <ol className="mt-3 space-y-1.5">
+      <div className="flex items-center justify-between gap-3">
+        <h2 id="first-run-title" className="text-sm font-bold text-ui-text">
+          {t('admin.setup.title')}{' '}
+          <span className="font-normal text-ui-text-2">
+            ({doneCount}/{state.items.length})
+          </span>
+        </h2>
+        {onHide && (
+          <Button size="sm" variant="ghost" onClick={onHide} data-testid="setup-hide">
+            {t('admin.setup.hide')}
+          </Button>
+        )}
+      </div>
+      <p className="mt-1 text-[13px] text-ui-text-2">{t('admin.setup.sub')}</p>
+      <ol className="mt-3">
         {state.items.map((item) => {
           const step = STEP[item.key]
           return (
@@ -62,25 +145,17 @@ export default function FirstRunChecklist({ onGo, refreshKey = 0 }) {
               key={item.key}
               data-testid={`setup-${item.key}`}
               data-done={item.done ? 'true' : 'false'}
-              className="flex items-center gap-2.5 text-[13px]"
+              className="flex min-h-8 items-center gap-2 text-[13px]"
             >
               <span
                 aria-hidden="true"
-                className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
-                  item.done
-                    ? 'bg-emerald-600 text-white'
-                    : 'border border-slate-400 text-slate-500 dark:border-slate-500'
+                className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full ${
+                  item.done ? 'text-ui-ok' : 'border border-ui-field'
                 }`}
               >
-                {item.done ? '✓' : ''}
+                {item.done && <IconCheck size={16} />}
               </span>
-              <span
-                className={
-                  item.done
-                    ? 'text-slate-500 line-through dark:text-slate-400'
-                    : 'font-semibold text-slate-800 dark:text-slate-100'
-                }
-              >
+              <span className={item.done ? 'text-ui-text-3' : 'text-ui-text'}>
                 {t(step.labelKey)}
                 {item.key === 'assignLead' && item.count > 0 && !item.done && ` (${item.count})`}
                 <span className="sr-only">
@@ -88,14 +163,15 @@ export default function FirstRunChecklist({ onGo, refreshKey = 0 }) {
                 </span>
               </span>
               {!item.done && step.go && (
-                <button
-                  type="button"
+                <Button
+                  size="sm"
+                  variant="ghost"
                   onClick={() => onGo(step.go)}
                   data-testid={`setup-go-${item.key}`}
-                  className="ml-auto text-xs font-semibold text-brand-700 hover:underline dark:text-brand-300"
+                  className="ml-auto"
                 >
                   {t('admin.setup.go')}
-                </button>
+                </Button>
               )}
             </li>
           )

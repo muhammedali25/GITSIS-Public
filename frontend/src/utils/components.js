@@ -6,7 +6,7 @@
 //  BILESEN NEREDEN GELIR?
 //    ONCELIKLI KAYNAK (Issue #138): KULLANICININ ELLE TANIMLADIGI bilesenler
 //    (backend `Component` tablosu). Bilesen artik turetilmez — ekip once
-//    urunun bilesenlerini yazar (Su Pompasi Unitesi, AMTB, STC...), gereksinim
+//    urunun bilesenlerini yazar (Su Pompasi Unitesi, MODA, MODB...), gereksinim
 //    ve baglanti agaci bunun USTUNE kurulur. Bilesen gereksinim olmadan da
 //    var olur; sirasi kullanicinin verdigi gibi kalir.
 //    Asagidaki IKI kaynak (PBS + Alan) KORUNUR: mevcut projeler bozulmasin

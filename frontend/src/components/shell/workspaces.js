@@ -29,6 +29,9 @@ export const EXTRA_WORKSPACES = [
   { id: 'overview', labelKey: 'nav.dashboard', icon: 'dashboard', home: 'dashboard' },
 ]
 
+// Sol menü bu genişlikte menü düğmesiyle açılan çekmecedir (kabuk ve menü aynı sınırı kullanır).
+export const RAIL_DRAWER = '(max-width: 1023.98px)'
+
 export const UTILITY_PAGES = [
   { key: 'dashboard', labelKey: 'nav.dashboard', icon: 'dashboard' },
   // Rayda gösterilmez: aramanın tek görünür yeri üst çubuktaki kutudur (komut paleti bu sayfayı açar).
@@ -125,8 +128,9 @@ const allNavItems = (nav) => [
 
 /**
  * Çalışma alanı -> alt gezinme girdileri.
- *  - Dokümanlar: Doküman haritası ve düzenleme araçları.
- *  - İşlerim: İşlerim · Gözden geçirmeler · Bildirimler · Değişiklik talepleri.
+ *  - Dokümanlar: Doküman Haritası, Word şablonları, Bağlantı merkezi ve Bağlantı Tablosu. "engineering"
+ *    açıksa haritanın hemen ardında Ürün ağacı ve Arayüz yönetimi de durur.
+ *  - İşlerim: İşlerim · Değişiklik talepleri (bildirimler İşlerim sayfasının sağındadır).
  *  - Çıktılar: Çıktılar · Baseline'lar · Şablonlar.
  *  - Panolar / Ölçümler / Raporlar modülü açıksa Çıktılar altında yer alır.
  *  - Uzman ekranlar: yalnız açık modüllerin sayfaları. "tables" açıkken gereksinim / test tabloları
@@ -171,17 +175,15 @@ export function buildWorkspaceNav({ nav, components, requirements, can, t, featu
         chain: true,
         ...(e.navAfter ? { navAfter: e.navAfter } : {}),
       }))
-  // Zincir girdisi `navAfter` ile bir sabit girdinin hemen arkasına yerleşir (ör. Ürün ağacı,
-  // Belge haritasının yanında); diğerleri sona eklenir.
+  // Zincir girdisi `navAfter` ile başka bir girdinin hemen arkasına yerleşir (ör. Ürün ağacı,
+  // Doküman haritasının yanında); diğerleri sona eklenir. Hedefi bulunmayan girdi de sondadır.
   const merge = (head, tail) => {
-    const out = [...head]
-    const rest = []
-    for (const c of tail) {
-      const at = c.navAfter ? out.findIndex((x) => x.pageKey === c.navAfter) : -1
-      if (at >= 0) out.splice(at + 1, 0, c)
-      else rest.push(c)
+    const out = [...head, ...tail.filter((c) => !c.navAfter)]
+    for (const c of tail.filter((e) => e.navAfter)) {
+      const at = out.findIndex((x) => x.pageKey === c.navAfter)
+      out.splice(at >= 0 ? at + 1 : out.length, 0, c)
     }
-    return [...out, ...rest]
+    return out
   }
 
   const tables = on('tables')
@@ -218,6 +220,15 @@ export function visibleWorkspaces(navByWorkspace) {
   const expert = navByWorkspace.expert || []
   if (expert.length) main.push({ ...workspaceById('expert'), home: expert[0].id })
   return main
+}
+
+/** Sayfanın sol menüdeki yeri: { group: alanın i18n anahtarı, page: satırın adı, id }. Menüde yoksa null. */
+export function navPlaceOf(pageKey, navByWorkspace) {
+  for (const ws of visibleWorkspaces(navByWorkspace)) {
+    const item = navByWorkspace[ws.id].find((i) => i.pageKey === pageKey)
+    if (item) return { group: ws.labelKey, page: item.label, id: item.id }
+  }
+  return null
 }
 
 /** `g` + harf kısayolu -> çalışma alanı. Türkçe İ / ı ve Ç / ç de kabul edilir. */

@@ -34,8 +34,8 @@ const ROWS = [
   ],
   [
     'nav2.imp.flow.roundTrip.effect',
-    'Önce kuru çalıştırma raporu gösterilir. Varsayılan "Öneri olarak" modunda hiçbir gereksinim doğrudan değişmez: düzenlemeler değişiklik önerisi, eklenen ve silinen bloklar yorum zinciri olur.',
-    'A dry-run report comes first. In the default "As proposals" mode no requirement changes directly: edits become change proposals, added and deleted blocks become discussion threads.',
+    'Önce deneme raporu gösterilir. Varsayılan “Öneri olarak” seçeneğinde hiçbir gereksinim doğrudan değişmez. Düzenlemeler değişiklik önerisi, eklenen ve silinen bloklar yorum olur.',
+    'A trial report comes first. With the default “As proposals” option no requirement changes directly. Edits become change proposals, added and deleted blocks become comments.',
   ],
   ['nav2.imp.flow.captureRules.title', 'Yakalama kuralları', 'Capture rules'],
   [
@@ -60,9 +60,9 @@ const ROWS = [
   ],
 
   // --- Sayfa adları -----------------------------------------------------------------------------
-  ['tpl.cap.nav', 'Yakalama kuralları', 'Capture rules'],
-  ['tpl.reimp.nav', 'Dosyadan güncelle', 'Update from file'],
-  ['tpl.rt.nav', 'Word gidiş-dönüş', 'Word round trip'],
+  ['tpl.cap.nav', 'Yakalama Kuralları', 'Capture Rules'],
+  ['tpl.reimp.nav', 'Dosyadan Güncelle', 'Update from File'],
+  ['tpl.rt.nav', 'Word Gidiş-Dönüş', 'Word Round Trip'],
 
   // --- Ortak ------------------------------------------------------------------------------------
   ['tpl.file.pick', 'Dosya seç', 'Choose file'],
@@ -99,17 +99,17 @@ const ROWS = [
   ],
   [
     'tpl.err.TEMPLATE_NOT_FOUND',
-    'Bu şablon sürümü bulunamadı.',
-    'This template version was not found.',
+    'Word şablonu bulunamadı. Şablon sürümünü kontrol edin veya yöneticinize başvurun.',
+    'Word template not found. Check the template version or contact your administrator.',
   ],
   [
     'tpl.err.TEMPLATE_IN_USE',
-    'Bu dosya bir doküman tipinin şablonu olduğu için kütüphaneden silinemez. Önce şablonu değiştirin veya yerleşik şablona dönün.',
-    'This file is used as a document type template; it cannot be deleted from the file library. Replace the template or return to the built-in one first.',
+    'Bu dosya bir doküman türünün şablonu olduğu için kütüphaneden silinemez. Önce şablonu değiştirin veya yerleşik şablona dönün.',
+    'This file is the template of a document type, so it cannot be deleted from the library. Replace the template or return to the built-in template first.',
   ],
   [
     'tpl.err.DOCUMENT_TYPE_NOT_FOUND',
-    'Doküman tipi bulunamadı.',
+    'Doküman türü bulunamadı.',
     'The document type was not found.',
   ],
   [
@@ -160,7 +160,7 @@ const ROWS = [
   ],
   [
     'tpl.err.INVALID_TYPE',
-    'Yeni satırlar için geçerli bir gereksinim tipi seçin.',
+    'Yeni satırlar için geçerli bir gereksinim türü seçin.',
     'Choose a valid requirement type for the new rows.',
   ],
   [
@@ -258,11 +258,26 @@ const ROWS = [
   ],
   [
     'tpl.modal.sub',
-    'Bu doküman tipinin teslim çıktısı kurumun kendi Word biçiminde alınır; yerleşim ve içerik seçenekleri çıktı profilindedir.',
-    "Deliverables of this document type are produced in the organisation's own Word format; layout and content options live in the export profile.",
+    'Bu doküman türünün Word çıktısı kurumunuzun biçiminde alınır. Yerleşim ve içerik seçenekleri “Çıktı profili” sekmesindedir.',
+    'Word output of this document type uses your organization’s format. Layout and content options are on the “Export profile” tab.',
   ],
   ['tpl.modal.tab.template', 'Word şablonu', 'Word template'],
   ['tpl.modal.tab.profile', 'Çıktı profili', 'Export profile'],
+  [
+    'tpl.modal.templateGuide',
+    'Word şablonu sayfa düzenini, yazı stillerini, üst bilgiyi ve alt bilgiyi belirler. Yüklenen bir şablon etkin değilse yerleşik şablon kullanılır.',
+    'The Word template defines the page layout, styles, headers and footers. The built-in template is used when there is no active upload.',
+  ],
+  [
+    'tpl.modal.profileGuide',
+    'Çıktı profili madde görünümünü, sütunları ve dahil edilecek içerikleri belirler.',
+    'The export profile controls the item layout, columns and content to include.',
+  ],
+  [
+    'tpl.prof.pending',
+    'Seçimleriniz henüz kaydedilmedi. Word çıktısında kullanılmaları için profili kaydedin.',
+    'Your selections are unsaved. Save the profile to use them in Word exports.',
+  ],
 
   // --- Şablon paneli -----------------------------------------------------------------------------
   ['tpl.current.title', 'Geçerli şablon', 'Current template'],
@@ -270,8 +285,8 @@ const ROWS = [
   ['tpl.current.builtin', 'Yerleşik şablon', 'Built-in template'],
   [
     'tpl.current.builtinHint',
-    'Bu tipe şablon yüklenmedi; çıktı kodla üretilen nötr varsayılan şablonla alınır.',
-    'No template was uploaded for this type; output uses the neutral built-in template.',
+    'Bu tür için şablon yüklenmedi. Çıktı yerleşik şablonla alınır.',
+    'No template was uploaded for this type. Output uses the built-in template.',
   ],
   ['tpl.current.download', 'Geçerli şablonu indir', 'Download current template'],
   ['tpl.current.downloadDefault', 'Yerleşik şablonu indir', 'Download built-in template'],
@@ -342,7 +357,7 @@ const ROWS = [
   ['tpl.reason.activateTitle', 'v{v} sürümünü etkinleştir', 'Activate version v{v}'],
   [
     'tpl.reason.activateBody',
-    'Bu doküman tipinin sonraki çıktıları seçilen şablon sürümüyle alınır.',
+    'Bu doküman türünün sonraki çıktıları seçilen şablon sürümüyle alınır.',
     'Further output of this document type uses the selected template version.',
   ],
   ['tpl.reason.resetTitle', 'Yerleşik şablona dön', 'Return to the built-in template'],
@@ -359,17 +374,21 @@ const ROWS = [
   ['tpl.preview.title', 'Örnek dokümanla önizleme', 'Preview with a sample document'],
   [
     'tpl.preview.hint',
-    "{name} tipindeki bir dokümanı bu şablonla Word'e aktarıp sonucu denetleyin.",
-    'Export a document of type {name} to Word with this template and check the result.',
+    'Etkin şablonu denemek için {name} türünde bir doküman seçin. Şablona bağlı dokümanlarda kayıtlı biçim ve dil kullanılır.',
+    'Choose a {name} document to try the active template. A document with its own template uses its saved format and language.',
   ],
   [
     'tpl.preview.none',
-    'Bu tipte henüz doküman yok; önizleme için önce bir doküman oluşturun.',
-    'There is no document of this type yet; create one to preview.',
+    'Bu türde henüz doküman yok. Önizleme için önce bir doküman oluşturun.',
+    'There is no document of this type yet. Create one to preview.',
   ],
   ['tpl.preview.doc', 'Örnek doküman', 'Sample document'],
   ['tpl.preview.pick', 'Doküman seçin', 'Select a document'],
-  ['tpl.preview.run', 'Önizleme dışa aktar', 'Export preview'],
+  ['tpl.preview.run', 'Word önizlemesini indir', 'Download Word preview'],
+  ['tpl.preview.lang', 'Önizleme dili', 'Preview language'],
+  ['tpl.preview.profileLang', 'Profil dili', 'Profile language'],
+  ['tpl.preview.coverLang', 'Kayıtlı kapak dili', 'Saved cover language'],
+  ['tpl.preview.sampleLang', 'Örnek dosyanın dili', 'Sample file language'],
   [
     'tpl.preview.done',
     '{file} indirildi — kullanılan şablon: {template}',
@@ -440,14 +459,14 @@ const ROWS = [
     'Taslak / Onay bekliyor / Onaylandı / Geçersiz',
     'Draft / Pending approval / Approved / Obsolete',
   ],
-  ['tpl.ph.belge.tip', 'Doküman tipi adı', 'Document type name'],
+  ['tpl.ph.belge.tip', 'Doküman türü adı', 'Document type name'],
   ['tpl.ph.belge.sahibi', 'Doküman sahibi', 'Document owner'],
   ['tpl.ph.belge.aciklama', 'Doküman açıklaması', 'Document description'],
   ['tpl.ph.proje.ad', 'Proje adı', 'Project name'],
   ['tpl.ph.proje.kod', 'Proje kod öneki', 'Project code prefix'],
   ['tpl.ph.tarih', 'Dışa aktarım tarihi (gg.aa.yyyy)', 'Export date (dd.mm.yyyy)'],
   ['tpl.ph.hazirlayan', 'Dışa aktaran kullanıcı', 'Exporting user'],
-  ['tpl.ph.gizlilik', 'Gizlilik, ör. "3 – Gizli"', 'Classification, e.g. "3 – Confidential"'],
+  ['tpl.ph.gizlilik', 'Gizlilik, ör. "Gizli"', 'Classification, e.g. "Secret"'],
   ['tpl.ph.gizlilik.seviye', 'Gizlilik derecesi (1–5)', 'Classification level (1–5)'],
   [
     'tpl.ph.gizlilik.bant',
@@ -490,8 +509,8 @@ const ROWS = [
   ],
   [
     'tpl.ph.izlenebilirlik',
-    'İzlenebilirlik özeti (üst, alt, testler)',
-    'Traceability summary (parent, child, tests)',
+    'İleri ve ters gereksinim izlenebilirliği (yalnız kimlikler)',
+    'Forward and reverse requirements traceability (IDs only)',
   ],
   [
     'tpl.ph.dogrulama_matrisi',
@@ -605,8 +624,8 @@ const ROWS = [
   // --- Çıktı profili -------------------------------------------------------------------------------
   [
     'tpl.prof.intro',
-    'Gereksinim bloğunun görünümü şablonda değil burada seçilir. Değişiklik bu doküman tipinin sonraki tüm çıktılarına uygulanır; tek seferlik değişiklik için dışa aktarma menüsündeki "Seçeneklerle…" kullanılır.',
-    'The look of the requirement block is chosen here, not in the template. A change applies to all later output of this document type; for a one-off change use "With options…" in the export menu.',
+    'Kaydettiğiniz ayarlar bu türün Word çıktılarında kendiliğinden kullanılır. Tek seferlik değişiklik için dokümanda Diğer › Dosyalar ve çıktılar › Seçeneklerle… yolunu kullanın.',
+    'Saved settings apply automatically to normal Word exports for this type. For a one-time change, use More › Files and exports › With options… in the document.',
   ],
   ['tpl.prof.layout', 'Gereksinim yerleşimi', 'Requirement layout'],
   ['tpl.layout.detailed', 'Ayrıntılı', 'Detailed'],
@@ -679,14 +698,14 @@ const ROWS = [
   ['tpl.prof.include', 'Çıktıya eklenecekler', 'Include in the output'],
   [
     'tpl.prof.includeHint',
-    'Tartışmalar ve gözden geçirme durumu yalnız şablonlu çıktıda yer alır ve baseline çıktısına eklenmez (donmuş içerik).',
-    'Discussions and review status appear only in templated output and are not added to baseline output (frozen content).',
+    'Yorumlar ve gözden geçirme durumu yalnız şablonlu çıktıda yer alır. Baseline çıktısına eklenmez.',
+    'Comments and review status appear only in templated output. They are not added to baseline output.',
   ],
   ['tpl.include.tests', 'Doğrulayan testler', 'Verifying tests'],
-  ['tpl.include.links', 'Bağ (izlenebilirlik) tabloları', 'Link (traceability) tables'],
+  ['tpl.include.links', 'Bağlantı (izlenebilirlik) tabloları', 'Link (traceability) tables'],
   ['tpl.include.attributes', 'Öznitelikler', 'Attributes'],
   ['tpl.include.history', 'Değişiklik geçmişi', 'Change history'],
-  ['tpl.include.discussions', 'Açık tartışmalar', 'Open discussions'],
+  ['tpl.include.discussions', 'Açık yorumlar', 'Open comments'],
   ['tpl.include.reviewStatus', 'Gözden geçirme durumu', 'Review status'],
   ['tpl.prof.bannerPosition', 'Gizlilik bandının yeri', 'Classification banner position'],
   ['tpl.bpos.header', 'Üst bilgi', 'Header'],
@@ -714,8 +733,8 @@ const ROWS = [
   ],
   [
     'tpl.prof.bannersHint',
-    'Boş bırakılan seviye için "GİZLİLİK: 3 – GİZLİ" biçiminde varsayılan bant yazılır. En çok 120 karakter.',
-    'A level left empty gets the default banner "CLASSIFICATION: 3 – CONFIDENTIAL". At most 120 characters.',
+    'Boş bırakılan seviye için derecenin adı yazılır, ör. "GİZLİ". En çok 120 karakter.',
+    'A level left empty gets the name of the classification, e.g. "SECRET". At most 120 characters.',
   ],
   ['tpl.prof.bannerPlaceholder', 'Varsayılan (seviye {level})', 'Default (level {level})'],
   [
@@ -726,7 +745,7 @@ const ROWS = [
   ['tpl.prof.logoNone', 'Logo yok', 'No logo'],
   [
     'tpl.prof.logoHint',
-    'Dosya kütüphanesinden bir PNG veya JPEG seçin.',
+    'Dosya Kütüphanesi’nden bir PNG veya JPEG seçin.',
     'Chosen from the PNG / JPEG files in the file library.',
   ],
   [
@@ -765,40 +784,40 @@ const ROWS = [
   ],
 
   // --- Dışa aktarma menüsü ve penceresi --------------------------------------------------------------
-  ['tpl.export.default', 'Word · Genel Çıktı', 'Word · General Export'],
+  ['tpl.export.default', 'Word', 'Word'],
   [
     'tpl.export.unbound',
-    'Kalite şablonu seçilmemiş. Uygun şablonları Kapak Bilgileri’nde görebilirsiniz.',
-    'No quality template selected. See Cover Details for compatible templates.',
+    'Bu doküman için kurumsal şablon seçilmemiş. Kapak Bilgileri’nden seçebilirsiniz.',
+    'No corporate template is selected for this document. You can choose one in Cover details.',
   ],
-  ['tpl.export.html', 'Yazdırılabilir HTML', 'Printable HTML'],
-  ['tpl.export.options', 'Seçeneklerle…', 'With options…'],
-  ['tpl.export.title', 'Dokümanı seçeneklerle dışa aktar', 'Export the document with options'],
+  ['tpl.export.html', 'PDF için yazdırma görünümü', 'Print view for PDF'],
+  ['tpl.export.options', 'Çıktı seçenekleri…', 'Export options…'],
+  ['tpl.export.title', 'Çıktı seçenekleri', 'Export options'],
   [
     'tpl.export.sub',
-    'Burada değiştirdiğiniz alanlar yalnız bu dışa aktarma için geçerlidir; kayıtlı çıktı profili değişmez.',
-    'Fields changed here apply to this export only; the saved export profile stays as it is.',
+    'Seçimleriniz yalnız bu dosya için geçerlidir.',
+    'Your choices apply to this file only.',
   ],
   ['tpl.export.run', 'Dışa aktar', 'Export'],
   [
     'tpl.export.loadError',
-    'Çıktı profili okunamadı; varsayılan değerlerle devam edilir.',
-    'The export profile could not be read; defaults are used.',
+    'Kayıtlı çıktı ayarları okunamadı. Yerleşik ayarlar kullanılıyor.',
+    'Saved export settings could not be read. Built-in settings are used.',
   ],
   ['tpl.export.template', 'Şablon', 'Template'],
   ['tpl.export.template.auto', 'Otomatik', 'Automatic'],
   [
     'tpl.export.template.auto.hint',
-    'Doküman tipinin etkin şablonu; yoksa yerleşik şablon',
-    'The active template of the document type; the built-in template if none',
+    'Doküman türünün şablonu kullanılır. Yoksa yerleşik şablon kullanılır.',
+    'Uses the document type’s template, or the built-in template if there is none.',
   ],
   ['tpl.export.template.default', 'Yerleşik şablon', 'Built-in template'],
   [
     'tpl.export.template.default.hint',
-    'Yüklenen şablonu bu çıktı için yok say',
-    'Ignore the uploaded template for this output',
+    'Doküman türünün şablonu bu dosyada kullanılmaz.',
+    'The document type’s template is not used for this file.',
   ],
-  ['tpl.export.template.none', 'Şablonsuz (eski yazıcı)', 'No template (legacy writer)'],
+  ['tpl.export.template.none', 'Sade çıktı', 'Plain output'],
   ['tpl.source.tdk04', 'TDK 04 · Teknik Şartname', 'TDK 04 · Technical Specification'],
   ['tpl.source.tdk14a', 'TDK 14A · Yazılım Test Planı', 'TDK 14A · Software Test Plan'],
   [
@@ -959,27 +978,61 @@ const ROWS = [
   ],
   [
     'tpl.export.template.none.hint',
-    'Şablon motorunu kullanmayan önceki çıktı biçimi',
-    'The previous output format that does not use the template engine',
+    'Şablon ve kapak olmadan yalnız içerik.',
+    'Content only, without a template or cover.',
   ],
   ['tpl.export.willUse', 'Kullanılacak şablon', 'Template to be used'],
   ['tpl.export.uploadedV', 'yüklenen şablon v{v}', 'uploaded template v{v}'],
-  ['tpl.export.legacyPrinter', 'şablonsuz (eski yazıcı)', 'no template (legacy writer)'],
-  ['tpl.export.overrides', '{n} alan ezildi', '{n} fields overridden'],
+  ['tpl.export.legacyPrinter', 'sade çıktı', 'plain output'],
+  [
+    'tpl.export.overrides',
+    '{n} ayar bu dosya için değiştirildi',
+    '{n} settings changed for this file',
+  ],
+  [
+    'tpl.export.overrides.one',
+    '1 ayar bu dosya için değiştirildi',
+    '1 setting changed for this file',
+  ],
   [
     'tpl.export.ignoreProfile',
-    'Kayıtlı çıktı profilini yok say (varsayılan profil değerleriyle)',
-    'Ignore the saved export profile (use default profile values)',
+    'Doküman türünün kayıtlı çıktı ayarlarını kullanma',
+    'Do not use the document type’s saved export settings',
   ],
   [
     'tpl.export.htmlNote',
-    'HTML çıktısı şablon ve çıktı profilinden bağımsızdır; yazdırılabilir sayfa yeni sekmede açılır.',
-    'HTML output is independent of the template and the export profile; the printable page opens in a new tab.',
+    'Yazdırma görünümü yeni sekmede açılır.',
+    'The print view opens in a new tab.',
   ],
   [
     'tpl.export.done',
     '{file} indirildi — şablon: {template}',
     '{file} downloaded — template: {template}',
+  ],
+  ['tpl.export.advanced', 'Gelişmiş', 'Advanced'],
+  ['tpl.export.parts', 'Dosyada olsun', 'Include in the file'],
+  ['tpl.export.cover', 'Kapak', 'Cover'],
+  ['tpl.export.toc', 'İçindekiler', 'Table of contents'],
+  ['tpl.export.draftMark', 'TASLAK yazısı', 'DRAFT mark'],
+  [
+    'tpl.export.byTemplate',
+    'Bu dokümanın Word şablonu belirliyor.',
+    'Set by this document’s Word template.',
+  ],
+  [
+    'tpl.export.coverFixed',
+    'Bu ayarlarla kapak çıkarılamaz.',
+    'The cover cannot be left out with these settings.',
+  ],
+  [
+    'tpl.export.tocFixed',
+    'Kayıtlı çıktı ayarlarında içindekiler yok.',
+    'The saved export settings have no table of contents.',
+  ],
+  [
+    'tpl.export.markFixed',
+    'Kayıtlı çıktı ayarları kullanılmadığı için değiştirilemez.',
+    'Cannot be changed while the saved export settings are not used.',
   ],
 
   // --- Yakalama kuralları: sayfa ----------------------------------------------------------------------
@@ -1010,7 +1063,7 @@ const ROWS = [
   ['tpl.cap.deleteTitle', 'Kural setini sil', 'Delete the rule set'],
   [
     'tpl.cap.deleteWarn',
-    'Bağlı dokümanlardan kural seti bağı kalkar; dokümanların içeriği değişmez.',
+    'Bağlı dokümanlardan kural seti bağlantısı kalkar; dokümanların içeriği değişmez.',
     'The rule set is detached from attached documents; the documents themselves do not change.',
   ],
   ['tpl.cap.renameTitle', 'Kural seti adı çakışıyor', 'Rule set name conflict'],
@@ -1030,7 +1083,7 @@ const ROWS = [
   ],
   ['tpl.cap.deleted', 'Kural seti silindi.', 'Rule set deleted.'],
   ['tpl.cap.attached', 'Kural seti dokümana bağlandı.', 'Rule set attached to the document.'],
-  ['tpl.cap.detached', 'Kural seti bağı kaldırıldı.', 'Rule set detached.'],
+  ['tpl.cap.detached', 'Kural seti bağlantısı kaldırıldı.', 'Rule set detached.'],
   ['tpl.cap.unsaved', 'Kaydedilmemiş değişiklik', 'Unsaved changes'],
   ['tpl.cap.problems', '{n} kuralda sorun var', '{n} rules have problems'],
   ['tpl.cap.versions', 'Sürümler', 'Versions'],
@@ -1046,7 +1099,7 @@ const ROWS = [
   ['tpl.cap.attach.none', 'Hiçbir dokümana bağlı değil.', 'Not attached to any document.'],
   ['tpl.cap.attach.pick', 'Müşteri dokümanı seçin', 'Select a customer document'],
   ['tpl.cap.attach.do', 'Bağla', 'Attach'],
-  ['tpl.cap.attach.remove', 'Bağı kaldır', 'Detach'],
+  ['tpl.cap.attach.remove', 'Bağlantıyı kaldır', 'Detach'],
   ['tpl.cap.remove', '{name} kuralını sil', 'Remove the {name} rule'],
 
   // --- Yakalama kuralları: düzenleyici -----------------------------------------------------------------
@@ -1185,8 +1238,8 @@ const ROWS = [
   ['tpl.cap.attr.key', 'Öznitelik anahtarı', 'Attribute key'],
   [
     'tpl.cap.attr.newKey',
-    'Projede bu anahtarda öznitelik yok; kesinleştirmede metin tipinde oluşturulur.',
-    'The project has no attribute with this key; it is created as text on commit.',
+    'Projede bu anahtarda öznitelik yok. Kesinleştirmede metin türünde oluşturulur.',
+    'The project has no attribute with this key. It is created as text on commit.',
   ],
   [
     'tpl.cap.attr.strip',
@@ -1301,7 +1354,7 @@ const ROWS = [
   ['tpl.cap.kind.classify', 'sınıflandırma', 'classification'],
 
   // --- Sihirbaz: kural seçici ---------------------------------------------------------------------------
-  ['tpl.cap.select.title', 'Yakalama kuralları', 'Capture rules'],
+  ['tpl.cap.select.title', 'Ayıklama kuralları', 'Extraction rules'],
   [
     'tpl.cap.select.hint',
     'Maddeler hangi kurallarla çıkarılsın? Varsayılan yerleşik sezgilerdir; kuruma ya da müşteriye özgü bir kural seti seçebilir veya kuralları burada deneyebilirsiniz.',
@@ -1344,32 +1397,28 @@ const ROWS = [
   ['tpl.diff.clearFilter', 'Süzgeci temizle', 'Clear filter'],
   [
     'tpl.diff.removedNote',
-    'Kaynakta kaldırılan maddeler silinmez: gereksinim kalır, "kaynakta kaldırıldı" olarak işaretlenir ve uyum kaydına not düşülür; aşağı yöndeki öğeler şüpheli olur.',
-    'Clauses removed in the source are never deleted: the requirement stays, is marked "removed in source", the compliance record gets a note, and items downstream become suspect.',
+    'Yeni dosyada olmayan gereksinimler silinmez, "kaynakta kaldırıldı" diye işaretlenir. Bunlara bağlı maddeler şüpheli olur.',
+    'Requirements missing from the new file are not deleted. They are marked "removed in source" and the items linked to them become suspect.',
   ],
   ['tpl.diff.markedRemoved', 'kaynakta kaldırıldı', 'removed in source'],
   ['tpl.diff.mergedInto', 'birleşti', 'merged'],
   ['tpl.commit.createCr', 'Taslak değişiklik talebi aç', 'Open a draft change request'],
   [
     'tpl.commit.createCrHint',
-    'Değişen ve kaldırılan gereksinimler hedef olarak eklenir ("Müşteri revizyonuna göre gözden geçir"); talebi sonra siz gönderirsiniz.',
-    'Changed and removed requirements are added as targets ("Review against the customer revision"); you submit the request afterwards.',
+    'Değişen ve kaldırılan gereksinimler talebe eklenir. Talebi sonra siz gönderirsiniz.',
+    'Changed and removed requirements are added to the request. You submit it afterwards.',
   ],
-  [
-    'tpl.commit.similarity',
-    'Eşleştirme benzerlik eşiği (isteğe bağlı)',
-    'Matching similarity threshold (optional)',
-  ],
+  ['tpl.commit.similarity', 'Benzer sayılma sınırı (isteğe bağlı)', 'Similarity limit (optional)'],
   [
     'tpl.commit.similarityHint',
-    '0 ile 1 arasında; boş bırakılırsa 0,6. Daha yüksek değer daha az madde eşler.',
-    'Between 0 and 1; 0.6 when empty. A higher value matches fewer clauses.',
+    'Eski ve yeni maddenin aynı madde sayılması için ne kadar benzemesi gerektiği. 0,6 çoğu doküman için uygundur.',
+    'How alike the old and new item must be to count as the same item. 0.6 suits most documents.',
   ],
   ['tpl.result.impact.title', 'Aşağı yönde etki', 'Downstream impact'],
   [
     'tpl.result.impact.hint',
-    'Değişen ve kaldırılan {n} gereksinimin etkilediği öğeler (etki motoru, derinlik 10).',
-    'Items affected by the {n} changed and removed requirements (impact engine, depth 10).',
+    'Değişen ve kaldırılan {n} gereksinime bağlı kayıtlar.',
+    'Items linked to the {n} changed and removed requirements.',
   ],
   ['tpl.result.impact.requirements', 'Gereksinim', 'Requirements'],
   ['tpl.result.impact.tests', 'Test', 'Tests'],
@@ -1432,11 +1481,11 @@ const ROWS = [
     'A row that does not match counts as "new"; the table needs a code column or the selected attribute.',
   ],
   ['tpl.reimp.scope', '"Dosyada yok" kapsamı', '"Missing in file" scope'],
-  ['tpl.reimp.scope.auto', 'Eşleşen kayıtların tipleri', 'Types of the matched records'],
+  ['tpl.reimp.scope.auto', 'Eşleşen kayıtların türleri', 'Types of the matched records'],
   ['tpl.reimp.scope.document', 'Bir doküman', 'One document'],
-  ['tpl.reimp.scope.type', 'Bir gereksinim tipi', 'One requirement type'],
+  ['tpl.reimp.scope.type', 'Bir gereksinim türü', 'One requirement type'],
   ['tpl.reimp.scope.pickDoc', 'Doküman seçin', 'Select a document'],
-  ['tpl.reimp.scope.pickType', 'Tip seçin', 'Select a type'],
+  ['tpl.reimp.scope.pickType', 'Tür seçin', 'Select a type'],
   [
     'tpl.reimp.scopeHint',
     'Dosyada bulunmayan kayıtlar yalnız bu kapsamda aranır.',
@@ -1518,8 +1567,8 @@ const ROWS = [
     'Düzenleme kilidi: uygulanırsa engellenir',
     'Edit lock: blocked if applied',
   ],
-  ['tpl.reimp.newType', 'Yeni satırların gereksinim tipi', 'Requirement type of the new rows'],
-  ['tpl.reimp.newTypePick', 'Tip seçin', 'Select a type'],
+  ['tpl.reimp.newType', 'Yeni satırların gereksinim türü', 'Requirement type of the new rows'],
+  ['tpl.reimp.newTypePick', 'Tür seçin', 'Select a type'],
   [
     'tpl.reimp.missingReason',
     'Çöp kutusuna taşıma gerekçesi ({n} kayıt)',
@@ -1561,8 +1610,8 @@ const ROWS = [
   ['tpl.reimp.res.batch', 'Toplu iş kimliği', 'Batch id'],
   [
     'tpl.reimp.res.batchHint',
-    "Değişiklik geçmişi'nde [toplu:kimlik] ile süzülür.",
-    'Filter the Change History with [batch:id].',
+    'Değişiklik Geçmişi’nde [toplu:kimlik] yazarak bu işlemi süzebilirsiniz.',
+    'In the Change History, filter this operation by typing [toplu:id].',
   ],
   [
     'tpl.reimp.res.blocked',
@@ -1700,7 +1749,7 @@ const ROWS = [
   ],
   ['tpl.rt.counts', 'Bulunanlar', 'Findings'],
   ['tpl.rt.count.edited', 'Düzenlenen', 'Edited'],
-  ['tpl.rt.count.stale', 'Bayat', 'Stale'],
+  ['tpl.rt.count.stale', 'Güncel değil', 'Out of date'],
   ['tpl.rt.count.added', 'Eklenen', 'Added'],
   ['tpl.rt.count.deleted', 'Silinen blok', 'Deleted blocks'],
   ['tpl.rt.count.comments', 'Yorum', 'Comments'],
@@ -1741,7 +1790,7 @@ const ROWS = [
     'A table, image or reference could not be preserved in this edit. Review the content in the tool.',
   ],
   ['tpl.rt.op.edit', 'düzenleme', 'edit'],
-  ['tpl.rt.op.stale', 'bayat', 'stale'],
+  ['tpl.rt.op.stale', 'güncel değil', 'out of date'],
   ['tpl.rt.op.skip', 'atlanan', 'skipped'],
   ['tpl.rt.op.added', 'eklenen paragraf', 'added paragraph'],
   ['tpl.rt.op.deleted', 'silinen blok', 'deleted block'],
@@ -1758,16 +1807,16 @@ const ROWS = [
   ],
   [
     'tpl.rt.deletedHint',
-    'Kayıt silinmez; öğede "blok silinmiş" yorum zinciri açılır.',
-    'The record is not deleted; a "block deleted" discussion thread is opened on the item.',
+    'Kayıt silinmez. Maddeye “blok silinmiş” yorumu eklenir.',
+    'The record is not deleted. A “block deleted” comment is added to the item.',
   ],
   ['tpl.rt.mode', 'Nasıl uygulansın?', 'How should it be applied?'],
   ['tpl.rt.mode.propose', 'Öneri olarak', 'As proposals'],
   ['tpl.rt.mode.default', 'varsayılan', 'default'],
   [
     'tpl.rt.mode.propose.hint',
-    'Düzenlemeler değişiklik önerisi olur ve normal öneri akışıyla (kabul / kısmi kabul / ret) karara bağlanır; eklenen ve silinen bloklar yorum zinciri olur. Hiçbir gereksinim doğrudan değişmez.',
-    'Edits become change proposals decided through the normal proposal flow (accept / partial accept / reject); added and deleted blocks become discussion threads. No requirement changes directly.',
+    'Düzenlemeler değişiklik önerisi olur. Her öneri kabul, kısmi kabul ya da ret ile karara bağlanır. Eklenen ve silinen bloklar yorum olur. Hiçbir gereksinim doğrudan değişmez.',
+    'Edits become change proposals. Each proposal is accepted, partially accepted or rejected. Added and deleted blocks become comments. No requirement changes directly.',
   ],
   ['tpl.rt.mode.apply', 'Doğrudan uygula', 'Apply directly'],
   [
@@ -1795,8 +1844,8 @@ const ROWS = [
   ],
   [
     'tpl.rt.result.proposed',
-    'Öneriler ve yorum zincirleri oluşturuldu.',
-    'Proposals and discussion threads were created.',
+    'Öneriler ve yorumlar oluşturuldu.',
+    'Proposals and comments were created.',
   ],
   [
     'tpl.rt.result.applied',
@@ -1812,7 +1861,7 @@ const ROWS = [
   ['tpl.rt.col.op', 'İşlem', 'Operation'],
   ['tpl.rt.col.item', 'Öğe', 'Item'],
   ['tpl.rt.col.status', 'Durum', 'Status'],
-  ['tpl.rt.col.link', 'Bağ', 'Link'],
+  ['tpl.rt.col.link', 'Bağlantı', 'Link'],
   ['tpl.rt.status.proposed', 'öneri açıldı', 'proposal opened'],
   ['tpl.rt.status.applied', 'uygulandı', 'applied'],
   ['tpl.rt.result.completed', 'İçe alma işlemleri tamamlandı.', 'The import operations completed.'],
@@ -1834,10 +1883,10 @@ const ROWS = [
   ['tpl.rt.status.commented', 'yorum eklendi', 'comment added'],
   ['tpl.rt.status.skipped', 'atlandı', 'skipped'],
   ['tpl.rt.link.proposal', 'Öneri {code}', 'Proposal {code}'],
-  ['tpl.rt.link.thread', 'Yorum zinciri', 'Discussion thread'],
+  ['tpl.rt.link.thread', 'Yorum', 'Comment'],
   ['tpl.rt.link.requirement', 'Gereksinim', 'Requirement'],
   ['tpl.rt.link.item', 'Öğeyi aç', 'Open the item'],
-  ['tpl.rt.status.thread', 'yorum zinciri açıldı', 'discussion thread opened'],
+  ['tpl.rt.status.thread', 'yorum açıldı', 'comment opened'],
   ['tpl.rt.history.title', 'Geçmiş dışa aktarımlar', 'Past exports'],
   [
     'tpl.rt.history.empty',

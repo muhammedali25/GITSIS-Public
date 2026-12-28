@@ -11,7 +11,7 @@ export const IMPACT_WAVE_STRINGS = {
     'iw.truncated': 'Etki analizi derinlik sınırına ulaştı.',
     'iw.showAll': 'Önizlemedeki tüm öğeleri göster ({n})',
     'iw.showLess': 'Daha az göster',
-    'iw.suspectEdge': 'Şüpheli olacak bağ',
+    'iw.suspectEdge': 'Şüpheli olacak bağlantı',
     'iw.closeDetail': 'Öğe ayrıntısını kapat',
     'iw.openItem': 'Öğe panelini yeni sekmede aç',
     'iw.noItems': 'Önizlemede gösterilecek görünür öğe yok.',

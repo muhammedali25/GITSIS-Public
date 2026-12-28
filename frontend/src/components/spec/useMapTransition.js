@@ -1,6 +1,7 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react'
 import { subscribeMotion } from '../../utils/motion.js'
 import { canMove, visibleRect } from '../../utils/navigationMotion.js'
+import { themeTraits } from '../../utils/themeTraits.js'
 import { animateDocumentWindow, measureAnchor } from './documentWindowMotion.js'
 
 const bounds = ({ left, top, width, height }) => ({ left, top, width, height })
@@ -81,6 +82,7 @@ export default function useMapTransition(id, mapActive) {
     const cleanup = () => {
       if (signal.aborted) return
       controller.abort()
+      if (backdrop) activeRef.current?.style.removeProperty('opacity')
       unsubscribe()
       observer?.disconnect()
       if (frame != null) cancelAnimationFrame(frame)
@@ -107,6 +109,20 @@ export default function useMapTransition(id, mapActive) {
     if (!map || !host?.isConnected) {
       stop()
       return cleanup
+    }
+    // Cam temada harita solarken doküman çizilmiş olmalı; yoksa arada boş koyu zemin görünür.
+    // Pencere önce göz görmeyecek kadar saydam çizilir, hareket çizim bitince başlar.
+    const paintFirst = () => {
+      if (!themeTraits().glass) return begin()
+      observer?.disconnect()
+      host.style.opacity = '0.004'
+      let left = 4
+      const wait = () => {
+        left -= 1
+        if (left) frame = requestAnimationFrame(wait)
+        else begin()
+      }
+      frame = requestAnimationFrame(wait)
     }
     const begin = () => {
       if (signal.aborted || stopped) return
@@ -148,7 +164,7 @@ export default function useMapTransition(id, mapActive) {
         // A mutation callback runs before layout. Read geometry in the browser's
         // first post-layout delivery, outside the editor's React commit.
         if (typeof ResizeObserver === 'function') {
-          observer = new ResizeObserver(begin)
+          observer = new ResizeObserver(paintFirst)
           observer.observe(host)
         } else {
           frame = requestAnimationFrame(begin)

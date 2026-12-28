@@ -23,7 +23,13 @@ export function LanguageProvider({ children }) {
   setUiLang(lang)
 
   useEffect(() => {
-    if (typeof document !== 'undefined') document.documentElement.lang = lang
+    if (typeof document === 'undefined') return
+    document.documentElement.lang = lang
+    // Keep user, project and document names out of shared browser surfaces.
+    document.title =
+      lang === 'en'
+        ? 'GITSIS · Requirements Management & Traceability'
+        : 'GİTSİS · Gereksinim Yönetimi ve İzlenebilirlik'
   }, [lang])
 
   // `remote: true` sunucudaki kullanici dilini uygular (madde 30); kullanici secimi olay yayar ve
@@ -47,7 +53,9 @@ export function LanguageProvider({ children }) {
   const t = useCallback(
     (key, vars) => {
       const table = STRINGS[lang] || STRINGS.tr
-      let str = table[key] ?? STRINGS.tr[key] ?? key
+      // Sayı 1 ise tekil biçim: `<anahtar>.one` (yazılmışsa).
+      const one = vars && Number(vars.n) === 1 ? table[`${key}.one`] : undefined
+      let str = one ?? table[key] ?? STRINGS.tr[key] ?? key
       if (vars) {
         for (const k of Object.keys(vars)) {
           str = str.split(`{${k}}`).join(String(vars[k]))
