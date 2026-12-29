@@ -3,38 +3,22 @@
 //  ikiliyle aynı görünüş. Yönetim konsolunda <AppProvider> yoktur: `useThemeToggle` orada temayı
 //  <html> ve localStorage üzerinden değiştirir (üst çubukla aynı anahtar).
 // ============================================================================
-import { useState } from 'react'
+import useColorMode from '../../utils/useColorMode.js'
 import { revealTheme } from '../../utils/navigationMotion.js'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { useAppOptional } from '../../context/AppContext.jsx'
 import { IconButton, Tooltip } from '../ui/index.js'
 import { IconSun, IconMoon } from './Icons.jsx'
 
-function readTheme() {
-  try {
-    return localStorage.getItem('gitsis_theme') || 'dark'
-  } catch {
-    return 'dark'
-  }
-}
-
 export function useThemeToggle() {
   const app = useAppOptional()
-  const [localTheme, setLocalTheme] = useState(readTheme)
-  const toggle = () => {
-    if (app) return app.toggleTheme()
-    const next = localTheme === 'dark' ? 'light' : 'dark'
-    document.documentElement.classList.toggle('dark', next === 'dark')
-    try {
-      localStorage.setItem('gitsis_theme', next)
-    } catch {
-      /* yoksay */
-    }
-    setLocalTheme(next)
-  }
+  const local = useColorMode(null, !app)
+  const { theme, themeMode, setThemeMode, toggleTheme } = app || local
   return {
-    theme: app ? app.theme : localTheme,
-    switchTheme: (event) => revealTheme(event, toggle),
+    theme,
+    themeMode,
+    setThemeMode,
+    switchTheme: (event) => revealTheme(event, toggleTheme),
   }
 }
 

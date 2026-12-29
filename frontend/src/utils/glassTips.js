@@ -84,9 +84,16 @@ export function watchTips() {
     tip.id = 'gx-tip'
     tip.className = 'gx-tip'
     tip.setAttribute('role', 'tooltip')
+    const right = el.dataset.tipSide === 'right'
+    if (right) tip.dataset.tipSide = 'right'
     const keys = el.getAttribute('aria-keyshortcuts')?.split(' ')[0].replace('Control', 'Ctrl')
     tip.textContent = text
-    if (keys && !text.includes('(') && !el.hasAttribute('aria-haspopup')) {
+    if (
+      keys &&
+      !el.hasAttribute('data-tip-side') &&
+      !text.includes('(') &&
+      !el.hasAttribute('aria-haspopup')
+    ) {
       const mark = document.createElement('span')
       mark.style.cssText = 'margin-inline-start: 0.5rem; opacity: 0.75'
       mark.textContent = keys
@@ -95,9 +102,14 @@ export function watchTips() {
     ;(document.fullscreenElement || document.body).append(tip)
     const box = el.getBoundingClientRect()
     const size = tip.getBoundingClientRect()
-    const left = box.left + (box.width - size.width) / 2
+    const beside = right && box.right + 6 + size.width <= innerWidth - 8
+    const left = beside ? box.right + 6 : box.left + (box.width - size.width) / 2
     const below = box.bottom + 8
-    const top = below + size.height > innerHeight - 8 ? box.top - size.height - 8 : below
+    const top = beside
+      ? Math.min(innerHeight - size.height - 8, box.top + (box.height - size.height) / 2)
+      : below + size.height > innerHeight - 8
+        ? box.top - size.height - 8
+        : below
     tip.style.left = `${Math.max(8, Math.min(innerWidth - size.width - 8, left))}px`
     tip.style.top = `${Math.max(8, top)}px`
     el.setAttribute(
@@ -125,7 +137,9 @@ export function watchTips() {
       el.removeAttribute('title')
     }
     // Bileşen ipucusuna bir adım öncelik: aynı anda ikisi açılmaz.
-    timer = setTimeout(() => open(next.text), tipDelay(delay) + 20)
+    const wait =
+      el.dataset.tipSide === 'right' ? tipDelay(Math.min(delay, 300)) : tipDelay(delay) + 20
+    timer = setTimeout(() => open(next.text), wait)
   }
 
   // Sayfa kayınca tarayıcı farenin altındaki yeni düğmeye "üzerine gelindi" der. İpucu yalnız fare

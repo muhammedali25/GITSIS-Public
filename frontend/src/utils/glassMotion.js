@@ -5,7 +5,7 @@
 // ============================================================================
 import { useCallback, useLayoutEffect } from 'react'
 import { canMove } from './navigationMotion.js'
-import { createLens, refracts } from './refraction.js'
+import { applySelection, refracts } from './refraction.js'
 import { themeTraits, useThemeTraits } from './themeTraits.js'
 
 const FALLBACK = 'cubic-bezier(0.3, 1.35, 0.5, 1)'
@@ -28,13 +28,6 @@ export function liftLens(box) {
   if (!live() || !box.width) return null
   const width = Math.round(box.width) + 14
   const height = Math.round(box.height) + 12
-  const lens = refracts()
-    ? createLens(width, height, height / 2, {
-        frost: 0,
-        rim: Math.round(height * 0.34),
-        prism: 0.05,
-      })
-    : null
   const el = document.createElement('span')
   el.className = 'gx-lens'
   el.setAttribute('aria-hidden', 'true')
@@ -46,12 +39,11 @@ export function liftLens(box) {
     height: `${height * tall}px`,
   })
   Object.assign(el.style, frame())
-  if (lens) el.style.setProperty('--gx-lens', lens.url)
   document.body.append(el)
+  applySelection(el)
   el.animate([frame(0, 0.9, 0.76), frame()], { duration: 220, easing: spring() })
   el.animate([{ opacity: 0 }, { opacity: 1 }], 90)
   const remove = () => {
-    lens?.remove()
     el.remove()
   }
   let x = 0
@@ -61,9 +53,9 @@ export function liftLens(box) {
     remove,
     /** Hızla birlikte yatayda uzar, dikeyde incelir. */
     move(next) {
-      const pull = Math.min(0.3, Math.abs(next - x) / 70)
+      const pull = Math.min(0.18, Math.abs(next - x) / 70)
       x = next
-      Object.assign(el.style, frame(next, 1 + pull, 1 - pull * 0.5))
+      Object.assign(el.style, frame(next, 1 + pull, 1 - pull * 0.22))
     },
     drop() {
       el.animate([frame(x), frame(x, 0.9, 0.74)], { duration: 150, fill: 'forwards' })
@@ -87,7 +79,7 @@ export function glide(from, to, target) {
         { ...lens.frame(shift * 0.45, start * 0.6 + 0.62, 0.84), offset: 0.35 },
         lens.frame(),
       ],
-      { duration: 250, easing: spring('--ui-spring-soft') },
+      { duration: 287, easing: spring('--ui-spring-soft') },
     )
     run.onfinish = () => lens.drop()
     run.oncancel = lens.remove
@@ -100,7 +92,7 @@ export function glide(from, to, target) {
       { scale: '1.06 0.84', offset: 0.3 },
       { transform: 'none', scale: '1 1' },
     ],
-    { duration: 250, easing: spring() },
+    { duration: 287, easing: spring() },
   )
 }
 
@@ -149,6 +141,9 @@ function leave(node) {
   })
   node.parentElement?.closest('[data-leave-host]')?.append(copy)
   if (!copy.isConnected) document.body.append(copy)
+  // The original filter is collected as the portal unmounts. The closing copy uses CSS glass.
+  copy.removeAttribute('data-panel-lens')
+  copy.style.removeProperty('--panel-lens')
   const done = () => copy.remove()
   // Bildirim camdır, ölçeklenmez; yukarı çekilir.
   const toast = copy.classList.contains('gx-toast')
@@ -158,7 +153,7 @@ function leave(node) {
     for (const row of copy.children)
       row.animate([{ opacity: 1 }, { opacity: 0 }], { delay: 90, duration: 130, fill: 'forwards' })
     copy.animate([{ opacity: 1 }, { opacity: 0 }], { delay: 130, duration: 90, fill: 'forwards' })
-    const run = copy.animate([{ transform: 'none' }, { transform: 'scale(0.4)' }], shrink)
+    const run = copy.animate([{ transform: 'none' }, { transform: 'scale(.91,.88)' }], shrink)
     run.onfinish = run.oncancel = done
     return
   }
@@ -202,7 +197,7 @@ export function useFloatingBars(root, pageKey) {
     const shell = root.current
     if (!glass || !shell || typeof ResizeObserver !== 'function') return undefined
     const bars = () => shell.querySelectorAll('.gx-topbar, .gx-subnav')
-    const rail = shell.querySelector('.gx-rail')
+    const rail = shell.querySelector('.gx-rail-slot') ?? shell.querySelector('.gx-rail')
     const measure = () => {
       let end = 0
       const top = shell.getBoundingClientRect().top

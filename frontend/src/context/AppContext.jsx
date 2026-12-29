@@ -21,6 +21,7 @@ import {
   useCallback,
   useRef,
 } from 'react'
+import useColorMode from '../utils/useColorMode.js'
 import { emitNotice } from '../utils/notify.js'
 import { runVerificationChange } from '../utils/runVerification.js'
 import { useProject } from './ProjectContext.jsx'
@@ -82,7 +83,7 @@ export async function fetchAllSnapshots(listPage, pid, { take = 100, maxPages = 
   return out
 }
 
-export function AppProvider({ children, projectReady = true, pending = false }) {
+export function AppProvider({ children, appearanceId, projectReady = true, pending = false }) {
   const project = useProject()
   const activeProjectId = projectReady ? project.activeProjectId : null
 
@@ -131,6 +132,7 @@ export function AppProvider({ children, projectReady = true, pending = false }) 
   const [shellProjectId, setShellProjectId] = useState(null)
   // Koleksiyonlari (nav dahil) en son hangi proje icin yuklendik? URL'deki sayfa
   // dogrulamasi eski projenin menusune gore yapilmasin diye.
+  const [lastProjectRead, setLastProjectRead] = useState(null)
   const [loadedProjectId, setLoadedProjectId] = useState(null)
   // Kabuktan sonra baslayacak arka plan koleksiyon yuklemesi (bkz. asagidaki etki).
   const backgroundJob = useRef(null)
@@ -148,24 +150,7 @@ export function AppProvider({ children, projectReady = true, pending = false }) 
   const projectSession = useRef(null)
   const loadedPidRef = useRef(null)
 
-  // --- Tema (dark/light) ----------------------------------------------------
-  const [theme, setTheme] = useState(() => {
-    if (typeof localStorage !== 'undefined') {
-      return localStorage.getItem('gitsis_theme') || 'dark'
-    }
-    return 'dark'
-  })
-
-  useEffect(() => {
-    const root = document.documentElement
-    if (theme === 'dark') root.classList.add('dark')
-    else root.classList.remove('dark')
-    localStorage.setItem('gitsis_theme', theme)
-  }, [theme])
-
-  const toggleTheme = useCallback(() => {
-    setTheme((t) => (t === 'dark' ? 'light' : 'dark'))
-  }, [])
+  const { theme, themeMode, setThemeMode, toggleTheme } = useColorMode(appearanceId)
 
   // --- Aktif projenin tum koleksiyonlarini tazele ---------------------------
   // FE-15: allSettled — tek bir koleksiyonun hatasi tum calisma alanini
@@ -228,6 +213,7 @@ export function AppProvider({ children, projectReady = true, pending = false }) 
         ? { message: failure?.message || 'Veri yüklenemedi.', status: failure?.status }
         : null,
     )
+    if (!failure) setLastProjectRead({ pid, at: Date.now() })
     loadedPidRef.current = pid
     setShellProjectId(pid)
     setLoadedProjectId(pid)
@@ -786,6 +772,7 @@ export function AppProvider({ children, projectReady = true, pending = false }) 
     // aktif proje kimligi (kolaylik icin)
     projectId: activeProjectId,
     loadedProjectId,
+    lastProjectReadAt: lastProjectRead?.pid === activeProjectId ? lastProjectRead?.at : null,
     // koleksiyonlar
     requirements,
     testCases,
@@ -817,6 +804,8 @@ export function AppProvider({ children, projectReady = true, pending = false }) 
     listTruncated,
     // tema
     theme,
+    themeMode,
+    setThemeMode,
     toggleTheme,
     // aksiyonlar
     ...actions,

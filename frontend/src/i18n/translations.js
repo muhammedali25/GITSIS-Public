@@ -1740,7 +1740,7 @@ export const STRINGS = {
     'proj.stat.items': '{n} madde',
     'proj.engineering': 'Mühendislik ekranları görünsün',
     'proj.engineering.help':
-      'Ürün ağacı, arayüz yönetimi, V-Model rehberi ve test sayıları. Yalnız ofis dokümanı hazırlanacaksa kapatın. Sonradan Proje Ayarları, Uzman Modüller sekmesinden açılır.',
+      'Arayüz yönetimi, V-Model rehberi ve test sayılarını gösterir. Bu ayarı daha sonra Uzman Modüller bölümünden değiştirebilirsiniz. Ürün Ağacı her iki durumda da görünür.',
     'proj.documents.one': '1 doküman',
 
     // --- Proje uyeligi (Issue #103) ---
@@ -3737,7 +3737,7 @@ export const STRINGS = {
     'proj.stat.items': '{n} items',
     'proj.engineering': 'Show engineering screens',
     'proj.engineering.help':
-      'Product tree, interface management, V-Model guide and test counts. Turn this off for office documents only. You can turn it on later in Project Settings, Expert Modules.',
+      'Shows interface management, the V-Model guide and test counts. You can change this later in Expert Modules. Product Tree is available either way.',
     'proj.documents.one': '1 document',
 
     // --- Project membership (Issue #103) ---

@@ -42,9 +42,16 @@ export default function ViewBar({
   onMakeDefault,
   onDelete,
   canShare = false, // proje geneli (paylasilan) gorunum olusturabilir mi (PM)
+  compactMenu = false,
   children = null, // süzgeçler: görünüm seçimi ile sütun düzeni arasında, aynı satırda
 }) {
-  const { t } = useLang()
+  const { t, lang } = useLang()
+  const hiddenCount = columnLayout.filter((c) => c.visible === false).length
+  const hiddenHint = hiddenCount
+    ? lang === 'en'
+      ? hiddenCount + ' hidden columns'
+      : hiddenCount + ' gizli sütun'
+    : undefined
   const [open, setOpen] = useState(false)
   // Açılır pencere düğmenin sağ kenarına hizalanır; düğme sola yakınsa (pencere kenar çubuğunun altına
   // taşacaksa) sol kenara hizalanır.
@@ -117,6 +124,7 @@ export default function ViewBar({
       )}
 
       <ViewMenu
+        compact={compactMenu}
         selected={selected}
         dirty={dirty}
         canEdit={Boolean(selected) && (selected.scope !== 'project' || canShare)}
@@ -147,6 +155,9 @@ export default function ViewBar({
           aria-expanded={open}
           aria-haspopup="true"
           data-testid="view-toggle"
+          title={hiddenHint}
+          aria-description={hiddenHint}
+          data-hidden-columns={hiddenCount || undefined}
           data-icon-only=""
           className={`btn-secondary !py-1.5 text-sm ${open ? 'ring-2 ring-brand-400' : ''}`}
         >

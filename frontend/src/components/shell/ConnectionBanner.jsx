@@ -22,6 +22,7 @@ export const backoffDelay = (attempt, base = 2000, max = 30000) =>
   Math.min(max, base * 2 ** Math.max(0, attempt))
 
 export default function ConnectionBanner({
+  onStatus,
   probe = probeHealth,
   baseMs = 2000,
   maxMs = 30000,
@@ -37,6 +38,9 @@ export default function ConnectionBanner({
   const checking = useRef(false)
   const alive = useRef(true)
   statusRef.current = status
+  useEffect(() => {
+    onStatus?.(status)
+  }, [status, onStatus])
 
   const clear = () => {
     clearTimeout(timer.current)

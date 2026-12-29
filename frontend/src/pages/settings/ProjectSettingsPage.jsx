@@ -1,7 +1,7 @@
 import HeadingHelp from '../../components/common/HeadingHelp.jsx'
 import FormCard from '../../components/common/FormCard.jsx'
 import { IconEdit } from '../../components/common/Icons.jsx'
-import { FORM_GRID, ROW, ROWS, TAB_STRIP, TEXTAREA } from '../../components/common/pageClasses.js'
+import { FORM_GRID, ROW, ROWS, TEXTAREA } from '../../components/common/pageClasses.js'
 // ============================================================================
 //  ProjectSettingsPage.jsx — TEK "Proje ayarları" sayfası (Aşama 2b-3, Y-6 + Y-7).
 //  V3 (görev tanımı 26 §13): günlük sekmeler ALTI tanedir — Genel · Üyeler ve roller · Belge tipleri
@@ -15,7 +15,8 @@ import { FORM_GRID, ROW, ROWS, TAB_STRIP, TEXTAREA } from '../../components/comm
 //  Sunucu yetkiyi yine kendisi uygular.
 //  Erişilebilirlik: WAI-ARIA sekmeler (ok tuşları, Home/End); devre dışı sekme atlanır.
 // ============================================================================
-import { Suspense, lazy, useEffect, useMemo, useState } from 'react'
+import { Suspense, lazy, useMemo, useState } from 'react'
+import WorkspaceSettings from './WorkspaceSettings.jsx'
 import { useSearchParams } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext.jsx'
 import { useApp } from '../../context/AppContext.jsx'
@@ -24,15 +25,7 @@ import DocumentClassSettings from './DocumentClassSettings.jsx'
 import SystemInfoSettings from './SystemInfoSettings.jsx'
 import { DEFAULT_DOCUMENT_CLASSES } from '../../context/documentClassification.js'
 import { useProject } from '../../context/ProjectContext.jsx'
-import {
-  Button,
-  EmptyState,
-  Field,
-  IconButton,
-  Input,
-  Tabs,
-  tabPanelProps,
-} from '../../components/ui/index.js'
+import { Button, EmptyState, Field, IconButton, Input } from '../../components/ui/index.js'
 import PrefixModal from '../../components/tree/PrefixModal.jsx'
 import { setCodePrefix } from '../../services/dataService.js'
 import NavManager from '../../components/layout/NavManager.jsx'
@@ -270,7 +263,7 @@ function ListCard({ id, title, desc, items, empty, actionLabel, onManage, testId
   )
 }
 
-export default function ProjectSettingsPage() {
+export default function ProjectSettingsPage({ onNavigate }) {
   const { can, isProjectLead } = useAuth()
   const { t } = useLang()
   const { activeProject } = useProject()
@@ -300,14 +293,6 @@ export default function ProjectSettingsPage() {
       { replace: true },
     )
   }
-
-  // Sekme şeridi taşarsa (çok sekme) seçili sekme görünür alana kaydırılır (anlık, animasyonsuz).
-  const currentKey = current?.key
-  useEffect(() => {
-    document
-      .querySelector(`[data-testid="settings-tab-${currentKey}"]`)
-      ?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
-  }, [currentKey])
 
   if (!tabs.length)
     return (
@@ -472,37 +457,27 @@ export default function ProjectSettingsPage() {
   return (
     <div className="space-y-3" data-testid="project-settings-page">
       <div className="gx-page-bar">
-        <HeadingHelp title={t('settings.title')} help={t('settings.sub')}>
-          <h1 className="text-base font-bold tracking-tight text-ui-text">{t('settings.title')}</h1>
+        <HeadingHelp title={t('shell.rail.settings')} help={t('settings.sub')}>
+          <h1 className="text-base font-bold tracking-tight text-ui-text">
+            {t('shell.rail.settings')}
+          </h1>
         </HeadingHelp>
-        {/* Kap satırın kalanını alır, şerit yazısı kadar durur; dar ekranda kendi içinde kayar. */}
-        <div className="flex min-w-0 flex-1 basis-48 max-sm:basis-full sm:-my-1">
-          <Tabs
-            idPrefix="pset"
-            ariaLabel={t('nav2.set.tabs')}
-            value={current?.key}
-            onChange={setTab}
-            testIdPrefix="settings-tab-"
-            className={TAB_STRIP}
-            tabs={tabs.map((x) => ({
-              key: x.key,
-              disabled: x.disabled,
-              label: t(x.labelKey || `nav2.set.tab.${x.key}`),
-              content: x.disabled ? (
-                <>
-                  {t(x.labelKey || `nav2.set.tab.${x.key}`)}
-                  <span className="ml-1.5 rounded bg-ui-surface-3 px-1 text-xs font-semibold uppercase text-ui-text-3">
-                    {t('nav2.set.soon')}
-                  </span>
-                </>
-              ) : undefined,
-            }))}
-          />
+      </div>
+      <WorkspaceSettings
+        tabs={tabs}
+        personal={false}
+        active={current?.key}
+        onSelect={setTab}
+        onNavigate={onNavigate}
+      >
+        <div
+          role="region"
+          aria-label={t(current?.labelKey || 'nav2.set.tab.' + current?.key)}
+          className="min-w-0"
+        >
+          {body}
         </div>
-      </div>
-      <div {...tabPanelProps('pset', current?.key)} className="outline-none">
-        {body}
-      </div>
+      </WorkspaceSettings>
 
       <NavManager open={navMgr} onClose={() => setNavMgr(false)} />
       <AttributeManager open={attrMgr} onClose={() => setAttrMgr(false)} />

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useAuth } from './AuthContext.jsx'
 import { useProject } from './ProjectContext.jsx'
 import { AppProvider } from './AppContext.jsx'
 import useReadAccessScope from '../hooks/useReadAccessScope.js'
@@ -14,6 +15,7 @@ import { setReadScope } from '../utils/readCache.js'
  * Later published component remaps still replace the provider (and its collections).
  */
 export default function AccessScopedAppProvider({ children }) {
+  const { currentUser } = useAuth()
   const { activeProjectId } = useProject()
   const scope = useReadAccessScope(activeProjectId)
   // Paylaşılan kısa ömürlü okumalar (utils/readCache.js) ve belge listesi önbelleği bu kapsama
@@ -50,6 +52,7 @@ export default function AccessScopedAppProvider({ children }) {
 
   return (
     <AppProvider
+      appearanceId={currentUser?.id}
       key={pending ? `pending:${scope.identityKey}` : scope.key}
       projectReady={scope.enabled && !pending}
       pending={pending}

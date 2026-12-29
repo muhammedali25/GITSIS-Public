@@ -1,10 +1,11 @@
 import { useLayoutEffect, useRef } from 'react'
+import { themeTraits } from '../../utils/themeTraits.js'
 import { prefersReducedMotion, subscribeMotion } from '../../utils/motion.js'
 
 // A critically damped spring keeps its velocity when the destination changes.
 // Integrate elapsed seconds directly so a slow frame does not change the path.
 function advance(position, velocity, target, seconds) {
-  const rate = 17
+  const rate = themeTraits().glass ? 32 : 17
   const decay = Math.exp(-rate * seconds)
   let moving = false
   for (const key of Object.keys(target)) {
@@ -27,7 +28,7 @@ export default function RailTrack({ children }) {
     const root = track.current
     const indicator = cursor.current
     const motion = window.matchMedia?.('(prefers-reduced-motion: reduce)')
-    let selected, target, position, velocity, frame, lastTime
+    let selected, target, position, velocity, frame, lastTime, started
 
     function paint() {
       const { x, y, width, height } = position
@@ -47,6 +48,7 @@ export default function RailTrack({ children }) {
     function tick(time) {
       const elapsed = Math.max(0, time - lastTime) / 1000
       lastTime = time
+      if (themeTraits().glass && time - started >= 240) return settle()
       if (!advance(position, velocity, target, elapsed)) return settle()
       paint()
       frame = requestAnimationFrame(tick)
@@ -78,7 +80,7 @@ export default function RailTrack({ children }) {
       root.setAttribute('data-tracking', '')
       if (frame != null) return
       if (!position || previous === selected || document.hidden) return settle()
-      lastTime = performance.now()
+      started = lastTime = performance.now()
       frame = requestAnimationFrame(tick)
     }
 

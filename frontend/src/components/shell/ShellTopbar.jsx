@@ -28,8 +28,9 @@ import {
   IconSun,
   IconUser,
 } from '../common/Icons.jsx'
-import { IconDevices } from '../common/glyphs.jsx'
+import { IconDevices, IconPalette, IconBook } from '../common/glyphs.jsx'
 import { IconButton, Menu, Tooltip, useMediaQuery } from '../ui/index.js'
+import { ModernBarTools, ProjectReading } from './ModernBarTools.jsx'
 import { buildCreateActions } from './createActions.js'
 
 const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || '')
@@ -94,17 +95,21 @@ function Breadcrumbs({ crumbs, routeKey, pageLabel, scope }) {
 }
 
 export default function ShellTopbar({
+  brandHandlers,
+  displayMode,
+  toggleDisplay,
   crumbs,
   routeKey,
   pageLabel,
   onNavigate,
   onMenu,
   menuOpen,
+  connection,
   onPalette,
   onHelp,
   features,
 }) {
-  const { theme, toggleTheme } = useApp()
+  const { theme, toggleTheme, loadError, loading, lastProjectReadAt } = useApp()
   const reduced = useSyncExternalStore(subscribeMotion, motionLimited, () => true)
   const switchTheme = (event) => revealTheme(event, toggleTheme)
   const { currentUser, logout, can, isProjectLead, projectAccess } = useAuth()
@@ -112,8 +117,11 @@ export default function ShellTopbar({
   const { t, lang, toggleLang } = useLang()
   const { ask, dialog } = useConfirm()
   const phone = useMediaQuery('(max-width: 639px)')
-  const { settingsInMenu } = useThemeTraits()
+  const { settingsInMenu, glass } = useThemeTraits()
+  const slim = useMediaQuery('(max-width: 759px)')
   const inMenu = phone || settingsInMenu
+  const quick = glass && !slim
+  const appearance = () => onNavigate('account', 'section=appearance')
   const roleLabel = projectAccess
     ? roleDisplayName(projectAccess.roleKey, projectAccess.roleName, t)
     : roleDisplayName(null, currentUser?.role, t)
@@ -167,7 +175,7 @@ export default function ShellTopbar({
       key: 'account',
       label: t('account.nav'),
       icon: <IconUser size={14} />,
-      onSelect: () => onNavigate('account'),
+      onSelect: () => onNavigate('account', 'section=profile'),
     },
     {
       key: 'notifications',
@@ -210,15 +218,52 @@ export default function ShellTopbar({
       ),
       onSelect: toggleMotionLimit,
     },
+    ...(glass && !quick
+      ? [
+          ...(displayMode
+            ? [
+                {
+                  key: 'exit-mode',
+                  label:
+                    displayMode === 'focus'
+                      ? lang === 'en'
+                        ? 'Exit focus'
+                        : 'Odaktan çık'
+                      : lang === 'en'
+                        ? 'Exit presentation'
+                        : 'Sunumdan çık',
+                  icon: <IconDevices size={14} />,
+                  onSelect: () => toggleDisplay(displayMode),
+                },
+              ]
+            : []),
+          {
+            key: 'appearance',
+            label: t('account.appearance.title'),
+            icon: <IconPalette size={14} />,
+            onSelect: appearance,
+          },
+          {
+            key: 'glossary',
+            label: t('nav.glossary'),
+            icon: <IconBook size={14} />,
+            onSelect: () => onNavigate('glossary'),
+          },
+        ]
+      : []),
     ...(inMenu
       ? [
-          {
-            key: 'theme',
-            label: t('topbar.theme'),
-            icon: theme === 'dark' ? <IconSun size={14} /> : <IconMoon size={14} />,
-            separatorBefore: true,
-            onSelect: switchTheme,
-          },
+          ...(!quick
+            ? [
+                {
+                  key: 'theme',
+                  label: t('topbar.theme'),
+                  icon: theme === 'dark' ? <IconSun size={14} /> : <IconMoon size={14} />,
+                  separatorBefore: true,
+                  onSelect: switchTheme,
+                },
+              ]
+            : []),
           {
             key: 'lang',
             label: `${t('lang.label')}: ${lang === 'tr' ? 'TR' : 'EN'}`,
@@ -253,24 +298,52 @@ export default function ShellTopbar({
         <IconMenu size={18} />
       </IconButton>
 
-      <div className="gx-bar-brand flex shrink-0 items-center gap-2 pr-1 max-sm:hidden">
-        <Logo size={28} className="shrink-0" />
-        <BrandName
-          className="hidden xl:inline-flex"
-          nameClassName="text-[13px] font-extrabold tracking-tight text-ui-text"
-        />
-      </div>
+      {!glass && (
+        <div className="gx-bar-brand flex shrink-0 items-center gap-2 pr-1 max-sm:hidden">
+          <Logo size={28} className="shrink-0" />
+          <BrandName
+            className="hidden xl:inline-flex"
+            nameClassName="text-[13px] font-extrabold tracking-tight text-ui-text"
+          />
+        </div>
+      )}
 
       <Menu
         label={t('shell.switchProject')}
         align="start"
         tooltip={false}
         items={projectItems}
-        triggerClassName="gx-project-switch ui-focus inline-flex h-9 w-28 shrink-0 sm:w-44 items-center justify-between gap-1.5 rounded-md border border-ui-field/60 bg-ui-surface-2 px-2 text-left hover:bg-ui-surface-3"
-        buttonProps={{ 'data-testid': 'project-switcher' }}
+        triggerClassName={
+          (glass ? 'gx-bar-brand gx-brand-project ' : '') +
+          'gx-project-switch ui-focus inline-flex h-9 w-28 shrink-0 sm:w-44 items-center justify-between gap-1.5 rounded-md border border-ui-field/60 bg-ui-surface-2 px-2 text-left hover:bg-ui-surface-3'
+        }
+        buttonProps={{
+          'data-testid': 'project-switcher',
+          ...brandHandlers,
+          ...(glass && {
+            'aria-label': [t('shell.switchProject'), activeProject?.name, roleLabel]
+              .filter(Boolean)
+              .join(' · '),
+          }),
+        }}
         trigger={
           <>
-            <span className="flex min-w-0 flex-col leading-tight">
+            {glass && (
+              <span className="gx-brand-seal">
+                <Logo size={28} className="gx-brand-mark shrink-0" />
+                <i
+                  aria-hidden="true"
+                  data-state={
+                    connection === 'down' || loadError
+                      ? 'error'
+                      : loading || !lastProjectReadAt || connection !== 'ok'
+                        ? 'wait'
+                        : 'ready'
+                  }
+                />
+              </span>
+            )}
+            <span className="flex min-w-0 flex-1 flex-col leading-tight">
               <span
                 className="truncate text-[13px] font-semibold text-ui-text"
                 title={activeProject?.name || undefined}
@@ -304,79 +377,90 @@ export default function ShellTopbar({
       </div>
       <div className="flex-1 md:hidden" />
 
-      <button
-        type="button"
-        onClick={onPalette}
-        aria-label={t('shell.palette.open')}
-        title={t('shell.palette.open')}
-        data-icon-only=""
-        data-testid="palette-trigger"
-        className="gx-search-trigger ui-focus flex h-8 w-9 shrink-0 items-center justify-center gap-2 rounded-md border border-ui-field/60 bg-ui-surface-2 text-[13px] text-ui-text-3 hover:bg-ui-surface-3 lg:w-auto lg:justify-start lg:px-2.5 2xl:min-w-60"
-      >
-        <IconSearch size={15} className="shrink-0" />
-        <span className="hidden flex-1 whitespace-nowrap text-left lg:inline">
-          {t('shell.palette.short')}
-        </span>
-        <kbd className="ui-kbd hidden xl:inline-flex">{PALETTE_KEY_LABEL}</kbd>
-      </button>
+      <div className="gx-bar-actions contents">
+        {quick && <ProjectReading connection={connection} />}
+        <button
+          type="button"
+          onClick={onPalette}
+          aria-label={t('shell.palette.open')}
+          title={t('shell.palette.open')}
+          data-icon-only=""
+          data-testid="palette-trigger"
+          className="gx-search-trigger ui-focus flex h-8 w-9 shrink-0 items-center justify-center gap-2 rounded-md border border-ui-field/60 bg-ui-surface-2 text-[13px] text-ui-text-3 hover:bg-ui-surface-3 lg:w-auto lg:justify-start lg:px-2.5 2xl:min-w-60"
+        >
+          <IconSearch size={15} className="shrink-0" />
+          <span className="hidden flex-1 whitespace-nowrap text-left lg:inline">
+            {t('shell.palette.short')}
+          </span>
+          <kbd className="ui-kbd hidden xl:inline-flex">{PALETTE_KEY_LABEL}</kbd>
+        </button>
 
-      {newItems.length > 0 && (
+        {quick && (
+          <ModernBarTools
+            onNavigate={onNavigate}
+            displayMode={displayMode}
+            toggleDisplay={toggleDisplay}
+            appearance={appearance}
+          />
+        )}
+        {newItems.length > 0 && (
+          <Menu
+            label={t('shell.new')}
+            tooltip={false}
+            items={newItems}
+            triggerClassName="ui-focus inline-flex h-8 shrink-0 items-center gap-1 rounded-md bg-ui-accent px-2.5 text-[13px] font-semibold text-ui-accent-fg hover:brightness-110"
+            buttonProps={{ 'data-testid': 'new-menu', 'data-icon-only': '' }}
+            trigger={
+              <>
+                <IconPlus size={15} />
+                <span className="hidden sm:inline">{t('shell.new')}</span>
+              </>
+            }
+          />
+        )}
+
+        {!inMenu && (
+          <>
+            <IconButton label={t('topbar.theme')} onClick={switchTheme} data-testid="shell-theme">
+              {theme === 'dark' ? <IconSun size={17} /> : <IconMoon size={17} />}
+            </IconButton>
+            <Tooltip label={t('lang.label')}>
+              <button
+                type="button"
+                onClick={toggleLang}
+                aria-label={t('lang.label')}
+                data-testid="shell-lang"
+                className="ui-focus h-8 shrink-0 rounded-md px-2 text-xs font-bold tabular-nums text-ui-text-2 hover:bg-ui-surface-3"
+              >
+                {lang === 'tr' ? 'TR' : 'EN'}
+              </button>
+            </Tooltip>
+          </>
+        )}
+
         <Menu
-          label={t('shell.new')}
+          label={t('shell.userMenu')}
           tooltip={false}
-          items={newItems}
-          triggerClassName="ui-focus inline-flex h-8 shrink-0 items-center gap-1 rounded-md bg-ui-accent px-2.5 text-[13px] font-semibold text-ui-accent-fg hover:brightness-110"
-          buttonProps={{ 'data-testid': 'new-menu', 'data-icon-only': '' }}
+          items={userItems}
+          triggerClassName="gx-bar-user ui-focus inline-flex h-8 shrink-0 items-center gap-2 rounded-full pl-0.5 pr-1 hover:bg-ui-surface-3"
+          buttonProps={{ 'data-testid': 'user-menu', 'data-tip': currentUser?.name }}
           trigger={
             <>
-              <IconPlus size={15} />
-              <span className="hidden sm:inline">{t('shell.new')}</span>
+              <span
+                aria-hidden="true"
+                className={`flex h-7 w-7 items-center justify-center rounded-full text-[11px] font-bold text-white ${
+                  isProjectLead ? 'bg-brand-700' : 'bg-emerald-700'
+                }`}
+              >
+                {currentUser?.initials ?? <IconUser size={14} />}
+              </span>
+              <span className="hidden max-w-[14rem] truncate text-xs font-semibold text-ui-text xl:inline">
+                {currentUser?.name}
+              </span>
             </>
           }
         />
-      )}
-
-      {!inMenu && (
-        <>
-          <IconButton label={t('topbar.theme')} onClick={switchTheme} data-testid="shell-theme">
-            {theme === 'dark' ? <IconSun size={17} /> : <IconMoon size={17} />}
-          </IconButton>
-          <Tooltip label={t('lang.label')}>
-            <button
-              type="button"
-              onClick={toggleLang}
-              aria-label={t('lang.label')}
-              data-testid="shell-lang"
-              className="ui-focus h-8 shrink-0 rounded-md px-2 text-xs font-bold tabular-nums text-ui-text-2 hover:bg-ui-surface-3"
-            >
-              {lang === 'tr' ? 'TR' : 'EN'}
-            </button>
-          </Tooltip>
-        </>
-      )}
-
-      <Menu
-        label={t('shell.userMenu')}
-        tooltip={false}
-        items={userItems}
-        triggerClassName="gx-bar-user ui-focus inline-flex h-8 shrink-0 items-center gap-2 rounded-full pl-0.5 pr-1 hover:bg-ui-surface-3"
-        buttonProps={{ 'data-testid': 'user-menu', 'data-tip': currentUser?.name }}
-        trigger={
-          <>
-            <span
-              aria-hidden="true"
-              className={`flex h-7 w-7 items-center justify-center rounded-full text-[11px] font-bold text-white ${
-                isProjectLead ? 'bg-brand-700' : 'bg-emerald-700'
-              }`}
-            >
-              {currentUser?.initials ?? <IconUser size={14} />}
-            </span>
-            <span className="hidden max-w-[14rem] truncate text-xs font-semibold text-ui-text xl:inline">
-              {currentUser?.name}
-            </span>
-          </>
-        }
-      />
+      </div>
       {dialog}
     </header>
   )

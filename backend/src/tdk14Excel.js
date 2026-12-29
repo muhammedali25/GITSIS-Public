@@ -1,4 +1,4 @@
-// EH-TDK-14, EK B §4. Only the already authorized collectTdkData projection.
+// TDK-14, EK B §4. Only the already authorized collectTdkData projection.
 import { Writable } from 'node:stream';
 import { XlsxStreamWriter, XLSX_STYLE } from './xlsxStream.js';
 import { tadVisibleText } from './tadRich.js';

@@ -3780,7 +3780,7 @@ function ProjectMap({
         {(showZoom || showMinimap) && (
           <div
             data-dm-overlay=""
-            className="pointer-events-none absolute z-10 flex flex-col gap-2"
+            className="gx-map-navigation pointer-events-none absolute z-10 flex flex-col gap-2"
             style={{ right: cornered ? -1 : panelEdge, bottom: cornerBottom }}
           >
             {showZoom && (

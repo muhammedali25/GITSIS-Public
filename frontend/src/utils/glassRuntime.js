@@ -19,9 +19,19 @@ const ACTIVE =
 /** Seçili parça tutulup sürüklenir; bırakıldığı yere en yakın parça tıklanmış sayılır. */
 function watchDrag() {
   let drag = null
+  let ignore = null
+  let timer
+  const preventRepeat = (event) => {
+    if (event.detail && ignore?.contains(event.target)) {
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      ignore = null
+    }
+  }
   const items = (track) =>
     [...track.children].filter(
-      (el) => el.matches('button:not(:disabled):not([aria-haspopup])') && el.offsetWidth,
+      (el) =>
+        el.matches('button:not(:disabled,[aria-disabled=true],[aria-haspopup])') && el.offsetWidth,
     )
   const lift = () => {
     if (!drag || drag.lens) return
@@ -38,7 +48,13 @@ function watchDrag() {
   }
   const down = (event) => {
     const item = event.button === 0 && event.target.closest?.(ACTIVE)
-    if (!item || !canMove()) return
+    if (
+      drag ||
+      !item ||
+      item.matches(':disabled,[aria-disabled=true],[aria-busy=true]') ||
+      !canMove()
+    )
+      return
     const track = item.parentElement
     if (getComputedStyle(track).flexDirection !== 'row') return
     drag = { item, track, x: event.clientX, id: event.pointerId, hold: setTimeout(lift, 200) }
@@ -46,7 +62,7 @@ function watchDrag() {
   const move = (event) => {
     if (!drag || event.pointerId !== drag.id) return
     const shift = event.clientX - drag.x
-    if (!drag.lens && Math.abs(shift) > 4) lift()
+    if (!drag.lens && Math.abs(shift) >= 5) lift()
     if (!drag?.lens) return
     const box = drag.track.getBoundingClientRect()
     const own = drag.item.getBoundingClientRect()
@@ -70,14 +86,36 @@ function watchDrag() {
             return gap(el) < gap(best) ? el : best
           }, item)
     end()
-    if (near !== item) near.click()
+    if (at != null) {
+      ignore = track
+      clearTimeout(timer)
+      timer = setTimeout(() => {
+        ignore = null
+      }, 0)
+      if (near !== item && near.isConnected && !near.matches(':disabled,[aria-disabled=true]'))
+        near.click()
+    }
   }
+  const escape = (event) => {
+    if (event.key === 'Escape' && drag) {
+      event.preventDefault()
+      event.stopPropagation()
+      end()
+    }
+  }
+  document.addEventListener('click', preventRepeat, true)
+  document.addEventListener('keydown', escape, true)
+  window.addEventListener('blur', end)
   document.addEventListener('pointerdown', down)
   document.addEventListener('pointermove', move, { passive: true })
   document.addEventListener('pointerup', up)
   document.addEventListener('pointercancel', end)
   return () => {
     end()
+    clearTimeout(timer)
+    document.removeEventListener('click', preventRepeat, true)
+    document.removeEventListener('keydown', escape, true)
+    window.removeEventListener('blur', end)
     document.removeEventListener('pointerdown', down)
     document.removeEventListener('pointermove', move)
     document.removeEventListener('pointerup', up)

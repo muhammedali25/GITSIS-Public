@@ -555,24 +555,9 @@
   }
 
   /* ---- 7. Kabuk ---- */
-  [data-palette='modern'] .gx-rail-toggle {
-    height: 2rem;
-    border-color: transparent;
-    background-color: transparent;
-    color: rgb(var(--ui-text-3));
-    font-size: 0.75rem;
-    font-weight: 500;
-    letter-spacing: normal;
-  }
   [data-palette='modern'] .gx-rail-toggle:is(:hover, :focus-visible) {
     background-color: rgb(var(--ui-surface-3));
     color: rgb(var(--ui-text));
-  }
-  [data-palette='modern'] .gx-rail-toggle > span {
-    text-transform: lowercase;
-  }
-  [data-palette='modern'] .gx-rail-toggle > span::first-letter {
-    text-transform: uppercase;
   }
   [data-palette='modern'] :is(.gx-rail-button, #admin-menu nav button) {
     font-size: 0.8125rem;

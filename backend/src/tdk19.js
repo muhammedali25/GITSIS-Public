@@ -1,4 +1,4 @@
-// EH-TDK-19 Ek A. The shared renderer writes the complete source once, in document order.
+// TDK-19 Ek A. The shared renderer writes the complete source once, in document order.
 import { plannedMethodsLabel } from './plannedMethods.js';
 import { repeatForm } from './tdkForms.js';
 
@@ -85,7 +85,7 @@ export const fields = [
   },
 ];
 
-// EH-TDK-28 §6.3, Table 2. 02xx can identify any project-defined capability.
+// TDK-28 §6.3, Table 2. 02xx can identify any project-defined capability.
 const groups = [
   ['modlar', '0100', 'modes'],
   ['yetenek', '02', 'capabilities'],
@@ -256,8 +256,8 @@ export function blocks(ctx, { reqs = [], l, paragraph, section, table, join, rem
       else if (records().some((r) => r.group))
         xml += paragraph(
           l(
-            'EH-TDK-28 Tablo 2 kapsamındaki EH-aaa-bbb-cccc-ddd kodlarında aaa projeyi, bbb alt sistemi veya KE’yi, cccc gereksinim grubunu, ddd sıra numarasını gösterir.',
-            'In EH-aaa-bbb-cccc-ddd identifiers under EH-TDK-28 Table 2, aaa identifies the project, bbb the subsystem or CI, cccc the requirement group and ddd the sequence number.',
+            'Örnek kodun aaa-bbb-cccc-ddd bölümünde aaa projeyi, bbb alt sistemi veya KE’yi, cccc gereksinim grubunu, ddd sıra numarasını gösterir.',
+            'In the aaa-bbb-cccc-ddd part of the sample identifier, aaa identifies the project, bbb the subsystem or CI, cccc the requirement group and ddd the sequence number.',
           ),
         );
       return xml;

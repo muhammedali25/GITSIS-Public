@@ -73,7 +73,7 @@ function CommentItem({ comment, canDelete, canEdit, onDelete, onEdit }) {
   return (
     <li className="flex gap-3 py-3" data-testid="comment-item">
       <div
-        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand-100 text-xs font-bold text-brand-700 dark:bg-brand-900/40 dark:text-brand-300"
+        className="gx-initials flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand-100 text-xs font-bold text-brand-700 dark:bg-brand-900/40 dark:text-brand-300"
         aria-hidden="true"
       >
         {initialsOf(comment.authorName)}

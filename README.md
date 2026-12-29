@@ -1,4 +1,4 @@
-# GİTSİS 4.0.0
+# GİTSİS 4.1.0
 
 Gereksinimleri, test senaryolarını ve dokümanlar arasındaki izlenebilirliği aynı projede yönetin. Doküman haritasında ilişkileri tanımlayın, madde düzeyinde bağ kurun, yorumları çözün ve onaylanan kopyaları versiyonlar halinde karşılaştırın.
 
@@ -17,7 +17,7 @@ Veri depolarını ve veritabanını birlikte yedekleyin. Yedeklerinizi bağıms�
 
 ## Bu Kopyanın Kapsamı
 
-Bu sürümde doküman amacı seçimi, izlenebilirlik, arayüz yönetimi, gözden geçirme, sürüm karşılaştırması, doküman uyumluluğu, tablo aktarımı ve diyagram araçları yer alır. Klasik görünüm varsayılandır. Cam efektli Modern görünümün açık ve koyu seçenekleri vardır.
+Bu sürümde doküman amacı seçimi, izlenebilirlik, arayüz yönetimi, gözden geçirme, sürüm karşılaştırması, doküman uyumluluğu, tablo aktarımı ve diyagram araçları yer alır. İlk açılışta Modern görünüm kullanılır. Hesabınızın görünüm ayarlarından Klasik, Eksen veya Modern paletini seçebilirsiniz. Açık, koyu ve sistem teması seçenekleri paletten bağımsızdır. Modern görünümde sekiz arka plan ve ayarlanabilir cam efektleri bulunur.
 
 Kişilere yönetim konsolundan bir veya daha çok rol verilir. Hazır roller genel örneklerdir. Adlarını ve yetkilerini kendi kuruluşunuza göre düzenleyin. Yönetici rolündeki hesaplar dışında madde kimliği değiştirebilecek hesapları backend klasöründe `node scripts/text-id-editors.mjs add <kullanıcı adı>` komutuyla belirleyin.
 

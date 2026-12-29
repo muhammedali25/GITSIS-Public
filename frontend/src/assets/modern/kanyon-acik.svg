@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="sky" x1="0" x2=".8" y1="0" y2="1"><stop stop-color="#d7b192"/><stop offset=".58" stop-color="#fff5e6"/><stop offset="1" stop-color="#eed9c3"/></linearGradient>
+    <linearGradient id="ribbon" x1=".12" y1="0" x2=".78" y2="1"><stop stop-color="#fff5e6"/><stop offset=".45" stop-color="#d7b192"/><stop offset="1" stop-color="#b17040"/></linearGradient>
+    <radialGradient id="glow"><stop stop-color="#f7fcff" stop-opacity=".7"/><stop offset="1" stop-color="#f7fcff" stop-opacity="0"/></radialGradient>
+  </defs>
+  <rect width="1600" height="900" fill="url(#sky)"/>
+  <circle cx="1100" cy="270" r="500" fill="url(#glow)"/>
+  <path fill="#eed9c3" opacity="0.88" d="M0 0 L435 230 790 280 1130 435 1600 90 V910 H0 Z"/>
+  <path fill="#d7b192" opacity="0.88" d="M0 84 L435 314 790 364 1130 519 1600 174 V910 H0 Z"/>
+  <path fill="#fff5e6" opacity="0.88" d="M0 168 L435 398 790 448 1130 603 1600 258 V910 H0 Z"/>
+  <path fill="#d7b192" opacity="0.88" d="M0 252 L435 482 790 532 1130 687 1600 342 V910 H0 Z"/>
+  <path fill="#b17040" opacity="0.88" d="M0 336 L435 566 790 616 1130 771 1600 426 V910 H0 Z"/>
+  <path fill="#d7b192" opacity="0.88" d="M0 420 L435 650 790 700 1130 855 1600 510 V910 H0 Z"/>
+</svg>

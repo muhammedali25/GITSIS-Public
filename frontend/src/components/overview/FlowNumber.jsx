@@ -1,15 +1,18 @@
 import NumberFlow, { useIsSupported } from '@number-flow/react'
 import { useEffect, useRef, useState } from 'react'
 import { useReducedMotion } from '../../hooks/useMotionValue.js'
+import { useThemeTraits } from '../../utils/themeTraits.js'
 import './flow-number.css'
 
 const spin = { duration: 740, easing: 'cubic-bezier(.19,.72,.22,1)' }
+const modernSpin = { ...spin, duration: 600 }
 const shift = { duration: 540, easing: 'cubic-bezier(.22,.8,.25,1)' }
 const fade = { duration: 300, easing: 'ease-out' }
 
 // Start only in the viewport, including comparisons hidden in a closed details.
 // After the first reveal NumberFlow retargets from the current painted position.
 function Reels({ value, from, locale, format, prefix, suffix }) {
+  const { glass } = useThemeTraits()
   const reel = useRef(null)
   const [ready, setReady] = useState(false)
   useEffect(() => {
@@ -37,7 +40,7 @@ function Reels({ value, from, locale, format, prefix, suffix }) {
       format={format}
       prefix={prefix}
       suffix={suffix}
-      spinTiming={spin}
+      spinTiming={glass ? modernSpin : spin}
       transformTiming={shift}
       opacityTiming={fade}
     />

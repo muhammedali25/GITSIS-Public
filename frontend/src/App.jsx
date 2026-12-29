@@ -41,7 +41,7 @@ import DocumentWindows from './components/spec/DocumentWindows.jsx'
 import NoReadAccess from './components/common/NoReadAccess.jsx'
 import { chainPageAllowed, chainPageOf } from './components/shell/chainRegistry.js'
 import useGlassRuntime from './utils/glassRuntime.js'
-import { useUiPref, readPref, writePref, themeOf } from './utils/uiPrefs.js'
+import { useUiPref, readPref, writePref } from './utils/uiPrefs.js'
 import { emitNotice } from './utils/notify.js'
 import { loadTaxonomy } from './utils/taxonomy.js'
 import Dashboard from './pages/Dashboard.jsx'
@@ -229,20 +229,7 @@ function AppShell() {
   }, [signedIn])
   // Klasik görünüm tercihi (kullanıcı başına): eski kabuk bir sürüm daha korunur.
   const [classic, setClassic] = useUiPref('classic')
-  const palette = themeOf(useUiPref('palette')[0])
-  useLayoutEffect(() => {
-    const root = document.documentElement
-    root.dataset.palette = palette
-    return () => {
-      delete root.dataset.palette
-    }
-  }, [palette])
   useGlassRuntime()
-  // Giriş ekranı kullanıcıyı tanımaz: bu tarayıcıdaki son oturumun temasıyla açılır.
-  useEffect(() => {
-    if (!currentUser) return
-    if (readPref(null, 'palette') !== palette) writePref(null, 'palette', palette)
-  }, [currentUser, palette])
   // Dar ekranda (< 768 px) yan panel yerine modal kalır; kabuk yine yeni olur.
   // Sayfa URL'den turetilir; gecmise PUSH edilir (GERI/ILERI sayfalar arasinda gezer).
   const match = useMatch('/p/:projectId/:page/*')

@@ -3,6 +3,9 @@
 //  1.8 çizgi, yuvarlak uç, dolgusuz. Hepsi bu proje için çizildi; dış simge paketi yoktur.
 //  Hangi işin hangi simgeyi taşıdığı actionIcons.js'tedir.
 // ============================================================================
+import { themed } from './themedIcon.js'
+import { modernGlyphs } from './modernGlyphs.jsx'
+
 /**
  * Çizgi `[hareket, yol, sıra]` olabilir: sol panel simgeyi oynatırken parça kendi hareketini yapar
  * (styles/motion-rail.css). Başka yerde sınıfın etkisi yoktur, simge aynı durur.
@@ -19,6 +22,7 @@ const glyph = (...paths) => moving(undefined, ...paths)
 
 /** `move`: her çizginin hareketi, sırayla (utils/iconMotion.js). */
 function moving(move, ...paths) {
+  const { action, parts } = typeof move === 'object' && move ? move : { parts: move }
   return function Glyph({ size = 18, className = '' }) {
     return (
       <svg
@@ -32,7 +36,8 @@ function moving(move, ...paths) {
         strokeLinecap="round"
         strokeLinejoin="round"
         aria-hidden="true"
-        data-move={move}
+        data-move={parts}
+        data-icon-action={action}
       >
         {strokes(paths)}
       </svg>
@@ -68,10 +73,11 @@ export const IconNodes = moving(
   'M8.2 10.7l7.6-3.5M8.2 13.3l7.6 3.5',
 )
 export const IconTree = moving('draw', 'M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4M6 16v-4h12v4')
-export const IconBook = moving(
+const PlainBook = moving(
   'beat',
   'M12 6.5C10 4.8 6.8 4.2 3 4.5v14c3.8-.3 7 .3 9 2 2-1.7 5.2-2.3 9-2v-14c-3.8-.3-7 .3-9 2zM12 6.5v14',
 )
+export const IconBook = themed(PlainBook, modernGlyphs.glossary)
 export const IconTextSize = moving(
   'grow grow:2',
   'M2.5 18.5 7.5 6l5 12.5M4.3 14.5h6.4',
@@ -86,7 +92,10 @@ export const IconColumns = moving(
   'draw',
   'M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM9 4v16M15 4v16',
 )
-export const IconPin = moving('dip', 'M9 3h6M10 3v6l-3.5 3.5V14h11v-1.5L14 9V3M12 14v7')
+export const IconPin = moving(
+  { parts: 'dip', action: 'down' },
+  'M9 3h6M10 3v6l-3.5 3.5V14h11v-1.5L14 9V3M12 14v7',
+)
 export const IconBulb = moving(
   'beat -',
   'M9 17.5c0-2-3-3.5-3-7.5a6 6 0 0 1 12 0c0 4-3 5.5-3 7.5z',
@@ -208,11 +217,12 @@ export const IconHeading2 = moving(
   'M3.5 5v12M12.5 5v12M3.5 11h9',
   'M16.5 14.8a2.1 2.1 0 1 1 3.8 1.3c-.6.9-2.5 2-3.8 3.9h4.3',
 )
-export const IconPalette = moving(
+const PlainPalette = moving(
   'nod nod',
   'M12 3a9 9 0 1 0 0 18c1.3 0 2-.8 2-1.9 0-1.2-.9-1.7-.9-2.8s.9-1.8 2-1.8h1.7A4.2 4.2 0 0 0 21 10.3C21 6.2 17 3 12 3z',
   'M8 12.8a.5.5 0 1 1-1 0 .5.5 0 0 1 1 0zM10 8.2a.5.5 0 1 1-1 0 .5.5 0 0 1 1 0zM15.3 7.6a.5.5 0 1 1-1 0 .5.5 0 0 1 1 0z',
 )
+export const IconPalette = themed(PlainPalette, modernGlyphs.palette)
 export const IconFrame = moving(
   '- - pop:1',
   'M12.5 4.5H19a2 2 0 0 1 2 2V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9',
@@ -310,7 +320,11 @@ export const IconDocPen = glyph(PAGE, [
   'write',
   'M13.5 21l.7-3 4.9-4.9a1.55 1.55 0 0 1 2.2 2.2l-4.9 4.9z',
 ])
-export const IconExpand = moving('ne sw', 'M14 4h6v6M20 4l-6.5 6.5', 'M10 20H4v-6M4 20l6.5-6.5')
+export const IconExpand = moving(
+  { parts: 'ne sw', action: 'expand' },
+  'M14 4h6v6M20 4l-6.5 6.5',
+  'M10 20H4v-6M4 20l6.5-6.5',
+)
 export const IconArrange = moving(
   'draw pop pop:2',
   'M12 2.5V6M12 10.5v3M12 18v3.5',
@@ -331,11 +345,12 @@ export const IconImpact = moving(
   'M8 8.6 16.3 4M12.6 3.4l3.7.6-1.2 3.6',
   'M8 15.4l8.3 4.6M12.6 20.6l3.7-.6-1.2-3.6',
 )
-export const IconDevices = moving(
+const PlainDevices = moving(
   'left right',
   'M10 15.5H4.5A1.5 1.5 0 0 1 3 14V5.5A1.5 1.5 0 0 1 4.5 4h13A1.5 1.5 0 0 1 19 5.5V7.5M6 19.5h4',
   'M14.5 11h5a1.5 1.5 0 0 1 1.5 1.5v7a1.5 1.5 0 0 1-1.5 1.5h-5a1.5 1.5 0 0 1-1.5-1.5v-7a1.5 1.5 0 0 1 1.5-1.5zM16.5 18h1',
 )
+export const IconDevices = themed(PlainDevices, modernGlyphs.monitor)
 export const IconHash = moving('draw', 'M9.5 4 7.5 20M16.5 4l-2 16M4.5 9h16M3.5 15h16')
 export const IconUndo = moving('left left', 'M9 14 4 9l5-5', 'M4 9h10a6 6 0 0 1 0 12h-3')
 export const IconSort = moving('beat', 'M8 9.5l4-4 4 4M8 14.5l4 4 4-4')

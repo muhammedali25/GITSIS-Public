@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="sky" x1="0" x2=".8" y1="0" y2="1"><stop stop-color="#c0b0dc"/><stop offset=".58" stop-color="#f7f4ff"/><stop offset="1" stop-color="#e0d7f0"/></linearGradient>
+    <linearGradient id="ribbon" x1=".12" y1="0" x2=".78" y2="1"><stop stop-color="#f7f4ff"/><stop offset=".45" stop-color="#c0b0dc"/><stop offset="1" stop-color="#8a6dbb"/></linearGradient>
+    <radialGradient id="glow"><stop stop-color="#f7fcff" stop-opacity=".7"/><stop offset="1" stop-color="#f7fcff" stop-opacity="0"/></radialGradient>
+  </defs>
+  <rect width="1600" height="900" fill="url(#sky)"/>
+  <circle cx="1170" cy="340" r="560" fill="url(#glow)"/>
+  <circle cx="1170" cy="340" r="227" fill="url(#ribbon)"/>
+  <ellipse cx="1170" cy="340" rx="512" ry="128" transform="rotate(-23 1170 340)" stroke="#8a6dbb" stroke-opacity=".53" stroke-width="3" fill="none"/>
+  <ellipse cx="1170" cy="340" rx="605" ry="160" transform="rotate(-23 1170 340)" stroke="#8a6dbb" stroke-opacity=".53" stroke-width="3" fill="none"/>
+  <ellipse cx="1170" cy="340" rx="806" ry="306" transform="rotate(-23 1170 340)" stroke="#8a6dbb" stroke-opacity=".53" stroke-width="3" fill="none"/>
+  <ellipse cx="1170" cy="340" rx="714" ry="330" transform="rotate(18 1170 340)" stroke="#8a6dbb" stroke-opacity=".53" stroke-width="3" fill="none"/>
+</svg>

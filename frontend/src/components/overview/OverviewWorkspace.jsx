@@ -1,8 +1,10 @@
 import { lazy, Suspense, useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { useShell } from '../shell/ShellContext.jsx'
 import { useApp } from '../../context/AppContext.jsx'
 import { useAuth } from '../../context/AuthContext.jsx'
 import { useLang } from '../../context/LanguageContext.jsx'
+import { formatTime } from '../../utils/format.js'
 import DocumentMapPreview from '../dashboard/DocumentMapPreview.jsx'
 import OverviewLite, { OverviewLiteSkeleton } from './OverviewLite.jsx'
 import OverviewIntro from './OverviewIntro.jsx'
@@ -94,10 +96,20 @@ export default function OverviewWorkspace({
   analysis = false,
 }) {
   const { currentUser } = useAuth()
-  const { refresh: refreshCollections } = useApp()
+  const { refresh: refreshCollections, lastProjectReadAt } = useApp()
   const { t, lang } = useLang()
   const preferences = useOverviewPreferences(projectId, currentUser?.id, OVERVIEW_WIDGET_IDS)
   const { prefs, setPrefs } = preferences
+  const { modeActions } = useShell()
+  useLayoutEffect(() => {
+    const modes = modeActions?.current
+    if (!modes) return
+    const present = () => setPrefs({ presentation: !prefs.presentation })
+    modes.present = present
+    return () => {
+      if (modes.present === present) delete modes.present
+    }
+  }, [modeActions, setPrefs, prefs.presentation])
   const overview = useOverview(projectId, { from: prefs.from, to: prefs.to, scope: prefs.scope })
   // Şüpheli satırı "Şüpheli bağlantılar" listesini açar, sayısı da oradan gelir.
   const suspects = useSuspectTotal(projectId, overview.data)
@@ -118,6 +130,8 @@ export default function OverviewWorkspace({
   const settingsId = useId()
   const settingsOpen = customizing || prefs.presentation
   const day = shortDay
+  const readAt = lastProjectReadAt || overview.asOf
+  const readTime = readAt && Number.isFinite(new Date(readAt).getTime()) ? formatTime(readAt) : null
   const toggle = (key, id) =>
     setPrefs({
       [key]: prefs[key]?.includes(id)
@@ -325,6 +339,27 @@ export default function OverviewWorkspace({
       data-motion={prefs.motion}
       aria-label={t('ov50.workspace.label')}
     >
+      {!analysis && ready && (
+        <p className="gx-page-context gx-overview-context">
+          {overview.data?.project?.name && <strong>{overview.data.project.name}</strong>}
+          <span>{t('ov50.scope.' + prefs.scope)}</span>
+          <span>
+            {day(prefs.from)} – {day(prefs.to)}
+          </span>
+          {readTime && (
+            <span>
+              {lastProjectReadAt
+                ? lang === 'en'
+                  ? 'Project read'
+                  : 'Proje okuması'
+                : lang === 'en'
+                  ? 'As of'
+                  : 'Veri zamanı'}{' '}
+              · {readTime}
+            </span>
+          )}
+        </p>
+      )}
       {analysis && (
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-[15px] font-semibold">{t('overviewLite.analysis')}</h2>
@@ -419,6 +454,7 @@ export default function OverviewWorkspace({
           {t('ov50.workspace.refreshing')}
         </p>
       )}
+      {!prefs.presentation && <div ref={setVisitSlot} className="empty:hidden" />}
       {ready &&
         (analysis && projectScope && Details ? (
           <Details data={overview.data} onNavigate={onNavigate}>
@@ -427,7 +463,6 @@ export default function OverviewWorkspace({
         ) : (
           widgets(analysis && projectScope ? sections : null)
         ))}
-      {!prefs.presentation && <div ref={setVisitSlot} className="empty:hidden" />}
       {!analysis && ready && (
         <button
           type="button"

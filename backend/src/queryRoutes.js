@@ -1131,7 +1131,7 @@ export function queryRouter() {
         examples:
           entity === 'glossary'
             ? [
-                { tr: 'terim ~ uçuş VE tanım IS NOT EMPTY', en: 'term ~ flight AND definition IS NOT EMPTY' },
+                { tr: 'terim ~ katalog VE tanım IS NOT EMPTY', en: 'term ~ catalog AND definition IS NOT EMPTY' },
                 { tr: 'yazar = ben VE güncelleme >= -7d', en: 'author = me AND updated >= -7d' },
               ]
             : [

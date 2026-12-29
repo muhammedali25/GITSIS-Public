@@ -31,11 +31,9 @@ export default function AccountPage() {
   const policy = usePasswordPolicy(currentUser?.authProvider !== 'ldap')
   if (!isSystemAdmin(currentUser)) return <p>{t('admin.unauthorized')}</p>
   const appearance = (
-    <section className="card p-4" data-testid="admin-account-appearance">
+    <section className="gp-admin-appearance" data-testid="admin-account-appearance">
       <h2 className="sr-only">{t('account.appearance.title')}</h2>
-      <div className={COLUMNS}>
-        <PaletteControl />
-      </div>
+      <PaletteControl />
     </section>
   )
   if (currentUser.authProvider === 'ldap')

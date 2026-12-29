@@ -1,5 +1,6 @@
 import { IconSettings } from '../common/Icons.jsx'
-import { themed } from '../common/actionIcons.js'
+import { themed } from '../common/themedIcon.js'
+import { modernGlyphs } from '../common/modernGlyphs.jsx'
 import { IconDocLock, IconDocMap, IconDocPen, IconDocTemplate, strokes } from '../common/glyphs.jsx'
 
 // 24 birimlik ortak ızgara. Her parça ayrı çizgidir; sol panelde kendi hareketini yapar
@@ -30,33 +31,41 @@ function glyph(name, ...paths) {
 export const RailChevron = glyph('chevron-right', 'M9 5l7 7-7 7')
 
 export const RAIL_ICONS = {
-  doc: glyph(
-    'folder-open',
-    'M2 18V6q0-2 2-2h5l3 3h7q2 0 2 2',
-    ['sheet', 'M8 11V4.5h8V11'],
-    ['flap', 'M2 19l3-8h17l-3 8q-.4 1-2 1H4q-2 0-2-1Z'],
+  doc: themed(
+    glyph(
+      'folder-open',
+      'M2 18V6q0-2 2-2h5l3 3h7q2 0 2 2',
+      ['sheet', 'M8 11V4.5h8V11'],
+      ['flap', 'M2 19l3-8h17l-3 8q-.4 1-2 1H4q-2 0-2-1Z'],
+    ),
+    modernGlyphs['projects'],
   ),
-  review: glyph(
-    'taskbox',
-    ['draw', 'M8 7l3 3 5-6', 1],
-    ['dip', 'M5 5 2 14v4q0 2 2 2h16q2 0 2-2v-4l-3-9M2 14h6l1.5 2.5h5L16 14h6'],
+  review: themed(
+    glyph(
+      'taskbox',
+      ['draw', 'M8 7l3 3 5-6', 1],
+      ['dip', 'M5 5 2 14v4q0 2 2 2h16q2 0 2-2v-4l-3-9M2 14h6l1.5 2.5h5L16 14h6'],
+    ),
+    modernGlyphs['me'],
   ),
   download: glyph('arrow-left-right', ['right', 'M3 7h17l-4-4'], ['left', 'M21 17H4l4 4', 1]),
-  dashboard: glyph(
-    'layout-dashboard',
-    ['pop', 'M3 3h7v10H3z'],
-    ['pop', 'M14 3h7v6h-7z', 1],
-    ['pop', 'M14 13h7v8h-7z', 2],
-    ['pop', 'M3 17h7v4H3z', 3],
+  dashboard: themed(
+    glyph(
+      'layout-dashboard',
+      ['pop', 'M3 3h7v10H3z'],
+      ['pop', 'M14 3h7v6h-7z', 1],
+      ['pop', 'M14 13h7v8h-7z', 2],
+      ['pop', 'M3 17h7v4H3z', 3],
+    ),
+    modernGlyphs['overview'],
   ),
   layers: glyph('wrench', [
     'wrench',
     'M21 7a6 6 0 0 1-7.6 7.1l-6.6 6.5a2.4 2.4 0 0 1-3.4-3.4l6.5-6.6A6 6 0 0 1 17 3l-4 4 4 4z',
   ]),
-  history: glyph(
-    'history',
-    ['rewind', 'M3 4v5h5M3.5 9a9 9 0 1 1 0 6'],
-    ['rewind', 'M12 7v5l4 2', 1],
+  history: themed(
+    glyph('history', ['rewind', 'M3 4v5h5M3.5 9a9 9 0 1 1 0 6'], ['rewind', 'M12 7v5l4 2', 1]),
+    modernGlyphs['write-log'],
   ),
   trash: glyph(
     'trash-2',
@@ -65,13 +74,16 @@ export const RAIL_ICONS = {
     ['draw', 'M10 10v7', 1],
     ['draw', 'M14 10v7', 2],
   ),
-  list: glyph(
-    'book-open-text',
-    'M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1ZM12 6v14',
-    ['draw', 'M5 9h4', 0],
-    ['draw', 'M5 13h3', 1],
-    ['draw', 'M15 9h4', 2],
-    ['draw', 'M15 13h3', 3],
+  list: themed(
+    glyph(
+      'book-open-text',
+      'M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1ZM12 6v14',
+      ['draw', 'M5 9h4', 0],
+      ['draw', 'M5 13h3', 1],
+      ['draw', 'M15 9h4', 2],
+      ['draw', 'M15 13h3', 3],
+    ),
+    modernGlyphs['glossary'],
   ),
   settings: IconSettings,
   matrix: glyph('blocks', 'M3 4h7v7H3zM3 14h7v7H3zM13 14h7v7h-7z', [
@@ -90,13 +102,16 @@ export const SECTION_ICONS = {
     ),
     IconDocMap,
   ),
-  'product-tree': glyph(
-    'network',
-    ['pop', 'M8 2h8v6H8z'],
-    ['draw', 'M12 8v4H5.5v3', 1],
-    ['draw', 'M12 8v4h6.5v3', 1],
-    ['pop', 'M2 15h7v6H2z', 3],
-    ['pop', 'M15 15h7v6h-7z', 4],
+  'product-tree': themed(
+    glyph(
+      'network',
+      ['pop', 'M8 2h8v6H8z'],
+      ['draw', 'M12 8v4H5.5v3', 1],
+      ['draw', 'M12 8v4h6.5v3', 1],
+      ['pop', 'M2 15h7v6H2z', 3],
+      ['pop', 'M15 15h7v6h-7z', 4],
+    ),
+    modernGlyphs['org'],
   ),
   'interface-management': glyph(
     'cable',
@@ -118,12 +133,15 @@ export const SECTION_ICONS = {
     ['join-r', 'M15 7h2a5 5 0 0 1 0 10h-2'],
     ['draw', 'M8 12h8', 2],
   ),
-  review: glyph(
-    'list-checks',
-    ['draw', 'M2 6l2 2 4-4'],
-    ['draw', 'M12 6h10', 1],
-    ['draw', 'M2 16l2 2 4-4', 3],
-    ['draw', 'M12 16h10', 4],
+  review: themed(
+    glyph(
+      'list-checks',
+      ['draw', 'M2 6l2 2 4-4'],
+      ['draw', 'M12 6h10', 1],
+      ['draw', 'M2 16l2 2 4-4', 3],
+      ['draw', 'M12 16h10', 4],
+    ),
+    modernGlyphs['me'],
   ),
   notifications: glyph(
     'bell',
@@ -146,11 +164,14 @@ export const SECTION_ICONS = {
     glyph('layers', ['up', 'M2 7l10-5 10 5-10 5z'], 'M2 12l10 5 10-5', ['down', 'M2 17l10 5 10-5']),
     IconDocLock,
   ),
-  'document-library': glyph(
-    'library',
-    ['up', 'M3 4h4v16H3zM3 8h4'],
-    ['up', 'M10 4h3v16h-3z', 1],
-    ['up', 'M16 6l3-1 3 14-3 1z', 2],
+  'document-library': themed(
+    glyph(
+      'library',
+      ['up', 'M3 4h4v16H3zM3 8h4'],
+      ['up', 'M10 4h3v16h-3z', 1],
+      ['up', 'M16 6l3-1 3 14-3 1z', 2],
+    ),
+    modernGlyphs['projects'],
   ),
   dashboards: glyph(
     'panels-top-left',

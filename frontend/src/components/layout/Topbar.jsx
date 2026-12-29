@@ -138,7 +138,7 @@ export default function Topbar({
         {/* Kullanıcı bilgisi + çıkış */}
         <div className="ml-2 flex items-center gap-2.5 rounded-lg border border-slate-200 bg-slate-50 py-1.5 pl-1.5 pr-3 dark:border-slate-700 dark:bg-slate-800">
           <div
-            className={`flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold text-white ${
+            className={`gx-initials flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold text-white ${
               isProjectLead ? 'bg-brand-600' : 'bg-emerald-600'
             }`}
           >

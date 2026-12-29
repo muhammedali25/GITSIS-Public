@@ -11,19 +11,22 @@ const MODES = [
   ['comfortable', 'shell.density.comfortable'],
 ]
 
-export default function DensityControl({ value, onChange }) {
+export default function DensityControl({ value, onChange, icons = false }) {
   const { t } = useLang()
   return (
     <div
       role="group"
       aria-label={t('shell.density')}
       data-testid="density-control"
+      data-icon-density={icons || undefined}
       className="inline-flex gap-0.5 rounded-lg bg-ui-surface-3 p-0.5"
     >
-      {MODES.map(([key, label]) => (
+      {MODES.map(([key, label], index) => (
         <button
           key={key}
           type="button"
+          title={icons ? t(label) : undefined}
+          aria-label={icons ? t(label) : undefined}
           aria-pressed={value === key}
           onClick={() => onChange(key)}
           data-testid={`density-${key}`}
@@ -33,7 +36,25 @@ export default function DensityControl({ value, onChange }) {
               : 'text-ui-text-2 hover:text-ui-text'
           }`}
         >
-          {t(label)}
+          {icons ? (
+            <svg
+              viewBox="0 0 18 18"
+              width={16}
+              height={16}
+              aria-hidden="true"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.4"
+              strokeLinecap="round"
+            >
+              <rect x="2" y="2" width="14" height="14" rx="2" />
+              {[[5.5, 9, 12.5], [6.7, 11.3], [9]][index].map((y) => (
+                <path key={y} d={`M2 ${y}H16`} />
+              ))}
+            </svg>
+          ) : (
+            t(label)
+          )}
         </button>
       ))}
     </div>

@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="sky" x1="0" x2=".8" y1="0" y2="1"><stop stop-color="#9abedf"/><stop offset=".58" stop-color="#f3faff"/><stop offset="1" stop-color="#cde1f1"/></linearGradient>
+    <linearGradient id="ribbon" x1=".12" y1="0" x2=".78" y2="1"><stop stop-color="#f3faff"/><stop offset=".45" stop-color="#9abedf"/><stop offset="1" stop-color="#4383bf"/></linearGradient>
+    <radialGradient id="glow"><stop stop-color="#f7fcff" stop-opacity=".7"/><stop offset="1" stop-color="#f7fcff" stop-opacity="0"/></radialGradient>
+  </defs>
+  <rect width="1600" height="900" fill="url(#sky)"/>
+  <circle cx="1180" cy="480" r="480" fill="url(#glow)"/>
+  <circle cx="1180" cy="480" r="102" fill="#f7fcff" opacity=".65"/>
+  <path fill="#cde1f1" opacity="0.86" d="M0 485 Q360 585 850 485 T1600 485 V910 H0 Z"/>
+  <path fill="#9abedf" opacity="0.86" d="M0 533 Q360 633 850 533 T1600 533 V910 H0 Z"/>
+  <path fill="#f3faff" opacity="0.86" d="M0 609 Q360 709 850 609 T1600 609 V910 H0 Z"/>
+  <path fill="#9abedf" opacity="0.86" d="M0 693 Q360 793 850 693 T1600 693 V910 H0 Z"/>
+  <path fill="#4383bf" opacity="0.86" d="M0 818 Q360 918 850 818 T1600 818 V910 H0 Z"/>
+</svg>

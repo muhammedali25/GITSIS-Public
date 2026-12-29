@@ -43,38 +43,77 @@ export function playIcon(control) {
   const svg = [...control.querySelectorAll('svg')].find(
     (el) => el.clientWidth && el.clientWidth <= MAX && !el.closest('[data-still], .animate-spin'),
   )
-  if (!svg?.getAnimations || 'play' in svg.dataset) return
-  const undress = dress(svg)
-  svg.dataset.play = ''
+  if (!svg?.getAnimations || 'play' in svg.dataset || 'modernPlay' in svg.dataset) return
+  const shared =
+    document.documentElement.dataset.palette === 'modern' &&
+    (svg.dataset.modernGlyph || svg.dataset.iconAction)
+  const flag = shared ? 'modernPlay' : 'play'
+  const undress = shared ? null : dress(svg)
+  svg.dataset[flag] = ''
   // Simgenin kendi sürekli hareketi beklenmez; yoksa işaret hiç kalkmazdı.
   const runs = svg
     .getAnimations({ subtree: true })
-    .filter((a) => a.animationName?.startsWith('rg-'))
+    .filter((a) => a.animationName?.startsWith(shared ? 'mg-' : 'rg-'))
   Promise.allSettled(runs.map((run) => run.finished)).then(() => {
-    delete svg.dataset.play
-    undress()
+    delete svg.dataset[flag]
+    undress?.()
   })
 }
 
 /** Fare bir düğmenin üstüne gelince ya da klavye odağı ona geçince simgesi oynar. */
 export function watchIcons() {
+  let pending, timer
   const find = (event) => {
-    const control = event.target.closest?.(CONTROL)
-    return control && !control.matches(':disabled, [aria-disabled="true"]') ? control : null
+    const el = event.target.closest?.(CONTROL)
+    return el &&
+      !el.closest(
+        ':disabled,[aria-disabled=true],[aria-busy=true],[data-dragging],[data-lifted],[data-action-state=pending], [inert]',
+      )
+      ? el
+      : null
   }
-  const over = (event) => {
-    if (event.pointerType === 'touch' || event.buttons) return
-    const control = find(event)
-    if (control && !control.contains(event.relatedTarget)) playIcon(control)
+  function cancel() {
+    clearTimeout(timer)
+    pending = null
   }
-  const focus = (event) => {
-    const control = find(event)
-    if (control?.matches(':focus-visible')) playIcon(control)
+  function over(event) {
+    if (event.pointerType === 'touch' || event.buttons || !canMove()) return
+    const el = find(event)
+    if (!el || el.contains(event.relatedTarget)) return
+    cancel()
+    pending = el
+    timer = setTimeout(() => {
+      if (el.isConnected && el === pending && find(event) === el) playIcon(el)
+      pending = null
+    }, 68)
   }
-  document.addEventListener('pointerover', over, { passive: true })
-  document.addEventListener('focusin', focus)
+  function out(event) {
+    if (pending && !pending.contains(event.relatedTarget)) cancel()
+  }
+  function start(event) {
+    cancel()
+    const el = find(event)
+    if (
+      el &&
+      (event.pointerType === 'touch' || (event.type === 'focusin' && el.matches(':focus-visible')))
+    )
+      playIcon(el)
+  }
+  const listeners = {
+    pointerover: over,
+    pointerout: out,
+    pointerdown: start,
+    focusin: start,
+    pointercancel: cancel,
+  }
+  for (const [name, fn] of Object.entries(listeners))
+    document.addEventListener(name, fn, { passive: true })
+  window.addEventListener('blur', cancel)
+  document.addEventListener('scroll', cancel, true)
   return () => {
-    document.removeEventListener('pointerover', over)
-    document.removeEventListener('focusin', focus)
+    cancel()
+    for (const [name, fn] of Object.entries(listeners)) document.removeEventListener(name, fn)
+    window.removeEventListener('blur', cancel)
+    document.removeEventListener('scroll', cancel, true)
   }
 }

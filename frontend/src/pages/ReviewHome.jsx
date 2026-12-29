@@ -94,6 +94,7 @@ function Card({ id, title, count, children }) {
       <header className={CARD_HEAD}>
         <h2
           id={`inbox-${id}`}
+          tabIndex={-1}
           className="flex min-h-7 items-center gap-2 text-[13px] font-semibold text-ui-text"
         >
           {Icon && <Icon size={16} className="shrink-0 text-ui-text-3" />}
@@ -246,6 +247,7 @@ function PendingBadge({ row, testId }) {
  * listenin üstünde durur.
  */
 export function InboxSections({
+  assignmentCount = null,
   data,
   go,
   release,
@@ -739,6 +741,35 @@ export function InboxSections({
       {allClear && !INBOX_SECTIONS.some((k) => (counts[k] ?? sec(k).length) > 0) && (
         <AllClear testId="inbox-all-clear" />
       )}
+      {assignmentCount !== null && (
+        <nav className="gx-work-jumps" aria-label={en ? 'Jump to work' : 'İş bölümüne git'}>
+          {[
+            [
+              'inbox-documentApprovals',
+              sec('documentApprovals').some((row) => row.localStage)
+                ? en
+                  ? 'Document tasks'
+                  : 'Doküman görevleri'
+                : en
+                  ? 'Approvals'
+                  : 'Onaylar',
+              counts.documentApprovals ?? sec('documentApprovals').length,
+            ],
+            [
+              'inbox-documentChangesRequested',
+              en ? 'Requested changes' : 'Düzeltmeler',
+              counts.documentChangesRequested ?? sec('documentChangesRequested').length,
+            ],
+            ['work-assignments', en ? 'Assignments' : 'Atamalarım', assignmentCount],
+          ]
+            .filter(([, , n]) => n > 0)
+            .map(([id, label, n]) => (
+              <button type="button" className="ui-focus" key={id} onClick={() => jumpToWork(id)}>
+                {label} <strong>{n}</strong>
+              </button>
+            ))}
+        </nav>
+      )}
       {grid}
     </HideEmptyContext.Provider>
   )
@@ -831,15 +862,22 @@ export default function ReviewHome({ onNavigate }) {
 }
 
 /** Başlık satırında iş sayısı ve düğmeler; altında solda işler, sağda `aside` (bildirimler). */
+function jumpToWork(id) {
+  const target = document.getElementById(id)
+  target?.focus({ preventScroll: true })
+  target?.scrollIntoView({ block: 'start' })
+}
+
 function Tasks({ onNavigate, onDocuments, aside = null }) {
-  const { t } = useLang()
+  const { t, lang } = useLang()
   const { currentUser } = useAuth()
   const app = useApp()
   const { projectId } = app
   const { activeProject } = useProject()
   const routerNavigate = useNavigate()
   // Yeni kabukta bu iki ekran sekme olarak zaten görünür.
-  const classic = !useShell()?.v2
+  const shell = useShell()
+  const classic = !shell?.v2
   const [state, setState] = useState({ loading: true, data: null, error: null })
   // A poll started before a decision must not restore the old request or count.
   const singleRead = useRef(0)
@@ -1047,6 +1085,7 @@ function Tasks({ onNavigate, onDocuments, aside = null }) {
         <InboxSections
           key={projectId}
           data={sections}
+          assignmentCount={classic ? null : assigned}
           go={go}
           release={release}
           onReload={refreshAccess}
@@ -1057,8 +1096,35 @@ function Tasks({ onNavigate, onDocuments, aside = null }) {
       )}
     </>
   )
-  // Tablo iki sütunun altında bütün genişliği kullanır. Proje kayıtları arka planda gelirken boş liste
-  // gösterilmez (yanıltıcı "atanan yok").
+  // Only show destinations already available in this project's current inbox.
+  const first = (key) =>
+    sections?.[key]?.find((r) => r.documentId && !r.redacted && r.projectId === projectId)
+  const approval = first('documentApprovals')
+  const correction = first('documentChangesRequested')
+  const recentDoc = shell?.lastDocument
+  const focusLinks = [
+    approval && [
+      lang === 'en' ? 'Review' : 'İncele',
+      approval.documentCode || approval.documentTitle,
+      () => go(documentRowTarget(approval)),
+    ],
+    correction && [
+      lang === 'en' ? 'Requested changes' : 'İstenen düzeltmeler',
+      correction.documentCode || correction.documentTitle,
+      () => go(documentRowTarget(correction, { changes: true })),
+    ],
+    assigned > 0 && [
+      lang === 'en' ? 'See my assignments' : 'Atandığım maddeleri gör',
+      assigned,
+      () => jumpToWork('work-assignments'),
+    ],
+    recentDoc &&
+      ![approval?.documentId, correction?.documentId].includes(recentDoc.id) && [
+        lang === 'en' ? 'Resume' : 'Kaldığın yerden devam et',
+        recentDoc.code || recentDoc.title,
+        () => onNavigate('spec-document', 'doc=' + encodeURIComponent(recentDoc.id)),
+      ],
+  ].filter(Boolean)
   const assignedBlock =
     cur.loading || failed || all ? null : app.loading ? (
       <p role="status" data-testid="work-assigned-loading" className="sr-only">
@@ -1070,18 +1136,38 @@ function Tasks({ onNavigate, onDocuments, aside = null }) {
   return (
     <div className="space-y-3" data-testid="review-home">
       {bar}
+      {!classic && (
+        <p className="gx-page-context">
+          {[currentUser?.name, all ? t('inbox.allProjects') : activeProject?.name]
+            .filter(Boolean)
+            .join(' · ')}
+        </p>
+      )}
+      {!classic && !all && ready && focusLinks.length > 0 && (
+        <section className="card gx-focus-links gx-today">
+          <h2>{lang === 'en' ? 'Today’s focus' : 'Bugünün odağı'}</h2>
+          {focusLinks.map(([label, code, action]) => (
+            <button type="button" className="ui-focus" key={label} onClick={action}>
+              <span>{label}</span>
+              {code && <strong>{code}</strong>}
+            </button>
+          ))}
+        </section>
+      )}
       {!classic && <h2 className="sr-only">{t('review.inbox.waiting')}</h2>}
-      <div
-        className={
-          aside
-            ? 'grid min-w-0 gap-3 xl:grid-cols-[minmax(0,1fr)_22rem] 2xl:grid-cols-[minmax(0,1fr)_26rem]'
-            : undefined
-        }
-      >
-        <div className="flex min-w-0 flex-col gap-3">{work}</div>
+      <div className="gx-work-layout">
+        <div className="gx-inbox-stack flex min-w-0 flex-col gap-3">{work}</div>
         {aside}
       </div>
-      {assignedBlock}
+      {assignedBlock && (
+        <div
+          id="work-assignments"
+          tabIndex={-1}
+          className="ui-focus min-w-0 max-w-full overflow-x-auto"
+        >
+          {assignedBlock}
+        </div>
+      )}
     </div>
   )
 }

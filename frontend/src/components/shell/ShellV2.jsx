@@ -36,7 +36,7 @@ import { openQueryQuestion, useAvailableQueryQuestion } from '../query/useQuesti
 import CommandActionDialog from './actions/CommandActionDialog.jsx'
 import { commandRecordLocation } from './actions/commandIntents.js'
 import { defectAccess, searchPalette } from './defectSearch.js'
-import ShellRail from './ShellRail.jsx'
+import ShellRail, { useRailPeek } from './ShellRail.jsx'
 import { useNotifications } from '../../hooks/useNotifications.js'
 import ShellTopbar from './ShellTopbar.jsx'
 import ShortcutsHelp from './ShortcutsHelp.jsx'
@@ -50,9 +50,11 @@ import SubNav from './SubNav.jsx'
 import { ShellContext } from './ShellContext.jsx'
 import { buildCreateActions } from './createActions.js'
 import { useShellShortcuts } from './shortcuts.js'
+import { useThemeTraits } from '../../utils/themeTraits.js'
 import { arrive, useFloatingBars } from '../../utils/glassMotion.js'
 import {
   RAIL_DRAWER,
+  MODERN_RAIL_DRAWER,
   UTILITY_PAGES,
   buildWorkspaceNav,
   visibleWorkspaces,
@@ -113,7 +115,7 @@ export default function ShellV2({
   // "Proje ayarları" girişi herkese görünür. Diğer sekmeler eskisi gibi yetkiye bağlıdır.
   const showSettings = true
   const { closeProject } = useProject()
-  const { t } = useLang()
+  const { t, lang } = useLang()
   const [params] = useSearchParams()
   const [railPref, setRailPref] = useUiPref('railCollapsed')
   const [paletteOpen, setPaletteOpen] = useState(false)
@@ -122,6 +124,7 @@ export default function ShellV2({
   const [helpOpen, setHelpOpen] = useState(false)
   const [helpSheetOpen, setHelpSheetOpen] = useState(false)
   const favorites = useFavorites()
+  const [connection, setConnection] = useState('ok')
   const [drawer, setDrawer] = useState(false)
   const [, setPanelOpen] = useState(false)
   const [recentTick, setRecentTick] = useState(0)
@@ -132,7 +135,8 @@ export default function ShellV2({
   // V3: üç yerin ADI 1366 px'te de görünmeli (yalnız simge yeni kullanıcıya bir şey söylemez); ray
   // ancak 1280 px'in altında kendiliğinden daralır. Kullanıcı yine elle daraltabilir ( [ ).
   const compact = useMediaQuery('(max-width: 1279px)')
-  const railIsDrawer = useMediaQuery(RAIL_DRAWER)
+  const { glass } = useThemeTraits()
+  const railIsDrawer = useMediaQuery(glass ? MODERN_RAIL_DRAWER : RAIL_DRAWER)
 
   const { documents: specDocuments } = useSpecDocuments(projectId, can('read'))
   const openDocId = pageKey === 'spec-document' ? params.get('doc') : null
@@ -190,8 +194,18 @@ export default function ShellV2({
     (c) => (codePrefix && c?.startsWith(codePrefix) ? c.slice(codePrefix.length) : c),
     [codePrefix],
   )
+  const [settingsPath, setSettingsPath] = useState(null)
   const crumbs = useMemo(() => {
     const list = []
+    if (
+      (pageKey === 'account' || pageKey === 'project-settings') &&
+      settingsPath?.personal === (pageKey === 'account')
+    ) {
+      return [
+        { label: lang === 'en' ? 'Settings' : 'Ayarlar' },
+        ...settingsPath.labels.map((label) => ({ label })),
+      ]
+    }
     if (wsId === 'utility') {
       // Menüde yeri olmayan araç (arama sayfası) için "Araçlar" adımı yazılmaz.
       if (UTILITY_PAGES.find((u) => u.key === page)?.rail !== false)
@@ -210,7 +224,21 @@ export default function ShellV2({
         mono: true,
       })
     return list
-  }, [ws, wsId, page, pageLabel, openRecord, navByWs, onNavigate, t, shortCodeOf, pageCrumbs])
+  }, [
+    ws,
+    wsId,
+    page,
+    pageLabel,
+    openRecord,
+    navByWs,
+    onNavigate,
+    t,
+    shortCodeOf,
+    pageCrumbs,
+    pageKey,
+    settingsPath,
+    lang,
+  ])
 
   // Açık kayıt "son açılanlar"a yazılır (palette).
   useEffect(() => {
@@ -566,23 +594,50 @@ export default function ShellV2({
     onNavigate(item.page, `item=${encodeURIComponent(recordId)}`)
   }
 
-  const railCollapsedRef = useRef(false)
+  const temporaryRail = glass && compact && !railIsDrawer
+  const railToggle = useRef(null)
   // --- Kısayollar --------------------------------------------------------------
   useShellShortcuts(true, {
     onPalette: () => {
       if (!currentCommand) setPaletteOpen((o) => !o)
     },
     onHelp: () => setHelpOpen(true),
-    onToggleRail: () => setRailPref(!railCollapsedRef.current),
+    onToggleRail: () => (railIsDrawer ? setDrawer((value) => !value) : railToggle.current?.click()),
     onWorkspace: (w) => {
       const target = workspaces.find((x) => x.id === w.id)
       if (target) onNavigate(target.home)
     },
   })
 
-  // Rail: kullanıcı seçtiyse o; seçmediyse dar ekranda (< 1280 px) 56 px'e otomatik daralır.
-  const railCollapsed = railPref ?? compact
-  railCollapsedRef.current = railCollapsed
+  // Modern görünümde dar pencere, masaüstündeki kalıcı seçimi değiştirmez.
+  const [displayMode, setDisplayMode] = useState('')
+  const modeActions = useRef({})
+  const rail = useRef(null)
+  const railCollapsed = temporaryRail || (railPref ?? compact)
+  const compactBrand = glass && !railIsDrawer && railCollapsed
+  const peek = useRailPeek(compactBrand, temporaryRail, rail, pageKey)
+  useEffect(() => {
+    setDisplayMode('')
+  }, [pageKey, projectId, glass])
+  useEffect(() => {
+    if (!displayMode) return
+    const escape = (event) => {
+      if (
+        event.key === 'Escape' &&
+        !event.defaultPrevented &&
+        !document.querySelector('[aria-modal="true"], [role="menu"]')
+      )
+        setDisplayMode('')
+    }
+    window.addEventListener('keydown', escape)
+    return () => window.removeEventListener('keydown', escape)
+  }, [displayMode])
+  function toggleDisplay(mode) {
+    if (displayMode === mode) return setDisplayMode('')
+    const action = modeActions.current[mode]
+    setDisplayMode(action ? '' : mode)
+    action?.()
+  }
   // Görev kutusuyla aynı hesabı kullan. Yükleme sırasında proje genelinden tahmin yapma.
   const { counts: workCounts, total: workTotal } = useWorkCounts(projectId)
   const { unread, announce } = useNotifications()
@@ -591,15 +646,26 @@ export default function ShellV2({
   const shellValue = useMemo(
     () => ({
       v2: true,
+      modeActions,
+      setSettingsPath,
+      setHelpSheetOpen,
+      setHelpOpen,
       setPanelOpen,
       setPageCrumbs,
       setPageActions,
       openWork,
+      lastDocument,
       notificationSeq: announce.seq,
       pendingApprovals: workCounts?.documentApprovals,
       pendingCorrections: workCounts?.documentChangesRequested,
     }),
-    [openWork, announce.seq, workCounts?.documentApprovals, workCounts?.documentChangesRequested],
+    [
+      openWork,
+      lastDocument,
+      announce.seq,
+      workCounts?.documentApprovals,
+      workCounts?.documentChangesRequested,
+    ],
   )
   const TitleKey = TITLE_KEY[pageKey] || 'dashboard'
   // Kaydırma alanı sayfalar arasında ortaktır; yeni sayfa en baştan açılır.
@@ -612,7 +678,8 @@ export default function ShellV2({
   // Açık menü İşlerim'in alt sayfalarını ve sayısını zaten gösterir; şerit menü daraltılınca gelir.
   // Sayı da tek yerdedir: menü ekrandaysa menüde, çekmeceye dönüştüyse şeritte.
   const showSubNav =
-    !['docs', 'outputs'].includes(wsId) && (wsId !== 'work' || railCollapsed || railIsDrawer)
+    !['docs', 'outputs'].includes(wsId) &&
+    (wsId !== 'work' || railIsDrawer || (!glass && railCollapsed))
   useFloatingBars(shellRef, `${pageKey}:${showSubNav}`)
 
   return (
@@ -621,6 +688,10 @@ export default function ShellV2({
         ref={shellRef}
         className="gx-shell flex h-screen flex-col overflow-hidden bg-ui-bg text-ui-text"
         data-testid="shell-v2"
+        data-rail-compact={compactBrand || undefined}
+        data-rail-peek={peek.peeking || undefined}
+        data-display-mode={displayMode || undefined}
+        data-rail-docked={(glass && !railIsDrawer) || undefined}
       >
         <a
           href="#main-content"
@@ -638,8 +709,12 @@ export default function ShellV2({
           )}
         </span>
         <TopProgress active={Boolean(app.loading)} />
-        <ConnectionBanner />
+        <ConnectionBanner onStatus={setConnection} />
         <ShellTopbar
+          brandHandlers={peek.handlers}
+          displayMode={displayMode}
+          toggleDisplay={toggleDisplay}
+          connection={connection}
           crumbs={crumbs}
           routeKey={[page, openDocId, itemId].join('/')}
           pageLabel={pageLabel}
@@ -654,6 +729,9 @@ export default function ShellV2({
         />
         <div className="flex min-h-0 min-w-0 flex-1">
           <ShellRail
+            railRef={rail}
+            preview={peek}
+            projectId={projectId}
             workspaces={workspaces}
             workspacePages={navByWs}
             badges={badges}
@@ -675,6 +753,8 @@ export default function ShellV2({
             activeWorkspace={wsId}
             activePage={wsId === 'overview' ? 'dashboard' : page}
             collapsed={railCollapsed}
+            temporary={temporaryRail}
+            toggleRef={railToggle}
             onToggle={() => setRailPref(!railCollapsed)}
             onGoWorkspace={(w) => {
               setDrawer(false)

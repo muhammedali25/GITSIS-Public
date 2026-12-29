@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { useExpertModule } from '../../hooks/useExpertModules.js'
 import { useWorkCounts } from '../../hooks/useWorkCounts.js'
@@ -16,7 +16,6 @@ import {
   IconShield,
 } from '../common/Icons.jsx'
 import { useShell } from '../shell/ShellContext.jsx'
-import EmptyState from '../ui/EmptyState.jsx'
 import { isCount, priorityIssues } from './overviewIssues.js'
 import OverviewExplore from './OverviewExplore.jsx'
 import { daysLate } from './OverviewReport.jsx'
@@ -24,7 +23,6 @@ import { AnimatedNumber, Sparkline } from './OverviewMotion.jsx'
 import { overviewHistory, shortDay } from './overviewCharts.js'
 import {
   CARD,
-  CARD_EMPTY,
   CARD_LINK,
   CARD_LIST,
   CARD_ROW,
@@ -76,6 +74,10 @@ function recordedTrend(series, percent, lang) {
     label,
     values,
     endpoints: format(samples[0]) + ' → ' + format(samples.at(-1)),
+    delta:
+      new Intl.NumberFormat(lang, { signDisplay: 'exceptZero' }).format(
+        samples.at(-1) - samples[0],
+      ) + (percent ? (lang === 'en' ? ' pp' : ' puan') : ''),
     description: [label, ...dates].join(', '),
   }
 }
@@ -97,37 +99,27 @@ function Metric({ icon: Icon, label, value, hint, onClick, percent = false, next
       aria-description={trend ? [hint, trend.description].filter(Boolean).join(' · ') : next}
       title={hint}
     >
-      <span className="flex flex-1 items-center gap-2">
-        <Icon size={16} className="shrink-0 text-ui-text-2 max-sm:hidden" aria-hidden="true" />
-        <span className="min-w-0 flex-1">
-          <span className="flex items-center gap-2 text-[13px] font-medium leading-5 text-ui-text-2">
-            {label}
-            {trend && (
-              <span
-                className="inline-flex w-10 shrink-0 max-sm:hidden"
-                aria-hidden="true"
-                data-testid="overview-metric-trend"
-              >
-                <Sparkline values={trend.values} label={trend.label} />
-              </span>
-            )}
-          </span>
-          {trend && (
-            <span
-              className="flex flex-wrap gap-x-2 text-xs tabular-nums text-ui-text-2"
-              title={trend.description}
-            >
-              <span>{trend.label}</span>
-              <span className="font-semibold">{trend.endpoints}</span>
+      <span className="gx-metric-title">
+        <Icon size={16} className="shrink-0 max-sm:hidden" aria-hidden="true" />
+        <span>{label}</span>
+      </span>
+      <span className="gx-metric-value">
+        <strong>{valid ? <AnimatedNumber value={value} percent={percent} /> : text}</strong>
+        {trend && (
+          <span
+            className="gx-metric-delta"
+            title={trend.description}
+            data-testid="overview-metric-trend"
+          >
+            <span aria-hidden="true" className="w-12 max-sm:hidden">
+              <Sparkline values={trend.values} label={trend.label} />
             </span>
-          )}
-          {next && (
-            <span className="block text-xs font-semibold text-ui-accent-soft-fg">{next}</span>
-          )}
-        </span>
-        <span className="flex shrink-0 text-[17px] font-semibold leading-5 tabular-nums text-ui-text">
-          {valid ? <AnimatedNumber value={value} percent={percent} /> : text}
-        </span>
+            <span>{trend.delta}</span>
+          </span>
+        )}
+      </span>
+      <span className="gx-metric-note" title={next || hint}>
+        {trend ? trend.label + ' · ' + trend.endpoints : next || hint}
       </span>
     </button>
   )
@@ -143,7 +135,7 @@ function ClassicWork({ projectId, children }) {
   )
 }
 
-function Metrics({ counts, projectId, onNavigate, series, engineering }) {
+function Metrics({ counts, projectId, onNavigate, series, engineering, docs, statusRef }) {
   const { t, lang } = useLang()
   const { v2, openWork, pendingApprovals, pendingCorrections } = useShell()
   const number = (value) => (isCount(value) ? value.toLocaleString(lang) : '—')
@@ -171,21 +163,42 @@ function Metrics({ counts, projectId, onNavigate, series, engineering }) {
   )
   return (
     <div
-      className={`grid grid-cols-2 gap-[var(--ov-gap)] ${engineering ? 'lg:grid-cols-4' : ''}`}
+      className={`grid grid-cols-2 gap-[var(--ov-gap)] ${engineering ? 'lg:grid-cols-3 2xl:grid-cols-6' : 'lg:grid-cols-4'}`}
       data-testid="overview-lite-metrics"
     >
       <Metric
         icon={IconDoc}
         label={t('overviewLite.documents')}
         value={counts.documents}
+        hint={lang === 'en' ? 'Open document list' : 'Doküman listesine git'}
         onClick={() => onNavigate('spec-documents', 'view=list')}
       />
+      {v2 ? work(openWork) : <ClassicWork projectId={projectId}>{work}</ClassicWork>}
+      {['inReview', 'completed'].map((status) => (
+        <Metric
+          key={status}
+          icon={status === 'completed' ? IconCheckCircle : IconHistory}
+          label={t('ov50.relations.' + status)}
+          hint={lang === 'en' ? 'Show matching documents' : 'İlgili dokümanları göster'}
+          value={
+            isCount(counts.documents) && counts.documents === docs.length
+              ? docs.filter((doc) => doc.status === status).length
+              : null
+          }
+          onClick={() => {
+            const target = statusRef.current?.querySelector('[data-status-group="' + status + '"]')
+            target?.focus({ preventScroll: true })
+            target?.scrollIntoView({ block: 'center' })
+          }}
+        />
+      ))}
       {engineering && (
         <>
           <Metric
             icon={IconList}
             label={t('overviewLite.requirements')}
             value={requirements}
+            hint={lang === 'en' ? 'Open document map' : 'Doküman haritasına git'}
             series={series}
             onClick={() => onNavigate('spec-documents', 'view=diagram')}
           />
@@ -207,12 +220,11 @@ function Metrics({ counts, projectId, onNavigate, series, engineering }) {
           />
         </>
       )}
-      {v2 ? work(openWork) : <ClassicWork projectId={projectId}>{work}</ClassicWork>}
     </div>
   )
 }
 
-function DocumentStatus({ data, documents, totalsAvailable, onNavigate }) {
+function DocumentStatus({ data, documents, totalsAvailable, onNavigate, statusRef }) {
   const { t } = useLang()
   const [expanded, setExpanded] = useState({})
   const groups = new Map(Object.keys(STATUS_DOT).map((status) => [status, []]))
@@ -223,7 +235,7 @@ function DocumentStatus({ data, documents, totalsAvailable, onNavigate }) {
   const limit = filled.length > 1 ? 2 : 4
   const total = (docs) => (totalsAvailable ? formatNumber(docs.length) : '—')
   return (
-    <section className={CARD}>
+    <section ref={statusRef} className={CARD + ' gx-overview-status'}>
       <OverviewExplore
         key={JSON.stringify([data.range?.from, data.range?.to])}
         data={data}
@@ -240,6 +252,21 @@ function DocumentStatus({ data, documents, totalsAvailable, onNavigate }) {
           </button>
         }
       >
+        {totalsAvailable &&
+          documents.length > 0 &&
+          documents.length === data.counts?.documents &&
+          filled.reduce((n, [, docs]) => n + docs.length, 0) === documents.length && (
+            <div className="gx-status-distribution" aria-hidden="true">
+              {filled.map(([status, docs]) => (
+                <span
+                  key={status}
+                  title={t('ov50.relations.' + status) + ' · ' + docs.length}
+                  className={status === 'draft' ? 'bg-ui-text-3' : STATUS_DOT[status]}
+                  style={{ flex: docs.length }}
+                />
+              ))}
+            </div>
+          )}
         {filled.length > 0 && (
           <div className={`ov-columns mt-3 grid gap-y-3 ${laneGrid}`}>
             {filled.map(([status, docs]) => {
@@ -251,7 +278,12 @@ function DocumentStatus({ data, documents, totalsAvailable, onNavigate }) {
                   ? t('overviewLite.more', { n: formatNumber(docs.length - limit) })
                   : t('overviewLite.showMore')
               return (
-                <div key={status} className="min-w-0" data-status-group={status}>
+                <div
+                  key={status}
+                  className="min-w-0 ui-focus rounded-md"
+                  tabIndex={-1}
+                  data-status-group={status}
+                >
                   <div className="flex min-h-5 items-center justify-between gap-2">
                     <h3 className="flex items-center gap-1.5 text-xs font-semibold text-ui-text-2">
                       <span
@@ -298,7 +330,12 @@ function DocumentStatus({ data, documents, totalsAvailable, onNavigate }) {
         {empty.length > 0 && (
           <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
             {empty.map(([status, docs]) => (
-              <h3 key={status} className="text-xs text-ui-text-3">
+              <h3
+                key={status}
+                className="ui-focus rounded-md text-xs text-ui-text-3"
+                tabIndex={-1}
+                data-status-group={status}
+              >
                 {t(`ov50.relations.${status}`)} <span className="tabular-nums">{total(docs)}</span>
               </h3>
             ))}
@@ -372,8 +409,8 @@ export function OverviewLiteSkeleton({ projectId, label }) {
   return (
     <div className="ov-section-skeleton" role="status" aria-label={label} aria-busy="true">
       <span className="ov-sr-only">{label}</span>
-      <div className="grid gap-[var(--ov-gap)] lg:grid-cols-2" aria-hidden="true">
-        {['attention', 'recent'].map((id) => (
+      <div className="grid gap-[var(--ov-gap)]" aria-hidden="true">
+        {['attention'].map((id) => (
           <div key={id} className={CARD}>
             <p className={CARD_TITLE}>{t(`overviewLite.${id}`)}</p>
             <div className={CARD_LIST}>
@@ -387,10 +424,10 @@ export function OverviewLiteSkeleton({ projectId, label }) {
         ))}
       </div>
       <div
-        className={`grid grid-cols-2 gap-[var(--ov-gap)] ${engineering ? 'lg:grid-cols-4' : ''}`}
+        className={`order-first grid grid-cols-2 gap-[var(--ov-gap)] ${engineering ? 'lg:grid-cols-3 2xl:grid-cols-6' : 'lg:grid-cols-4'}`}
         aria-hidden="true"
       >
-        {slots(engineering ? 4 : 2).map((i) => (
+        {slots(engineering ? 6 : 4).map((i) => (
           <div key={i} className="card flex min-h-12 items-center px-[var(--ov-pad)]">
             {bar}
           </div>
@@ -402,12 +439,17 @@ export function OverviewLiteSkeleton({ projectId, label }) {
         <div className="mt-1 h-16 max-sm:h-40" />
         <div className="mt-2 h-4" />
       </div>
+      <div className={CARD} aria-hidden="true">
+        <p className={CARD_TITLE}>{t('overviewLite.recent')}</p>
+        <div className={CARD_ROW}>{bar}</div>
+      </div>
     </div>
   )
 }
 
 export default function OverviewLite({ data, onNavigate }) {
   const { t } = useLang()
+  const statusRef = useRef(null)
   const [allOverdue, setAllOverdue] = useState(false)
   const engineering = useExpertModule('engineering', data.project.id)
   const counts = data.availability?.aggregates === false ? {} : data.counts || {}
@@ -435,12 +477,20 @@ export default function OverviewLite({ data, onNavigate }) {
       : overdue.length
   const attention = overdueRows + open.length
   // /overview sıralı, kapsam ve tarih süzgeci uygulanmış doküman etkinliği döndürür.
-  // İki kart aynı sayıda satır taşır, kısa kalanın altında boş alan oluşmaz.
   const recent = data.activity?.slice(0, Math.max(MIN_RECENT, attention)) || []
   return (
     <div className="grid min-w-0 gap-[var(--ov-gap)]">
-      <div className="grid gap-[var(--ov-gap)] lg:grid-cols-2">
-        <section className={`${CARD} flex flex-col`}>
+      <Metrics
+        counts={counts}
+        docs={docs}
+        statusRef={statusRef}
+        projectId={data.project.id}
+        onNavigate={onNavigate}
+        series={series}
+        engineering={engineering}
+      />
+      <div className="gx-overview-columns grid min-w-0 gap-[var(--ov-gap)]">
+        <section className={`${CARD} flex flex-col`} data-blank={!attention || undefined}>
           <h2 className={CARD_TITLE}>{t('overviewLite.attention')}</h2>
           {attention > 0 ? (
             <ul className={CARD_LIST}>
@@ -468,17 +518,16 @@ export default function OverviewLite({ data, onNavigate }) {
               ))}
             </ul>
           ) : (
-            <EmptyState
-              className={CARD_EMPTY}
-              icon={partial ? <IconInfo size={32} /> : <IconCheckCircle size={32} />}
-              title={t(partial ? 'ov50.intro.partialIssues' : 'ov50.intro.noIssues')}
-            />
+            <p className="gx-empty-line">
+              {partial ? <IconInfo size={15} /> : <IconCheckCircle size={15} />}
+              {t(partial ? 'ov50.intro.partialIssues' : 'ov50.intro.noIssues')}
+            </p>
           )}
           {partial && attention > 0 && (
             <p className="mt-4 text-xs text-ui-text-2">{t('ov50.intro.partialIssues')}</p>
           )}
         </section>
-        <section className={`${CARD} flex flex-col`}>
+        <section className={`${CARD} flex flex-col`} data-blank={!recent.length || undefined}>
           <h2 className={CARD_TITLE}>{t('overviewLite.recent')}</h2>
           {recent.length > 0 ? (
             <ol className={CARD_LIST}>
@@ -514,28 +563,21 @@ export default function OverviewLite({ data, onNavigate }) {
               })}
             </ol>
           ) : (
-            <EmptyState
-              className={CARD_EMPTY}
-              icon={<IconHistory size={32} />}
-              title={t('ovi.activityEmpty')}
-            />
+            <p className="gx-empty-line">
+              <IconHistory size={15} />
+              {t('ovi.activityEmpty')}
+            </p>
           )}
         </section>
+        <DocumentStatus
+          key={JSON.stringify([data.project.id, data.scope])}
+          data={data}
+          documents={docs}
+          statusRef={statusRef}
+          totalsAvailable={isCount(counts.documents)}
+          onNavigate={onNavigate}
+        />
       </div>
-      <Metrics
-        counts={counts}
-        projectId={data.project.id}
-        onNavigate={onNavigate}
-        series={series}
-        engineering={engineering}
-      />
-      <DocumentStatus
-        key={JSON.stringify([data.project.id, data.scope])}
-        data={data}
-        documents={docs}
-        totalsAvailable={isCount(counts.documents)}
-        onNavigate={onNavigate}
-      />
     </div>
   )
 }

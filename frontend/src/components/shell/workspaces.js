@@ -31,6 +31,7 @@ export const EXTRA_WORKSPACES = [
 
 // Sol menü bu genişlikte menü düğmesiyle açılan çekmecedir (kabuk ve menü aynı sınırı kullanır).
 export const RAIL_DRAWER = '(max-width: 1023.98px)'
+export const MODERN_RAIL_DRAWER = '(max-width: 639.98px)'
 
 export const UTILITY_PAGES = [
   { key: 'dashboard', labelKey: 'nav.dashboard', icon: 'dashboard' },
@@ -128,8 +129,8 @@ const allNavItems = (nav) => [
 
 /**
  * Çalışma alanı -> alt gezinme girdileri.
- *  - Dokümanlar: Doküman Haritası, Word şablonları, Bağlantı merkezi ve Bağlantı Tablosu. "engineering"
- *    açıksa haritanın hemen ardında Ürün ağacı ve Arayüz yönetimi de durur.
+ *  - Dokümanlar: Ürün ağacı okuma izniyle haritanın yanındadır. "engineering" açıkken
+ *    Arayüz yönetimi de görünür.
  *  - İşlerim: İşlerim · Değişiklik talepleri (bildirimler İşlerim sayfasının sağındadır).
  *  - Çıktılar: Çıktılar · Baseline'lar · Şablonlar.
  *  - Panolar / Ölçümler / Raporlar modülü açıksa Çıktılar altında yer alır.

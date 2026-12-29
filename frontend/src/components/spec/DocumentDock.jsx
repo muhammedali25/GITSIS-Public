@@ -632,7 +632,7 @@ function DockRow({ entries, backdrop, onRestore, onPin, onMove, onClose, reading
       data-testid="doc-dock"
       onContextMenu={showContext}
       onKeyDown={showContext}
-      className="pointer-events-none relative flex w-fit min-w-0 max-w-full items-center gap-1.5"
+      className="gx-document-dock pointer-events-none relative flex w-fit min-w-0 max-w-full items-center gap-1.5"
       onFocusCapture={(event) => {
         // The popup handles its own dismissal. An outside click must not refocus the row.
         const popup = event.target.closest('[role="dialog"]')

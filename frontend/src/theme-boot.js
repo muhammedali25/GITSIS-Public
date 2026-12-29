@@ -9,9 +9,22 @@
       return null
     }
   }
-  const dark = saved('gitsis_theme') !== 'light'
+  const mode = saved('gitsis_theme')
+  const dark =
+    mode === 'system'
+      ? (window.matchMedia?.('(prefers-color-scheme: dark)')?.matches ?? true)
+      : mode !== 'light'
   root.classList.toggle('dark', dark)
-  root.dataset.palette = saved('gitsis_ui:anon:palette') === '"modern"' ? 'modern' : 'classic'
+  const palette = saved('gitsis_ui:anon:palette')
+  root.dataset.palette =
+    palette == null || palette === '"modern"' ? 'modern' : palette === '"axis"' ? 'axis' : 'classic'
+  if (root.dataset.palette === 'modern') {
+    const key = saved('gitsis_ui:anon:modernPattern')
+    root.dataset.pattern =
+      ['ufuk', 'ipek', 'kutup', 'yorunge', 'kanyon', 'tepeler', 'sis', 'kesit'].find(
+        (p) => JSON.stringify(p) === key,
+      ) ?? 'kesit'
+  } else delete root.dataset.pattern
   // Biçim dosyası gelene kadar boş pencere de aynı renkte kalır.
   const scheme = document.createElement('meta')
   scheme.name = 'color-scheme'

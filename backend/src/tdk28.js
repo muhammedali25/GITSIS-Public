@@ -9,7 +9,7 @@ import {
   TEXT_ID_MAX_LENGTH,
 } from './idGen.js';
 
-// EH-TDK-28, Tablo 1 ve 2. 0201/0202 örnek yeteneklerdir, adları projeye aittir.
+// TDK-28, Tablo 1 ve 2. 0201/0202 örnek yeteneklerdir, adları projeye aittir.
 function groups(component) {
   const tr = component ? 'KE' : 'Sistem';
   const en = component ? 'Configuration item' : 'System';

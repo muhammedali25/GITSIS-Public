@@ -1,10 +1,11 @@
 import ViewBar from './ViewBar.jsx'
 
 /** Liste sayfalarının görünüm eylemlerini ortak çubuğa bağlar. */
-export default function ListViewBar({ view, catalog, canShare, children }) {
+export default function ListViewBar({ view, catalog, canShare, compactMenu = false, children }) {
   return (
     <div className="flex flex-wrap items-center gap-2">
       <ViewBar
+        compactMenu={compactMenu}
         views={view.views}
         selected={view.selected}
         selectedId={view.selectedId}

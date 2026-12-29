@@ -60,8 +60,8 @@ export const DAL = { A: 'DAL A', B: 'DAL B', C: 'DAL C', D: 'DAL D', E: 'DAL E' 
 
 // --- Clearance (ABAC, Issue #102) ---------------------------------------------
 //  DORT sinif: 1-Tasnif Dışı · 2-Hizmete Özel · 3-Gizli · 4-Çok Gizli. 5 yalniz eski kayit / yonetici
-//  hesaplari icin kalan ust seviyedir ("Çok Gizli" gosterilir, arayuzde secilmez). (savunma projelerinde
-//  1-5 standarttir). Backend yalnizca sinir dogrulamasi yapar; etiketler
+//  hesaplari icin kalan ust seviyedir ("Çok Gizli" gosterilir, arayuzde secilmez).
+//  Backend yalnizca sinir dogrulamasi yapar; etiketler
 //  frontend i18n'de tutulur.
 export const MIN_CLEARANCE_LEVEL = 1;
 export const MAX_CLEARANCE_LEVEL = 5;

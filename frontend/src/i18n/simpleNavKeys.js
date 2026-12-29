@@ -138,7 +138,8 @@ export const SIMPLE_NAV_STRINGS = {
     'sn.mod.go': 'Sayfaya git',
     'sn.mod.goSettings': 'Ayarına git',
     'sn.mod.engineering.name': 'Mühendislik ekranları',
-    'sn.mod.engineering.desc': 'Ürün ağacı, arayüz yönetimi, V-Model rehberi ve test sayıları.',
+    'sn.mod.engineering.desc':
+      'Arayüz yönetimi, V-Model rehberi ve test sayıları. Ürün Ağacı bu ayardan bağımsızdır.',
   },
   en: {
     'sn.ws.docs': 'Documents',
@@ -265,6 +266,7 @@ export const SIMPLE_NAV_STRINGS = {
     'sn.mod.go': 'Go to page',
     'sn.mod.goSettings': 'Go to setting',
     'sn.mod.engineering.name': 'Engineering screens',
-    'sn.mod.engineering.desc': 'Product tree, interface management, V-Model guide and test counts.',
+    'sn.mod.engineering.desc':
+      'Interface management, V-Model guide and test counts. Product Tree remains available independently.',
   },
 }

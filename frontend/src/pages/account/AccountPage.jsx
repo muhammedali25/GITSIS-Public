@@ -7,7 +7,11 @@
 //  token çifti verir); e-posta için PUT /api/me/notification-preferences { email }.
 //  Zorunlu parola değişim ekranıyla aynı doğrulama (utils/passwordPolicy.js).
 // ============================================================================
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useRef } from 'react'
+import { useSearchParams } from 'react-router-dom'
+import WorkspaceSettings, { personalSections } from '../settings/WorkspaceSettings.jsx'
+import { settingsTabs } from '../settings/settingsTabs.js'
+import useExpertModules from '../../hooks/useExpertModules.js'
 import { useAuth } from '../../context/AuthContext.jsx'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { useProject } from '../../context/ProjectContext.jsx'
@@ -32,7 +36,7 @@ import PasswordRules from '../../components/common/PasswordRules.jsx'
 import PaletteControl from '../../components/common/PaletteControl.jsx'
 import FormCard from '../../components/common/FormCard.jsx'
 import PageBar from '../../components/common/PageBar.jsx'
-import { FORM_GRID, FORM_PAGE, ROW, ROWS } from '../../components/common/pageClasses.js'
+import { FORM_PAGE, ROW, ROWS } from '../../components/common/pageClasses.js'
 import useRoleNames from '../../components/hazards/useRoleNames.js'
 import { roleDisplayName, roleKeysOf } from '../../utils/roles.js'
 import { useUiPref } from '../../utils/uiPrefs.js'
@@ -239,15 +243,13 @@ function CoffeeDemoSetting({ user, t }) {
 function AppearanceCard({ t, user, density, setDensity }) {
   const { lang } = useLang()
   return (
-    <Card
-      id="appearance"
-      title={t('account.appearance.title')}
-      intro={t('account.appearance.intro')}
-    >
-      <div className={`-mb-1.5 ${LINED_ROWS}`}>
-        <div className="py-1.5 sm:[&_select]:w-64">
-          <PaletteControl />
-        </div>
+    <section data-testid="account-appearance" aria-labelledby="acc-appearance" className="gp-stack">
+      <h2 id="acc-appearance" className="sr-only">
+        {t('account.appearance.title')}
+      </h2>
+      <PaletteControl />
+      <div className="gp-section" data-settings-glass="">
+        <strong>{lang === 'en' ? 'Reading' : 'Okuma'}</strong>
         <div className={ROW}>
           <span className="text-[13px] font-semibold text-ui-text">
             {lang === 'en' ? 'Document and table density' : 'Doküman ve tablo yoğunluğu'}
@@ -260,7 +262,7 @@ function AppearanceCard({ t, user, density, setDensity }) {
         </div>
         {import.meta.env.DEV && <CoffeeDemoSetting user={user} t={t} />}
       </div>
-    </Card>
+    </section>
   )
 }
 
@@ -368,12 +370,22 @@ function EmailCard({ t, user }) {
 }
 
 export default function AccountPage({ onNavigate }) {
-  const { currentUser, changePassword, logout } = useAuth()
+  const { currentUser, changePassword, logout, can, isProjectLead } = useAuth()
   const { t } = useLang()
-  const { projects, openProject } = useProject()
+  const { projects, openProject, activeProject } = useProject()
   const [density, setDensity] = useUiPref('density')
   const { ask, dialog } = useConfirm()
 
+  const { lang } = useLang()
+  const [params, setParams] = useSearchParams()
+  const items = personalSections(t)
+  const active = items.some(([key]) => key === params.get('section'))
+    ? params.get('section')
+    : 'appearance'
+  const { map: modules, scoped } = useExpertModules(activeProject?.id)
+  const tabs =
+    activeProject && can ? settingsTabs({ isProjectLead, can, modules: scoped ? modules : {} }) : []
+  const box = useRef(null)
   const signOutAll = async () => {
     const ok = await ask({
       title: t('topbar.logoutAllTitle'),
@@ -383,15 +395,46 @@ export default function AccountPage({ onNavigate }) {
     if (ok) logout({ allSessions: true })
   }
   if (!currentUser) return null
+  const select = (key) => {
+    const next = new URLSearchParams(params)
+    next.set('section', key)
+    setParams(next, { replace: true })
+    requestAnimationFrame(() =>
+      box.current
+        ?.querySelector('[data-account-group="' + key + '"]')
+        ?.focus({ preventScroll: true }),
+    )
+  }
+  const group = (key) => ({
+    'data-account-group': key,
+    hidden: key !== active,
+    tabIndex: -1,
+    'aria-label': items.find((item) => item[0] === key)[1],
+    role: 'region',
+  })
   return (
-    <div className={FORM_PAGE} data-testid="account-page">
-      <PageBar title={t('account.title')} help={t('account.sub')} />
-      <div className={FORM_GRID}>
-        <ProfileCard user={currentUser} t={t} />
-        <PasswordCard user={currentUser} changePassword={changePassword} t={t} />
-        <AppearanceCard t={t} user={currentUser} density={density} setDensity={setDensity} />
-        <div className="grid gap-3">
+    <div className={FORM_PAGE + ' gp-account'} data-testid="account-page" ref={box} lang={lang}>
+      <PageBar title={t('shell.rail.settings')} help={t('account.sub')} />
+      <WorkspaceSettings
+        tabs={tabs}
+        personal
+        active={active}
+        onSelect={select}
+        onNavigate={onNavigate}
+      >
+        <div {...group('profile')}>
+          <ProfileCard user={currentUser} t={t} />
+        </div>
+        <div {...group('password')}>
+          <PasswordCard user={currentUser} changePassword={changePassword} t={t} />
+        </div>
+        <div {...group('appearance')}>
+          <AppearanceCard t={t} user={currentUser} density={density} setDensity={setDensity} />
+        </div>
+        <div {...group('email')}>
           <EmailCard t={t} user={currentUser} />
+        </div>
+        <div {...group('notifications')}>
           <Card
             id="notifications"
             title={t('account.notif.title')}
@@ -406,59 +449,63 @@ export default function AccountPage({ onNavigate }) {
             }
           />
         </div>
-        <Card
-          id="sessions"
-          className="lg:col-span-2"
-          title={t('account.sessions.title')}
-          intro={t('account.sessions.intro')}
-          action={
-            <Button variant="danger" onClick={signOutAll} data-testid="account-signout-all">
-              {t('account.sessions.all')}
-            </Button>
-          }
-        />
-        <Card id="roles" className="lg:col-span-2" title={t('account.roles.title')}>
-          {(projects || []).length === 0 ? (
-            <p className="text-[13px] text-ui-text-3">{t('account.roles.empty')}</p>
-          ) : (
-            <table
-              className="ml-density w-full table-fixed text-left text-[13px]"
-              data-density={density}
-            >
-              <thead>
-                <tr className="text-xs font-semibold text-ui-text-3">
-                  {/* Rol sütunu, üstteki sağ kartların yazısıyla aynı çizgide başlar. */}
-                  <th className="w-1/2 py-1 pl-0 pr-4">{t('account.roles.project')}</th>
-                  <th className="py-1 pl-0 pr-4 lg:pl-[calc(1.375rem+1px)]">
-                    {t('account.roles.role')}
-                  </th>
-                  <th className="w-16 py-1" />
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-ui-line border-t border-ui-line">
-                {projects.map((p) => (
-                  <tr key={p.id} data-testid="account-role-row">
-                    <td className="py-2 pl-0 pr-4 font-semibold text-ui-text">{p.name}</td>
-                    <td className="py-2 pl-0 pr-4 text-ui-text-2 lg:pl-[calc(1.375rem+1px)]">
-                      {roleDisplayName(p.myRoleKey, p.myRoleName, t) || '—'}
-                    </td>
-                    <td className="py-2 pr-0 text-right">
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        className="-mr-2.5"
-                        onClick={() => openProject(p.id)}
-                      >
-                        {t('account.roles.open')}
-                      </Button>
-                    </td>
+        <div {...group('sessions')}>
+          <Card
+            id="sessions"
+            className="lg:col-span-2"
+            title={t('account.sessions.title')}
+            intro={t('account.sessions.intro')}
+            action={
+              <Button variant="danger" onClick={signOutAll} data-testid="account-signout-all">
+                {t('account.sessions.all')}
+              </Button>
+            }
+          />
+        </div>
+        <div {...group('roles')}>
+          <Card id="roles" className="lg:col-span-2" title={t('account.roles.title')}>
+            {(projects || []).length === 0 ? (
+              <p className="text-[13px] text-ui-text-3">{t('account.roles.empty')}</p>
+            ) : (
+              <table
+                className="ml-density w-full table-fixed text-left text-[13px]"
+                data-density={density}
+              >
+                <thead>
+                  <tr className="text-xs font-semibold text-ui-text-3">
+                    {/* Rol sütunu, üstteki sağ kartların yazısıyla aynı çizgide başlar. */}
+                    <th className="w-1/2 py-1 pl-0 pr-4">{t('account.roles.project')}</th>
+                    <th className="py-1 pl-0 pr-4 lg:pl-[calc(1.375rem+1px)]">
+                      {t('account.roles.role')}
+                    </th>
+                    <th className="w-16 py-1" />
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </Card>
-      </div>
+                </thead>
+                <tbody className="divide-y divide-ui-line border-t border-ui-line">
+                  {projects.map((p) => (
+                    <tr key={p.id} data-testid="account-role-row">
+                      <td className="py-2 pl-0 pr-4 font-semibold text-ui-text">{p.name}</td>
+                      <td className="py-2 pl-0 pr-4 text-ui-text-2 lg:pl-[calc(1.375rem+1px)]">
+                        {roleDisplayName(p.myRoleKey, p.myRoleName, t) || '—'}
+                      </td>
+                      <td className="py-2 pr-0 text-right">
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="-mr-2.5"
+                          onClick={() => openProject(p.id)}
+                        >
+                          {t('account.roles.open')}
+                        </Button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </Card>
+        </div>
+      </WorkspaceSettings>
       {dialog}
     </div>
   )

@@ -118,8 +118,15 @@ export default function DocumentListFilters({
   group,
   onGroup,
   searchRef,
+  rows = [],
+  total = rows.length,
 }) {
-  const { t } = useLang()
+  const { t, lang } = useLang()
+  const totals = new Map()
+  for (const row of rows) {
+    const key = row.cloudUrl ? 'cloud' : stageOf(row)
+    totals.set(key, (totals.get(key) || 0) + 1)
+  }
   const fold = useFilterFold()
   const set = (key) => (e) => onChange({ ...filter, [key]: e.target.value })
   const picked = activeFilterCount({ ...filter, q: '' })
@@ -127,6 +134,10 @@ export default function DocumentListFilters({
     <Select
       className="sm:w-[9.75rem]"
       aria-label={t(label)}
+      title={
+        t(label) + ' · ' + (options[key].find((o) => o.value === filter[key])?.label || t(all))
+      }
+      data-filtered={!!filter[key] || undefined}
       value={filter[key]}
       onChange={set(key)}
       data-testid={testId}
@@ -134,7 +145,7 @@ export default function DocumentListFilters({
       <option value="">{t(all)}</option>
       {options[key].map((o) => (
         <option key={o.value} value={o.value}>
-          {o.label}
+          {o.value === filter[key] ? t(label) + ' · ' + o.label : o.label}
         </option>
       ))}
     </Select>
@@ -144,22 +155,10 @@ export default function DocumentListFilters({
       {box('status', 'spec.list.status', 'spec.list.allStatuses', 'doc-list-status')}
       {box('type', 'spec.list.type', 'spec.list.allTypes', 'doc-list-type')}
       {box('assignee', 'spec.list.owner', 'spec.list.allOwners', 'doc-list-owner')}
-      <Select
-        className="sm:w-[9.75rem]"
-        aria-label={t('spec.list.group')}
-        value={group}
-        onChange={(e) => onGroup(e.target.value)}
-        data-testid="doc-list-group"
-      >
-        {LIST_GROUPS.map((key) => (
-          <option key={key} value={key}>
-            {t(`spec.list.group.${key}`)}
-          </option>
-        ))}
-      </Select>
     </>
   )
-  const clear = activeFilterCount(filter) > 0 && (
+  const active = activeFilterCount(filter)
+  const clear = active > 0 && (
     <Button
       size="sm"
       variant="ghost"
@@ -170,7 +169,7 @@ export default function DocumentListFilters({
       }}
       data-testid="doc-list-clear"
     >
-      {t('spec.list.clear')}
+      {t('spec.list.clear')} <span className="gx-filter-count">{active}</span>
     </Button>
   )
   return (
@@ -194,6 +193,34 @@ export default function DocumentListFilters({
         {boxes}
       </div>
       {clear}
+      <div className="gx-doc-summary" role="group" aria-label={t('spec.list.group')}>
+        <div role="status" className="gx-doc-totals">
+          <strong>
+            {rows.length} / {total} {lang === 'en' ? 'documents' : 'doküman'}
+          </strong>
+          {[...stages, 'cloud']
+            .filter((key) => totals.has(key))
+            .map((key) => (
+              <span key={key} data-stage={key}>
+                {key === 'cloud' ? t('spec.new.content.cloud') : stageText(key, t)}
+                <b>{totals.get(key)}</b>
+              </span>
+            ))}
+        </div>
+        <Select
+          className="gx-doc-group"
+          aria-label={t('spec.list.group')}
+          value={group}
+          onChange={(e) => onGroup(e.target.value)}
+          data-testid="doc-list-group"
+        >
+          {LIST_GROUPS.map((key) => (
+            <option key={key} value={key}>
+              {t('spec.list.group.' + key)}
+            </option>
+          ))}
+        </Select>
+      </div>
     </div>
   )
 }

@@ -2985,6 +2985,16 @@ function DocumentWorkspace({ onNavigate }) {
   )
 
   // --- Odak kipi: ray, alt gezinme ve yan bölmeler gizlenir; Ctrl+Shift+F aç/kapat, Esc çıkar ---
+  // The shared toolbar uses the existing writing-mode command only for the visible window.
+  useEffect(() => {
+    const modes = shell?.modeActions?.current
+    if (!modes || paused || inspectionMode !== 'live' || tableMode || officeLayout) return
+    const toggle = () => setFocusPref(!focusPref)
+    modes.focus = toggle
+    return () => {
+      if (modes.focus === toggle) delete modes.focus
+    }
+  }, [shell?.modeActions, paused, inspectionMode, tableMode, officeLayout, focusPref, setFocusPref])
   const focusMode = Boolean(focusPref) && inspectionMode === 'live' && !tableMode && !officeLayout
   useEffect(() => {
     if (paused || !focusMode) return undefined

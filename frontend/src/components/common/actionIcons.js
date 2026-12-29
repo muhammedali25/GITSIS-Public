@@ -4,8 +4,8 @@
 //  yanında metin durur (aria-hidden). `glyphs` özelliği olan temada üst çubuk düğmesi yalnız
 //  simgeyle görünür (`data-icon-only`); orada tek anlam tek simgedir ve ipucu adı söyler.
 // ============================================================================
-import { createElement } from 'react'
-import { useThemeTraits } from '../../utils/themeTraits.js'
+import { themed } from './themedIcon.js'
+import { modernGlyphs } from './modernGlyphs.jsx'
 import * as G from './glyphs.jsx'
 import {
   IconAlert,
@@ -58,15 +58,7 @@ import {
   IconUsers,
 } from './Icons.jsx'
 
-/** Temaya göre simge: `modern` yalnız `glyphs` özelliği açık temada çizilir. */
-export function themed(plain, modern) {
-  function ThemedIcon(props) {
-    const Icon = useThemeTraits().glyphs ? modern : plain
-    return Icon ? createElement(Icon, props) : null
-  }
-  ThemedIcon.modern = modern
-  return ThemedIcon
-}
+export { themed }
 
 /** Üst çubuklarda yalnız simgeyle duran işler. Eski temada simgesi olmayan düğme simgesiz kalır. */
 export const BAR_ICONS = {
@@ -205,11 +197,11 @@ export const ADD_KIND_ICONS = {
 export const PAGE_ICONS = {
   'spec-documents': themed(IconLayers, G.IconDocMap),
   'document-compatibility': themed(IconReview, G.IconDocTemplate),
-  'document-library': IconDoc,
+  'document-library': themed(IconDoc, modernGlyphs.projects),
   import: IconUpload,
   'link-workbench': IconLink,
   'interface-management': themed(IconLink, G.IconTransfer),
-  review: IconCheckCircle,
+  review: themed(IconCheckCircle, modernGlyphs.me),
   notifications: IconBell,
   'change-requests': themed(IconEdit, G.IconDocPen),
   outputs: IconDownload,
@@ -237,7 +229,7 @@ export const FLOW_ICONS = {
 /** Yönetim konsolunun sayfaları. */
 export const ADMIN_ICONS = {
   users: IconUsers,
-  projects: IconTarget,
+  projects: themed(IconTarget, modernGlyphs.projects),
   documentPermissions: IconKey,
   roles: themed(IconList, G.IconUserLock),
   logs: IconHistory,

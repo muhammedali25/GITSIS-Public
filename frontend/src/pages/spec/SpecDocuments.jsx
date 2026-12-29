@@ -20,7 +20,11 @@ import { flushSync } from 'react-dom'
 import { useInRouterContext, useSearchParams } from 'react-router-dom'
 import { useApp } from '../../context/AppContext.jsx'
 import { useAuth } from '../../context/AuthContext.jsx'
-import { canLeadTransferOwnership, ownerNameOf } from '../../utils/documentOwnership.js'
+import {
+  canExportStructured,
+  canLeadTransferOwnership,
+  ownerNameOf,
+} from '../../utils/documentOwnership.js'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { moveToBin } from '../../utils/navigationMotion.js'
 import { recordLabel } from '../../utils/format.js'
@@ -36,7 +40,7 @@ import {
   VocabBadge,
   vocabEntry,
 } from '../../components/ui/index.js'
-import { IconChevron, IconMore, IconPlus } from '../../components/common/Icons.jsx'
+import { IconChevron, IconMore, IconPlus, IconDownload } from '../../components/common/Icons.jsx'
 import { typeAllowsKind } from '../../components/spec/documentModel.js'
 import { isDedicatedType } from '../../utils/docTypeFeatures.js'
 import { nativeDocumentFormat } from '../../utils/documentView.js'
@@ -111,6 +115,7 @@ import useQueryText from '../../hooks/useQueryText.js'
 import { useEntityViews } from '../../hooks/useEntityViews.js'
 import { useExpertModule } from '../../hooks/useExpertModules.js'
 import { usePageShortcuts } from '../../components/shell/shortcuts.js'
+import DensityControl from '../../components/shell/DensityControl.jsx'
 import ListViewBar from '../../components/common/ListViewBar.jsx'
 import { TablePager } from '../../components/common/ViewBar.jsx'
 import { nextSortLayout, paginate, sortFieldOfColumn, sortRows } from '../../utils/viewConfig.js'
@@ -125,6 +130,25 @@ const ParallelReading = lazy(() => import('../../components/spec/ParallelReading
  * tiplerin (şablonsuz oluşturulan belgeler; her belgenin kendi tipi) belgeleri tek bir "Belgeler"
  * grubunda (`_dedicated`, type: null) toplanır — belge başına bir başlık olmaz.
  */
+function DocumentOwner({ name, lang }) {
+  if (!name || name === '—') return '—'
+  const words = name.trim().split(/\s+/)
+  const initials = (
+    words[0].slice(0, 1) + (words.length > 1 ? words.at(-1).slice(0, 1) : '')
+  ).toLocaleUpperCase(lang === 'tr' ? 'tr' : 'en')
+  return (
+    <span className="gx-doc-owner" title={name}>
+      <span
+        aria-hidden="true"
+        style={{ '--owner-hue': (name.charCodeAt(0) * 43 + name.length * 31) % 360 }}
+      >
+        {initials}
+      </span>
+      <span className="truncate">{name}</span>
+    </span>
+  )
+}
+
 export function groupByType(documents, types) {
   const byType = new Map(types.map((type) => [type.key, type]))
   const groups = new Map()
@@ -277,7 +301,9 @@ export default function SpecDocuments({ onNavigate, onViewChange, hasCreateMenu 
   const [mapToolbarHost, setMapToolbarHost] = useState(null)
   const [stepsAction, setStepsAction] = useState(null)
   const [prefView, setPrefView] = useUiPref('specView', 'diagram')
-  const [density] = useUiPref('density')
+  const [preferredDensity] = useUiPref('density')
+  const [listDensity, setListDensity] = useUiPref('docListDensity', '')
+  const density = listDensity || preferredDensity || 'normal'
   // Eski "İlişkiler" görünümünün adresi haritayı açar; bilgisi haritadaki bağlantı panelindedir.
   const urlView = urlParams.get('view') === 'network' ? 'diagram' : urlParams.get('view')
   const view = VIEWS.includes(urlView)
@@ -407,8 +433,8 @@ export default function SpecDocuments({ onNavigate, onViewChange, hasCreateMenu 
     () => filterDocuments(queryDocs, usedFilter, { types, ownerOf, userId: currentUser?.id }),
     [queryDocs, usedFilter, types, ownerOf, currentUser?.id],
   )
-  const [groupPref, setGroupPref] = useUiPref('docListGroup', 'type')
-  const docGroup = LIST_GROUPS.includes(groupPref) ? groupPref : 'type'
+  const [groupPref, setGroupPref] = useUiPref('docListGroup', 'none')
+  const docGroup = LIST_GROUPS.includes(groupPref) ? groupPref : 'none'
   // Harita yalnız çerçeveye göre gruplama seçiliyken okunur.
   const [frameMap, setFrameMap] = useState(null)
   const [frameTry, setFrameTry] = useState(0)
@@ -873,7 +899,7 @@ export default function SpecDocuments({ onNavigate, onViewChange, hasCreateMenu 
           <h1 className="text-base font-bold tracking-tight text-ui-text">
             {t('spec.nav.documents')}
           </h1>
-          {!compact && (
+          {!compact && view !== 'list' && (
             <span
               className="ml-1.5 hidden whitespace-nowrap text-[13px] text-ui-text-2 xl:inline"
               role="status"
@@ -961,16 +987,16 @@ export default function SpecDocuments({ onNavigate, onViewChange, hasCreateMenu 
       {view === 'list' && (
         <>
           {documents.length > 0 && (
-            <ListViewBar view={vw} catalog={catalog} canShare={isProjectLead}>
-              <DocumentListFilters
-                filter={usedFilter}
-                options={filterOptions}
-                onChange={setListFilter}
-                group={docGroup}
-                onGroup={setGroupPref}
-                searchRef={searchBox}
-              />
-            </ListViewBar>
+            <DocumentListFilters
+              rows={shownDocs}
+              total={documents.length}
+              filter={usedFilter}
+              options={filterOptions}
+              onChange={setListFilter}
+              group={docGroup}
+              onGroup={setGroupPref}
+              searchRef={searchBox}
+            />
           )}
           <QueryBar {...tq.barProps} />
         </>
@@ -1108,220 +1134,244 @@ export default function SpecDocuments({ onNavigate, onViewChange, hasCreateMenu 
               {t('spec.list.frame.help')}
             </p>
           )}
-          {/* Bütün gruplar tek tablodur: sütun adları bir kez yazar, grup adı bir ara satırdır. */}
-          <div
-            ref={listRef}
-            className="ml-density gx-doc-list max-w-full overflow-x-auto"
-            data-density={density}
-            data-testid="doc-list-scroll"
-          >
-            {groups.length > 0 && (
-              <div
-                className="overflow-clip rounded-lg border border-ui-line bg-ui-surface shadow-e1"
-                style={compact ? undefined : { minWidth: listWidth }}
-              >
-                <table
-                  aria-label={t('spec.nav.documents')}
-                  className="w-full table-fixed text-left text-[13px] [overflow-wrap:anywhere]"
-                >
-                  <colgroup>
-                    {columnKeys.map((key) => (
-                      <col key={key} style={{ width: colWidth(key) }} />
-                    ))}
-                  </colgroup>
-                  <thead className="bg-ui-surface-2 text-xs font-bold text-ui-text-3">
-                    <tr>
-                      {columnKeys.map((key) => (
-                        <ColumnHead
-                          key={key}
-                          columnKey={key}
-                          label={catalog.find((c) => c.key === key)?.label}
-                          rowLayout={vw.rowLayout}
-                          onSort={vw.setRowLayout}
-                        />
-                      ))}
-                    </tr>
-                  </thead>
-                  {groups.map((g) => (
-                    <tbody
-                      key={g.key}
-                      aria-labelledby={g.key === '_all' ? undefined : `grp-${g.key}`}
-                      data-testid={`group-${g.key}`}
+          <div className="gx-doc-table-block">
+            <div className="gx-doc-table-tools">
+              <ListViewBar compactMenu view={vw} catalog={catalog} canShare={isProjectLead}>
+                <DensityControl icons value={density} onChange={setListDensity} />
+                {onNavigate &&
+                  shownDocs.some((d) => !d.cloudUrl && canExportStructured(d, projectId, auth)) && (
+                    <button
+                      type="button"
+                      className="gx-doc-outputs ui-focus"
+                      title={lang === 'en' ? 'Open document exports' : 'Doküman çıktılarını aç'}
+                      aria-label={
+                        lang === 'en' ? 'Open document exports' : 'Doküman çıktılarını aç'
+                      }
+                      onClick={() => onNavigate('outputs')}
                     >
-                      {g.key !== '_all' && (
-                        <tr className="border-t border-ui-line">
-                          <td colSpan={columnKeys.length} className="gx-group-row px-3 pb-1.5 pt-3">
-                            <h2
-                              id={`grp-${g.key}`}
-                              className="flex items-baseline gap-2 text-xs font-semibold text-ui-text-2"
+                      <IconDownload size={16} />
+                    </button>
+                  )}
+              </ListViewBar>
+            </div>
+            {/* Bütün gruplar tek tablodur: sütun adları bir kez yazar, grup adı bir ara satırdır. */}
+            <div
+              ref={listRef}
+              className="ml-density gx-doc-list max-w-full overflow-x-auto"
+              data-density={density}
+              data-testid="doc-list-scroll"
+            >
+              {groups.length > 0 && (
+                <div
+                  className="overflow-clip rounded-lg border border-ui-line bg-ui-surface shadow-e1"
+                  style={compact ? undefined : { minWidth: listWidth }}
+                >
+                  <table
+                    aria-label={t('spec.nav.documents')}
+                    className="w-full table-fixed text-left text-[13px] [overflow-wrap:anywhere]"
+                  >
+                    <colgroup>
+                      {columnKeys.map((key) => (
+                        <col key={key} style={{ width: colWidth(key) }} />
+                      ))}
+                    </colgroup>
+                    <thead className="bg-ui-surface-2 text-xs font-bold text-ui-text-3">
+                      <tr>
+                        {columnKeys.map((key) => (
+                          <ColumnHead
+                            key={key}
+                            columnKey={key}
+                            label={catalog.find((c) => c.key === key)?.label}
+                            rowLayout={vw.rowLayout}
+                            onSort={vw.setRowLayout}
+                          />
+                        ))}
+                      </tr>
+                    </thead>
+                    {groups.map((g) => (
+                      <tbody
+                        key={g.key}
+                        aria-labelledby={g.key === '_all' ? undefined : `grp-${g.key}`}
+                        data-testid={`group-${g.key}`}
+                      >
+                        {g.key !== '_all' && (
+                          <tr className="border-t border-ui-line">
+                            <td
+                              colSpan={columnKeys.length}
+                              className="gx-group-row px-3 pb-1.5 pt-3"
                             >
-                              {g.type
-                                ? g.type.name
-                                : GROUP_TITLES[g.key]
-                                  ? t(GROUP_TITLES[g.key])
-                                  : g.name || t('spec.list.frame.unnamed')}
-                              <span className="font-normal tabular-nums text-ui-text-3">
-                                {g.docs.length}
-                              </span>
-                            </h2>
-                          </td>
-                        </tr>
-                      )}
-                      {g.docs.map((d) => {
-                        const cells = {
-                          code: (
-                            <td key="code" className="px-3 py-2">
-                              <button
-                                type="button"
-                                onClick={() => openDoc(d)}
-                                className="ui-focus block max-w-full rounded text-left font-mono font-bold text-ui-accent-soft-fg hover:underline"
+                              <h2
+                                id={`grp-${g.key}`}
+                                className="flex items-baseline gap-2 text-xs font-semibold text-ui-text-2"
                               >
-                                {d.documentNumber || d.code}
-                              </button>
-                            </td>
-                          ),
-                          title: (
-                            <td
-                              key="title"
-                              className="px-3 py-2 font-medium text-ui-text"
-                              title={d.title}
-                            >
-                              <button
-                                type="button"
-                                onClick={() => openDoc(d)}
-                                data-testid={`open-title-${d.code}`}
-                                className="ui-focus block max-w-full rounded text-left font-medium hover:underline"
-                              >
-                                {d.title}
-                              </button>
-                              {compact && (
-                                <span className="my-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                                  <span className="font-mono text-xs text-ui-text-2">
-                                    {d.documentNumber || d.code}
-                                  </span>
-                                  {!d.cloudUrl && vw.columnKeys.includes('status') && (
-                                    <StageBadge doc={d} wrap />
-                                  )}
+                                {g.type
+                                  ? g.type.name
+                                  : GROUP_TITLES[g.key]
+                                    ? t(GROUP_TITLES[g.key])
+                                    : g.name || t('spec.list.frame.unnamed')}
+                                <span className="font-normal tabular-nums text-ui-text-3">
+                                  {g.docs.length}
                                 </span>
-                              )}
-                              <span className="block text-xs font-normal text-ui-text-2 empty:hidden">
-                                {contentLabel(d)}
-                              </span>
-                              {d.stockNumber && (
-                                <span className="block text-xs font-normal text-ui-text-2">
-                                  {t('spec.field.stockNumber')}: {d.stockNumber}
-                                </span>
-                              )}
+                              </h2>
                             </td>
-                          ),
-                          version: (
-                            <td
-                              key="version"
-                              className="px-3 py-2 tabular-nums text-ui-text-2"
-                              title={d.cloudUrl ? undefined : revisionHint(d, t) || undefined}
-                              data-state={d.versionState || undefined}
-                            >
-                              {d.cloudUrl ? '—' : documentVersion(d)}
-                              {d.effectiveLabel && (
-                                <span className="block text-xs">
-                                  {t('spec.effective.short', {
-                                    v: versionNumber(d.effectiveLabel),
-                                  })}
-                                </span>
-                              )}
-                            </td>
-                          ),
-                          status: (
-                            <td key="status" className="px-3 py-2">
-                              {d.cloudUrl ? '—' : <StageBadge doc={d} wrap />}
-                            </td>
-                          ),
-                          waiting: (
-                            <td
-                              key="waiting"
-                              className="px-3 py-2 text-ui-text-2"
-                              data-testid={`waiting-${d.code}`}
-                            >
-                              <WaitingOn waiting={d.waiting} />
-                            </td>
-                          ),
-                          docComponent: (
-                            <td key="docComponent" className="px-3 py-2 text-ui-text-2">
-                              {d.componentName || '—'}
-                            </td>
-                          ),
-                          content: (
-                            <td key="content" className="px-3 py-2">
-                              {d.cloudUrl ? (
-                                <bdi className="break-all">{cloudAddress(d.cloudUrl)?.host}</bdi>
-                              ) : (
-                                <Counts d={d} />
-                              )}
-                            </td>
-                          ),
-                          clearance: (
-                            <td key="clearance" className="px-3 py-2">
-                              <VocabBadge family="clearance" value={d.clearanceLevel} />
-                            </td>
-                          ),
-                          owner: (
-                            <td key="owner" className="px-3 py-2 text-ui-text-2">
-                              {ownerOf(d) || '—'}
-                            </td>
-                          ),
-                          actions: (
-                            <td
-                              key="actions"
-                              className="gx-stuck sticky right-0 z-[1] bg-ui-surface px-1 py-2 sm:pl-[3px] sm:pr-2"
-                            >
-                              {/* Menü boş olsa da "Aç" bütün satırlarda aynı hizada durur. */}
-                              <div className="grid grid-cols-[minmax(0,1fr)_2rem] items-center gap-1">
-                                <Button
-                                  size="sm"
-                                  variant="ghost"
-                                  className={`justify-self-start whitespace-nowrap !text-[13px] !text-ui-accent-soft-fg ${compact ? 'min-h-11' : ''}`}
-                                  data-testid={`doc-open-${d.id}`}
-                                  aria-label={d.cloudUrl ? t('spec.cloud.open') : undefined}
-                                  onClick={() => openDoc(d)}
-                                >
-                                  {t('spec.open')}
-                                  {d.cloudUrl && (
-                                    <>
-                                      {' '}
-                                      <Mark>↗</Mark>
-                                    </>
-                                  )}
-                                </Button>
-                                <ContextActions
-                                  label={[d.code, d.title].filter(Boolean).join(' · ')}
-                                  items={moreActions(d)}
-                                  testId={`doc-actions-${d.id}`}
-                                />
-                              </div>
-                            </td>
-                          ),
-                        }
-                        return (
-                          <tr
-                            key={d.id}
-                            data-motion-doc={d.id}
-                            data-row-id={d.id}
-                            className="ui-focus border-t border-ui-line hover:bg-ui-surface-2"
-                            data-testid={`doc-row-${d.code}`}
-                            {...actionTarget}
-                            tabIndex={0}
-                            onKeyDown={(e) => onRowKeyDown(e, d)}
-                            aria-keyshortcuts="Enter J K Shift+F10"
-                          >
-                            {columnKeys.map((key) => cells[key] || null)}
                           </tr>
-                        )
-                      })}
-                    </tbody>
-                  ))}
-                </table>
-              </div>
-            )}
+                        )}
+                        {g.docs.map((d) => {
+                          const cells = {
+                            code: (
+                              <td key="code" className="px-3 py-2">
+                                <button
+                                  type="button"
+                                  onClick={() => openDoc(d)}
+                                  className="ui-focus block max-w-full rounded text-left font-mono font-bold text-ui-accent-soft-fg hover:underline"
+                                >
+                                  {d.documentNumber || d.code}
+                                </button>
+                              </td>
+                            ),
+                            title: (
+                              <td
+                                key="title"
+                                className="px-3 py-2 font-medium text-ui-text"
+                                title={[d.title, contentLabel(d)].filter(Boolean).join(' · ')}
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() => openDoc(d)}
+                                  data-testid={`open-title-${d.code}`}
+                                  className="ui-focus block max-w-full rounded text-left font-medium hover:underline"
+                                >
+                                  {d.title}
+                                </button>
+                                {compact && (
+                                  <span className="my-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                                    <span className="font-mono text-xs text-ui-text-2">
+                                      {d.documentNumber || d.code}
+                                    </span>
+                                    {!d.cloudUrl && vw.columnKeys.includes('status') && (
+                                      <StageBadge doc={d} wrap />
+                                    )}
+                                  </span>
+                                )}
+                                <span className="gx-doc-kind block text-xs font-normal text-ui-text-2 empty:hidden">
+                                  {contentLabel(d)}
+                                </span>
+                                {d.stockNumber && (
+                                  <span className="block text-xs font-normal text-ui-text-2">
+                                    {t('spec.field.stockNumber')}: {d.stockNumber}
+                                  </span>
+                                )}
+                              </td>
+                            ),
+                            version: (
+                              <td
+                                key="version"
+                                className="px-3 py-2 tabular-nums text-ui-text-2"
+                                title={d.cloudUrl ? undefined : revisionHint(d, t) || undefined}
+                                data-state={d.versionState || undefined}
+                              >
+                                {d.cloudUrl ? '—' : documentVersion(d)}
+                                {d.effectiveLabel && (
+                                  <span className="block text-xs">
+                                    {t('spec.effective.short', {
+                                      v: versionNumber(d.effectiveLabel),
+                                    })}
+                                  </span>
+                                )}
+                              </td>
+                            ),
+                            status: (
+                              <td key="status" className="px-3 py-2">
+                                {d.cloudUrl ? '—' : <StageBadge doc={d} wrap />}
+                              </td>
+                            ),
+                            waiting: (
+                              <td
+                                key="waiting"
+                                className="px-3 py-2 text-ui-text-2"
+                                data-testid={`waiting-${d.code}`}
+                              >
+                                <WaitingOn waiting={d.waiting} />
+                              </td>
+                            ),
+                            docComponent: (
+                              <td key="docComponent" className="px-3 py-2 text-ui-text-2">
+                                {d.componentName || '—'}
+                              </td>
+                            ),
+                            content: (
+                              <td key="content" className="px-3 py-2">
+                                {d.cloudUrl ? (
+                                  <bdi className="break-all">{cloudAddress(d.cloudUrl)?.host}</bdi>
+                                ) : (
+                                  <Counts d={d} />
+                                )}
+                              </td>
+                            ),
+                            clearance: (
+                              <td key="clearance" className="px-3 py-2">
+                                <VocabBadge family="clearance" value={d.clearanceLevel} />
+                              </td>
+                            ),
+                            owner: (
+                              <td key="owner" className="px-3 py-2 text-ui-text-2">
+                                <DocumentOwner name={ownerOf(d)} lang={lang} />
+                              </td>
+                            ),
+                            actions: (
+                              <td
+                                key="actions"
+                                className="gx-stuck sticky right-0 z-[1] bg-ui-surface px-1 py-2 sm:pl-[3px] sm:pr-2"
+                              >
+                                {/* Menü boş olsa da "Aç" bütün satırlarda aynı hizada durur. */}
+                                <div className="grid grid-cols-[minmax(0,1fr)_2rem] items-center gap-1">
+                                  <Button
+                                    size="sm"
+                                    variant="ghost"
+                                    className={`justify-self-start whitespace-nowrap !text-[13px] !text-ui-accent-soft-fg ${compact ? 'min-h-11' : ''}`}
+                                    data-testid={`doc-open-${d.id}`}
+                                    aria-label={d.cloudUrl ? t('spec.cloud.open') : undefined}
+                                    onClick={() => openDoc(d)}
+                                  >
+                                    {t('spec.open')}
+                                    {d.cloudUrl && (
+                                      <>
+                                        {' '}
+                                        <Mark>↗</Mark>
+                                      </>
+                                    )}
+                                  </Button>
+                                  <ContextActions
+                                    label={[d.code, d.title].filter(Boolean).join(' · ')}
+                                    items={moreActions(d)}
+                                    testId={`doc-actions-${d.id}`}
+                                  />
+                                </div>
+                              </td>
+                            ),
+                          }
+                          return (
+                            <tr
+                              key={d.id}
+                              data-motion-doc={d.id}
+                              data-row-id={d.id}
+                              className="ui-focus border-t border-ui-line hover:bg-ui-surface-2"
+                              data-testid={`doc-row-${d.code}`}
+                              {...actionTarget}
+                              tabIndex={0}
+                              onKeyDown={(e) => onRowKeyDown(e, d)}
+                              aria-keyshortcuts="Enter J K Shift+F10"
+                            >
+                              {columnKeys.map((key) => cells[key] || null)}
+                            </tr>
+                          )
+                        })}
+                      </tbody>
+                    ))}
+                  </table>
+                </div>
+              )}
+            </div>
           </div>
           {qb.active ? <QueryMore qb={qb} /> : <TablePager {...page} onPage={vw.setPage} />}
         </>

@@ -1,0 +1,128 @@
+/* Pusula UI scale. The static Inter faces remain available for document content. */
+@media screen {
+  :root {
+    --gx-interface-font:
+      -apple-system, BlinkMacSystemFont, 'Inter Variable', Inter, 'Segoe UI', system-ui, sans-serif;
+    --gx-caption-size: max(12px, 0.75rem);
+    --gx-body-size: 0.8125rem;
+    --gx-section-size: 0.9375rem;
+    --gx-title-size: clamp(1.25rem, 1rem + 0.45vw, 1.5rem);
+  }
+
+  html:root body {
+    --ui-fs-sm: var(--gx-body-size);
+    font-family: var(--gx-interface-font);
+    font-size: var(--gx-body-size);
+    font-feature-settings: 'cv11', 'ss01';
+    line-height: 1.25rem;
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  /* Scope limits stop selectors. Restore inherited values too at each document boundary. */
+  :where(
+    .gx-doc-window,
+    [data-testid='spec-document'],
+    [data-testid='spec-document-inspection'],
+    [data-testid='parallel-reading']
+  ) {
+    --ui-fs-sm: 0.875rem;
+    font-size: var(--ui-fs-md);
+    line-height: 1.5;
+  }
+  :where(
+    .gx-doc-window,
+    [data-testid='spec-document'],
+    [data-testid='spec-document-inspection'],
+    [data-testid='parallel-reading'],
+    .rte-content,
+    .ProseMirror
+  ) {
+    font-family: var(--ui-font, Inter, 'Segoe UI', system-ui, sans-serif);
+    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv05', 'cv11';
+    text-rendering: auto;
+  }
+
+  @scope (body) to (.gx-doc-window, [data-testid='spec-document'], [data-testid='spec-document-inspection'], [data-testid='parallel-reading'], .spec-page, .gx-editor-bar, .rte-content, .ProseMirror, [contenteditable='true']) {
+    .font-sans {
+      font-family: var(--gx-interface-font);
+    }
+    .text-base {
+      font-size: 0.875rem;
+      line-height: 1.25rem;
+    }
+    :is(.font-bold, .font-extrabold, .font-black) {
+      font-weight: 600;
+    }
+    :is(.gx-shell, .gx-admin, .gx-projects, .gx-login) h1:not(.sr-only),
+    .gx-page-bar:not(.gx-editor-bar, .gx-inspection-bar) > h2:not(.sr-only) {
+      font-size: var(--gx-title-size);
+      font-weight: 630;
+      line-height: 1.25;
+      letter-spacing: -0.025em;
+    }
+    :is(.card, .gp-section, [role='dialog']) :is(h2, h3):not(.sr-only),
+    .gp-settings :is(.gp-line, .gp-motion) > strong,
+    .gp-settings .gp-line > div > strong {
+      font-size: var(--gx-section-size);
+      font-weight: 600;
+      line-height: 1.25rem;
+      letter-spacing: -0.005em;
+    }
+    :is(.gx-shell, .gx-admin) :is(.gx-rail-button, .gx-admin-rail button),
+    .gp-settings-layout .gp-rail button,
+    .gx-topbar .gx-project-switch .leading-tight > span:first-child {
+      font-size: var(--gx-body-size);
+      font-weight: 500;
+    }
+    :is(.gx-shell, .gx-admin) :is(.gx-rail-button, .gx-admin-rail button)[aria-current='page'] {
+      font-weight: 600;
+    }
+    .gp-settings-layout .gp-rail button {
+      line-height: 1rem;
+    }
+    :is(.gp-settings-content, .gp-admin-appearance) .gp-body,
+    .gp-settings-layout,
+    .gx-topbar .gx-bar-crumbs {
+      font-size: var(--gx-body-size);
+      line-height: 1.25rem;
+    }
+    :is(.btn, .gx-press, [role='tab'], .label, .gp-modes button) {
+      font-weight: 500;
+    }
+    :is(.btn, .input):not(.btn-sm, .text-xs, .text-base, [data-icon-only]),
+    .gx-press.h-8:not([data-icon-only]),
+    .gp-settings .gp-caption,
+    .gp-settings .gx-pattern {
+      font-size: var(--gx-body-size);
+      line-height: 1.25rem;
+    }
+    :is(
+      .btn-sm,
+      .gx-press.h-7,
+      .gp-settings .gp-modes button,
+      .gx-topbar [data-testid='topbar-role']
+    ):not([data-icon-only]),
+    .gx-bar-crumbs li,
+    .gx-rail-caption {
+      font-size: var(--gx-caption-size);
+    }
+    :is(table, [role='grid'], [role='treegrid']):not(
+      [data-density],
+      [data-density] *,
+      .text-xs,
+      .text-base
+    ) {
+      font-size: var(--gx-body-size);
+      line-height: 1.25rem;
+    }
+    :is(thead th, [role='columnheader']):not([data-density] *) {
+      font-size: var(--gx-caption-size);
+      font-weight: 600;
+      line-height: 1rem;
+      letter-spacing: normal;
+      text-transform: none;
+    }
+  }
+}

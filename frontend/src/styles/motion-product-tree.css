@@ -76,12 +76,25 @@
   --pt-t: var(--pt-t-6);
   --pt-i: var(--pt-i-6);
 }
-:root.dark[data-palette='modern'] {
-  --pt-level-bg: rgb(var(--pt-c) / 0.16);
-}
 .pt-level {
-  background: var(--pt-level-bg, rgb(var(--pt-t)));
+  background: rgb(var(--pt-t));
   color: rgb(var(--pt-i));
+}
+/* Use the active wallpaper's accent. Keep secondary levels distinct by tone. */
+:root[data-palette='modern'][data-pattern] .pt-node {
+  --pt-chip-opacity: 0.16;
+}
+:root[data-palette='modern'][data-pattern] .pt-node:is([data-lv='2'], [data-lv='5']) {
+  --pt-chip-opacity: 0.105;
+}
+:root[data-palette='modern'][data-pattern] .pt-node:is([data-lv='3'], [data-lv='6']) {
+  --pt-chip-opacity: 0.205;
+}
+:root[data-palette='modern'][data-pattern] .pt-level {
+  color: rgb(var(--wall-link));
+  background: rgb(var(--wall-highlight) / var(--pt-chip-opacity, 0.16));
+  box-shadow: inset 0 0 0 1px rgb(var(--wall-highlight) / 0.18);
+  font-weight: 550;
 }
 
 /* --- Tuval ------------------------------------------------------------------------------------- */

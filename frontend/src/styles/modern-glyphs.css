@@ -1,0 +1,314 @@
+/* Pusula Modern shared icon timing. Motion rate is applied once, not to interaction delays. */
+[data-modern-glyph] .mg-nav-sheet {
+  opacity: 0;
+}
+
+@media screen and (prefers-reduced-motion: no-preference) {
+  :root[data-palette='modern']:not([data-motion='reduced']) svg[data-modern-play] {
+    --mg-rate: 0.75;
+    --mg-ease: cubic-bezier(0.22, 0.82, 0.28, 1);
+    --mg-spring: cubic-bezier(0.3, 1.35, 0.44, 1);
+    --mg-step: calc(52ms / var(--mg-rate));
+    overflow: visible;
+    & > * {
+      transform-box: fill-box;
+      transform-origin: center;
+    }
+    & .mg-next {
+      --mg-delay: var(--mg-step);
+    }
+    & .mg-last {
+      --mg-delay: calc(2 * var(--mg-step));
+    }
+    & .mg-trace {
+      stroke-dasharray: 1;
+      animation: mg-trace calc(440ms / var(--mg-rate)) var(--mg-delay, 0ms) var(--mg-ease) backwards;
+    }
+    & .mg-nav-tile {
+      animation: mg-nav-tile calc(395ms / var(--mg-rate)) var(--mg-delay, 0ms) ease-in-out;
+    }
+    & .mg-nav-history {
+      transform-box: view-box;
+      transform-origin: 12px 12px;
+      animation: mg-clock calc(670ms / var(--mg-rate)) cubic-bezier(0.35, 0.08, 0.23, 1) reverse;
+    }
+    & .mg-nav-sheet {
+      animation: mg-nav-sheet calc(695ms / var(--mg-rate)) ease-in-out;
+    }
+    & .mg-nav-flap {
+      transform-origin: bottom;
+      animation: mg-nav-flap calc(695ms / var(--mg-rate)) ease-in-out;
+    }
+    & .mg-nav-join {
+      animation: mg-nav-join calc(460ms / var(--mg-rate)) ease-in-out;
+    }
+    & .mg-nav-voice {
+      animation: mg-nav-voice calc(405ms / var(--mg-rate)) var(--mg-delay, 0ms) ease-in-out;
+    }
+    & .mg-nav-layer {
+      animation: mg-nav-layer calc(510ms / var(--mg-rate)) ease-in-out;
+    }
+    & .mg-nav-layer:last-child {
+      --mg-rise: 1.5px;
+    }
+    & .mg-nav-book {
+      transform-origin: left;
+      animation: mg-nav-book calc(510ms / var(--mg-rate)) ease-in-out;
+    }
+    & .mg-gear {
+      animation: mg-gear calc(495ms / var(--mg-rate)) ease-in-out;
+    }
+    &[data-modern-glyph='palette'] > circle {
+      animation: mg-swatch calc(320ms / var(--mg-rate)) var(--mg-delay, 0ms) ease-in-out;
+    }
+    &[data-modern-glyph='palette'] > circle[cx='8.5'] {
+      --mg-delay: calc(46ms / var(--mg-rate));
+    }
+    &[data-modern-glyph='palette'] > circle[cx='13.5'] {
+      --mg-delay: calc(92ms / var(--mg-rate));
+    }
+    &[data-modern-glyph='palette'] > circle[cx='17.5'] {
+      --mg-delay: calc(138ms / var(--mg-rate));
+    }
+    &[data-modern-glyph='monitor'] > rect {
+      transform-origin: bottom;
+      animation: mg-display calc(390ms / var(--mg-rate)) ease-in-out;
+    }
+    &[data-icon-action='search'] > * {
+      transform-box: view-box;
+      transform-origin: 21px 21px;
+      animation: mg-lens-scan calc(460ms / var(--mg-rate)) ease-in-out;
+    }
+    &[data-icon-action='refresh'] {
+      animation: mg-turn calc(470ms / var(--mg-rate)) var(--mg-ease);
+    }
+    &[data-icon-action='sun'] > circle {
+      animation: mg-open calc(390ms / var(--mg-rate)) var(--mg-spring) backwards;
+    }
+    &[data-icon-action='sun'] > path {
+      transform-box: view-box;
+      animation: mg-sun calc(450ms / var(--mg-rate)) var(--mg-ease);
+    }
+    &[data-icon-action='moon'] > path {
+      animation: mg-sway calc(470ms / var(--mg-rate)) ease-in-out;
+    }
+    &[data-icon-action='plus'] > line {
+      animation: mg-plus calc(420ms / var(--mg-rate)) var(--mg-spring);
+    }
+    &[data-icon-action='close'] > line {
+      animation: mg-sway calc(420ms / var(--mg-rate)) ease-in-out;
+    }
+    &[data-icon-action='trash'] > :is(:first-child, :last-child) {
+      transform-box: view-box;
+      transform-origin: 20px 6px;
+      animation: mg-lid calc(450ms / var(--mg-rate)) ease-in-out;
+    }
+    &[data-icon-action='up'],
+    &[data-icon-action='more'] > circle,
+    &[data-icon-action='upload'] > :not(:first-child) {
+      animation: mg-up calc(420ms / var(--mg-rate)) var(--mg-delay, 0ms) ease-in-out;
+    }
+    &[data-icon-action='more'] > circle:first-child {
+      --mg-delay: calc(38ms / var(--mg-rate));
+    }
+    &[data-icon-action='more'] > circle:last-child {
+      --mg-delay: calc(76ms / var(--mg-rate));
+    }
+    &[data-icon-action='down'],
+    &[data-icon-action='download'] > :not(:first-child) {
+      animation: mg-down calc(440ms / var(--mg-rate)) ease-in-out;
+    }
+    &[data-icon-action='right'],
+    &[data-icon-action='unfold'] > :last-child,
+    &[data-icon-action='sidebar'] > line,
+    &[data-icon-action='link'] > :first-child {
+      animation: mg-right calc(450ms / var(--mg-rate)) ease-in-out;
+    }
+    &[data-icon-action='left'],
+    &[data-icon-action='fold'] > :last-child,
+    &[data-icon-action='link'] > :last-child {
+      animation: mg-left calc(450ms / var(--mg-rate)) ease-in-out;
+    }
+    &[data-icon-action='expand'] > :first-child,
+    &[data-icon-action='send'],
+    &[data-icon-action='copy'] > path {
+      animation: mg-launch calc(500ms / var(--mg-rate)) ease-in-out;
+    }
+    &[data-icon-action='expand'] > :last-child,
+    &[data-icon-action='copy'] > rect {
+      animation: mg-return calc(500ms / var(--mg-rate)) ease-in-out;
+    }
+  }
+}
+
+@keyframes mg-up {
+  45% {
+    translate: 0 -2px;
+  }
+  75% {
+    translate: 0 0.6px;
+  }
+}
+@keyframes mg-down {
+  45% {
+    translate: 0 2px;
+  }
+  75% {
+    translate: 0 -0.6px;
+  }
+}
+@keyframes mg-trace {
+  from {
+    stroke-dashoffset: 0.94;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes mg-nav-tile {
+  35% {
+    scale: 0.78;
+    opacity: 0.45;
+  }
+}
+@keyframes mg-clock {
+  to {
+    rotate: 360deg;
+  }
+}
+@keyframes mg-nav-sheet {
+  0%,
+  12%,
+  93%,
+  100% {
+    opacity: 0;
+    translate: 0 1.5px;
+  }
+  37%,
+  68% {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+@keyframes mg-nav-flap {
+  31%,
+  72% {
+    scale: 1 0.61;
+  }
+}
+@keyframes mg-nav-join {
+  35% {
+    translate: -2px 0;
+    opacity: 0.24;
+  }
+}
+@keyframes mg-nav-voice {
+  38% {
+    opacity: 0.23;
+  }
+}
+@keyframes mg-nav-layer {
+  46% {
+    translate: 0 var(--mg-rise, -1.5px);
+  }
+}
+@keyframes mg-nav-book {
+  43% {
+    scale: 0.21 1;
+  }
+}
+@keyframes mg-gear {
+  to {
+    rotate: 60deg;
+  }
+}
+@keyframes mg-lens-scan {
+  32% {
+    rotate: -7deg;
+  }
+  68% {
+    rotate: 4deg;
+  }
+}
+@keyframes mg-swatch {
+  48% {
+    scale: 1.46;
+  }
+}
+@keyframes mg-turn {
+  to {
+    rotate: 180deg;
+  }
+}
+@keyframes mg-open {
+  from {
+    scale: 0.55;
+  }
+  70% {
+    scale: 1.12;
+  }
+}
+@keyframes mg-sway {
+  30% {
+    rotate: -13deg;
+  }
+  68% {
+    rotate: 7deg;
+  }
+}
+@keyframes mg-sun {
+  to {
+    rotate: 45deg;
+  }
+}
+@keyframes mg-plus {
+  to {
+    rotate: 90deg;
+  }
+}
+@keyframes mg-display {
+  35% {
+    scale: 1 0.78;
+  }
+  76% {
+    scale: 1 1.035;
+  }
+}
+@keyframes mg-lid {
+  45% {
+    rotate: 13deg;
+    translate: 0 -1px;
+  }
+}
+@keyframes mg-right {
+  45% {
+    translate: 2px 0;
+  }
+  75% {
+    translate: -0.6px 0;
+  }
+}
+@keyframes mg-left {
+  45% {
+    translate: -2px 0;
+  }
+  75% {
+    translate: 0.6px 0;
+  }
+}
+@keyframes mg-launch {
+  45% {
+    translate: 1.6px -1.6px;
+  }
+  75% {
+    translate: -0.5px 0.5px;
+  }
+}
+@keyframes mg-return {
+  45% {
+    translate: -1.6px 1.6px;
+  }
+  75% {
+    translate: 0.5px -0.5px;
+  }
+}

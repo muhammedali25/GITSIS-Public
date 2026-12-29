@@ -193,19 +193,21 @@ export default function NotificationBell({
             <HeadingHelp title={t('shell.notifications')} help={help}>
               <h2 className="text-[13px] font-semibold">{t('shell.notifications')}</h2>
             </HeadingHelp>
-            <Button
-              size="sm"
-              variant="ghost"
-              className="-mr-2 ml-auto"
-              onClick={() => nt.readAll()}
-              actionIcon={<IconCheckCircle size={15} />}
-              actionState={{ done: 'success', failed: 'error' }[nt.readAllStatus]}
-              loading={readingAll}
-              disabled={nt.unread === 0}
-              data-testid="bell-read-all"
-            >
-              {t('review.notif.readAll')}
-            </Button>
+            {(!inline || nt.unread > 0 || items.length > 0 || readingAll) && (
+              <Button
+                size="sm"
+                variant="ghost"
+                className="-mr-2 ml-auto"
+                onClick={() => nt.readAll()}
+                actionIcon={<IconCheckCircle size={15} />}
+                actionState={{ done: 'success', failed: 'error' }[nt.readAllStatus]}
+                loading={readingAll}
+                disabled={nt.unread === 0}
+                data-testid="bell-read-all"
+              >
+                {t('review.notif.readAll')}
+              </Button>
+            )}
             {readMessage && (
               <p
                 className={`w-full text-xs ${nt.readAllStatus === 'failed' ? 'text-ui-err' : 'text-ui-text-2'}`}
@@ -232,11 +234,17 @@ export default function NotificationBell({
               <NotificationSkeleton />
             ) : items.length === 0 ? (
               <div data-testid="notifications-empty">
-                <EmptyState
-                  icon={<IconBell size={32} />}
-                  title={t('shell.notifications.empty')}
-                  hint={t('shell.notifications.hint')}
-                />
+                {inline ? (
+                  <p className="gx-empty-line" title={t('shell.notifications.hint')}>
+                    {t('shell.notifications.empty')}
+                  </p>
+                ) : (
+                  <EmptyState
+                    icon={<IconBell size={32} />}
+                    title={t('shell.notifications.empty')}
+                    hint={t('shell.notifications.hint')}
+                  />
+                )}
               </div>
             ) : (
               <div className="w-[100cqw]">

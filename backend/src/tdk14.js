@@ -1,4 +1,4 @@
-// EH-TDK-14, Ek A (software) and Ek B (system/hardware).
+// TDK-14, Ek A (software) and Ek B (system/hardware).
 // The regular icerik writer owns the complete, ordered document and its media.
 import { repeatForm } from './tdkForms.js';
 import { plannedMethodsLabel } from './plannedMethods.js';

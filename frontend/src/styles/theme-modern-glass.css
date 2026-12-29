@@ -318,10 +318,7 @@
   [data-palette='modern'] .gx-shell[data-map] {
     --ui-ambient-veil: var(--ui-ambient-veil-map);
   }
-  /*
-   * Cam yüzey. Üst çubuk tek dikdörtgen değildir: her parçası kendi yüzen kapsülüdür. Pus, camın
-   * altından geçen şeye göre değişir: boş zeminde berrak, içerik kayınca yazıyı okutacak kadar.
-   */
+  /* Üstteki araçlar aynı cam yüzeyi paylaşır. */
   /* Değer yalnız cam öğelerde durur; bütün sayfaya miras kalsaydı ilk kaydırma takılırdı. */
   [data-palette='modern'] .gx-shell :is(.gx-topbar, .gx-rail, .gx-subnav, .gx-editor-bar) {
     --gx-haze: var(--ui-glass-clear);
@@ -398,9 +395,6 @@
   }
   [data-palette='modern']
     :is(
-      .gx-topbar
-        > :is(.gx-bar-brand, .gx-project-switch, .gx-bar-crumbs, .gx-search-trigger, .gx-bar-user),
-      .gx-shell .gx-rail,
       .gx-shell .gx-subnav,
       .gx-map-page.gx-map-page > .gx-page-bar.gx-page-bar > :not(:empty, .gx-page-count),
       [data-testid='pt-page'] > .gx-page-bar > .gx-tabs,
@@ -419,13 +413,9 @@
     -webkit-backdrop-filter: var(--ui-glass-filter);
     backdrop-filter: var(--gx-mist,) var(--gx-lens, var(--ui-glass-frost)) var(--ui-glass-tone);
   }
-  /* Işık tek yönden gelir: kenar çizgisi sol üstte ve sağ altta parlar, aralarda söner. */
+  /* Araç gruplarına içeriği hareket ettirmeden tek bir çerçeve çiz. */
   [data-palette='modern']
     :is(
-      .gx-topbar
-        > :is(.gx-bar-brand, .gx-project-switch, .gx-bar-crumbs, .gx-search-trigger, .gx-bar-user),
-      .gx-shell .gx-rail,
-      .gx-admin > .gx-admin-rail,
       .gx-map-page > .gx-page-bar > :not(:empty, .gx-page-count),
       [data-testid='pt-page'] > .gx-page-bar > .gx-tabs,
       .gx-page-bar > button[data-icon-only]:not(.btn),
@@ -434,7 +424,7 @@
       .gx-map-zoom,
       .gx-map-actions,
       .gx-group,
-      [data-testid='doc-dock'] > button,
+      .gx-document-dock > button,
       [data-shelf-id]:not(.gx-shelf-list-item),
       .gx-editor-bar
         :is(
@@ -465,8 +455,6 @@
   }
   [data-palette='modern']
     :is(
-      .gx-topbar
-        > :is(.gx-bar-brand, .gx-project-switch, .gx-bar-crumbs, .gx-search-trigger, .gx-bar-user),
       .gx-map-page > .gx-page-bar > :not(:empty, .gx-page-count),
       [data-testid='pt-page'] > .gx-page-bar > .gx-tabs,
       .gx-page-bar > button[data-icon-only]:not(.btn),
@@ -486,36 +474,68 @@
   [data-palette='modern'] .gx-topbar > * {
     pointer-events: auto;
   }
-  [data-palette='modern'] .gx-topbar > :is(.gx-bar-brand, .gx-project-switch, .gx-bar-crumbs) {
-    height: var(--ui-h-bar);
-    padding-inline: 0.75rem;
+  [data-palette='modern'] .gx-shell .gx-rail {
+    border: none;
+    border-radius: var(--ui-r-shell);
+    background: rgb(var(--ui-surface));
   }
-  /* İki satırlı kapsül aynı boya sığar. */
-  [data-palette='modern'] .gx-topbar > :is(.gx-bar-brand, .gx-project-switch) .leading-tight {
-    line-height: 1.12;
+  [data-palette='modern']
+    .gx-topbar
+    > :is(.gx-bar-brand, .gx-project-switch, .gx-bar-crumbs, .gx-bar-actions) {
+    height: var(--ui-h-bar);
+    align-items: center;
+  }
+  [data-palette='modern'] .gx-topbar > :is(.gx-bar-brand, .gx-bar-actions) {
+    border-radius: var(--ui-r-pill);
+    background: rgb(var(--ui-surface));
   }
   [data-palette='modern'] .gx-topbar > .gx-bar-brand {
-    padding-left: 0.375rem;
+    padding-inline: 0.3125rem 0.625rem;
+  }
+  @media (max-width: 1279.98px) {
+    [data-palette='modern'] .gx-topbar > .gx-bar-brand {
+      width: var(--gx-rail, 3.5rem);
+      padding: 0;
+      justify-content: center;
+    }
+  }
+  [data-palette='modern'] .gx-topbar > .gx-project-switch {
+    background: transparent;
+    border: none;
+    padding-inline: 0.625rem;
+    border-radius: 0.6875rem;
+  }
+  [data-palette='modern'] .gx-topbar > .gx-project-switch .leading-tight {
+    line-height: 0.875rem;
   }
   [data-palette='modern'] .gx-topbar > .gx-bar-crumbs {
     flex: 0 1 auto;
-    align-items: center;
     margin-right: auto;
   }
-  [data-palette='modern'] .gx-topbar > :is(.gx-search-trigger, .gx-bar-user) {
-    height: var(--ui-h-bar);
+  [data-palette='modern'] .gx-topbar > .gx-bar-actions {
+    display: inline-flex;
+    flex: none;
+    padding-inline: 0.125rem;
+    gap: 0.125rem;
   }
-  [data-palette='modern'] .gx-topbar > .gx-bar-user {
-    padding: 0.375rem 0.75rem 0.375rem 0.375rem;
+  :root[data-palette='modern'] .gx-topbar .gx-bar-actions > button {
+    width: calc(var(--ui-h-bar) - 0.25rem);
+    min-width: 0;
+    height: calc(var(--ui-h-bar) - 0.25rem);
+    min-height: 0;
+    padding: 0;
+    justify-content: center;
+    border: none;
+    border-radius: 50%;
+    color: rgb(var(--ui-text));
+    background: transparent;
+    box-shadow: none;
   }
-  [data-palette='modern'] .gx-topbar > button.bg-ui-accent {
-    height: var(--ui-h-bar);
-    padding-inline: 0.875rem;
-  }
-  @media (max-width: 1279.98px) {
-    [data-palette='modern'] .gx-topbar > :is(.gx-bar-brand, .gx-bar-user) {
-      padding: 0.375rem;
-    }
+  :root[data-palette='modern']
+    .gx-topbar
+    .gx-bar-actions
+    > button:is(:hover, [aria-expanded='true']) {
+    background: var(--ui-glass-chip-hover);
   }
   [data-palette='modern'] .gx-shell .gx-rail::before {
     content: none;
@@ -706,14 +726,12 @@
   }
 
   /* ---- 2. Üst çubuk ve kenar çubuğu öğeleri: cam üstünde cam yok ---- */
-  [data-palette='modern']
-    .gx-topbar
-    > :is(.gx-project-switch, .gx-search-trigger, .gx-bar-user):is(:hover, [aria-expanded='true']) {
+  [data-palette='modern'] .gx-topbar > .gx-project-switch:is(:hover, [aria-expanded='true']) {
     background-image: linear-gradient(var(--ui-glass-chip), var(--ui-glass-chip));
   }
   [data-palette='modern'] .gx-rail :is(.gx-rail-button, .gx-rail-action, .gx-rail-toggle),
   [data-palette='modern'] .gx-rail .gx-rail-cursor {
-    border-radius: 0.9375rem;
+    border-radius: 0.625rem;
   }
   [data-palette='modern'] .gx-rail .gx-rail-cursor {
     background: var(--ui-glass-pill);
@@ -746,7 +764,7 @@
       calc(100% - 2rem) 1px no-repeat;
   }
 
-  /* ---- 3. Düğme: cam kapsül ---- */
+  /* Metin düğmeleri ve yalnız simgeli eylemler farklı köşe ölçüleri kullanır. */
   [data-palette='modern']
     :is(
       .btn,
@@ -757,7 +775,10 @@
       .gx-press,
       button:is(.h-6, .h-7, .h-8, .h-9, .h-10, .h-\[26px\], .h-\[30px\]):not(.w-full)
     ):not([role^='menuitem'], [role='option'], [role='switch'], .gx-rail-button) {
-    border-radius: var(--ui-r-pill);
+    border-radius: 0.6875rem;
+  }
+  [data-palette='modern'] .gx-press:is(.w-7, .w-8, .w-10) {
+    border-radius: 50%;
   }
   [data-palette='modern']
     :is(
@@ -875,7 +896,7 @@
   }
   html[data-palette='modern'][data-palette='modern'][data-palette='modern']
     .gx-topbar
-    > :is(.gx-project-switch, .gx-search-trigger, .gx-bar-user):is(:hover, [aria-expanded='true']) {
+    > .gx-project-switch:is(:hover, [aria-expanded='true']) {
     background-image: linear-gradient(var(--ui-glass-chip-hover), var(--ui-glass-chip-hover));
   }
   html[data-palette='modern'][data-palette='modern']
@@ -1271,10 +1292,12 @@
 
   /* Küçültülmüş dokümanların rafı da harita araçlarıyla aynı camdır; altından noktalar görünür. */
   html[data-palette='modern']
-    :is([data-testid='doc-dock'] > button, [data-shelf-id]:not(.gx-shelf-list-item)) {
+    :is(.gx-document-dock > button, [data-shelf-id]:not(.gx-shelf-list-item)) {
     --ui-text: var(--ui-glass-ink);
     --ui-text-2: var(--ui-glass-ink-2);
     --ui-accent-soft-fg: var(--ui-glass-ink-accent);
+    --ui-glass-tint: var(--wall-surface, var(--ui-surface));
+    --ui-glass-shell: var(--gx-tint, 0.5);
     position: relative;
     border: 0;
     border-radius: 1.125rem;
@@ -1283,12 +1306,7 @@
     -webkit-backdrop-filter: blur(2px) var(--ui-glass-tone);
     backdrop-filter: blur(2px) var(--ui-glass-tone);
   }
-  html[data-palette='modern'].dark
-    :is([data-testid='doc-dock'] > button, [data-shelf-id]:not(.gx-shelf-list-item)) {
-    --ui-glass-tint: 34 41 51;
-    --ui-glass-shell: 0.5;
-  }
-  html[data-palette='modern'] [data-testid='doc-dock'] > button:hover {
+  html[data-palette='modern'] .gx-document-dock > button:hover {
     background-image: linear-gradient(var(--ui-glass-chip), var(--ui-glass-chip));
   }
   html[data-palette='modern'] [data-shelf-id]:not(.gx-shelf-list-item) button {
@@ -1959,9 +1977,7 @@
     bottom: -1px;
   }
   /* Raftaki simge düğmeleri yanlarındaki doküman kartlarıyla aynı boydadır. */
-  [data-palette='modern']
-    [data-testid='doc-dock']
-    > [data-icon-only][data-icon-only][data-icon-only] {
+  [data-palette='modern'] .gx-document-dock > [data-icon-only][data-icon-only][data-icon-only] {
     width: 2.75rem;
     min-width: 2.75rem;
     height: 2.75rem;
@@ -2006,11 +2022,6 @@
     inset: auto;
     margin: 0;
   }
-  [data-palette='modern']
-    .gx-topbar
-    > :is(.gx-search-trigger, [data-testid='new-menu'])[data-icon-only][data-icon-only] {
-    width: var(--ui-h-bar);
-  }
   [data-palette='modern'] .gx-group > button {
     min-width: var(--ui-h-bar);
     height: var(--ui-h-bar);
@@ -2037,11 +2048,6 @@
     height: 1.1875rem;
   }
   /* Kullanıcı düğmesi baş harflerdir; ad ipucunda ve menüdedir. */
-  [data-palette='modern'] .gx-topbar > .gx-bar-user {
-    width: var(--ui-h-bar);
-    justify-content: center;
-    padding: 0;
-  }
   [data-palette='modern'] .gx-bar-user > span + span {
     display: none;
   }
@@ -2055,7 +2061,7 @@
     font-weight: 500;
   }
   /* Baş harfler renkli yuvarlak değildir; öbür araç daireleriyle aynı camdır. */
-  [data-palette='modern'] .gx-topbar > .gx-bar-user > span:first-child {
+  [data-palette='modern'] .gx-topbar .gx-bar-user > span:first-child {
     background: none;
     color: rgb(var(--ui-glass-ink));
     font-size: 0.75rem;
@@ -2236,7 +2242,7 @@
         .ui-focus:is(.h-7, .h-8, .h-9, .h-10):not(.w-full)
       ) {
       transition:
-        scale 340ms var(--ui-spring),
+        scale 200ms var(--ui-spring),
         background-color 160ms ease,
         color 160ms ease,
         box-shadow 200ms ease;
@@ -2251,7 +2257,7 @@
         .gx-press,
         .ui-focus:is(.h-7, .h-8, .h-9, .h-10):not(.w-full)
       ):enabled:hover:not([aria-disabled='true'], :active) {
-      scale: 1.035;
+      scale: 1;
     }
     html[data-palette='modern']:not([data-motion='reduced'])
       button:is(
@@ -2267,34 +2273,6 @@
       transition-duration: 120ms;
       transition-timing-function: ease-out;
     }
-    /* Camın kendisi ölçeklenmez (kırılma bir kare kaybolur): kenarı şişer, içi ezilir. */
-    html[data-palette='modern']:not([data-motion='reduced'])
-      .gx-topbar
-      > :is(.gx-project-switch, .gx-search-trigger, .gx-bar-user) {
-      transition: box-shadow 260ms var(--ui-spring);
-    }
-    html[data-palette='modern'][data-palette='modern']:not([data-motion='reduced'])
-      .gx-topbar
-      > button:is(.gx-project-switch, .gx-search-trigger, .gx-bar-user):enabled:active {
-      scale: none;
-      box-shadow:
-        0 0 0 3px rgb(var(--ui-glass-tint) / 0.4),
-        var(--ui-glass-rim),
-        var(--ui-glass-shadow);
-    }
-    html[data-palette='modern']:not([data-motion='reduced'])
-      .gx-topbar
-      > :is(.gx-project-switch, .gx-search-trigger, .gx-bar-user)
-      > * {
-      transition: scale 340ms var(--ui-spring);
-    }
-    html[data-palette='modern']:not([data-motion='reduced'])
-      .gx-topbar
-      > :is(.gx-project-switch, .gx-search-trigger, .gx-bar-user):active
-      > * {
-      scale: 0.93;
-      transition-duration: 120ms;
-    }
     html[data-palette='modern']:not([data-motion='reduced']) button[role='switch'] > span,
     html[data-palette='modern']:not([data-motion='reduced']) input[role='switch']::before {
       transition:
@@ -2303,7 +2281,7 @@
     }
     html[data-palette='modern']:not([data-motion='reduced']) button[role='switch']:active > span,
     html[data-palette='modern']:not([data-motion='reduced']) input[role='switch']:active::before {
-      scale: 1.14 1.06;
+      scale: 1.18 0.96;
     }
 
     html[data-palette='modern']:not([data-motion='reduced'])
@@ -2313,7 +2291,7 @@
     }
     /* Menü düğmesinden büyür, satırları sırayla yerine iner (ilk kareden görünür, kutu boş kalmaz); kapanışı glassMotion.js çizer. */
     html[data-palette='modern']:not([data-motion='reduced']) [role='menu'].fixed:not(.gx-leaving) {
-      animation: gx-menu-grow 380ms var(--ui-spring-soft) backwards;
+      animation: gx-menu-grow 347ms var(--ui-spring-soft) backwards;
 
       & > div {
         animation: gx-menu-row 300ms calc(var(--row, 0) * 22ms) var(--ui-spring-soft) backwards;
@@ -2352,16 +2330,46 @@
     }
     /* Perde yumuşakça koyulaşır; önce karanlık bir ekran, sonra pencere görünmez. */
     html[data-palette='modern']:not([data-motion='reduced']) .gx-palette-shade {
-      animation: gx-shade-in 260ms ease-out backwards;
+      --gx-search-spring: var(--ui-spring-soft);
+      animation: gx-search-shade 347ms ease-out backwards;
+    }
+    @supports (animation-timing-function: linear(0, 1)) {
+      html[data-palette='modern'] .gx-palette-shade .gx-palette {
+        --gx-search-spring: linear(
+          0,
+          0.06,
+          0.197,
+          0.36,
+          0.52,
+          0.66,
+          0.775,
+          0.862,
+          0.925,
+          0.968,
+          0.995,
+          1.011,
+          1.018,
+          1.02,
+          1.019,
+          1.016,
+          1.013,
+          1.01,
+          1.007,
+          1.005,
+          1.003,
+          1.002,
+          1
+        );
+      }
     }
     html[data-palette='modern']:not([data-motion='reduced']) .gx-palette-shade .gx-palette {
       animation: none;
     }
     html[data-palette='modern']:not([data-motion='reduced']) .gx-palette > .gx-palette-bar {
-      animation: gx-bar-grow 420ms var(--ui-spring-soft) backwards;
+      animation: gx-bar-grow 560ms var(--gx-search-spring) backwards;
     }
     html[data-palette='modern']:not([data-motion='reduced']) .gx-palette > .gx-palette-body {
-      animation: gx-window-down 260ms 140ms var(--ui-spring-soft) backwards;
+      animation: gx-search-results 347ms 187ms var(--gx-search-spring) backwards;
     }
     html[data-palette='modern']:not([data-motion='reduced']) .gx-toast:not(.gx-leaving) {
       animation: gx-toast-drop 340ms var(--ui-spring) backwards;
@@ -2398,7 +2406,7 @@
   }
   @keyframes gx-menu-grow {
     from {
-      transform: scale(0.4);
+      transform: scale(0.91, 0.88);
     }
   }
   @keyframes gx-menu-row {
@@ -2414,6 +2422,17 @@
   @keyframes gx-sheet-side {
     from {
       transform: translateX(14px);
+    }
+  }
+  @keyframes gx-search-shade {
+    from {
+      background-color: transparent;
+    }
+  }
+  @keyframes gx-search-results {
+    from {
+      opacity: 0;
+      translate: 0 -0.625rem;
     }
   }
   @keyframes gx-bar-grow {

@@ -267,7 +267,7 @@ export default function GettingStarted({
     return () => observer.disconnect()
   }, [cueKey, prefs?.firstHintSeen, latest, setPrefs])
 
-  if (!projectId || hidden || !drawn) return null
+  if (!projectId || hidden || !drawn || !next) return null
   const targets = {
     item: mineDocs[0]?.id,
     approval: mineDocs.find((d) => isDocumentManager(d.rights))?.id,

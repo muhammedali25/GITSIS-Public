@@ -15,14 +15,21 @@ import '@fontsource/inter/500.css'
 import '@fontsource/inter/600.css'
 import '@fontsource/inter/700.css'
 import '@fontsource/inter/800.css'
+import './assets/inter-variable/fonts.css'
 import '@fontsource/jetbrains-mono/400.css'
 import '@fontsource/jetbrains-mono/500.css'
 import '@fontsource/jetbrains-mono/600.css'
 import './index.css'
 import './styles/motion-feedback.css'
 import './styles/motion-rail.css'
+import './styles/modern-glyphs.css'
 import './styles/theme-modern.css'
 import './styles/theme-modern-glass.css'
+import './styles/theme-modern-patterns.css'
+import './styles/appearance.css'
+import './styles/interface-type.css'
+import './styles/modern-workspace.css'
+import ModernPreferences from './components/common/ModernPreferences.jsx'
 import './components/common/ButtonMotion.js'
 import { initMotion } from './utils/motion.js'
 import { installPopstateGuard } from './utils/unsavedChanges.js'
@@ -45,6 +52,7 @@ ReactDOM.createRoot(document.getElementById('root')).render(
           {/* ?reset: onay ister, yalniz uygulamanin kendi anahtarlarini siler */}
           <ResetGate>
             <AuthProvider>
+              <ModernPreferences />
               <ProjectProvider>
                 <AppProvider>
                   <App />

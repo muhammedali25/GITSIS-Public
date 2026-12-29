@@ -189,7 +189,7 @@ function CommentRow({ c, thread, projectId, me, isLead, nameOf, api, onDelete, c
     >
       <span
         aria-hidden="true"
-        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-ui-accent-soft text-[11px] font-bold text-ui-accent-soft-fg"
+        className="gx-initials flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-ui-accent-soft text-[11px] font-bold text-ui-accent-soft-fg"
       >
         {initialsOf(c.authorName)}
       </span>

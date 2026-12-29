@@ -139,7 +139,7 @@ export function useRailMotion(rail, backdrop, mobile, open, collapsed, openGroup
         { duration: open ? 0.22 : 0.25, ease: 'easeOut' },
       )
     }
-    if (!mobile && collapsed !== before.collapsed) {
+    if (!mobile && !themeTraits().glass && collapsed !== before.collapsed) {
       const width = collapsed ? ['14rem', '3.5rem'] : ['3.5rem', '14rem']
       tween(
         effects,
@@ -148,7 +148,7 @@ export function useRailMotion(rail, backdrop, mobile, open, collapsed, openGroup
         { duration: collapsed ? 0.29 : 0.4, ease: collapsed ? fold : [0.16, 1, 0.3, 1] },
       )
       const labels = panel.querySelectorAll(
-        '.gx-rail-toggle > span, .gx-rail-button:not([data-nested]) .gx-rail-copy',
+        '.gx-rail-footer > span, .gx-rail-button:not([data-nested]) .gx-rail-copy',
       )
       staggerRows(effects, [...labels], !collapsed, false)
     }

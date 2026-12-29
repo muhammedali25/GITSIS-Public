@@ -26,7 +26,7 @@ import { readPref, writePref } from './uiPrefs.js'
  * görünen proje ayarı sekmeleri. Adlar ve açıklamalar: i18n `sn.mod.<key>.name|desc`.
  */
 export const EXPERT_MODULES = [
-  { key: 'engineering', pages: ['product-tree', 'interface-management'], settingsTabs: [] },
+  { key: 'engineering', pages: ['interface-management'], settingsTabs: [] },
   {
     key: 'tables',
     pages: [
@@ -40,7 +40,7 @@ export const EXPERT_MODULES = [
     ],
     settingsTabs: ['menu'],
   },
-  // Ürün ağacı (product-tree) Mühendislik ekranları modülündedir; bu modül yalnız gereksinim
+  // Ürün ağacı (product-tree) kalıcı bir menü girdisidir. Bu modül yalnız gereksinim
   // hiyerarşisini (eski PBS ağacı) açar.
   { key: 'productTree', pages: ['pbs-tree'], settingsTabs: ['consistency'] },
   { key: 'testPlans', pages: ['test-plans', 'defects'], settingsTabs: [] },
