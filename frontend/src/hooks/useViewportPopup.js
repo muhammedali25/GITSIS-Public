@@ -1,3 +1,4 @@
+import { openMenuSurface } from '../utils/menuSurface.js'
 import { useLayoutEffect } from 'react'
 import { setOrigin } from '../utils/glassMotion.js'
 import { themeTraits } from '../utils/themeTraits.js'
@@ -37,6 +38,7 @@ export default function useViewportPopup(
         popup.style.bottom = Math.max(inset, window.innerHeight - endY) + 'px'
         popup.style.maxHeight = Math.min(availableHeight, Math.floor(height * 0.68)) + 'px'
         popup.style.visibility = 'visible'
+        openMenuSurface(popup, point || trigger.getBoundingClientRect(), Boolean(point))
         return
       }
       popup.style.bottom = ''
@@ -65,7 +67,10 @@ export default function useViewportPopup(
       const y = clamp(top, startY, endY - panel.height)
       popup.style.left = `${x}px`
       popup.style.top = `${y}px`
-      if (glass) setOrigin(popup, anchor, x, y)
+      if (glass) {
+        setOrigin(popup, anchor, x, y)
+        openMenuSurface(popup, anchor, Boolean(point))
+      }
       popup.style.visibility = 'visible'
     }
 

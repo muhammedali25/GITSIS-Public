@@ -5,7 +5,8 @@ import react from '@vitejs/plugin-react'
 import { readFileSync } from 'node:fs'
 
 // Surum bilgisi "Hesabim" sayfasinda gosterilir (package.json tek kaynak).
-const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'))
+// Importing the manifest lets the dev server reload its defines after a version change.
+import pkg from './package.json'
 
 // For local development point at the HTTPS GİTSİS gateway, never an external
 // CDN. The gateway owns prefix routing, allowed paths and DS authorization.

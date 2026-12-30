@@ -1,3 +1,4 @@
+import { openMenuSurface } from '../../utils/menuSurface.js'
 // ============================================================================
 //  MapContextMenu.jsx — Haritanın bağlam menüsü (madde 5): sağ tık, Shift+F10 / menü tuşu ya da
 //  dokunmatik uzun basma ile açılır. role=menu + menuitem / menuitemradio (renk), ↑ ↓ Home End
@@ -69,6 +70,13 @@ export default function MapContextMenu({
     )
   }, [ax, ay, flipGap, containerRef, visible.length, inMore, label])
 
+  useLayoutEffect(() => {
+    if (pos.x === -9999) return
+    const host = containerRef?.current?.getBoundingClientRect()
+    const y = (host?.top || 0) + ay
+    openMenuSurface(ref.current, { left: (host?.left || 0) + ax, top: y, bottom: y }, true)
+  }, [pos, ax, ay, containerRef])
+
   // Odak menüye taşınmadan önce açan öğeyi sakla.
   useLayoutEffect(() => {
     const opener = document.activeElement
@@ -86,7 +94,7 @@ export default function MapContextMenu({
   // Açılınca ilk etkin öğe; öğeler değişince (alt liste) yine ilk öğe.
   const sig = visible.map((i) => i.key).join('|')
   useLayoutEffect(() => {
-    const root = ref.current
+    const root = ref.current?.firstElementChild
     if (root) root.scrollTop = 0
     ;(root?.querySelector(ITEM) || root?.querySelector('[role^=menuitem]') || root)?.focus({
       preventScroll: true,
@@ -166,12 +174,9 @@ export default function MapContextMenu({
   return createPortal(
     <div
       ref={leaving}
-      role="menu"
-      aria-label={label}
-      data-testid={testId}
+      data-menu-frame=""
       data-dm-overlay=""
       data-context-panel=""
-      tabIndex={-1}
       onClick={(e) => e.stopPropagation()}
       onKeyDown={onKeyDown}
       onPointerDown={(e) => e.stopPropagation()}
@@ -189,65 +194,75 @@ export default function MapContextMenu({
             }
           : { left: pos.x, top: pos.y }
       }
-      className="dm-pop fixed z-[60] max-h-[calc(100dvh-1rem)] max-w-[calc(100vw-1rem)] overflow-auto min-w-[min(200px,95vw)] rounded-lg border border-ui-line bg-ui-surface py-1 text-[13px] shadow-e3"
+      className="fixed z-[60] max-h-[calc(100dvh-1rem)] max-w-[calc(100vw-1rem)] w-max min-w-[min(200px,95vw)]"
     >
-      {label && (
-        <div
-          aria-hidden="true"
-          className="max-w-xs border-b border-ui-line px-3 py-1.5 text-xs font-semibold text-ui-text-2 break-words"
-        >
-          {label}
-        </div>
-      )}
-      {visible.map((item) => (
-        <div key={item.key}>
-          {item.separatorBefore && (
-            <div role="separator" className="my-1 border-t border-ui-line" />
-          )}
-          <button
-            type="button"
-            role={item.checked == null ? 'menuitem' : 'menuitemradio'}
-            aria-checked={item.checked == null ? undefined : Boolean(item.checked)}
-            aria-disabled={item.disabled || undefined}
-            aria-haspopup={item.keep ? 'menu' : undefined}
-            tabIndex={-1}
-            title={item.disabled && item.reason ? item.reason : undefined}
-            onClick={() => select(item)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault()
-                e.stopPropagation()
-                if (!e.repeat) select(item)
-              }
-            }}
-            data-testid={item.testId}
-            className={`flex w-full items-center gap-2 px-3 py-1.5 text-left outline-none focus:bg-ui-surface-3 ${
-              item.disabled
-                ? 'cursor-not-allowed text-ui-text-3 opacity-60'
-                : item.danger
-                  ? 'text-ui-err hover:bg-ui-err-bg focus:bg-ui-err-bg'
-                  : 'text-ui-text hover:bg-ui-surface-3'
-            }`}
+      <div
+        role="menu"
+        aria-label={label}
+        tabIndex={-1}
+        data-testid={testId}
+        className="gx-menu-surface overflow-auto rounded-lg border border-ui-line bg-ui-surface py-1 text-[13px] shadow-e3"
+      >
+        {label && (
+          <div
+            aria-hidden="true"
+            className="max-w-xs border-b border-ui-line px-3 py-1.5 text-xs font-semibold text-ui-text-2 break-words"
           >
-            {item.color == null && (item.icon || <ContextIcon item={item} />)}
-            {item.color != null && (
-              <span className="dm-swatch" data-color={item.color} aria-hidden="true">
-                <span className="dm-swatch-dot" />
-              </span>
+            {label}
+          </div>
+        )}
+        {visible.map((item) => (
+          <div key={item.key}>
+            {item.separatorBefore && (
+              <div role="separator" className="my-1 border-t border-ui-line" />
             )}
-            <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
-              {item.label}
-              {item.disabled && item.reason && <span className="block text-xs">{item.reason}</span>}
-            </span>
-            {item.checked && <span aria-hidden="true">✓</span>}
-            {item.keep && (
-              <span aria-hidden="true">
-                <Mark>›</Mark>
+            <button
+              type="button"
+              role={item.checked == null ? 'menuitem' : 'menuitemradio'}
+              aria-checked={item.checked == null ? undefined : Boolean(item.checked)}
+              aria-disabled={item.disabled || undefined}
+              aria-haspopup={item.keep ? 'menu' : undefined}
+              tabIndex={-1}
+              title={item.disabled && item.reason ? item.reason : undefined}
+              onClick={() => select(item)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault()
+                  e.stopPropagation()
+                  if (!e.repeat) select(item)
+                }
+              }}
+              data-testid={item.testId}
+              className={`flex w-full items-center gap-2 px-3 py-1.5 text-left outline-none focus:bg-ui-surface-3 ${
+                item.disabled
+                  ? 'cursor-not-allowed text-ui-text-3 opacity-60'
+                  : item.danger
+                    ? 'text-ui-err hover:bg-ui-err-bg focus:bg-ui-err-bg'
+                    : 'text-ui-text hover:bg-ui-surface-3'
+              }`}
+            >
+              {item.color == null && (item.icon || <ContextIcon item={item} />)}
+              {item.color != null && (
+                <span className="dm-swatch" data-color={item.color} aria-hidden="true">
+                  <span className="dm-swatch-dot" />
+                </span>
+              )}
+              <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+                {item.label}
+                {item.disabled && item.reason && (
+                  <span className="block text-xs">{item.reason}</span>
+                )}
               </span>
-            )}
-          </button>
-        </div>
-      ))}
+              {item.checked && <span aria-hidden="true">✓</span>}
+              {item.keep && (
+                <span aria-hidden="true">
+                  <Mark>›</Mark>
+                </span>
+              )}
+            </button>
+          </div>
+        ))}
+      </div>
     </div>,
     portalTarget || document.fullscreenElement || document.body,
   )

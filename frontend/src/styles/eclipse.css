@@ -1,0 +1,290 @@
+/* Day stays on the left and night on the right, including in System mode. */
+.eclipse-control {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  --eclipse-time: 900ms;
+  --sky-fade: 200ms;
+  --sky-lag: 310ms;
+  --sky-ink: rgb(var(--ui-accent));
+}
+:root .gx-chrome .eclipse-control button.eclipse-switch[role='switch'] {
+  position: relative;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+  border-radius: 999px;
+  width: 3.625rem;
+  height: 2rem;
+  background: transparent;
+  cursor: pointer;
+  user-select: none;
+  touch-action: pan-y;
+  -webkit-tap-highlight-color: transparent;
+}
+.eclipse-switch:focus-visible {
+  outline: 2px solid var(--sky-ink);
+  outline-offset: 2px;
+}
+:root .gx-chrome .eclipse-control .eclipse-switch > span.eclipse-track {
+  scale: 1;
+  transform: none;
+  isolation: isolate;
+  width: 100%;
+  height: 1.625rem;
+  padding: 2px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: center;
+  justify-items: center;
+  position: relative;
+  border-radius: inherit;
+  pointer-events: none;
+  color: rgb(var(--ui-text-2));
+  background: linear-gradient(
+    125deg,
+    color-mix(in srgb, rgb(var(--ui-text)) 6%, transparent),
+    color-mix(in srgb, var(--sky-ink) 5%, transparent)
+  );
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, rgb(var(--ui-text-2)) 14%, transparent),
+    inset 0 1px 3px #07132909;
+}
+.eclipse-track::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  z-index: -1;
+  opacity: 0;
+  background: linear-gradient(105deg, #06132918, transparent 80%);
+}
+.eclipse-switch[aria-checked='true'] .eclipse-track::before {
+  opacity: 1;
+}
+.eclipse-track svg {
+  width: 0.86rem;
+  height: 0.86rem;
+  display: block;
+}
+.eclipse-track > svg {
+  opacity: 0.72;
+  transition: opacity var(--sky-fade) ease var(--sky-lag);
+}
+.eclipse-thumb {
+  display: grid;
+  place-items: center;
+  position: absolute;
+  inset: 2px auto 2px 2px;
+  width: calc(50% - 2px);
+  border-radius: inherit;
+  box-sizing: border-box;
+  color: var(--sky-ink);
+  background:
+    linear-gradient(148deg, #fff9, transparent 54%, #ffffff52),
+    color-mix(in srgb, var(--sky-ink) 10%, rgb(var(--ui-surface)) 85%);
+  box-shadow:
+    inset 0 1px rgb(255 255 255 / 0.42),
+    0 1px 3px color-mix(in srgb, var(--sky-ink) 18%, transparent),
+    0 0 0 0.5px rgb(var(--ui-text) / 0.09);
+  transform: translateX(var(--eclipse-x, 0%));
+  transition: transform var(--eclipse-time) cubic-bezier(0.34, 0.03, 0.25, 1);
+  transition-timing-function: linear(
+    0,
+    0.035 6%,
+    0.25 17%,
+    0.445 28%,
+    0.493 35%,
+    0.51 47%,
+    0.594 54%,
+    0.943 71%,
+    1.023 82%,
+    0.997 94%,
+    1
+  );
+  -webkit-backdrop-filter: blur(2px);
+  backdrop-filter: blur(2px);
+}
+.eclipse-switch[aria-checked='true'] {
+  --eclipse-x: 100%;
+}
+[aria-checked='true'] .eclipse-thumb {
+  background:
+    linear-gradient(145deg, #ffffff28, transparent 56%, #ffffff15),
+    color-mix(in srgb, var(--sky-ink) 13%, transparent);
+  color: color-mix(in srgb, var(--sky-ink) 24%, white);
+  box-shadow:
+    inset 0 1px #fff3,
+    0 1px 3px #0002;
+}
+.eclipse-thumb > * {
+  grid-area: 1/1;
+}
+.eclipse-thumb svg {
+  width: 0.94rem;
+  height: 0.94rem;
+}
+.eclipse-thumb .eclipse-moon {
+  fill: currentColor;
+  stroke: currentColor;
+  stroke-width: 1;
+}
+.eclipse-thumb .eclipse-sun {
+  stroke-width: 1.95;
+}
+.eclipse-thumb .eclipse-sun circle {
+  fill: currentColor;
+}
+[aria-checked='false'] .eclipse-track > .eclipse-sun,
+[aria-checked='true'] .eclipse-track > .eclipse-moon,
+[aria-checked='false'] .eclipse-thumb > .eclipse-moon,
+[aria-checked='true'] .eclipse-thumb > .eclipse-sun {
+  opacity: 0;
+  transition-delay: 0ms;
+}
+.eclipse-corona {
+  width: 0.82rem;
+  aspect-ratio: 1;
+  background: #141112;
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 1.2px #fff1cb,
+    0 0 5px 2px #ffc981b8,
+    0 0 12px 3px #ffe6b145;
+  opacity: 0;
+}
+.eclipse-switch[data-dragging] .eclipse-thumb {
+  transition: none;
+}
+.eclipse-switch:is(:active, [data-dragging]) {
+  cursor: grabbing;
+}
+:root .gx-chrome .eclipse-control .eclipse-switch:hover > span.eclipse-track {
+  background-color: color-mix(in srgb, var(--sky-ink) 8%, transparent);
+}
+@media (prefers-reduced-motion: no-preference) {
+  /* Modern suppresses colour transitions during a palette change. Keep
+     the travel of this one lens independent of that global reset. */
+  :root:not([data-motion='reduced']) .eclipse-switch:not([data-dragging]) .eclipse-thumb {
+    transition-duration: var(--eclipse-time) !important;
+  }
+  :root:not([data-motion='reduced']) .eclipse-switch[data-shift] .eclipse-track::before {
+    animation: gx-eclipse-nightfall var(--eclipse-time) both;
+  }
+  :root:not([data-motion='reduced']) .eclipse-switch[data-shift='day'] .eclipse-track::before {
+    animation-name: gx-eclipse-daybreak;
+  }
+  :root:not([data-motion='reduced']) .eclipse-switch[data-shift] .eclipse-corona {
+    animation: gx-eclipse-corona var(--eclipse-time) both;
+  }
+  :root:not([data-motion='reduced'])
+    .eclipse-switch[data-shift='night']
+    .eclipse-thumb
+    .eclipse-moon,
+  :root:not([data-motion='reduced']) .eclipse-switch[data-shift='day'] .eclipse-thumb .eclipse-sun {
+    animation: gx-eclipse-emerge var(--eclipse-time) both;
+  }
+  :root:not([data-motion='reduced'])
+    .eclipse-switch[data-shift='night']
+    .eclipse-thumb
+    .eclipse-sun,
+  :root:not([data-motion='reduced'])
+    .eclipse-switch[data-shift='day']
+    .eclipse-thumb
+    .eclipse-moon {
+    animation: gx-eclipse-cover var(--eclipse-time) both;
+  }
+}
+@keyframes gx-eclipse-nightfall {
+  0% {
+    opacity: 0;
+  }
+  38%,
+  100% {
+    opacity: 1;
+  }
+}
+@keyframes gx-eclipse-daybreak {
+  0%,
+  35% {
+    opacity: 1;
+  }
+  81%,
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes gx-eclipse-cover {
+  0%,
+  11% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  34%,
+  100% {
+    opacity: 0;
+    transform: scale(0.78) rotate(24deg);
+  }
+}
+@keyframes gx-eclipse-emerge {
+  0%,
+  46% {
+    opacity: 0;
+    transform: scale(0.78) rotate(-24deg);
+  }
+  78% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+@keyframes gx-eclipse-corona {
+  0%,
+  12%,
+  72%,
+  100% {
+    opacity: 0;
+    transform: scale(0.7);
+  }
+  32%,
+  48% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+@media (pointer: coarse) {
+  :root .gx-chrome .eclipse-control button.eclipse-switch[role='switch'] {
+    height: 2.75rem;
+  }
+}
+:root[data-motion='reduced'] .eclipse-control * {
+  transition: none;
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .eclipse-control * {
+    transition: none;
+    animation: none;
+  }
+}
+@media (forced-colors: active) {
+  .eclipse-track {
+    outline: 1px solid ButtonText;
+  }
+  .eclipse-thumb {
+    outline: 2px solid Highlight;
+  }
+  .eclipse-thumb .eclipse-moon {
+    fill: ButtonText;
+    stroke: ButtonText;
+  }
+  .eclipse-thumb .eclipse-sun,
+  .eclipse-track {
+    color: ButtonText;
+  }
+}

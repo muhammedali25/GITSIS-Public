@@ -135,7 +135,7 @@ export default function Menu({
       close(false)
       return
     }
-    const menu = listRef.current
+    const menu = listRef.current?.firstElementChild
     if (menu) menu.scrollTop = 0
     const first =
       menu?.querySelector('[role="menuitem"]:not([aria-disabled="true"])') ||
@@ -258,7 +258,12 @@ export default function Menu({
           event.clientX || event.clientY
             ? { left: event.clientX, top: event.clientY, bottom: event.clientY }
             : rect
-              ? { left: rect.left, top: rect.top, bottom: rect.bottom }
+              ? {
+                  left: rect.left,
+                  width: Math.min(44, rect.width),
+                  top: rect.top,
+                  bottom: rect.bottom,
+                }
               : null,
         )
         show()
@@ -305,81 +310,88 @@ export default function Menu({
         createPortal(
           <div
             ref={listLeaving}
-            id={id}
-            role="menu"
-            aria-label={label}
-            onKeyDown={onKeyDown}
-            onClick={(e) => e.stopPropagation()}
-            onPointerDown={(e) => e.stopPropagation()}
-            onContextMenu={(e) => {
-              e.stopPropagation()
-              if (!e.shiftKey) e.preventDefault()
-            }}
+            data-menu-frame=""
             data-context-panel={context || anchor ? '' : undefined}
             style={{ top: 0, left: 0, visibility: 'hidden' }}
-            className="fixed z-[60] w-max overflow-y-auto rounded-lg border border-ui-line bg-ui-surface py-1 text-[13px] shadow-e2 ring-1 ring-black/5"
+            className="fixed z-[60] w-max"
           >
-            {(header || anchor) && (
-              <p
-                aria-hidden="true"
-                data-testid="menu-header"
-                className="max-w-[320px] border-b border-ui-line px-3 pb-1.5 pt-1 text-xs font-semibold text-ui-text-2 whitespace-normal break-words"
-              >
-                {header || label}
-              </p>
-            )}
-            {visible.map((item) => (
-              <div key={item.key}>
-                {item.separatorBefore && (
-                  <div role="separator" className="my-1 border-t border-ui-line" />
-                )}
-                <button
-                  type="button"
-                  role="menuitem"
-                  tabIndex={-1}
-                  aria-disabled={item.disabled || undefined}
-                  title={(item.disabled && item.reason) || item.description || undefined}
-                  aria-description={(item.disabled && item.reason) || item.description || undefined}
-                  aria-haspopup={item.branch === true ? 'menu' : undefined}
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    select(item)
-                  }}
-                  data-testid={item.testId}
-                  className={`flex w-full items-center gap-2 px-3 py-1.5 text-left outline-none focus-visible:bg-ui-surface-3 ${
-                    item.disabled
-                      ? 'cursor-not-allowed text-ui-text-3 opacity-60'
-                      : item.danger
-                        ? 'text-ui-err hover:bg-ui-err-bg focus-visible:bg-ui-err-bg'
-                        : 'text-ui-text hover:bg-ui-surface-3'
-                  }`}
+            <div
+              id={id}
+              role="menu"
+              aria-label={label}
+              onKeyDown={onKeyDown}
+              onClick={(e) => e.stopPropagation()}
+              onPointerDown={(e) => e.stopPropagation()}
+              onContextMenu={(e) => {
+                e.stopPropagation()
+                if (!e.shiftKey) e.preventDefault()
+              }}
+              className="gx-menu-surface overflow-y-auto rounded-lg border border-ui-line bg-ui-surface py-1 text-[13px] shadow-e2 ring-1 ring-black/5"
+            >
+              {(header || anchor) && (
+                <p
+                  aria-hidden="true"
+                  data-testid="menu-header"
+                  className="max-w-[320px] border-b border-ui-line px-3 pb-1.5 pt-1 text-xs font-semibold text-ui-text-2 whitespace-normal break-words"
                 >
-                  {(item.icon || context || iconColumn) && (
-                    <span
-                      aria-hidden="true"
-                      className={iconColumn ? 'gx-menu-icon' : 'shrink-0 text-ui-text-3'}
-                    >
-                      {checked(item) ? (
-                        <IconCheck size={14} />
-                      ) : (
-                        item.icon || ((context || hasIcon(item)) && <ContextIcon item={item} />)
-                      )}
-                    </span>
+                  {header || label}
+                </p>
+              )}
+              {visible.map((item) => (
+                <div key={item.key}>
+                  {item.separatorBefore && (
+                    <div role="separator" className="my-1 border-t border-ui-line" />
                   )}
-                  <span className="min-w-0 flex-1 whitespace-normal [overflow-wrap:anywhere]">
-                    {checked(item) && <span className="sr-only">✓ </span>}
-                    {menuLabel(checked(item) ? item.label.slice(2) : item.label)[0]}
-                    {item.disabled && (item.reason || item.description) && (
-                      <span className="block text-xs font-normal">
-                        {item.reason || item.description}
+                  <button
+                    type="button"
+                    role="menuitem"
+                    tabIndex={-1}
+                    aria-disabled={item.disabled || undefined}
+                    title={(item.disabled && item.reason) || item.description || undefined}
+                    aria-description={
+                      (item.disabled && item.reason) || item.description || undefined
+                    }
+                    aria-haspopup={item.branch === true ? 'menu' : undefined}
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      select(item)
+                    }}
+                    data-testid={item.testId}
+                    className={`flex w-full items-center gap-2 px-3 py-1.5 text-left outline-none focus-visible:bg-ui-surface-3 ${
+                      item.disabled
+                        ? 'cursor-not-allowed text-ui-text-3 opacity-60'
+                        : item.danger
+                          ? 'text-ui-err hover:bg-ui-err-bg focus-visible:bg-ui-err-bg'
+                          : 'text-ui-text hover:bg-ui-surface-3'
+                    }`}
+                  >
+                    {(item.icon || context || iconColumn) && (
+                      <span
+                        aria-hidden="true"
+                        className={iconColumn ? 'gx-menu-icon' : 'shrink-0 text-ui-text-3'}
+                      >
+                        {checked(item) ? (
+                          <IconCheck size={14} />
+                        ) : (
+                          item.icon || ((context || hasIcon(item)) && <ContextIcon item={item} />)
+                        )}
                       </span>
                     )}
-                  </span>
-                  {menuLabel(item.label)[1]}
-                  {item.shortcut && <kbd className="ui-kbd shrink-0">{item.shortcut}</kbd>}
-                </button>
-              </div>
-            ))}
+                    <span className="min-w-0 flex-1 whitespace-normal [overflow-wrap:anywhere]">
+                      {checked(item) && <span className="sr-only">✓ </span>}
+                      {menuLabel(checked(item) ? item.label.slice(2) : item.label)[0]}
+                      {item.disabled && (item.reason || item.description) && (
+                        <span className="block text-xs font-normal">
+                          {item.reason || item.description}
+                        </span>
+                      )}
+                    </span>
+                    {menuLabel(item.label)[1]}
+                    {item.shortcut && <kbd className="ui-kbd shrink-0">{item.shortcut}</kbd>}
+                  </button>
+                </div>
+              ))}
+            </div>
           </div>,
           menuHost(btnRef.current),
         )}

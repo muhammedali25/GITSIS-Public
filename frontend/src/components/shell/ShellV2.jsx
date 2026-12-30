@@ -619,9 +619,32 @@ export default function ShellV2({
   useEffect(() => {
     setDisplayMode('')
   }, [pageKey, projectId, glass])
+  const toggleDisplay = useCallback(
+    (mode) => {
+      if (displayMode === mode) return setDisplayMode('')
+      const action = modeActions.current[mode]
+      setDisplayMode(action ? '' : mode)
+      action?.()
+    },
+    [displayMode],
+  )
   useEffect(() => {
-    if (!displayMode) return
+    if (!glass) return
     const escape = (event) => {
+      if (
+        event.key === 'F8' &&
+        !event.defaultPrevented &&
+        !event.repeat &&
+        !event.altKey &&
+        !event.ctrlKey &&
+        !event.metaKey &&
+        !event.shiftKey &&
+        !document.querySelector('[aria-modal="true"], [role="menu"]') &&
+        !event.target?.closest?.('input,textarea,select,[contenteditable="true"]')
+      ) {
+        event.preventDefault()
+        toggleDisplay('focus')
+      }
       if (
         event.key === 'Escape' &&
         !event.defaultPrevented &&
@@ -631,13 +654,7 @@ export default function ShellV2({
     }
     window.addEventListener('keydown', escape)
     return () => window.removeEventListener('keydown', escape)
-  }, [displayMode])
-  function toggleDisplay(mode) {
-    if (displayMode === mode) return setDisplayMode('')
-    const action = modeActions.current[mode]
-    setDisplayMode(action ? '' : mode)
-    action?.()
-  }
+  }, [toggleDisplay, glass])
   // Görev kutusuyla aynı hesabı kullan. Yükleme sırasında proje genelinden tahmin yapma.
   const { counts: workCounts, total: workTotal } = useWorkCounts(projectId)
   const { unread, announce } = useNotifications()
@@ -711,6 +728,8 @@ export default function ShellV2({
         <TopProgress active={Boolean(app.loading)} />
         <ConnectionBanner onStatus={setConnection} />
         <ShellTopbar
+          unread={unread}
+          notifications={chainPageAllowed(chainPageOf('notifications'), can)}
           brandHandlers={peek.handlers}
           displayMode={displayMode}
           toggleDisplay={toggleDisplay}

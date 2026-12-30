@@ -1,0 +1,580 @@
+/* Shared shell tokens. Content, editor and exported documents keep their own rules. */
+.gx-chrome {
+  --tool: 32px;
+  --spacing: 2px;
+  --hover: var(--gx-hover, rgb(var(--ui-text) / 0.07));
+  --line: rgb(var(--ui-text) / 0.19);
+  --halo: rgb(var(--ui-accent));
+}
+:root[data-palette='modern'] .gx-chrome {
+  --halo: rgb(var(--wall-highlight));
+  & .eclipse-control {
+    --sky-ink: var(--halo);
+  }
+}
+@media (pointer: coarse) {
+  .gx-chrome {
+    --tool: 44px;
+  }
+}
+:root .gx-shell .gx-chrome.gx-topbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  height: auto;
+  min-height: calc(var(--tool) + 4px);
+  padding-block: 6px;
+}
+:root[data-palette='modern'] .gx-shell .gx-chrome.gx-topbar {
+  padding: 0;
+  inset: var(--gx-gap) var(--gx-gap) auto;
+  background: none;
+  box-shadow: none;
+  border: 0;
+}
+:root[data-palette='modern'] .gx-shell {
+  --gx-gap: 12px;
+}
+:root .gx-shell .gx-chrome > .gx-bar-actions,
+:root .gx-chrome :is(.gx-main-tools, .gx-personal-tools, .gx-chrome-appearance, .gx-read-status) {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing);
+  flex: none;
+  height: auto;
+  min-width: 0;
+}
+:root .gx-shell .gx-chrome > .gx-bar-actions {
+  margin-inline-start: auto;
+  max-width: 100%;
+  flex-wrap: wrap;
+  padding: 2px;
+  justify-content: flex-end;
+}
+:root .gx-chrome .gx-main-tools {
+  flex-wrap: wrap;
+  max-width: 100%;
+  justify-content: center;
+}
+:root .gx-chrome .gx-personal-tools {
+  flex-wrap: nowrap;
+  max-width: 100%;
+}
+:root
+  .gx-chrome
+  :is(.gx-bar-quick, .gx-bar-user, .gx-read-status button, [data-testid='shell-lang']),
+:root[data-palette='modern'] .gx-chrome .gx-main-tools > button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border-radius: calc(var(--tool) * 0.43);
+  width: var(--tool);
+  height: var(--tool);
+  min-width: var(--tool);
+  min-height: var(--tool);
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  color: rgb(var(--ui-text));
+  gap: 0;
+}
+:root
+  .gx-topbar.gx-chrome
+  button:not(.eclipse-switch):enabled:is(:hover, [aria-expanded='true'], [aria-pressed='true']) {
+  background-color: var(--hover);
+}
+:root .gx-topbar.gx-chrome button:focus-visible {
+  outline: 2px solid var(--halo);
+  outline-offset: -2px;
+}
+:root .gx-chrome .gx-personal-tools .gx-bar-user {
+  gap: 6px;
+  padding-inline: 8px;
+  width: auto;
+  font-size: 13px;
+  font-weight: 600;
+}
+.gx-chrome-name {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: min(12vw, 180px);
+}
+.gx-trial-label {
+  color: rgb(var(--ui-text-2));
+  font-size: 12px;
+  font-weight: 600;
+}
+:root .gx-chrome .gx-notice {
+  position: relative;
+}
+.gx-notice b {
+  position: absolute;
+  inset: -2px -3px auto auto;
+  line-height: 15px;
+  min-width: 15px;
+  border-radius: 10px;
+  padding-inline: 3px;
+  color: rgb(var(--ui-accent-fg));
+  background: rgb(var(--ui-accent));
+  font-size: 10px;
+}
+:root .gx-chrome .gx-read-status {
+  font-size: 12px;
+  white-space: nowrap;
+  gap: 3px;
+  padding-inline-start: 8px;
+}
+:root .gx-chrome .gx-read-status button.gx-read-detail {
+  font-size: 12px;
+  width: 175px;
+  height: var(--tool);
+  padding-inline: 4px;
+  font-variant-numeric: tabular-nums;
+  & span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+:root:not([data-palette='modern']) .gx-read-status::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: rgb(var(--ui-ok));
+}
+:root:not([data-palette='modern']) .gx-read-status[data-state='error']::before {
+  background: rgb(var(--ui-err));
+}
+:root:not([data-palette='modern']) .gx-read-status[data-state='wait']::before {
+  background: rgb(var(--ui-text-3));
+}
+:root .gx-chrome .gx-read-note {
+  position: absolute;
+  right: 8px;
+  top: 100%;
+  padding: 8px 12px;
+  background: rgb(var(--ui-surface));
+  border-radius: 12px;
+  white-space: normal;
+  box-shadow: var(--ui-sheet-shadow);
+}
+:root[data-palette='modern']
+  .gx-chrome
+  .gx-main-tools
+  :is([data-testid='new-menu'], [data-testid='palette-trigger'])
+  > :is(span, kbd) {
+  display: none;
+}
+:root .gx-shell .gx-chrome > .gx-bar-crumbs {
+  flex: 1 1 100%;
+  width: 100%;
+  max-width: 100%;
+  line-height: 20px;
+  height: auto;
+  padding: 0 6px;
+  box-shadow: none;
+  background: none;
+  border: 0;
+  backdrop-filter: none;
+  overflow: hidden;
+}
+:root .gx-shell .gx-chrome > .gx-bar-crumbs ol {
+  flex-wrap: nowrap;
+}
+:root .gx-shell .gx-chrome > .gx-bar-crumbs li {
+  min-width: 0;
+  flex-shrink: 1;
+}
+:root .gx-chrome .gx-chrome-appearance > button[data-mode] {
+  width: max(24px, calc(var(--tool) - 8px));
+}
+:root .gx-chrome [data-mode][aria-expanded='true'] svg {
+  transform: rotate(-90deg);
+}
+@media (min-width: 768px) {
+  .gx-chrome-appearance::before,
+  .gx-chrome-appearance::after,
+  .gx-main-tools .gx-read-status::after {
+    content: '';
+    width: 1px;
+    height: 16px;
+    margin-inline: 4px;
+    background: var(--line);
+  }
+}
+@media (max-width: 1250px) {
+  .gx-chrome-name {
+    display: none;
+  }
+  :root .gx-chrome .gx-personal-tools .gx-bar-user {
+    padding-inline: 5px;
+    gap: 2px;
+  }
+  :root .gx-chrome .gx-read-status button.gx-read-detail {
+    width: var(--tool);
+  }
+  :root .gx-chrome .gx-read-detail span {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+  }
+  :root .gx-chrome .gx-read-status {
+    padding-left: 0;
+    gap: 0;
+  }
+  :root .gx-chrome .gx-read-status::before {
+    display: none;
+  }
+  :root .gx-chrome .gx-read-detail::before {
+    content: '';
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: rgb(var(--ui-ok));
+  }
+  :root .gx-chrome [data-state='error'] .gx-read-detail::before {
+    background: rgb(var(--ui-err));
+  }
+  :root .gx-chrome [data-state='wait'] .gx-read-detail::before {
+    background: var(--halo);
+  }
+}
+@media (max-width: 1000px) {
+  .gx-trial-label {
+    display: none;
+  }
+  :root .gx-shell .gx-chrome > .gx-bar-actions {
+    border-radius: 22px;
+  }
+}
+@media (max-width: 767px) {
+  :root[data-palette='modern'] .gx-shell {
+    --gx-gap: 8px;
+  }
+  :root .gx-chrome .gx-main-tools > button {
+    min-height: var(--tool);
+    min-width: var(--tool);
+  }
+  :root .gx-topbar.gx-chrome.gx-admin-tools {
+    flex: 1 1 auto;
+    max-width: 100%;
+    justify-content: flex-end;
+  }
+  :root .gx-chrome [data-testid='topbar-menu'] {
+    width: var(--tool);
+    height: var(--tool);
+  }
+}
+@media (max-width: 639px) {
+  :root .gx-shell .gx-chrome.gx-topbar {
+    gap: 4px;
+  }
+  :root .gx-shell .gx-chrome > .gx-project-switch {
+    flex: 1 1 68px;
+    width: auto;
+    height: max(36px, var(--tool));
+    min-width: 0;
+    padding-inline: 4px;
+  }
+  :root .gx-shell .gx-chrome > .gx-personal-tools {
+    margin-left: auto;
+  }
+  :root .gx-shell .gx-chrome > .gx-bar-actions {
+    width: 100%;
+    justify-content: center;
+  }
+  :root .gx-chrome .gx-main-tools {
+    width: 100%;
+    justify-content: space-evenly;
+    row-gap: 2px;
+  }
+  :root .gx-chrome .gx-chrome-appearance > button[data-mode] {
+    min-width: var(--tool);
+  }
+  :root[data-palette]
+    .gx-shell
+    .gx-topbar.gx-chrome
+    .gx-main-tools
+    .gx-read-status
+    > button.gx-refresh-project {
+    display: none;
+  }
+  :root .gx-chrome .gx-personal-tools .gx-bar-user {
+    min-width: var(--tool);
+  }
+  :root .gx-chrome .gx-main-tools > button[data-testid='new-menu'] span {
+    display: none;
+  }
+}
+
+:root[data-palette='modern']
+  .gx-shell[data-display-mode='present']
+  .gx-chrome
+  :is(
+    .gx-main-tools > button:not([data-display-tool='present']),
+    .gx-chrome-appearance,
+    .gx-read-status
+  ) {
+  display: none;
+}
+:root[data-palette='modern']
+  .gx-shell[data-display-mode='present']
+  .gx-chrome
+  [data-display-tool='present'] {
+  background: var(--hover);
+  color: var(--halo);
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-palette='modern']:not([data-motion='reduced']) [data-testid='command-palette'] {
+    --open-search: 260ms;
+    animation: gx-center-search var(--open-search) cubic-bezier(0.18, 0.78, 0.25, 1) both;
+  }
+}
+@keyframes gx-center-search {
+  from {
+    clip-path: inset(0 45% round 20px);
+    opacity: 0.3;
+  }
+  to {
+    clip-path: inset(0 round 14px);
+    opacity: 1;
+  }
+}
+/* The login sheet loads independently of authentication. */
+.gx-login-sheet {
+  display: grid;
+  width: min(1120px, 100%);
+  grid-template-columns: 51fr 49fr;
+  min-height: clamp(500px, 74vh, 610px);
+  background: rgb(var(--ui-surface));
+  color: rgb(var(--ui-text));
+  border: 1px solid rgb(var(--ui-text) / 0.13);
+  box-shadow: 0 22px 72px rgb(0 5 14 / 0.22);
+  border-radius: 24px;
+  overflow: hidden;
+}
+.gx-login-form {
+  align-self: center;
+  min-width: 0;
+  width: min(100%, 440px);
+  margin: auto;
+  padding: 32px;
+}
+.gx-login-scene {
+  min-width: 0;
+  overflow: hidden;
+  background:
+    radial-gradient(circle, #91deff21 0.8px, transparent 1px) 0 0/14px 14px,
+    radial-gradient(ellipse at 60% 50%, #123052 0%, #081932 50%, #040d1d 100%);
+  color: #ebf8ff;
+  position: relative;
+  isolation: isolate;
+}
+.gx-login-scene canvas {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  inset: 0;
+  pointer-events: none;
+  z-index: -1;
+}
+.gx-scene-fallback {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+}
+.gx-scene-identity {
+  position: absolute;
+  top: 24px;
+  left: 24px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.gx-scene-identity [data-testid='app-version'] {
+  color: #bfd5ec;
+}
+.gx-scene-line {
+  position: absolute;
+  bottom: 29px;
+  left: 24px;
+  font: 11px/1.4 monospace;
+  letter-spacing: 0.04em;
+  color: #c1d9ed;
+}
+.gx-login-scene button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  position: absolute;
+  bottom: 15px;
+  right: 15px;
+  border-radius: 50%;
+  border: 1px solid #c7e7ff56;
+  background: #08193299;
+}
+@media (max-width: 810px) {
+  :root .gx-login {
+    padding: 8px;
+  }
+  .gx-login-sheet {
+    grid-template-columns: 100%;
+    min-height: auto;
+    max-width: 520px;
+  }
+  .gx-login-scene {
+    height: clamp(190px, 30svh, 305px);
+  }
+  .gx-login-form {
+    padding: 20px;
+  }
+  .gx-scene-identity {
+    top: 12px;
+    left: 12px;
+  }
+  .gx-scene-line {
+    left: 12px;
+    bottom: 15px;
+    font-size: 10px;
+  }
+  .gx-login-scene button {
+    right: 8px;
+    bottom: 8px;
+  }
+}
+@media (forced-colors: active), (prefers-reduced-transparency: reduce) {
+  :root .gx-chrome :is(.eclipse-thumb, .gx-bar-actions, .gx-personal-tools),
+  :root .gx-login-sheet {
+    backdrop-filter: none !important;
+    background: Canvas !important;
+    color: CanvasText !important;
+  }
+  :root .gx-chrome button:focus-visible {
+    outline: 2px solid Highlight;
+  }
+}
+
+[data-menu-frame] > .gx-menu-surface {
+  position: relative;
+  max-height: inherit;
+  max-width: 100%;
+  overscroll-behavior: contain;
+}
+[data-menu-frame].gx-leaving,
+[data-menu-frame].gx-leaving * {
+  pointer-events: none !important;
+}
+:root[data-palette='modern'] [data-menu-frame] > .gx-menu-surface {
+  border-radius: 18px;
+  background: var(--ui-sheet-fill), rgb(var(--wall-surface) / var(--wall-alpha));
+  box-shadow: var(--ui-sheet-rim), var(--ui-pop-shadow);
+  backdrop-filter: blur(var(--gx-popup-blur, 14px)) saturate(1.22);
+}
+:root[data-palette='modern'] [data-menu-frame].gx-leaving > .gx-menu-surface {
+  backdrop-filter: blur(var(--gx-popup-blur, 14px));
+}
+@media (forced-colors: active), (prefers-reduced-transparency: reduce) {
+  :root[data-palette='modern'] [data-menu-frame] > .gx-menu-surface {
+    backdrop-filter: none !important;
+    background: Canvas !important;
+    border: 1px solid CanvasText;
+    color: CanvasText;
+    box-shadow: none;
+  }
+}
+
+:root .gx-chrome > .gx-project-switch {
+  min-height: var(--tool);
+}
+:root .gx-chrome .eclipse-control .eclipse-switch::after,
+:root .gx-chrome .eclipse-control .eclipse-switch::before {
+  content: none;
+}
+:root .gx-chrome .eclipse-switch[role='switch'] .eclipse-track > svg {
+  width: 14px;
+  height: 14px;
+}
+:root .gx-chrome .eclipse-switch[role='switch'] .eclipse-thumb > svg {
+  width: 15px;
+  height: 15px;
+}
+:root .gx-chrome .eclipse-switch[role='switch'] .eclipse-thumb {
+  transition-property: transform;
+}
+@media (pointer: coarse) {
+  :root .gx-chrome button:not(.eclipse-switch) {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
+
+@media (max-width: 639px) and (pointer: coarse) {
+  :root[data-palette] .gx-shell .gx-chrome .gx-main-tools {
+    column-gap: 0;
+  }
+  :root[data-palette] .gx-shell .gx-chrome .gx-main-tools .gx-read-status {
+    padding-inline: 0;
+    flex: none;
+  }
+  :root .gx-chrome .gx-main-tools .gx-read-status + button {
+    flex: none;
+  }
+}
+
+:root[data-palette] .gx-chrome .gx-main-tools .gx-read-status {
+  margin: 0;
+  border-inline-end: 0;
+  padding-inline-end: 0;
+}
+:root[data-palette] .gx-chrome button.eclipse-switch[role='switch'] > .eclipse-track {
+  transform: none;
+  transition: none;
+  scale: 1;
+}
+:root[data-palette] .gx-chrome .gx-chrome-appearance {
+  display: inline-flex;
+  width: max-content;
+  flex: 0 0 auto;
+}
+:root[data-palette] .gx-chrome .gx-chrome-appearance .eclipse-control {
+  flex: none;
+}
+@media (max-width: 810px) {
+  :root .gx-projects > header > .gx-page-bar,
+  :root .gx-admin .gx-page-bar:has(> .gx-admin-tools) {
+    flex-wrap: wrap;
+    height: auto;
+    max-width: 100%;
+    row-gap: 6px;
+    overflow: visible;
+  }
+  :root .gx-chrome.gx-topbar.gx-admin-tools {
+    flex: 0 1 auto;
+    width: max-content;
+    min-width: 0;
+    padding: 3px;
+    gap: 3px;
+    border-radius: 24px;
+  }
+}
+@media (max-width: 639px) {
+  :root[data-palette='modern'] .gx-shell .gx-chrome > .gx-project-switch .gx-brand-seal {
+    flex: none;
+  }
+  :root .gx-shell .gx-chrome .gx-bar-crumbs:has(li:nth-child(2):last-child) {
+    display: none;
+  }
+  :root[data-palette='modern'] .gx-shell .gx-chrome > .gx-personal-tools {
+    border-radius: 24px;
+    background: rgb(var(--wall-surface) / var(--gx-tint));
+    box-shadow: var(--ui-sheet-rim);
+    backdrop-filter: var(--ui-glass-filter);
+  }
+}

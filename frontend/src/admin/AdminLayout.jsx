@@ -269,6 +269,7 @@ function AdminSessionLayout({ currentUser, logout }) {
         </HeadingHelp>
         <SlotHost name="count" />
         <AdminTools
+          onAccount={() => switchTab('account')}
           user={currentUser}
           phone={phone}
           onHelp={() => {

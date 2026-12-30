@@ -1,13 +1,8 @@
-// ============================================================================
-//  ShellTopbar.jsx — Yeni kabuğun üst çubuğu (48 px, 05 §2.1):
-//  logo + ürün adı · proje değiştirici (rolümle) · konum izi · arama/komut
-//  paleti (Ctrl K) · Yeni · bildirimler · tema · dil · kullanıcı menüsü.
-//  Telefonda (640 px altı) tek satır kalsın diye tema ve dil kullanıcı menüsündedir.
-// ============================================================================
+import AccountMenu from './AccountMenu.jsx'
 import { TOOL_ICONS } from '../common/actionIcons.js'
 import { useLayoutEffect, useMemo, useRef, useSyncExternalStore } from 'react'
 import { motionLimited, subscribeMotion, toggleMotionLimit } from '../../utils/motion.js'
-import { arriveAtHeading, revealTheme } from '../../utils/navigationMotion.js'
+import { arriveAtHeading } from '../../utils/navigationMotion.js'
 import { useApp } from '../../context/AppContext.jsx'
 import { useAuth } from '../../context/AuthContext.jsx'
 import { useLang } from '../../context/LanguageContext.jsx'
@@ -18,19 +13,21 @@ import { roleDisplayName } from '../../utils/roles.js'
 import { useThemeTraits } from '../../utils/themeTraits.js'
 import Logo from '../common/Logo.jsx'
 import {
-  IconBell,
   IconChevron,
   IconLogout,
   IconMenu,
-  IconMoon,
   IconPlus,
   IconSearch,
-  IconSun,
   IconUser,
 } from '../common/Icons.jsx'
-import { IconDevices, IconPalette, IconBook } from '../common/glyphs.jsx'
+import { IconDevices } from '../common/glyphs.jsx'
 import { IconButton, Menu, Tooltip, useMediaQuery } from '../ui/index.js'
-import { ModernBarTools, ProjectReading } from './ModernBarTools.jsx'
+import {
+  useScreenMode,
+  AppearanceTools,
+  ModernBarTools,
+  ProjectReading,
+} from './ModernBarTools.jsx'
 import { buildCreateActions } from './createActions.js'
 
 const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || '')
@@ -95,6 +92,8 @@ function Breadcrumbs({ crumbs, routeKey, pageLabel, scope }) {
 }
 
 export default function ShellTopbar({
+  unread,
+  notifications,
   brandHandlers,
   displayMode,
   toggleDisplay,
@@ -109,18 +108,17 @@ export default function ShellTopbar({
   onHelp,
   features,
 }) {
-  const { theme, toggleTheme, loadError, loading, lastProjectReadAt } = useApp()
+  const { loadError, loading, lastProjectReadAt } = useApp()
   const reduced = useSyncExternalStore(subscribeMotion, motionLimited, () => true)
-  const switchTheme = (event) => revealTheme(event, toggleTheme)
   const { currentUser, logout, can, isProjectLead, projectAccess } = useAuth()
   const { projects, activeProject, openProject, closeProject } = useProject()
   const { t, lang, toggleLang } = useLang()
   const { ask, dialog } = useConfirm()
   const phone = useMediaQuery('(max-width: 639px)')
   const { settingsInMenu, glass } = useThemeTraits()
-  const slim = useMediaQuery('(max-width: 759px)')
+  const screenMode = useScreenMode()
+  const compact = useMediaQuery('(max-width: 639px) and (pointer: coarse)')
   const inMenu = phone || settingsInMenu
-  const quick = glass && !slim
   const appearance = () => onNavigate('account', 'section=appearance')
   const roleLabel = projectAccess
     ? roleDisplayName(projectAccess.roleKey, projectAccess.roleName, t)
@@ -178,17 +176,9 @@ export default function ShellTopbar({
       onSelect: () => onNavigate('account', 'section=profile'),
     },
     {
-      key: 'notifications',
-      label: t('review.nav.notifications'),
-      icon: <IconBell size={14} />,
-      onSelect: () => onNavigate('notifications'),
-    },
-    // "Yardım" (madde 28): yan sayfa; klavye kısayolları oradan ve `?` tuşundan açılır.
-    {
-      key: 'help',
-      label: t('help.menu'),
-      icon: <TOOL_ICONS.help size={14} />,
-      onSelect: onHelp,
+      key: 'audit',
+      label: t('nav.audit'),
+      onSelect: () => onNavigate('audit'),
     },
     {
       key: 'motion',
@@ -218,55 +208,20 @@ export default function ShellTopbar({
       ),
       onSelect: toggleMotionLimit,
     },
-    ...(glass && !quick
+    ...(glass && compact && document.fullscreenEnabled
       ? [
-          ...(displayMode
-            ? [
-                {
-                  key: 'exit-mode',
-                  label:
-                    displayMode === 'focus'
-                      ? lang === 'en'
-                        ? 'Exit focus'
-                        : 'Odaktan çık'
-                      : lang === 'en'
-                        ? 'Exit presentation'
-                        : 'Sunumdan çık',
-                  icon: <IconDevices size={14} />,
-                  onSelect: () => toggleDisplay(displayMode),
-                },
-              ]
-            : []),
           {
-            key: 'appearance',
-            label: t('account.appearance.title'),
-            icon: <IconPalette size={14} />,
-            onSelect: appearance,
-          },
-          {
-            key: 'glossary',
-            label: t('nav.glossary'),
-            icon: <IconBook size={14} />,
-            onSelect: () => onNavigate('glossary'),
+            key: 'full',
+            label: screenMode.label,
+            onSelect: screenMode.toggle,
           },
         ]
       : []),
     ...(inMenu
       ? [
-          ...(!quick
-            ? [
-                {
-                  key: 'theme',
-                  label: t('topbar.theme'),
-                  icon: theme === 'dark' ? <IconSun size={14} /> : <IconMoon size={14} />,
-                  separatorBefore: true,
-                  onSelect: switchTheme,
-                },
-              ]
-            : []),
           {
             key: 'lang',
-            label: `${t('lang.label')}: ${lang === 'tr' ? 'TR' : 'EN'}`,
+            label: t('lang.label') + ' · ' + lang.toUpperCase(),
             icon: <TOOL_ICONS.language size={14} />,
             onSelect: toggleLang,
           },
@@ -279,13 +234,25 @@ export default function ShellTopbar({
       separatorBefore: true,
       onSelect: onLogoutAll,
     },
-    { key: 'out', label: t('topbar.logout'), icon: <IconLogout size={14} />, onSelect: onLogout },
+    {
+      separatorBefore: true,
+      key: 'out',
+      label: t('topbar.logout'),
+      icon: <IconLogout size={14} />,
+      onSelect: onLogout,
+    },
   ]
 
+  const personal = (
+    <div className="gx-personal-tools">
+      <AppearanceTools appearance={appearance} />
+      <AccountMenu user={currentUser} items={userItems} />
+    </div>
+  )
   return (
     <header
       data-testid="shell-topbar"
-      className="gx-topbar z-20 flex min-h-12 shrink-0 flex-wrap items-center gap-2 border-b border-ui-line bg-ui-surface px-2 py-1 sm:h-12 sm:flex-nowrap sm:px-3 sm:py-0"
+      className="gx-topbar gx-chrome z-20 flex min-h-12 shrink-0 flex-wrap items-center gap-2 border-b border-ui-line bg-ui-surface px-2 py-1 sm:h-12 sm:flex-nowrap sm:px-3 sm:py-0"
     >
       <IconButton
         label={t('topbar.menu')}
@@ -367,63 +334,60 @@ export default function ShellTopbar({
         }
       />
 
-      <div className="gx-bar-crumbs hidden min-w-0 flex-1 md:flex">
-        <Breadcrumbs
-          crumbs={crumbs}
-          routeKey={routeKey}
-          pageLabel={pageLabel}
-          scope={[activeProject?.id, currentUser?.id, lang].join('/')}
-        />
-      </div>
-      <div className="flex-1 md:hidden" />
+      {import.meta.env.VITE_GITSIS_DEMO === 'true' && (
+        <span className="gx-trial-label">{lang === 'en' ? 'Demo' : 'Deneme Ortamı'}</span>
+      )}
+      {!phone && <div className="flex-1 md:hidden" />}
 
-      <div className="gx-bar-actions contents">
-        {quick && <ProjectReading connection={connection} />}
-        <button
-          type="button"
-          onClick={onPalette}
-          aria-label={t('shell.palette.open')}
-          title={t('shell.palette.open')}
-          data-icon-only=""
-          data-testid="palette-trigger"
-          className="gx-search-trigger ui-focus flex h-8 w-9 shrink-0 items-center justify-center gap-2 rounded-md border border-ui-field/60 bg-ui-surface-2 text-[13px] text-ui-text-3 hover:bg-ui-surface-3 lg:w-auto lg:justify-start lg:px-2.5 2xl:min-w-60"
-        >
-          <IconSearch size={15} className="shrink-0" />
-          <span className="hidden flex-1 whitespace-nowrap text-left lg:inline">
-            {t('shell.palette.short')}
-          </span>
-          <kbd className="ui-kbd hidden xl:inline-flex">{PALETTE_KEY_LABEL}</kbd>
-        </button>
+      {phone && personal}
+      <div className="gx-bar-actions">
+        <div className="gx-main-tools">
+          <ProjectReading connection={connection} />
+          <button
+            type="button"
+            onClick={onPalette}
+            aria-label={t('shell.palette.open')}
+            title={t('shell.palette.open') + ' · ' + PALETTE_KEY_LABEL}
+            aria-keyshortcuts="Control+k Meta+k"
+            data-icon-only=""
+            data-testid="palette-trigger"
+            className="gx-search-trigger ui-focus flex h-8 w-9 shrink-0 items-center justify-center gap-2 rounded-md border border-ui-field/60 bg-ui-surface-2 text-[13px] text-ui-text-3 hover:bg-ui-surface-3 lg:w-auto lg:justify-start lg:px-2.5 2xl:min-w-60"
+          >
+            <IconSearch size={15} className="shrink-0" />
+            <span className="hidden flex-1 whitespace-nowrap text-left lg:inline">
+              {t('shell.palette.short')}
+            </span>
+            <kbd className="ui-kbd hidden xl:inline-flex">{PALETTE_KEY_LABEL}</kbd>
+          </button>
 
-        {quick && (
           <ModernBarTools
             onNavigate={onNavigate}
             displayMode={displayMode}
             toggleDisplay={toggleDisplay}
-            appearance={appearance}
+            unread={unread}
+            notifications={notifications}
+            glass={glass}
+            compact={compact}
+            screenMode={screenMode}
+            onHelp={onHelp}
           />
-        )}
-        {newItems.length > 0 && (
-          <Menu
-            label={t('shell.new')}
-            tooltip={false}
-            items={newItems}
-            triggerClassName="ui-focus inline-flex h-8 shrink-0 items-center gap-1 rounded-md bg-ui-accent px-2.5 text-[13px] font-semibold text-ui-accent-fg hover:brightness-110"
-            buttonProps={{ 'data-testid': 'new-menu', 'data-icon-only': '' }}
-            trigger={
-              <>
-                <IconPlus size={15} />
-                <span className="hidden sm:inline">{t('shell.new')}</span>
-              </>
-            }
-          />
-        )}
+          {newItems.length > 0 && (
+            <Menu
+              label={t('shell.new')}
+              tooltip={false}
+              items={newItems}
+              triggerClassName="ui-focus inline-flex h-8 shrink-0 items-center gap-1 rounded-md bg-ui-accent px-2.5 text-[13px] font-semibold text-ui-accent-fg hover:brightness-110"
+              buttonProps={{ 'data-testid': 'new-menu', 'data-icon-only': '' }}
+              trigger={
+                <>
+                  <IconPlus size={15} />
+                  <span className="hidden sm:inline">{t('shell.new')}</span>
+                </>
+              }
+            />
+          )}
 
-        {!inMenu && (
-          <>
-            <IconButton label={t('topbar.theme')} onClick={switchTheme} data-testid="shell-theme">
-              {theme === 'dark' ? <IconSun size={17} /> : <IconMoon size={17} />}
-            </IconButton>
+          {!inMenu && (
             <Tooltip label={t('lang.label')}>
               <button
                 type="button"
@@ -435,32 +399,20 @@ export default function ShellTopbar({
                 {lang === 'tr' ? 'TR' : 'EN'}
               </button>
             </Tooltip>
-          </>
-        )}
-
-        <Menu
-          label={t('shell.userMenu')}
-          tooltip={false}
-          items={userItems}
-          triggerClassName="gx-bar-user ui-focus inline-flex h-8 shrink-0 items-center gap-2 rounded-full pl-0.5 pr-1 hover:bg-ui-surface-3"
-          buttonProps={{ 'data-testid': 'user-menu', 'data-tip': currentUser?.name }}
-          trigger={
-            <>
-              <span
-                aria-hidden="true"
-                className={`flex h-7 w-7 items-center justify-center rounded-full text-[11px] font-bold text-white ${
-                  isProjectLead ? 'bg-brand-700' : 'bg-emerald-700'
-                }`}
-              >
-                {currentUser?.initials ?? <IconUser size={14} />}
-              </span>
-              <span className="hidden max-w-[14rem] truncate text-xs font-semibold text-ui-text xl:inline">
-                {currentUser?.name}
-              </span>
-            </>
-          }
-        />
+          )}
+        </div>
+        {!phone && personal}
       </div>
+      {crumbs.length > 1 && (
+        <div className="gx-bar-crumbs flex min-w-0">
+          <Breadcrumbs
+            crumbs={crumbs}
+            routeKey={routeKey}
+            pageLabel={pageLabel}
+            scope={[activeProject?.id, currentUser?.id, lang].join('/')}
+          />
+        </div>
+      )}
       {dialog}
     </header>
   )

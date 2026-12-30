@@ -1,3 +1,4 @@
+import { leaveMenuSurface } from './menuSurface.js'
 // ============================================================================
 //  glassMotion.js — Modern temanın cam yüzeyi ve yaylı hareketi (DESIGN_SYSTEM.md §4.4, §9).
 //  Öbür temalarda hiçbir şey yapmaz: her işlev önce themeTraits().glass değerine bakar.
@@ -123,12 +124,13 @@ export function arrive(main) {
 
 /** Açılır katman, düğmesinden büyüsün diye dönüşüm merkezi. */
 export function setOrigin(popup, anchor, left, top) {
-  const x = anchor.left + anchor.width / 2 - left
+  const x = anchor.left + (anchor.width || 0) / 2 - left
   popup.style.setProperty('--gx-origin', `${x}px ${anchor.top >= top ? '100%' : '0%'}`)
 }
 
 // Kapanan katmanın etkisiz görüntüsü: odak alamaz, okuyucuya görünmez, kimlik taşımaz.
 function leave(node) {
+  if (node.hasAttribute('data-menu-frame')) return leaveMenuSurface(node)
   if (!live() || node.style.visibility === 'hidden') return
   const box = node.getBoundingClientRect()
   if (!box.width) return

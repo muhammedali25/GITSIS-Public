@@ -6,8 +6,7 @@
 import { useId, useState } from 'react'
 import { useAuth } from '../context/AuthContext.jsx'
 import { useLang } from '../context/LanguageContext.jsx'
-import BrandName from '../components/common/BrandName.jsx'
-import Logo from '../components/common/Logo.jsx'
+import BrandScene from '../components/common/BrandScene.jsx'
 import { useCountdown, formatCountdown } from '../hooks/useCountdown.js'
 import '../styles/motion-shell.css'
 import { AdminNote } from '../admin/AdminParts.jsx'
@@ -177,13 +176,9 @@ export default function Login() {
 
   return (
     <div className="gx-login flex min-h-screen items-center justify-center bg-slate-100 p-4 dark:bg-slate-950">
-      <div className="w-full max-w-sm">
-        <div className="mb-6 flex items-center justify-center gap-3">
-          <Logo size={48} className="shrink-0" />
-          <BrandName as="h1" nameClassName="text-lg font-bold tracking-tight text-ui-text" />
-        </div>
-
-        <div className="card ui-glass-float sx-login-in p-6 shadow-e3">
+      <div className="gx-login-sheet">
+        <BrandScene />
+        <div className="gx-login-form">
           <LangSwitch />
           {sessionExpired && !attempted && view === 'login' && (
             <div className="mb-4">
