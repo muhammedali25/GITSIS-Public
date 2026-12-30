@@ -409,6 +409,7 @@ import { captureRuleRouter } from './captureRuleRoutes.js';
 import { reimportRouter } from './reimport.js';
 import { roundTripRouter } from './roundTrip.js';
 import { euroOfficeRouter, euroOfficeServerRouter } from './euroOffice.js';
+import { startReviewDelivery } from './qdmsOutbox.js';
 import { qdmsReadRouter } from './qdmsReadApi.js';
 import { richTextRouter, prepareRichText } from './richRefs.js';
 import { richPlainText } from './richText.js';
@@ -9789,6 +9790,7 @@ if (process.env.NODE_ENV !== 'test') {
         logger.info('startup.listening', { port: PORT, url: `http://localhost:${PORT}/api` }),
       );
       startCmsOutboxWorker();
+      startReviewDelivery(prisma);
       // PERF-18 (Asama 5): yarim govdeli / yavas istemciler soketi sonsuza dek tutmasin.
       server.headersTimeout = 30_000;
       server.requestTimeout = 300_000;

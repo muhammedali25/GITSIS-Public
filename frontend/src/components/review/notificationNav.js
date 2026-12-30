@@ -126,6 +126,13 @@ export function localTaskLabel(stage, lang) {
 // Sunucunun `target.notice` kodları (localReview.js, localReviewReminders.js).
 const NOTICE_TEXT = new Set([
   'roundDone',
+  'reportFix',
+  'rejectFix',
+  'delegateCheck',
+  'reopen',
+  'requestTime',
+  'acceptTime',
+  'declineTime',
   'returned',
   'approved',
   'published',
@@ -199,7 +206,8 @@ export function noticeText(n, t, formatDate = String) {
     ...(Array.isArray(given.names) && { names: given.names.join(', ') }),
     ...(given.dueAt && { date: formatDate(given.dueAt) }),
   }
-  const title = [documentCode, t(`bo.notice.${notice}`, params)].filter(Boolean).join(' · ')
+  const key = notice === 'resolved' && given.verifiedByReviewer === true ? 'verified' : notice
+  const title = [documentCode, t(`bo.notice.${key}`, params)].filter(Boolean).join(' · ')
   const part = NOTICE_BODY[notice]?.(params)
   return { title, ...(part && { body: t(`bo.notice.${notice}.${part}`, params) }) }
 }

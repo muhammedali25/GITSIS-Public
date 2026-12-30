@@ -1,3 +1,4 @@
+import { workflowEnabled } from './qdmsJournal.js';
 import { currentClearance, getScopeValue, MAX_DATA_LEVEL } from './access.js';
 import { permits } from './permissions.js';
 import { effectiveRoleKey } from './projectRoles.js';
@@ -145,21 +146,37 @@ async function processComments(db, cfg, perms, doc, targets, itemId, rows) {
     select: { ...select, parentId: true, resolvedAt: true },
   });
   const index = noteIndex(notes.filter(current));
+  const verifications = new Map();
+  if (workflowEnabled(cfg) && index.size) {
+    const checks = await db.$queryRaw`SELECT c.key, c.value->>'status' AS status,
+       c.value->>'assigneeId' AS "assigneeId", c.value->>'hash' AS hash
+       FROM "QdmsProcess" q CROSS JOIN LATERAL jsonb_each(q."localReview"->'checks') c
+       WHERE q."projectId"=${projectId} AND q."documentId"=${doc.id}
+         AND q."clearanceLevel"<=${level} AND c.key=ANY(${[...index.keys()]}::text[])`;
+    for (const row of checks) verifications.set(row.key, row);
+  }
   for (const { row, links } of index.values()) {
     const { resolvedAt } = index.get(links.threadId).row;
-    rows.push(
-      candidate('review', row, doc.id, byNode.get(row.nodeId), {
-        ...links,
-        resolved: resolvedAt != null,
-        resolvedAt,
-      }),
-    );
+    const item = candidate('review', row, doc.id, byNode.get(row.nodeId), {
+      ...links,
+      resolved: resolvedAt != null,
+      resolvedAt,
+    });
+    if (workflowEnabled(cfg)) {
+      const check = verifications.get(links.threadId);
+      item.verification = {
+        status: resolvedAt ? 'resolved' : (check?.status ?? 'open'),
+        ...(cfg.authorIds === true && { assigneeId: check?.assigneeId ?? null }),
+        contentHash: check?.hash ?? null,
+      };
+    }
+    rows.push(item);
   }
 }
 
 // Only materialize text for the authorized page, in the same read snapshot.
 // Neither edits, anchors, deletion reasons nor resolution messages are selected.
-async function fillPage(db, { projectId, level }, documentId, page) {
+async function fillPage(db, { projectId, level, authorIds }, documentId, page) {
   const process = { is: { projectId, documentId, clearanceLevel: { lte: level } } };
   const sources = {
     thread: [
@@ -190,7 +207,11 @@ async function fillPage(db, { projectId, level }, documentId, page) {
   }
   page.items = page.items.filter((item) => typeof item.body === 'string');
   const names = await historyNames(db, [...authors.values()]);
-  for (const item of page.items) item.author = names.get(authors.get(item.id)) ?? null;
+  for (const item of page.items) {
+    const author = authors.get(item.id);
+    item.author = names.get(author) ?? null;
+    if (authorIds === true && level === 1) item.authorId = names.has(author) ? author : null;
+  }
   return page;
 }
 

@@ -6,6 +6,7 @@ import { versionNumber } from './documentVersion.js';
 import { userPermissions, permits } from './permissions.js';
 import { mayReadProcess, readDocumentHistory, visibleNodes } from './documentHistory.js';
 import { readDocumentComments } from './documentCommentRead.js';
+import { readWorkflow } from './qdmsJournal.js';
 import { readDocumentLinks } from './documentLinkRead.js';
 import { tadVisibleText } from './tadRich.js';
 
@@ -30,7 +31,7 @@ const key = (s) => typeof s === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(s);
 
 // The grant pins a membership, not just an account. Removing then re-adding the
 // user must not revive an old key. No fallback to UI credentials or oversight.
-function grantFor(req) {
+export function pilotGrant() {
   let cfg;
   try {
     cfg = JSON.parse(process.env.GITSIS_QDMS_READ || 'null');
@@ -49,6 +50,11 @@ function grantFor(req) {
     !/^[0-9a-f]{64}$/.test(cfg.sha256)
   )
     return null;
+  return cfg;
+}
+function grantFor(req) {
+  const cfg = pilotGrant();
+  if (!cfg) return null;
   const token = /^Bearer ([a-zA-Z0-9_-]{43,128})$/i.exec(req.get('authorization') || '')?.[1];
   if (!token || !timingSafeEqual(Buffer.from(cfg.sha256, 'hex'), Buffer.from(digest(token), 'hex'))) return null;
   return cfg;
@@ -73,7 +79,7 @@ function paged(rows, limit) {
   return { items, nextAfter: rows.length > limit ? items.at(-1).id : null };
 }
 
-async function authorize(db, req, cfg) {
+export async function authorizePilot(db, req, cfg) {
   const member = await db.projectMember.findFirst({
     where: { id: cfg.membershipId, projectId: cfg.projectId, userId: cfg.userId },
     select: {
@@ -247,6 +253,7 @@ const documentCollections = new Map([
   ['history', readDocumentHistory],
   ['comments', readDocumentComments],
   ['links', readDocumentLinks],
+  ['workflow', readWorkflow],
 ]);
 
 export function qdmsReadRouter(prisma) {
@@ -288,7 +295,7 @@ export function qdmsReadRouter(prisma) {
               prisma.$transaction(
                 async (db) => {
                   await db.$executeRaw`SET TRANSACTION READ ONLY`;
-                  const perms = await authorize(db, req, cfg);
+                  const perms = await authorizePilot(db, req, cfg);
                   if (!perms) return { status: 403 };
                   if (readCollection) return readCollection(db, cfg, perms, id, req.query);
                   if (collection === 'files') return readFiles(db, where, page, detail, content);

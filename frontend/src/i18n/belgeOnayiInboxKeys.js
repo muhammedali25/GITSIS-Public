@@ -20,7 +20,7 @@ export const BO_INBOX_STRINGS = {
     'bo.inbox.owner.restart': 'Yeniden gönderin',
     'bo.inbox.owner.overdue': 'Süreyi uzatın',
     'bo.inbox.owner.share': 'Değişiklikleri paylaşın',
-    'bo.inbox.owner.comments': 'Yorumları çözün',
+    'bo.inbox.owner.comments': 'Açık yorumları inceleyin',
     'bo.inbox.owner.control': 'Kontrole gönderin',
     'bo.inbox.owner.submit': 'Onaya gönderin',
     // --- Bildirim türü etiketleri ---
@@ -47,7 +47,7 @@ export const BO_INBOX_STRINGS = {
     'bo.inbox.owner.restart': 'Send again',
     'bo.inbox.owner.overdue': 'Extend the deadline',
     'bo.inbox.owner.share': 'Share the changes',
-    'bo.inbox.owner.comments': 'Resolve the comments',
+    'bo.inbox.owner.comments': 'Review open comments',
     'bo.inbox.owner.control': 'Send for control',
     'bo.inbox.owner.submit': 'Submit for approval',
     'bo.notif.type.approval_invalidated': 'Approval invalidated',

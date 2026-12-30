@@ -1,5 +1,17 @@
+import { freezeSubmission, verifySubmission } from './reviewSubmission.js';
+import { queueChange } from './qdmsJournal.js';
 import { notifyAppendixRevisionTx } from './documentAppendix.js';
-// Belge düzeyinde yerel süreç. Ağ, kuyruk veya QDMS makbuzu yok.
+import {
+  feedbackActions,
+  timeActions,
+  checkFor,
+  recordCheck,
+  changeTime,
+  timeWindow,
+  rosterCoordinator,
+  normalizeDeadline,
+} from './reviewDecisions.js';
+// Yerel işlem ve olay günlüğü aynı proje kilidi altında güncellenir.
 // Çağıran yetkileri proje kilidi altında yeniden okur. Aynı kilit yorumlar için de alınır.
 import { assertUuid, audit, bad, optString } from './chainCommon.js';
 import { notify, notifyDocumentOwner } from './notifications.js';
@@ -89,6 +101,10 @@ export function reviewRights(ctx, open = 0, status = reviewStatus(ctx.flow, null
   return {
     canEdit: manager && editable,
     canManage: manager && editable,
+    canManageRoster: (manager && editable) || rosterCoordinator(ctx),
+    canRespond: manager && active.length > 0,
+    canDecide: round && (manager || active.includes(actor) || rosterCoordinator(ctx)),
+    canRequestTime: !!timeWindow(ctx).canRequest,
     canRevise: manager && stage === 'published' && !!state && !!flow.baselineId && !!flow.versionLabel,
     canReview: manager && stage === 'draft',
     canComment,
@@ -104,7 +120,6 @@ export function reviewRights(ctx, open = 0, status = reviewStatus(ctx.flow, null
     canResubmit: manager && round && (waitingOwner || needsReviewReturn),
     canWithdraw: manager && (round || stage === 'approval'),
     canExtend: manager && active.length > 0,
-    canResolve: manager && active.length > 0,
     canControl: manager && stage === 'review' && finished && !open && !waitingOwner,
     canSubmit: manager && stage === 'control' && finished && !open && !needsReviewReturn && !waitingOwner,
     canReturn:
@@ -347,7 +362,7 @@ async function notifyOutcome(tx, ctx, { action, before, withdrawnFrom, content }
       recipients: [owner],
       notice: 'roundDone',
       title: 'Herkes görüş verdi',
-      body: count ? `${count} açık yorumu çözün, sonra ${step}.` : `Dokümanı ${step}.`,
+      body: count ? `${count} açık yorumu inceleyin. Düzeltmeleri kontrol için gönderin.` : `Dokümanı ${step}.`,
       params: { count, round },
       review: count ? 'comments' : 'roster',
     });
@@ -534,6 +549,7 @@ export async function localView(db, ctx) {
   );
   const cellSource = visible && flow && ctx.doc.euroOfficeFormat === 'xlsx' && ctx.doc.euroOfficeHash;
   for (const note of comments) {
+    note.check = checkFor(ctx, note, content?.hash); // Never infer a decision from the owner role.
     const anchor = local?.textAnchors?.[note.id];
     if (textReview && anchor) {
       const { source, ...range } = anchor;
@@ -568,9 +584,10 @@ export async function localView(db, ctx) {
     comments,
     ...(textReview && { textReview: true }),
     ...(cellSource && { cellSource }),
-    reviewerIds: visible ? reviewerIds : [],
-    controllerIds: visible ? controllerIds : [],
-    approverId: visible ? flow?.approverId : null,
+    timeRequests: visible ? (timeWindow(ctx).requests ?? []) : [],
+    reviewerIds: visible || rights.canManageRoster ? reviewerIds : [],
+    controllerIds: visible || rights.canManageRoster ? controllerIds : [],
+    approverId: visible || rights.canManageRoster ? flow?.approverId : null,
     requiresSignature: policy.requireSignature,
     minApprovers: policy.minApprovers,
     round: local?.round || 0,
@@ -603,7 +620,7 @@ export async function localView(db, ctx) {
         .sort((a, b) => a.name.localeCompare(b.name, 'tr')),
     }),
     members: [...members.values()]
-      .filter((m) => manager || (visible && participants.has(m.id)))
+      .filter((m) => rights.canManageRoster || (visible && participants.has(m.id)))
       .map((m) => ({
         id: m.id,
         name: m.name || m.username,
@@ -620,11 +637,17 @@ const permission = {
   extend: 'canExtend',
   revise: 'canRevise',
   review: 'canReview',
-  participants: 'canManage',
+  participants: 'canManageRoster',
   comment: 'canComment',
   finish: 'canFinish',
-  resolve: 'canResolve',
-  reopen: 'canResolve',
+  resolve: 'canDecide',
+  reopen: 'canDecide',
+  reportFix: 'canRespond',
+  rejectFix: 'canDecide',
+  delegateCheck: 'canDecide',
+  requestTime: 'canRequestTime',
+  acceptTime: 'canExtend',
+  declineTime: 'canExtend',
   control: 'canControl',
   submit: 'canSubmit',
   approve: 'canApprove',
@@ -772,7 +795,7 @@ async function editNote(tx, ctx, body, state) {
   const later = await tx.documentReviewNote.count({
     where: { documentId, parentId: root?.id, id: { not: id }, createdAt: { gte: note.createdAt } },
   });
-  if (!root || root.resolvedAt || later) throw changed();
+  if (!root || root.resolvedAt || later || state.checks?.[root.id]?.status) throw changed();
   await tx.documentReviewNote.update({ where: { id }, data: { body: required(body.body) } });
   return { commentId: id, parentId: note.parentId, nodeId: note.nodeId, previousBody: note.body };
 }
@@ -789,7 +812,7 @@ async function addNote(tx, ctx, body, state, rights) {
       !root ||
       root.round < (state.firstRound ?? 0) ||
       root.resolvedAt ||
-      (!rights.canResolve && root.round !== state.round)
+      (!rights.canRespond && root.round !== state.round)
     )
       throw changed();
     nodeId = root.nodeId;
@@ -884,21 +907,22 @@ async function resolve(tx, ctx, body, reopen, notes) {
       : { resolvedAt: at, resolvedBy: ctx.actor, resolution },
   });
   if (result.count !== 1 || !thread) throw changed();
-  if (!reopen) await announce();
   return { commentId: id, note: resolution, ...source };
 }
 
 // A project transaction encloses the roster, comment count, content fingerprint and decision.
 export async function runLocalReview(tx, req, ctx, action, signature, assertApprovable) {
   const { flow, actor, doc, pid, policy, owner } = ctx;
-  const body = req.body;
+  const body = normalizeDeadline({ ...req.body });
   if ((flow && !flow.localReview) || (!flow && !ctx.rights.canManage) || !Object.hasOwn(permission, action))
     throw denied();
-  if (body.revision !== (flow?.revision ?? 0)) throw changed();
+  if (body.revision !== (flow?.revision ?? 0) || (body.round != null && body.round !== (flow?.localReview?.round ?? 0)))
+    throw changed();
   const where = { documentId: doc.id };
   const state = flow?.localReview ?? { round: 0, done: {}, history: [] };
   const moving = ['control', 'submit', 'approve', 'publish'].includes(action);
-  const notes = moving || ['resolve', 'reopen'].includes(action) ? await notesFor(tx, ctx) : [];
+  const feedback = feedbackActions.includes(action);
+  const notes = moving || feedback ? await notesFor(tx, ctx) : [];
   const open = moving && notes.some((c) => !c.resolvedAt);
   const cover = await publicationCover(tx, doc);
   // Keep the authorized placement list local to this transition. It must
@@ -932,7 +956,7 @@ export async function runLocalReview(tx, req, ctx, action, signature, assertAppr
     }
   }
   if (action === 'comment' && status.closed) throw bad('Yorum süresi sona erdi.', 403, 'REVIEW_EXPIRED');
-  if (!rights[permission[action]] && !(action === 'comment' && body.parentId && rights.canResolve)) {
+  if (!rights[permission[action]] && !(action === 'comment' && body.parentId && rights.canRespond)) {
     if (
       status.invalidCopy &&
       ((action === 'approve' && actor === flow.approverId) ||
@@ -953,12 +977,13 @@ export async function runLocalReview(tx, req, ctx, action, signature, assertAppr
   if (
     (body.contentHash != null ||
       moving ||
+      feedback ||
       ['review', 'finish', 'shareChanges', 'recheck', 'resubmit'].includes(action)) &&
     body.contentHash !== content.hash
   )
     throw bad('İçerik değişti. Güncel dokümanı inceleyin.', 409, 'REVIEW_CONTENT_CHANGED');
   if (moving || ['review', 'shareChanges', 'resubmit'].includes(action)) await ctx.guardTransition?.(action);
-  const taskChange = !['comment', 'editComment', 'resolve', 'reopen'].includes(action);
+  const taskChange = !feedback && !['comment', 'editComment', 'requestTime', 'declineTime'].includes(action);
   const previous = taskChange ? localTaskRecipients(ctx, status) : null;
   // Süresi dolduğu veya görüşünü verdiği için görevi kalmayan kişi de geri çekildiğini öğrenir.
   const withdrawnFrom =
@@ -969,6 +994,7 @@ export async function runLocalReview(tx, req, ctx, action, signature, assertAppr
   // Yalnız katılımcıların gördüğü geçmişe girer, genel denetim kaydına yazılmaz.
   let internal = null;
   let resubmitted = null;
+  let submission;
   if (action === 'revise') {
     // Open an editable draft under the same project lock. Keep the published snapshot and approval proof immutable.
     const previous = await tx.projectSnapshot.findFirst({
@@ -994,6 +1020,9 @@ export async function runLocalReview(tx, req, ctx, action, signature, assertAppr
     };
     state.lastPublished ??= content;
     state.firstRound = state.round + 1;
+    delete state.checks;
+    delete state.timeRequests;
+    delete state.timeRound;
     state.done = {};
     for (const key of [
       'reads',
@@ -1033,6 +1062,14 @@ export async function runLocalReview(tx, req, ctx, action, signature, assertAppr
     if (approverId && !ctx.approvalMemberIds.has(approverId)) throw invalid();
     Object.assign(update, { reviewerIds, controllerIds, approverId });
     details = { reviewerIds, controllerIds, approverId };
+    if (action === 'participants' && flow)
+      internal = {
+        previousParticipants: {
+          reviewerIds: flow.reviewerIds,
+          controllerIds: flow.controllerIds,
+          approverId: flow.approverId,
+        },
+      };
     if (action === 'review') {
       const empty = emptyReviewContent(content) || Boolean(ctx.emptyWord);
       if (empty && body.confirmEmpty !== true) throw bad('Dokümanda yazı yok.', 409, 'DOCUMENT_EMPTY');
@@ -1050,6 +1087,17 @@ export async function runLocalReview(tx, req, ctx, action, signature, assertAppr
       details.deadlineAt = update.deadlineAt?.toISOString() ?? null;
     } else {
       const current = stage === 'control' ? controllerIds : reviewerIds;
+      if (actor !== owner) {
+        if (!rosterCoordinator(ctx) || !status.roster.length) throw denied();
+        // A coordinator must not assign themselves to a new decision or view their own additions.
+        if (
+          (!flow.reviewerIds.includes(actor) && reviewerIds.includes(actor)) ||
+          (!flow.controllerIds.includes(actor) && controllerIds.includes(actor)) ||
+          (approverId === actor && flow.approverId !== actor)
+        )
+          throw denied();
+        details.note = required(body.note, 1000);
+      }
       if (
         status.roster.length &&
         (flow.reviewerIds.some((id) => !reviewerIds.includes(id)) ||
@@ -1060,9 +1108,21 @@ export async function runLocalReview(tx, req, ctx, action, signature, assertAppr
       state.done = Object.fromEntries(Object.entries(state.done).filter(([id]) => current.includes(id)));
       pruneReads(state);
     }
+  } else if (timeActions.includes(action)) {
+    details = changeTime(ctx, body, action, update);
+    const request = action === 'requestTime';
+    await notifyStep(tx, ctx, {
+      type: 'local_document_task',
+      recipients: [request ? owner : details.requesterId],
+      notice: action,
+      review: 'extend',
+      title: REVIEW_EVENT_TR[action],
+      body: doc.title,
+    });
   } else if (action === 'extend') {
     update.deadlineAt = parseReviewDeadline(body.deadlineAt, flow.deadlineAt || new Date());
     details = { deadlineAt: update.deadlineAt.toISOString(), previousDeadline: flow.deadlineAt?.toISOString() ?? null };
+    if (body.note != null) internal = { note: required(body.note, 1000) };
   } else if (action === 'shareChanges') {
     const recipients = status.staleIds.filter((id) => ctx.members.has(id));
     state.sharedHash = content.hash;
@@ -1076,6 +1136,21 @@ export async function runLocalReview(tx, req, ctx, action, signature, assertAppr
     details = edited;
     internal = { previousBody };
   } else if (action === 'comment') {
+    if (body.itemId != null && !body.parentId) {
+      const item = assertUuid(body.itemId);
+      const matches = await tx.documentNode.findMany({
+        where: {
+          documentId: doc.id,
+          projectId: pid,
+          ...(body.nodeId && { id: assertUuid(body.nodeId) }),
+          OR: [{ id: item }, { requirementId: item }, { testCaseId: item }],
+        },
+        select: { id: true },
+        take: 2,
+      });
+      if (matches.length !== 1) throw bad('Yorum için tek bir belge satırı seçin.', 409, 'REVIEW_TARGET_AMBIGUOUS');
+      body.nodeId = matches[0].id;
+    }
     const cell = body.cellAnchor != null && (await reviewCell(tx, ctx, body));
     const anchor = await reviewAnchor(tx, ctx, body);
     const suggestion = await reviewSuggestion(tx, ctx, body, content);
@@ -1097,7 +1172,7 @@ export async function runLocalReview(tx, req, ctx, action, signature, assertAppr
     const verdict = body.verdict ?? null;
     if (verdict !== null && !['ok', 'changes'].includes(verdict)) throw bad('Geçersiz görüş.', 400, 'INVALID_FIELD');
     const opinion = optString(body.note, 'Yorum', 2000);
-    if (opinion) await addNote(tx, ctx, { body: opinion }, state, rights);
+    const responseNote = opinion && (await addNote(tx, ctx, { body: opinion }, state, rights));
     const mine = { ...where, round: state.round, userId: actor };
     const count = await tx.documentReviewNote.count({ where: mine });
     const answer = count ? 'commented' : 'none';
@@ -1112,20 +1187,51 @@ export async function runLocalReview(tx, req, ctx, action, signature, assertAppr
     rememberRead(state, actor, content, answer, at);
     rememberSeen(state, actor, content, action, at);
     if (verdict) state.done[actor].verdict = verdict;
-    details = { answer, ...(verdict && { verdict }) };
-  } else if (action === 'resolve' || action === 'reopen') {
-    details = await resolve(tx, ctx, body, action === 'reopen', notes);
-    // Yanıt metni yorumdur, yalnız sahip ve katılımcılar görür.
-    if (details.noteFrom) {
-      internal = { note: details.note };
-      delete details.note;
-    }
-    const note = notes.find((c) => c.id === details.commentId);
-    if (note) {
+    details = { answer, ...(verdict && { verdict }), ...(responseNote && { commentId: responseNote.commentId }) };
+  } else if (feedback) {
+    const id = assertUuid(body.commentId);
+    const note = notes.find((n) => n.id === id && !!n.legacy === (body.legacy === true));
+    if (!note) throw changed();
+    const result = recordCheck(ctx, note, content.hash, body, action);
+    details = { commentId: id, nodeId: note.nodeId, ...result };
+    if (action === 'resolve' || action === 'reopen') {
+      Object.assign(details, await resolve(tx, ctx, body, action === 'reopen', notes));
       state.noteChanges ??= {};
-      details.nodeId = note.nodeId;
       if (action === 'reopen') delete state.noteChanges[note.id];
       else state.noteChanges[note.id] = changeForNote(state, note, content);
+    }
+    if (!note.legacy) {
+      const sendTo = ['reportFix', 'delegateCheck'].includes(action) ? details.assigneeId : owner;
+      if (ctx.members.has(sendTo) && sendTo !== actor && (sendTo === owner || status.roster.includes(sendTo))) {
+        const title = doc.code + ' · ' + REVIEW_EVENT_TR[action];
+        await notify(tx, {
+          projectId: pid,
+          type: action === 'resolve' ? 'thread_resolved' : 'thread_reply',
+          actorId: actor,
+          actorName: nameOf(ctx.user),
+          recipients: [sendTo],
+          title,
+          mailLine: title,
+          body: doc.title,
+          item: { clearanceLevel: ctx.level, component: doc.component },
+          target: {
+            page: 'document',
+            notice: action === 'resolve' ? 'resolved' : action,
+            ...(action === 'resolve' && { params: { verifiedByReviewer: true } }),
+            projectId: pid,
+            documentId: doc.id,
+            documentCode: doc.code,
+            localStage: stage,
+            review: 'comments',
+            commentId: id,
+            nodeId: note.nodeId,
+          },
+        });
+      }
+    }
+    if (details.noteFrom || !['resolve', 'reopen'].includes(action)) {
+      internal = { note: details.note };
+      delete details.note;
     }
   } else if (action === 'control') {
     update.controllerIds = list(ctx, body.controllerIds);
@@ -1205,6 +1311,9 @@ export async function runLocalReview(tx, req, ctx, action, signature, assertAppr
     const fixedLabel = action === 'submit' ? await availableLabel(tx, pid, doc, true) : flow.versionLabel;
     const source = await captureQdmsSource(tx, req, doc, flow.verificationEvidence, {
       fixedLabel,
+      onCapture: (captured) => {
+        if (action === 'submit') submission = captured;
+      },
       localWord: { cover, flow: { ...flow, approverId }, members: action === 'submit' ? ctx.members : null },
     });
     if (action === 'submit') {
@@ -1218,6 +1327,7 @@ export async function runLocalReview(tx, req, ctx, action, signature, assertAppr
       details = { approverId, sourceHash: source.sourceHash };
     } else {
       if (policy.requireSignature && !signature?.signedAt) throw denied();
+      await verifySubmission(tx, flow);
       if (
         state.submittedHash !== content.hash ||
         flow.sourceHash !== source.sourceHash ||
@@ -1265,9 +1375,28 @@ export async function runLocalReview(tx, req, ctx, action, signature, assertAppr
   // The sender's optional text and comment text belong to the participants' history only.
   // Keep the ordinary audit event and the saved revision summary independent.
   state.history.push(internal ? { ...event, ...internal } : event);
+  if (action === 'publish') await verifySubmission(tx, flow);
+  if (action === 'submit') await freezeSubmission(tx, req, { ...flow, ...update }, submission, cover, event.eventId);
+  if (state.approvalCopy && ['return', 'withdraw', 'revise'].includes(action)) {
+    await tx.qdmsArtifact.deleteMany({ where: { documentId: doc.id, fileName: state.approvalCopy.fileName } });
+    delete state.approvalCopy;
+  }
+  const increment = !!flow && !['comment', 'editComment', 'finish', 'recheck'].includes(action);
+  const receipt = {
+    eventId: event.eventId,
+    sequence: event.sequence,
+    stage: event.nextStage,
+    round: state.round,
+    revision: flow ? flow.revision + Number(increment) : 1,
+  };
+  if (ctx.command) {
+    state.receipts ??= {};
+    state.receipts[ctx.command.key] = { digest: ctx.command.digest, receipt };
+  }
+  queueChange(state, ctx.destination?.(pid, update.clearanceLevel), event.sequence);
   if (flow) {
     // Parallel submissions by different reviewers share the same roster revision.
-    if (!['comment', 'editComment', 'finish', 'recheck'].includes(action)) update.revision = { increment: 1 };
+    if (increment) update.revision = { increment: 1 };
     await tx.qdmsProcess.update({ where, data: update });
     if (action === 'revise') {
       const revised = await tx.document.update({ where: { id: doc.id }, data: { versionLabel: details.versionLabel } });
@@ -1293,7 +1422,7 @@ export async function runLocalReview(tx, req, ctx, action, signature, assertAppr
         data: { readAt: new Date() },
       });
     // Son tarih hatırlatması yalnız hâlâ görüşü beklenen kişide ve geçerli tarih için açık kalır.
-    const waiting = moved || ['extend', 'resubmit'].includes(action) ? null : waitingOn(next.flow);
+    const waiting = moved || ['extend', 'acceptTime', 'resubmit'].includes(action) ? null : waitingOn(next.flow);
     const awaited = waiting?.on === 'participants' ? [...waiting.ids, owner] : [];
     await tx.notification.updateMany({
       where: {
@@ -1316,4 +1445,5 @@ export async function runLocalReview(tx, req, ctx, action, signature, assertAppr
     message: doc.code + ' · ' + (REVIEW_EVENT_TR[action] || 'Doküman süreci güncellendi'),
     newValue: JSON.stringify(event),
   });
+  return receipt;
 }

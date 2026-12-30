@@ -181,14 +181,23 @@ export function validDeadline(value, current) {
 
 export function Extension({ data, q, run, disabled, primary, slot, reason }) {
   const [value, setValue] = useState('')
+  const [note, setNote] = useState('')
   const valid = () => validDeadline(value, data.deadlineAt)
   const button = (
     <Button
       variant={primary ? 'primary' : 'secondary'}
       disabled={disabled || !valid()}
       onClick={async () => {
-        if (valid() && (await run('extend', { deadlineAt: new Date(value).toISOString() })))
+        if (
+          valid() &&
+          (await run('extend', {
+            deadlineAt: new Date(value).toISOString(),
+            ...(note.trim() && { note: note.trim() }),
+          }))
+        ) {
           setValue('')
+          setNote('')
+        }
       }}
     >
       {q('localExtend')}
@@ -197,6 +206,16 @@ export function Extension({ data, q, run, disabled, primary, slot, reason }) {
   return (
     <div className="flex flex-wrap items-end gap-2">
       <Deadline {...{ q, value }} current={data.deadlineAt} extension onChange={setValue} />
+      <label className="block min-w-0 flex-1 basis-52 font-semibold">
+        {q('localExtensionReason')}
+        <input
+          className={field}
+          maxLength={1000}
+          disabled={disabled}
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+        />
+      </label>
       {primary ? (
         <PrimaryAction slot={slot} reason={reason || (!value && q('localDeadlineFirst'))}>
           {button}
@@ -253,6 +272,12 @@ const historyLabel = {
   shareChanges: 'localShared',
   recheck: 'localRechecked',
   extend: 'localExtended',
+  requestTime: 'localRequestTime',
+  acceptTime: 'time_accepted',
+  declineTime: 'time_declined',
+  reportFix: 'localCheckPending',
+  rejectFix: 'localFixRejected',
+  delegateCheck: 'localDelegate',
   review: 'localStart',
   participants: 'localParticipantEdit',
   finish: 'localFinish',

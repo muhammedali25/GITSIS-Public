@@ -199,15 +199,31 @@ export default function useQdmsWorkflow(projectId, docId, userId, paused = false
         if (current.current !== session) return false
         saveBlob(blob, publication ? publication.fileName : 'GITSIS-QDMS.docx')
       } else {
-        const dto = await api.post(
-          path + (data.local ? '/local/' : '/') + action,
-          {
-            ...payload,
-            revision: data.revision,
-            ...(data.local && data.contentHash ? { contentHash: data.contentHash } : {}),
-          },
-          { timeout: 120000 },
-        )
+        const body = {
+          ...payload,
+          revision: data.revision,
+          ...(data.local && data.contentHash ? { contentHash: data.contentHash } : {}),
+        }
+        const options = { timeout: 120000 }
+        // A retry after a lost acknowledgement must not insert the same note
+        // twice. This reference only lives in the current document session.
+        if (
+          data.local &&
+          action !== 'approve' &&
+          !Object.hasOwn(body, 'password') &&
+          globalThis.crypto?.getRandomValues
+        ) {
+          const intent = JSON.stringify([action, body])
+          if (session.pendingWrite?.intent !== intent) {
+            const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), (v) =>
+              v.toString(16).padStart(2, '0'),
+            ).join('')
+            session.pendingWrite = { intent, id }
+          }
+          options.headers = { 'Idempotency-Key': session.pendingWrite.id }
+        }
+        const dto = await api.post(path + (data.local ? '/local/' : '/') + action, body, options)
+        session.pendingWrite = null
         if (current.current !== session) return false
         if (!dto?.managed) throw new Error()
         session.managed = true

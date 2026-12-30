@@ -10,6 +10,7 @@ import { richPlainText } from './richText.js';
 import { wordDiff } from './wordDiff.js';
 import { versionNumber } from './documentVersion.js';
 import { commentHistory } from './documentHistoryComments.js';
+import { ACTION_LABELS } from './auditLabels.js';
 import { maskVersionSources } from './whatIfPublication.js';
 
 const labels = {
@@ -40,6 +41,12 @@ const labels = {
   DOCUMENT_REVIEW_RESUBMIT: 'Yeniden gönderildi',
   DOCUMENT_REVIEW_WITHDRAW: 'Doküman geri çekildi',
   DOCUMENT_REVIEW_EDITCOMMENT: 'Yorum düzenlendi',
+  DOCUMENT_REVIEW_ACCEPTTIME: ACTION_LABELS.DOCUMENT_REVIEW_ACCEPTTIME.tr,
+  DOCUMENT_REVIEW_DECLINETIME: ACTION_LABELS.DOCUMENT_REVIEW_DECLINETIME.tr,
+  DOCUMENT_REVIEW_REQUESTTIME: ACTION_LABELS.DOCUMENT_REVIEW_REQUESTTIME.tr,
+  DOCUMENT_REVIEW_DELEGATECHECK: ACTION_LABELS.DOCUMENT_REVIEW_DELEGATECHECK.tr,
+  DOCUMENT_REVIEW_REJECTFIX: ACTION_LABELS.DOCUMENT_REVIEW_REJECTFIX.tr,
+  DOCUMENT_REVIEW_REPORTFIX: ACTION_LABELS.DOCUMENT_REVIEW_REPORTFIX.tr,
   DOCUMENT_CHANGE_ACCEPT: 'Değişiklik kabul edildi',
   DOCUMENT_CHANGE_REJECT: 'Değişiklik reddedildi',
   DOCUMENT_CHANGE_WITHDRAW: 'Değişiklik geri çekildi',

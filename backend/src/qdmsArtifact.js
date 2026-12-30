@@ -324,13 +324,9 @@ async function captureInScope(db, req, doc, evidence, { submission, preparing, f
 }
 
 export async function captureQdmsSource(tx, req, doc, evidence, options) {
-  const { sourceHash, versionLabel, clearanceLevel, verificationEvidence } = await readSource(
-    tx,
-    req,
-    doc,
-    evidence,
-    options,
-  );
+  const captured = await readSource(tx, req, doc, evidence, options);
+  const { sourceHash, versionLabel, clearanceLevel, verificationEvidence } = captured;
+  options?.onCapture?.(captured);
   return { sourceHash, versionLabel, clearanceLevel, verificationEvidence };
 }
 

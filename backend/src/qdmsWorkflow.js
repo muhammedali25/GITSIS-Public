@@ -4,6 +4,7 @@ import { Prisma } from '@prisma/client';
 import { prisma, bad, actorOf, audit, assertUuid, optString, projectTx, wrap } from './chainCommon.js';
 import { currentClearance, MAX_DATA_LEVEL, withAccessScope } from './access.js';
 import { currentModel, getModel, modelVersionOf, setCurrentModel } from './dataModel.js';
+import { pilotDestination } from './qdmsOutbox.js';
 import { sha256, stable } from './docBaselineCapture.js';
 import { isProjectActive } from './activeProjects.js';
 import { getApprovalPolicy, authorizeSignedAction } from './approvals.js';
@@ -87,9 +88,9 @@ const selection = (f) => ({
 
 // Re-read active project roles after the project lock. Never send a document link or an
 // attachment to someone who can only see a subset of the document.
-export async function readableMembers(db, pid, items) {
+export async function readableMembers(db, pid, items, minimumLevel = 1) {
   const members = await db.projectMember.findMany({
-    where: { projectId: pid, user: { isActive: true } },
+    where: { projectId: pid, user: { isActive: true, clearanceLevel: { gte: minimumLevel } } },
     select: { roleKey: true, user: { select: { id: true, name: true, username: true, roleKey: true } } },
   });
   const roleOf = (m) => m.roleKey ?? m.user.roleKey;
@@ -168,6 +169,8 @@ const copyKeys = [
   'previous',
   'lastPublished',
   'history',
+  'receipts',
+  'delivery',
   'noteSources',
   'noteChanges',
   'textAnchors',
@@ -229,7 +232,7 @@ async function workflowContext(
   if (clearance < level) throw denied();
   if ((await modelVersionOf(db, pid)).version !== currentModel().version) throw conflict();
   const items = await documentItemRows(db, doc);
-  const readers = await readableMembers(db, pid, items);
+  const readers = await readableMembers(db, pid, items, level);
   const member = readers.get(accountId);
   const user =
     member ?? (!writing && roleKey === OVERSIGHT_ROLE ? await oversightReader(db, pid, accountId, items) : null);
@@ -1203,6 +1206,67 @@ function fileRoute(handler) {
   });
 }
 
+// Reuse the same clearance, model, participant and content checks as the UI.
+// Only an explicit allowlist is returned to the service, never the local DTO.
+export async function pilotProgress(db, cfg, docId) {
+  const member = await db.projectMember.findFirst({
+    where: { id: cfg.membershipId, projectId: cfg.projectId, userId: cfg.userId },
+    select: { roleKey: true, user: { select: { roleKey: true } } },
+  });
+  if (!member) return null;
+  const ctx = await workflowContext(
+    db,
+    {
+      pid: cfg.projectId,
+      docId,
+      actor: cfg.userId,
+      roleKey: member.roleKey ?? member.user.roleKey,
+      clearanceLevel: cfg.level,
+    },
+    { localOnly: true },
+    false,
+    true,
+  );
+  const { flow, members, actor } = ctx;
+  if (
+    !flow?.localReview ||
+    !members.has(actor) ||
+    ![ctx.owner, ...flow.reviewerIds, ...flow.controllerIds, flow.approverId, flow.publisherId].includes(actor)
+  )
+    return null;
+  const content = await captureLocalReviewContent(db, ctx);
+  const status = reviewStatus(flow, content, members);
+  const state = flow.localReview;
+  const responses = status.roster.map((id) => ({
+    userId: id,
+    at: state.done?.[id]?.at ?? null,
+    current: !!state.done?.[id] && !status.staleIds.includes(id),
+  }));
+  const progress = {
+    responses,
+    contentHash: content.hash,
+    current: !status.staleIds.length && !status.invalidCopy && !status.needsReviewReturn,
+    deadlinePassed: status.closed,
+    openComments: (await notesFor(db, ctx)).filter((n) => !n.resolvedAt).length,
+  };
+  return { flow, progress };
+}
+
+// Only the authenticated GİTSİS member can replay their own receipt.
+function localCommand(req, action, ctx) {
+  // Passwords and signatures are never part of an idempotency record.
+  const value = req.get('Idempotency-Key');
+  if (value === undefined) return null;
+  if (!/^[a-zA-Z0-9_:.-]{8,128}$/.test(value) || action === 'approve' || Object.hasOwn(req.body, 'password'))
+    throw bad('Geçersiz işlem anahtarı.', 400, 'QDMS_INVALID_KEY');
+  const key = sha256(stable([ctx.pid, ctx.doc.id, ctx.actor, value]));
+  const digest = sha256(stable([action, req.body]));
+  const previous = ctx.flow?.localReview?.receipts?.[key];
+  if (previous && previous.digest !== digest)
+    throw bad('Bu işlem anahtarı farklı bir istekle kullanıldı.', 409, 'QDMS_KEY_CONFLICT');
+  return { key, digest, previous: previous?.receipt };
+}
+
 export function qdmsWorkflowRouter({
   configuration = () => ({ ...qdmsConfig(), target: qdmsTarget(), localOnly: true, enabled: false, ready: false }),
   render = renderQdmsDocx,
@@ -1272,15 +1336,19 @@ export function qdmsWorkflowRouter({
           getDirectory: () => ldap.current(),
         });
       }
-      await projectTx(pid, async (tx) => {
+      const receipt = await projectTx(pid, async (tx) => {
         const ctx = await loadContext(tx, req, config, true);
         if (!ctx.flow) await assertReviewGuards(tx);
+        const command = localCommand(req, action, ctx);
+        if (command?.previous) return command.previous;
         const scoped = scopedRequest(req, ctx);
-        await runLocalReview(
+        return runLocalReview(
           tx,
           scoped,
           {
             ...ctx,
+            command,
+            destination: pilotDestination,
             guardTransition: () => guardTransition(tx, ctx),
             emptyWord: Boolean(emptyWord) && emptyWord === ctx.doc.euroOfficeHash,
           },
@@ -1289,7 +1357,8 @@ export function qdmsWorkflowRouter({
           () => assertApprovable(tx, ctx, req),
         );
       });
-      res.json(await view(prisma, req, config));
+      const result = await view(prisma, req, config);
+      res.json(req.get('Idempotency-Key') ? { ...result, receipt } : result);
     }),
   );
   router.post(
