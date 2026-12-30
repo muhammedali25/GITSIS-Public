@@ -157,7 +157,10 @@ function Movement({ en }) {
                   data-playing={preview < 0 && !system && !limited && !reduced}
                 >
                   {[50, 95, 72].map((n, i) => (
-                    <i key={n} style={{ height: n + '%', animationDelay: i * motionDuration(50) + 'ms' }} />
+                    <i
+                      key={n}
+                      style={{ height: n + '%', animationDelay: i * motionDuration(50) + 'ms' }}
+                    />
                   ))}
                 </span>
                 <span>{reduced ? (en ? 'Reduced' : 'Azaltılmış') : 'Normal'}</span>

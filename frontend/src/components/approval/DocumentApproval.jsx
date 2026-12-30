@@ -1,3 +1,5 @@
+import MeasuredReveal from '../common/MeasuredReveal.jsx'
+import '../../styles/interactionDetails.css'
 // ============================================================================
 //  DocumentApproval.jsx — belge başlığındaki onay düğmesi ve paneli (07-belge-onayi-tasarimi §2.2,
 //  §5). Onayın birimi belgedir: taslak → onayda (tur) → onaylandı.
@@ -315,6 +317,7 @@ function PastRounds({ projectId, docId, rounds }) {
                 type="button"
                 className="ui-focus flex min-h-6 w-full flex-col items-start text-left text-[13px] hover:bg-ui-surface-2"
                 aria-expanded={openId === r.id}
+                data-round-toggle=""
                 onClick={() => setOpenId((x) => (x === r.id ? null : r.id))}
                 data-testid={`doc-approval-round-${r.id}`}
               >
@@ -331,13 +334,11 @@ function PastRounds({ projectId, docId, rounds }) {
                   </span>
                 )}
               </button>
-              {openId === r.id && (
-                <div className="gx-round-expand">
-                  <div className="min-h-0 overflow-hidden">
-                    <RoundDetail projectId={projectId} docId={docId} roundId={r.id} />
-                  </div>
+              <MeasuredReveal open={openId === r.id}>
+                <div className="gx-round-detail gx-round-expand">
+                  <RoundDetail projectId={projectId} docId={docId} roundId={r.id} />
                 </div>
-              )}
+              </MeasuredReveal>
             </li>
           )
         })}

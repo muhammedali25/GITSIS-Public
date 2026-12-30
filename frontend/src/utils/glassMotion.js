@@ -59,8 +59,14 @@ export function liftLens(box) {
       Object.assign(el.style, frame(next, 1 + pull, 1 - pull * 0.22))
     },
     drop() {
-      el.animate([frame(x), frame(x, 0.9, 0.74)], { duration: motionDuration(150), fill: 'forwards' })
-      const end = el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: motionDuration(150), fill: 'forwards' })
+      el.animate([frame(x), frame(x, 0.9, 0.74)], {
+        duration: motionDuration(150),
+        fill: 'forwards',
+      })
+      const end = el.animate([{ opacity: 1 }, { opacity: 0 }], {
+        duration: motionDuration(150),
+        fill: 'forwards',
+      })
       end.onfinish = end.oncancel = remove
     },
   }
@@ -73,7 +79,10 @@ export function glide(from, to, target) {
     const lens = liftLens(to)
     const shift = from.left + from.width / 2 - to.left - to.width / 2
     const start = from.width / to.width
-    target.animate([{ opacity: 0 }, { opacity: 0, offset: 0.6 }, { opacity: 1 }], motionDuration(240))
+    target.animate(
+      [{ opacity: 0 }, { opacity: 0, offset: 0.6 }, { opacity: 1 }],
+      motionDuration(240),
+    )
     const run = lens.el.animate(
       [
         lens.frame(shift, start, 0.9),
@@ -150,10 +159,22 @@ function leave(node) {
   const toast = copy.classList.contains('gx-toast')
   // Menü düğmesine geri küçülür; cam ve yazı birlikte, son anda solar; boş kutu kalmaz.
   if (!toast) {
-    const shrink = { duration: motionDuration(220), easing: 'cubic-bezier(0.5, 0, 0.75, 0.4)', fill: 'forwards' }
+    const shrink = {
+      duration: motionDuration(220),
+      easing: 'cubic-bezier(0.5, 0, 0.75, 0.4)',
+      fill: 'forwards',
+    }
     for (const row of copy.children)
-      row.animate([{ opacity: 1 }, { opacity: 0 }], { delay: motionDuration(90), duration: motionDuration(130), fill: 'forwards' })
-    copy.animate([{ opacity: 1 }, { opacity: 0 }], { delay: motionDuration(130), duration: motionDuration(90), fill: 'forwards' })
+      row.animate([{ opacity: 1 }, { opacity: 0 }], {
+        delay: motionDuration(90),
+        duration: motionDuration(130),
+        fill: 'forwards',
+      })
+    copy.animate([{ opacity: 1 }, { opacity: 0 }], {
+      delay: motionDuration(130),
+      duration: motionDuration(90),
+      fill: 'forwards',
+    })
     const run = copy.animate([{ transform: 'none' }, { transform: 'scale(.91,.88)' }], shrink)
     run.onfinish = run.oncancel = done
     return

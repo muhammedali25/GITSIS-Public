@@ -29,7 +29,9 @@ function useSheetMotion(grid, free) {
             animate(node, target, {
               duration: motionDuration(0.6),
               ease: [0.22, 0.75, 0.19, 1],
-              delay: index ? (free ? nodes.length - 1 - index : index - 1) * motionDuration(0.055) : 0,
+              delay: index
+                ? (free ? nodes.length - 1 - index : index - 1) * motionDuration(0.055)
+                : 0,
             }),
           )
           continue

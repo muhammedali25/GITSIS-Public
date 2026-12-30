@@ -93,12 +93,12 @@ export default function BulkActionBar({
     >
       <div className="min-w-0 text-[13px]">
         <div className="flex items-center gap-1.5 overflow-hidden font-semibold text-ui-text">
-          <span className="gx-selection-stack" aria-hidden="true">
+          <span key={count} className="gx-selection-stack" aria-hidden="true">
             <i />
             {count > 2 && <i />}
-            <i key={count} />
+            <i />
           </span>
-          <span key={count} className="ml-roll">
+          <span key={'count-' + count} className="ml-roll">
             {t('bulk.selected', { count })}
           </span>
         </div>

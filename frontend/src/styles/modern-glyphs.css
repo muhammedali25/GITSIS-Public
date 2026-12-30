@@ -160,23 +160,47 @@
 }
 
 @keyframes mg-nav-leaf {
-  35%, 48% { scale: 1 0.12; opacity: 0; }
+  35%,
+  48% {
+    scale: 1 0.12;
+    opacity: 0;
+  }
 }
 @keyframes mg-nav-fold {
-  0% { scale: 1; }
-  21% { opacity: 0.8; }
-  62%, 100% { scale: 1 -0.55; opacity: 0; }
+  0% {
+    scale: 1;
+  }
+  21% {
+    opacity: 0.8;
+  }
+  62%,
+  100% {
+    scale: 1 -0.55;
+    opacity: 0;
+  }
 }
 @keyframes mg-nav-diff {
-  38% { scale: 0.52; opacity: 0.45; }
+  38% {
+    scale: 0.52;
+    opacity: 0.45;
+  }
 }
 @keyframes mg-nav-hours {
-  36% { scale: 1 0.58; }
-  77% { scale: 1 1.07; }
+  36% {
+    scale: 1 0.58;
+  }
+  77% {
+    scale: 1 1.07;
+  }
 }
 @keyframes mg-nav-report {
-  from { scale: 1 0.2; opacity: 0.35; }
-  73% { scale: 1 1.08; }
+  from {
+    scale: 1 0.2;
+    opacity: 0.35;
+  }
+  73% {
+    scale: 1 1.08;
+  }
 }
 @keyframes mg-up {
   45% {

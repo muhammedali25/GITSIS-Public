@@ -38,11 +38,29 @@ export function PaneResizeHandle({
     const { clientX: start, pointerId } = e
     const otherPointer = (ev) =>
       ev?.pointerId != null && pointerId != null && ev.pointerId !== pointerId
+    // Apply the first drag position immediately, then coalesce subsequent moves.
+    let frame
+    let pending
+    let first = true
+    const flush = () => {
+      frame = null
+      change(pending)
+    }
     const move = (ev) => {
-      if (!otherPointer(ev)) change(width + direction * (ev.clientX - start))
+      if (otherPointer(ev)) return
+      pending = width + direction * (ev.clientX - start)
+      if (!leftPane || first) {
+        first = false
+        return change(pending)
+      }
+      if (frame == null) frame = requestAnimationFrame(flush)
     }
     const stop = (ev) => {
       if (otherPointer(ev)) return
+      if (frame != null) {
+        cancelAnimationFrame(frame)
+        if (ev?.type === 'pointerup') flush()
+      }
       window.removeEventListener('pointermove', move)
       window.removeEventListener('pointerup', stop)
       window.removeEventListener('pointercancel', stop)
@@ -74,7 +92,7 @@ export function PaneResizeHandle({
       tabIndex={0}
       data-testid={testId}
       onPointerDown={onPointerDown}
-      onDoubleClick={() => change(defaultWidth)}
+      onDoubleClick={() => (leftPane ? onWidthChange?.(defaultWidth, true) : change(defaultWidth))}
       onKeyDown={onKeyDown}
       className="ui-focus group relative z-[1] -mx-px w-3 shrink-0 touch-none cursor-col-resize before:absolute before:inset-y-0 before:-right-3 before:left-0"
     >

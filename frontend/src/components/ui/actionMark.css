@@ -127,13 +127,28 @@ button.gx-press[data-action-state='error'] {
     transform: rotate(-8deg) scale(0.82);
   }
 }
+.gx-button-progress[data-measured] {
+  inset: 0;
+  height: auto;
+  border-radius: inherit;
+}
 .gx-button-progress[data-measured]::after {
   width: var(--gx-transferred);
+  border-radius: 0;
+  background:
+    linear-gradient(90deg, currentColor, currentColor) bottom left / 100% 2px no-repeat,
+    linear-gradient(90deg, currentColor 0%, color-mix(in srgb, currentColor 65%, transparent));
+  opacity: 0.2;
+  box-shadow: inset -2px 0 currentColor;
   animation: none !important;
+}
+button:has(.gx-button-progress[data-measured]) {
+  opacity: 1;
+  font-variant-numeric: tabular-nums;
 }
 @media (prefers-reduced-motion: no-preference) {
   html:not([data-motion='reduced']) .gx-button-progress[data-measured]::after {
-    transition: width 140ms ease-out;
+    transition: width 105ms linear;
   }
 }
 @keyframes gx-button-progress {

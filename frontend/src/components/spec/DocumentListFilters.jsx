@@ -1,3 +1,6 @@
+import { useLayoutEffect, useRef } from 'react'
+import { motionDuration } from '../../utils/motionTempo.js'
+import { prefersReducedMotion } from '../../utils/motion.js'
 // ============================================================================
 //  DocumentListFilters.jsx — Dokümanlar listesinin tek süzgeç satırı: arama, durum, tür, sahip ve
 //  gruplama. Seçim sayfanındır ve kayıtlı görünümle saklanır ({ q, status, type, assignee });
@@ -129,12 +132,60 @@ export default function DocumentListFilters({
     totals.set(key, (totals.get(key) || 0) + 1)
   }
   const fold = useFilterFold('md')
+  const foldHost = useRef(null)
+  const flight = useRef(null)
+  // Measure before hiding the controls. In the reverse direction the controls
+  // need to be visible first, so read their new positions in the layout effect.
+  const selectedBoxes = () =>
+    Array.from(foldHost.current.querySelectorAll('.gx-filter-unfold [data-filtered]'), (el) =>
+      el.getBoundingClientRect(),
+    )
+  const toggle = () => {
+    flight.current = fold.open ? selectedBoxes() : []
+    fold.toggle()
+  }
+  useLayoutEffect(() => {
+    const boxes = flight.current
+    flight.current = null
+    if (!boxes || prefersReducedMotion()) return
+    const pill = foldHost.current.querySelector('.gx-filter-pill')
+    if (!pill?.offsetWidth) return
+    const controls = fold.open ? selectedBoxes() : boxes
+    const bits = Array.from(pill.querySelectorAll('.gx-filter-chip'))
+    const ends = bits.map((bit) => bit.getBoundingClientRect())
+    const players = bits.map((bit, i) => {
+      const start = controls[i]
+      const end = ends[i]
+      if (!start?.width || !end.width) return
+      const x = start.left + start.width / 2 - end.left - end.width / 2
+      const y = start.top + start.height / 2 - end.top - end.height / 2
+      return bit.animate?.(
+        [
+          { transform: 'translate(' + x + 'px,' + y + 'px)', opacity: 0 },
+          {
+            transform: 'translate(' + x * 0.88 + 'px,' + y * 0.88 + 'px)',
+            opacity: 1,
+            offset: 0.18,
+          },
+          { transform: 'translate(0,0) scale(.75,1.12)', opacity: 1, offset: 0.72 },
+          { transform: 'scale(.24)', opacity: 0 },
+        ],
+        {
+          duration: motionDuration(260),
+          delay: motionDuration(38 * i),
+          direction: fold.open ? 'reverse' : 'normal',
+          easing: 'cubic-bezier(.3,.04,.26,1)',
+        },
+      )
+    })
+    return () => players.forEach((player) => player?.cancel())
+  }, [fold.open])
   const set = (key) => (e) => onChange({ ...filter, [key]: e.target.value })
   const picked = activeFilterCount({ ...filter, q: '' })
-  const chosen = ['status', 'type', 'assignee']
+  const selections = ['status', 'type', 'assignee']
     .map((key) => filter[key] && options[key].find((o) => o.value === filter[key])?.label)
     .filter(Boolean)
-    .join(' · ')
+  const chosen = selections.join(' · ')
   const box = (key, label, all, testId) => (
     <Select
       className="sm:w-[9.75rem]"
@@ -179,6 +230,7 @@ export default function DocumentListFilters({
   )
   return (
     <div
+      ref={foldHost}
       role="search"
       aria-label={t('spec.nav.documents')}
       className="gx-view-filters flex min-w-0 flex-1 flex-wrap items-center gap-2"
@@ -194,17 +246,24 @@ export default function DocumentListFilters({
         data-testid="doc-list-search"
       />
       <FilterFoldButton
-        fold={fold}
+        fold={{ ...fold, toggle }}
         count={picked}
         testId="doc-list-fold"
         className="gx-filter-pill"
         hint={chosen || undefined}
         summary={
-          !fold.open && picked > 0 ? (
-            <span key={chosen} className="gx-filter-result">
-              {rows.length} {lang === 'en' ? 'results' : 'sonuç'}
-              <span className="sr-only">{' · ' + chosen}</span>
-            </span>
+          picked > 0 ? (
+            <>
+              {selections.map((label, i) => (
+                <span aria-hidden="true" key={i} className="gx-filter-chip">
+                  {label}
+                </span>
+              ))}
+              <span key={chosen + fold.open + rows.length} className="gx-filter-result">
+                {rows.length} {lang === 'en' ? 'results' : 'sonuç'}
+                <span className="sr-only">{' · ' + chosen}</span>
+              </span>
+            </>
           ) : null
         }
       />

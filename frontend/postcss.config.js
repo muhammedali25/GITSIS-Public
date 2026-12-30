@@ -4,7 +4,8 @@ import { motionDuration } from './src/utils/motionTempo.js'
 
 // Scale the UI styles and generated utilities once, after Tailwind. This also
 // keeps staggered tracks in sync, without monitoring transitions at runtime.
-const timeProperty = /^(?:(?:-webkit-)?(?:animation|transition)(?:-duration|-delay)?|--(?:ui-d-\d+|ov-duration|rg|rg-step|rail-press|mg-step|mg-delay|pt-delay|lw-lead|steam-delay))$/
+const timeProperty =
+  /^(?:(?:-webkit-)?(?:animation|transition)(?:-duration|-delay)?|--(?:ui-d-\d+|ov-duration|rg|rg-step|rail-press|mg-step|mg-delay|pt-delay|lw-lead|steam-delay))$/
 const timeValue = /(?<![\w.-])(\d*\.?\d+)(ms|s)\b/g
 
 const motionTempo = {

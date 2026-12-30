@@ -10,6 +10,7 @@ export default function useShelfDrag(dock, entries, onMove, previewOwner, positi
     if (!drag) return
     for (const { item } of drag.cards) {
       item.style.removeProperty('translate')
+      item.style.removeProperty('--gx-peel')
       delete item.dataset.shelfMoving
     }
     if (drag.handle.hasPointerCapture?.(drag.pointer))
@@ -86,7 +87,9 @@ export default function useShelfDrag(dock, entries, onMove, previewOwner, positi
       for (const [slot, { item, index, left }] of d.cards.entries()) {
         if (item === d.item) {
           item.dataset.shelfMoving = 'held'
-          item.style.translate = x + 'px -6px'
+          const lift = Math.min(1, Math.abs(offset) / 72)
+          item.style.setProperty('--gx-peel', String(lift))
+          item.style.translate = x + 'px ' + -6 * lift + 'px'
         } else {
           const shift =
             index < d.start && index >= d.at ? 1 : index > d.start && index <= d.at ? -1 : 0

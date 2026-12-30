@@ -104,7 +104,8 @@ function impactFor(origin, links, trace, faded, uid) {
     const source = link[trace.source]
     if (!visible.has(id) || !waves.has(source)) continue
     // Give the arrival ring a head start before a card fans out.
-    const delay = waves.get(source) + (source !== origin && branches.get(source) > 1 ? motionDuration(120) : 0)
+    const delay =
+      waves.get(source) + (source !== origin && branches.get(source) > 1 ? motionDuration(120) : 0)
     const duration = motionDuration(trace.duration)
     const arrival = delay + duration
     paths.set(id, pulse(uid, paths.size, delay, duration))

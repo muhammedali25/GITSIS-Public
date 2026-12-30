@@ -1,3 +1,4 @@
+import MeasuredReveal from '../common/MeasuredReveal.jsx'
 // ============================================================================
 //  ImpactTable.jsx — Belgeye göre gruplu tablo (12 §1 `groups.byDocument`): belge › bölüm, seviye,
 //  kod, başlık, neden, yol ve bayraklar. Yön rozeti her satırdadır (yukarı / aşağı / yanal).
@@ -17,6 +18,7 @@ function Row({ n, onOpen, projectId, renderCode }) {
   const { t, lang } = useLang()
   const hidden = t('ie.hiddenStep')
   const [expanded, setExpanded] = useState(false)
+  const [closing, setClosing] = useState(false)
   const pathId = useId()
   const path = pathText(n.path, hidden)
   const follow = useFollow(n)
@@ -63,7 +65,10 @@ function Row({ n, onOpen, projectId, renderCode }) {
               className="ui-focus flex items-start gap-1 rounded text-left text-ui-accent-soft-fg"
               aria-expanded={expanded}
               aria-controls={expanded ? pathId : undefined}
-              onClick={() => setExpanded((value) => !value)}
+              onClick={() => {
+                setClosing(expanded)
+                setExpanded(!expanded)
+              }}
             >
               <span aria-hidden="true">{expanded ? '▾' : '▸'}</span>
               <span>{path}</span>
@@ -88,18 +93,26 @@ function Row({ n, onOpen, projectId, renderCode }) {
         </td>
       </tr>
 
-      {expanded && n.path?.length > 1 && (
-        <tr id={pathId}>
-          <td colSpan={8} className="bg-ui-surface-2 px-3 py-2">
-            <ol className="gx-impact-route" aria-label={t('ie.col.path')}>
-              {n.path.map((step, index) => (
-                <li key={index} style={{ '--gx-stop': Math.min(index, 5) }}>
-                  <span className="font-mono">{pathText([step], hidden)}</span>
-                  {!step.redacted && step.title && <span>{step.title}</span>}
-                </li>
-              ))}
-            </ol>
-            {reasonSentence(n, lang) && <p className="mt-2">{reasonSentence(n, lang)}</p>}
+      {(expanded || closing) && n.path?.length > 1 && (
+        <tr id={pathId} aria-hidden={!expanded || undefined} className="gx-route-row">
+          <td colSpan={8} className="bg-ui-surface-2 p-0">
+            <MeasuredReveal open={expanded} onExit={() => setClosing(false)}>
+              <div className="px-3 py-2">
+                <ol
+                  className="gx-impact-route"
+                  data-direction={n.direction}
+                  aria-label={t('ie.col.path')}
+                >
+                  {n.path.map((step, index) => (
+                    <li key={index} style={{ '--gx-stop': Math.min(index, 7) }}>
+                      <span className="font-mono">{pathText([step], hidden)}</span>
+                      {!step.redacted && step.title && <span>{step.title}</span>}
+                    </li>
+                  ))}
+                </ol>
+                {reasonSentence(n, lang) && <p className="mt-2">{reasonSentence(n, lang)}</p>}
+              </div>
+            </MeasuredReveal>
           </td>
         </tr>
       )}

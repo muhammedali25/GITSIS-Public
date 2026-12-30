@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useLangOptional } from '../../context/LanguageContext.jsx'
 import { prefersReducedMotion } from '../../utils/motion.js'
+import { motionDuration } from '../../utils/motionTempo.js'
 import '../../styles/interactionDetails.css'
 
 // The same panel stays mounted throughout the drag, including the discussion draft.
@@ -23,21 +24,24 @@ export default function PanelDock({ children, enabled, narrow, width, handle }) 
       from.current = null
       drag.current = null
       host.current.style.removeProperty('translate')
+      delete host.current.dataset.join
     }
     if (!from.current) return
     const before = from.current
     from.current = null
     const after = host.current.getBoundingClientRect()
     if (prefersReducedMotion()) return
+    const distance = before.left - after.left
     const animation = host.current.animate?.(
       [
         {
           transform:
             'translate(' + (before.left - after.left) + 'px,' + (before.top - after.top) + 'px)',
         },
+        { transform: 'translateX(' + distance * 0.055 + 'px)', offset: 0.64 },
         { transform: 'none' },
       ],
-      { duration: 190, easing: 'ease-out' },
+      { duration: motionDuration(218), easing: 'cubic-bezier(.24,.62,.25,1)' },
     )
     return () => animation?.cancel()
   }, [active, position])
@@ -76,16 +80,32 @@ export default function PanelDock({ children, enabled, narrow, width, handle }) 
     moved.current = true
     d.next = Math.min(d.end, Math.max(0, d.left + delta))
     const el = host.current
-    el.style.translate = d.next - d.left + 'px 0'
-    el.dataset.join = String(d.next >= d.end - 44)
+    const gap = d.end - d.next
+    const join = gap <= (el.dataset.join === 'true' ? 64 : 52)
+    // Approach the guide gently. Leave enough of it visible behind the card.
+    const pull = prefersReducedMotion() ? 0 : Math.max(0, 1 - gap / 84) * gap * 0.45
+    el.style.translate = d.next - d.left + pull + 'px 0'
+    el.dataset.join = String(join)
   }
   const end = (event) => {
     const d = drag.current
     if (!d || d.id !== event.pointerId) return
     drag.current = null
     const el = host.current
-    if (event.type === 'pointerup' && moved.current)
-      setMode(el.dataset.join === 'true' ? null : { left: d.next })
+    if (moved.current) {
+      const dock = event.type !== 'pointerup' ? !floating : el.dataset.join === 'true'
+      if (dock && !floating) {
+        const delta =
+          el.getBoundingClientRect().left - el.parentElement.getBoundingClientRect().left - d.left
+        if (!prefersReducedMotion())
+          el.animate?.([{ transform: 'translateX(' + delta + 'px)' }, { transform: 'none' }], {
+            duration: motionDuration(170),
+            easing: 'ease-out',
+          })
+      } else {
+        setMode(dock ? null : { left: event.type === 'pointerup' ? d.next : d.left })
+      }
+    }
     el.style.removeProperty('translate')
     delete el.dataset.join
   }

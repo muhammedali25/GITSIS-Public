@@ -1,3 +1,4 @@
+import ImportSteps from '../importHub/ImportSteps.jsx'
 // ============================================================================
 //  RequirementImportModal.jsx  —  Excel/CSV'den gereksinim ice alma.
 //  Akis: dosya sec -> sunucu baslik satirini bulur, her kolon icin eslestirme +
@@ -547,6 +548,11 @@ export default function RequirementImportModal({
       fullScreen
     >
       <div className="space-y-4">
+        <ImportSteps
+          current={result ? 2 : report ? 1 : 0}
+          label={t('tpl.reimp.steps')}
+          labels={['file', 'preview', 'result'].map((step) => t('tpl.reimp.step.' + step))}
+        />
         {error && (
           <p
             role="alert"

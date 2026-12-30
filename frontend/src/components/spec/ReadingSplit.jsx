@@ -1,4 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react'
+import { prefersReducedMotion } from '../../utils/motion.js'
+import { motionDuration } from '../../utils/motionTempo.js'
 import { PaneResizeHandle } from '../ui/SplitPane.jsx'
 import { useLang } from '../../context/LanguageContext.jsx'
 
@@ -8,7 +10,13 @@ function capture(page) {
   let row = page.querySelector('[aria-current="true"][data-peer-id]')
   const box = row?.getBoundingClientRect()
   if (!box || box.top >= bounds.bottom || box.bottom <= bounds.top) {
-    row = document.elementFromPoint?.(bounds.left + 16, bounds.top + 24)?.closest('[data-peer-id]')
+    // Probe inside the page rather than in the gutter between paragraphs.
+    for (const inset of [20, 48, 84]) {
+      row = document
+        .elementFromPoint?.(bounds.left + bounds.width / 2, bounds.top + inset)
+        ?.closest('[data-peer-id]')
+      if (row && page.contains(row)) break
+    }
     if (!row || !page.contains(row)) return null
   }
   return { page, row, offset: row.getBoundingClientRect().top - bounds.top }
@@ -18,6 +26,9 @@ export default function ReadingSplit({ children, ratio }) {
   const { lang } = useLang()
   const host = useRef(null)
   const anchors = useRef(null)
+  const reset = useRef(0)
+  const cancelReset = () => cancelAnimationFrame(reset.current)
+  useLayoutEffect(() => cancelReset, [])
   const [size, setSize] = useState(0)
   const [fraction, setFraction] = useState(ratio.current)
   useLayoutEffect(() => {
@@ -40,17 +51,34 @@ export default function ReadingSplit({ children, ratio }) {
   const wide = size >= 600
   const min = Math.max(285, Math.round(size * 0.23))
   const width = Math.max(min, Math.min(size - min, Math.round(size * fraction)))
-  const resize = (next) => {
-    if (next === width) return
+  const apply = (next) => {
     anchors.current = Array.from(host.current.querySelectorAll('[data-reading-doc]'), capture)
     ratio.current = next / size
     setFraction(ratio.current)
+  }
+  const resize = (next, balance) => {
+    cancelReset()
+    if (next === width) return
+    if (!balance || prefersReducedMotion()) return apply(next)
+    const start = performance.now()
+    const frame = (now) => {
+      const t = Math.min(1, Math.max(0, (now - start) / motionDuration(185)))
+      apply(Math.round(next + (width - next) * (1 - t) ** 3))
+      if (t < 1) reset.current = requestAnimationFrame(frame)
+    }
+    reset.current = requestAnimationFrame(frame)
   }
   return (
     <div
       ref={host}
       className="gx-read-split"
       data-wide={wide}
+      onPointerDownCapture={cancelReset}
+      data-ratio={
+        wide
+          ? Math.round((100 * width) / size) + ' / ' + (100 - Math.round((100 * width) / size))
+          : undefined
+      }
       style={wide ? { gridTemplateColumns: width + 'px 12px minmax(0,1fr)' } : undefined}
     >
       {children[0]}

@@ -1,3 +1,4 @@
+import ImportSteps from '../importHub/ImportSteps.jsx'
 // ============================================================================
 //  ReimportWizard.jsx — "Mevcut gereksinimleri dosyadan güncelle" (13 §7, §12.5). Adımlar:
 //  1 Dosya + eşleştirme → 2 Önizleme (yazmaz: yeni / değişen alan farkıyla / değişmeyen / dosyada yok,
@@ -36,34 +37,19 @@ import ReimportResult from './ReimportResult.jsx'
 import { reimportText } from './reimportText.js'
 
 const ACCEPT = '.xlsx,.xls,.csv,.reqif,.reqifz,.xml'
-const STEPS = ['file', 'preview', 'result']
 
 export function Stepper({ step, t }) {
-  const idx = STEPS.indexOf(step)
+  const steps = {
+    file: t('tpl.reimp.step.file'),
+    preview: t('tpl.reimp.step.preview'),
+    result: t('tpl.reimp.step.result'),
+  }
   return (
-    <ol aria-label={t('tpl.reimp.steps')} className="flex flex-wrap items-center gap-2 text-[13px]">
-      {STEPS.map((s, i) => (
-        <li
-          key={s}
-          aria-current={i === idx ? 'step' : undefined}
-          className={`flex items-center gap-1.5 ${i === idx ? 'font-bold text-ui-text' : 'text-ui-text-3'}`}
-        >
-          <span
-            className={`flex h-5 w-5 items-center justify-center rounded-full text-[11px] font-bold ${
-              i < idx
-                ? 'bg-ui-ok text-ui-bg'
-                : i === idx
-                  ? 'bg-ui-accent text-ui-accent-fg'
-                  : 'bg-ui-surface-3 text-ui-text-2'
-            }`}
-          >
-            {i < idx ? '✓' : i + 1}
-          </span>
-          {t(`tpl.reimp.step.${s}`)}
-          {i < STEPS.length - 1 && <span aria-hidden="true" className="mx-1 h-px w-6 bg-ui-line" />}
-        </li>
-      ))}
-    </ol>
+    <ImportSteps
+      current={Object.keys(steps).indexOf(step)}
+      label={t('tpl.reimp.steps')}
+      labels={Object.values(steps)}
+    />
   )
 }
 

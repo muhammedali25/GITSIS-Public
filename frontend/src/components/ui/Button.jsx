@@ -51,12 +51,12 @@ export const Button = forwardRef(function Button(
       {...rest}
       data-action-state={state === 'idle' ? undefined : state}
       disabled={rest.disabled || busy}
-      className={`gx-press ${busy && !actionIcon ? 'relative' : ''} ${base} ${VARIANT[variant]} ${SIZE[size]} ${className}`}
+      className={`gx-press ${busy && (!actionIcon || measured) ? 'relative' : ''} ${base} ${VARIANT[variant]} ${SIZE[size]} ${className}`}
     >
       {actionIcon && <ActionMark state={state}>{actionIcon}</ActionMark>}
       {children}
       {measured && <span className="tabular-nums">{formatPercent(percent)}</span>}
-      {busy && !actionIcon && (
+      {busy && (!actionIcon || measured) && (
         <span
           aria-hidden="true"
           className="gx-button-progress"

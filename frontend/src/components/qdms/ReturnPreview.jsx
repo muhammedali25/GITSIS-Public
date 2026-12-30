@@ -21,7 +21,9 @@ function play(panel, after) {
   if (motionOff()) return
   const animation = animate(panel, {
     [position]: [Number(from), after ? 1 : 0],
-    ...(after ? { [reveal]: { from: 0, to: 1, delay: motionDuration(210), duration: motionDuration(430) } } : {}),
+    ...(after
+      ? { [reveal]: { from: 0, to: 1, delay: motionDuration(210), duration: motionDuration(430) } }
+      : {}),
     duration: motionDuration(640),
     ease,
     onComplete: finish,
