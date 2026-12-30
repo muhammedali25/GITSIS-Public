@@ -3,6 +3,7 @@
 //  taşıma (önce / sonra / içine), belge bırakma ve klavye (ok tuşları, Alt+ok, F2, Enter).
 //  Taşıma hesabı listMoves.js'te (saf, testli). >300 satırda pencereli çizilir.
 // ============================================================================
+import { motionDuration } from '../../utils/motionTempo.js'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { animate } from 'motion/mini'
 import { useLang } from '../../context/LanguageContext.jsx'
@@ -39,7 +40,7 @@ function LeavingParts({ slots, levelName, onDone }) {
     const fade = animate(
       Array.from(layer.current.children),
       { opacity: [1, 0], transform: ['translateY(0) scale(1)', 'translateY(-6px) scale(.88)'] },
-      { duration: 0.24, ease: [0.4, 0, 0.3, 1] },
+      { duration: motionDuration(0.24), ease: [0.4, 0, 0.3, 1] },
     )
     let active = true
     fade.finished.then(() => {
@@ -167,7 +168,7 @@ export default function ProductTreeList({
 
   useEffect(() => {
     if (!newLink) return undefined
-    const timer = setTimeout(() => setNewLink(null), 320)
+    const timer = setTimeout(() => setNewLink(null), motionDuration(320))
     return () => clearTimeout(timer)
   }, [newLink])
 
@@ -260,8 +261,8 @@ export default function ProductTreeList({
       const animation = el.animate(
         [{ transform: `translateY(${delta}px)` }, { transform: 'none' }],
         {
-          duration: filtering ? FILTER_MS - delay : ENTER_MS,
-          delay,
+          duration: motionDuration(filtering ? FILTER_MS - delay : ENTER_MS),
+          delay: motionDuration(delay),
           fill: 'backwards',
           easing: filtering ? 'cubic-bezier(.32,0,.22,1)' : 'cubic-bezier(0.2, 0.8, 0.2, 1)',
         },

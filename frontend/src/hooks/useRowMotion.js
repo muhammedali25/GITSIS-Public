@@ -11,6 +11,7 @@
 //  `data-motion` özniteliğiyle yürür (stiller styles/motion-lists.css); React bu özniteliği bilmez, silmez.
 //  Eski konumlar, DOM henüz güncellenmeden çizim aşamasında okunur (salt okuma; gerçek bir yan etki yok).
 // ============================================================================
+import { motionDuration } from '../utils/motionTempo.js'
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import { springEasing } from '../components/common/ButtonMotion.js'
 import '../styles/motion-lists.css'
@@ -19,7 +20,7 @@ import { prefersReducedMotion, subscribeMotion } from '../utils/motion.js'
 const STAGGER_ROWS = 12
 const STAGGER_STEP_MS = 18
 const MAX_FLIP = 80
-const FLIP_MS = 380
+const FLIP_MS = motionDuration(380)
 const FLIP_TIMING = {
   duration: FLIP_MS,
   easing: globalThis.CSS?.supports?.('animation-timing-function', 'linear(0, 1)')
@@ -162,7 +163,7 @@ export default function useRowMotion({ bodyRef, rows, shown, enabled, grouped = 
       const id = setTimeout(() => {
         s.timers.delete(id)
         fn()
-      }, ms)
+      }, motionDuration(ms))
       s.timers.add(id)
     }
     const mark = (el, mode, ms, index) => {

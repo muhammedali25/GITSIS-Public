@@ -1,3 +1,4 @@
+import { motionDuration } from '../../utils/motionTempo.js'
 import { useLayoutEffect, useRef } from 'react'
 import { useLangOptional } from '../../context/LanguageContext.jsx'
 import FlowNumber from './FlowNumber.jsx'
@@ -52,7 +53,7 @@ export function useOverviewLayoutMotion(ref) {
         dy,
         animation: el.animate(
           [{ transform: `translate(${dx}px,${dy}px)` }, { transform: 'none' }],
-          { duration: 180, easing: 'cubic-bezier(0.2, 0.75, 0.25, 1)' },
+          { duration: motionDuration(180), easing: 'cubic-bezier(0.2, 0.75, 0.25, 1)' },
         ),
       }
     }

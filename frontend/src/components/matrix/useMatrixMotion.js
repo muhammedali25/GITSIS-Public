@@ -1,3 +1,4 @@
+import { motionDuration } from '../../utils/motionTempo.js'
 import { useEffect, useRef } from 'react'
 import { prefersReducedMotion, subscribeMotion } from '../../utils/motion.js'
 import './matrixMotion.css'
@@ -83,7 +84,7 @@ function trackCells(table) {
       if (next.has(target)) continue
       if (expires == null) {
         target.dataset.mxTrace = 'out'
-        marked.set(target, now + 240)
+        marked.set(target, now + motionDuration(240))
       } else if (expires <= now) {
         delete target.dataset.mxTrace
         marked.delete(target)
@@ -99,7 +100,7 @@ function trackCells(table) {
         delete target.dataset.mxTrace
         marked.delete(target)
       }
-    }, 240)
+    }, motionDuration(240))
   }
   const leave = (e) => {
     if (e.type === 'focusout' && e.relatedTarget instanceof Node && table.contains(e.relatedTarget))
@@ -216,7 +217,7 @@ function gapWave(table) {
     if (!table.isConnected || prefersReducedMotion()) return
     const cells = visibleGaps(table, seen)
     if (!cells.length) return
-    const step = Math.min(36, 900 / Math.max(1, cells.length - 1))
+    const step = motionDuration(Math.min(36, 900 / Math.max(1, cells.length - 1)))
     cells.forEach((cell, i) => {
       seen.add(cell)
       cell.dataset.mxPulse = String(i)
@@ -230,7 +231,7 @@ function gapWave(table) {
         cell.style.removeProperty('--mx-delay')
       }
     }
-    const timer = setTimeout(clear, (cells.length - 1) * step + 700)
+    const timer = setTimeout(clear, (cells.length - 1) * step + motionDuration(700))
     batches.add(clear)
   }
   const schedule = () => {

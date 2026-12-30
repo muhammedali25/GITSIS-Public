@@ -1,3 +1,4 @@
+import { motionDuration } from '../../utils/motionTempo.js'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { animate } from 'motion/mini'
@@ -84,7 +85,7 @@ function CellFocus({ jump, back, panel }) {
         animation = animate(
           node,
           { transform: [move + ' ' + scale, 'translate(0px,0px) scale(1,1)'], opacity: [0.6, 1] },
-          { duration: 0.6, ease: [0.22, 0.75, 0.26, 1] },
+          { duration: motionDuration(0.6), ease: [0.22, 0.75, 0.26, 1] },
         )
       }
     })

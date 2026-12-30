@@ -29,11 +29,18 @@ export function exportErrorText(err, t) {
  * @param opts { projectId, documentId?, baselineId?, format, overrides?, template?, profile?, nativeSpreadsheet? }
  * @returns {Promise<{ filename, templateSource, templateVersion } | null>} Hata veya incelemede seçenekleri açık tutar.
  */
-export async function runDocumentExport({ projectId, nativeSpreadsheet, ...rest }, t, review) {
+export async function runDocumentExport(
+  { projectId, nativeSpreadsheet, ...rest },
+  t,
+  review,
+  onDownloadProgress,
+) {
   const html = rest.format === 'html'
   const win = html ? window.open('', '_blank') : null
   try {
-    const r = await exportDocumentWithProfile(projectId, rest)
+    const r = onDownloadProgress
+      ? await exportDocumentWithProfile(projectId, rest, { onDownloadProgress })
+      : await exportDocumentWithProfile(projectId, rest)
     if (html) {
       const text = withNoScriptCsp(await r.blob.text())
       const out = new Blob([text], { type: 'text/html;charset=utf-8' })

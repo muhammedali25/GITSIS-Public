@@ -1,4 +1,4 @@
-export const DEFAULT_MODERN_GLASS = { refraction: 100, blur: 12, sharpness: 30, transparency: 100 }
+export const DEFAULT_MODERN_GLASS = { refraction: 50, blur: 50, sharpness: 60, transparency: 60 }
 
 export function normalizeGlass(saved) {
   const valid = (value, fallback) =>
@@ -46,23 +46,28 @@ export const PATTERNS = [
   ['sis', 'Sis', 'Mist'],
   ['kesit', 'Kesit', 'Section'],
 ]
-export const patternOf = (key) => (PATTERNS.some(([value]) => value === key) ? key : 'kesit')
+export const patternOf = (key) => (PATTERNS.some(([value]) => value === key) ? key : 'ufuk')
 
 export function glassProperties(
   blur,
   sharpness = DEFAULT_MODERN_GLASS.sharpness,
   transparency = DEFAULT_MODERN_GLASS.transparency,
+  refraction = DEFAULT_MODERN_GLASS.refraction,
 ) {
   // Unblurred popup backgrounds need stronger contrast than the wallpaper.
   const clear = transparency / 100
   const opacity = (factor) =>
     String(Number((1 - clear * factor * (0.26 + 0.74 * Math.min(1, blur / 35))).toFixed(4)))
   return {
-    '--gx-card-blur': glassBlur(blur, 5, 12) + 'px',
+    '--gx-card-blur': glassBlur(blur, 1.65, 10) + 'px',
+    '--gx-pane-blur': glassBlur(blur, 5, 12) + 'px',
+    '--gx-refraction': String(refraction / 100),
+    '--gx-transparency': String(clear),
+    '--gx-clarity': String(0.26 + 0.74 * Math.min(1, blur / 35)),
     '--gx-rail-blur': glassBlur(blur, 3.6, 12) + 'px',
     '--gx-popup-blur': glassBlur(blur, 14, 24) + 'px',
-    '--gx-popup-light': opacity(0.38),
-    '--gx-popup-dark': opacity(0.39),
+    '--gx-popup-light': opacity(0.46),
+    '--gx-popup-dark': opacity(0.51),
     '--gx-peek-light': opacity(0.46),
     '--gx-peek-dark': opacity(0.51),
     '--gx-tint-light': String(1 - clear * 0.81),

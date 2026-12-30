@@ -1,4 +1,5 @@
-import { memo, useMemo } from 'react'
+import { memo, useMemo, useRef } from 'react'
+import '../../../styles/interactionDetails.css'
 import { useLang } from '../../../context/LanguageContext.jsx'
 import { SPEC_BOX } from '../WritingLayout.jsx'
 import {
@@ -80,17 +81,63 @@ function DocumentTraceMatrix({ placement, nodes, linkIndex, reqById, testById, f
     return { ...documentTraceMatrix(items, lang, placement), names }
   }, [nodes, linkIndex, reqById, testById, lang, placement])
   const title = traceMatrixTitle(lang)
+  const matrix = useRef(null)
+  const opposite = useMemo(() => {
+    if (!framed) return []
+    // Match the pair, not just a code which may occur in dozens of rows.
+    const pairs = new Map()
+    const indices = [[], []]
+    tables[0]?.rows.forEach(([from, to], i) => {
+      const key = JSON.stringify([from, to])
+      if (!pairs.has(key)) pairs.set(key, [])
+      pairs.get(key).push(i)
+    })
+    tables[1]?.rows.forEach(([to, from], i) => {
+      const peer = pairs.get(JSON.stringify([from, to]))?.pop()
+      if (peer != null) {
+        indices[0][peer] = i
+        indices[1][i] = peer
+      }
+    })
+    return indices
+  }, [framed, tables])
   const filled = tables.some(({ rows }) => rows.length > 0)
   if (!filled && (!placement.headingId || !note)) return null
   const pad = framed ? 'py-1.5 pr-4 leading-6 last:pr-0' : 'p-2'
-  const cell = (code) => (
+  const follow = (event, table, index, column) => {
+    const section = matrix.current
+    const target = section.querySelectorAll('table')[1 - table]?.tBodies[0]?.rows[index]
+    const button = target?.cells[1 - column]?.querySelector('button')
+    if (!button) return
+    section
+      .querySelectorAll('[data-trace-match]')
+      .forEach((row) => row.removeAttribute('data-trace-match'))
+    event.currentTarget.closest('tr').dataset.traceMatch = 'source'
+    target.dataset.traceMatch = 'target'
+    button.focus({ preventScroll: true })
+    button.scrollIntoView?.({ block: 'center', inline: 'nearest', behavior: 'instant' })
+  }
+  const cell = (code, table, index, column) => (
     <td className={pad}>
-      <span className="font-mono">{code}</span>
+      {index != null ? (
+        <button
+          type="button"
+          className="gx-trace-id ui-focus font-mono"
+          title={tables[1 - table].caption}
+          aria-label={code + ' · ' + tables[1 - table].caption}
+          onClick={(event) => follow(event, table, index, column)}
+        >
+          {code}
+        </button>
+      ) : (
+        <span className="font-mono">{code}</span>
+      )}
       {names.has(code) && ` ${names.get(code)}`}
     </td>
   )
   return (
     <section
+      ref={matrix}
       aria-label={title}
       className={
         framed
@@ -103,7 +150,7 @@ function DocumentTraceMatrix({ placement, nodes, linkIndex, reqById, testById, f
           {title}
         </h2>
       )}
-      {(filled ? tables : []).map(({ caption, headers, rows }) => (
+      {(filled ? tables : []).map(({ caption, headers, rows }, table) => (
         <table
           key={caption}
           className="w-full table-fixed border-collapse text-left [overflow-wrap:anywhere]"
@@ -121,15 +168,18 @@ function DocumentTraceMatrix({ placement, nodes, linkIndex, reqById, testById, f
             </tr>
           </thead>
           <tbody>
-            {rows.map(([from, to], i) => (
-              <tr
-                key={i}
-                className={`border-b border-ui-line ${framed ? 'align-top last:border-b-0' : ''}`}
-              >
-                {cell(from)}
-                {cell(to)}
-              </tr>
-            ))}
+            {rows.map(([from, to], i) => {
+              const target = opposite[table]?.[i]
+              return (
+                <tr
+                  key={JSON.stringify([i, from, to])}
+                  className={`border-b border-ui-line ${framed ? 'align-top last:border-b-0' : ''}`}
+                >
+                  {cell(from, table, target, 0)}
+                  {cell(to, table, target, 1)}
+                </tr>
+              )
+            })}
           </tbody>
         </table>
       ))}

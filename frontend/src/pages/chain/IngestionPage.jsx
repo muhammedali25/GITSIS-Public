@@ -17,6 +17,14 @@ import { useAuth } from '../../context/AuthContext.jsx'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { useProject } from '../../context/ProjectContext.jsx'
 import { EmptyState } from '../../components/ui/index.js'
+import {
+  IconUpload,
+  IconList,
+  IconEye,
+  IconCheckCircle,
+  IconCheck,
+} from '../../components/common/Icons.jsx'
+import '../../styles/interactionDetails.css'
 import * as chain from '../../services/chainService.js'
 import { listRuleSets } from '../../services/templateService.js'
 import PageBar from '../../components/common/PageBar.jsx'
@@ -39,6 +47,7 @@ import ResultStep from '../../components/chain/ingestion/ResultStep.jsx'
 import IngestionList from '../../components/chain/ingestion/IngestionList.jsx'
 
 const STEPS = ['source', 'triage', 'commit', 'result']
+const stepIcons = [IconUpload, IconList, IconEye, IconCheckCircle]
 
 /**
  * Sonuç adımından gidilen yer: kesinleşen belge (Yaz kipi) ya da aynı belgenin Tablosu. Müşteri
@@ -62,28 +71,44 @@ function Stepper({ step, t }) {
       aria-label={t('chain.ing.steps')}
       className="flex min-w-0 flex-wrap items-center gap-2 text-[13px] max-sm:order-last max-sm:basis-full"
     >
-      {STEPS.map((s, i) => (
-        <li
-          key={s}
-          aria-current={i === idx ? 'step' : undefined}
-          className={`relative flex items-center gap-1.5 ${i === idx ? 'font-bold text-ui-text' : 'text-ui-text-3'}`}
-        >
-          <span
-            className={`flex h-5 w-5 items-center justify-center rounded-full text-xs font-semibold ${
-              i < idx
-                ? 'bg-ui-ok text-ui-bg'
-                : i === idx
-                  ? 'bg-ui-accent text-ui-accent-fg'
-                  : 'bg-ui-surface-3 text-ui-text-2'
-            }`}
+      {STEPS.map((s, i) => {
+        const Icon = i < idx ? IconCheck : stepIcons[i]
+        return (
+          <li
+            key={s}
+            title={t(`chain.ing.step.${s}`)}
+            aria-current={i === idx ? 'step' : undefined}
+            className={`relative flex items-center gap-1.5 ${i === idx ? 'font-bold text-ui-text' : 'text-ui-text-3'}`}
           >
-            {i < idx ? '✓' : i + 1}
-          </span>
-          {/* Dar ekranda adımlar tek satıra sığsın diye yalnız bulunulan adımın adı görünür. */}
-          <span className={i === idx ? '' : 'max-sm:sr-only'}>{t(`chain.ing.step.${s}`)}</span>
-          {i < STEPS.length - 1 && <span aria-hidden="true" className="mx-1 h-px w-6 bg-ui-line" />}
-        </li>
-      ))}
+            <span
+              className={`flex h-5 w-5 items-center justify-center rounded-full text-xs font-semibold ${
+                i < idx
+                  ? 'bg-ui-ok text-ui-bg'
+                  : i === idx
+                    ? 'bg-ui-accent text-ui-accent-fg'
+                    : 'bg-ui-surface-3 text-ui-text-2'
+              }`}
+            >
+              <span
+                key={i === idx ? 'active' : 'idle'}
+                className="gx-import-step"
+                aria-hidden="true"
+              >
+                {i <= idx ? <Icon size={14} /> : i + 1}
+              </span>
+            </span>
+            {/* Dar ekranda adımlar tek satıra sığsın diye yalnız bulunulan adımın adı görünür. */}
+            <span className={i === idx ? '' : 'max-sm:sr-only'}>{t(`chain.ing.step.${s}`)}</span>
+            {i < STEPS.length - 1 && (
+              <span
+                aria-hidden="true"
+                className="gx-import-line mx-1 h-px w-6 bg-ui-line"
+                data-done={i < idx}
+              />
+            )}
+          </li>
+        )
+      })}
     </ol>
   )
 }

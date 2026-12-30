@@ -6,6 +6,7 @@
 //  * Yalniz secili sekme Tab ile odaklanir (roving tabindex); ok tuslari
 //    (Sol/Sag, Yukari/Asagi), Home/End sekmeler arasinda gezdirir ve secer.
 // ============================================================================
+import { motionDuration } from '../../utils/motionTempo.js'
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import '../../styles/motion-shell.css'
 
@@ -53,7 +54,7 @@ export function TabList({
     void panel.offsetWidth
     panel.classList.add(cls)
     clearTimeout(slideTimer.current)
-    slideTimer.current = setTimeout(() => panel.classList.remove(cls), 300)
+    slideTimer.current = setTimeout(() => panel.classList.remove(cls), motionDuration(300))
   }, [value, tabs, idPrefix])
   useEffect(() => () => clearTimeout(slideTimer.current), [])
   // Şerit taşıyorsa seçili sekme görünür yere gelir; sayfa düşeyde oynamaz.

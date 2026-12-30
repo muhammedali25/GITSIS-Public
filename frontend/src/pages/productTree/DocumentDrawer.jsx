@@ -2,6 +2,7 @@
 //  DocumentDrawer.jsx — Sağdan açılan, kalıcı olmayan (modal değil) belge çekmecesi. Belgeler
 //  kalemlere sürüklenerek ya da seçili kalemde "Bağla" ile bağlanır. Kapanınca odak açana döner.
 // ============================================================================
+import { motionDuration } from '../../utils/motionTempo.js'
 import { useEffect, useRef, useState } from 'react'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { Button, EmptyState, IconButton, Input } from '../../components/ui/index.js'
@@ -11,7 +12,7 @@ import { foldLoose } from '../../utils/search.js'
 import { DOCUMENT_MIME, quiet } from './listMoves.js'
 import '../../styles/motion-product-tree-panel.css'
 
-const EXIT_MS = 200
+const EXIT_MS = motionDuration(200)
 const FILTERS = ['all', 'unlinked', 'linked']
 
 function canAnimate() {

@@ -640,6 +640,7 @@ function DocumentDraft({
       open={open}
       onClose={busy ? () => {} : onClose}
       title={importFile ? labels.title : lang === 'tr' ? 'Yeni Doküman' : t('creation.document')}
+      fitChanges
       maxWidth="max-w-xl"
       persistent
       dirty={name.trim() !== startName || Boolean(cloudUrl.trim())}

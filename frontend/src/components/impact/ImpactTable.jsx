@@ -2,7 +2,9 @@
 //  ImpactTable.jsx — Belgeye göre gruplu tablo (12 §1 `groups.byDocument`): belge › bölüm, seviye,
 //  kod, başlık, neden, yol ve bayraklar. Yön rozeti her satırdadır (yukarı / aşağı / yanal).
 // ============================================================================
+import { useId, useState } from 'react'
 import { useLang } from '../../context/LanguageContext.jsx'
+import '../../styles/interactionDetails.css'
 import { Badge } from '../ui/index.js'
 import ImpactFlags from './ImpactFlags.jsx'
 import { groupByDocument, nodeTypeText, pathText, reasonSentence } from './impactUtils.js'
@@ -14,6 +16,9 @@ const DIR_GLYPH = { up: '↑', down: '↓', side: '↔' }
 function Row({ n, onOpen, projectId, renderCode }) {
   const { t, lang } = useLang()
   const hidden = t('ie.hiddenStep')
+  const [expanded, setExpanded] = useState(false)
+  const pathId = useId()
+  const path = pathText(n.path, hidden)
   const follow = useFollow(n)
   const canFollow = Boolean(projectId) && followable(n)
   return (
@@ -52,7 +57,20 @@ function Row({ n, onOpen, projectId, renderCode }) {
           {reasonSentence(n, lang) || '—'}
         </td>
         <td className="max-w-[220px] px-2 py-1.5 font-mono text-[11px] text-ui-text-3">
-          {pathText(n.path, hidden)}
+          {n.path?.length > 1 ? (
+            <button
+              type="button"
+              className="ui-focus flex items-start gap-1 rounded text-left text-ui-accent-soft-fg"
+              aria-expanded={expanded}
+              aria-controls={expanded ? pathId : undefined}
+              onClick={() => setExpanded((value) => !value)}
+            >
+              <span aria-hidden="true">{expanded ? '▾' : '▸'}</span>
+              <span>{path}</span>
+            </button>
+          ) : (
+            path
+          )}
         </td>
         <td className="px-2 py-1.5">
           <ImpactFlags node={n} />
@@ -70,6 +88,21 @@ function Row({ n, onOpen, projectId, renderCode }) {
         </td>
       </tr>
 
+      {expanded && n.path?.length > 1 && (
+        <tr id={pathId}>
+          <td colSpan={8} className="bg-ui-surface-2 px-3 py-2">
+            <ol className="gx-impact-route" aria-label={t('ie.col.path')}>
+              {n.path.map((step, index) => (
+                <li key={index} style={{ '--gx-stop': Math.min(index, 5) }}>
+                  <span className="font-mono">{pathText([step], hidden)}</span>
+                  {!step.redacted && step.title && <span>{step.title}</span>}
+                </li>
+              ))}
+            </ol>
+            {reasonSentence(n, lang) && <p className="mt-2">{reasonSentence(n, lang)}</p>}
+          </td>
+        </tr>
+      )}
       {canFollow && follow.open && (
         <tr data-testid={`impact-follow-row-${n.key}`}>
           <td colSpan={8} className="px-3 pb-2">

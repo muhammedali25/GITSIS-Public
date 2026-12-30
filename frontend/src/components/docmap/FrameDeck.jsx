@@ -1,3 +1,4 @@
+import { motionScale } from '../../utils/motionTempo.js'
 import { memo, useLayoutEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { prefersReducedMotion, subscribeMotion } from '../../utils/motion.js'
@@ -54,7 +55,7 @@ function startMove(root, group, closing, previewFold, onDirection, onEnd) {
   }
   const tick = (now) => {
     if (done) return
-    const elapsed = last == null ? 0 : now - last
+    const elapsed = last == null ? 0 : (now - last) / motionScale
     last = now
     position += closing ? elapsed : -elapsed
     if (closing ? position >= tracks.duration : position <= 0) return finish()

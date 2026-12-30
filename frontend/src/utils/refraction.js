@@ -9,12 +9,11 @@ let optics
 export const refracts = () =>
   themeTraits().glass &&
   supportsRefraction() &&
-  !prefersReducedMotion() &&
   !window.matchMedia?.(OPAQUE_GLASS_QUERY)?.matches &&
   document.documentElement.dataset.glass !== 'soft'
 
 export function applySelection(el) {
-  if (refracts()) optics?.apply(el, 'selection')
+  if (!prefersReducedMotion() && refracts()) optics?.apply(el, 'selection')
 }
 
 export function watchGlass() {

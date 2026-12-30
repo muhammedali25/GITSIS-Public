@@ -1,3 +1,4 @@
+import { motionDuration } from '../../../utils/motionTempo.js'
 import { prefersReducedMotion } from '../../../utils/motion.js'
 
 // Slide only intermediate lanes. The outside legs always meet the current
@@ -130,7 +131,7 @@ export function animateLayer(layer, duration, paint, finish) {
   }
   function tick(now) {
     clear()
-    const elapsed = Math.min(1, Math.max(0, (now - start) / duration))
+    const elapsed = Math.min(1, Math.max(0, (now - start) / motionDuration(duration)))
     if (elapsed === 1 || prefersReducedMotion()) {
       frame = null
       finish()

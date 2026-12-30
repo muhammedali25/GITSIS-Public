@@ -14,6 +14,8 @@ import Modal from '../common/Modal.jsx'
 import { useExportAccess, useExportMarking } from '../templates/ExportChoices.jsx'
 import ExportOptionsDialog from '../templates/ExportOptionsDialog.jsx'
 import RoundTripLoader from '../roundtrip/RoundTripLoader.jsx'
+import useTransferProgress from '../../hooks/useTransferProgress.js'
+import { formatPercent } from '../../utils/percent.js'
 import { runDocumentExport } from '../templates/exportRun.js'
 import { useSafeAuth } from '../../hooks/useSafeAuth.js'
 import { downloadBlockReason, downloadBlockText } from '../../utils/documentOwnership.js'
@@ -87,6 +89,7 @@ function DocumentExports({
           wordBlock && { ...wordBlock, pdf: wordBlock.pdf && hasPdf && !pdf.off },
         ) || undefined
   const [running, setBusy] = useState(false)
+  const transfer = useTransferProgress()
   const busy = running || pdf.busy
   const [dialog, setDialog] = useState(false)
   const [roundTrip, setRoundTrip] = useState(false)
@@ -198,6 +201,7 @@ function DocumentExports({
       return
     }
     setBusy(true)
+    const onDownloadProgress = transfer.begin()
     try {
       const source = spreadsheet
         ? { baselineId, nativeSpreadsheet: true, overrides: { lang } }
@@ -217,6 +221,7 @@ function DocumentExports({
               },
             }
           : undefined,
+        onDownloadProgress,
       )
     } finally {
       setBusy(false)
@@ -362,11 +367,30 @@ function DocumentExports({
               ? 'ui-focus inline-flex h-[26px] w-full items-center justify-center gap-1 rounded-md border border-ui-field bg-ui-surface px-2 text-xs font-semibold text-ui-text hover:bg-ui-surface-2'
               : ''
           }
-          buttonProps={{ 'data-testid': 'spec-export-toggle' }}
+          buttonProps={{
+            'data-testid': 'spec-export-toggle',
+            'aria-busy': busy || undefined,
+            style: { position: 'relative' },
+          }}
           trigger={
             <>
               <IconDownload size={15} />
               <span>{exportLabel}</span>
+              {running && transfer.progress != null && (
+                <span>{formatPercent(transfer.progress)}</span>
+              )}
+              {busy && (
+                <span
+                  className="gx-button-progress"
+                  aria-hidden="true"
+                  data-measured={(running && transfer.progress != null) || undefined}
+                  style={
+                    running && transfer.progress != null
+                      ? { '--gx-transferred': transfer.progress + '%' }
+                      : undefined
+                  }
+                />
+              )}
             </>
           }
         />

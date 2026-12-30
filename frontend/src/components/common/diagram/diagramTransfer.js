@@ -1,3 +1,4 @@
+import { motionDuration } from '../../../utils/motionTempo.js'
 import { DIAGRAM_ATTR, HEIGHT, WIDTH, encodeDiagram } from './diagramModel.js'
 import { diagramBounds } from './diagramCanvas.js'
 import { prefersReducedMotion } from '../../../utils/motion.js'
@@ -145,7 +146,7 @@ function fly(image, board, opening) {
     const frames = opening
       ? [frame(item, 0.95), { ...frame(board, 0.65), offset: 0.88 }, frame(board, 0)]
       : [frame(board, 0.95), { ...frame(item, 0.75), offset: 0.88 }, frame(item, 0)]
-    const duration = 430
+    const duration = motionDuration(430)
     animation = surface.animate(frames, { duration, easing: 'cubic-bezier(.2,.7,.25,1)' })
     animation.onfinish = clear
     animation.oncancel = clear
@@ -206,7 +207,7 @@ export function beginDiagramSave(model, viewport) {
           fly(image, board, false)
       })
     }
-    const timer = window.setTimeout(clear, 800)
+    const timer = window.setTimeout(clear, motionDuration(800))
     flights.set(image, clear)
     document.addEventListener('visibilitychange', clear)
     window.addEventListener('scroll', clear, true)

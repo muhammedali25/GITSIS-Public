@@ -1,3 +1,4 @@
+import { motionDuration } from '../../utils/motionTempo.js'
 import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { animate as tween } from 'motion/mini'
 import { translate } from '../../i18n/translate.js'
@@ -23,8 +24,8 @@ function useConversionMotion(mode) {
     const ease = [0.22, 0.7, 0.35, 1]
     const bar = node.querySelector('.qa-expected-bar')
     const marks = Array.from(node.querySelectorAll('.qa-limit-gap, .qa-unit-delta'))
-    const sweep = tween(bar, { transform: ['scaleX(0)', 'scaleX(1)'] }, { duration: 0.6, ease })
-    const reveal = tween(marks, { opacity: [0, 1] }, { duration: 0.26, delay: 0.38, ease })
+    const sweep = tween(bar, { transform: ['scaleX(0)', 'scaleX(1)'] }, { duration: motionDuration(0.6), ease })
+    const reveal = tween(marks, { opacity: [0, 1] }, { duration: motionDuration(0.26), delay: motionDuration(0.38), ease })
     let active = true
     function stop() {
       if (!active) return

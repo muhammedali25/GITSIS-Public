@@ -1,3 +1,4 @@
+import { motionDuration } from './motionTempo.js'
 import { flushSync } from 'react-dom'
 import { prefersReducedMotion, subscribeMotion } from './motion.js'
 
@@ -72,7 +73,7 @@ export function bridge(from, to, kind = 'page', duration = 320) {
         { transform: position(to), opacity: 0 },
       ],
       {
-        duration,
+        duration: motionDuration(duration),
         easing:
           kind === 'bin'
             ? 'cubic-bezier(.35,.05,.3,1)'
@@ -210,7 +211,7 @@ export function revealTheme(event, apply) {
           {
             id: 'gx-theme-wave',
             pseudoElement: '::view-transition-new(root)',
-            duration: fade || 720,
+            duration: motionDuration(fade || 720),
             easing: 'cubic-bezier(0.36, 0.08, 0.22, 1)',
           },
         )
@@ -257,8 +258,8 @@ function showArrival(heading, previous, command) {
   if (command?.rect && performance.now() - command.time < 700) {
     const stop = bridge(command.rect, destination, 'command', 420)
     const settle = heading.animate([{ opacity: 0.5 }, { opacity: 1 }], {
-      duration: 330,
-      delay: 120,
+      duration: motionDuration(330),
+      delay: motionDuration(120),
       fill: 'backwards',
     })
     const unsubscribe = interruptOnMotionChange(() => settle.cancel())
@@ -287,7 +288,7 @@ function showArrival(heading, previous, command) {
       { opacity: 1, offset: 0.68 },
       { opacity: 0, transform: 'translateY(-3px)' },
     ],
-    { duration: 1150 },
+    { duration: motionDuration(1150) },
   )
   const stop = () => {
     unsubscribe()

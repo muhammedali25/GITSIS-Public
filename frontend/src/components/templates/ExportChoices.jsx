@@ -28,10 +28,15 @@ export function exportPath(projectId, opts, { cover = true, toc = true, content 
 }
 
 /** Dosyayı alır, kaydetmez. `losses`: boş nesne eksik yok, null rapor yok demektir. */
-export async function fetchExport(projectId, opts, { signal, name, ...flags } = {}) {
+export async function fetchExport(
+  projectId,
+  opts,
+  { signal, name, onDownloadProgress, ...flags } = {},
+) {
   const file = await downloadFile(exportPath(projectId, opts, flags), {
     fallbackName: name || `Doküman.${extensionOf(opts.format)}`,
     ...(signal && { signal }),
+    ...(onDownloadProgress && { onDownloadProgress }),
   })
   return {
     ...file,
@@ -58,9 +63,9 @@ export function exportFailureText(err, t, format) {
 }
 
 /** İşaretli PDF'i indirir. `off`: PDF hizmeti kapalı, ekran başka yol gösterir. */
-export async function savePdf(projectId, opts, t) {
+export async function savePdf(projectId, opts, t, onDownloadProgress) {
   try {
-    const file = await fetchExport(projectId, { ...opts, format: 'pdf' })
+    const file = await fetchExport(projectId, { ...opts, format: 'pdf' }, { onDownloadProgress })
     saveBlob(file.blob, file.filename)
     emitNotice('spec.export.pdfDone', 'success', { file: file.filename })
     if (file.losses && Object.keys(file.losses).length)

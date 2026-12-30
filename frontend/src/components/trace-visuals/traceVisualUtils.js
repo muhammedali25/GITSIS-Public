@@ -3,6 +3,7 @@
 //  Bağ durumu (12), zincir bulma (11), ısı düzeyi (13), Sankey yerleşimi (18), boşluk
 //  düğümü biçemi (20), bırakma parıltısı (15).
 // ============================================================================
+import { motionDuration } from '../../utils/motionTempo.js'
 import { useCallback } from 'react'
 import { useLangOptional } from '../../context/LanguageContext.jsx'
 import { STRINGS } from '../../i18n/translations.js'
@@ -128,7 +129,7 @@ export function sankeyLayout(flows, { width = 520, height = 260, nodeW = 10, gap
  */
 export const DROP_GLOW_STYLE = {
   boxShadow: '0 0 0 2px rgb(var(--ui-accent)), 0 0 12px 2px rgb(var(--ui-accent) / 0.45)',
-  transition: 'box-shadow 120ms ease-out',
+  transition: 'box-shadow ' + motionDuration(120) + 'ms ease-out',
 }
 
 /** t(key, vars): bağlam yoksa (sağlayıcı dışı) TR tablosuna düşer. */

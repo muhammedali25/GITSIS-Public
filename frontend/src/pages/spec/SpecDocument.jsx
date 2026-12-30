@@ -5953,6 +5953,7 @@ function DocumentWorkspace({ onNavigate }) {
             ) : (
               <SplitPane
                 side={focusMode ? null : panel}
+                dockable={panel?.type === ItemReviewPanel || panel?.type === NodePanel}
                 overlayBelow={PANEL_OVERLAY_BELOW}
                 width={panelWidth}
                 onWidthChange={setPanelWidth}

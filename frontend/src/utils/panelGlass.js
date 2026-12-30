@@ -1,17 +1,29 @@
 // Tables and small controls use the material of their parent. Only visible
 // top-level surfaces receive an individual filter; offscreen ones release it.
 // The expanding rail & brand use one continuous CSS backdrop.
-const frame =
-  '.gx-topbar > .gx-bar-brand, .gx-topbar > .gx-bar-actions, .gx-subnav, .gx-group, .gx-map-navigation, .gx-projects > header > div'
-const pane = '.card:not(.mx-table-card,.dm-card,.sticky,.absolute,.gx-map-page *,.gx-page-notes *)'
+import { panelMapSize } from './glassLens.js'
+const frame = [
+  '.gp-settings-layout .gp-rail, .gx-topbar > .gx-bar-actions, .gx-subnav, .gx-group',
+  '.gx-projects > header > div, .gx-admin-tools, .gx-doc-table-tools, .gx-doc-summary',
+  '.gx-document-tools, .gx-document-identity, .gx-review-actions, .gx-map-actions',
+  '.gx-map-navigation, .gx-map-zoom:not(.gx-map-navigation *), .ap-archive-banner',
+  '.gx-document-dock > :is([data-dock-slot], button.bg-ui-surface), .gx-editor-bar [data-testid=doc-mode-switch]',
+].join(', ')
+const pane =
+  ':is(.card,.gx-panel-section):not(.mx-table-card,.dm-card,.sticky,.absolute,.gx-map-page *,.gx-page-notes *)'
 // Map surfaces are not generic cards. Their common size lets them use the same
 // optical map while each element samples its own backdrop.
 const mapSurface = [
   '.dm-canvas :is(.dm-node > .dm-card, .dm-deck-face, .dm-note)',
   '.pt-canvas .pt-node:not([data-ghost]) .pt-card',
 ].join(', ')
-const overlay =
-  '[role=menu], [role=dialog].card, .ui-glass-float, .gx-palette-bar, .gx-palette-body, .gx-toast'
+const overlay = [
+  '[role=menu], [role=dialog].card, .ui-glass-float, .gx-palette-bar, .gx-palette-body, .gx-toast',
+  '.gp-dialog, .gx-help-sheet, .gx-shelf-list, .gx-split-side, .pt-side, .dm-sheet, .dm-impact',
+  '.dm-pop, .ep-selection-tools, .diagram-inline-tools, .gx-office-info, .vmg-dialog',
+  ':is(.absolute,.fixed):is(.bg-ui-surface,.bg-white):is(.shadow-e2,.shadow-e3,.shadow-lg,.shadow-xl,.shadow-2xl):not(button,.gx-map-mini,.gx-map-zoom,[role=alert])',
+  ':is([role=listbox],[role=dialog]):is(.bg-ui-surface,.bg-white)',
+].join(', ')
 const priority = '[data-glass-preview], ' + overlay
 const selector =
   mapSurface +
@@ -24,7 +36,7 @@ const selector =
   pane +
   ')'
 // Keep the pixel budget while giving visible toolbars precedence over small cards.
-const maxSurfaces = 18
+const maxSurfaces = 12
 
 export function watchPanelGlass(optics) {
   if (!optics.supported || !('IntersectionObserver' in window) || !('ResizeObserver' in window))
@@ -67,6 +79,7 @@ export function watchPanelGlass(optics) {
       return
     }
     const targets = new Map()
+    const budget = Math.min(2520000, Math.max(1580000, window.innerWidth * window.innerHeight))
     const textures = new Set()
     let pixels = 0
     let slots = 0
@@ -84,6 +97,7 @@ export function watchPanelGlass(optics) {
       if (
         !el.isConnected ||
         el.closest('[hidden]') ||
+        (el.matches('.gx-split-side, .pt-side') && el.querySelector('.fixed')) ||
         (!el.matches(priority) &&
           (el.classList.contains('fixed') ||
             el.closest('.card.fixed') ||
@@ -93,17 +107,19 @@ export function watchPanelGlass(optics) {
         continue
       const width = el.offsetWidth
       const height = el.offsetHeight
-      const area = width * height
-      if (!area || width < 32 || height < 24 || area > 940000) continue
+      if (width < 32 || height < 24 || height > Math.max(2400, 2 * window.innerHeight)) continue
+      const { w, h } = panelMapSize(width, height)
+      const area = 2 * w * h
+      const cost = w * h <= 12000 ? 0.5 : 1
       const radius = parseFloat(getComputedStyle(el).borderTopLeftRadius) || 16
       const key = el.matches(mapSurface) ? [width, height, radius].join('/') : null
       if (!key || !textures.has(key)) {
-        if (slots >= maxSurfaces || area + pixels > 1580000) {
+        if (slots + cost > maxSurfaces || area + pixels > budget) {
           atLimit = true
           continue
         }
         if (key) textures.add(key)
-        slots++
+        slots += cost
         pixels += area
       }
       targets.set(el, { width, height, radius, key })

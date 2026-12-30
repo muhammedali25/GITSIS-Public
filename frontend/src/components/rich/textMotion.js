@@ -1,3 +1,4 @@
+import { motionDuration } from '../../utils/motionTempo.js'
 import { useCallback, useLayoutEffect, useRef } from 'react'
 import { prefersReducedMotion, subscribeMotion } from '../../utils/motion.js'
 import './text-motion.css'
@@ -182,7 +183,7 @@ export function useFormatFlash(editor, disabled) {
         document.removeEventListener('selectionchange', changed)
         root.removeEventListener('pointerdown', clear, true)
       }
-      timer = setTimeout(clear, 820)
+      timer = setTimeout(clear, motionDuration(820))
     })
   }, [editor, disabled])
   return { layer, flash }

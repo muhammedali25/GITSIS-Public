@@ -1,3 +1,4 @@
+import { motionDuration } from '../../utils/motionTempo.js'
 import { createContext, useContext, useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useApp } from '../../context/AppContext.jsx'
@@ -127,7 +128,7 @@ export function useRunSuccess() {
       setReceipt(null)
       return
     }
-    const timer = setTimeout(() => setReceipt(null), 3100)
+    const timer = setTimeout(() => setReceipt(null), motionDuration(3100))
     return () => clearTimeout(timer)
   }, [receipt, success])
   return {

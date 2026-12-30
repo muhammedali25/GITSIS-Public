@@ -22,6 +22,8 @@ export function useFilterFold(until = 'sm') {
 export default function FilterFoldButton({
   fold,
   count = 0,
+  summary,
+  hint,
   className = '',
   testId = 'filter-fold',
 }) {
@@ -32,11 +34,13 @@ export default function FilterFoldButton({
       aria-expanded={fold.open}
       aria-controls={fold.id}
       data-testid={testId}
-      data-icon-only=""
+      title={hint}
+      data-icon-only={summary ? undefined : ''}
       className={`${TOGGLE[fold.until]} ${className}`}
     >
       <IconFilter size={16} />
       {t('filt.button')}
+      {summary}
       {count > 0 && (
         <span
           className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-ui-accent px-1 text-xs font-bold tabular-nums text-ui-accent-fg"

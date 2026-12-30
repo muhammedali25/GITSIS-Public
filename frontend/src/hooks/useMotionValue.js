@@ -1,3 +1,4 @@
+import { motionDuration } from '../utils/motionTempo.js'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { motionLimited, subscribeMotion } from '../utils/motion.js'
 
@@ -44,7 +45,7 @@ export function useMotionValue(node, value, duration = 260) {
     const start = performance.now()
     let frame
     const draw = (now) => {
-      const t = Math.min(1, Math.max(0, (now - start) / duration))
+      const t = Math.min(1, Math.max(0, (now - start) / motionDuration(duration)))
       const next = t === 1 ? value : from + (value - from) * (1 - (1 - t) ** 3)
       current.current = next
       setShown(next)

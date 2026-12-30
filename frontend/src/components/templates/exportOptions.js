@@ -26,10 +26,11 @@ export function plainOverrides(include, language, testsDenied) {
   return changes
 }
 
-export async function runOptionsExport(opts, page, t, review) {
+export async function runOptionsExport(opts, page, t, review, onDownloadProgress) {
   return runDocumentExport(
     page ? { ...opts, overrides: { ...opts.overrides, ...page } } : opts,
     t,
     review,
+    onDownloadProgress,
   )
 }

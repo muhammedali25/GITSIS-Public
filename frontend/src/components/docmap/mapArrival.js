@@ -1,3 +1,4 @@
+import { motionDuration } from '../../utils/motionTempo.js'
 import { prefersReducedMotion } from '../../utils/motion.js'
 
 // Only an opaque, single-use handle crosses the router. No DTO, reader or document
@@ -95,6 +96,6 @@ export function animateArrival(card, entry, zoom) {
       },
       { transform: 'none' },
     ],
-    { duration: 200, easing: 'cubic-bezier(.2,.75,.25,1)' },
+    { duration: motionDuration(200), easing: 'cubic-bezier(.2,.75,.25,1)' },
   )
 }

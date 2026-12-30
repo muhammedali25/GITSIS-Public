@@ -1,3 +1,4 @@
+import { motionDuration } from '../../utils/motionTempo.js'
 // ============================================================================
 //  Ring.jsx — küçük halka göstergesi (ilerleme / puan). Saf SVG; hareket
 //  `prefers-reduced-motion` altında kapanır (index.css .gx-draw). Anlam metinle de verilir (renk tek başına değil).
@@ -34,7 +35,7 @@ export default function Ring({
           strokeLinecap="round"
           stroke={`rgb(var(--ui-${tone}))`}
           strokeDasharray={`${pct} 100`}
-          style={{ transition: 'stroke-dasharray 400ms ease-out' }}
+          style={{ transition: 'stroke-dasharray ' + motionDuration(400) + 'ms ease-out' }}
         />
       </svg>
       {children != null && (

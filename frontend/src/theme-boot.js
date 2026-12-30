@@ -11,7 +11,7 @@
   }
   const mode = saved('gitsis_theme')
   const dark =
-    mode === 'system'
+    mode !== 'light' && mode !== 'dark'
       ? (window.matchMedia?.('(prefers-color-scheme: dark)')?.matches ?? true)
       : mode !== 'light'
   root.classList.toggle('dark', dark)
@@ -23,7 +23,7 @@
     root.dataset.pattern =
       ['ufuk', 'ipek', 'kutup', 'yorunge', 'kanyon', 'tepeler', 'sis', 'kesit'].find(
         (p) => JSON.stringify(p) === key,
-      ) ?? 'kesit'
+      ) ?? 'ufuk'
   } else delete root.dataset.pattern
   // Biçim dosyası gelene kadar boş pencere de aynı renkte kalır.
   const scheme = document.createElement('meta')

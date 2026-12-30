@@ -201,16 +201,16 @@ export const PAGE_ICONS = {
   import: IconUpload,
   'link-workbench': IconLink,
   'interface-management': themed(IconLink, G.IconTransfer),
-  review: themed(IconCheckCircle, modernGlyphs.me),
+  review: themed(IconCheckCircle, modernGlyphs['work-packages']),
   notifications: IconBell,
-  'change-requests': themed(IconEdit, G.IconDocPen),
+  'change-requests': themed(IconEdit, modernGlyphs.changes),
   outputs: IconDownload,
   snapshots: themed(IconLayers, G.IconDocLock),
   'link-matrix': IconMatrix,
   dashboard: IconDashboard,
   dashboards: themed(IconDashboard, G.IconColumns),
-  metrics: IconTarget,
-  'scheduled-reports': themed(IconHistory, G.IconCalendarClock),
+  metrics: themed(IconTarget, modernGlyphs.time),
+  'scheduled-reports': themed(IconHistory, modernGlyphs.reports),
 }
 
 /** İçe aktar merkezinin akışları (utils/importSniff.js IMPORT_FLOWS). */
@@ -237,10 +237,10 @@ export const ADMIN_ICONS = {
   ldap: themed(IconShield, G.IconTree),
   smtp: themed(IconKey, IconSend),
   policy: themed(IconShield, IconLock),
-  retention: themed(IconHistory, G.IconCalendarClock),
+  retention: themed(IconHistory, modernGlyphs.calendar),
   templates: themed(IconList, G.IconDocTemplate),
   integrations: IconLink,
-  status: IconCheckCircle,
+  status: themed(IconCheckCircle, modernGlyphs.process),
   backup: IconDownload,
   account: themed(IconKey, IconUser),
 }

@@ -1,3 +1,4 @@
+import { motionDuration } from '../../utils/motionTempo.js'
 import { useLayoutEffect, useRef } from 'react'
 import { animate } from 'motion/mini'
 import { glide } from '../../utils/glassMotion.js'
@@ -49,7 +50,11 @@ function tween(effects, nodes, frames, options) {
   const target = pending
     ? Object.fromEntries(Object.entries(frames).map(([key, pair]) => [key, pair[1]]))
     : frames
-  const player = animate(elements, target, pending ? { ...options, delay: 0 } : options)
+  const player = animate(elements, target, {
+    ...options,
+    duration: motionDuration(options.duration),
+    delay: pending || !options.delay ? 0 : (i, count) => motionDuration(options.delay(i, count)),
+  })
   if (!group) first.setAttribute('data-moving', '')
   const finish = () => {
     if (effects.get(first)?.player !== player) return

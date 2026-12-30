@@ -1,3 +1,4 @@
+import { motionDuration } from '../../utils/motionTempo.js'
 import { Component } from 'react'
 import { flyMarker, motionOff, visibleBox } from '../spec/liveEffects.js'
 import './discussionEffects.css'
@@ -75,7 +76,7 @@ export default class ResolutionMotion extends Component {
       'rgb(var(--ui-ok))',
       clear,
     )
-    const timer = setTimeout(clear, 850)
+    const timer = setTimeout(clear, motionDuration(850))
     this.resolvedId = snapshot.id
     this.clear = clear
     if (destination) {

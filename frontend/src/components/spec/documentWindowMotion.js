@@ -1,3 +1,4 @@
+import { motionDuration } from '../../utils/motionTempo.js'
 import { animate } from 'motion/mini'
 import { visibleRect } from '../../utils/navigationMotion.js'
 import { themeTraits } from '../../utils/themeTraits.js'
@@ -186,7 +187,7 @@ export function animateDocumentWindow(host, header, area, anchor, dock, leaving,
 
   // Motion mini plays forwards. Mirror both time and easing on the way back
   // so the title, clipping and handoff follow exactly the same trajectory.
-  const duration = anchor.preview ? 420 : dock ? 540 : 580
+  const duration = motionDuration(anchor.preview ? 420 : dock ? 540 : 580)
   const ease = leaving ? [0.4, 0, 0.28, 1] : [0.24, 0, 0.22, 1]
   const paintEase = leaving ? [1 - ease[2], 0, 1 - ease[0], 1] : ease
   const timing = {

@@ -1,3 +1,4 @@
+import { motionDuration } from '../../utils/motionTempo.js'
 import { prefersReducedMotion, subscribeMotion } from '../../utils/motion.js'
 import './liveEffects.css'
 
@@ -72,7 +73,7 @@ export function flyMarker(source, destination, shape, color, onInterrupt) {
     onInterrupt?.()
   }
   const unsubscribe = onMotionStop(interrupt)
-  const timer = setTimeout(remove, 700)
+  const timer = setTimeout(remove, motionDuration(700))
   marker.addEventListener('animationend', remove)
   marker.addEventListener('animationcancel', interrupt)
   window.addEventListener('scroll', interrupt, true)

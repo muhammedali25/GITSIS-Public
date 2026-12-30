@@ -1,3 +1,4 @@
+import { motionDuration } from '../../utils/motionTempo.js'
 import { retryGlass } from '../../utils/refraction.js'
 import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import SettingsRail from './SettingsRail.jsx'
@@ -156,7 +157,7 @@ function Movement({ en }) {
                   data-playing={preview < 0 && !system && !limited && !reduced}
                 >
                   {[50, 95, 72].map((n, i) => (
-                    <i key={n} style={{ height: n + '%', animationDelay: i * 50 + 'ms' }} />
+                    <i key={n} style={{ height: n + '%', animationDelay: i * motionDuration(50) + 'ms' }} />
                   ))}
                 </span>
                 <span>{reduced ? (en ? 'Reduced' : 'Azaltılmış') : 'Normal'}</span>

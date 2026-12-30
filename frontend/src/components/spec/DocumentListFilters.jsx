@@ -4,6 +4,7 @@
 //  gruplama kişinin tercihidir. Saf yardımcılar (süzme, seçenekler, çerçeve grupları) da buradadır.
 // ============================================================================
 import { useLang } from '../../context/LanguageContext.jsx'
+import '../../styles/interactionDetails.css'
 import { Button, SearchInput, Select } from '../ui/index.js'
 import FilterFoldButton, { useFilterFold } from '../common/FilterFold.jsx'
 import { frameMembers } from '../docmap/mapTools.js'
@@ -127,9 +128,13 @@ export default function DocumentListFilters({
     const key = row.cloudUrl ? 'cloud' : stageOf(row)
     totals.set(key, (totals.get(key) || 0) + 1)
   }
-  const fold = useFilterFold()
+  const fold = useFilterFold('md')
   const set = (key) => (e) => onChange({ ...filter, [key]: e.target.value })
   const picked = activeFilterCount({ ...filter, q: '' })
+  const chosen = ['status', 'type', 'assignee']
+    .map((key) => filter[key] && options[key].find((o) => o.value === filter[key])?.label)
+    .filter(Boolean)
+    .join(' · ')
   const box = (key, label, all, testId) => (
     <Select
       className="sm:w-[9.75rem]"
@@ -188,8 +193,25 @@ export default function DocumentListFilters({
         aria-label={t('spec.list.search')}
         data-testid="doc-list-search"
       />
-      <FilterFoldButton fold={fold} count={picked} testId="doc-list-fold" />
-      <div id={fold.id} className={`grid w-full gap-2 sm:contents ${fold.className}`}>
+      <FilterFoldButton
+        fold={fold}
+        count={picked}
+        testId="doc-list-fold"
+        className="gx-filter-pill"
+        hint={chosen || undefined}
+        summary={
+          !fold.open && picked > 0 ? (
+            <span key={chosen} className="gx-filter-result">
+              {rows.length} {lang === 'en' ? 'results' : 'sonuç'}
+              <span className="sr-only">{' · ' + chosen}</span>
+            </span>
+          ) : null
+        }
+      />
+      <div
+        id={fold.id}
+        className={`gx-filter-unfold grid w-full gap-2 sm:grid-cols-3 md:contents ${fold.className}`}
+      >
         {boxes}
       </div>
       {clear}

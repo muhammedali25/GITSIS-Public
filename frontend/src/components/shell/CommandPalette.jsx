@@ -1,4 +1,5 @@
 // Ctrl/⌘ K — komut paleti ve genel arama.
+import { motionDuration } from '../../utils/motionTempo.js'
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { canMove, easeOut, rememberCommand } from '../../utils/navigationMotion.js'
@@ -129,8 +130,8 @@ function useResultMotion(listRef, entries) {
           { transform: 'none', opacity: 1 },
         ],
         {
-          duration: entering ? 270 : 295,
-          delay: entering && !before ? (i * 120) / changes.length : 0,
+          duration: motionDuration(entering ? 270 : 295),
+          delay: entering && !before ? (i * motionDuration(120)) / changes.length : 0,
           easing: easeOut,
           fill: 'backwards',
         },

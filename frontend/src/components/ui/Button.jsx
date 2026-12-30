@@ -4,6 +4,7 @@
 //  düğme bulunur; sayfa içindeki ana iş vurguludur. Simge düğmesi `label` ister.
 // ============================================================================
 import { forwardRef } from 'react'
+import { formatPercent } from '../../utils/percent.js'
 import ActionMark from './ActionMark.jsx'
 import Tooltip from './Tooltip.jsx'
 
@@ -29,6 +30,7 @@ export const Button = forwardRef(function Button(
     variant = 'secondary',
     size = 'md',
     loading = false,
+    progress,
     actionIcon,
     actionState = 'idle',
     className = '',
@@ -38,6 +40,8 @@ export const Button = forwardRef(function Button(
   ref,
 ) {
   const busy = loading || actionState === 'pending'
+  const measured = busy && Number.isFinite(progress)
+  const percent = measured ? Math.min(100, Math.max(0, Math.round(progress))) : null
   const state = busy ? 'pending' : actionState
   return (
     <button
@@ -51,7 +55,15 @@ export const Button = forwardRef(function Button(
     >
       {actionIcon && <ActionMark state={state}>{actionIcon}</ActionMark>}
       {children}
-      {busy && !actionIcon && <span aria-hidden="true" className="gx-button-progress" />}
+      {measured && <span className="tabular-nums">{formatPercent(percent)}</span>}
+      {busy && !actionIcon && (
+        <span
+          aria-hidden="true"
+          className="gx-button-progress"
+          data-measured={measured || undefined}
+          style={measured ? { '--gx-transferred': percent + '%' } : undefined}
+        />
+      )}
     </button>
   )
 })

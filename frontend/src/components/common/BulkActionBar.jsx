@@ -20,6 +20,7 @@ import {
 import ContextActions from '../ui/ContextActions.jsx'
 import { Button, IconButton } from '../ui/index.js'
 import '../../styles/motion-lists.css'
+import '../../styles/interactionDetails.css'
 import { useLang } from '../../context/LanguageContext.jsx'
 
 export default function BulkActionBar({
@@ -91,7 +92,12 @@ export default function BulkActionBar({
       }
     >
       <div className="min-w-0 text-[13px]">
-        <div className="overflow-hidden font-semibold text-ui-text">
+        <div className="flex items-center gap-1.5 overflow-hidden font-semibold text-ui-text">
+          <span className="gx-selection-stack" aria-hidden="true">
+            <i />
+            {count > 2 && <i />}
+            <i key={count} />
+          </span>
           <span key={count} className="ml-roll">
             {t('bulk.selected', { count })}
           </span>

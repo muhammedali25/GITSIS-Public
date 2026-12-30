@@ -12,6 +12,7 @@ import { saveBlob } from '../../utils/download.js'
 import { emitNotice } from '../../utils/notify.js'
 import Modal from '../common/Modal.jsx'
 import { exportFailureText, exportPath, fetchExport } from '../templates/ExportChoices.jsx'
+import useTransferProgress from '../../hooks/useTransferProgress.js'
 import { Button } from '../ui/index.js'
 
 const FIXED = ['id', 'text']
@@ -35,6 +36,7 @@ function ExcelOptions({ projectId, doc, onClose }) {
   const [retry, setRetry] = useState(0)
   const [hidden, setHidden] = useState([])
   const [busy, setBusy] = useState(false)
+  const transfer = useTransferProgress()
 
   const rows = count(info?.requirements) + count(info?.tests)
   const contentRows = count(info?.contentRows)
@@ -72,7 +74,7 @@ function ExcelOptions({ projectId, doc, onClose }) {
         hidden.length
           ? { ...request, overrides: { ...request.overrides, columns: picked } }
           : request,
-        { content, name: documentFileName(doc, 'xlsx') },
+        { content, name: documentFileName(doc, 'xlsx'), onDownloadProgress: transfer.begin() },
       )
       saveBlob(blob, filename)
       emitNotice('spec.export.xlsxDone', 'success', { file: filename })
@@ -95,6 +97,7 @@ function ExcelOptions({ projectId, doc, onClose }) {
           <Button
             variant="primary"
             loading={busy}
+            progress={transfer.progress}
             disabled={loading || Boolean(failed) || !total}
             aria-describedby={reason ? reasonId : undefined}
             onClick={run}

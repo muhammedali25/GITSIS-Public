@@ -3,6 +3,7 @@
 //  Öbür temalarda hiçbir şey yapmaz: her işlev önce themeTraits().glass değerine bakar.
 //  Cam biçimini ölçüsüyle, içerik dönüşümle değiştirir; tıklamayı ve klavyeyi bekletmez.
 // ============================================================================
+import { motionDuration } from './motionTempo.js'
 import { useCallback, useLayoutEffect } from 'react'
 import { canMove } from './navigationMotion.js'
 import { applySelection, refracts } from './refraction.js'
@@ -41,8 +42,8 @@ export function liftLens(box) {
   Object.assign(el.style, frame())
   document.body.append(el)
   applySelection(el)
-  el.animate([frame(0, 0.9, 0.76), frame()], { duration: 220, easing: spring() })
-  el.animate([{ opacity: 0 }, { opacity: 1 }], 90)
+  el.animate([frame(0, 0.9, 0.76), frame()], { duration: motionDuration(220), easing: spring() })
+  el.animate([{ opacity: 0 }, { opacity: 1 }], motionDuration(90))
   const remove = () => {
     el.remove()
   }
@@ -58,8 +59,8 @@ export function liftLens(box) {
       Object.assign(el.style, frame(next, 1 + pull, 1 - pull * 0.22))
     },
     drop() {
-      el.animate([frame(x), frame(x, 0.9, 0.74)], { duration: 150, fill: 'forwards' })
-      const end = el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 150, fill: 'forwards' })
+      el.animate([frame(x), frame(x, 0.9, 0.74)], { duration: motionDuration(150), fill: 'forwards' })
+      const end = el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: motionDuration(150), fill: 'forwards' })
       end.onfinish = end.oncancel = remove
     },
   }
@@ -72,14 +73,14 @@ export function glide(from, to, target) {
     const lens = liftLens(to)
     const shift = from.left + from.width / 2 - to.left - to.width / 2
     const start = from.width / to.width
-    target.animate([{ opacity: 0 }, { opacity: 0, offset: 0.6 }, { opacity: 1 }], 240)
+    target.animate([{ opacity: 0 }, { opacity: 0, offset: 0.6 }, { opacity: 1 }], motionDuration(240))
     const run = lens.el.animate(
       [
         lens.frame(shift, start, 0.9),
         { ...lens.frame(shift * 0.45, start * 0.6 + 0.62, 0.84), offset: 0.35 },
         lens.frame(),
       ],
-      { duration: 287, easing: spring('--ui-spring-soft') },
+      { duration: motionDuration(287), easing: spring('--ui-spring-soft') },
     )
     run.onfinish = () => lens.drop()
     run.oncancel = lens.remove
@@ -92,7 +93,7 @@ export function glide(from, to, target) {
       { scale: '1.06 0.84', offset: 0.3 },
       { transform: 'none', scale: '1 1' },
     ],
-    { duration: 287, easing: spring() },
+    { duration: motionDuration(287), easing: spring() },
   )
 }
 
@@ -106,7 +107,7 @@ export function arrive(main) {
   if (main.querySelector(':scope > :is([data-window-flight], .gx-window-map[inert])')) return
   for (const child of main.children)
     child.animate?.([{ transform: 'translateY(6px)' }, { transform: 'none' }], {
-      duration: 220,
+      duration: motionDuration(220),
       easing: 'cubic-bezier(0.2, 0, 0, 1)',
     })
 }
@@ -149,10 +150,10 @@ function leave(node) {
   const toast = copy.classList.contains('gx-toast')
   // Menü düğmesine geri küçülür; cam ve yazı birlikte, son anda solar; boş kutu kalmaz.
   if (!toast) {
-    const shrink = { duration: 220, easing: 'cubic-bezier(0.5, 0, 0.75, 0.4)', fill: 'forwards' }
+    const shrink = { duration: motionDuration(220), easing: 'cubic-bezier(0.5, 0, 0.75, 0.4)', fill: 'forwards' }
     for (const row of copy.children)
-      row.animate([{ opacity: 1 }, { opacity: 0 }], { delay: 90, duration: 130, fill: 'forwards' })
-    copy.animate([{ opacity: 1 }, { opacity: 0 }], { delay: 130, duration: 90, fill: 'forwards' })
+      row.animate([{ opacity: 1 }, { opacity: 0 }], { delay: motionDuration(90), duration: motionDuration(130), fill: 'forwards' })
+    copy.animate([{ opacity: 1 }, { opacity: 0 }], { delay: motionDuration(130), duration: motionDuration(90), fill: 'forwards' })
     const run = copy.animate([{ transform: 'none' }, { transform: 'scale(.91,.88)' }], shrink)
     run.onfinish = run.oncancel = done
     return
@@ -162,7 +163,7 @@ function leave(node) {
       { opacity: 1, transform: 'none' },
       { opacity: 0, transform: 'translateY(-28px)' },
     ],
-    { duration: 150, easing: 'cubic-bezier(0.4, 0, 1, 1)', fill: 'forwards' },
+    { duration: motionDuration(150), easing: 'cubic-bezier(0.4, 0, 1, 1)', fill: 'forwards' },
   )
   run.onfinish = run.oncancel = done
 }

@@ -1,3 +1,4 @@
+import { motionDuration } from '../../../utils/motionTempo.js'
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { WIDTH, HEIGHT } from './diagramModel.js'
@@ -5,8 +6,8 @@ import { useDiagramText } from './useDiagramText.js'
 import { prefersReducedMotion } from '../../../utils/motion.js'
 import { flowGeometry, tipTransform } from './diagramFlow.js'
 
-const TRAVEL_MS = 670
-const HOLD_MS = 280
+const TRAVEL_MS = motionDuration(670)
+const HOLD_MS = motionDuration(280)
 
 function FlowStep({ branches, mask, advance }) {
   const group = useRef(null)

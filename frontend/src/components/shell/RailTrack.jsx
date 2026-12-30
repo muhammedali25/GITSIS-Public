@@ -1,3 +1,4 @@
+import { motionDuration } from '../../utils/motionTempo.js'
 import { useLayoutEffect, useRef } from 'react'
 import { themeTraits } from '../../utils/themeTraits.js'
 import { prefersReducedMotion, subscribeMotion } from '../../utils/motion.js'
@@ -46,9 +47,9 @@ export default function RailTrack({ children }) {
     }
 
     function tick(time) {
-      const elapsed = Math.max(0, time - lastTime) / 1000
+      const elapsed = Math.max(0, time - lastTime) / motionDuration(1000)
       lastTime = time
-      if (themeTraits().glass && time - started >= 240) return settle()
+      if (themeTraits().glass && time - started >= motionDuration(240)) return settle()
       if (!advance(position, velocity, target, elapsed)) return settle()
       paint()
       frame = requestAnimationFrame(tick)

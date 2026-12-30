@@ -1,3 +1,4 @@
+import { motionDuration } from '../../utils/motionTempo.js'
 import { useId, useLayoutEffect, useRef } from 'react'
 import { animate } from 'motion/mini'
 import { useReducedMotion } from '../../hooks/useMotionValue.js'
@@ -26,9 +27,9 @@ function useSheetMotion(grid, free) {
         try {
           players.push(
             animate(node, target, {
-              duration: 0.6,
+              duration: motionDuration(0.6),
               ease: [0.22, 0.75, 0.19, 1],
-              delay: index ? (free ? nodes.length - 1 - index : index - 1) * 0.055 : 0,
+              delay: index ? (free ? nodes.length - 1 - index : index - 1) * motionDuration(0.055) : 0,
             }),
           )
           continue

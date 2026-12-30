@@ -8,6 +8,7 @@
 // ============================================================================
 import { useEffect, useRef } from 'react'
 import useMediaQuery from './useMediaQuery.js'
+import PanelDock from './PanelDock.jsx'
 
 export const SIDE_MIN = 320
 export const SIDE_MAX = 640
@@ -89,6 +90,7 @@ export default function SplitPane({
   width = SIDE_DEFAULT,
   onWidthChange,
   overlayBelow = 1100,
+  dockable = false,
   resizeLabel = 'Resize',
   className = '',
 }) {
@@ -102,30 +104,16 @@ export default function SplitPane({
       >
         {children}
       </div>
-      {side &&
-        (narrow ? (
-          <div
-            data-testid="split-side"
-            data-mode="overlay"
-            style={{ width: Math.min(w, 520) }}
-            // Telefonda tam ekran: rayın ve araç sütununun (z-40) üstünde, pencerenin (z-50) altında.
-            className="absolute inset-y-0 right-0 z-10 flex max-w-full flex-col border-l border-ui-line bg-ui-surface shadow-e3 max-sm:fixed max-sm:inset-0 max-sm:z-[45] max-sm:!w-full max-sm:border-l-0"
-          >
-            {side}
-          </div>
-        ) : (
-          <>
-            <PaneResizeHandle width={w} onWidthChange={onWidthChange} label={resizeLabel} />
-            <div
-              data-testid="split-side"
-              data-mode="docked"
-              style={{ width: w }}
-              className="flex shrink-0 flex-col border-l border-ui-line bg-ui-surface"
-            >
-              {side}
-            </div>
-          </>
-        ))}
+      {side && (
+        <PanelDock
+          enabled={dockable}
+          narrow={narrow}
+          width={w}
+          handle={<PaneResizeHandle width={w} onWidthChange={onWidthChange} label={resizeLabel} />}
+        >
+          {side}
+        </PanelDock>
+      )}
     </div>
   )
 }

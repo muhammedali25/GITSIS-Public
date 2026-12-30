@@ -581,7 +581,11 @@ function FileLibrary({ activeProjectId, onNavigate, fileId, clearFileLink }) {
                 testId="upload-clearance"
               />
             </label>
-            <Button disabled={uploading} onClick={() => fileRef.current?.click()}>
+            <Button
+              loading={uploading}
+              progress={progress}
+              onClick={() => fileRef.current?.click()}
+            >
               <IconUpload size={16} /> {t('nav2.imp.pick')}
             </Button>
           </div>

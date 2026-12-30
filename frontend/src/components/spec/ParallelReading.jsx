@@ -17,6 +17,7 @@ import LinkDropDialog from '../links/LinkDropDialog.jsx'
 import { endpoint, linkedPeers, permittedDirections } from './parallelWork.js'
 import useParallelEditor from './useParallelEditor.js'
 import './parallelReading.css'
+import ReadingSplit from './ReadingSplit.jsx'
 
 const caption = (doc) => [doc.code, doc.title].filter(Boolean).join(' · ')
 const empty = new Map()
@@ -292,6 +293,7 @@ export default function ParallelReading({
   const [picked, setPicked] = useState(initial.picked || {})
   const [focus, setFocus] = useState({})
   const host = useRef(null)
+  const ratio = useRef(initial.ratio ?? 0.5)
   const [dialog, setDialog] = useState(null)
   const [blocked, setBlocked] = useState(false)
   const guardDraft = (container = host.current) => {
@@ -316,6 +318,7 @@ export default function ParallelReading({
       first: pair[0],
       second: pair[1],
       offsets,
+      ratio: ratio.current,
       picked: {
         ...Object.fromEntries(pair.map((key) => [key, picked[key]])),
         [docId]: nodeId,
@@ -399,7 +402,7 @@ export default function ParallelReading({
             </Button>
           )}
         </div>
-        <div className="grid min-h-0 flex-1 grid-rows-2 gap-4 md:grid-cols-2 md:grid-rows-1 md:gap-6">
+        <ReadingSplit ratio={ratio}>
           {selected.map((doc, index) => {
             const side = sides[index]
             return (
@@ -460,7 +463,7 @@ export default function ParallelReading({
               </div>
             )
           })}
-        </div>
+        </ReadingSplit>
       </div>
       {dialog && dialog.ids[0] === a?.id && dialog.ids[1] === b?.id && (
         <LinkDropDialog

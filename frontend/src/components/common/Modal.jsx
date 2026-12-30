@@ -14,6 +14,8 @@
 //     daralmasin diye 20rem'in altina inmez, artani eskisi gibi pencere kayar.
 //   * role=dialog + aria-labelledby (baslik) / aria-describedby (altbaslik).
 // ============================================================================
+import { motionDuration } from '../../utils/motionTempo.js'
+import { prefersReducedMotion } from '../../utils/motion.js'
 import { useEffect, useId, useRef, useState } from 'react'
 import '../../styles/motion-shell.css'
 import { ConfirmModal } from './ConfirmModal.jsx'
@@ -27,7 +29,7 @@ import { useDocumentWindow } from '../../context/DocumentWindow.jsx'
 const modalStack = []
 
 // Kapanış animasyonu yalnız hareket tercihi okunabiliyor ve azaltılmamışsa oynar (jsdom: matchMedia yok).
-const EXIT_MS = 170
+const EXIT_MS = motionDuration(170)
 function canAnimateExit() {
   if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false
   return !window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -91,6 +93,7 @@ export default function Modal({
   // kaplar. Diger tum kullanimlar (formlar, onay modallari) varsayilan
   // (kompakt) davranisi KORUR — bu yuzden opsiyonel ve varsayilani false.
   fullScreen = false,
+  fitChanges = false,
   // Form modallari: arka plan tiklamasi, dokunulmus formda once sorar (yazilan veri kaybolmasin).
   persistent = false,
   guarded = false,
@@ -110,6 +113,40 @@ export default function Modal({
   const titleId = `${uid}-title`
   const subId = `${uid}-sub`
   const dialogRef = useRef(null)
+  useEffect(() => {
+    const dialog = dialogRef.current
+    const body = dialog?.querySelector('.gx-dialog-body')
+    if (
+      !open ||
+      !fitChanges ||
+      fullScreen ||
+      !body ||
+      !body.firstElementChild ||
+      typeof ResizeObserver !== 'function'
+    )
+      return
+    let last = body.offsetHeight
+    let width = body.clientWidth
+    let motion
+    const observer = new ResizeObserver(() => {
+      const start = motion?.playState === 'running' ? body.offsetHeight : last
+      motion?.cancel()
+      const next = body.offsetHeight
+      const sameWidth = width === body.clientWidth
+      width = body.clientWidth
+      last = next
+      if (!sameWidth || prefersReducedMotion() || Math.abs(start - next) < 4) return
+      motion = body.animate?.([{ height: start + 'px' }, { height: next + 'px' }], {
+        duration: motionDuration(145),
+        easing: 'ease-out',
+      })
+    })
+    observer.observe(body.firstElementChild)
+    return () => {
+      observer.disconnect()
+      motion?.cancel()
+    }
+  }, [open, fitChanges, fullScreen])
   const onCloseRef = useRef(onClose)
   onCloseRef.current = onClose
   const downOnBackdrop = useRef(false)

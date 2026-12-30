@@ -1,3 +1,4 @@
+import { motionDuration } from '../../utils/motionTempo.js'
 import '../../styles/approval-trace.css'
 import { Fragment, useEffect, useState } from 'react'
 import { prefersReducedMotion } from '../../utils/motion.js'
@@ -148,7 +149,7 @@ export default function LinkSuggestions({
               <li
                 key={s.id}
                 className="lw-suggestion flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-ui-line py-1.5"
-                style={{ '--lw-delay': `${index * 55}ms` }}
+                style={{ '--lw-delay': `${index * motionDuration(55)}ms` }}
                 data-testid={'lw-sug-' + s.id}
               >
                 <div className="min-w-0 flex-[1_1_16rem] space-y-1 [overflow-wrap:anywhere]">

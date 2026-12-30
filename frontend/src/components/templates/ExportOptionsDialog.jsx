@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom'
 import Modal from '../common/Modal.jsx'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { Badge, Button } from '../ui/index.js'
+import useTransferProgress from '../../hooks/useTransferProgress.js'
 import * as svc from '../../services/templateService.js'
 import { listAttributes } from '../../services/dataService.js'
 import { localizeBuiltinAttributes } from '../../utils/attributeLabels.js'
@@ -128,6 +129,7 @@ function Options({
   const [advanced, setAdvanced] = useState(Boolean(initialField))
   const [pdfOff, setPdfOff] = useState(officeAvailable === false)
   const [busy, setBusy] = useState(false)
+  const transfer = useTransferProgress()
   const [retry, setRetry] = useState(0)
   const [loading, setLoading] = useState(Boolean(typeKey))
   const missing = !projectId || !documentId
@@ -303,13 +305,14 @@ function Options({
   const run = async () => {
     if (reason) return
     setBusy(true)
+    const onDownloadProgress = transfer.begin()
     try {
       const review = templated
         ? { en: lang === 'en', profile: editing, go: setPendingField }
         : undefined
       if (format === 'pdf') {
         const { projectId: pid, ...opts } = request
-        const { ok, off } = await savePdf(pid, opts, t)
+        const { ok, off } = await savePdf(pid, opts, t, onDownloadProgress)
         if (off) {
           setPdfOff(true)
           setFormat('html')
@@ -322,11 +325,11 @@ function Options({
           ? await runWordParts(
               projectId,
               { ...request, overrides: { ...request.overrides, ...changedPage } },
-              flags,
+              { ...flags, onDownloadProgress },
               t,
               review,
             )
-          : await runOptionsExport(request, changedPage, t, review)
+          : await runOptionsExport(request, changedPage, t, review, onDownloadProgress)
       if (result) onClose()
     } finally {
       setBusy(false)
@@ -351,6 +354,7 @@ function Options({
           <Button
             variant="primary"
             loading={busy}
+            progress={transfer.progress}
             disabled={Boolean(reason)}
             aria-describedby={reason ? reasonId : undefined}
             onClick={run}

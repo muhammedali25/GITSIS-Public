@@ -20,6 +20,8 @@ import {
 import { typeLabel } from '../../utils/valueLabels.js'
 import { downloadFile } from '../../services/apiClient.js'
 import { useLang } from '../../context/LanguageContext.jsx'
+import useTransferProgress from '../../hooks/useTransferProgress.js'
+import { Button } from '../ui/Button.jsx'
 import { exportDocument } from '../../services/dataService.js'
 import { wordLosses } from '../../services/templateService.js'
 import { saveBlob } from '../../utils/download.js'
@@ -54,6 +56,7 @@ export default function DocumentExportMenu({
   const [format, setFormat] = useState('docx')
   const [include, setInclude] = useState(['tests'])
   const [busy, setBusy] = useState(false)
+  const transfer = useTransferProgress()
   const [message, setMessage] = useState(null) // { kind: 'error' | 'info', text }
 
   const [language, setLanguage] = useState(lang)
@@ -84,6 +87,7 @@ export default function DocumentExportMenu({
     if (busy || denied || !projectId) return
     setMessage(null)
     setBusy(true)
+    const onDownloadProgress = transfer.begin()
     // Yeni sekme, kullanici tiklamasi sirasinda (await'ten ONCE) acilmali;
     // aksi halde acilir-pencere engelleyicileri durdurur.
     let win
@@ -102,8 +106,9 @@ export default function DocumentExportMenu({
       }
       const { blob, filename, headers } =
         opts.include.length && language === 'tr'
-          ? await exportDocument(projectId, opts)
+          ? await exportDocument(projectId, opts, onDownloadProgress)
           : await downloadFile(path + (language === 'en' ? '&lang=en' : ''), {
+              onDownloadProgress,
               fallbackName: `Doküman.${format}`,
             })
       if (format === 'html') {
@@ -160,15 +165,17 @@ export default function DocumentExportMenu({
             maxWidth="max-w-xl"
             footer={
               <>
-                <button
+                <Button
                   type="button"
-                  className="btn-primary disabled:opacity-60"
+                  variant="primary"
+                  loading={busy}
+                  progress={transfer.progress}
                   disabled={busy || denied || !projectId}
                   onClick={run}
                   data-testid="doc-export-run"
                 >
                   {busy ? t('docView.export.busy') : t('docView.export.run')}
-                </button>
+                </Button>
                 <button type="button" className="btn-secondary" disabled={busy} onClick={close}>
                   {t('chain.cmp.cancel')}
                 </button>

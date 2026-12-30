@@ -1,12 +1,13 @@
+import { motionDuration } from '../../utils/motionTempo.js'
 import { createRef, useLayoutEffect, useRef, useState } from 'react'
 import { animate } from 'animejs/animation'
 import { prefersReducedMotion, subscribeMotion } from '../../utils/motion.js'
 import { isPendingLink } from './mapMath.js'
 
 // Include the last light or arrival ring and one paint margin before removal.
-const SIGNAL_MS = 610
-const RELEASE_MS = 160
-const WAVE_MS = 520
+const SIGNAL_MS = motionDuration(610)
+const RELEASE_MS = motionDuration(160)
+const WAVE_MS = motionDuration(520)
 const PAINT_MARGIN = 60
 
 function pulse(uid, index, delay, duration) {
@@ -76,7 +77,7 @@ function lightsFor(origin, links, chain, faded, uid) {
       if (!reached.has(link.fromDocumentId) && !reached.has(link.toDocumentId)) continue
       reached.add(link.fromDocumentId)
       reached.add(link.toDocumentId)
-      const delay = (depth - 1) * 175 + Math.round((rank * 120) / siblings.length)
+      const delay = motionDuration((depth - 1) * 175 + Math.round((rank * 120) / siblings.length))
       lastDelay = Math.max(lastDelay, delay)
       lights.set(link.id, pulse(uid, lights.size, delay, SIGNAL_MS))
     }
@@ -103,9 +104,10 @@ function impactFor(origin, links, trace, faded, uid) {
     const source = link[trace.source]
     if (!visible.has(id) || !waves.has(source)) continue
     // Give the arrival ring a head start before a card fans out.
-    const delay = waves.get(source) + (source !== origin && branches.get(source) > 1 ? 120 : 0)
-    const arrival = delay + trace.duration
-    paths.set(id, pulse(uid, paths.size, delay, trace.duration))
+    const delay = waves.get(source) + (source !== origin && branches.get(source) > 1 ? motionDuration(120) : 0)
+    const duration = motionDuration(trace.duration)
+    const arrival = delay + duration
+    paths.set(id, pulse(uid, paths.size, delay, duration))
     waves.set(link[trace.target], arrival)
     lastArrival = Math.max(lastArrival, arrival)
   }

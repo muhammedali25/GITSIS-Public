@@ -22,7 +22,7 @@ function Settings({ userId }) {
   }, [userId, pattern])
   useLayoutEffect(() => {
     const root = document.documentElement
-    const properties = glassProperties(blur, sharpness, transparency)
+    const properties = glassProperties(blur, sharpness, transparency, refraction)
     root.dataset.sharpness = String(sharpness)
     root.dataset.refraction = String(refraction)
     root.dataset.blur = String(blur)

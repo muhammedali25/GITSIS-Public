@@ -127,6 +127,15 @@ button.gx-press[data-action-state='error'] {
     transform: rotate(-8deg) scale(0.82);
   }
 }
+.gx-button-progress[data-measured]::after {
+  width: var(--gx-transferred);
+  animation: none !important;
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-motion='reduced']) .gx-button-progress[data-measured]::after {
+    transition: width 140ms ease-out;
+  }
+}
 @keyframes gx-button-progress {
   from {
     transform: translateX(-75%) scaleX(0.45);

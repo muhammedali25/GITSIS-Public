@@ -3,6 +3,7 @@
 //  ortamındaysa (animate=false varsayılanı) hedef anında yazılır. Çıktı düz metindir.
 //  Kullanım: <CountUp value={42} suffix="%" />
 // ============================================================================
+import { motionDuration } from '../../utils/motionTempo.js'
 import { useEffect, useState } from 'react'
 import { prefersReducedMotion } from '../../utils/motion.js'
 import { countUpValue } from './traceWiring.js'
@@ -23,7 +24,7 @@ export default function CountUp({ value, suffix = '', duration = 700, animate = 
     let start = null
     const step = (ts) => {
       if (start == null) start = ts
-      const p = (ts - start) / duration
+      const p = (ts - start) / motionDuration(duration)
       setShown(countUpValue(target, p))
       if (p < 1) raf = requestAnimationFrame(step)
     }

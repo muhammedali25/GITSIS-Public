@@ -3,6 +3,7 @@
 //  katlı çerçevenin kapağına bırakılan kart kapağın içine süzülür; çerçeve açılınca yana çekilen
 //  kart zıplamaz, kayar. Kartın gerçek yeri hemen yazılır; hareket yalnız görüntüdür.
 // ============================================================================
+import { motionDuration } from './motionTempo.js'
 import { useLayoutEffect, useRef } from 'react'
 import { spring } from './glassMotion.js'
 import { canMove } from './navigationMotion.js'
@@ -47,14 +48,14 @@ export function diveIntoDeck(cards, deck) {
         { opacity: 0.9, offset: 0.65 },
         { transform: end, opacity: 0 },
       ],
-      { duration: 340, easing: 'cubic-bezier(0.3, 0, 0.1, 1)', fill: 'both' },
+      { duration: motionDuration(340), easing: 'cubic-bezier(0.3, 0, 0.1, 1)', fill: 'both' },
     )
     run.onfinish = run.oncancel = () => ghost.remove()
   }
   deck
     .querySelector('.dm-deck-face')
     ?.animate([{ scale: 1.07 }, { scale: 0.97, offset: 0.55 }, { scale: 1 }], {
-      duration: 460,
+      duration: motionDuration(460),
       easing: 'ease-out',
     })
 }
@@ -72,13 +73,13 @@ export function useCardSlide(cards, positions, folded) {
       const card = nodeOf(cards.current.get(id))
       if (!from || !card || (from.x === to.x && from.y === to.y)) continue
       card.animate([{ translate: `${from.x - to.x}px ${from.y - to.y}px` }, { translate: '0 0' }], {
-        duration: 440,
+        duration: motionDuration(440),
         easing: spring('--ui-spring-soft'),
       })
       layer ??= card.parentElement
     }
     layer
       ?.querySelector('.dm-edges')
-      ?.animate([{ opacity: 0 }, { opacity: 0, offset: 0.45 }, { opacity: 1 }], 460)
+      ?.animate([{ opacity: 0 }, { opacity: 0, offset: 0.45 }, { opacity: 1 }], motionDuration(460))
   }, [cards, positions, folded])
 }

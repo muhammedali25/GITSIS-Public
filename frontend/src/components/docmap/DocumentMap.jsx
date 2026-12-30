@@ -1,3 +1,4 @@
+import { motionDuration } from '../../utils/motionTempo.js'
 import Mark from '../common/Mark.jsx'
 import DocumentDock from '../spec/DocumentDock.jsx'
 import { useDocumentShelf } from '../../context/DocumentWindow.jsx'
@@ -169,7 +170,7 @@ import DuplicateDialog from './DuplicateDialog.jsx'
 import { windowTitle } from '../../utils/uiHeading.js'
 
 const DEFAULT_VIEWPORT = { w: 960, h: 560 }
-const GLIDE_MS = 320
+const GLIDE_MS = motionDuration(320)
 const ZOOM_STEP = 1.2
 const MINIMAP_MIN_DOCS = 4
 /** Harita ipucunun en geniş hâli (ekran px); yazı burada iki satırdır. */
@@ -182,7 +183,7 @@ const MIN_DRAW_PX = 24
 const MINIMAP_MIN_W = 370
 const OPEN_HINT_PREF = 'dmOpenHintSeen'
 const VIEW_PREF = 'dmView:'
-const FLASH_MS = 1800
+const FLASH_MS = motionDuration(1800)
 // Bağlantı listesinin genişliği (LinksPanel.jsx) ve kenar boşluğu: ortalanan bağ listenin solunda kalır.
 const LINKS_ROOM = 332
 const ORIGIN = { x: 0, y: 0 }

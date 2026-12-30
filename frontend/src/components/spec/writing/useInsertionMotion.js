@@ -1,9 +1,10 @@
+import { motionDuration } from '../../../utils/motionTempo.js'
 import { Component, useCallback, useLayoutEffect, useRef } from 'react'
 import { prefersReducedMotion } from '../../../utils/motion.js'
 import { motionOff, onMotionStop } from '../liveEffects.js'
 
 const rowSelector = '[role="treeitem"][data-node-id]'
-const highlightMs = 1100
+const highlightMs = motionDuration(1100)
 const visible = (box, view) =>
   box.height > 0 &&
   Math.min(box.bottom, view.bottom, window.innerHeight) > Math.max(box.top, view.top, 0) &&
@@ -44,8 +45,8 @@ export class InsertionSnapshot extends Component {
 }
 
 const settle = 'cubic-bezier(0.2, 0.8, 0.24, 1)'
-const openingMs = 440
-const landingMs = 560
+const openingMs = motionDuration(440)
+const landingMs = motionDuration(560)
 const shift = (y) => `translateY(${y}px)`
 // İlk bölümde kırpma ve komşular aynı eğriyle ilerler. Üstteki %10 kırpma
 // yukarıdan gelişi dengeler, alt kenar yalnız açılmış boşluk kadar görünür.
@@ -167,7 +168,7 @@ function play(root, rows, ids, before, state, observeSize) {
     for (const [el, name] of edges) el.classList.remove(name)
     edges.length = 0
   }
-  const edgeTimer = setTimeout(clearEdges, 270)
+  const edgeTimer = setTimeout(clearEdges, motionDuration(270))
   // Form geç açılırsa son yerleşim hareketi vurgudan uzun sürebilir.
   // Doğal bitişte onu kesme. İptal ve azaltılmış hareket hemen durdurur.
   const timer = setTimeout(() => {

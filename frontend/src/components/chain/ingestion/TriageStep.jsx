@@ -737,7 +737,13 @@ function DocumentTriage({
       onKeyDown={onKeyDown}
     >
       {editing && cursor?.id === editing.id && (
-        <Modal open persistent title={windowTitle(t('importUx.edit'))} onClose={cancelEdit}>
+        <Modal
+          open
+          persistent
+          fitChanges
+          title={windowTitle(t('importUx.edit'))}
+          onClose={cancelEdit}
+        >
           <CandidateEditor
             cand={cursor}
             mode={editing.mode}

@@ -169,6 +169,7 @@ function WordChoice({
         size="sm"
         type="button"
         data-testid="import-word-as-document"
+        progress={progress}
         disabled={disabled || loading}
         loading={loading}
         onClick={open}

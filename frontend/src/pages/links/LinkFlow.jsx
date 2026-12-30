@@ -1,3 +1,4 @@
+import { motionDuration } from '../../utils/motionTempo.js'
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { flowEnds } from '../../components/links/linkFlow.js'
 import { prefersReducedMotion, subscribeMotion } from '../../utils/motion.js'
@@ -48,7 +49,7 @@ function measure(root, pairs) {
     return {
       source: fromLeft ? left : right,
       target: fromLeft ? right : left,
-      drawMs: Math.min(520, 320 + Math.round(distance * 0.45)),
+      drawMs: motionDuration(Math.min(520, 320 + Math.round(distance * 0.45))),
       path: `M${start} C${bend},${start[1]} ${bend},${end[1]} ${end}`,
     }
   }

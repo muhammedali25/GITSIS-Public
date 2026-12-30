@@ -1,3 +1,6 @@
+import { motionDuration } from '../../utils/motionTempo.js'
+import useShelfDrag from './useShelfDrag.js'
+import '../../styles/interactionDetails.css'
 import {
   memo,
   useCallback,
@@ -515,6 +518,8 @@ function DockRow({ entries, backdrop, onRestore, onPin, onMove, onClose, reading
   const reduced = useMediaQuery('(prefers-reduced-motion: reduce)') || limitMotion
   const dock = useRef(null)
   const previewOwner = useRef(null)
+  const positions = useRef(new Map())
+  const shelfDrag = useShelfDrag(dock, entries, !backdrop && onMove, previewOwner, positions)
   const [menu, setMenu] = useState(null)
   const action = reading?.shelfAction
   const contextEntry = menu && entries.find((entry) => entry.id === menu.id)
@@ -537,7 +542,6 @@ function DockRow({ entries, backdrop, onRestore, onPin, onMove, onClose, reading
       anchor: keyboard ? { x: rect.left, y: rect.top } : { x: event.clientX, y: event.clientY },
     })
   }
-  const positions = useRef(new Map())
   const [capacity, setCapacity] = useState(null)
   const limit = capacity ?? (mobile ? 1 : compact ? 2 : 3)
   useLayoutEffect(() => {
@@ -593,10 +597,15 @@ function DockRow({ entries, backdrop, onRestore, onPin, onMove, onClose, reading
       const entering = !old
       const start = entering
         ? { transform: 'translate(16px, -28px) scale(1.08)', opacity: 0 }
-        : { transform: `translateX(${(old.left ?? position.left) - position.left}px)`, opacity: 1 }
+        : {
+            transform:
+              `translateX(${(old.left ?? position.left) - position.left}px)` +
+              (old.lift ? ` translateY(${old.lift}px)` : ''),
+            opacity: 1,
+          }
       position.player = node.animate([start, { transform: 'none', opacity: 1 }], {
-        duration: entering ? 410 : 320,
-        delay: entering ? position.index * 36 : 0,
+        duration: motionDuration(entering ? 410 : 320),
+        delay: entering ? position.index * motionDuration(36) : 0,
         easing: 'cubic-bezier(.2,.8,.2,1)',
         fill: 'backwards',
       })
@@ -630,6 +639,7 @@ function DockRow({ entries, backdrop, onRestore, onPin, onMove, onClose, reading
       role="group"
       aria-label={t.dock}
       data-testid="doc-dock"
+      {...shelfDrag}
       onContextMenu={showContext}
       onKeyDown={showContext}
       className="gx-document-dock pointer-events-none relative flex w-fit min-w-0 max-w-full items-center gap-1.5"

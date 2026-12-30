@@ -212,7 +212,7 @@ export default function AIAssistant({ onNavigate, compact = false }) {
       {/* ---- Yüzen Buton ---- */}
       <button
         onClick={() => setOpen((v) => !v)}
-        className={`fixed z-50 flex items-center ${compact ? 'bottom-3 right-3 h-10 w-10' : 'bottom-6 right-6 h-14 w-14'} justify-center rounded-full shadow-xl transition-all duration-300 ${
+        className={`gx-assistant fixed z-50 flex items-center ${compact ? 'bottom-3 right-3 h-10 w-10' : 'bottom-6 right-6 h-14 w-14'} justify-center rounded-full shadow-xl transition-all duration-300 ${
           open
             ? 'bg-slate-600 rotate-45 scale-90'
             : 'bg-violet-600 hover:bg-violet-700 hover:scale-110'
@@ -258,7 +258,7 @@ export default function AIAssistant({ onNavigate, compact = false }) {
         aria-hidden={!open}
         // Kapalıyken içindeki giriş ve düğme Tab sırasına girmesin (görünmez odak tuzağı).
         {...(open ? {} : { inert: '' })}
-        className={`fixed ${compact ? 'bottom-16 right-3' : 'bottom-24 right-6'} z-40 w-80 rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900 transition-all duration-300 origin-bottom-right ${
+        className={`gx-assistant fixed ${compact ? 'bottom-16 right-3' : 'bottom-24 right-6'} z-40 w-80 rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900 transition-all duration-300 origin-bottom-right ${
           open
             ? 'opacity-100 scale-100 pointer-events-auto'
             : 'opacity-0 scale-95 pointer-events-none'

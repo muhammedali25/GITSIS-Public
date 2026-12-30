@@ -157,7 +157,7 @@
     --wall-secondary: var(--wall-day-secondary);
     --wall-selected: var(--wall-day-selected);
     --wall-art: var(--wall-day);
-    --wall-alpha: var(--gx-popup-light, 0.23);
+    --wall-alpha: var(--gx-popup-light, 0.724);
     --gx-peek-alpha: var(--gx-peek-light, var(--wall-alpha));
     --gx-tint: var(--gx-tint-light, 0.514);
     --ui-bg: var(--wall-secondary);
@@ -215,7 +215,7 @@
     --wall-secondary: var(--wall-night-secondary);
     --wall-selected: var(--wall-night-selected);
     --wall-art: var(--wall-night);
-    --wall-alpha: var(--gx-popup-dark, 0.4);
+    --wall-alpha: var(--gx-popup-dark, 0.694);
     --gx-peek-alpha: var(--gx-peek-dark, var(--wall-alpha));
     --gx-tint: var(--gx-tint-dark, 0.436);
     --ui-accent-fg: var(--wall-dark);
@@ -395,21 +395,16 @@
     --ui-glass-ink: 29 29 31;
     --ui-glass-ink-2: 66 66 70;
     /* One continuous edge. Only the top reflection is blurred. */
-    --gx-frame: rgb(255 255 255 / calc(0.28 + 0.61 * var(--gx-edge, 0.3)));
-    --gx-crest: rgb(255 255 255 / calc(0.21 + 0.76 * var(--gx-edge, 0.3)));
-    --gx-reflection: inset 0 1px calc(4.5px - 4.4px * var(--gx-edge, 0.3)) var(--gx-crest);
-    --gx-rail-shadow: 0 5px 10px -8px rgb(var(--wall-dark) / 0.28);
+    --gx-frame: rgb(255 255 255 / calc(0.28 + 0.61 * var(--gx-edge, 0.6)));
+    --gx-crest: rgb(255 255 255 / calc(0.21 + 0.76 * var(--gx-edge, 0.6)));
+    --gx-reflection: inset 0 1px calc(4.5px - 4.4px * var(--gx-edge, 0.6)) var(--gx-crest);
+    --gx-rail-shadow: 0 5px 10px -8px rgb(0 8 26 / 0.28);
     --ui-glass-edge: linear-gradient(var(--gx-frame), var(--gx-frame));
     --ui-glass-rim: var(--gx-reflection);
-    --ui-btn-shadow: 0 1px 4px rgb(var(--wall-ink) / 0.07);
-    --ui-sheet-fill: linear-gradient(
-      124deg,
-      rgb(255 255 255 / 0.34),
-      rgb(var(--wall-light) / 0.18) 55%,
-      rgb(var(--wall-day-secondary) / 0.26)
-    );
-    --ui-sheet-rim: var(--gx-reflection), inset 0 0 0 1px var(--gx-frame);
-    --ui-sheet-shadow: 0 6px 22px -10px rgb(var(--wall-dark) / 0.21);
+    --ui-btn-shadow: var(--gx-button-shadow);
+    --ui-sheet-fill: var(--gx-pane);
+    --ui-sheet-rim: var(--gx-reflection);
+    --ui-sheet-shadow: var(--gx-card-shadow);
     --ui-glass-tint: var(--wall-surface);
     --ui-glass-btn: linear-gradient(rgb(255 255 255 / 0.42), rgb(255 255 255 / 0.42));
     --ui-glass-btn-hover: linear-gradient(
@@ -439,23 +434,17 @@
     --ui-pop-filter: blur(var(--gx-popup-blur, 14px)) saturate(1.22);
     --ui-pop-dim: 0;
     --ui-glass-float: var(--wall-alpha);
-    --gx-card-filter: blur(var(--gx-card-blur, 5px)) saturate(1.19);
+    --gx-card-filter: blur(var(--gx-card-blur, 1.65px)) saturate(1.2);
     --ui-node-blur: var(--ui-pop-filter);
   }
   :root.dark[data-palette='modern'][data-pattern] {
     --ui-glass-ink: 229 233 239;
     --ui-glass-ink-2: 212 219 229;
-    --gx-frame: rgb(255 255 255 / calc(0.09 + 0.3 * var(--gx-edge, 0.3)));
-    --gx-crest: rgb(255 255 255 / calc(0.09 + 0.39 * var(--gx-edge, 0.3)));
-    --ui-btn-shadow: 0 2px 6px -3px rgb(var(--wall-dark) / 0.18);
-    --ui-sheet-fill: linear-gradient(
-      124deg,
-      rgb(255 255 255 / 0.064),
-      rgb(255 255 255 / 0.02) 52%,
-      rgb(255 255 255 / 0.04)
-    );
-    --ui-sheet-shadow: 0 10px 32px -15px
-      color-mix(in srgb, rgb(var(--wall-dark) / 0.44), rgb(0 0 0 / 0.44) 65%);
+    --gx-frame: rgb(255 255 255 / calc(0.09 + 0.3 * var(--gx-edge, 0.6)));
+    --gx-crest: rgb(255 255 255 / calc(0.09 + 0.39 * var(--gx-edge, 0.6)));
+    --ui-btn-shadow: var(--gx-button-shadow);
+    --ui-sheet-fill: var(--gx-pane);
+    --ui-sheet-shadow: var(--gx-card-shadow);
     --ui-glass-btn: linear-gradient(rgb(var(--wall-bright) / 0.1), rgb(var(--wall-bright) / 0.1));
     --ui-glass-btn-hover: linear-gradient(
       rgb(var(--wall-bright) / 0.17),
@@ -563,8 +552,8 @@
       ):not(:has(.fixed, .ProseMirror, .dt-scroll, [data-virtualized])),
     :root[data-palette='modern'][data-pattern] :is([data-glass-preview], [data-settings-glass]) {
       border-color: var(--gx-frame);
-      background-color: rgb(var(--wall-surface) / var(--gx-tint));
-      background-image: var(--ui-sheet-fill);
+      background-color: var(--gx-flow);
+      background-image: var(--gx-pane);
       box-shadow: var(--gx-reflection), var(--ui-sheet-shadow);
       -webkit-backdrop-filter: var(--gx-card-filter);
       backdrop-filter: var(--gx-card-filter);
@@ -609,12 +598,12 @@
     }
     /* One filter per surface. The SVG already contains its own blur. */
     :root[data-palette='modern'][data-pattern] [data-panel-lens] {
-      -webkit-backdrop-filter: var(--panel-lens) saturate(1.19) !important;
-      backdrop-filter: var(--panel-lens) saturate(1.19) !important;
+      -webkit-backdrop-filter: var(--panel-lens) saturate(1.2) !important;
+      backdrop-filter: var(--panel-lens) saturate(1.2) !important;
     }
     :root[data-palette='modern'][data-pattern] [data-panel-lens='overlay'] {
-      -webkit-backdrop-filter: var(--panel-lens) saturate(1.22) !important;
-      backdrop-filter: var(--panel-lens) saturate(1.22) !important;
+      -webkit-backdrop-filter: var(--panel-lens) saturate(1.2) !important;
+      backdrop-filter: var(--panel-lens) saturate(1.2) !important;
     }
   }
 }

@@ -16,6 +16,7 @@
 // ============================================================================
 import { useSafeAuth } from '../../hooks/useSafeAuth.js'
 import { canExportStructured } from '../../utils/documentOwnership.js'
+import '../../styles/interactionDetails.css'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useInRouterContext, useSearchParams } from 'react-router-dom'
 import Modal from '../common/Modal.jsx'
@@ -331,7 +332,11 @@ function PastRounds({ projectId, docId, rounds }) {
                 )}
               </button>
               {openId === r.id && (
-                <RoundDetail projectId={projectId} docId={docId} roundId={r.id} />
+                <div className="gx-round-expand">
+                  <div className="min-h-0 overflow-hidden">
+                    <RoundDetail projectId={projectId} docId={docId} roundId={r.id} />
+                  </div>
+                </div>
               )}
             </li>
           )

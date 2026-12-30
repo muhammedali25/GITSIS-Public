@@ -1,3 +1,4 @@
+// Optical maps shared with Pusula. Self-contained, with app-local SVG identifiers.
 import { DEFAULT_MODERN_GLASS, glassBlur, supportsRefraction } from './modernGlass.js'
 
 // The displacement is applied to the scene behind the glass, never the text.
@@ -5,14 +6,23 @@ const SVG = 'http://www.w3.org/2000/svg'
 
 const images = new Map()
 
-// Panel maps are stored at half resolution. Probe the wallpaper along
+// Panel optics are expressed in half-CSS-pixel-map coordinates. Probe the wallpaper along
 // the inward normal to a rounded rectangle. The direction changes from
 // perpendicular on the lip to exactly 45° on each corner bisector.
 const panelCorner = 56
-const lip = 4 // 8 CSS pixels at half resolution.
+const lip = 8
 const scalePerPercent = 6
 const maxScale = 100 * scalePerPercent
 const flatPixel = new Uint32Array(Uint8Array.of(128, 128, 0, 255).buffer)[0]
+
+// Large tables need a full-size optical surface, not a full-size bitmap.
+// Reserve the displacement map in watchPanelGlass, keeping the physical rim
+// width and refraction scale independent of the texture sampling interval.
+export function panelMapSize(width, height) {
+  const area = width * height
+  const step = area > 3_000_000 ? 4 : area > 1_500_000 ? 3 : 2
+  return { w: Math.round(width / step), h: Math.round(height / step), stride: step / 2 }
+}
 
 function fade(t) {
   const v = Math.max(0, 1 - t)
@@ -25,8 +35,9 @@ function edgeMap(
   radius = Math.min(width, height) / 2,
   rim = Math.min(14, radius * 0.68),
   corner = 0,
+  stride = 1,
 ) {
-  const key = [width, height, radius, rim, corner].join(':')
+  const key = [width, height, radius, rim, corner, stride].join(':')
   const cached = images.get(key)
   if (cached) return cached
   const canvas = document.createElement('canvas')
@@ -35,23 +46,23 @@ function edgeMap(
   const context = canvas.getContext('2d')
   if (!context) return
   const image = context.createImageData(width, height)
-  const light = corner ? context.createImageData(width, height) : null
   if (corner) new Uint32Array(image.data.buffer).fill(flatPixel)
   else image.data.fill(128)
   // A short surface cannot sample as deeply as a full-size card.
   const peak = Math.min(71, radius * 2.6)
   const flat = corner ? lip : Math.ceil(rim)
-  const reach = Math.ceil(radius)
+  const reach = Math.ceil(radius / stride)
+  const edge = Math.ceil(flat / stride)
   for (let y = 0; y < height; y++) {
-    const fromY = Math.min(y, height - 1 - y) + 0.5
-    const span = fromY < flat ? width : fromY < reach ? reach : flat
+    const fromY = (Math.min(y, height - 1 - y) + 0.5) * stride
+    const span = fromY < flat ? width : fromY < radius ? reach : edge
     for (let x = 0; x < width; x++) {
       if (x === span && x < width - span) x = width - span
       const offset = (y * width + x) * 4
       const dx = x + 0.5 - width / 2
       const dy = y + 0.5 - height / 2
-      if (light) {
-        const fromX = Math.min(x, width - 1 - x) + 0.5
+      if (corner) {
+        const fromX = (Math.min(x, width - 1 - x) + 0.5) * stride
         const side = Math.min(fromX, fromY)
         const cornerWeight = fade(Math.max(fromX, fromY) / radius)
         const limit = Math.min(radius, lip + (radius - lip) * cornerWeight)
@@ -76,8 +87,12 @@ function edgeMap(
         // the ray so the corner bisector stays at 45° on narrow rectangles.
         const safeBend = Math.min(
           bend,
-          ux ? (((2 * (width - fromX) - 2) * 255) / maxScale - 1) / Math.abs(ux) : Infinity,
-          uy ? (((2 * (height - fromY) - 2) * 255) / maxScale - 1) / Math.abs(uy) : Infinity,
+          ux
+            ? (((2 * (width * stride - fromX) - 2) * 255) / maxScale - 1) / Math.abs(ux)
+            : Infinity,
+          uy
+            ? (((2 * (height * stride - fromY) - 2) * 255) / maxScale - 1) / Math.abs(uy)
+            : Infinity,
         )
         const stepX = Math.round(ux * safeBend),
           stepY = Math.round(uy * safeBend)
@@ -86,13 +101,6 @@ function edgeMap(
           image.data[offset + 1] = 128 + stepY
           image.data[offset + 2] = 255
         }
-        // Restrict the specular glint to the physical outline. The shape
-        // of the fold now comes from the scene, never a painted inner arc.
-        const facing = Math.abs(ux + 0.82 * uy) / 1.3
-        const shine =
-          (0.025 + 0.15 * facing) * fade(depth / 1.7) + (0.006 + 0.022 * facing) * fade(depth / 7)
-        light.data.fill(255, offset, offset + 3)
-        light.data[offset + 3] = 255 * shine * fade(side / limit)
         continue
       }
 
@@ -111,10 +119,6 @@ function edgeMap(
   }
   context.putImageData(image, 0, 0)
   const map = { displacement: canvas.toDataURL() }
-  if (light) {
-    context.putImageData(light, 0, 0)
-    map.reflection = canvas.toDataURL()
-  }
   if (images.size >= 24) images.delete(images.keys().next().value)
   images.set(key, map)
   return map
@@ -139,21 +143,21 @@ export function createRefraction() {
   let serial = 0
   let settings = DEFAULT_MODERN_GLASS
   function tune(filter, previous) {
+    if (previous?.refraction !== settings.refraction) {
+      filter
+        .querySelector('feDisplacementMap')
+        .setAttribute('scale', String(settings.refraction * scalePerPercent))
+    }
     if (
       previous?.refraction !== settings.refraction ||
       previous?.sharpness !== settings.sharpness
     ) {
-      // The former maximum now sits at 50%. Beyond it only the bend grows.
+      // Only the folded rim changes. The centre and text remain untouched.
       const finish = Math.min(1, settings.refraction / 50)
-      filter
-        .querySelector('feDisplacementMap')
-        .setAttribute('scale', String(settings.refraction * scalePerPercent))
+      const smoothing = finish * (2.65 - settings.sharpness * 0.025)
       filter
         .querySelector('[result="refracted"]')
-        .setAttribute('stdDeviation', (finish * (2.65 - settings.sharpness * 0.025)).toFixed(3))
-      filter
-        .querySelector('feFuncA')
-        .setAttribute('slope', (Math.sqrt(finish) * (0.25 + settings.sharpness * 0.015)).toFixed(3))
+        .setAttribute('stdDeviation', smoothing.toFixed(3))
     }
     if (previous?.blur !== settings.blur) {
       const material = filter.dataset.material
@@ -171,26 +175,27 @@ export function createRefraction() {
   function setSettings(next) {
     const previous = settings
     settings = next
+    if (
+      next.refraction === previous.refraction &&
+      next.sharpness === previous.sharpness &&
+      next.blur === previous.blur
+    )
+      return
     host.querySelectorAll('filter[data-material]').forEach((filter) => tune(filter, previous))
-    if (next.refraction !== previous.refraction) {
-      for (const id of ['button', 'selection']) {
-        host
-          .querySelector('#gx-glass-' + id + ' feDisplacementMap')
-          ?.setAttribute('scale', String(next.refraction * (id === 'selection' ? 0.5 : 0.28)))
-      }
-    }
   }
   function panel(width, height, corner, material = 'content') {
     const limit = Math.min(width, height) / 2
+    const { w, h, stride } = panelMapSize(width, height)
     const map = edgeMap(
-      Math.round(width / 2),
-      Math.round(height / 2),
+      w,
+      h,
       Math.min(panelCorner, limit) / 2,
       0,
       Math.min(corner, limit) / 2,
+      stride,
     )
-    if (!map?.reflection) return
-    const id = 'gx-panel-' + ++serial
+    if (!map) return
+    const id = 'gitsis-panel-' + ++serial
     const element = svgElement('filter', {
       id,
       'data-material': material,
@@ -200,8 +205,6 @@ export function createRefraction() {
       height: '1',
       'color-interpolation-filters': 'sRGB',
     })
-    const highlights = svgElement('feComponentTransfer', { in: 'reflection', result: 'highlights' })
-    highlights.append(svgElement('feFuncA', { type: 'linear' }))
     element.append(
       // Soften the backdrop, keeping the glyphs on the surface untouched.
       svgElement('feGaussianBlur', {
@@ -230,13 +233,6 @@ export function createRefraction() {
       }),
       svgElement('feComposite', { in: 'refracted', in2: 'rim', operator: 'in', result: 'fold' }),
       svgElement('feComposite', { in: 'fold', in2: 'softened', operator: 'over', result: 'bent' }),
-      svgElement('feImage', {
-        href: map.reflection,
-        preserveAspectRatio: 'none',
-        result: 'reflection',
-      }),
-      highlights,
-      svgElement('feComposite', { in: 'highlights', in2: 'bent', operator: 'over' }),
     )
     tune(element)
     host.append(element)
@@ -250,7 +246,7 @@ export function createRefraction() {
     if (width < 16 || height < 12) return
     const url = edgeMap(width, height)
     if (!url) return
-    const name = 'gx-glass-' + id
+    const name = 'gitsis-glass-' + id
     let filter = host.querySelector('#' + name)
     if (!filter) {
       filter = svgElement('filter', {
@@ -268,7 +264,7 @@ export function createRefraction() {
           in2: 'map',
           xChannelSelector: 'R',
           yChannelSelector: 'A',
-          scale: String(settings.refraction * (id === 'selection' ? 0.5 : 0.28)),
+          scale: id === 'selection' ? '25' : '14',
         }),
       )
       host.append(filter)

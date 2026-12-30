@@ -3,12 +3,13 @@
 //  (DESIGN_SYSTEM.md §9.3). Açılan yüzey içeriğiyle birlikte gelir: önden giden ya da geride
 //  kalan boş cam katmanı yoktur. Menü, kutu ve paletin açılışı theme-modern-glass.css içindedir.
 // ============================================================================
+import { motionDuration } from './motionTempo.js'
 import { useLayoutEffect, useRef } from 'react'
 import { canMove } from './navigationMotion.js'
 import { spring } from './glassMotion.js'
 import { themeTraits } from './themeTraits.js'
 
-const OPEN_MS = 260
+const OPEN_MS = motionDuration(260)
 const live = () => themeTraits().glass && canMove()
 
 const FLOWS = [

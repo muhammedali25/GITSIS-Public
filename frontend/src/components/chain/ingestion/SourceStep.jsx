@@ -34,7 +34,6 @@ import UploadClearanceSelect from '../../common/UploadClearanceSelect.jsx'
 import OcrWarnings, { warningPages } from './OcrWarnings.jsx'
 import TableColumnsPanel from './TableColumnsPanel.jsx'
 import WorkbookLossNotice from '../../importHub/WorkbookLossNotice.jsx'
-import { formatPercent } from '../../../utils/percent.js'
 import { getModel } from '../../../utils/dataModelStore.js'
 
 export { isTestTarget, newImportTargets }
@@ -347,7 +346,7 @@ export default function SourceStep({
   // Yükleme bitince içerik almayı aynı tıklamayla sürdürür: { id, maps }.
   const [queued, setQueued] = useState(null)
   const [advanced, setAdvanced] = useState(false)
-  const [progress, setProgress] = useState(0)
+  const [progress, setProgress] = useState(null)
   const [starting, setStarting] = useState(false)
   const [ruleSetId, setRuleSetId] = useState(initialJob?.body.ruleSetId || '')
   // 2.2: "Tablo sütunları" bölümünde seçilen eşlemeler (yoksa null) ve geçerlilik (metin sütunu seçili).
@@ -531,7 +530,7 @@ export default function SourceStep({
     if (file.size > MAX_SIZE) return setError(t('chain.ing.src.tooBig', { name: file.name }))
     setError('')
     setUploading(true)
-    setProgress(0)
+    setProgress(null)
     try {
       if ((await packageState(file)) === 'corrupt') {
         refuse(file)
@@ -1377,11 +1376,12 @@ export default function SourceStep({
           variant="soft"
           disabled={!(pendingFile ? canSend : canStart)}
           loading={starting || uploading || Boolean(queued)}
+          progress={uploading ? progress : undefined}
           onClick={() => (pendingFile ? doUpload(pendingFile) : start())}
           data-testid="start-ingestion"
         >
           {uploading
-            ? `${t('chain.ing.src.uploading')} ${progress ? formatPercent(progress) : '…'}`
+            ? t('chain.ing.src.uploading')
             : tad && !revision
               ? en
                 ? 'Preview tests'

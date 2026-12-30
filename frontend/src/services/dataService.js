@@ -487,8 +487,9 @@ export const deleteComment = (pid, commentId, reason) =>
 
 // --- Belge Gorunumu disa aktarma (docx / yazdirilabilir html) --------------
 //  Donus: { blob, filename, contentType }. 413 = belge cok buyuk.
-export const exportDocument = (pid, opts) =>
+export const exportDocument = (pid, opts, onDownloadProgress) =>
   api.downloadFile(buildDocumentExportPath(pid, opts), {
+    ...(onDownloadProgress && { onDownloadProgress }),
     fallbackName: `Doküman.${opts?.format === 'html' ? 'html' : 'docx'}`,
   })
 

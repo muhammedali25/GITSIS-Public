@@ -385,14 +385,17 @@ const coldEntry = (id, search) => ({
   search: search || new URLSearchParams({ doc: id }).toString(),
 })
 
-function swapShelfEntries(list, a, b) {
-  const first = list.indexOf(a)
-  const second = list.indexOf(b)
+function moveShelfEntry(list, a, b, group, getKey) {
+  // Visible neighbours can have pinned or unresolved entries between them in storage.
+  // Rotate only this group's slots, keeping the current entry objects (including drafts).
+  const items = list.filter((item) => group.has(getKey(item)))
+  const first = items.findIndex((item) => getKey(item) === a)
+  const second = items.findIndex((item) => getKey(item) === b)
   if (first < 0 || second < 0) return list
-  const next = list.slice()
-  next[first] = b
-  next[second] = a
-  return next
+  const [moved] = items.splice(first, 1)
+  items.splice(second, 0, moved)
+  let slot = 0
+  return list.map((item) => (group.has(getKey(item)) ? items[slot++] : item))
 }
 
 // Yalnız kimlikler saklanır; adlar her açılışta kullanıcının görebildiği listeden gelir.
@@ -701,15 +704,18 @@ export default function DocumentWindows({
         setPins((list) => (list.includes(key) ? list.filter((id) => id !== key) : [key, ...list]))
       },
       onMove(key, direction) {
-        if (direction !== -1 && direction !== 1) return
+        if (!Number.isInteger(direction) || !direction) return
         const index = minimized.findIndex((doc) => doc.id === key)
         const neighbour = minimized[index + direction]
         if (index < 0 || !neighbour || !!neighbour.pinned !== !!minimized[index].pinned) return
         // Reorder the existing shelf only. Never move the editor slots or touch their drafts.
+        const group = new Set(
+          minimized.filter((doc) => !!doc.pinned === !!neighbour.pinned).map((doc) => doc.id),
+        )
         if (neighbour.pinned) {
-          setPins((list) => swapShelfEntries(list, key, neighbour.id))
+          setPins((list) => moveShelfEntry(list, key, neighbour.id, group, (pin) => pin))
         } else {
-          setParked((list) => swapShelfEntries(list, minimized[index], neighbour))
+          setParked((list) => moveShelfEntry(list, key, neighbour.id, group, (doc) => doc.id))
         }
       },
       onRestore(key) {

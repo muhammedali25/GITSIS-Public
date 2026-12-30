@@ -46,6 +46,45 @@ const shapes = {
       <rect className="mg-nav-tile mg-last" x="15" y="16" width="6" height="5" rx="1.3" />
     </>
   ),
+  'work-packages': (
+    <>
+      <path d="M12 5h9m-9 7h9m-9 7h9" />
+      <path className="mg-trace" pathLength="1" d="m3 4.8 1.6 1.6L8 3" />
+      <path className="mg-trace mg-next" pathLength="1" d="m3 11.8 1.6 1.6L8 10" />
+      <path className="mg-trace mg-last" pathLength="1" d="m3 18.8 1.6 1.6L8 17" />
+    </>
+  ),
+  calendar: (
+    <>
+      <path d="M7 3v4m10-4v4M3 10h18M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z" />
+      <path className="mg-nav-leaf" d="M7 14h6m-2 3.5h6" />
+      <path className="mg-nav-fold" d="M4 11v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7" />
+    </>
+  ),
+  process: <path className="mg-trace" pathLength="1" d="M2 12h5l3-9 4 18 3-9h5" />,
+  changes: (
+    <>
+      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6" />
+      <path className="mg-nav-diff" d="M8 9h5m-2.5-2.5v5" />
+      <path className="mg-nav-diff mg-next" d="M8 16h8" />
+    </>
+  ),
+  reports: (
+    <>
+      <path d="M5 2h9l5 5v15H5zM14 2v5h5" />
+      <path className="mg-nav-report" d="M9 18v-4" />
+      <path className="mg-nav-report mg-next" d="M12 18v-8" />
+      <path className="mg-nav-report mg-last" d="M15 18v-6" />
+    </>
+  ),
+  time: (
+    <>
+      <path d="M3 3v16q0 2 2 2h16" />
+      <rect className="mg-nav-hours" x="6" y="10" width="3" height="7" rx="1" />
+      <rect className="mg-nav-hours mg-next" x="12" y="4" width="3" height="13" rx="1" />
+      <rect className="mg-nav-hours mg-last" x="18" y="7" width="3" height="10" rx="1" />
+    </>
+  ),
   'write-log': (
     <>
       <path d="M3 5v5h5M3.5 9a9 9 0 1 1 .6 7" />

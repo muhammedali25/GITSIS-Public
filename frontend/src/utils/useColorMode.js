@@ -10,7 +10,7 @@ function previousMode() {
   }
 }
 function validMode(value) {
-  return value === 'light' || value === 'system' ? value : 'dark'
+  return value === 'light' || value === 'dark' ? value : 'system'
 }
 
 // gitsis_theme preserves the former browser preference and paints the login page.

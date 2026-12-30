@@ -1,7 +1,7 @@
 import { IconSettings } from '../common/Icons.jsx'
 import { themed } from '../common/themedIcon.js'
 import { modernGlyphs } from '../common/modernGlyphs.jsx'
-import { IconDocLock, IconDocMap, IconDocPen, IconDocTemplate, strokes } from '../common/glyphs.jsx'
+import { IconDocLock, IconDocMap, IconDocTemplate, strokes } from '../common/glyphs.jsx'
 
 // 24 birimlik ortak ızgara. Her parça ayrı çizgidir; sol panelde kendi hareketini yapar
 // (`[hareket, yol, sıra]`, styles/motion-rail.css).
@@ -141,7 +141,7 @@ export const SECTION_ICONS = {
       ['draw', 'M2 16l2 2 4-4', 3],
       ['draw', 'M12 16h10', 4],
     ),
-    modernGlyphs['me'],
+    modernGlyphs['work-packages'],
   ),
   notifications: glyph(
     'bell',
@@ -153,7 +153,7 @@ export const SECTION_ICONS = {
       'file-pen-line',
       'M10 21H6q-2 0-2-2V5q0-2 2-2h7l5 5v1M13 3v5h5M8 12h4m-4 4h2m3 5 1-4 6-6 3 3-6 6z',
     ),
-    IconDocPen,
+    modernGlyphs.changes,
   ),
   outputs: glyph('file-output', 'M12 21H4V3h10l5 5v2M14 3v5h5', [
     'right',
@@ -179,19 +179,25 @@ export const SECTION_ICONS = {
     ['draw', 'M2 9h20'],
     ['draw', 'M9 9v12', 2],
   ),
-  metrics: glyph(
-    'chart-no-axes-combined',
-    ['draw', 'M3 12l6-6 5 4 7-7', 2],
-    ['grow', 'M4 17v4'],
-    ['grow', 'M10 12v9', 1],
-    ['grow', 'M15 15v6', 2],
-    ['grow', 'M20 10v11', 3],
+  metrics: themed(
+    glyph(
+      'chart-no-axes-combined',
+      ['draw', 'M3 12l6-6 5 4 7-7', 2],
+      ['grow', 'M4 17v4'],
+      ['grow', 'M10 12v9', 1],
+      ['grow', 'M15 15v6', 2],
+      ['grow', 'M20 10v11', 3],
+    ),
+    modernGlyphs.time,
   ),
-  'scheduled-reports': glyph(
-    'file-chart-column',
-    'M5 2h9l5 5v15H5zM14 2v5h5',
-    ['grow', 'M9 18v-4'],
-    ['grow', 'M12 18v-8', 1],
-    ['grow', 'M15 18v-6', 2],
+  'scheduled-reports': themed(
+    glyph(
+      'file-chart-column',
+      'M5 2h9l5 5v15H5zM14 2v5h5',
+      ['grow', 'M9 18v-4'],
+      ['grow', 'M12 18v-8', 1],
+      ['grow', 'M15 18v-6', 2],
+    ),
+    modernGlyphs.reports,
   ),
 }

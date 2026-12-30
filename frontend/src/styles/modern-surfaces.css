@@ -1,0 +1,118 @@
+/* Keep the material on the outer surface. In particular, table cells, rich
+   text, the document canvas and printed pages must not get a filter. */
+@media screen {
+  :root[data-palette='modern'][data-pattern] {
+    /* Neutral legacy controls used a fixed blue-grey scale even on warm walls. */
+    & :is(.gx-admin, .gx-login, .gx-projects, .gx-assistant, .gx-help-sheet,
+          .gx-project-card, .gx-doc-list, .gx-doc-table-tools, .gx-panel-section,
+          .gx-page-bar, .gx-topbar, .gx-shelf-list, .gp-dialog, .gx-palette,
+          [role='menu'], [role='listbox']) {
+      --pal-slate-50: var(--wall-light);
+      --pal-slate-100: var(--wall-day-secondary);
+      --pal-slate-200: var(--wall-day-selected);
+      --pal-slate-300: var(--wall-night-muted);
+      --pal-slate-500: var(--wall-day-muted);
+      --pal-slate-600: var(--wall-day-muted);
+      --pal-slate-700: var(--wall-night-selected);
+      --pal-slate-800: var(--wall-night-secondary);
+      --pal-slate-900: var(--wall-dark);
+      --pal-slate-950: var(--wall-dark);
+    }
+    &.dark :is(.gx-admin, .gx-projects, .gx-page-bar, .gx-panel-section, .gx-assistant,
+                .gx-topbar, .gx-doc-list, [role='menu'], [role='listbox']) {
+      --pal-slate-200: var(--wall-light);
+      --pal-slate-400: var(--wall-night-muted);
+      --pal-slate-500: var(--wall-night-muted);
+    }
+    & .gx-assistant {
+      --pal-violet-50: var(--wall-light);
+      --pal-violet-100: var(--wall-day-selected);
+      --pal-violet-600: var(--wall-primary);
+      --pal-violet-700: var(--wall-ink);
+      --pal-violet-900: var(--wall-night-selected);
+      --pal-violet-950: var(--wall-night-secondary);
+    }
+    & :is(.gp-dialog:not([data-live='true']), .vmg-dialog)::backdrop {
+      background: rgb(var(--wall-dark) / 0.42);
+    }
+    & :is(.gx-admin-table, .gx-doc-list, .mx-table-card) :is(th, td).sticky {
+      --ui-glass-a: 1;
+      --ui-glass-a2: 1;
+    }
+  }
+}
+
+@media screen and (forced-colors: none) and (not (prefers-contrast: more)) and (not (prefers-reduced-transparency: reduce)) {
+  @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    :root[data-palette='modern'][data-pattern] {
+      /* Use the existing panelGlass budget. The blur fallback is also used
+         while a surface is too large for a displacement map. */
+      & :is(.gx-admin-tools, .gx-doc-table-tools, .ap-archive-banner,
+            .gx-map-zoom:not(.gx-map-navigation *), .gx-map-mini:not(.gx-map-navigation *),
+            .gx-map-actions, .gx-editor-bar .gx-document-identity, .gx-document-tools,
+            .gx-review-actions, .gx-editor-bar [data-testid='doc-mode-switch'],
+            .gx-document-dock > :is([data-dock-slot], button.bg-ui-surface)) {
+        --ui-glass-tint: var(--wall-surface);
+        --ui-glass-shell: var(--gx-tint);
+        background-color: rgb(var(--wall-surface) / var(--gx-tint));
+        border-color: var(--gx-frame);
+        box-shadow: var(--gx-reflection), var(--gx-rail-shadow);
+        -webkit-backdrop-filter: var(--ui-glass-filter);
+        backdrop-filter: var(--ui-glass-filter);
+      }
+      & .gx-admin-tools {
+        border-radius: 999px;
+        box-shadow: var(--ui-sheet-rim), var(--gx-rail-shadow);
+      }
+
+      /* A floating panel can sit over dense text. Use the popup's contrast
+         curve rather than the much clearer card tint, even at zero blur. */
+      & :is(.gp-dialog[open], .gx-help-sheet, .gx-shelf-list, .gx-split-side, .pt-side,
+            .dm-sheet, .dm-pop, .dm-impact, .ep-selection-tools, .diagram-inline-tools,
+            .gx-office-info, .vmg-dialog[open],
+            :is([role='dialog'], [role='listbox']):is(.bg-ui-surface, .bg-white),
+            :is(.fixed, .absolute):is(.bg-ui-surface, .bg-white):is(
+              .shadow-e2, .shadow-e3, .shadow-lg, .shadow-xl, .shadow-2xl
+            ):not(button, .gx-map-mini, .gx-map-zoom, .ui-glass-float, [role='alert'])) {
+        --ui-pop: var(--wall-surface);
+        --ui-glass-float: var(--wall-alpha);
+        --ui-pop-filter: blur(var(--gx-popup-blur, 14px)) saturate(1.22);
+        background: var(--ui-sheet-fill), rgb(var(--wall-surface) / var(--wall-alpha));
+        box-shadow: var(--ui-sheet-rim), var(--ui-pop-shadow);
+        -webkit-backdrop-filter: var(--ui-pop-filter);
+        backdrop-filter: var(--ui-pop-filter);
+      }
+      & :is(.gp-dialog[open], .gx-help-sheet, .dm-sheet, .dm-impact, .gx-split-side,
+            .pt-side, .gx-shelf-list, .ep-selection-tools, .gx-office-info) {
+        border-color: var(--gx-frame);
+      }
+      & :is(.gx-split-side, .pt-side):has(.fixed) {
+        /* Keep viewport-positioned descendants anchored to the viewport. */
+        -webkit-backdrop-filter: none !important;
+        backdrop-filter: none !important;
+        background: rgb(var(--wall-surface));
+      }
+      &.dark[data-canvas]:not([data-dense]) [role='menu'] {
+        --ui-pop: var(--wall-surface);
+        --ui-glass-float: var(--wall-alpha);
+        --ui-pop-filter: blur(var(--gx-popup-blur, 14px)) saturate(1.22);
+        background: rgb(var(--wall-surface) / var(--wall-alpha));
+      }
+      & :is(.vmg-dialog > .vmg, .gx-admin-list, .gx-panel-section, .mx-table-card) {
+        border-color: var(--gx-frame);
+        background-color: rgb(var(--wall-surface) / var(--gx-tint));
+        box-shadow: var(--ui-sheet-rim), var(--ui-sheet-shadow);
+      }
+      & :is(.gx-admin-list, .gx-panel-section, .mx-table-card):not(
+          .card *, .gx-split-side *, :has(.fixed, .ProseMirror, .dt-scroll, [data-virtualized])
+        ) {
+        -webkit-backdrop-filter: var(--gx-card-filter);
+        backdrop-filter: var(--gx-card-filter);
+      }
+      & .gx-split-side .gx-panel-section {
+        background-color: rgb(var(--wall-secondary) / 0.42);
+        box-shadow: none;
+      }
+    }
+  }
+}

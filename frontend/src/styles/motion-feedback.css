@@ -123,6 +123,7 @@ html[data-theme-reveal='css']::view-transition-new(root) {
     opacity: 0;
   }
 }
+html[data-motion='reduced'],
 html[data-motion='reduced'] *,
 html[data-motion='reduced'] *::before,
 html[data-motion='reduced'] *::after {
@@ -135,6 +136,13 @@ html[data-motion='reduced'] *::after {
 }
 html[data-motion='reduced'] .gx-wait {
   animation-delay: 400ms !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  html,
+  body,
+  summary::before {
+    transition: none !important;
+  }
 }
 @media (prefers-reduced-motion: reduce), print {
   .gx-motion-bridge,
