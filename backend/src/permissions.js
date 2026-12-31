@@ -192,9 +192,9 @@ export function requirePermission(prisma, permKey, componentResolver) {
 }
 
 /** Kullanicinin permKey izniyle erisebildigi gereksinim tipleri. */
-export function allowedTypes(perms, permKey, entityType) {
-  const all = currentModel().typesOf(entityType === 'requirement' ? 'requirement' : 'test');
-  return all.filter((t) => permits(perms, permKey, componentKeyOf(entityType, t)));
+export function allowedTypes(perms, permKey, entityType, model = currentModel()) {
+  const all = model.typesOf(entityType === 'requirement' ? 'requirement' : 'test');
+  return all.filter((t) => permits(perms, permKey, componentKeyOf(entityType, t, model)));
 }
 
 /**

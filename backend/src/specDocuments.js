@@ -985,6 +985,14 @@ export async function readableTypes(req, db = prisma) {
   return { req: allowedTypes(perms, 'read', 'requirement'), test: allowedTypes(perms, 'read', 'testcase') };
 }
 
+/** Okunamayan türdeki madde dokümanda görünmez; sayaçlar da onu saymaz. */
+export const readableNodeWhere = (types) => ({
+  AND: [
+    { OR: [{ requirementId: null }, { requirement: { type: { in: types.req } } }] },
+    { OR: [{ testCaseId: null }, { testCase: { type: { in: types.test } } }] },
+  ],
+});
+
 const REQ_NODE_SELECT = {
   id: true,
   text_id: true,
@@ -2348,7 +2356,7 @@ export function specDocumentRouter() {
       const counts = list.length
         ? await prisma.documentNode.groupBy({
             by: ['documentId', 'kind'],
-            where: { documentId: { in: list.map((d) => d.id) } },
+            where: { documentId: { in: list.map((d) => d.id) }, ...readableNodeWhere(await readableTypes(req)) },
             _count: { _all: true },
           })
         : [];

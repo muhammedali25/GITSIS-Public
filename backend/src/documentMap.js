@@ -40,7 +40,14 @@ import {
   optString,
   reasonOf,
 } from './chainCommon.js';
-import { loadDocument, loadDocumentForWrite, withDocumentWriter, DOC_LIST_MAX } from './specDocuments.js';
+import {
+  loadDocument,
+  loadDocumentForWrite,
+  readableNodeWhere,
+  readableTypes,
+  withDocumentWriter,
+  DOC_LIST_MAX,
+} from './specDocuments.js';
 import { assertReviewReasonTx } from './changeNotePolicy.js';
 import { coverageForLinks } from './documentLinkCoverage.js';
 import { ensureItemLinkRulesTx, reversedVerificationTx } from './documentLinkRules.js';
@@ -552,6 +559,7 @@ export function documentMapRouter() {
       });
       const ids = list.map((d) => d.id);
       const { documentRevisions } = await import('./docBaselines.js');
+      const readable = await readableTypes(req);
       const [types, counts, positions, links, canEdit, annotations, milestones, revisions, guards] = await Promise.all([
         prisma.documentType.findMany({
           where: { projectId: pid },
@@ -560,7 +568,11 @@ export function documentMapRouter() {
         ids.length
           ? prisma.documentNode.groupBy({
               by: ['documentId'],
-              where: { documentId: { in: ids }, kind: { in: ['requirement', 'testItem'] } },
+              where: {
+                documentId: { in: ids },
+                kind: { in: ['requirement', 'testItem'] },
+                ...readableNodeWhere(readable),
+              },
               _count: { _all: true },
             })
           : [],

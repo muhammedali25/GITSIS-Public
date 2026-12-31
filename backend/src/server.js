@@ -181,7 +181,6 @@ import { documentApprovalRouter } from './documentApproval.js';
 import { runApprovalReminders, clearDeadlinesTx } from './approvalDeadlines.js';
 import { runLocalReviewReminders } from './localReviewReminders.js';
 import { assertCurrentAdmin } from './adminMutationGuard.js';
-import { VERIFIED_STATUS } from './verifiedDefinition.js';
 import {
   documentPlacementOf,
   listedApprovers,
@@ -387,6 +386,7 @@ import {
   nodePhrase,
 } from './specDocuments.js';
 import { publicProject } from './systemInfo.js';
+import { projectCounts } from './projectCounts.js';
 import { projectAccessRequestsRouter, settleMembershipRequest } from './projectAccessRequests.js';
 import { systemInfoRouter } from './systemInfoRoutes.js';
 // Belge haritasi: belgeler arasi baglar + tuval konumlari.
@@ -3933,47 +3933,31 @@ app.get(
       prisma.project.findMany({
         where: oversight ? {} : { id: { in: [...roleOf.keys()] } },
         orderBy: { updatedAt: 'desc' },
-        include: { _count: { select: { requirements: true, testCases: true, links: true, glossary: true } } },
       }),
       activeRoleMap(prisma),
     ]);
-    // Proje kartindaki dogrulama yuzdesi: dogrulanmis gereksinim / tum gereksinim. "Dogrulanmis"
-    // tanimi tek yerde: verifiedDefinition.js (kaskadin dogrulayan baglardan turettigi durum).
-    // Tek groupBy (istek kapsamli gizlilik/silinmis suzgeci uygulanir); hata olursa alan null kalir.
-    const verification = new Map();
-    let verificationOk = false;
-    try {
-      const groups = await prisma.requirement.groupBy({
-        by: ['projectId', 'status'],
-        where: { projectId: { in: projects.map((p) => p.id) } },
-        _count: { _all: true },
-      });
-      for (const g of groups) {
-        const v = verification.get(g.projectId) || { total: 0, verified: 0 };
-        v.total += g._count._all;
-        if (g.status === VERIFIED_STATUS) v.verified += g._count._all;
-        verification.set(g.projectId, v);
-      }
-      verificationOk = true;
-    } catch {
-      verification.clear();
-    }
+    // Kart sayilari ve dogrulama yuzdesi (dogrulanmis / tum gereksinim) yalniz okuyanin
+    // gorebildigi kayitlardan: projectCounts.js. Hata olursa alanlar null kalir, sifir yazilmaz.
+    const permissionsOf = (id) => projectRolePermissions(roleByKey, roleOf.get(id) ?? (oversight ? 'yonetici' : null));
+    const counts = await projectCounts(
+      prisma,
+      projects.map((p) => ({ id: p.id, permissions: permissionsOf(p.id) })),
+    ).catch(() => new Map());
     const documentCounts = await projectDocumentCounts(projects.map((p) => p.id)).catch(() => null);
     res.json(
       projects.map((p) => {
         const key = roleOf.get(p.id) ?? (oversight ? 'yonetici' : null);
-        const v = verificationOk ? verification.get(p.id) || { total: 0, verified: 0 } : null;
+        const { verified, ...count } = counts.get(p.id) ?? {};
+        const known = verified !== undefined;
         return {
           ...publicProject(p),
           myRoleKey: key,
           myRoleName: (key && roleByKey.get(key)?.name) || key,
-          verifiedRequirements: v ? v.verified : null,
-          verifiedPercent: v && v.total > 0 ? Math.round((v.verified / v.total) * 100) : null,
-          // Okuma yetkisi olmayan rolde sayi da verilmez.
-          documentCount:
-            documentCounts && permits(projectRolePermissions(roleByKey, key), 'read')
-              ? documentCounts.get(p.id) || 0
-              : null,
+          // Okuma yetkisi olmayan rolde hicbir sayi verilmez.
+          _count: known ? count : null,
+          verifiedRequirements: known ? verified : null,
+          verifiedPercent: count.requirements > 0 ? Math.round((verified / count.requirements) * 100) : null,
+          documentCount: documentCounts && permits(permissionsOf(p.id), 'read') ? documentCounts.get(p.id) || 0 : null,
         };
       }),
     );

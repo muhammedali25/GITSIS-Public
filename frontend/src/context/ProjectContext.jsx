@@ -87,57 +87,61 @@ export function ProjectProvider({ children }) {
 
   // --- Proje listesini backend'den tazele -----------------------------------
   //  Oturum yokken istek ATILMAZ (401 -> "Kimlik dogrulama gerekli" olmasin).
-  const refreshProjects = useCallback(async () => {
-    const epoch = ++fetchEpoch.current
-    if (!userId) {
-      setProjects([])
-      setError(null)
-      setLoading(false)
-      return []
-    }
-    if (passwordPending) {
-      // `loading` açık kalır: parola değişince "Henüz proje yok" bir an bile görünmez.
-      setProjects([])
-      setError(null)
-      setLoadedUserId(null)
-      setLoading(true)
-      return []
-    }
-    setLoading(true)
-    setError(null)
-    try {
-      // Bir servis yeniden başlatmasında yalnız liste okumasını bir kez tekrarla.
-      const rows = await listProjects().catch(async (err) => {
-        const temporary =
-          [500, 502, 503, 504].includes(err?.status) ||
-          ['ERR_NETWORK', 'ETIMEDOUT', 'ECONNABORTED'].includes(err?.code)
-        if (!temporary || err?.retryAfter || epoch !== fetchEpoch.current) throw err
-        await new Promise((resolve) => setTimeout(resolve, 1500))
-        if (epoch !== fetchEpoch.current || userId !== actorRef.current) throw err
-        return listProjects()
-      })
-      if (epoch === fetchEpoch.current) {
-        // A fresh authoritative listing may restore membership without opening the project.
-        for (const row of rows) {
-          deniedProjects.current.delete(row.id)
-          listedNames.current.set(row.id, row.name)
-        }
-        setAccessRemoved((gone) => (rows.some((row) => row.id === gone?.id) ? null : gone))
-        setProjects(rows)
-        setLoadedUserId(userId)
-      }
-      return rows
-    } catch (e) {
-      if (epoch === fetchEpoch.current) {
-        setError(e?.message || 'Projeler yüklenemedi.')
-        setLoadedUserId(null)
+  //  options.quiet: eldeki kartlar yeni liste gelene kadar yerinde kalır (yükleniyor yazısı çıkmaz).
+  const refreshProjects = useCallback(
+    async (options) => {
+      const epoch = ++fetchEpoch.current
+      if (!userId) {
         setProjects([])
+        setError(null)
+        setLoading(false)
+        return []
       }
-      return []
-    } finally {
-      if (epoch === fetchEpoch.current) setLoading(false)
-    }
-  }, [userId, passwordPending])
+      if (passwordPending) {
+        // `loading` açık kalır: parola değişince "Henüz proje yok" bir an bile görünmez.
+        setProjects([])
+        setError(null)
+        setLoadedUserId(null)
+        setLoading(true)
+        return []
+      }
+      if (!options?.quiet) setLoading(true)
+      setError(null)
+      try {
+        // Bir servis yeniden başlatmasında yalnız liste okumasını bir kez tekrarla.
+        const rows = await listProjects().catch(async (err) => {
+          const temporary =
+            [500, 502, 503, 504].includes(err?.status) ||
+            ['ERR_NETWORK', 'ETIMEDOUT', 'ECONNABORTED'].includes(err?.code)
+          if (!temporary || err?.retryAfter || epoch !== fetchEpoch.current) throw err
+          await new Promise((resolve) => setTimeout(resolve, 1500))
+          if (epoch !== fetchEpoch.current || userId !== actorRef.current) throw err
+          return listProjects()
+        })
+        if (epoch === fetchEpoch.current) {
+          // A fresh authoritative listing may restore membership without opening the project.
+          for (const row of rows) {
+            deniedProjects.current.delete(row.id)
+            listedNames.current.set(row.id, row.name)
+          }
+          setAccessRemoved((gone) => (rows.some((row) => row.id === gone?.id) ? null : gone))
+          setProjects(rows)
+          setLoadedUserId(userId)
+        }
+        return rows
+      } catch (e) {
+        if (epoch === fetchEpoch.current) {
+          setError(e?.message || 'Projeler yüklenemedi.')
+          setLoadedUserId(null)
+          setProjects([])
+        }
+        return []
+      } finally {
+        if (epoch === fetchEpoch.current) setLoading(false)
+      }
+    },
+    [userId, passwordPending],
+  )
   const revokeProject = useCallback(
     (pid) => {
       if (!pid || !userId || actorRef.current !== userId || deniedProjects.current.has(pid)) return
@@ -190,6 +194,16 @@ export function ProjectProvider({ children }) {
       fetchEpoch.current += 1
     }
   }, [userId, refreshProjects])
+
+  // Projeden listeye dönüş: içeride yapılan değişiklikler kart sayılarını eskitir, liste yeniden okunur.
+  // Erişimi kaldırılan projede revokeProject listeyi zaten okur.
+  const lastProject = useRef(activeProjectId)
+  useEffect(() => {
+    const left = lastProject.current
+    lastProject.current = activeProjectId
+    if (left && !activeProjectId && !deniedProjects.current.has(left))
+      refreshProjects({ quiet: true })
+  }, [activeProjectId, refreshProjects])
 
   useEffect(() => {
     const onExpired = () => {

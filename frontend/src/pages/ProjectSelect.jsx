@@ -359,6 +359,22 @@ export default function ProjectSelect() {
   return <ProjectPicker key={auth.currentUser?.id} auth={auth} />
 }
 
+// Karttaki sayılar okuyanın açabildiği kayıtlardır (backend projectCounts.js). Mühendislik ekranları
+// kapalı projede test ayrıca yazılmaz; haritadaki gibi "madde" gereksinim ve testlerin toplamıdır.
+// Sunucu sayı vermediyse (okuma yetkisi yok, hata) sıfır yazılmaz, o sayı hiç gösterilmez.
+function projectStats(count, engineering, t) {
+  const { requirements, testCases, links } = count || {}
+  const known = (...values) => values.every((n) => typeof n === 'number')
+  return [
+    engineering && known(requirements) && `${requirements} ${t('proj.stat.reqs')}`,
+    engineering && known(testCases) && `${testCases} ${t('proj.stat.tests')}`,
+    !engineering &&
+      known(requirements, testCases) &&
+      t('proj.stat.items', { n: requirements + testCases }),
+    known(links) && `${links} ${t('proj.stat.links')}`,
+  ].filter(Boolean)
+}
+
 function ProjectPicker({ auth }) {
   const {
     projects,
@@ -699,18 +715,11 @@ function ProjectPicker({ auth }) {
           visibleProjects.length > 0 && (
             <div className="sx-stagger-grid gx-project-grid">
               {visibleProjects.map((p) => {
-                const c = p._count || {}
                 // Mühendislik ekranları kapalı projede test sayısı ve doğrulama oranı anlamsızdır.
                 const engineering = p.expertModules?.engineering !== false
                 const visit = visitBadges.get(p.id)
                 const actions = cardActions(p)
-                const stats = [
-                  engineering
-                    ? `${c.requirements ?? 0} ${t('proj.stat.reqs')}`
-                    : t('proj.stat.items', { n: c.requirements ?? 0 }),
-                  engineering && `${c.testCases ?? 0} ${t('proj.stat.tests')}`,
-                  `${c.links ?? 0} ${t('proj.stat.links')}`,
-                ].filter(Boolean)
+                const stats = projectStats(p._count, engineering, t)
                 return (
                   <div
                     key={p.id}

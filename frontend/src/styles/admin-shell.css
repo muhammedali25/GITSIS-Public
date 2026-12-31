@@ -233,6 +233,21 @@
 .gx-projects > header .gx-bar-brand {
   min-height: 2.25rem;
 }
+/* Burada yan menü yoktur: marka kutusu ray genişliğine sıkışmaz, yazı kadar yer tutar. */
+.gx-projects.gx-projects > header .gx-topbar > .gx-bar-brand {
+  width: auto;
+  padding-inline: 0.3125rem 0.625rem;
+  white-space: nowrap;
+}
+/* Yazıya yer kalmayan genişlikte yalnız logo görünür. */
+@media (max-width: 767.98px) {
+  .gx-projects.gx-projects > header .gx-topbar > .gx-bar-brand {
+    padding-inline: 0.3125rem;
+  }
+  .gx-projects > header .gx-bar-brand > .leading-tight {
+    display: none;
+  }
+}
 /* Arama satırındaki simge düğmesi alanla aynı boydadır. */
 @media not all and (pointer: coarse) {
   [data-palette='modern'] .gx-project-tools > button[data-icon-only][data-icon-only] {
