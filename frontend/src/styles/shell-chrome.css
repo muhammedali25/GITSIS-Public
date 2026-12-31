@@ -75,7 +75,7 @@
   align-items: center;
   justify-content: center;
   padding: 0;
-  border-radius: calc(var(--tool) * 0.43);
+  border-radius: calc(var(--tool) / 2);
   width: var(--tool);
   height: var(--tool);
   min-width: var(--tool);

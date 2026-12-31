@@ -109,7 +109,7 @@ export function DocumentWindowControls({ onMinimize, onClose, onReturn }) {
         data-icon-only=""
         title={t.minimize}
         aria-label={t.minimize}
-        className={iconButton + ' hover:bg-ui-accent-soft hover:text-ui-accent-soft-fg'}
+        className={iconButton + ' hover:bg-ui-surface-3 hover:text-ui-text'}
         onClick={() => onMinimize()}
       >
         <WindowIcon minimize />

@@ -1,5 +1,7 @@
 import { BAR_ICONS } from '../common/actionIcons.js'
 import { useState } from 'react'
+import { createPortal } from 'react-dom'
+import { useDocumentWindow } from '../../context/DocumentWindow.jsx'
 import { readPref, writePref } from '../../utils/uiPrefs.js'
 import Modal from '../common/Modal.jsx'
 import { Button } from '../ui/index.js'
@@ -28,6 +30,7 @@ export function useWritingPresentation(userId, docId, lang) {
 
 export function WritingPresentation({ presentation, variant, size = 'sm' }) {
   const [open, setOpen] = useState(false)
+  const { hostRef } = useDocumentWindow()
   const { value, update, enabled, text } = presentation
   const { fields } = value
   const close = () => setOpen(false)
@@ -55,63 +58,67 @@ export function WritingPresentation({ presentation, variant, size = 'sm' }) {
         data-testid="writing-presentation"
         title={text.title}
       >
-        <BAR_ICONS.appearance size={14} />
+        <BAR_ICONS.layout size={14} />
         <span>{text.title}</span>
       </Button>
-      <Modal
-        open={open && enabled}
-        title={text.title}
-        subtitle={text.hint}
-        onClose={close}
-        maxWidth="max-w-lg"
-        footer={
-          <>
-            <Button onClick={() => update(null)}>{text.reset}</Button>
-            <Button variant="primary" onClick={close}>
-              {text.done}
-            </Button>
-          </>
-        }
-      >
-        <div className="text-sm text-ui-text">
-          {toggle('compact')}
-          <fieldset className="my-3 min-w-0 rounded-lg border border-ui-line p-3">
-            <legend className="px-1 font-semibold">{text.fields}</legend>
-            <div className="grid gap-3 sm:grid-cols-2">
-              {[text.first, text.second].map((label, i) => (
-                <label key={label} className="min-w-0 text-xs font-medium text-ui-text-2">
-                  {label}
-                  <select
-                    className="ui-focus mt-1 block w-full rounded-md border border-ui-field bg-ui-surface px-2 py-2 text-sm text-ui-text disabled:opacity-60"
-                    value={fields[i] || ''}
-                    disabled={i === 1 && !fields.length}
-                    onChange={(event) => {
-                      const next = fields.slice()
-                      next[i] = event.target.value
-                      update({ ...value, fields: next })
-                    }}
-                  >
-                    <option value="">{text.hidden}</option>
-                    {Object.entries(text.labels).map(([key, title]) => (
-                      <option key={key} value={key} disabled={fields[1 - i] === key}>
-                        {title}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              ))}
-            </div>
-            <Button
-              className="mt-3"
-              size="sm"
-              disabled={fields.length !== 2}
-              onClick={() => update({ ...value, fields: [fields[1], fields[0]] })}
-            >
-              {text.swap}
-            </Button>
-          </fieldset>
-        </div>
-      </Modal>
+      {/* Araç kapsülünün camı içindeki pencereyi kendi kutusuna hapseder; pencere dışında çizilir. */}
+      {createPortal(
+        <Modal
+          open={open && enabled}
+          title={text.title}
+          subtitle={text.hint}
+          onClose={close}
+          maxWidth="max-w-lg"
+          footer={
+            <>
+              <Button onClick={() => update(null)}>{text.reset}</Button>
+              <Button variant="primary" onClick={close}>
+                {text.done}
+              </Button>
+            </>
+          }
+        >
+          <div className="text-sm text-ui-text">
+            {toggle('compact')}
+            <fieldset className="my-3 min-w-0 rounded-lg border border-ui-line p-3">
+              <legend className="px-1 font-semibold">{text.fields}</legend>
+              <div className="grid gap-3 sm:grid-cols-2">
+                {[text.first, text.second].map((label, i) => (
+                  <label key={label} className="min-w-0 text-xs font-medium text-ui-text-2">
+                    {label}
+                    <select
+                      className="ui-focus mt-1 block w-full rounded-md border border-ui-field bg-ui-surface px-2 py-2 text-sm text-ui-text disabled:opacity-60"
+                      value={fields[i] || ''}
+                      disabled={i === 1 && !fields.length}
+                      onChange={(event) => {
+                        const next = fields.slice()
+                        next[i] = event.target.value
+                        update({ ...value, fields: next })
+                      }}
+                    >
+                      <option value="">{text.hidden}</option>
+                      {Object.entries(text.labels).map(([key, title]) => (
+                        <option key={key} value={key} disabled={fields[1 - i] === key}>
+                          {title}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ))}
+              </div>
+              <Button
+                className="mt-3"
+                size="sm"
+                disabled={fields.length !== 2}
+                onClick={() => update({ ...value, fields: [fields[1], fields[0]] })}
+              >
+                {text.swap}
+              </Button>
+            </fieldset>
+          </div>
+        </Modal>,
+        hostRef?.current || document.body,
+      )}
     </>
   )
 }

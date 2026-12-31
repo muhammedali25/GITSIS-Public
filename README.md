@@ -1,4 +1,4 @@
-# GİTSİS 4.1.6
+# GİTSİS 4.1.7
 
 Gereksinimleri, test senaryolarını ve dokümanlar arasındaki izlenebilirliği aynı projede yönetin. Doküman haritasında ilişkileri tanımlayın, madde düzeyinde bağ kurun, yorumları çözün ve onaylanan kopyaları versiyonlar halinde karşılaştırın.
 

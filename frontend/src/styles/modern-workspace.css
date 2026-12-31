@@ -40,9 +40,13 @@
   & .gx-topbar .gx-bar-actions > button.gx-bar-quick {
     color: rgb(var(--ui-text));
   }
+  & .gx-topbar .gx-bar-actions > button.gx-bar-quick,
+  & .gx-read-status button:not(.gx-read-detail) {
+    --hover: var(--ui-icon-hover);
+  }
   & .gx-topbar .gx-bar-actions > button.gx-bar-quick:hover,
   & .gx-read-status button:enabled:hover {
-    background: var(--gx-hover);
+    background-color: var(--hover);
   }
   & .gx-read-status {
     display: flex;
@@ -150,7 +154,7 @@
     place-items: center;
     width: 23px;
     height: 23px;
-    border-radius: 8px;
+    border-radius: 50%;
     color: rgb(var(--wall-muted));
     opacity: 0;
     z-index: 1;
@@ -164,7 +168,10 @@
   }
   & .gx-pin-page:is(:hover, [aria-pressed='true']) {
     color: rgb(var(--wall-highlight));
-    background: var(--gx-hover);
+    background-color: var(--gx-hover);
+  }
+  & .gx-pin-page:hover:not([aria-pressed='true']) {
+    background-color: var(--ui-icon-hover);
   }
   @media (hover: none) {
     & .gx-pin-page {
@@ -570,7 +577,7 @@
     height: 32px;
     min-width: 32px;
     width: 32px;
-    border-radius: 11px;
+    border-radius: 50%;
     padding: 0;
     gap: 0;
   }
@@ -585,7 +592,7 @@
     width: auto;
     padding-inline: 4px;
     height: 32px;
-    border-radius: 11px;
+    border-radius: 16px;
     font-size: 12px;
   }
   & .gx-rail-scroll {

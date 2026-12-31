@@ -401,6 +401,7 @@
     );
     --ui-glass-chip: rgb(var(--wall-highlight) / 0.08);
     --ui-glass-chip-hover: rgb(var(--wall-highlight) / 0.14);
+    --ui-icon-hover: rgb(var(--wall-highlight) / 0.14);
     --ui-glass-track: rgb(var(--wall-highlight) / 0.07);
     --ui-glass-pill: rgb(var(--wall-light) / 0.76);
     --ui-node-chip: rgb(var(--wall-highlight) / 0.13);
@@ -439,6 +440,7 @@
       rgb(var(--wall-bright) / 0.17)
     );
     --ui-glass-chip-hover: rgb(var(--wall-highlight) / 0.11);
+    --ui-icon-hover: rgb(var(--wall-highlight) / 0.11);
     --ui-glass-pill: rgb(var(--wall-highlight) / 0.19);
     --gx-choice: linear-gradient(
       112deg,

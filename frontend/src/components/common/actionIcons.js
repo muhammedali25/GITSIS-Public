@@ -63,7 +63,6 @@ export { themed }
 /** Üst çubuklarda yalnız simgeyle duran işler. Eski temada simgesi olmayan düğme simgesiz kalır. */
 export const BAR_ICONS = {
   guide: themed(IconInfo, G.IconVModel),
-  appearance: themed(IconSettings, G.IconTextSize),
   panel: themed(IconDoc, IconPanelRight),
   deleted: themed(null, G.IconBinRestore),
   help: themed(null, G.IconHelp),

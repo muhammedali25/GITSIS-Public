@@ -124,7 +124,7 @@ function Btn({
       aria-expanded={expanded}
       onMouseDown={(e) => e.preventDefault()}
       onClick={onClick}
-      className={`flex h-8 min-w-6 shrink-0 items-center justify-center rounded-md px-0.5 text-sm font-bold transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
+      className={`gx-rte-tool flex h-8 min-w-6 shrink-0 items-center justify-center rounded-md px-0.5 text-sm font-bold transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
         active
           ? 'bg-brand-100 text-brand-700 dark:bg-brand-900/40 dark:text-brand-300'
           : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-700'

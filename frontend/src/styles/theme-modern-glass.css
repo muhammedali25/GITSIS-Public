@@ -54,6 +54,8 @@
     /* Cam üstündeki düğme: ikinci cam değil, dolgu ve ışık. */
     --ui-glass-chip: rgb(20 40 70 / 0.07);
     --ui-glass-chip-hover: rgb(20 40 70 / 0.12);
+    /* Simge düğmesinin üstüne gelme tonu. Duvar kâğıdı varsa onun vurgu rengi geçer (patterns). */
+    --ui-icon-hover: rgb(20 40 70 / 0.12);
     --ui-glass-pill: rgb(255 255 255 / 0.96);
     /* Seçili satır, sekme ve kip her yerde aynı hap ve aynı yazı rengidir. */
     --ui-glass-pill-ink: 0 58 148;
@@ -161,6 +163,7 @@
     --ui-soft-a: 0.24;
     --ui-glass-chip: rgb(214 226 244 / 0.09);
     --ui-glass-chip-hover: rgb(214 226 244 / 0.15);
+    --ui-icon-hover: rgb(214 226 244 / 0.15);
     --ui-glass-pill: rgb(150 184 228 / 0.21);
     --ui-glass-pill-ink: 236 243 252;
     --ui-glass-track: rgb(214 226 244 / 0.06);
@@ -766,11 +769,76 @@
       .btn-ghost,
       .gx-press,
       button:is(.h-6, .h-7, .h-8, .h-9, .h-10, .h-\[26px\], .h-\[30px\]):not(.w-full)
-    ):not([role^='menuitem'], [role='option'], [role='switch'], .gx-rail-button) {
+    ):not(
+      [role^='menuitem'],
+      [role='option'],
+      [role='switch'],
+      .gx-rail-button,
+      [data-icon-only],
+      .h-6.w-6,
+      .h-7.w-7,
+      .h-8.w-8,
+      .h-9.w-9,
+      .h-10.w-10
+    ) {
     border-radius: 0.6875rem;
   }
-  [data-palette='modern'] .gx-press:is(.w-7, .w-8, .w-10) {
-    border-radius: 50%;
+  /* Simge düğmesi her yerde tam dairedir; yanında sayı taşıyıp genişleyen hap olur. */
+  [data-palette='modern']
+    button:is([data-icon-only], .h-6.w-6, .h-7.w-7, .h-8.w-8, .h-9.w-9, .h-10.w-10):not(
+      [role^='menuitem'],
+      [role='option'],
+      [role='switch'],
+      .gx-rail-button
+    ) {
+    border-radius: 999px;
+  }
+  /* Üstüne gelince mat renk değil, camın içinden ışık. */
+  [data-palette='modern']
+    button[class*='hover:bg-ui-surface-3']:not([role^='menuitem'], [role='option']):hover:enabled {
+    background-color: var(--ui-glass-chip-hover);
+  }
+  html[data-palette='modern']
+    button:is([data-icon-only], .h-6.w-6, .h-7.w-7, .h-8.w-8, .h-9.w-9, .h-10.w-10):not(
+      [role^='menuitem'],
+      [role='option'],
+      [role='switch'],
+      [aria-pressed='true'],
+      [aria-selected='true'],
+      [aria-expanded='true'],
+      .gx-rail-button,
+      .ui-accent-fill,
+      .btn-primary,
+      .btn-danger,
+      .btn-soft,
+      [class*='hover:bg-ui-err']
+    ):hover:enabled,
+  html[data-palette='modern']
+    button:is(
+      .h-6.w-6,
+      .h-7.w-7,
+      .h-8.w-8
+    )[aria-expanded='true'][class*='hover:bg-ui-surface-3']:hover:enabled {
+    background-color: var(--ui-icon-hover);
+  }
+  /* Metin düzenleyicinin çubuğu da aynı ışığı alır; seçili araç kendi rengini korur. */
+  html[data-palette='modern']
+    button.gx-rte-tool:not([aria-pressed='true'], [aria-expanded='true']):hover:enabled {
+    background-color: var(--ui-icon-hover);
+  }
+  /* Kapsüldeki düğmenin dairesi kapsülün kenarına ve ayraçlara değmez. */
+  [data-palette='modern']
+    :is(
+      .gx-document-tools,
+      .gx-group,
+      .gx-review-actions,
+      .gx-tabs,
+      .inline-flex:has(> [data-testid='doc-close'])
+    )
+    button[data-icon-only],
+  [data-palette='modern'] .gx-editor-bar .inline-flex > button.h-8.w-8 {
+    border: 2px solid transparent;
+    background-clip: padding-box;
   }
   [data-palette='modern']
     :is(
@@ -858,7 +926,7 @@
     backdrop-filter: none;
   }
   [data-palette='modern'] .gx-group > button:hover:not(:disabled) {
-    background: var(--ui-glass-chip);
+    background-color: var(--ui-glass-chip);
   }
   /* Basınca parlar. */
   [data-palette='modern']
@@ -1320,6 +1388,12 @@
   }
   html[data-palette='modern'] [data-flow]:not([role='menu']) {
     position: relative;
+  }
+  /* Kapsülde kayan ışık da kenara değmez; dolgu 2 px içeridedir. */
+  html[data-palette='modern'] .gx-group > .gx-flow {
+    border: 2px solid transparent;
+    background-color: var(--ui-icon-hover);
+    background-clip: padding-box;
   }
   html[data-palette='modern'][data-palette='modern']
     [data-flow]

@@ -207,7 +207,7 @@ export default forwardRef(function SpecOutline(
           {replace && (
             <button
               type="button"
-              className="ui-focus absolute inset-y-0 right-0 inline-flex w-8 items-center justify-center rounded-md text-ui-text-3 hover:text-ui-text aria-expanded:text-ui-accent-soft-fg"
+              className="ui-focus absolute inset-y-0 right-0 inline-flex w-8 items-center justify-center rounded-full text-ui-text-3 hover:text-ui-text aria-expanded:text-ui-accent-soft-fg"
               title={`${t('ep.replace.hint')} (Ctrl+H)`}
               aria-label={t('ep.replace.toggle')}
               aria-expanded={replaceOpen}
