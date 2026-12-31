@@ -169,6 +169,7 @@ export default function Modal({
     const previouslyFocused =
       active === document.body || dialogRef.current?.contains(active) ? openerRef.current : active
     const returnSel = returnSelector(previouslyFocused)
+    const scope = hostRef?.current || document
 
     // İlk düğme silme, onay veya yayım olabilir. Açılışta Enter bu işlemi başlatmamalı.
     // Mevcut autoFocus, açıkça belirtilen güvenli hedef ve ilk form alanı önceliklidir.
@@ -238,7 +239,6 @@ export default function Modal({
         previouslyFocused.focus?.()
         if (document.activeElement !== previouslyFocused) focusPanelToggle(previouslyFocused)
       } else if (returnSel) {
-        const scope = hostRef?.current || document
         scope.querySelector(returnSel)?.focus?.()
       }
     }

@@ -85,7 +85,6 @@ export default function DeriveDialog({
     setBusy(false)
     setError('')
     setResult(null)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open])
 
   const submit = async () => {

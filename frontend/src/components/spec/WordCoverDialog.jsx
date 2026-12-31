@@ -111,22 +111,23 @@ export default function WordCoverDialog({
   const [form, setForm] = useState(null)
   const [error, setError] = useState(null)
   const [saving, setSaving] = useState(false)
-  const request = useRef(0)
+  const request = useRef(null)
   const [retry, setRetry] = useState(0)
   useEffect(() => {
-    const id = ++request.current
     const controller = new AbortController()
+    const { signal } = controller
+    request.current = signal
     setView(null)
     setForm(null)
     setSaving(false)
     setError(null)
     setDrafts({})
     getWordCover(projectId, documentId, {
-      signal: controller.signal,
+      signal,
       expectedActorId: actor,
     }).then(
       (response) => {
-        if (id !== request.current) return
+        if (signal.aborted) return
         const data = resolveCover(response, purposeKey)
         if (!data) {
           setError({ status: 404 })
@@ -157,11 +158,10 @@ export default function WordCoverDialog({
         setForm(draft)
       },
       (err) => {
-        if (id === request.current) setError(err || { status: 500 })
+        if (!signal.aborted) setError(err || { status: 500 })
       },
     )
     return () => {
-      request.current++
       controller.abort()
     }
   }, [
@@ -211,7 +211,8 @@ export default function WordCoverDialog({
   }
   const save = async () => {
     if (!canEdit || disabled || saving) return
-    const id = request.current
+    const signal = request.current
+    if (!signal || signal.aborted) return
     setSaving(true)
     try {
       await saveWordCover(
@@ -221,14 +222,14 @@ export default function WordCoverDialog({
         form,
         actor ? { expectedActorId: actor } : undefined,
       )
-      if (id !== request.current) return
+      if (signal.aborted) return
       emitNotice('toast.raw', 'success', {
         text: t('spec.s.coverDetailsSaved'),
       })
       onClose()
       onSaved?.({ format: form.format, language: form.language })
     } catch (err) {
-      if (id !== request.current) return
+      if (signal.aborted) return
       setError(err)
       setSaving(false)
     }

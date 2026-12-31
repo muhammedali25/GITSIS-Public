@@ -22,7 +22,8 @@ import { useLangOptional } from './LanguageContext.jsx'
 
 const ShareContext = createContext(null)
 export const useProjectAddress = () => useContext(ShareContext)
-const directory = (pid) => {
+const directory = (scope) => {
+  const { pid } = scope
   let listing
   const nodes = new Map()
   // Back/forward returns the translated URL. Resolve an address already
@@ -58,6 +59,7 @@ const directory = (pid) => {
     return addressParts(location, project, docs, items, reverse)
   }
   return {
+    scope,
     convert,
     rememberRoute(key, display, { pathname, search, hash }) {
       if (!key) return
@@ -94,7 +96,7 @@ export default function ProjectAddress({
   const [resolved, setResolved] = useState(null)
   const [retry, setRetry] = useState(0)
   const pid = project?.id
-  const cache = useMemo(() => directory(pid), [pid, actor, retry])
+  const cache = useMemo(() => directory({ pid, actor, retry }), [pid, actor, retry])
   const current = useRef()
   current.current = location
   const incoming = Boolean(actor && external)
@@ -102,7 +104,8 @@ export default function ProjectAddress({
   const label = project && projectName(project)
   const remembered = incoming && cache.recalledRoute(location)
   const active =
-    remembered || (resolved?.location === location && resolved.cache === cache ? resolved : null)
+    remembered ||
+    (resolved?.location === location && resolved.scope === cache.scope ? resolved : null)
   useEffect(() => {
     if (!incoming || !pid || remembered) return
     let alive = true
@@ -112,10 +115,10 @@ export default function ProjectAddress({
         // have internal row ids. Canonicalize the address without navigating.
         if (!alive) return
         const display = await cache.convert(path, project).catch(() => location)
-        if (alive) setResolved({ location, cache, path, display })
+        if (alive) setResolved({ location, scope: cache.scope, path, display })
       },
       () => {
-        if (alive) setResolved({ location, cache, error: true })
+        if (alive) setResolved({ location, scope: cache.scope, error: true })
       },
     )
     return () => {

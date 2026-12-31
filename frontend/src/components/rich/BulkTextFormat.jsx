@@ -29,14 +29,15 @@ export default function BulkTextFormat({ env, checked, visible, selectedNode }) 
   // use the current block as the starting point for an explicit selection.
   const checkedMode = checked.size > 0
   const title = en ? 'Bulk formatting' : 'Toplu biçimlendirme'
+  const { canEditNode } = env
   const canPickText = useMemo(() => {
     if (checkedMode) return false
     let count = 0
     for (const node of visible) {
-      if (node.kind === 'text' && env.canEditNode(node) && ++count === 2) return true
+      if (node.kind === 'text' && canEditNode(node) && ++count === 2) return true
     }
     return false
-  }, [checkedMode, visible, env.canEditNode])
+  }, [checkedMode, visible, canEditNode])
   if (!checkedMode && !canPickText && !rows) return null
   const required = noteRequiredBy(env.notePolicy, env.doc)
   const open = () => {

@@ -5,6 +5,7 @@ import App from './App.jsx'
 
 import AppProvider from './context/AccessScopedAppProvider.jsx'
 import { AuthProvider } from './context/AuthContext.jsx'
+import { LanguageSync } from './components/shell/ShellPlusHost.jsx'
 import { ProjectProvider } from './context/ProjectContext.jsx'
 import { LanguageProvider } from './context/LanguageContext.jsx'
 import ErrorBoundary from './components/common/ErrorBoundary.jsx'
@@ -81,6 +82,7 @@ ReactDOM.createRoot(document.getElementById('root')).render(
           ) : (
             <ResetGate>
               <AuthProvider>
+                <LanguageSync />
                 <ModernPreferences />
                 <ProjectProvider>
                   <AppProvider>

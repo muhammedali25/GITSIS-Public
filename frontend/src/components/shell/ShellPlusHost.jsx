@@ -3,13 +3,12 @@
 //   * FontScaleApplier (29): kullanıcının yazı boyutu tercihini kök öğeye uygular.
 //   * LanguageSync (30): kullanıcı dilini sunucudan okur / değişince sunucuya yazar.
 //   * SessionWatch (27): oturum süresi uyarısı.
-//  Görünür bir şey çizmez (SessionWatch yalnız gerektiğinde pencere açar). App.jsx'te
-//  <UnsavedLeaveHost /> yanına konur.
+//  Dil eşitlemesi oturuma aittir. Proje adresi çözülürken kabuk yeniden kurulabilir.
 // ============================================================================
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { useAuthOptional } from '../../context/AuthContext.jsx'
 import { useLang } from '../../context/LanguageContext.jsx'
-import { getMe } from '../../services/authService.js'
+import { hasAccessToken } from '../../services/sessionStore.js'
 import { saveLanguage } from '../../services/shellPlusService.js'
 import { applyFontScale, useFontScale } from '../../utils/fontScale.js'
 import '../../styles/shell-plus.css'
@@ -25,41 +24,57 @@ function FontScaleApplier() {
 
 export function LanguageSync() {
   const auth = useAuthOptional()
+  const user = auth?.currentUser
+  if (!user?.id || !hasAccessToken()) return null
+  return (
+    <SessionLanguage
+      key={JSON.stringify([user.id, auth.loginEpoch])}
+      user={user}
+      readSessionDetails={auth.readSessionDetails}
+    />
+  )
+}
+
+function SessionLanguage({ user, readSessionDetails }) {
   const { lang, setLang } = useLang()
-  const userId = auth?.currentUser?.id ?? null
-
-  // Giriş / kullanıcı değişimi: sunucudaki dil esastır; yoksa yerel seçim sunucuya yazılır.
+  // Giriş veya ilk yenileme yanıtı bu oturumun başlangıç değeridir.
+  // Sonraki kabuk ve yetki güncellemeleri yerel seçimi geri almamalı.
+  const [initial] = useState(() => ({ id: user.id, saved: user.language, lang }))
   useEffect(() => {
-    if (!userId) return undefined
-    let alive = true
-    getMe()
-      .then((res) => {
-        if (!alive) return
-        const saved = res?.user?.language
-        if (saved === 'tr' || saved === 'en') {
-          if (saved !== lang) setLang(saved, { remote: true })
-        } else {
-          saveLanguage(lang).catch(() => {})
-        }
-      })
-      .catch(() => {})
+    let active = true
+    let changed = false
+    const save = (value) => saveLanguage(value, initial.id).catch(() => {})
+    const onChange = (event) => {
+      const next = event.detail?.lang
+      if (next !== 'tr' && next !== 'en') return
+      changed = true
+      save(next)
+    }
+    window.addEventListener('gitsis:lang-changed', onChange)
+
+    const sync = async () => {
+      let saved = initial.saved
+      if (saved === undefined) {
+        const details = await readSessionDetails()
+        if (details?.user?.id !== initial.id) return
+        saved = details.user.language
+      }
+      if (!active || changed) return
+      if (saved === 'tr' || saved === 'en') {
+        if (saved !== initial.lang) setLang(saved, { remote: true })
+      } else if (saved === null) {
+        save(initial.lang)
+      }
+    }
+    // StrictMode'un geçici bağlaması ikinci bir yazma başlatmasın.
+    queueMicrotask(() => {
+      if (active && !changed) void sync()
+    })
     return () => {
-      alive = false
+      active = false
+      window.removeEventListener('gitsis:lang-changed', onChange)
     }
-    // Yalnız kullanıcı değişince; `lang` burada yalnız ilk değerdir.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [userId])
-
-  // Kullanıcı dil değiştirince sunucuya yaz (oturum yoksa yalnız localStorage).
-  useEffect(() => {
-    if (!userId) return undefined
-    const on = (e) => {
-      const next = e.detail?.lang
-      if (next === 'tr' || next === 'en') saveLanguage(next).catch(() => {})
-    }
-    window.addEventListener('gitsis:lang-changed', on)
-    return () => window.removeEventListener('gitsis:lang-changed', on)
-  }, [userId])
+  }, [initial, readSessionDetails, setLang])
   return null
 }
 
@@ -67,7 +82,6 @@ export default function ShellPlusHost() {
   return (
     <>
       <FontScaleApplier />
-      <LanguageSync />
       <SessionWatch />
     </>
   )

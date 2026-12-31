@@ -70,6 +70,7 @@ function sessionFromLogin(res) {
     accessToken,
     id: user.id,
     username: user.username,
+    language: user.language,
     name: user.name,
     initials: user.initials || toInitials(user.name),
     authProvider: user.authProvider,
@@ -341,22 +342,26 @@ export function AuthProvider({ children }) {
     }
   }, [persist])
 
-  // Sistem yeteneklerini tazele (eski oturumlarda capabilities yoktur).
-  const refreshCapabilities = useCallback(async () => {
+  // Eski sunucuda dil ve yetenekler için tek yanıt kullan. Açıkça istenen
+  // yetki yenilemesi ise her zaman güncel profili okumaya devam eder.
+  const readSessionDetails = useCallback(async () => {
     try {
       const id = userRef.current?.id
       const res = await getMe()
       const caps = res?.capabilities || res?.user?.capabilities || null
       const cur = userRef.current
-      if (!caps || !cur || cur.id !== id || readProfile()?.id !== id || getSessionNotice()) {
-        return null
-      }
-      persist({ ...cur, capabilities: caps })
-      return caps
+      if (!cur || cur.id !== id || readProfile()?.id !== id || getSessionNotice()) return null
+      if (res?.user?.id != null && res.user.id !== id) return null
+      if (caps) persist({ ...cur, capabilities: caps })
+      return { user: res?.user, capabilities: caps }
     } catch {
       return null
     }
   }, [persist])
+  const refreshCapabilities = useCallback(async () => {
+    const details = await readSessionDetails()
+    return details?.capabilities ?? null
+  }, [readSessionDetails])
 
   // --- Yetki kontrolü -------------------------------------------------------
   //  can(permKey, componentKey?) — AKTIF PROJEDEKI rolun izin matrisinden
@@ -391,6 +396,7 @@ export function AuthProvider({ children }) {
     <AuthContext.Provider
       value={{
         currentUser,
+        loginEpoch,
         isProjectLead,
         isAdmin,
         canCreateProject,
@@ -398,6 +404,7 @@ export function AuthProvider({ children }) {
         accessStatus,
         setProjectAccess,
         refreshCapabilities,
+        readSessionDetails,
         sessionExpired,
         sessionEndReason,
         login,

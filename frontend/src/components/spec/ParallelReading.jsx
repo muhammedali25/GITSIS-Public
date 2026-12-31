@@ -24,9 +24,10 @@ const empty = new Map()
 
 function useSide(projectId, id) {
   const [result, setResult] = useState(null)
-  const sequence = useRef(0)
+  const sequence = useRef(null)
   const load = useCallback(async () => {
-    const token = ++sequence.current
+    const token = Symbol()
+    sequence.current = token
     if (!id) return
     try {
       const data = await getSpecDocument(projectId, id)
@@ -59,7 +60,7 @@ function useSide(projectId, id) {
   useEffect(() => {
     void load()
     return () => {
-      sequence.current++
+      sequence.current = null
     }
   }, [load])
   return { ...(result?.id === id ? result : {}), load }

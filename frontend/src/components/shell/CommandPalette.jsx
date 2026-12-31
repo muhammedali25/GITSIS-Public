@@ -213,17 +213,18 @@ function PaletteDialog({
   const inputRef = useRef(null)
   const panelRef = useRef(null)
   const listRef = useRef(null)
-  const flight = useRef(0)
+  const flight = useRef(null)
   useLayoutEffect(() => {
     const owner = listRef.current
     return () => {
-      flight.current++
+      flight.current = null
       cancelFlight(owner)
     }
   }, [])
   async function favorite(button, item, starred) {
     const owner = listRef.current
-    const token = ++flight.current
+    const token = Symbol()
+    flight.current = token
     cancelFlight(owner)
     const star = button.querySelector('svg')
     const origin = point(button)

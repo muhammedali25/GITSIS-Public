@@ -14,7 +14,8 @@ export const addFavorite = ({ projectId, entityType, entityId }) =>
 export const removeFavorite = (entityType, entityId) =>
   api.del(`/me/favorites/${enc(entityType)}/${enc(entityId)}`)
 
-export const saveLanguage = (language) => api.put('/me/language', { language })
+export const saveLanguage = (language, expectedActorId) =>
+  api.put('/me/language', { language }, { expectedActorId })
 
 /** Sunucu ayakta mı? (`/api/health`; ağ hatası ya da 5xx -> false). */
 export async function probeHealth(timeoutMs = 5000) {

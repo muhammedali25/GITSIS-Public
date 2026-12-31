@@ -122,6 +122,9 @@ async function doRefresh(expectedActorId, { crossTabLock = false } = {}) {
   const profile = writeSession({
     ...(readProfile() || s),
     ...(user || {}),
+    // Eski sunucudan dil gelmezse depodaki eski tercihi güncel sanma.
+    language: user?.language,
+    ...(res.data.capabilities ? { capabilities: res.data.capabilities } : {}),
     ...(user?.id ? { id: user.id } : {}),
     // Sunucu her yenilemede guncel bayragi verir (zorunlu parola degisimi).
     ...(typeof res.data?.mustChangePassword === 'boolean'

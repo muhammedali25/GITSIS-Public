@@ -705,10 +705,12 @@ export default function ShellV2({
   const railCollapsed = temporaryRail || (railPref ?? compact)
   const compactBrand = glass && !railIsDrawer && railCollapsed
   const peek = useRailPeek(compactBrand && !displayMode, temporaryRail, rail, pageKey)
+  const { close: closePeek } = peek
+  const { open: edgeOpen, close: closeEdge } = edge
   useLayoutEffect(() => {
     if (displayMode || helpSheetOpen) setDrawer(false)
-    if (helpSheetOpen) peek.close()
-  }, [displayMode, helpSheetOpen, peek.close])
+    if (helpSheetOpen) closePeek()
+  }, [displayMode, helpSheetOpen, closePeek])
   useLayoutEffect(() => {
     setDisplayMode('')
   }, [projectId, glass])
@@ -744,7 +746,7 @@ export default function ShellV2({
           top: mainRef.current?.scrollTop || 0,
           left: mainRef.current?.scrollLeft || 0,
         }
-        peek.close()
+        closePeek()
         setDisplayMode('present')
         return
       }
@@ -753,16 +755,16 @@ export default function ShellV2({
       setDisplayMode(action ? '' : mode)
       action?.()
     },
-    [displayMode, presenting, exitPresent, location.key, peek.close],
+    [displayMode, presenting, exitPresent, location.key, closePeek],
   )
   useEffect(() => {
     if (!glass && !displayMode && !helpSheetOpen) return
     const escape = (event) => {
       if (event.isComposing || event.defaultPrevented || (event.key === 'Escape' && event.repeat))
         return
-      if (event.key === 'Escape' && edge.open && !hasOpenLayer()) {
+      if (event.key === 'Escape' && edgeOpen && !hasOpenLayer()) {
         event.preventDefault()
-        edge.close()
+        closeEdge()
         return
       }
       if (
@@ -806,8 +808,8 @@ export default function ShellV2({
     displayMode,
     helpSheetOpen,
     dismissGuide,
-    edge.open,
-    edge.close,
+    edgeOpen,
+    closeEdge,
     presenting,
     exitPresent,
   ])
