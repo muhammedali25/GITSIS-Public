@@ -55,6 +55,7 @@ export default function SidePanel({
             className="ui-focus inline-flex h-7 w-7 items-center justify-center rounded-md text-ui-text-2 hover:bg-ui-surface-3"
           >
             <svg
+              data-oa6="close"
               width="14"
               height="14"
               viewBox="0 0 24 24"

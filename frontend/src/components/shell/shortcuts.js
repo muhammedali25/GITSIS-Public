@@ -59,6 +59,12 @@ export function useShellShortcuts(enabled, handlers) {
         return
       }
       if (e.ctrlKey || e.metaKey || e.altKey) return
+      if (e.key === 'F1' && !e.shiftKey && h.current.onGuide && !dialogIsOpen()) {
+        e.preventDefault()
+        clearG()
+        if (!e.repeat) h.current.onGuide()
+        return
+      }
       if (isTypingTarget(e.target) || dialogIsOpen()) {
         clearG()
         return

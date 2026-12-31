@@ -22,7 +22,8 @@ const glyph = (...paths) => moving(undefined, ...paths)
 
 /** `move`: her çizginin hareketi, sırayla (utils/iconMotion.js). */
 function moving(move, ...paths) {
-  const { action, parts } = typeof move === 'object' && move ? move : { parts: move }
+  const { action, parts, motion, detail } =
+    typeof move === 'object' && move ? move : { parts: move }
   return function Glyph({ size = 18, className = '' }) {
     return (
       <svg
@@ -36,10 +37,13 @@ function moving(move, ...paths) {
         strokeLinecap="round"
         strokeLinejoin="round"
         aria-hidden="true"
+        data-oa6={motion}
         data-move={parts}
         data-icon-action={action}
       >
-        {strokes(paths)}
+        {detail
+          ? paths.map((d, i) => <path key={d} d={d} data-oa6-part={detail[i]} />)
+          : strokes(paths)}
       </svg>
     )
   }
@@ -74,8 +78,9 @@ export const IconNodes = moving(
 )
 export const IconTree = moving('draw', 'M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4M6 16v-4h12v4')
 const PlainBook = moving(
-  'beat',
-  'M12 6.5C10 4.8 6.8 4.2 3 4.5v14c3.8-.3 7 .3 9 2 2-1.7 5.2-2.3 9-2v-14c-3.8-.3-7 .3-9 2zM12 6.5v14',
+  { motion: 'book', detail: [null, 'page'] },
+  'M12 6.5C10 4.8 6.8 4.2 3 4.5v14c3.8-.3 7 .3 9 2V6.5',
+  'M12 20.5c2-1.7 5.2-2.3 9-2v-14c-3.8-.3-7 .3-9 2',
 )
 export const IconBook = themed(PlainBook, modernGlyphs.glossary)
 export const IconTextSize = moving(
@@ -84,9 +89,10 @@ export const IconTextSize = moving(
   'M21 11.5v7M21 15a3.2 3.5 0 1 1-6.4 0 3.2 3.5 0 0 1 6.4 0z',
 )
 export const IconHelp = moving(
-  'beat draw:1',
+  { motion: 'help', detail: [null, 'question', 'dot'] },
   'M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18z',
-  'M9.4 9.3a2.7 2.7 0 1 1 3.9 2.4c-.9.5-1.3 1-1.3 1.9M12 16.8v.1',
+  'M9.4 9.3a2.7 2.7 0 1 1 3.9 2.4c-.9.5-1.3 1-1.3 1.9',
+  'M12 16.8v.1',
 )
 export const IconColumns = moving(
   'draw',
@@ -218,9 +224,11 @@ export const IconHeading2 = moving(
   'M16.5 14.8a2.1 2.1 0 1 1 3.8 1.3c-.6.9-2.5 2-3.8 3.9h4.3',
 )
 const PlainPalette = moving(
-  'nod nod',
+  { motion: 'palette', detail: [null, 'pulse', 'pulse', 'pulse'] },
   'M12 3a9 9 0 1 0 0 18c1.3 0 2-.8 2-1.9 0-1.2-.9-1.7-.9-2.8s.9-1.8 2-1.8h1.7A4.2 4.2 0 0 0 21 10.3C21 6.2 17 3 12 3z',
-  'M8 12.8a.5.5 0 1 1-1 0 .5.5 0 0 1 1 0zM10 8.2a.5.5 0 1 1-1 0 .5.5 0 0 1 1 0zM15.3 7.6a.5.5 0 1 1-1 0 .5.5 0 0 1 1 0z',
+  'M8 12.8a.5.5 0 1 1-1 0 .5.5 0 0 1 1 0z',
+  'M10 8.2a.5.5 0 1 1-1 0 .5.5 0 0 1 1 0z',
+  'M15.3 7.6a.5.5 0 1 1-1 0 .5.5 0 0 1 1 0z',
 )
 export const IconPalette = themed(PlainPalette, modernGlyphs.palette)
 export const IconFrame = moving(
@@ -248,13 +256,13 @@ export const IconQuality = moving(
   'M9.7 9.2l1.6 1.6 3-3.3',
 )
 export const IconBellRing = moving(
-  'ring ring:1 beat',
+  { motion: 'bell', parts: 'ring ring:1 beat' },
   'M16.8 9.5a4.8 4.8 0 0 0-9.6 0c0 5-2.2 6.7-2.2 6.7h14s-2.2-1.7-2.2-6.7',
   'M10.5 19.7a1.8 1.8 0 0 0 3 0',
   'M4.3 3.8A8 8 0 0 0 2.5 8M19.7 3.8A8 8 0 0 1 21.5 8',
 )
 export const IconFocus = moving(
-  '- beat',
+  { motion: 'full', parts: '- beat' },
   'M9.5 4h5a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z',
   'M2.5 8.5 6 12l-3.5 3.5M21.5 8.5 18 12l3.5 3.5',
 )
@@ -268,7 +276,7 @@ export const IconSideBySide = moving(
   'M15 4h5a1.5 1.5 0 0 1 1.5 1.5v13A1.5 1.5 0 0 1 20 20h-5a1.5 1.5 0 0 1-1.5-1.5v-13A1.5 1.5 0 0 1 15 4z',
 )
 export const IconGlobe = moving(
-  '- - globe',
+  { motion: 'globe', parts: '- - globe' },
   'M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18z',
   'M3 12h18',
   'M12 3c2.6 2.6 3.8 5.7 3.8 9s-1.2 6.4-3.8 9c-2.6-2.6-3.8-5.7-3.8-9S9.4 5.6 12 3z',
@@ -295,7 +303,7 @@ export const IconMiniMap = moving(
   'M14.5 4v16M17.3 8h1M17.3 11h1M17.3 14h1',
 )
 export const IconAutosave = moving(
-  'spin spin draw:2',
+  { motion: 'save', parts: 'spin spin draw:2' },
   'M20.8 13a8.9 8.9 0 1 1-2.3-7.2L21 8.3',
   'M21 3.5v4.8h-4.8',
   'M8.3 12.5l2.6 2.6 5-5.4',
@@ -321,7 +329,7 @@ export const IconDocPen = glyph(PAGE, [
   'M13.5 21l.7-3 4.9-4.9a1.55 1.55 0 0 1 2.2 2.2l-4.9 4.9z',
 ])
 export const IconExpand = moving(
-  { parts: 'ne sw', action: 'expand' },
+  { parts: 'ne sw', action: 'expand', motion: 'full', detail: ['ne', 'sw'] },
   'M14 4h6v6M20 4l-6.5 6.5',
   'M10 20H4v-6M4 20l6.5-6.5',
 )
@@ -346,7 +354,7 @@ export const IconImpact = moving(
   'M8 15.4l8.3 4.6M12.6 20.6l3.7-.6-1.2-3.6',
 )
 const PlainDevices = moving(
-  'left right',
+  { motion: 'present', parts: 'left right' },
   'M10 15.5H4.5A1.5 1.5 0 0 1 3 14V5.5A1.5 1.5 0 0 1 4.5 4h13A1.5 1.5 0 0 1 19 5.5V7.5M6 19.5h4',
   'M14.5 11h5a1.5 1.5 0 0 1 1.5 1.5v7a1.5 1.5 0 0 1-1.5 1.5h-5a1.5 1.5 0 0 1-1.5-1.5v-7a1.5 1.5 0 0 1 1.5-1.5zM16.5 18h1',
 )

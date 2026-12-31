@@ -1,4 +1,4 @@
-import HeadingHelp from '../../components/common/HeadingHelp.jsx'
+import { SaveButton, useSaveReceipt } from '../../components/common/ButtonMotions.jsx'
 import FormCard from '../../components/common/FormCard.jsx'
 import { IconEdit } from '../../components/common/Icons.jsx'
 import { FORM_GRID, ROW, ROWS, TEXTAREA } from '../../components/common/pageClasses.js'
@@ -80,7 +80,8 @@ function GeneralTab({ project, isProjectLead }) {
   const { profile } = useDocumentTypes(project?.id, true)
   const [name, setName] = useState(project?.name || '')
   const [description, setDescription] = useState(project?.description || '')
-  const [busy, setBusy] = useState(false)
+  const receipt = useSaveReceipt()
+  const busy = receipt.state === 'pending'
   const [msg, setMsg] = useState(null)
   const dirty =
     classChanged ||
@@ -89,8 +90,7 @@ function GeneralTab({ project, isProjectLead }) {
   useUnsavedGuard({ open: isProjectLead, dirty })
   const save = async (e) => {
     e.preventDefault()
-    if (busy || !dirty || !name.trim()) return
-    setBusy(true)
+    if (busy || !dirty || !name.trim() || !receipt.begin()) return
     setMsg(null)
     try {
       await renameProject(project.id, {
@@ -98,12 +98,12 @@ function GeneralTab({ project, isProjectLead }) {
         description,
         ...(classChanged ? { documentClassification: classDraft } : {}),
       })
+      receipt.finish(true)
       setClassDraft(null)
       setMsg({ ok: true, text: t('nav2.set.general.saved') })
     } catch (err) {
+      receipt.finish(false)
       setMsg({ ok: false, text: err?.message || t('nav2.set.general.error') })
-    } finally {
-      setBusy(false)
     }
   }
   const row = (k, v, testId, tool = null) => (
@@ -156,7 +156,10 @@ function GeneralTab({ project, isProjectLead }) {
                 <Input
                   value={name}
                   disabled={busy}
-                  onChange={(e) => setName(e.target.value)}
+                  onChange={(e) => {
+                    receipt.reset()
+                    setName(e.target.value)
+                  }}
                   data-testid="general-name"
                   maxLength={200}
                 />
@@ -165,7 +168,10 @@ function GeneralTab({ project, isProjectLead }) {
                 <textarea
                   value={description}
                   disabled={busy}
-                  onChange={(e) => setDescription(e.target.value)}
+                  onChange={(e) => {
+                    receipt.reset()
+                    setDescription(e.target.value)
+                  }}
                   data-testid="general-description"
                   rows={3}
                   maxLength={2000}
@@ -177,7 +183,10 @@ function GeneralTab({ project, isProjectLead }) {
               <dl className={ROWS}>{facts}</dl>
               <DocumentClassSettings
                 value={classDraft ?? policy}
-                onChange={setClassDraft}
+                onChange={(next) => {
+                  receipt.reset()
+                  setClassDraft(next)
+                }}
                 disabled={busy}
               />
             </div>
@@ -190,15 +199,15 @@ function GeneralTab({ project, isProjectLead }) {
                   {msg.text}
                 </span>
               )}
-              <Button
+              <SaveButton
                 type="submit"
                 variant="soft"
                 disabled={!dirty || !name.trim()}
-                loading={busy}
+                state={receipt.state}
                 data-testid="general-save"
               >
                 {t('nav2.set.general.save')}
-              </Button>
+              </SaveButton>
             </div>
           </form>
         ) : (
@@ -263,7 +272,7 @@ function ListCard({ id, title, desc, items, empty, actionLabel, onManage, testId
   )
 }
 
-export default function ProjectSettingsPage({ onNavigate }) {
+export default function ProjectSettingsPage({ onNavigate, onSettingsDone }) {
   const { can, isProjectLead } = useAuth()
   const { t } = useLang()
   const { activeProject } = useProject()
@@ -456,15 +465,9 @@ export default function ProjectSettingsPage({ onNavigate }) {
 
   return (
     <div className="space-y-3" data-testid="project-settings-page">
-      <div className="gx-page-bar">
-        <HeadingHelp title={t('shell.rail.settings')} help={t('settings.sub')}>
-          <h1 className="text-base font-bold tracking-tight text-ui-text">
-            {t('shell.rail.settings')}
-          </h1>
-        </HeadingHelp>
-      </div>
       <WorkspaceSettings
         tabs={tabs}
+        onDone={onSettingsDone}
         personal={false}
         active={current?.key}
         onSelect={setTab}

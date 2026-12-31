@@ -119,16 +119,16 @@ const shapes = {
   glossary: (
     <>
       <path d="M12 6Q8 3 3 4v14q5-1 9 2Z" />
-      <path className="mg-nav-book" d="M12 6q4-3 9-2v14q-5-1-9 2Z" />
+      <path data-oa6-part="page" className="mg-nav-book" d="M12 6q4-3 9-2v14q-5-1-9 2Z" />
     </>
   ),
   palette: (
     <>
       <path d="M12 3a9 9 0 1 0 0 18c1.3 0 2-.8 2-1.9 0-1.2-.9-1.7-.9-2.8s.9-1.8 2-1.8h1.7A4.2 4.2 0 0 0 21 10.3C21 6.2 17 3 12 3z" />
-      <circle cx="6.5" cy="12.5" r=".5" />
-      <circle cx="8.5" cy="8.5" r=".5" />
-      <circle cx="13.5" cy="6.8" r=".5" />
-      <circle cx="17.5" cy="10" r=".5" />
+      <circle data-oa6-part="pulse" cx="6.5" cy="12.5" r=".5" />
+      <circle data-oa6-part="pulse" cx="8.5" cy="8.5" r=".5" />
+      <circle data-oa6-part="pulse" cx="13.5" cy="6.8" r=".5" />
+      <circle data-oa6-part="pulse" cx="17.5" cy="10" r=".5" />
     </>
   ),
   monitor: (
@@ -139,11 +139,21 @@ const shapes = {
   ),
 }
 
+const sharedKeys = {
+  settings: 'gear',
+  glossary: 'book',
+  palette: 'palette',
+  monitor: 'present',
+  projects: 'folder',
+  'write-log': 'history',
+}
+
 function glyph(name) {
   return function ModernGlyph({ size = 18, className }) {
     return (
       <svg
         data-modern-glyph={name}
+        data-oa6={sharedKeys[name]}
         aria-hidden="true"
         focusable="false"
         width={size}

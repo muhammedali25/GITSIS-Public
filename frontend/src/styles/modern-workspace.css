@@ -93,19 +93,6 @@
     border: 1px solid var(--gx-frame);
     border-radius: 14px;
   }
-  @media (min-width: 1024px) {
-    & .gx-topbar .gx-bar-actions > button[data-testid='new-menu'] {
-      width: auto;
-      padding-inline: 10px;
-      gap: 4px;
-      border-radius: 18px;
-      font-size: 13px;
-      font-weight: 600;
-    }
-    & .gx-topbar .gx-bar-actions > button[data-testid='new-menu'] span {
-      display: inline;
-    }
-  }
   @media (max-width: 1023px) {
     & .gx-read-status [role='status'] {
       position: absolute;
@@ -563,29 +550,20 @@
   & :is(.gx-rail-scroll, .gp-rail)::-webkit-scrollbar {
     display: none;
   }
-  & .gx-shell[data-display-mode] :is(.gx-rail-slot, .gx-subnav) {
+  & .gx-shell[data-display-mode] .gx-rail-slot,
+  & .gx-shell[data-display-mode='present'] .gx-subnav {
     display: none;
   }
   &
     .gx-shell[data-display-mode='present']
     .gx-topbar
-    :is(
-      .gx-read-status,
-      .gx-search-trigger,
-      button[data-testid='new-menu'],
-      .gx-bar-quick:not([aria-pressed='true'])
-    ) {
+    :is(.gx-read-status, .gx-search-trigger, .gx-bar-quick:not([aria-pressed='true'])) {
     display: none;
   }
   &
     .gx-topbar
     > .gx-bar-actions
-    > button:is(
-      .gx-bar-quick,
-      [data-testid='palette-trigger'],
-      [data-testid='new-menu'],
-      [aria-haspopup='menu']
-    ),
+    > button:is(.gx-bar-quick, [data-testid='palette-trigger'], [aria-haspopup='menu']),
   & .gx-topbar .gx-bar-actions .gx-read-status button:not(.gx-read-detail) {
     display: inline-grid;
     place-items: center;
@@ -596,11 +574,7 @@
     padding: 0;
     gap: 0;
   }
-  &
-    .gx-topbar
-    > .gx-bar-actions
-    > button:is([data-testid='new-menu'], [data-testid='palette-trigger'])
-    > :is(span, kbd) {
+  & .gx-topbar > .gx-bar-actions > button[data-testid='palette-trigger'] > :is(span, kbd) {
     display: none;
   }
   & .gx-topbar .gx-bar-actions > button[aria-pressed='true'] {
@@ -657,51 +631,70 @@
     }
   }
 }
-.gx-menu-icon:has(.gx-palette-mini) {
-  min-width: 44px;
-}
 .gx-palette-mini {
-  display: inline-flex;
-  width: 42px;
-  height: 23px;
-  gap: 2px;
-  padding: 4px 4px 4px 12px;
-  border-radius: 6px;
-  align-items: end;
-  color: #8e9eff;
-  background: linear-gradient(90deg, #1b2032 22%, #10141f 22%);
-}
-.gx-palette-mini[data-family='axis'] {
-  color: #7ab5ff;
-  background: linear-gradient(90deg, #24384e 22%, #152334 22%);
-}
-.gx-palette-mini[data-family='modern'] {
-  color: rgb(var(--wall-highlight));
-  background: linear-gradient(
-    143deg,
-    rgb(var(--wall-surface)) 54%,
-    rgb(var(--wall-muted) / 0.4) 55%
-  );
-}
-.gx-palette-mini[data-light][data-family='classic'] {
-  background: #e7eafa;
-  color: #465bc3;
-}
-.gx-palette-mini[data-light][data-family='axis'] {
-  background: #dbeafa;
-  color: #2462ac;
-}
-.gx-palette-mini i {
-  flex: 1;
-  background: currentColor;
-  border-radius: 2px 2px 0 0;
-  height: 45%;
-}
-.gx-palette-mini i:nth-child(2) {
-  height: 100%;
-}
-.gx-palette-mini i:last-child {
-  height: 70%;
+  position: relative;
+  display: block;
+  width: 54px;
+  height: 34px;
+  border-radius: 8px;
+  overflow: hidden;
+  color: #87b5ff;
+  background: #172334;
+  &::before,
+  &::after,
+  & i {
+    position: absolute;
+    content: '';
+    background: currentColor;
+    border-radius: 1.5px;
+  }
+  &::before,
+  &::after {
+    left: 6px;
+    top: 7px;
+    width: 18px;
+    height: 2px;
+  }
+  &::after {
+    top: 13px;
+    width: 11px;
+    opacity: 0.54;
+  }
+  & i {
+    top: auto;
+    bottom: 6px;
+    width: 5px;
+    left: 27px;
+    height: 9px;
+  }
+  & i:nth-child(2) {
+    left: 34px;
+    height: 17px;
+  }
+  & i:last-child {
+    left: 41px;
+    height: 13px;
+  }
+  &[data-light] {
+    background: #e6efff;
+    color: #3266ad;
+  }
+  &[data-family='axis'] {
+    color: #7ab5ff;
+    background: linear-gradient(90deg, #24384e 22%, #152334 22%);
+  }
+  &[data-light][data-family='axis'] {
+    background: #dbeafa;
+    color: #2462ac;
+  }
+  &[data-family='modern'] {
+    color: rgb(var(--wall-bright));
+    background: var(--wall-night) center / cover;
+  }
+  &[data-light][data-family='modern'] {
+    color: rgb(var(--wall-primary));
+    background: var(--wall-day) center / cover;
+  }
 }
 .gp-settings-layout .gp-search-row {
   flex-wrap: wrap;

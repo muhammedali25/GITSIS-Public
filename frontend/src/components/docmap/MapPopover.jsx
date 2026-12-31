@@ -1,3 +1,4 @@
+import useWindowDismiss, { eventInside } from '../../hooks/useWindowDismiss.js'
 // ============================================================================
 //  MapPopover.jsx — Tuvaldeki bir noktaya tutturulan küçük panel (bağ türü seçimi, bağ
 //  ayrıntısı). Esc ya da dışarı tıklama kapatır; açılınca ilk etkin denetime odaklanır,
@@ -30,6 +31,17 @@ export default function MapPopover({
   const opener = useRef(null)
   const closeRef = useRef(onClose)
   closeRef.current = onClose
+  useWindowDismiss(true, () => {
+    // Editable connection notes and file dialogs keep their own save/close lifecycle.
+    if (
+      ref.current?.querySelector(
+        'textarea, input:not([type=checkbox],[type=radio]), [contenteditable=true]',
+      )
+    )
+      return
+    opener.current = null
+    closeRef.current?.()
+  })
   const ax = anchor?.x ?? 0
   const ay = anchor?.y ?? 0
   // Ölçü bilinmeden önce tahmini yükseklikle; çizimden sonra gerçek ölçüyle düzeltilir. (Gizli
@@ -80,7 +92,7 @@ export default function MapPopover({
 
   useEffect(() => {
     const onDown = (e) => {
-      if (ref.current && !ref.current.contains(e.target)) closeRef.current?.()
+      if (ref.current && !eventInside(e, ref.current)) closeRef.current?.()
     }
     document.addEventListener('pointerdown', onDown, true)
     return () => document.removeEventListener('pointerdown', onDown, true)

@@ -1,3 +1,4 @@
+import { RollButton } from '../common/ActionScenes.jsx'
 import { useMemo, useRef, useState } from 'react'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { useExpertModule } from '../../hooks/useExpertModules.js'
@@ -21,15 +22,7 @@ import OverviewExplore from './OverviewExplore.jsx'
 import { daysLate } from './OverviewReport.jsx'
 import { AnimatedNumber, Sparkline } from './OverviewMotion.jsx'
 import { overviewHistory, shortDay } from './overviewCharts.js'
-import {
-  CARD,
-  CARD_LINK,
-  CARD_LIST,
-  CARD_ROW,
-  CARD_TITLE,
-  LINK_ARROW,
-  ROW_ARROW,
-} from './overviewClasses.js'
+import { CARD, CARD_LINK, CARD_LIST, CARD_ROW, CARD_TITLE, ROW_ARROW } from './overviewClasses.js'
 
 // Renkler doküman durumu rozetininkiyle aynıdır.
 const STATUS_DOT = {
@@ -242,14 +235,12 @@ function DocumentStatus({ data, documents, totalsAvailable, onNavigate, statusRe
         onNavigate={onNavigate}
         heading={<h2 className={CARD_TITLE}>{t('overviewLite.map')}</h2>}
         action={
-          <button
-            type="button"
+          <RollButton
             className={`${CARD_LINK} -mr-2`}
             onClick={() => onNavigate('spec-documents', 'view=diagram')}
           >
             {t('overviewLite.openMap')}
-            <IconChevron size={14} className={LINK_ARROW} aria-hidden="true" />
-          </button>
+          </RollButton>
         }
       >
         {totalsAvailable &&

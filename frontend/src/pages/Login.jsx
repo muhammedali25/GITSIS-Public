@@ -1,3 +1,4 @@
+import { Segments } from '../components/common/ButtonMotions.jsx'
 // ============================================================================
 //  Login.jsx  —  Giriş ekranı.
 //  Issue #97: TEK giriş yolu — kullanıcı adı + şifre. Passcode sekmesi ve
@@ -138,7 +139,8 @@ function ErrorBox({ msg }) {
 function LangSwitch() {
   const { lang, setLang, t } = useLang()
   return (
-    <div
+    <Segments
+      value={lang}
       role="group"
       aria-label={t('lang.label')}
       className="gx-login-lang mb-4 flex rounded-lg bg-ui-surface-3/70 p-1"
@@ -161,7 +163,7 @@ function LangSwitch() {
           {label}
         </button>
       ))}
-    </div>
+    </Segments>
   )
 }
 

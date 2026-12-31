@@ -1,0 +1,283 @@
+/* OA-11. The controls own focus and layout. Only their inner artwork moves. */
+.oa11-printer {
+  display: inline-block;
+  width: 18px;
+  height: 18px;
+  position: relative;
+  flex: none;
+  pointer-events: none;
+  vertical-align: middle;
+}
+.oa11-machine {
+  position: absolute;
+  width: 164px;
+  height: 160px;
+  left: 0;
+  top: 0;
+  transform-origin: top left;
+  transform: scale(0.10975);
+}
+.oa11-slip-window {
+  position: absolute;
+  left: -28px;
+  width: 220px;
+  height: 90px;
+  bottom: 70px;
+  overflow: hidden;
+  z-index: 1;
+}
+.oa11-slip {
+  position: absolute;
+  box-sizing: border-box;
+  width: 104px;
+  height: 83px;
+  bottom: 0;
+  left: 58px;
+  display: grid;
+  padding: 9px 9px 8px;
+  grid-template-rows: 14px 1fr 10px;
+  gap: 5px;
+  color: #343338;
+  font:
+    600 11px/14px ui-monospace,
+    monospace;
+  text-align: start;
+  background: linear-gradient(#fff 82%, #efede8 96%, #bab5ac);
+  clip-path: polygon(
+    0 0,
+    5% 4%,
+    10% 0,
+    15% 4%,
+    20% 0,
+    25% 4%,
+    30% 0,
+    35% 4%,
+    40% 0,
+    45% 4%,
+    50% 0,
+    55% 4%,
+    60% 0,
+    65% 4%,
+    70% 0,
+    75% 4%,
+    80% 0,
+    85% 4%,
+    90% 0,
+    95% 4%,
+    100% 0,
+    100% 100%,
+    0 100%
+  );
+  box-shadow: inset 0 0 0 1px #100c0a22;
+}
+.oa11-last {
+  opacity: 0;
+  transform-origin: right bottom;
+}
+.oa11-paper-lines {
+  grid-row: 1/-1;
+  background: repeating-linear-gradient(#504b47 0 9px, transparent 9px 22px);
+}
+.oa11-printer-body {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  bottom: 0;
+  left: 0;
+  width: 164px;
+  height: 78px;
+  box-sizing: border-box;
+  border: 1px solid #a89f90;
+  border-radius: 20px;
+  background: linear-gradient(#fffbef, #ded9cf 17%, #fffdf2 25%, #e9e6de 85%, #a19e98);
+  box-shadow:
+    inset 0 1px 3px white,
+    inset 0 -4px 5px #6f645542,
+    0 4px 0 #918e87,
+    0 8px 10px #16100233;
+}
+.oa11-printer-body::before {
+  content: '';
+  position: absolute;
+  top: 5px;
+  width: 122px;
+  height: 5px;
+  background: #211d1b;
+  border-radius: 4px;
+  box-shadow: 0 1px 1px #fff;
+}
+.oa11-led {
+  position: absolute;
+  left: 10px;
+  top: 24px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #3ac26e;
+  box-shadow:
+    inset 0 1px 2px #134023aa,
+    0 0 4px #4ae299;
+}
+.oa11-vents {
+  position: absolute;
+  top: 33px;
+  right: 9px;
+  width: 12px;
+  height: 14px;
+  background: repeating-linear-gradient(90deg, #797268 0 2px, transparent 2px 4px);
+}
+.oa11-printer .oa11-printer-body {
+  background: #77746f;
+  border: 7px solid #efede4;
+}
+.oa11-printer .oa11-led {
+  width: 16px;
+  height: 16px;
+}
+button.oa11-send {
+  position: relative;
+  overflow: visible;
+}
+.oa11-send-copy {
+  display: inline-grid;
+  align-items: center;
+}
+.oa11-send-copy > span {
+  grid-area: 1/1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.oa11-send-copy > span:first-child {
+  padding-left: 24px;
+}
+.oa11-send-copy > [aria-hidden='true'] {
+  visibility: hidden;
+}
+.oa11-plane,
+.oa11-trail {
+  position: absolute;
+  pointer-events: none;
+  left: 50%;
+  z-index: 1;
+}
+.oa11-plane {
+  display: grid;
+  place-items: center;
+  top: 50%;
+  width: 22px;
+  height: 22px;
+  margin: -11px 0 0 -11px;
+  transform: translateX(-40px);
+}
+button.oa11-send:not([data-flying]) .oa11-plane {
+  left: 20px;
+  transform: none;
+}
+.oa11-plane[data-landed] {
+  visibility: hidden;
+}
+.oa11-send[data-flying] .oa11-plane {
+  filter: drop-shadow(0 1px 2px rgb(var(--ui-accent) / 0.4));
+}
+.oa11-trail {
+  bottom: calc(50% - 8px);
+  transform-origin: left bottom;
+  transform: scale(var(--flight-factor, 1));
+  animation: oa11-trace 0.83s ease-out both;
+}
+@keyframes oa11-trace {
+  0% {
+    opacity: 0;
+    clip-path: inset(0 100% 0 0);
+  }
+  48% {
+    opacity: 0.8;
+    clip-path: inset(0);
+  }
+  100% {
+    opacity: 0;
+    clip-path: inset(0);
+  }
+}
+button.oa11-roll {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+}
+button.oa11-roll {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.oa11-roll > i {
+  position: absolute;
+  pointer-events: none;
+  inset: 0;
+  z-index: -1;
+  background: rgb(var(--ui-accent) / 0.16);
+  transform: translateY(104%);
+}
+.oa11-roll > svg {
+  flex: none;
+  pointer-events: none;
+}
+.oa11-mask {
+  display: block;
+  overflow: hidden;
+}
+.oa11-mask > span {
+  display: block;
+  position: relative;
+}
+.oa11-mask > span > span {
+  position: absolute;
+  width: 100%;
+  inset: 100% 0 auto 0;
+}
+.gp-settings .gp-optics .gx-wall-stage {
+  position: relative;
+  isolation: isolate;
+}
+.oa11-wall-inset {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  z-index: -1;
+  background-position: center;
+  background-size: cover;
+  pointer-events: none;
+}
+.oa11-wave {
+  display: inline-grid;
+  position: relative;
+  place-items: center;
+  overflow: hidden;
+  flex: none;
+  box-sizing: border-box;
+  border-radius: 50%;
+  border: 1px solid rgb(var(--ui-accent) / 0.45);
+  background: rgb(var(--ui-text) / 0.025);
+  font-size: 0.65rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.oa11-wave > svg {
+  position: absolute;
+  inset: 0;
+  color: rgb(var(--ui-accent));
+}
+.oa11-wave > span {
+  position: relative;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .oa11-trail {
+    animation: none;
+    display: none;
+  }
+}

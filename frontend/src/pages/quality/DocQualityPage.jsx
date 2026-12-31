@@ -1,3 +1,4 @@
+import { Wave } from '../../components/common/ActionScenes.jsx'
 import { BAR_ICONS } from '../../components/common/actionIcons.js'
 import { IconDoc, IconPlay } from '../../components/common/Icons.jsx'
 import { useSafeAuth } from '../../hooks/useSafeAuth.js'
@@ -369,6 +370,9 @@ function ProjectQuality() {
           className="card px-4 py-3"
         >
           <div className="flex flex-wrap items-center gap-2 text-[13px]">
+            {Number.isFinite(jobApi.percent) && (
+              <Wave size={36} percent={job.state === 'done' ? 100 : jobApi.percent} />
+            )}
             <span className="font-semibold">{t(`qa.job.state.${job.state}`)}</span>
             <span className="tabular-nums text-ui-text-2">
               {job.done}/{job.total}

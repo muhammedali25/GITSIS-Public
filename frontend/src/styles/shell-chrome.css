@@ -57,6 +57,11 @@
   max-width: 100%;
   justify-content: center;
 }
+:root .gx-shell .gx-chrome > .gx-bar-actions.gx-project-tools {
+  flex-wrap: nowrap;
+  margin-inline-start: 0;
+  width: auto;
+}
 :root .gx-chrome .gx-personal-tools {
   flex-wrap: nowrap;
   max-width: 100%;
@@ -166,7 +171,7 @@
 :root[data-palette='modern']
   .gx-chrome
   .gx-main-tools
-  :is([data-testid='new-menu'], [data-testid='palette-trigger'])
+  [data-testid='palette-trigger']
   > :is(span, kbd) {
   display: none;
 }
@@ -193,8 +198,22 @@
 :root .gx-chrome .gx-chrome-appearance > button[data-mode] {
   width: max(24px, calc(var(--tool) - 8px));
 }
-:root .gx-chrome [data-mode][aria-expanded='true'] svg {
-  transform: rotate(-90deg);
+:root .gx-chrome :is([data-mode], .gx-bar-user) [data-toolbar-icon='down'] {
+  transform: rotate(0deg);
+  transform-origin: center;
+}
+:root .gx-chrome :is([data-mode], .gx-bar-user)[aria-expanded='true'] [data-toolbar-icon='down'] {
+  transform: rotate(180deg);
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion='reduced'])
+    .gx-chrome
+    :is([data-mode], .gx-bar-user)
+    [data-toolbar-icon='down'] {
+    /* Absolute time, shared with the other applications. */
+    --oa6-arrow-time: 220ms;
+    transition: transform var(--oa6-arrow-time) cubic-bezier(0.2, 0.65, 0.32, 1);
+  }
 }
 @media (min-width: 768px) {
   .gx-chrome-appearance::before,
@@ -281,15 +300,12 @@
     min-width: 0;
     padding-inline: 4px;
   }
-  :root .gx-shell .gx-chrome > .gx-personal-tools {
-    margin-left: auto;
-  }
   :root .gx-shell .gx-chrome > .gx-bar-actions {
     width: 100%;
     justify-content: center;
   }
-  :root .gx-chrome .gx-main-tools {
-    width: 100%;
+  :root .gx-chrome .gx-bar-actions .gx-main-tools {
+    width: auto;
     justify-content: space-evenly;
     row-gap: 2px;
   }
@@ -306,9 +322,6 @@
   }
   :root .gx-chrome .gx-personal-tools .gx-bar-user {
     min-width: var(--tool);
-  }
-  :root .gx-chrome .gx-main-tools > button[data-testid='new-menu'] span {
-    display: none;
   }
 }
 
@@ -328,22 +341,6 @@
   [data-display-tool='present'] {
   background: var(--hover);
   color: var(--halo);
-}
-@media (prefers-reduced-motion: no-preference) {
-  :root[data-palette='modern']:not([data-motion='reduced']) [data-testid='command-palette'] {
-    --open-search: 260ms;
-    animation: gx-center-search var(--open-search) cubic-bezier(0.18, 0.78, 0.25, 1) both;
-  }
-}
-@keyframes gx-center-search {
-  from {
-    clip-path: inset(0 45% round 20px);
-    opacity: 0.3;
-  }
-  to {
-    clip-path: inset(0 round 14px);
-    opacity: 1;
-  }
 }
 /* The login sheet loads independently of authentication. */
 .gx-login-sheet {
@@ -570,11 +567,5 @@
   }
   :root .gx-shell .gx-chrome .gx-bar-crumbs:has(li:nth-child(2):last-child) {
     display: none;
-  }
-  :root[data-palette='modern'] .gx-shell .gx-chrome > .gx-personal-tools {
-    border-radius: 24px;
-    background: rgb(var(--wall-surface) / var(--gx-tint));
-    box-shadow: var(--ui-sheet-rim);
-    backdrop-filter: var(--ui-glass-filter);
   }
 }

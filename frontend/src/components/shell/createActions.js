@@ -1,5 +1,5 @@
 // ============================================================================
-//  createActions.js — "Yeni" menüsü ve komut paletinin ortak oluşturma eylemleri.
+//  createActions.js — Komut paletinin yetkiye göre sunulan oluşturma eylemleri.
 //  Yalnız KULLANICININ İZNİ OLAN eylemler döner (can: AuthContext). Her eylem
 //  ilgili sayfaya `?new=1` ile gider; sayfa formu açar (hooks/useCreateIntent).
 //  V3: gereksinim ve test belgelerin içinde yazılır; tablo sayfalarına giden "yeni gereksinim / test"

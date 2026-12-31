@@ -5,7 +5,7 @@ import { themeTraits } from './themeTraits.js'
 const quiet =
   '(prefers-reduced-motion: reduce), (prefers-reduced-transparency: reduce), (forced-colors: active)'
 const openSurfaces = new WeakMap()
-const allowed = () => themeTraits().glass && canMove() && !window.matchMedia?.(quiet)?.matches
+const allowed = () => canMove() && !window.matchMedia?.(quiet)?.matches
 const timing = {
   button: { show: 430, hide: 240, delay: 145, text: 175 },
   point: { show: 230, hide: 135, delay: 60, text: 100 },
@@ -19,14 +19,16 @@ function watch(tracks, finish) {
   const stop = () => {
     if (stopped) return
     stopped = true
-    query?.removeEventListener('change', stop)
+    if (query?.removeEventListener) query.removeEventListener('change', stop)
+    else query?.removeListener?.(stop)
     document.removeEventListener('visibilitychange', stop)
     unsubscribe()
     for (const track of tracks) track.cancel()
     finish?.()
   }
   const unsubscribe = subscribeMotion(stop)
-  query?.addEventListener('change', stop)
+  if (query?.addEventListener) query.addEventListener('change', stop)
+  else query?.addListener?.(stop)
   document.addEventListener('visibilitychange', stop)
   tracks[0].onfinish = tracks[0].oncancel = stop
   return stop
@@ -34,12 +36,8 @@ function watch(tracks, finish) {
 
 export function openMenuSurface(frame, anchor, context) {
   const surface = frame?.firstElementChild
-  if (
-    !themeTraits().glass ||
-    !frame?.hasAttribute('data-menu-frame') ||
-    !surface ||
-    openSurfaces.has(frame)
-  )
+  const glass = themeTraits().glass
+  if (!glass || !frame?.hasAttribute('data-menu-frame') || !surface || openSurfaces.has(frame))
     return
   const point = context && anchor.bottom === anchor.top
   const key = context ? 'point' : 'button'

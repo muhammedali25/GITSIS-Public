@@ -1,3 +1,4 @@
+import { Segments } from '../common/ButtonMotions.jsx'
 // ============================================================================
 //  FontSizeControl.jsx — Yazı boyutu: Küçük · Normal · Büyük · Çok büyük (madde 29). Kök yazı boyutu
 //  ölçeği olarak uygulanır (ShellPlusHost -> FontScaleApplier), kullanıcı başına saklanır
@@ -12,7 +13,8 @@ export default function FontSizeControl({ value, onChange }) {
   const current = value ?? own[0]
   const change = onChange ?? own[1]
   return (
-    <div
+    <Segments
+      value={current}
       role="group"
       aria-label={t('font.label')}
       data-testid="font-size-control"
@@ -34,6 +36,6 @@ export default function FontSizeControl({ value, onChange }) {
           {t(`font.${key}`)}
         </button>
       ))}
-    </div>
+    </Segments>
   )
 }

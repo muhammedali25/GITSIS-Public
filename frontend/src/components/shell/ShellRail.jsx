@@ -1,12 +1,14 @@
+import { flyTo, point, cancelFlight } from '../../utils/buttonMotion.js'
+import { PEEK_IN, PEEK_OUT } from './useEdgeRail.js'
+import useWindowDismiss, { eventInside } from '../../hooks/useWindowDismiss.js'
 // ============================================================================
 //  ShellRail.jsx — Dokümanlar, İşlerim, Aktarım Ve Kayıtlar ve altta araçlar
 //  (Genel Bakış, Ara, Değişiklik geçmişi, Çöp kutusu, Sözlük, Proje ayarları). Bir uzman modül
 //  açıksa dördüncü satır "Uzman ekranlar" gelir. 224 px; daraltılınca 56 px (yalnız simge + ipucu).
 //  Modern temada bölümler doğrudan görünür. Yalnız telefon boyutunda çekmece kullanılır.
 // ============================================================================
-import { themeTraits, useThemeTraits } from '../../utils/themeTraits.js'
+import { useThemeTraits } from '../../utils/themeTraits.js'
 import { APP_VERSION } from '../../utils/appVersion.js'
-import { playIcon } from '../../utils/iconMotion.js'
 import { useCallback, Fragment, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { IconPin } from '../common/glyphs.jsx'
 import { useUiPref } from '../../utils/uiPrefs.js'
@@ -49,10 +51,6 @@ function RailItem(props) {
   return <div className="mt-1.5 border-t border-ui-line pt-1.5">{content}</div>
 }
 
-const play = ({ currentTarget }) => {
-  if (!themeTraits().glass) playIcon(currentTarget)
-}
-
 function RailButton({
   icon,
   label,
@@ -76,8 +74,6 @@ function RailButton({
     <button
       type="button"
       onClick={onClick}
-      onPointerEnter={play}
-      onFocus={play}
       aria-current={active && !expanded ? 'page' : undefined}
       aria-expanded={expanded}
       aria-controls={controls}
@@ -290,26 +286,22 @@ export function useRailPeek(enabled, temporary, rail, activePage) {
   useEffect(() => {
     if (!touchOpen) return
     const outside = (event) => {
-      if (!rail.current?.contains(event.target) && !event.target.closest?.('.gx-brand-project'))
-        close()
+      if (!eventInside(event, rail.current) && !event.target.closest?.('.gx-brand-project')) close()
     }
     document.addEventListener('pointerdown', outside, true)
     return () => document.removeEventListener('pointerdown', outside, true)
   }, [touchOpen, rail, close])
   useEffect(() => {
     if (!enabled) close()
-    if (enabled) window.addEventListener('blur', close)
-    return () => {
-      cancel()
-      window.removeEventListener('blur', close)
-    }
+    return cancel
   }, [enabled, close, cancel])
+  useWindowDismiss(enabled, close)
   const handlers = enabled
     ? {
         onPointerEnter(event) {
           if (event.pointerType !== 'mouse' || event.buttons) return
           cancel()
-          pending.current = setTimeout(() => setPeeking(true), 120)
+          pending.current = setTimeout(() => setPeeking(true), PEEK_IN)
         },
         onPointerLeave() {
           cancel()
@@ -320,7 +312,7 @@ export function useRailPeek(enabled, temporary, rail, activePage) {
                 ?.querySelector('.gx-brand-project:focus-visible, .gx-rail :focus-visible')
             )
               setPeeking(false)
-          }, 135)
+          }, PEEK_OUT)
         },
         onFocus(event) {
           if (event.target.matches(':focus-visible')) {
@@ -347,6 +339,7 @@ export function useRailPeek(enabled, temporary, rail, activePage) {
 
 export default function ShellRail({
   preview,
+  edgeMode = false,
   railRef,
   workspaces,
   projectId,
@@ -372,12 +365,20 @@ export default function ShellRail({
   const { t, lang } = useLang()
   // Çekmece kapanırken masaüstünün dar yerleşimine geçip ikinci kez katlanmasın.
   const { glass } = useThemeTraits()
-  const mobile = useMediaQuery(glass ? MODERN_RAIL_DRAWER : RAIL_DRAWER)
+  const mobile = useMediaQuery(glass ? MODERN_RAIL_DRAWER : RAIL_DRAWER) && !edgeMode
   const compact = collapsed && !mobile
   const localRail = useRef(null)
   const rail = railRef || localRail
   const scroll = useRef(null)
   const [storedPins, savePins] = useUiPref('navigationPins:' + projectId, [])
+  const pinFrame = useRef(0)
+  useLayoutEffect(() => {
+    const owner = rail.current
+    return () => {
+      cancelAnimationFrame(pinFrame.current)
+      cancelFlight(owner)
+    }
+  }, [rail, projectId])
   const pins = Array.isArray(storedPins) ? storedPins : []
   useRailFit(scroll, glass, workspaces, activePage, storedPins, lastDocument)
   const { peeking, handlers, close, touchOpen, togglePreview } = preview || {
@@ -391,9 +392,14 @@ export default function ShellRail({
   const toggle = temporary ? togglePreview : onToggle
   const expanded = temporary ? touchOpen : !compact
   const toggleLabel = t(expanded ? 'shell.rail.collapse' : 'shell.rail.expand')
+  const lostWindow = useRef(false)
+  useWindowDismiss(mobile && open, () => {
+    lostWindow.current = true
+    onClose?.()
+  })
   const backdrop = useRef(null)
   const tools = UTILITY_PAGES.filter((u) => u.rail !== false && (!u.needsSettings || showSettings))
-  const footerSettings = glass && tools.find((u) => u.key === 'project-settings')
+  const footerSettings = tools.find((u) => u.key === 'project-settings')
   const secondary = tools.filter((u) => u.key !== 'dashboard' && u !== footerSettings)
   const activeTool = secondary.some((u) => u.key === activePage)
   const currentGroup = activeTool ? 'rail-tools' : 'rail-' + activeWorkspace
@@ -417,6 +423,7 @@ export default function ShellRail({
   }, [mobile, open, onClose])
   useLayoutEffect(() => {
     if (!mobile || !open) return
+    lostWindow.current = false
     const panel = rail.current
     const trigger = document.querySelector('[aria-controls="app-sidebar"]')
     const first = panel.querySelector('nav .gx-rail-button')
@@ -424,7 +431,10 @@ export default function ShellRail({
     if (first && first.getBoundingClientRect().top < panel.getBoundingClientRect().top)
       scroll.current.scrollTop = 0
     return () => {
-      if (panel.contains(document.activeElement) || document.activeElement === document.body)
+      if (
+        !lostWindow.current &&
+        (panel.contains(document.activeElement) || document.activeElement === document.body)
+      )
         trigger?.focus({ preventScroll: true })
     }
   }, [mobile, open, rail])
@@ -546,17 +556,31 @@ export default function ShellRail({
       </RailGroup>
     )
   }
+  const openTool = (u) =>
+    u === footerSettings ? onNavigate('account', 'section=appearance') : onNavigate(u.key)
   const tool = (u) => (
     <RailItem
       key={u.key}
-      nested={!glass && u.key !== 'dashboard'}
+      nested={!glass && u !== footerSettings && u.key !== 'dashboard'}
       icon={u.icon}
       label={u === footerSettings ? t('shell.rail.settings') : t(u.labelKey)}
       active={activePage === u.key || (u === footerSettings && activePage === 'account')}
-      collapsed={isCollapsed && (glass || u.key === 'dashboard')}
+      collapsed={isCollapsed && (glass || u === footerSettings || u.key === 'dashboard')}
       testId={`rail-${u.key}`}
-      onClick={() => onNavigate(u.key)}
-      actions={railActions(() => onNavigate(u.key), u.needsSettings ? settingActions : [])}
+      onClick={() => openTool(u)}
+      actions={railActions(
+        () => openTool(u),
+        u.needsSettings
+          ? [
+              {
+                key: 'project',
+                label: t('settings.nav'),
+                onSelect: () => onNavigate('project-settings'),
+              },
+              ...settingActions,
+            ]
+          : [],
+      )}
     />
   )
   // Reuse the already permission-filtered entries, including their targeted routes.
@@ -583,13 +607,16 @@ export default function ShellRail({
         names.set(u.key, t(u.labelKey))
       }
     }
-    const restore = (id) => {
+    const restore = (id, origin, pinned) => {
       const node =
         rail.current &&
         Array.from(rail.current.querySelectorAll('[data-rail-page]')).find(
           (el) => el.dataset.railPage === id,
         )
-      node?.querySelector('.gx-pin-page')?.focus()
+      const target = node?.querySelector('.gx-pin-page')
+      target?.focus()
+      if (target && target.getAttribute('aria-pressed') === String(!pinned))
+        flyTo(origin, target, target.querySelector('svg'), pinned, null, rail.current)
     }
     function section(label, ids) {
       const rows = []
@@ -616,9 +643,12 @@ export default function ShellRail({
                 aria-label={name + ' · ' + hint}
                 title={hint}
                 aria-pressed={pinned}
-                onClick={() => {
+                onClick={(event) => {
+                  cancelAnimationFrame(pinFrame.current)
+                  cancelFlight(rail.current)
+                  const origin = point(event.currentTarget)
                   savePins(pinned ? pins.filter((k) => k !== id) : [...pins, id])
-                  requestAnimationFrame(() => restore(id))
+                  pinFrame.current = requestAnimationFrame(() => restore(id, origin, pinned))
                 }}
               >
                 <IconPin size={14} />
@@ -678,7 +708,7 @@ export default function ShellRail({
           ref={rail}
           id="app-sidebar"
           data-testid="shell-rail"
-          inert={mobile && !open ? '' : undefined}
+          inert={(mobile && !open) || (edgeMode && !peeking) ? '' : undefined}
           onKeyDown={(event) => {
             if (peeking && event.key === 'Escape') {
               event.preventDefault()
@@ -758,6 +788,7 @@ export default function ShellRail({
                 className="gx-rail-toggle ui-focus"
               >
                 <svg
+                  data-oa6="rail"
                   data-icon-action={expanded ? 'fold' : 'unfold'}
                   width="16"
                   height="16"
@@ -771,7 +802,10 @@ export default function ShellRail({
                 >
                   <rect x="3" y="3" width="18" height="18" rx="2" />
                   <path d="M9 3v18" />
-                  <path d={expanded ? 'm16 9-3 3 3 3' : 'm14 9 3 3-3 3'} />
+                  <path
+                    data-oa6-part={expanded ? 'left' : 'right'}
+                    d={expanded ? 'm16 9-3 3 3 3' : 'm14 9 3 3-3 3'}
+                  />
                 </svg>
               </button>
             </div>

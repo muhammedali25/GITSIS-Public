@@ -1,6 +1,6 @@
+import { Printer } from '../common/ActionScenes.jsx'
 import { lazy, Suspense, useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { useShell } from '../shell/ShellContext.jsx'
 import { useApp } from '../../context/AppContext.jsx'
 import { useAuth } from '../../context/AuthContext.jsx'
 import { useLang } from '../../context/LanguageContext.jsx'
@@ -18,10 +18,10 @@ import { useOverview } from './useOverview.js'
 import { useSuspectTotal } from '../../hooks/useSuspectTotal.js'
 import { useOverviewPreferences } from './useOverviewPreferences.js'
 import { exportOverview, prepareOverviewExport } from './exportOverview.js'
-import { clearanceDisplay } from '../../utils/clearance.js'
+import { clearanceDisplay, isValidClearanceLevel } from '../../utils/clearance.js'
 import { shortDay } from './overviewCharts.js'
 import { IconSliders } from '../common/glyphs.jsx'
-import { IconChevron, IconDownload } from '../common/Icons.jsx'
+import { IconChevron } from '../common/Icons.jsx'
 import { Button } from '../ui/Button.jsx'
 import { setVisitSlot } from '../visits/visitSlot.js'
 import './overview-motion.css'
@@ -100,16 +100,6 @@ export default function OverviewWorkspace({
   const { t, lang } = useLang()
   const preferences = useOverviewPreferences(projectId, currentUser?.id, OVERVIEW_WIDGET_IDS)
   const { prefs, setPrefs } = preferences
-  const { modeActions } = useShell()
-  useLayoutEffect(() => {
-    const modes = modeActions?.current
-    if (!modes) return
-    const present = () => setPrefs({ presentation: !prefs.presentation })
-    modes.present = present
-    return () => {
-      if (modes.present === present) delete modes.present
-    }
-  }, [modeActions, setPrefs, prefs.presentation])
   const overview = useOverview(projectId, { from: prefs.from, to: prefs.to, scope: prefs.scope })
   // Şüpheli satırı "Şüpheli bağlantılar" listesini açar, sayısı da oradan gelir.
   const suspects = useSuspectTotal(projectId, overview.data)
@@ -126,6 +116,12 @@ export default function OverviewWorkspace({
   const [exporting, setExporting] = useState(false)
   const [exportState, setExportState] = useState('')
   const [report, setReport] = useState(null)
+  const [preview, setPreview] = useState(null)
+  const canPreview =
+    import.meta.env.VITE_GITSIS_DEMO === 'true' &&
+    currentUser?.authProvider === 'demo' &&
+    overview.data?.localExample === true
+  const [printSeq, nextPrint] = useState(0)
   const [customizing, setCustomizing] = useState(prefs.presentation)
   const settingsId = useId()
   const settingsOpen = customizing || prefs.presentation
@@ -190,8 +186,16 @@ export default function OverviewWorkspace({
   }
   const openReport = async () => {
     if (exporting || !ready) return
-    setExporting(true)
+    nextPrint((n) => n + 1)
     setExportState('')
+    if (canPreview) {
+      // Only the isolated example adapter supplies localExample. No live export
+      // endpoint, privilege or marking is changed by this print preview.
+      if (!isValidClearanceLevel(overview.data.marking)) return setExportState('marking')
+      setPreview((visible) => (visible === overview.data ? null : overview.data))
+      return
+    }
+    setExporting(true)
     try {
       setReport(await prepareOverviewExport(projectId, 'report-pdf', exportRange))
     } catch (error) {
@@ -388,6 +392,8 @@ export default function OverviewWorkspace({
           )}
           <Button
             data-testid="overview-report"
+            aria-label={t('ov50.report.action')}
+            aria-expanded={canPreview ? preview === overview.data : undefined}
             data-icon-only=""
             title={t('ov50.report.hint')}
             aria-description={t('ov50.report.hint')}
@@ -396,10 +402,59 @@ export default function OverviewWorkspace({
             aria-busy={exporting || undefined}
             onClick={openReport}
           >
-            <IconDownload size={16} aria-hidden="true" />
+            <Printer serial={printSeq} />
             <span className="max-sm:sr-only">{t('ov50.report.action')}</span>
           </Button>
         </HeadActions>
+      )}
+      {!analysis && canPreview && ready && preview === overview.data && (
+        <section
+          className="card grid gap-3 p-4"
+          aria-label={t('ov50.report.action')}
+          data-demo-report=""
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-base font-semibold">
+                {preview.project.name} · {t('ov50.report.kind')}
+              </h2>
+              <p className="mt-1 text-sm text-ui-text-2">
+                {lang === 'en' ? 'Sample project' : 'Örnek proje'} · {t('ov50.report.documents')}{' '}
+                {preview.counts.documents}
+                {' · '}
+                {t('ov50.report.requirements')} {preview.counts.requirements}
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                className="btn-primary"
+                data-demo-print=""
+                disabled={exporting}
+                onClick={() => {
+                  if (exporting) return
+                  setExportState('')
+                  setExporting(true)
+                  setReport(preview)
+                }}
+              >
+                {lang === 'en' ? 'Print / Save as PDF' : 'Yazdır / PDF olarak kaydet'}
+              </button>
+              <button type="button" className="btn-secondary" onClick={() => setPreview(null)}>
+                {lang === 'en' ? 'Close' : 'Kapat'}
+              </button>
+            </div>
+          </div>
+          <ul className="max-h-56 divide-y divide-ui-line overflow-auto text-sm">
+            {preview.documents.map((doc) => (
+              <li key={doc.id} className="flex flex-wrap items-baseline gap-x-3 py-2">
+                <span className="text-xs text-ui-text-2">{doc.code}</span>
+                <span className="min-w-0 flex-1 break-words">{doc.title}</span>
+                <span className="text-xs text-ui-text-2">{t('ov50.report.' + doc.status)}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
       {!analysis && exportMessage && (
         <p role={exportMessage.error ? 'alert' : 'status'} className="text-sm text-ui-err">

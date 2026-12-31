@@ -6,7 +6,7 @@ import HeadingHelp from '../common/HeadingHelp.jsx'
 //  ne alt gezinmede ne de palette görünür; adresleri çalışmaya devam eder.
 // ============================================================================
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { useApp } from '../../context/AppContext.jsx'
 import ListTruncatedBanner from '../common/ListTruncatedBanner.jsx'
 import { useAuth } from '../../context/AuthContext.jsx'
@@ -36,10 +36,13 @@ import { openQueryQuestion, useAvailableQueryQuestion } from '../query/useQuesti
 import CommandActionDialog from './actions/CommandActionDialog.jsx'
 import { commandRecordLocation } from './actions/commandIntents.js'
 import { defectAccess, searchPalette } from './defectSearch.js'
+import PresentationBar, { presentationPages } from './PresentationBar.jsx'
+import useEdgeRail, { hasOpenLayer } from './useEdgeRail.js'
 import ShellRail, { useRailPeek } from './ShellRail.jsx'
 import { useNotifications } from '../../hooks/useNotifications.js'
 import ShellTopbar from './ShellTopbar.jsx'
 import ShortcutsHelp from './ShortcutsHelp.jsx'
+import { personalSections } from '../../pages/settings/personalSections.js'
 import { settingsTabs } from '../../pages/settings/settingsTabs.js'
 import HelpSheet, { PROJECTS_TARGET } from './HelpSheet.jsx'
 import { PAGE_WORDS, SETTINGS_WORDS } from './searchWords.js'
@@ -122,10 +125,40 @@ export default function ShellV2({
   const [commandAction, setCommandAction] = useState(null)
   const commandId = useRef(0)
   const [helpOpen, setHelpOpen] = useState(false)
-  const [helpSheetOpen, setHelpSheetOpen] = useState(false)
+  const [directHelpOpen, setHelpSheetOpen] = useState(false)
+  const location = useLocation()
+  const navigate = useNavigate()
+  // Only choosing a destination creates a history entry. Keep the underlying
+  // URL, mounted workspace and saved scroll position intact for Back.
+  const menuHelp = location.state?.gitsisHelp
+  const helpSheetOpen = directHelpOpen || Boolean(menuHelp)
+  const [guideRequest, setGuideRequest] = useState(null)
+  const openMenuHelp = (section) => {
+    if (helpSheetOpen) {
+      setGuideRequest({ section })
+      shellRef.current?.querySelector('.gx-guide input')?.focus({ preventScroll: true })
+      return
+    }
+    const { pathname, search, hash, state } = location
+    navigate(
+      { pathname, search, hash },
+      {
+        state: { ...state, gitsisHelp: section },
+        preventScrollReset: true,
+      },
+    )
+  }
+  const dismissGuide = useCallback(() => {
+    setHelpSheetOpen(false)
+    if (menuHelp) navigate(-1)
+  }, [menuHelp, navigate])
+  const guideFocus = useRef(null)
+  const settingsPage = pageKey === 'account' || pageKey === 'project-settings'
+  useLayoutEffect(() => setHelpSheetOpen(false), [pageKey, params])
   const favorites = useFavorites()
   const [connection, setConnection] = useState('ok')
   const [drawer, setDrawer] = useState(false)
+  const [displayMode, setDisplayMode] = useState('')
   const [, setPanelOpen] = useState(false)
   const [recentTick, setRecentTick] = useState(0)
   // Sayfanın bildirdiği konum izi (belge sayfası): çalışma alanından sonraki parçalar.
@@ -195,6 +228,12 @@ export default function ShellV2({
     [codePrefix],
   )
   const [settingsPath, setSettingsPath] = useState(null)
+  // Account and project settings have separate guarded routes. Only carry
+  // the rail's focus/scroll across that boundary, never form data.
+  const settingsRail = useRef({})
+  useLayoutEffect(() => {
+    settingsRail.current = {}
+  }, [settingsPage, projectId])
   const crumbs = useMemo(() => {
     const list = []
     if (
@@ -343,13 +382,16 @@ export default function ShellV2({
           search: `tab=${tab.key}`,
           keywords: SETTINGS_WORDS[tab.key],
         })
-    push({
-      id: 'account',
-      label: t('account.nav'),
-      hint: t('shell.utilities'),
-      page: 'account',
-      keywords: PAGE_WORDS.account,
-    })
+    for (const [key, label, terms] of personalSections(t)) {
+      push({
+        id: key === 'profile' ? 'account' : 'account:' + key,
+        label,
+        hint: t('shell.rail.settings'),
+        page: 'account',
+        search: 'section=' + key,
+        keywords: [...(key === 'profile' ? PAGE_WORDS.account || [] : []), ...terms.split(' ')],
+      })
+    }
     const flat = (entries) => entries.flatMap((e) => [e, ...flat(e.children || [])])
     for (const c of flat(navByWs.componentEntries || []))
       push({
@@ -381,6 +423,13 @@ export default function ShellV2({
         label: t('spec.palette.overdue'),
         keywords: ['geciken', 'gecikme', 'son tarih', 'süre', 'overdue', 'deadline', 'due'],
         run: { page: 'dashboard' },
+      },
+      {
+        id: 'act:guide',
+        label: t('help.resources'),
+        shortcut: 'F1',
+        keywords: ['Kılavuz', 'Yardım', 'Help', 'Guide'],
+        run: { special: 'guide' },
       },
       { id: 'act:shortcuts', label: t('shell.sc.title'), shortcut: '?', run: { special: 'help' } },
       { id: 'act:projects', label: t('shell.allProjects'), run: { special: 'projects' } },
@@ -501,7 +550,9 @@ export default function ShellV2({
   )
   const toggleFavorite = useCallback(
     (fav) => {
-      favorites.toggle({ projectId, ...fav }).catch(() => emitNotice('fav.failed'))
+      return favorites.toggle({ projectId, ...fav }).catch(() => {
+        emitNotice('fav.failed')
+      })
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [favorites.toggle, projectId],
@@ -575,6 +626,7 @@ export default function ShellV2({
       return onNavigate(item.link?.page || 'search', item.link?.search || '')
     if (group === 'actions' || group === 'modules') {
       const r = item.run || {}
+      if (r.special === 'guide') return setHelpSheetOpen(true)
       if (r.special === 'help') return setHelpOpen(true)
       if (r.special === 'projects') return closeProject()
       if (r.special === 'page') return r.open()
@@ -595,14 +647,53 @@ export default function ShellV2({
   }
 
   const temporaryRail = glass && compact && !railIsDrawer
+  const shellRef = useRef(null)
+  const mainRef = useRef(null)
   const railToggle = useRef(null)
+  const rail = useRef(null)
+  const presenting = displayMode === 'present'
+  const edge = useEdgeRail(
+    displayMode && !helpSheetOpen && !paletteOpen && !helpOpen && !currentCommand
+      ? displayMode
+      : '',
+    location.key,
+    rail,
+  )
+  const returnTo = useRef(null)
+  const sections = useMemo(() => presentationPages(workspaces, navByWs), [workspaces, navByWs])
+  const sectionId = TAB_ALIAS[page] || activeNavId
+  const inSections = sections.some((item) => item.id === sectionId)
+  const exitPresent = useCallback(() => {
+    setDisplayMode(returnTo.current?.mode === 'focus' ? 'focus' : '')
+  }, [])
   // --- Kısayollar --------------------------------------------------------------
   useShellShortcuts(true, {
     onPalette: () => {
       if (!currentCommand) setPaletteOpen((o) => !o)
     },
     onHelp: () => setHelpOpen(true),
-    onToggleRail: () => (railIsDrawer ? setDrawer((value) => !value) : railToggle.current?.click()),
+    onGuide: () => {
+      if (helpSheetOpen) {
+        shellRef.current?.querySelector('.gx-guide input')?.focus({ preventScroll: true })
+      } else {
+        guideFocus.current = document.activeElement
+        setHelpSheetOpen(true)
+      }
+    },
+    onToggleRail: () => {
+      if (presenting) {
+        if (edge.open) edge.close()
+        else shellRef.current?.querySelector('.gx-present-title')?.click()
+        return
+      }
+      if (displayMode === 'focus') {
+        setDisplayMode('')
+        if (railIsDrawer) setDrawer(true)
+        return
+      }
+      if (railIsDrawer) setDrawer((value) => !value)
+      else railToggle.current?.click()
+    },
     onWorkspace: (w) => {
       const target = workspaces.find((x) => x.id === w.id)
       if (target) onNavigate(target.home)
@@ -610,51 +701,116 @@ export default function ShellV2({
   })
 
   // Modern görünümde dar pencere, masaüstündeki kalıcı seçimi değiştirmez.
-  const [displayMode, setDisplayMode] = useState('')
   const modeActions = useRef({})
-  const rail = useRef(null)
   const railCollapsed = temporaryRail || (railPref ?? compact)
   const compactBrand = glass && !railIsDrawer && railCollapsed
-  const peek = useRailPeek(compactBrand, temporaryRail, rail, pageKey)
-  useEffect(() => {
+  const peek = useRailPeek(compactBrand && !displayMode, temporaryRail, rail, pageKey)
+  useLayoutEffect(() => {
+    if (displayMode || helpSheetOpen) setDrawer(false)
+    if (helpSheetOpen) peek.close()
+  }, [displayMode, helpSheetOpen, peek.close])
+  useLayoutEffect(() => {
     setDisplayMode('')
-  }, [pageKey, projectId, glass])
+  }, [projectId, glass])
+  const previousPage = useRef(page)
+  useLayoutEffect(() => {
+    if (previousPage.current === page) return
+    previousPage.current = page
+    // Close only after navigation succeeds. Cancelling a dirty edit leaves
+    // the current page and presentation exactly where they were.
+    if (returnTo.current) returnTo.current.moved = true
+    if (!presenting || !inSections) setDisplayMode('')
+  }, [page, presenting, inSections])
+  useLayoutEffect(() => {
+    const saved = returnTo.current
+    if (presenting || !saved) return
+    returnTo.current = null
+    if (!saved.moved && saved.route === location.key && mainRef.current) {
+      mainRef.current.scrollTop = saved.top
+      mainRef.current.scrollLeft = saved.left
+    }
+    if (!hasOpenLayer())
+      shellRef.current
+        ?.querySelector('[data-display-tool="present"]')
+        ?.focus({ preventScroll: true })
+  }, [presenting, location.key])
   const toggleDisplay = useCallback(
     (mode) => {
+      if (mode === 'present') {
+        if (presenting) return exitPresent()
+        returnTo.current = {
+          mode: displayMode,
+          route: location.key,
+          top: mainRef.current?.scrollTop || 0,
+          left: mainRef.current?.scrollLeft || 0,
+        }
+        peek.close()
+        setDisplayMode('present')
+        return
+      }
       if (displayMode === mode) return setDisplayMode('')
       const action = modeActions.current[mode]
       setDisplayMode(action ? '' : mode)
       action?.()
     },
-    [displayMode],
+    [displayMode, presenting, exitPresent, location.key, peek.close],
   )
   useEffect(() => {
-    if (!glass) return
+    if (!glass && !displayMode && !helpSheetOpen) return
     const escape = (event) => {
+      if (event.isComposing || event.defaultPrevented || (event.key === 'Escape' && event.repeat))
+        return
+      if (event.key === 'Escape' && edge.open && !hasOpenLayer()) {
+        event.preventDefault()
+        edge.close()
+        return
+      }
       if (
         event.key === 'F8' &&
+        !presenting &&
         !event.defaultPrevented &&
         !event.repeat &&
         !event.altKey &&
         !event.ctrlKey &&
         !event.metaKey &&
         !event.shiftKey &&
-        !document.querySelector('[aria-modal="true"], [role="menu"]') &&
+        !hasOpenLayer() &&
         !event.target?.closest?.('input,textarea,select,[contenteditable="true"]')
       ) {
         event.preventDefault()
         toggleDisplay('focus')
       }
-      if (
-        event.key === 'Escape' &&
-        !event.defaultPrevented &&
-        !document.querySelector('[aria-modal="true"], [role="menu"]')
-      )
-        setDisplayMode('')
+      if (event.key === 'Escape' && !event.defaultPrevented && !hasOpenLayer()) {
+        if (helpSheetOpen) {
+          event.preventDefault()
+          dismissGuide()
+          return
+        }
+        if (
+          !event.target?.closest?.(
+            'input,textarea,select,[contenteditable="true"],[role="textbox"]',
+          )
+        ) {
+          if (presenting) {
+            event.preventDefault()
+            exitPresent()
+          } else setDisplayMode('')
+        }
+      }
     }
     window.addEventListener('keydown', escape)
     return () => window.removeEventListener('keydown', escape)
-  }, [toggleDisplay, glass])
+  }, [
+    toggleDisplay,
+    glass,
+    displayMode,
+    helpSheetOpen,
+    dismissGuide,
+    edge.open,
+    edge.close,
+    presenting,
+    exitPresent,
+  ])
   // Görev kutusuyla aynı hesabı kullan. Yükleme sırasında proje genelinden tahmin yapma.
   const { counts: workCounts, total: workTotal } = useWorkCounts(projectId)
   const { unread, announce } = useNotifications()
@@ -665,6 +821,7 @@ export default function ShellV2({
       v2: true,
       modeActions,
       setSettingsPath,
+      settingsRail,
       setHelpSheetOpen,
       setHelpOpen,
       setPanelOpen,
@@ -686,8 +843,6 @@ export default function ShellV2({
   )
   const TitleKey = TITLE_KEY[pageKey] || 'dashboard'
   // Kaydırma alanı sayfalar arasında ortaktır; yeni sayfa en baştan açılır.
-  const shellRef = useRef(null)
-  const mainRef = useRef(null)
   useLayoutEffect(() => {
     mainRef.current?.scrollTo?.(0, 0)
     arrive(mainRef.current)
@@ -697,7 +852,7 @@ export default function ShellV2({
   const showSubNav =
     !['docs', 'outputs'].includes(wsId) &&
     (wsId !== 'work' || railIsDrawer || (!glass && railCollapsed))
-  useFloatingBars(shellRef, `${pageKey}:${showSubNav}`)
+  useFloatingBars(shellRef, `${pageKey}:${showSubNav}:${displayMode}:${helpSheetOpen}`)
 
   return (
     <ShellContext.Provider value={shellValue}>
@@ -705,9 +860,11 @@ export default function ShellV2({
         ref={shellRef}
         className="gx-shell flex h-screen flex-col overflow-hidden bg-ui-bg text-ui-text"
         data-testid="shell-v2"
+        data-workspace-frame={helpSheetOpen ? 'help' : settingsPage ? 'settings' : undefined}
         data-rail-compact={compactBrand || undefined}
         data-rail-peek={peek.peeking || undefined}
         data-display-mode={displayMode || undefined}
+        data-edge-rail={edge.open || undefined}
         data-rail-docked={(glass && !railIsDrawer) || undefined}
       >
         <a
@@ -727,29 +884,54 @@ export default function ShellV2({
         </span>
         <TopProgress active={Boolean(app.loading)} />
         <ConnectionBanner onStatus={setConnection} />
-        <ShellTopbar
-          unread={unread}
-          notifications={chainPageAllowed(chainPageOf('notifications'), can)}
-          brandHandlers={peek.handlers}
-          displayMode={displayMode}
-          toggleDisplay={toggleDisplay}
-          connection={connection}
-          crumbs={crumbs}
-          routeKey={[page, openDocId, itemId].join('/')}
-          pageLabel={pageLabel}
-          onNavigate={onNavigate}
-          onMenu={() => setDrawer((o) => !o)}
-          menuOpen={drawer}
-          onPalette={() => {
-            if (!currentCommand) setPaletteOpen(true)
-          }}
-          onHelp={() => setHelpSheetOpen(true)}
-          features={features}
-        />
+        {presenting ? (
+          <PresentationBar
+            pages={inSections ? sections : [{ id: sectionId, label: pageLabel }, ...sections]}
+            activeId={sectionId}
+            pageLabel={pageLabel}
+            onNavigate={onNavigate}
+            onExit={exitPresent}
+          />
+        ) : (
+          <ShellTopbar
+            notificationSeq={announce.seq}
+            unread={unread}
+            notifications={chainPageAllowed(chainPageOf('notifications'), can)}
+            brandHandlers={peek.handlers}
+            displayMode={displayMode}
+            toggleDisplay={toggleDisplay}
+            connection={connection}
+            crumbs={settingsPage || helpSheetOpen ? [] : crumbs}
+            routeKey={[page, openDocId, itemId].join('/')}
+            pageLabel={pageLabel}
+            onNavigate={onNavigate}
+            onMenu={() => {
+              if (displayMode === 'focus') setDisplayMode('')
+              setDrawer((o) => !o)
+            }}
+            menuOpen={drawer}
+            onPalette={() => {
+              if (!currentCommand) setPaletteOpen(true)
+            }}
+            onHelp={openMenuHelp}
+            onShortcuts={() => openMenuHelp('shortcuts')}
+          />
+        )}
         <div className="flex min-h-0 min-w-0 flex-1">
           <ShellRail
             railRef={rail}
-            preview={peek}
+            edgeMode={Boolean(displayMode)}
+            preview={
+              displayMode
+                ? {
+                    peeking: edge.open,
+                    handlers: {},
+                    close: edge.close,
+                    touchOpen: edge.open,
+                    togglePreview: edge.close,
+                  }
+                : peek
+            }
             projectId={projectId}
             workspaces={workspaces}
             workspacePages={navByWs}
@@ -771,15 +953,17 @@ export default function ShellV2({
             lastDocument={lastDocument}
             activeWorkspace={wsId}
             activePage={wsId === 'overview' ? 'dashboard' : page}
-            collapsed={railCollapsed}
-            temporary={temporaryRail}
+            collapsed={displayMode ? false : railCollapsed}
+            temporary={Boolean(displayMode) || temporaryRail}
             toggleRef={railToggle}
             onToggle={() => setRailPref(!railCollapsed)}
             onGoWorkspace={(w) => {
+              edge.close()
               setDrawer(false)
               onNavigate(w.home)
             }}
             onNavigate={(k, search) => {
+              edge.close()
               setDrawer(false)
               onNavigate(k, search)
             }}
@@ -788,7 +972,7 @@ export default function ShellV2({
             showSettings={showSettings}
           />
           <div className="gx-content flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-            {showSubNav && (
+            {showSubNav && !presenting && !helpSheetOpen && (
               <SubNav
                 workTabs={wsId === 'work'}
                 badges={
@@ -827,7 +1011,31 @@ export default function ShellV2({
             )}
             <ListTruncatedBanner />
             {/* Konumlu içerik (sr-only metinler dahil) bu kaydırma alanında kalır. */}
+            <HelpSheet
+              embedded
+              open={helpSheetOpen}
+              returnFocus={guideFocus}
+              guideRequest={guideRequest}
+              initialSection={menuHelp || 'guide'}
+              fromSettings={settingsPage}
+              signedIn={Boolean(currentUser)}
+              projectTerms={can('read') ? glossary : EMPTY}
+              onDismiss={dismissGuide}
+              onGlossary={can('read') ? () => onNavigate('glossary') : null}
+              onProfile={() => onNavigate('account', 'section=profile')}
+              onClose={() => setHelpSheetOpen(false)}
+              onGo={(to, search) =>
+                to === PROJECTS_TARGET ? closeProject() : onNavigate(to, search)
+              }
+              canGo={(card) =>
+                card === 'addMember'
+                  ? Boolean(isProjectLead)
+                  : card !== 'vModel' || features?.engineering === true
+              }
+              onShortcuts={() => setHelpOpen(true)}
+            />
             <main
+              hidden={helpSheetOpen}
               ref={mainRef}
               id="main-content"
               tabIndex={-1}
@@ -900,20 +1108,6 @@ export default function ShellV2({
           />
         )}
         <ShortcutsHelp open={helpOpen} onClose={() => setHelpOpen(false)} />
-        <HelpSheet
-          open={helpSheetOpen}
-          onClose={() => setHelpSheetOpen(false)}
-          onGo={(to, search) => (to === PROJECTS_TARGET ? closeProject() : onNavigate(to, search))}
-          canGo={(card) =>
-            card === 'addMember'
-              ? Boolean(isProjectLead)
-              : card !== 'vModel' || features?.engineering === true
-          }
-          onShortcuts={() => {
-            setHelpSheetOpen(false)
-            setHelpOpen(true)
-          }}
-        />
       </div>
     </ShellContext.Provider>
   )

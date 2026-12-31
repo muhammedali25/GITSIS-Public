@@ -3,9 +3,9 @@
   display: inline-flex;
   align-items: center;
   flex: none;
-  --eclipse-time: 900ms;
-  --sky-fade: 200ms;
-  --sky-lag: 310ms;
+  --eclipse-time: 1800ms;
+  --sky-fade: 400ms;
+  --sky-lag: 620ms;
   --sky-ink: rgb(var(--ui-accent));
 }
 :root .gx-chrome .eclipse-control button.eclipse-switch[role='switch'] {
@@ -16,8 +16,9 @@
   border: 0;
   box-shadow: none;
   border-radius: 999px;
-  width: 3.625rem;
-  height: 2rem;
+  width: 58px;
+  height: 32px;
+  grid-template-columns: minmax(0, 1fr);
   background: transparent;
   cursor: pointer;
   user-select: none;
@@ -27,6 +28,33 @@
 .eclipse-switch:focus-visible {
   outline: 2px solid var(--sky-ink);
   outline-offset: 2px;
+}
+:root .gx-chrome .eclipse-control .eclipse-switch > span.eclipse-lens {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  height: 26px;
+  border-radius: 999px;
+  pointer-events: none;
+  box-shadow: none;
+  background: transparent;
+  scale: 1;
+  transform: none;
+  transition: none;
+}
+.eclipse-lens > canvas {
+  display: block;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  flex: none;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  pointer-events: none;
+}
+.eclipse-track > canvas[hidden] {
+  display: none;
 }
 :root .gx-chrome .eclipse-control .eclipse-switch > span.eclipse-track {
   scale: 1;

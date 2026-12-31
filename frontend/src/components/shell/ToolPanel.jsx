@@ -1,3 +1,4 @@
+import useWindowDismiss, { eventInside } from '../../hooks/useWindowDismiss.js'
 // ============================================================================
 //  ToolPanel.jsx — araç çubuğundaki ikincil işlerin TEK açılır sütunu (görev
 //  tanımı 27 §6: yan yana düğme yerine alt alta, tam genişlikte). İçerik
@@ -65,11 +66,14 @@ export default function ToolPanel({
       window.visualViewport?.removeEventListener('resize', place)
     }
   }, [open])
+  useWindowDismiss(open, () => {
+    if (!document.querySelector('[role="dialog"][aria-modal="true"]')) setOpen(false)
+  })
   useEffect(() => {
     if (!open) return undefined
     const dialogOpen = () => Boolean(document.querySelector('[role="dialog"][aria-modal="true"]'))
     const onDown = (e) => {
-      if (dialogOpen() || root.current?.contains(e.target)) return
+      if (dialogOpen() || eventInside(e, root.current)) return
       if (e.target.closest?.('[role="menu"]')) return
       setOpen(false)
     }
@@ -78,9 +82,11 @@ export default function ToolPanel({
       setOpen(false)
       button.current?.focus()
     }
+    document.addEventListener('pointerdown', onDown, true)
     document.addEventListener('mousedown', onDown)
     document.addEventListener('keydown', onKey)
     return () => {
+      document.removeEventListener('pointerdown', onDown, true)
       document.removeEventListener('mousedown', onDown)
       document.removeEventListener('keydown', onKey)
     }

@@ -584,10 +584,10 @@ export const MINIMAP_W = 176
 export const MINIMAP_H = 108
 /** Mini haritanın sağ alt köşede kapladığı alan (ekran px), 12 kenar boşluğuyla. */
 export const MINIMAP_BOX = { w: MINIMAP_W + 12, h: MINIMAP_H + 12 }
-/** Yakınlaştırma grubunun aynı köşede kapladığı alan (MapZoom.jsx: 176×36). */
-export const ZOOM_BOX = { w: MINIMAP_BOX.w, h: 48 }
-/** Mini haritanın üstüne yığılmış yakınlaştırma grubu (aralarında 8 px). */
-export const CORNER_BOX = { w: MINIMAP_BOX.w, h: MINIMAP_BOX.h + 44 }
+/** Dar kadran, yüzde ve sığdırma düğmesi, kenar payı dahil. */
+export const ZOOM_BOX = { w: 72, h: 234 }
+/** Küçük haritanın yanında 44 px kadran ve 8 px aralık. */
+export const CORNER_BOX = { w: MINIMAP_BOX.w + 52, h: MINIMAP_BOX.h + 46 }
 
 function rectsOverlap(a, b) {
   return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h

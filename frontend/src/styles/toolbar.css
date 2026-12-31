@@ -1,0 +1,380 @@
+/* Application controls. Keep project commands independent of the right-hand group. */
+@media screen {
+  :root[data-palette='modern'][data-pattern] .gx-shell .gx-chrome.gx-topbar {
+    & > .gx-project-tools .gx-main-tools > button {
+      padding: 0;
+      border-radius: 11px;
+      & > svg {
+        width: 16px;
+        height: 16px;
+        stroke-width: 1.75;
+      }
+      &:enabled:hover {
+        background-color: color-mix(in srgb, currentColor 8%, transparent);
+      }
+      &:is([aria-expanded='true'], [aria-pressed='true']) {
+        background-color: rgb(var(--ui-accent) / 16%);
+        color: rgb(var(--ui-accent));
+      }
+    }
+    @media (min-width: 600px) {
+      & > .gx-bar-actions.gx-project-tools {
+        --tool: 32px;
+        --spacing: 4px;
+        box-sizing: border-box;
+        height: 36px;
+        padding: 0 5px;
+        border: 1px solid transparent;
+        border-radius: 18px;
+        & .gx-main-tools {
+          gap: var(--spacing);
+        }
+        &:has(> .gx-main-tools > button:nth-child(4):last-child) {
+          width: 152px;
+          flex: 0 0 152px;
+        }
+      }
+    }
+  }
+  :root[data-palette] .gx-shell .gx-chrome.gx-topbar {
+    & > .gx-status-tools .gx-read-status {
+      margin-inline-end: 0;
+      border-inline-end: none;
+    }
+    & > .gx-bar-actions.gx-status-tools {
+      flex: none;
+      width: auto;
+      margin-inline-start: 0;
+      flex-wrap: nowrap;
+      gap: var(--spacing);
+    }
+    & > .gx-bar-actions.gx-common-tools {
+      --tool: 32px;
+      --spacing: 4px;
+      --account-width: 44px;
+      @media (min-width: 1280px) {
+        --account-width: 136px;
+      }
+      --capsule-width: calc(259px + var(--account-width));
+      box-sizing: border-box;
+      margin-inline-start: auto;
+      padding: 0 5px;
+      border: 1px solid transparent;
+      height: 36px;
+      gap: var(--spacing);
+      width: var(--capsule-width);
+      justify-content: flex-start;
+      flex-wrap: nowrap;
+      border-radius: 20px;
+      & :is(.gx-main-tools, .gx-personal-tools, .gx-chrome-appearance) {
+        gap: var(--spacing);
+        width: auto;
+        flex-wrap: nowrap;
+        justify-content: flex-start;
+      }
+      & .gx-chrome-appearance::before {
+        content: '';
+        width: 1px;
+        height: 16px;
+        margin: 0;
+        background: color-mix(in srgb, currentColor 18%, transparent);
+      }
+      & .gx-chrome-appearance::after,
+      & .gx-search-trigger > :is(span, kbd) {
+        display: none;
+      }
+      & button:not(.eclipse-switch) {
+        display: inline-flex;
+        flex: none;
+        position: relative;
+        align-items: center;
+        justify-content: center;
+        height: 32px;
+        min-height: 32px;
+        width: var(--tool);
+        min-width: var(--tool);
+        border-radius: 16px;
+        padding: 0;
+        border: none;
+        box-shadow: none;
+        background: transparent;
+        color: rgb(var(--ui-text));
+        &:enabled:hover {
+          background-color: color-mix(in srgb, currentColor 8%, transparent);
+        }
+        &:enabled:is([aria-expanded='true'], [aria-pressed='true']) {
+          color: var(--halo);
+          background-color: color-mix(in srgb, var(--halo) 16%, transparent);
+        }
+      }
+      & .gx-personal-tools .gx-bar-user {
+        gap: 4px;
+        padding: 0 6px;
+        width: var(--account-width);
+        & .gx-chrome-name {
+          display: none;
+          min-width: 0;
+        }
+        @media (min-width: 1280px) {
+          & .gx-chrome-name {
+            display: block;
+            flex: 0 0 88px;
+            text-align: center;
+          }
+        }
+      }
+      & [data-toolbar-icon] {
+        stroke-width: 1.75;
+        flex: none;
+        width: 16px;
+        height: 16px;
+      }
+      & .gx-bar-user [data-toolbar-icon='down'] {
+        width: 12px;
+        height: 12px;
+      }
+      @media (pointer: coarse) {
+        & button:not(.eclipse-switch)::after {
+          content: '';
+          position: absolute;
+          inset: -6px -2px;
+          background: none;
+        }
+      }
+      @media (max-width: 326px) {
+        --spacing: clamp(0px, calc((100vw - 299px) / 7), 4px);
+        width: 100%;
+        & button:not(.eclipse-switch, .gx-bar-user) {
+          --tool: clamp(24px, calc((100vw - 139px) / 5), 32px);
+        }
+      }
+    }
+  }
+  :root[data-palette='modern'][data-pattern] .gx-shell .gx-chrome.gx-topbar {
+    & > .gx-bar-actions.gx-common-tools {
+      border-color: var(--gx-frame);
+    }
+    & > .gx-status-tools {
+      order: -1;
+      margin-inline-start: auto;
+      & + .gx-common-tools {
+        margin-inline-start: 0;
+      }
+    }
+    @media (max-width: 767.98px) {
+      & > .gx-bar-actions.gx-common-tools {
+        position: absolute;
+        right: 0;
+        top: 52px;
+      }
+      & > .gx-bar-actions:is(.gx-project-tools, .gx-status-tools) {
+        height: 36px;
+        padding-inline: 2px;
+        width: auto;
+        --spacing: 0px;
+        --tool: 32px;
+        @media (pointer: coarse) {
+          --tool: clamp(27px, calc((100vw - 152px) / 6), 44px);
+        }
+        @media (max-width: 345px) {
+          padding-inline: 0;
+          --tool: clamp(26px, calc((100vw - 144px) / 6), 32px);
+        }
+      }
+      & > .gx-bar-actions .gx-read-status > button.gx-refresh-project {
+        display: none;
+      }
+      & > .gx-project-tools .gx-main-tools > button {
+        min-height: 32px;
+        height: 32px;
+      }
+      & > .gx-brand-project {
+        height: 36px;
+      }
+    }
+    @media (max-width: 435px) {
+      & > .gx-brand-project {
+        flex: none;
+        width: 56px;
+        padding-inline: 0;
+        justify-content: center;
+      }
+      & > .gx-brand-project :is(.leading-tight, svg:not(.gx-brand-mark)) {
+        display: none;
+      }
+      & > .gx-brand-project .gx-brand-seal svg {
+        display: block;
+      }
+    }
+  }
+  :root[data-palette='modern']
+    .gx-shell[data-display-mode='present']
+    .gx-topbar
+    > .gx-common-tools {
+    width: auto;
+  }
+  :root .gx-shell[data-display-mode='focus'] .gx-rail-slot,
+  :root .gx-shell[data-display-mode='present'] .gx-status-tools {
+    display: none;
+  }
+  :root[data-palette] [data-menu-frame][data-shell-menu] > .gx-menu-surface {
+    --item-highlight: rgb(var(--ui-accent));
+    box-sizing: border-box;
+    padding: 8px;
+    border-radius: 18px;
+    border-width: 1px;
+    font-family: 'Segoe UI', system-ui, sans-serif;
+    font-size: 0.8125rem;
+    line-height: 1.125rem;
+    font-weight: 600;
+    & [role='separator'] {
+      height: 1px;
+      margin: 6px 0;
+      border: none;
+      background: color-mix(in srgb, currentColor 15%, transparent);
+    }
+    & [data-toolbar-icon] {
+      stroke-width: 1.75;
+    }
+    & button[data-shell-row] {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-height: 36px;
+      padding: 4px 12px;
+      border-radius: 12px;
+      font: inherit;
+      &:hover {
+        background-color: color-mix(in srgb, currentColor 8%, transparent);
+      }
+      &[aria-current='true'] {
+        color: var(--item-highlight);
+        background-color: color-mix(in srgb, var(--item-highlight) 14%, transparent);
+      }
+      &:focus-visible {
+        outline: 2px solid var(--item-highlight);
+        outline-offset: -2px;
+      }
+      & > :is(.gx-menu-icon, [aria-hidden='true']):first-child {
+        flex: none;
+        display: grid;
+        place-items: center;
+        color: inherit;
+        width: 16px;
+        height: 16px;
+        & svg {
+          width: 16px;
+          height: 16px;
+        }
+      }
+      &:has(.gx-palette-mini) {
+        min-height: 48px;
+        & > :first-child {
+          width: 54px;
+          height: 34px;
+        }
+      }
+    }
+  }
+  :root[data-palette] [data-menu-frame][data-shell-menu='account'] .gx-menu-surface > p {
+    padding: 5px 12px;
+    margin: 0;
+    border: none;
+    font-family: inherit;
+    &::after {
+      content: '';
+      display: block;
+      height: 1px;
+      background: color-mix(in srgb, currentColor 15%, transparent);
+      margin: 11px -12px 1px;
+    }
+    & .gx-account-id {
+      display: grid;
+      font-size: 0.75rem;
+      font-weight: 500;
+      line-height: 1.125rem;
+      & strong {
+        font-weight: 650;
+        font-size: 0.8125rem;
+        color: rgb(var(--ui-text));
+      }
+    }
+  }
+}
+
+@media screen {
+  :root[data-palette='modern'][data-pattern] .gx-shell .gx-chrome.gx-topbar {
+    & > .gx-bar-actions.gx-project-tools {
+      border: 1px solid rgb(255 255 255 / 64.7%);
+      border-radius: 18px;
+      height: 36px;
+    }
+    @media (min-width: 600px) {
+      & > .gx-bar-actions.gx-project-tools {
+        --tool: 32px;
+        --spacing: 4px;
+        padding-inline: 5px;
+        & .gx-main-tools > button {
+          width: 32px;
+          height: 32px;
+          min-width: 32px;
+          min-height: 32px;
+        }
+      }
+    }
+    @media (max-width: 767.98px) {
+      & > .gx-brand-project {
+        flex: 0 0 56px;
+        width: 56px;
+        padding-inline: 0;
+        justify-content: center;
+      }
+      & > .gx-brand-project :is(.leading-tight, svg:not(.gx-brand-mark)) {
+        display: none;
+      }
+      & > .gx-brand-project .gx-brand-seal svg {
+        display: block;
+      }
+      & > .gx-trial-label {
+        display: none;
+      }
+      gap: 8px;
+      & > [aria-controls='app-sidebar'] {
+        flex: 0 0 36px;
+        width: 36px;
+      }
+      @media (min-width: 600px) {
+        & > [aria-controls='app-sidebar'] {
+          order: -2;
+        }
+        & > .gx-brand-project {
+          order: -4;
+        }
+        & > .gx-bar-actions.gx-project-tools {
+          order: -3;
+        }
+      }
+    }
+    @media (max-width: 599.98px) {
+      & > .gx-bar-actions.gx-project-tools {
+        width: 44px;
+        flex: 0 0 44px;
+        padding: 0;
+        & .gx-quick-menu {
+          width: 42px;
+          min-width: 42px;
+          height: 34px;
+          min-height: 34px;
+          display: grid;
+          place-items: center;
+        }
+      }
+    }
+  }
+  :root.dark[data-palette='modern'][data-pattern]
+    .gx-shell
+    .gx-chrome.gx-topbar
+    > .gx-bar-actions.gx-project-tools {
+    border-color: rgb(255 255 255 / 27%);
+  }
+}

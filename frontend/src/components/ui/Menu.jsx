@@ -66,6 +66,8 @@ export default function Menu({
   buttonProps = {},
   tooltip = true,
   header = null,
+  panelWidth,
+  panelName,
   context = false,
   onOpen,
 }) {
@@ -85,7 +87,10 @@ export default function Menu({
   const { glyphs } = useThemeTraits()
   const menuLabel = useMenuLabel()
   const checked = (item) => glyphs && String(item.label).startsWith('✓ ')
-  const iconColumn = glyphs && enabled.some((item) => item.icon || hasIcon(item) || checked(item))
+  const iconColumn =
+    panelName !== 'presentation' &&
+    glyphs &&
+    enabled.some((item) => item.icon || hasIcon(item) || checked(item))
   const grouped = groups.more.length > 0
   const visible = !grouped
     ? [...groups.first, ...groups.last]
@@ -122,7 +127,8 @@ export default function Menu({
   useViewportPopup(shown, btnRef, listRef, {
     align: anchor ? 'start' : align,
     anchor,
-    minWidth: 224,
+    minWidth: panelWidth || 224,
+    gap: panelName === 'presentation' ? 10 : panelWidth ? 8 : 4,
   })
   usePopupDismiss(shown, btnRef, listRef, (restore) => {
     if (restore && more) setMore(false)
@@ -138,9 +144,12 @@ export default function Menu({
     const menu = listRef.current?.firstElementChild
     if (menu) menu.scrollTop = 0
     const first =
+      (panelName === 'presentation' &&
+        menu?.querySelector('[role="menuitem"][aria-current="true"]')) ||
       menu?.querySelector('[role="menuitem"]:not([aria-disabled="true"])') ||
       menu?.querySelector('[role="menuitem"]')
     first?.focus({ preventScroll: true })
+    if (panelName === 'presentation') first?.scrollIntoView?.({ block: 'nearest' })
     const onRoute = () => close(false)
     window.addEventListener('popstate', onRoute)
     window.addEventListener('hashchange', onRoute)
@@ -171,7 +180,7 @@ export default function Menu({
       window.removeEventListener('scroll', onScroll, true)
       window.removeEventListener('resize', onResize)
     }
-  }, [open, shown, close, more, grouped, id])
+  }, [open, shown, close, more, grouped, id, panelName])
 
   const focusables = () => [
     ...(listRef.current?.querySelectorAll(
@@ -179,6 +188,15 @@ export default function Menu({
     ) || []),
   ]
   const onKeyDown = (e) => {
+    if (
+      panelName === 'help' &&
+      !e.altKey &&
+      !e.nativeEvent.isComposing &&
+      (e.key === 'F1' || e.key === '?' || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k'))
+    ) {
+      close()
+      return
+    }
     if (e.key !== 'Tab') e.stopPropagation()
     const list = focusables()
     const i = list.indexOf(document.activeElement)
@@ -311,8 +329,15 @@ export default function Menu({
           <div
             ref={listLeaving}
             data-menu-frame=""
+            data-tool-menu={panelWidth}
+            data-shell-menu={panelName}
             data-context-panel={context || anchor ? '' : undefined}
-            style={{ top: 0, left: 0, visibility: 'hidden' }}
+            style={{
+              top: 0,
+              left: 0,
+              visibility: 'hidden',
+              '--tool-width': panelWidth ? panelWidth + 'px' : undefined,
+            }}
             className="fixed z-[60] w-max"
           >
             <div
@@ -347,6 +372,9 @@ export default function Menu({
                     role="menuitem"
                     tabIndex={-1}
                     aria-disabled={item.disabled || undefined}
+                    aria-current={item.selected || undefined}
+                    data-shell-row={panelName ? item.key : undefined}
+                    data-oa6-command={typeof item.motion === 'string' ? item.motion : undefined}
                     title={(item.disabled && item.reason) || item.description || undefined}
                     aria-description={
                       (item.disabled && item.reason) || item.description || undefined
@@ -387,6 +415,7 @@ export default function Menu({
                       )}
                     </span>
                     {menuLabel(item.label)[1]}
+                    {item.trailing}
                     {item.shortcut && <kbd className="ui-kbd shrink-0">{item.shortcut}</kbd>}
                   </button>
                 </div>

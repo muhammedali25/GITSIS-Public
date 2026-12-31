@@ -1,10 +1,10 @@
-import { Fragment, useEffect, useId, useRef, useState } from 'react'
-import { Menu } from '../ui/index.js'
-import Modal from './Modal.jsx'
+import { Fragment, useLayoutEffect, useId, useRef, useState } from 'react'
+import PreferencesFrame, { FrameSearch } from './PreferencesFrame.jsx'
 import { useShell } from '../shell/ShellContext.jsx'
-import { IconBook } from './glyphs.jsx'
-import { APP_VERSION } from '../../utils/appVersion.js'
+import ToolbarIcon from '../shell/ToolbarIcon.jsx'
 import { useLang } from '../../context/LanguageContext.jsx'
+
+const projectSection = (key) => key?.startsWith('project/')
 
 const normalize = (value) =>
   value
@@ -15,34 +15,59 @@ const normalize = (value) =>
 
 // Navigation only. The selected account form remains mounted when the user
 // visits a different category, and the preview links to the same controls.
-export default function SettingsRail({ items, active, onSelect, children }) {
+export default function SettingsRail({ items, active, onSelect, children, workspace }) {
   const { lang } = useLang(),
     en = lang === 'en'
-  const { setHelpSheetOpen, setHelpOpen } = useShell()
+  const { setHelpSheetOpen } = useShell()
   const help = en ? 'Help and resources' : 'Yardım ve kaynaklar'
   const id = useId()
   const [query, setQuery] = useState('')
-  const [notes, setNotes] = useState(false)
-  const notesTitle = (en ? 'What’s new' : 'Yenilikler') + ' · GİTSİS ' + APP_VERSION
   const rail = useRef(null)
-  useEffect(() => {
+  const memory = workspace?.settingsRail
+  const needle = normalize(query.trim())
+  const matches = ([key, label, terms, group]) =>
+    normalize([key, label, terms, group].join(' ')).includes(needle)
+  const found = items.filter(matches)
+  useLayoutEffect(() => {
     if (query) return
     const nav = rail.current
-    const selected = nav?.querySelector('[aria-current]')
+    const carry = memory?.current.position
+    if (carry && memory) delete memory.current.position
+    if (carry) {
+      nav.scrollTop = carry.top
+      nav.scrollLeft = carry.left
+      const button = Array.from(nav.querySelectorAll('[data-section]')).find(
+        (row) => row.dataset.section === carry.key,
+      )
+      button?.focus({ preventScroll: true })
+    }
+    const selected = nav.querySelector('[aria-current]')
     if (!selected) return
+    const horizontal = getComputedStyle(nav).flexDirection === 'row'
     const outer = nav.getBoundingClientRect()
     const inner = selected.getBoundingClientRect()
-    nav.scrollTop +=
-      Math.max(0, inner.bottom - outer.bottom + 4) + Math.min(0, inner.top - outer.top - 4)
-    nav.scrollLeft +=
-      Math.max(0, inner.right - outer.right + 4) + Math.min(0, inner.left - outer.left - 4)
-  }, [active, query])
-  const needle = normalize(query.trim())
-  const found = items.filter(([key, label, terms, group]) =>
-    normalize([key, label, terms, group].join(' ')).includes(needle),
-  )
+    if (!horizontal) {
+      const prev = selected.previousElementSibling
+      const top = prev?.classList.contains('gp-category')
+        ? prev.getBoundingClientRect().top
+        : inner.top
+      nav.scrollTop +=
+        Math.max(0, inner.bottom - outer.bottom + 5) + Math.min(0, top - outer.top - 5)
+    } else {
+      nav.scrollLeft +=
+        Math.max(0, inner.right - outer.right + 5) + Math.min(0, inner.left - outer.left - 5)
+    }
+  }, [active, query, memory])
   function select(key) {
-    onSelect(key, needle)
+    const crossRoute = workspace && projectSection(key) !== projectSection(active)
+    if (memory && crossRoute) {
+      memory.current.position = { key, top: rail.current.scrollTop, left: rail.current.scrollLeft }
+    }
+    const result = onSelect(key, needle)
+    if (memory && crossRoute && result?.then)
+      result.then((ok) => {
+        if (ok === false) delete memory.current.position
+      })
     setQuery('')
   }
   function move(event, group) {
@@ -51,7 +76,7 @@ export default function SettingsRail({ items, active, onSelect, children }) {
     if (!keys.includes(event.key)) return
     // Stay in the active form's group. Selecting a row must still run the form's unsaved-change guard.
     const rows = Array.from(rail.current.querySelectorAll('button:not(:disabled)')).filter(
-      (button) => button.dataset.group === group,
+      (button) => button.dataset.group === group && !button.closest('[hidden]'),
     )
     const current = rows.indexOf(event.currentTarget)
     if (current < 0) return
@@ -64,138 +89,128 @@ export default function SettingsRail({ items, active, onSelect, children }) {
     target.focus()
     target.click()
   }
-  return (
-    <div className="gp-settings-layout">
-      <div className="gp-search-row">
+  const helpLink = setHelpSheetOpen && (
+    <button
+      type="button"
+      className="ui-focus gp-help-link"
+      aria-label={help}
+      onClick={() => setHelpSheetOpen(true)}
+    >
+      <ToolbarIcon name="book" />
+      <span>{help}</span>
+    </button>
+  )
+  const searchLabel = en ? 'Search settings' : 'Ayarlarda ara'
+  function filterKey(event) {
+    if (event.nativeEvent.isComposing) return
+    if (event.key === 'Enter' && found.length) {
+      event.preventDefault()
+      const option = found.find((item) => !item[4])
+      if (option) select(option[0])
+    }
+    if (event.key === 'Escape' && query) {
+      event.stopPropagation()
+      event.preventDefault()
+      setQuery('')
+    }
+  }
+  const filter = (
+    <div className="gp-search-row">
+      {workspace ? (
+        <FrameSearch
+          label={searchLabel}
+          aria-controls={id}
+          value={query}
+          onChange={setQuery}
+          onKeyDown={filterKey}
+        />
+      ) : (
         <input
           type="search"
           autoComplete="off"
-          aria-label={en ? 'Search settings' : 'Ayarlarda ara'}
-          placeholder={en ? 'Search settings' : 'Ayarlarda ara'}
+          aria-label={searchLabel}
+          placeholder={searchLabel}
           aria-controls={id}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && found.length) {
-              e.preventDefault()
-              const option = found.find((item) => !item[4])
-              if (option) select(option[0])
-            }
-            if (e.key === 'Escape' && query) {
-              e.stopPropagation()
-              e.preventDefault()
-              setQuery('')
-            }
-          }}
+          onKeyDown={filterKey}
         />
-        {setHelpSheetOpen && (
-          <Menu
-            label={help}
-            align="start"
-            tooltip={false}
-            triggerClassName="ui-focus gp-help-link"
-            trigger={
-              <>
-                <IconBook size={15} />
-                {help}
-              </>
-            }
-            header={'GİTSİS · ' + APP_VERSION}
-            items={[
-              {
-                key: 'guide',
-                label: en ? 'User guide' : 'Kullanım kılavuzu',
-                onSelect: () => setHelpSheetOpen(true),
-              },
-              {
-                key: 'keys',
-                label: en ? 'Keyboard shortcuts' : 'Klavye kısayolları',
-                onSelect: () => setHelpOpen(true),
-              },
-              { key: 'notes', label: notesTitle, onSelect: () => setNotes(true) },
-              ...(items.some(([key]) => key === 'account/profile')
-                ? [
-                    {
-                      key: 'version',
-                      label: en ? 'Profile and version' : 'Profil ve sürüm bilgisi',
-                      onSelect: () => select('account/profile'),
-                    },
-                  ]
-                : []),
-            ]}
-          />
-        )}
-        {needle && (
-          <span role="status">
-            {found.length === 0
-              ? en
-                ? 'No matching settings'
-                : 'Eşleşen ayar yok'
-              : en
-                ? found.length + ' results'
-                : found.length + ' sonuç'}
-          </span>
-        )}
-      </div>
-      <nav
-        id={id}
-        ref={rail}
-        className="gp-rail"
-        data-settings-glass=""
-        aria-label={en ? 'Settings sections' : 'Ayar bölümleri'}
-      >
-        {found.map(([key, label, , group, disabled], index) => (
-          <Fragment key={key}>
-            {group && group !== found[index - 1]?.[3] && (
-              <span className="gp-category">{group}</span>
-            )}
-            <button
-              disabled={disabled}
-              data-group={group}
-              onKeyDown={(event) => move(event, group)}
-              data-testid={key.startsWith('project/') ? 'settings-tab-' + key.slice(8) : undefined}
-              type="button"
-              key={key}
-              aria-current={key === active ? 'location' : undefined}
-              onClick={() => select(key)}
-            >
-              {label}
-            </button>
-          </Fragment>
-        ))}
-        {!found.length && (
-          <button type="button" onClick={() => setQuery('')}>
-            {en ? 'Clear search' : 'Aramayı temizle'}
-          </button>
-        )}
-      </nav>
-      <div className="gp-settings-content">{children}</div>
-      {notes && (
-        <Modal open onClose={() => setNotes(false)} title={notesTitle}>
-          <ul className="list-disc space-y-2 pl-5 text-sm text-ui-text">
-            <li>
-              {en
-                ? 'In Modern, move over the narrow sidebar to see the project name and navigation together.'
-                : 'Modern temada dar menünün üzerine geldiğinizde proje adı ve menü birlikte açılır.'}
-            </li>
-            <li>
-              {en
-                ? 'The palette and color mode are available from the top bar. Use Appearance for backgrounds and glass.'
-                : 'Üst çubuktan paleti ve renk modunu seçebilirsiniz. Arka plan ve cam ayarları Görünüm bölümündedir.'}
-            </li>
-            <li>
-              {en
-                ? 'The document list now shows counts for each status after filtering.'
-                : 'Doküman listesinde durum sayıları uyguladığınız filtrelere göre güncellenir.'}
-            </li>
-            <li>
-              {en
-                ? 'Jump to a pending document task or assignment directly from My work.'
-                : 'İşlerim sayfasından bekleyen doküman görevlerine ve atandığınız maddelere doğrudan gidebilirsiniz.'}
-            </li>
-          </ul>
-        </Modal>
+      )}
+      {!workspace && helpLink}
+      {needle && (
+        <span role="status" className={workspace ? 'sr-only' : undefined}>
+          {found.length === 0
+            ? en
+              ? 'No matching settings'
+              : 'Eşleşen ayar yok'
+            : en
+              ? found.length + ' results'
+              : found.length + ' sonuç'}
+        </span>
       )}
     </div>
+  )
+  function row([key, label, , group, disabled]) {
+    return (
+      <button
+        key={key}
+        type="button"
+        disabled={disabled}
+        data-section={key}
+        data-group={group}
+        onKeyDown={(event) => move(event, group)}
+        onClick={() => select(key)}
+        data-testid={projectSection(key) ? 'settings-tab-' + key.slice(8) : undefined}
+        aria-current={key === active ? 'location' : undefined}
+      >
+        {label}
+      </button>
+    )
+  }
+  const nav = (
+    <nav
+      id={id}
+      ref={rail}
+      className="gp-rail"
+      data-settings-glass=""
+      aria-label={en ? 'Settings sections' : 'Ayar bölümleri'}
+    >
+      {found.map((item, index) => (
+        <Fragment key={item[0]}>
+          {item[3] && item[3] !== found[index - 1]?.[3] && (
+            <span className="gp-category" role="heading" aria-level="2">
+              {item[3]}
+            </span>
+          )}
+          {row(item)}
+        </Fragment>
+      ))}
+      {!found.length && (
+        <button type="button" onClick={() => setQuery('')}>
+          {en ? 'Clear search' : 'Aramayı temizle'}
+        </button>
+      )}
+    </nav>
+  )
+  return (
+    <>
+      {workspace ? (
+        <PreferencesFrame
+          {...workspace}
+          active={active}
+          action={helpLink}
+          filter={filter}
+          nav={nav}
+        >
+          {children}
+        </PreferencesFrame>
+      ) : (
+        <div className="gp-settings-layout">
+          {filter}
+          {nav}
+          <div className="gp-settings-content">{children}</div>
+        </div>
+      )}
+    </>
   )
 }

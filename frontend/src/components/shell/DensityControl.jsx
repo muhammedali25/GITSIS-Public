@@ -1,3 +1,4 @@
+import { Segments } from '../common/ButtonMotions.jsx'
 // ============================================================================
 //  DensityControl.jsx — Yoğunluk: Sıkı · Normal · Rahat. Tabloda satır yüksekliği
 //  (28 / 36 / 48 px + açıklama satırı), tabloda ve belge görünümünde yazı boyutu ve
@@ -14,7 +15,8 @@ const MODES = [
 export default function DensityControl({ value, onChange, icons = false }) {
   const { t } = useLang()
   return (
-    <div
+    <Segments
+      value={value}
       role="group"
       aria-label={t('shell.density')}
       data-testid="density-control"
@@ -57,6 +59,6 @@ export default function DensityControl({ value, onChange, icons = false }) {
           )}
         </button>
       ))}
-    </div>
+    </Segments>
   )
 }

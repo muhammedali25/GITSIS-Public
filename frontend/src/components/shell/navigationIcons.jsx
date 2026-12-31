@@ -5,11 +5,20 @@ import { IconDocLock, IconDocMap, IconDocTemplate, strokes } from '../common/gly
 
 // 24 birimlik ortak ızgara. Her parça ayrı çizgidir; sol panelde kendi hareketini yapar
 // (`[hareket, yol, sıra]`, styles/motion-rail.css).
+const sharedKeys = {
+  'folder-open': 'folder',
+  history: 'history',
+  bell: 'bell',
+  'book-open-text': 'book',
+  'chevron-right': 'forward',
+}
+
 function glyph(name, ...paths) {
   function NavigationIcon({ size = 18, className }) {
     return (
       <svg
         data-navigation-icon={name}
+        data-oa6={sharedKeys[name]}
         className={className}
         width={size}
         height={size}
@@ -21,7 +30,14 @@ function glyph(name, ...paths) {
         strokeLinejoin="round"
         aria-hidden="true"
       >
-        {strokes(paths)}
+        {name === 'book-open-text' ? (
+          <>
+            <path d="M12 6Q7 3 2 5v14q5-2 10 1V6M5 9h4M5 13h3" />
+            <path data-oa6-part="page" d="M12 20q5-3 10-1V5q-5-2-10 1M15 9h4M15 13h3" />
+          </>
+        ) : (
+          strokes(paths)
+        )}
       </svg>
     )
   }
@@ -74,17 +90,7 @@ export const RAIL_ICONS = {
     ['draw', 'M10 10v7', 1],
     ['draw', 'M14 10v7', 2],
   ),
-  list: themed(
-    glyph(
-      'book-open-text',
-      'M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1ZM12 6v14',
-      ['draw', 'M5 9h4', 0],
-      ['draw', 'M5 13h3', 1],
-      ['draw', 'M15 9h4', 2],
-      ['draw', 'M15 13h3', 3],
-    ),
-    modernGlyphs['glossary'],
-  ),
+  list: themed(glyph('book-open-text'), modernGlyphs['glossary']),
   settings: IconSettings,
   matrix: glyph('blocks', 'M3 4h7v7H3zM3 14h7v7H3zM13 14h7v7h-7z', [
     'quarter',

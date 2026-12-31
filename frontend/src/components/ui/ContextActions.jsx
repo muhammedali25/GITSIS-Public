@@ -30,10 +30,17 @@ export default function ContextActions({
       buttonClassName={'context-trigger shrink-0 ' + className}
       trigger={
         trigger ?? (
-          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="currentColor">
-            <circle cx="4" cy="10" r="1.6" />
-            <circle cx="10" cy="10" r="1.6" />
-            <circle cx="16" cy="10" r="1.6" />
+          <svg
+            data-oa6="more"
+            aria-hidden="true"
+            width="18"
+            height="18"
+            viewBox="0 0 20 20"
+            fill="currentColor"
+          >
+            <circle data-oa6-part="pulse" cx="4" cy="10" r="1.6" />
+            <circle data-oa6-part="pulse" cx="10" cy="10" r="1.6" />
+            <circle data-oa6-part="pulse" cx="16" cy="10" r="1.6" />
           </svg>
         )
       }

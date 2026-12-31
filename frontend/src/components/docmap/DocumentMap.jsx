@@ -547,6 +547,7 @@ function ProjectMap({
     const el = rootRef.current
     if (!el) return undefined
     const measure = (entries) => {
+      if (el.closest('main[hidden]')) return
       const size = entries?.[0]?.contentRect
       const w = Math.round(size?.width ?? el.clientWidth) || DEFAULT_VIEWPORT.w
       const h = Math.round(size?.height ?? el.clientHeight) || DEFAULT_VIEWPORT.h
@@ -1148,11 +1149,13 @@ function ProjectMap({
   // Rafta doküman varken de köşesinden ayrılmaz; raf solda, köşe grubunun yanında biter.
   const cornered = glass && Boolean(dock)
   const cornerBottom = cornered ? -floor - 1 : hasShelf ? 72 : 12
-  const cornerHeight = compact
+  const useCorner = !compact || (viewport.h >= 300 && !linksOpen && !trace && !hasShelf)
+  const cornerHeight = !useCorner
     ? 0
     : (showMinimap ? CORNER_BOX : ZOOM_BOX).h - (cornered ? floor : 0)
-  cornerRef.current = cornerHeight > 0 ? { w: CORNER_BOX.w, h: cornerHeight } : null
-  const showZoom = !compact && (!trace || viewport.w >= 600)
+  cornerRef.current =
+    cornerHeight > 0 ? { w: (showMinimap ? CORNER_BOX : ZOOM_BOX).w, h: cornerHeight } : null
+  const showZoom = useCorner && (!trace || viewport.w >= 600)
   // Açılan paneller aynı kenarlara oturur: liste sağda köşe grubunun 12 piksel üstünde biter, iz
   // solda tuvalin altına yaslanır; telefonda ikisi de tam genişliktedir.
   const panelEdge = loose ? -1 : 12
@@ -3165,7 +3168,7 @@ function ProjectMap({
       onHelp={() => setHelpAt(helpAnchor())}
       onRestoreSteps={onRestoreSteps}
       zoom={
-        compact
+        !useCorner
           ? {
               scale: view.k,
               onIn: () => zoomBy(ZOOM_STEP),
@@ -3778,6 +3781,7 @@ function ProjectMap({
           />
         )}
 
+        {showZoom && <i className="gx-zoom-anchor" aria-hidden="true" />}
         {(showZoom || showMinimap) && (
           <div
             data-dm-overlay=""
@@ -3789,21 +3793,24 @@ function ProjectMap({
                 t={t}
                 lang={lang}
                 scale={view.k}
-                onZoomIn={() => zoomBy(ZOOM_STEP)}
-                onZoomOut={() => zoomBy(1 / ZOOM_STEP)}
+                miniature={showMinimap}
+                onScale={(k) =>
+                  setView((v) => zoomAt(v, { x: viewport.w / 2, y: viewport.h / 2 }, k / v.k))
+                }
                 onReset={() => zoomBy(1 / view.k)}
                 onFit={fit}
-              />
-            )}
-            {showMinimap && (
-              <MapMinimap
-                positions={projected}
-                view={view}
-                viewport={loose ? { ...viewport, h: viewport.h + floor + 12 } : viewport}
-                onView={setView}
-                selectedId={sel.primary}
-                label={t('dmap.minimap.label')}
-              />
+              >
+                {showMinimap && (
+                  <MapMinimap
+                    positions={projected}
+                    view={view}
+                    viewport={loose ? { ...viewport, h: viewport.h + floor + 12 } : viewport}
+                    onView={setView}
+                    selectedId={sel.primary}
+                    label={t('dmap.minimap.label')}
+                  />
+                )}
+              </MapZoom>
             )}
           </div>
         )}

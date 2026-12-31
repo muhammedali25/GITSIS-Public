@@ -1,3 +1,4 @@
+import useWindowDismiss, { eventInside } from '../../hooks/useWindowDismiss.js'
 import { openMenuSurface } from '../../utils/menuSurface.js'
 // ============================================================================
 //  MapContextMenu.jsx — Haritanın bağlam menüsü (madde 5): sağ tık, Shift+F10 / menü tuşu ya da
@@ -101,27 +102,30 @@ export default function MapContextMenu({
     })
   }, [sig])
 
+  useWindowDismiss(true, () => {
+    restore.current = false
+    closeRef.current?.()
+  })
   useEffect(() => {
     const onBlurWin = () => {
       restore.current = false
       closeRef.current?.()
     }
     const onDown = (e) => {
-      if (ref.current && !ref.current.contains(e.target)) onBlurWin()
+      if (ref.current && !eventInside(e, ref.current)) onBlurWin()
     }
     const onScroll = (e) => {
       if (e.target === window || !ref.current?.contains(e.target)) onBlurWin()
     }
     document.addEventListener('contextmenu', onDown, true)
     window.addEventListener('scroll', onScroll, true)
-    for (const type of ['blur', 'popstate', 'hashchange']) window.addEventListener(type, onBlurWin)
+    for (const type of ['popstate', 'hashchange']) window.addEventListener(type, onBlurWin)
     document.addEventListener('pointerdown', onDown, true)
     window.addEventListener('resize', onBlurWin)
     return () => {
       document.removeEventListener('contextmenu', onDown, true)
       window.removeEventListener('scroll', onScroll, true)
-      for (const type of ['blur', 'popstate', 'hashchange'])
-        window.removeEventListener(type, onBlurWin)
+      for (const type of ['popstate', 'hashchange']) window.removeEventListener(type, onBlurWin)
       document.removeEventListener('pointerdown', onDown, true)
       window.removeEventListener('resize', onBlurWin)
     }

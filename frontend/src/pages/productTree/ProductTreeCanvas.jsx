@@ -34,7 +34,7 @@ import { createPortal } from 'react-dom'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { IconPlus } from '../../components/common/Icons.jsx'
 import MapContextMenu from '../../components/docmap/MapContextMenu.jsx'
-import MapZoom, { zoomText } from '../../components/docmap/MapZoom.jsx'
+import MapZoom from '../../components/docmap/MapZoom.jsx'
 import {
   MINIMAP_H,
   MINIMAP_W,
@@ -216,7 +216,6 @@ export default function ProductTreeCanvas({
   const [drag, setDrag] = useState(null)
   const [transition, setTransition] = useState(null)
   const [groups, setGroups] = useState(() => new Map())
-  const [atLimit, setAtLimit] = useState(0) // yakınlaştırma sonunda ilgili düğme kapanır
 
   const index = tree.index
   const parts = partTree.index
@@ -292,8 +291,6 @@ export default function ProductTreeCanvas({
   )
   const layoutRef = useRef(layout)
   layoutRef.current = layout
-  const langRef = useRef(lang)
-  langRef.current = lang
   const cullOn = layout.order.length > CULL_AT
   const cullOnRef = useRef(cullOn)
   cullOnRef.current = cullOn
@@ -335,8 +332,7 @@ export default function ProductTreeCanvas({
       dots.style.backgroundPosition = `${Math.round(v.x - g / 2)}px ${Math.round(v.y - g / 4)}px`
       dots.style.backgroundImage = v.k < 0.4 ? 'none' : ''
     }
-    if (zoomLabelRef.current) zoomLabelRef.current.textContent = zoomText(v.k, langRef.current)
-    setAtLimit(v.k >= ZOOM_MAX ? 1 : v.k <= minScale.current ? -1 : 0)
+    zoomLabelRef.current?.(v.k, minScale.current)
     const vp = viewportWorld(v, sizeRef.current)
     minimapApi.current?.setViewport(vp)
     if (cullOnRef.current) {
@@ -503,7 +499,7 @@ export default function ProductTreeCanvas({
   selectedRef.current = selectedId
   const measure = useCallback(() => {
     const host = hostRef.current
-    if (!host) return
+    if (!host || host.closest('main[hidden]')) return
     const old = sizeRef.current
     const size = { w: host.clientWidth || 0, h: host.clientHeight || 0 }
     sizeRef.current = size
@@ -1761,25 +1757,26 @@ export default function ProductTreeCanvas({
         </div>
       )}
 
-      {/* Haritayla aynı köşe ve ölçü. Küçük harita çizilmiyorsa yakınlaştırma onun yerine iner. */}
+      <i className="gx-zoom-anchor" aria-hidden="true" />
       {layout !== UNMEASURED && (
         <div className="pt-corner pointer-events-none absolute z-10 flex flex-col gap-2">
-          <div
-            className="pt-zoom"
-            data-low={showMinimap ? undefined : 'true'}
-            data-pt-noscroll="true"
-            data-pt-cover=""
-          >
+          <div className="pt-zoom" data-pt-noscroll="true" data-pt-cover="">
             <MapZoom
               prefix="pt"
               t={t}
               lang={lang}
               scale={viewRef.current.k}
               percentRef={zoomLabelRef}
-              min={atLimit < 0 ? Infinity : 0}
-              max={atLimit > 0 ? 0 : Infinity}
-              onZoomIn={() => zoomBy(1.25)}
-              onZoomOut={() => zoomBy(1 / 1.25)}
+              min={minScale.current}
+              max={ZOOM_MAX}
+              miniature={showMinimap}
+              onScale={(k) => {
+                const v = viewRef.current
+                const s = sizeRef.current
+                const next = zoomAround(v, { x: s.w / 2, y: s.h / 2 }, k / v.k, minScale.current)
+                stopTween()
+                setView(next)
+              }}
               onReset={() => zoomBy(1 / viewRef.current.k)}
               onFit={() => fit(true)}
               labels={{
@@ -1788,29 +1785,30 @@ export default function ProductTreeCanvas({
                 reset: t('pt.zoom.reset'),
                 fit: t('pt.fitHint'),
               }}
-            />
-          </div>
-          {/* Sabit taşıyıcı, hızlı yön değişiminde o anki saydamlıktan devam eder. */}
-          <div
-            className="pt-minimap"
-            style={{ width: MINIMAP_W, height: MINIMAP_H }}
-            aria-hidden={!showMinimap}
-            data-pt-cover={showMinimap ? '' : undefined}
-          >
-            {minimapLayout && (
-              <ProductTreeMinimap
-                layout={minimapLayout}
-                selectedId={selectedId}
-                apiRef={minimapApi}
-                label={t('pt.minimap')}
-                onJump={(pt) => {
-                  const v = viewRef.current
-                  const s = sizeRef.current
-                  stopTween()
-                  setView({ x: s.w / 2 - pt.x * v.k, y: s.h / 2 - pt.y * v.k, k: v.k })
-                }}
-              />
-            )}
+            >
+              {/* Sabit taşıyıcı, hızlı yön değişiminde o anki saydamlıktan devam eder. */}
+              <div
+                className="pt-minimap"
+                style={{ width: MINIMAP_W, height: MINIMAP_H }}
+                aria-hidden={!showMinimap}
+                data-pt-cover={showMinimap ? '' : undefined}
+              >
+                {minimapLayout && (
+                  <ProductTreeMinimap
+                    layout={minimapLayout}
+                    selectedId={selectedId}
+                    apiRef={minimapApi}
+                    label={t('pt.minimap')}
+                    onJump={(pt) => {
+                      const v = viewRef.current
+                      const s = sizeRef.current
+                      stopTween()
+                      setView({ x: s.w / 2 - pt.x * v.k, y: s.h / 2 - pt.y * v.k, k: v.k })
+                    }}
+                  />
+                )}
+              </div>
+            </MapZoom>
           </div>
         </div>
       )}

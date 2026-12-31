@@ -166,6 +166,8 @@ function AppShell() {
   const { activeProjectId, activeProject, closeProject, retryProjectAccess } = useProject()
   const readScope = useReadAccessScope(activeProjectId)
   const documentSession = useRef(null)
+  // Only a transient tree selection survives a visit to settings, within the same access scope.
+  const treeReturn = useMemo(() => ({ scope: readScope.key, selection: null }), [readScope.key])
   const { t } = useLang()
   // Uzman modüller (varsayılan proje profiline bağlı): kapsam kullanıcı + etkin proje + profildir. Çocuklar aynı çizimde doğru
   // durumu okusun diye çizim sırasında (sessizce) ayarlanır; aboneler işlendikten sonra haberdar edilir.
@@ -284,6 +286,22 @@ function AppShell() {
   const pageKey = componentId ? COMPONENT_PAGE_KEY : navItem?.pageKey || page
   // Belge zinciri sayfaları (src/shell/chainPages.js): kabuk bunları genel olarak tüketir.
   const chainEntry = chainPageOf(page)
+  useEffect(() => {
+    if (!['product-tree', 'account', 'project-settings'].includes(pageKey))
+      treeReturn.selection = null
+  }, [pageKey, treeReturn])
+
+  // Keep a scoped route, never a draft. Returning still runs the normal navigation guards.
+  const returnFromSettings = useMemo(
+    () => ({ scope: readScope.key, page: DEFAULT_PAGE, search: '' }),
+    [readScope.key],
+  )
+  useLayoutEffect(() => {
+    if (pageKey !== 'account' && pageKey !== 'project-settings') {
+      returnFromSettings.page = page
+      returnFromSettings.search = search
+    }
+  }, [page, pageKey, search, returnFromSettings])
 
   // Issue #103: uyelik DB'den canli dogrulanir; guard PROJECT_ACCESS_DENIED
   // dondugunde (uyelikten cikarildi) calisma alanini kapatip ProjectSelect'e
@@ -380,7 +398,7 @@ function AppShell() {
   if (!match) return <Navigate to={landingPath(activeProjectId, currentUser?.id)} replace />
 
   // Sayfa degisiminde suspect vurgusunu sifirla (sidebar tiklamasiyla).
-  const navigate = (rawKey, rawSearch = '') => {
+  const navigate = (rawKey, rawSearch = '', resumeSession = null) => {
     // Arama metni `?` ile de gelebilir (örn. matrisin eksik satırı eylemleri); eski sayfa adı yeni
     // yerine çevrilir, böylece geçmişe eski adres hiç yazılmaz.
     const plainSearch = String(rawSearch || '').replace(/^\?/, '')
@@ -391,7 +409,10 @@ function AppShell() {
     const seq = ++navSeq.current
     const open = (k, s, options) => {
       const suspend = k !== 'spec-document' && k !== 'spec-documents'
-      const retain = suspend || (k === 'spec-document' && session?.keepsDraftsAt(s))
+      // Done can resume the very same mounted window, including its current row.
+      // Any different session or target must pass normal replacement checks.
+      const sameWindow = session?.paused && session === resumeSession && session.search === s
+      const retain = suspend || (k === 'spec-document' && (sameWindow || session?.keepsDraftsAt(s)))
       const show = () => {
         if (seq !== navSeq.current || session !== documentSession.current) return
         if (suspend && session && !session.paused) session.rememberPosition()
@@ -590,6 +611,17 @@ function AppShell() {
                       projectId={activeProjectId}
                       onNavigate={navigate}
                       pageKey={chainEntry.key}
+                      onSettingsDone={
+                        ['account', 'project-settings'].includes(pageKey)
+                          ? () =>
+                              navigate(
+                                returnFromSettings.page,
+                                returnFromSettings.search,
+                                documentSession.current,
+                              )
+                          : undefined
+                      }
+                      treeReturn={pageKey === 'product-tree' ? treeReturn : undefined}
                     />
                   )
                 })()}

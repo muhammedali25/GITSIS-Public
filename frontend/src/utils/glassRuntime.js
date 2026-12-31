@@ -126,8 +126,9 @@ function watchDrag() {
 export default function useGlassRuntime() {
   const { glass } = useThemeTraits()
   useLayoutEffect(() => {
-    if (!glass || typeof ResizeObserver !== 'function') return undefined
-    const stops = [watchFrames(), watchGlass(), watchDrag(), watchFlow(), watchTips(), watchIcons()]
+    const stopIcons = watchIcons(glass)
+    if (!glass || typeof ResizeObserver !== 'function') return stopIcons
+    const stops = [watchFrames(), watchGlass(), watchDrag(), watchFlow(), watchTips(), stopIcons]
     return () => stops.forEach((stop) => stop())
   }, [glass])
 }

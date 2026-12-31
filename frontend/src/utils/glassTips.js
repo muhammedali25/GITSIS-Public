@@ -1,3 +1,4 @@
+import { onWindowDismiss } from '../hooks/useWindowDismiss.js'
 // ============================================================================
 //  glassTips.js — Modern temanın ipuçları. Yalnız simge olan düğme ve `title` taşıyan her öğe
 //  için tek yerden çalışır: fare ve klavye odağıyla ~400 ms sonra, öğeler arasında gezerken
@@ -203,8 +204,10 @@ export function watchTips() {
   ]
   for (const [type, run] of all)
     document.addEventListener(type, run, { capture: true, passive: type !== 'click' })
+  const stopDismiss = onWindowDismiss(hide)
   document.documentElement.addEventListener('pointerleave', hide)
   return () => {
+    stopDismiss()
     hide()
     for (const [type, run] of all) document.removeEventListener(type, run, true)
     document.documentElement.removeEventListener('pointerleave', hide)

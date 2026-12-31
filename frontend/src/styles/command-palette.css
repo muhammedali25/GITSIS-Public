@@ -1,0 +1,248 @@
+/* The dialog positions two independent surfaces. Keep the growing search
+   field in its own track so the results never move as its width animates. */
+@media screen {
+  :root .gx-palette-shade > .gx-palette {
+    --search-height: 100dvh;
+    --search-top: min(80px, 10dvh);
+    --search-bottom: 16px;
+    --search-line: color-mix(in srgb, currentColor 15%, transparent);
+    --search-accent: rgb(var(--ui-accent) / 0.16);
+    --search-hover: color-mix(in srgb, currentColor 8%, transparent);
+    --search-font: 'Segoe UI', system-ui, sans-serif;
+    position: fixed;
+    top: calc(var(--search-top) + var(--search-offset, 0px));
+    left: 50%;
+    translate: -50% 0;
+    width: min(640px, calc(100vw - 24px));
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+    font-family: var(--search-font);
+    @media (max-width: 767px) {
+      --search-top: max(12px, env(safe-area-inset-top));
+      --search-bottom: max(12px, env(safe-area-inset-bottom));
+    }
+    & > :is(.gx-palette-bar, .gx-palette-body) {
+      box-sizing: border-box;
+      border: 1px solid var(--gx-frame, var(--search-line));
+      min-width: 0;
+      display: grid;
+    }
+    & .gx-palette-bar {
+      width: 100%;
+      margin-inline: auto;
+      height: 44px;
+      padding: 0 9px 0 17px;
+      border-radius: 22px;
+      grid-template-columns: 16px minmax(0, 1fr) 32px;
+      align-items: center;
+      gap: 10px;
+      color: rgb(var(--ui-text));
+      &:has(input:focus-visible) {
+        outline: 2px solid rgb(var(--ui-focus));
+        outline-offset: 2px;
+      }
+      & input[role='combobox'] {
+        min-width: 0;
+        width: 100%;
+        height: 38px;
+        padding: 0;
+        margin: 0;
+        font: 500 0.9375rem/1.25rem var(--search-font);
+        color: inherit;
+        background: transparent;
+        box-shadow: none;
+        border: 0;
+        outline: none;
+      }
+      & .gx-palette-close {
+        display: grid;
+        place-items: center;
+        width: 32px;
+        height: 32px;
+        min-width: 0;
+        min-height: 0;
+        border-radius: 50%;
+        padding: 0;
+        color: inherit;
+        &:hover {
+          background-color: var(--search-hover);
+        }
+      }
+    }
+    & .gx-palette-body {
+      height: clamp(
+        0px,
+        calc(var(--search-height) - var(--search-top) - 52px - var(--search-bottom)),
+        448px
+      );
+      grid-template-rows: 48px minmax(0, 1fr) 36px;
+      border-radius: 18px;
+      overflow: hidden;
+      padding: 0;
+      grid-template-columns: minmax(0, 1fr);
+    }
+    & .gx-palette-tabs,
+    & .gx-palette-keys {
+      display: flex;
+      align-items: center;
+      padding-inline: 16px;
+      gap: 4px;
+      min-width: 0;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    & .gx-palette-tabs {
+      border-bottom: 1px solid var(--search-line);
+      & button {
+        flex: none;
+        min-height: 28px;
+        padding: 0 12px;
+        border-radius: 14px;
+        font: 600 0.8125rem/1.125rem var(--search-font);
+        &:hover {
+          background: var(--search-hover);
+        }
+        &[aria-pressed='true'] {
+          background: var(--search-accent);
+        }
+      }
+    }
+    & .gx-palette-scroll {
+      position: relative;
+      min-height: 0;
+      min-width: 0;
+      overflow-y: auto;
+      overflow-x: hidden;
+      overscroll-behavior: contain;
+      scrollbar-gutter: stable;
+      scrollbar-width: auto;
+      /* The parent owns scrolling. A second gutter would indent the results. */
+      & > [role='listbox'] {
+        overflow: visible;
+        scrollbar-gutter: auto;
+      }
+      padding: 4px 7px 8px 15px;
+      &::-webkit-scrollbar {
+        width: 8px;
+      }
+    }
+    & .gx-result-heading {
+      display: flex;
+      align-items: center;
+      min-height: 28px;
+      padding: 0 8px;
+      font: 600 0.75rem/1rem var(--search-font);
+      color: rgb(var(--ui-text-2));
+      text-transform: none;
+    }
+    & .gx-palette-option {
+      min-height: 44px;
+      min-width: 0;
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      border-radius: 12px;
+      padding: 4px 8px;
+      font: 500 0.8125rem/1.125rem var(--search-font);
+      cursor: pointer;
+      & > svg {
+        flex: none;
+      }
+      &:hover {
+        background-color: var(--search-hover);
+      }
+      &[aria-selected='true'] {
+        background-color: var(--search-accent);
+      }
+      &[aria-disabled='true'] {
+        cursor: default;
+        color: rgb(var(--ui-text-3));
+      }
+    }
+    & .gx-result-meta,
+    & .gx-phrase-hint {
+      display: block;
+      overflow: hidden;
+      min-width: 0;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-size: 0.75rem;
+      color: rgb(var(--ui-text-2));
+    }
+    & .gx-result-meta {
+      max-width: 30%;
+      text-align: end;
+    }
+    & .gx-palette-keys {
+      border-top: 1px solid var(--search-line);
+      gap: 12px;
+      font: 500 0.75rem/1rem var(--search-font);
+      color: rgb(var(--ui-text-2));
+      & span:not(.gx-phrase-hint) {
+        display: inline-flex;
+        flex: none;
+        align-items: center;
+        white-space: nowrap;
+        gap: 4px;
+      }
+      & kbd {
+        border: 1px solid var(--search-line);
+        border-radius: 5px;
+        padding: 1px 4px;
+        font: inherit;
+        color: rgb(var(--ui-text));
+      }
+      & span:last-child {
+        margin-inline-start: auto;
+      }
+    }
+    @media (max-width: 559px) {
+      & .gx-palette-tabs,
+      & .gx-palette-keys {
+        padding-inline: 8px;
+      }
+      & .gx-palette-tabs button {
+        padding-inline: 9px;
+      }
+      & .gx-phrase-hint {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        clip-path: inset(100%);
+      }
+      & .gx-palette-scroll {
+        padding-inline: 6px;
+      }
+      & .gx-palette-option {
+        gap: 5px;
+        flex-wrap: wrap;
+      }
+      & .gx-palette-option [data-result-title] {
+        min-width: min(130px, 100%);
+      }
+      & .gx-result-meta {
+        margin-left: auto;
+        max-width: 24%;
+      }
+    }
+    @media (max-height: 249px) {
+      --search-top: 6px;
+      --search-bottom: 6px;
+      & .gx-palette-body {
+        grid-template-rows: 36px minmax(0, 1fr) 28px;
+      }
+    }
+    @media (forced-colors: active) {
+      & [aria-selected='true'],
+      & button[aria-pressed='true'] {
+        outline: 2px solid Highlight;
+        outline-offset: -2px;
+      }
+    }
+  }
+  :root:not([data-palette='modern']) .gx-palette > :is(.gx-palette-bar, .gx-palette-body) {
+    background: rgb(var(--ui-surface));
+    box-shadow: var(--shadow-e3, 0 12px 32px rgb(0 0 0 / 18%));
+  }
+}

@@ -1,3 +1,4 @@
+import { HoldButton } from '../../components/common/ButtonMotions.jsx'
 // ============================================================================
 //  ProjectActionsTab.jsx — Proje ayarları › "Proje işlemleri" (L31). Arşivle, Kopyala,
 //  Şablon olarak kaydet ve Sil TEK dikey listede; satırın kendisi düğmedir (ad + açıklama).
@@ -17,12 +18,14 @@ import CloneProjectModal from '../../admin/CloneProjectModal.jsx'
 import ProjectDeleteDialog from '../../admin/ProjectDeleteDialog.jsx'
 import { archiveProject, unarchiveProject, plusErrorText } from '../../admin/adminPlusService.js'
 
-function ActionRow({ id, title, desc, onAction, danger = false }) {
+function ActionRow({ id, title, desc, onAction, hold = false, danger = false }) {
+  const en = useLang().lang === 'en'
+  const Control = hold ? HoldButton : 'button'
   return (
     <li data-testid={`project-action-${id}`}>
-      <button
+      <Control
         type="button"
-        onClick={onAction}
+        {...(hold ? { onConfirm: onAction } : { onClick: onAction })}
         aria-labelledby={`pa-${id}`}
         aria-describedby={`pa-${id}-desc`}
         data-testid={`project-action-${id}-btn`}
@@ -37,10 +40,26 @@ function ActionRow({ id, title, desc, onAction, danger = false }) {
           </span>
           <span id={`pa-${id}-desc`} className="block text-xs text-ui-text-2">
             {desc}
+            {hold && (
+              <span className="block mt-1">
+                {en
+                  ? 'Hold for 0.9 s to open confirmation.'
+                  : 'Onay penceresi için 0,9 saniye basılı tutun.'}
+              </span>
+            )}
           </span>
         </span>
         <IconChevron size={16} className="shrink-0 text-ui-text-3" />
-      </button>
+      </Control>
+      {hold && (
+        <button
+          type="button"
+          className="ui-focus mx-4 mb-3 text-[13px] underline"
+          onClick={onAction}
+        >
+          {en ? 'Open confirmation without holding' : 'Basılı tutmadan onay penceresini aç'}
+        </button>
+      )}
     </li>
   )
 }
@@ -89,6 +108,8 @@ export default function ProjectActionsTab({ project }) {
       <ul className="divide-y divide-ui-line" data-testid="project-actions-list">
         <ActionRow
           id="archive"
+          key={project?.id}
+          hold={!archived}
           title={archived ? t('adp.archive.unarchive') : t('adp.archive.archive')}
           desc={archived ? t('eke.actions.unarchiveDesc') : t('eke.actions.archiveDesc')}
 

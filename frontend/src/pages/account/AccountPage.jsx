@@ -1,3 +1,4 @@
+import { SaveButton, useSaveReceipt } from '../../components/common/ButtonMotions.jsx'
 // ============================================================================
 //  AccountPage.jsx — "Hesabım" (Y-2, 3.2.5): her kullanıcının kendi hesabı için sayfası.
 //    Profil (ad, roller, sürüm) · Parola değiştirme (yerel hesap;
@@ -9,7 +10,10 @@
 // ============================================================================
 import { useEffect, useState, useRef } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import WorkspaceSettings, { personalSections } from '../settings/WorkspaceSettings.jsx'
+import WorkspaceSettings from '../settings/WorkspaceSettings.jsx'
+import { personalSections, accountDetails } from '../settings/personalSections.js'
+import ToolbarIcon from '../../components/shell/ToolbarIcon.jsx'
+import { ShortcutSearch } from '../../components/shell/ShortcutsHelp.jsx'
 import { settingsTabs } from '../settings/settingsTabs.js'
 import useExpertModules from '../../hooks/useExpertModules.js'
 import { useAuth } from '../../context/AuthContext.jsx'
@@ -35,7 +39,7 @@ import usePasswordPolicy from '../../hooks/usePasswordPolicy.js'
 import PasswordRules from '../../components/common/PasswordRules.jsx'
 import PaletteControl from '../../components/common/PaletteControl.jsx'
 import FormCard from '../../components/common/FormCard.jsx'
-import PageBar from '../../components/common/PageBar.jsx'
+import { ReducedMotionControl } from '../../components/common/PaletteControl.jsx'
 import { FORM_PAGE, ROW, ROWS } from '../../components/common/pageClasses.js'
 import useRoleNames from '../../components/hazards/useRoleNames.js'
 import { roleDisplayName, roleKeysOf } from '../../utils/roles.js'
@@ -53,26 +57,55 @@ const Card = ({ id, ...rest }) => (
 const LINED_ROWS = `border-t border-ui-line ${ROWS}`
 
 function ProfileCard({ user, t }) {
+  const { lang } = useLang()
+  const demo = import.meta.env.VITE_GITSIS_DEMO === 'true'
+  const username = user.username || user.id || '—'
+  const parts = String(user.name || username)
+    .trim()
+    .split(/\s+/)
+  const initials = (parts.length < 2 ? parts : [parts[0], parts.at(-1)])
+    .map((part) => Array.from(part)[0])
+    .join('')
+    .toLocaleUpperCase(lang)
+
   const { roleName } = useRoleNames()
   const others = [...roleKeysOf(user), ...(user.carriedRoleKeys || [])].filter(
     (key) => key !== user.roleKey,
   )
   const roles = [roleDisplayName(user.roleKey, user.role, t), ...others.map(roleName)]
   const rows = [
-    [t('account.profile.name'), user.name],
-    [t('account.profile.username'), user.username],
-    [t('account.profile.role'), roles.filter(Boolean).join(', ')],
+    [t('account.profile.username'), username],
     [
       t('account.profile.provider'),
-      user.authProvider === 'local' || !user.authProvider
-        ? t('account.provider.local')
-        : t('account.provider.ldap'),
+      demo
+        ? lang === 'en'
+          ? 'Demo account'
+          : 'Örnek hesap'
+        : user.authProvider === 'local' || !user.authProvider
+          ? t('account.provider.local')
+          : t('account.provider.ldap'),
     ],
     [t('account.profile.version'), APP_VERSION],
   ]
   return (
-    <Card id="profile" title={t('account.profile.title')}>
-      <dl className={`-mb-1.5 ${LINED_ROWS}`}>
+    <Card id="profile" title={t('account.nav')}>
+      <div className="gx-identity">
+        <span aria-hidden="true">{initials}</span>
+        <div>
+          <strong>{user.name || username}</strong>
+          <p>{roles.filter(Boolean).join(', ')}</p>
+        </div>
+        <small>
+          {demo
+            ? lang === 'en'
+              ? 'Demo session'
+              : 'Deneme oturumu'
+            : lang === 'en'
+              ? 'Signed in'
+              : 'Oturum açık'}
+        </small>
+      </div>
+      <dl className={LINED_ROWS}>
         {rows.map(([k, v]) => (
           <div key={k} className={ROW}>
             <dt className="text-[13px] text-ui-text-2">{k}</dt>
@@ -256,7 +289,7 @@ function AppearanceCard({ t, user, density, setDensity }) {
           </span>
           <DensityControl value={density} onChange={setDensity} />
         </div>
-        <div className={ROW}>
+        <div className={ROW} data-account-font="" tabIndex={-1}>
           <span className="text-[13px] font-semibold text-ui-text">{t('font.label')}</span>
           <FontSizeControl />
         </div>
@@ -274,7 +307,8 @@ function EmailCard({ t, user }) {
   const [currentPassword, setCurrentPassword] = useState('')
   const needPw = isLocalAccount(user) && emailChanged(email, saved)
   const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
+  const receipt = useSaveReceipt()
+  const busy = receipt.state === 'pending'
   useEffect(() => {
     let alive = true
     getNotificationPreferences()
@@ -293,20 +327,21 @@ function EmailCard({ t, user }) {
   }, [])
   const save = async (e) => {
     e.preventDefault()
-    setBusy(true)
+    if (state.loading || email.trim() === saved || (needPw && !currentPassword) || !receipt.begin())
+      return
     setError('')
     try {
       await putNotificationPreferences({
         email: email.trim() || null,
         ...(needPw ? { currentPassword } : {}),
       })
+      receipt.finish(true)
       setSaved(email.trim())
       setCurrentPassword('')
       emitNotice('account.email.saved', 'success')
     } catch (err) {
+      receipt.finish(false)
       setError(emailSaveError(err, t))
-    } finally {
-      setBusy(false)
     }
   }
   return (
@@ -326,8 +361,11 @@ function EmailCard({ t, user }) {
             type="email"
             autoComplete="email"
             value={email}
-            disabled={state.loading}
-            onChange={(e) => setEmail(e.target.value)}
+            disabled={state.loading || busy}
+            onChange={(e) => {
+              receipt.reset()
+              setEmail(e.target.value)
+            }}
             data-testid="account-email-input"
           />
         </Field>
@@ -340,8 +378,12 @@ function EmailCard({ t, user }) {
             <Input
               type="password"
               autoComplete="current-password"
+              disabled={busy}
               value={currentPassword}
-              onChange={(e) => setCurrentPassword(e.target.value)}
+              onChange={(e) => {
+                receipt.reset()
+                setCurrentPassword(e.target.value)
+              }}
               data-testid="account-email-current-password"
             />
           </Field>
@@ -354,31 +396,31 @@ function EmailCard({ t, user }) {
             </p>
           )}
         </div>
-        <Button
+        <SaveButton
           type="submit"
           variant="soft"
-          loading={busy}
+          state={receipt.state}
           disabled={state.loading || email.trim() === saved || (needPw && !currentPassword)}
           className="sm:mt-5"
           data-testid="account-email-save"
         >
           {t('account.email.save')}
-        </Button>
+        </SaveButton>
       </form>
     </Card>
   )
 }
 
-export default function AccountPage({ onNavigate }) {
+export default function AccountPage({ onNavigate, onSettingsDone }) {
   const { currentUser, changePassword, logout, can, isProjectLead } = useAuth()
   const { t } = useLang()
   const { projects, openProject, activeProject } = useProject()
   const [density, setDensity] = useUiPref('density')
   const { ask, dialog } = useConfirm()
 
-  const { lang } = useLang()
+  const { lang, setLang } = useLang()
   const [params, setParams] = useSearchParams()
-  const items = personalSections(t)
+  const items = [...personalSections(t), ...accountDetails(t)]
   const active = items.some(([key]) => key === params.get('section'))
     ? params.get('section')
     : 'appearance'
@@ -395,14 +437,14 @@ export default function AccountPage({ onNavigate }) {
     if (ok) logout({ allSessions: true })
   }
   if (!currentUser) return null
-  const select = (key) => {
+  const select = (key, target) => {
     const next = new URLSearchParams(params)
     next.set('section', key)
     setParams(next, { replace: true })
     requestAnimationFrame(() =>
       box.current
-        ?.querySelector('[data-account-group="' + key + '"]')
-        ?.focus({ preventScroll: true }),
+        ?.querySelector(target || '[data-account-group="' + key + '"]')
+        ?.focus({ preventScroll: !target }),
     )
   }
   const group = (key) => ({
@@ -414,8 +456,8 @@ export default function AccountPage({ onNavigate }) {
   })
   return (
     <div className={FORM_PAGE + ' gp-account'} data-testid="account-page" ref={box} lang={lang}>
-      <PageBar title={t('shell.rail.settings')} help={t('account.sub')} />
       <WorkspaceSettings
+        onDone={onSettingsDone}
         tabs={tabs}
         personal
         active={active}
@@ -431,6 +473,42 @@ export default function AccountPage({ onNavigate }) {
         <div {...group('appearance')}>
           <AppearanceCard t={t} user={currentUser} density={density} setDensity={setDensity} />
         </div>
+        <div {...group('accessibility')}>
+          <Card id="language" title={lang === 'en' ? 'Language' : 'Dil'}>
+            <div className={ROW}>
+              <label htmlFor="account-language">
+                {lang === 'en' ? 'Interface language' : 'Arayüz dili'}
+              </label>
+              <div className="gx-language-picker">
+                <select
+                  id="account-language"
+                  className="ui-focus rounded-md border border-ui-field bg-ui-surface px-3 py-2"
+                  value={lang}
+                  onChange={(event) => setLang(event.target.value)}
+                >
+                  <option value="tr">Türkçe</option>
+                  <option value="en">English</option>
+                </select>
+                <ToolbarIcon name="down" />
+              </div>
+            </div>
+          </Card>
+          <Card id="accessibility" title={lang === 'en' ? 'Accessibility' : 'Erişilebilirlik'}>
+            <ReducedMotionControl />
+            <div className={ROW}>
+              <Button
+                variant="soft"
+                onClick={() => select('appearance', '[data-setting-target="motion"]')}
+              >
+                {lang === 'en' ? 'Motion preferences' : 'Hareket tercihleri'}
+              </Button>
+              <Button variant="soft" onClick={() => select('appearance', '[data-account-font]')}>
+                {t('font.label')}
+              </Button>
+            </div>
+          </Card>
+        </div>
+        <div {...group('shortcuts')}>{active === 'shortcuts' && <ShortcutSearch settings />}</div>
         <div {...group('email')}>
           <EmailCard t={t} user={currentUser} />
         </div>

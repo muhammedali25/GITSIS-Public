@@ -1,3 +1,5 @@
+import { BellFace } from '../common/ButtonMotions.jsx'
+import useWindowDismiss, { eventInside } from '../../hooks/useWindowDismiss.js'
 // ============================================================================
 //  NotificationBell.jsx — İşlerim zili: okunmamış sayı rozeti (yoklama; sekme gizliyken
 //  durur), açılır liste (en yenisi üstte), okundu / tümü okundu, derin bağa gitme.
@@ -48,6 +50,7 @@ export default function NotificationBell({
   const root = useRef(null)
   const btn = useRef(null)
   const panelRef = useRef(null)
+  useWindowDismiss(popup, () => setOpen(false))
   useViewportPopup(popup, btn, panelRef, { gap: 6 })
   useEffect(() => {
     if (!open) return undefined
@@ -56,7 +59,7 @@ export default function NotificationBell({
     if (inline) return undefined
     // Satır menüsü portalda açılır. Menüye tıklamak bildirimi kapatmamalı.
     const onDown = (e) => {
-      if (root.current?.contains(e.target) || panelRef.current?.contains(e.target)) return
+      if (eventInside(e, root.current) || eventInside(e, panelRef.current)) return
       const menu = e.target.closest?.('[data-context-panel]')
       if (
         menu &&
@@ -78,9 +81,11 @@ export default function NotificationBell({
         btn.current?.focus()
       }
     }
+    document.addEventListener('pointerdown', onDown, true)
     document.addEventListener('mousedown', onDown)
     document.addEventListener('keydown', onKey)
     return () => {
+      document.removeEventListener('pointerdown', onDown, true)
       document.removeEventListener('mousedown', onDown)
       document.removeEventListener('keydown', onKey)
     }
@@ -101,14 +106,6 @@ export default function NotificationBell({
       routerNavigate,
     })
   }
-  // 40: yeni bildirim gelince zil bir kez sallanır (seq her artışta yeniden başlatır).
-  const [ringSeq, setRingSeq] = useState(0)
-  useEffect(() => {
-    if (!(nt.announce.seq > 0)) return undefined
-    setRingSeq(nt.announce.seq)
-    const id = setTimeout(() => setRingSeq(0), 800)
-    return () => clearTimeout(id)
-  }, [nt.announce.seq])
   const label = nt.unread
     ? t('review.notif.bellUnread', { n: nt.unread })
     : t('shell.notifications')
@@ -147,21 +144,23 @@ export default function NotificationBell({
               data-testid="bell-button"
               className="ui-focus relative inline-flex h-8 w-8 items-center justify-center rounded-md text-ui-text-2 hover:bg-ui-surface-3 hover:text-ui-text"
             >
-              <span
-                key={ringSeq}
-                className={ringSeq ? 'ma-bell' : 'inline-flex'}
-                data-ringing={ringSeq ? 'true' : undefined}
+              <BellFace
+                seq={nt.announce.seq}
+                size={17}
+                badge={
+                  nt.unread > 0 && (
+                    <span
+                      data-oa9-badge=""
+                      data-testid="bell-badge"
+                      className="absolute -right-0.5 -top-0.5 min-w-[16px] rounded-full bg-ui-err px-1 text-center text-xs font-bold leading-4 tabular-nums text-white"
+                    >
+                      {nt.unread > 99 ? '99+' : nt.unread}
+                    </span>
+                  )
+                }
               >
                 <IconBell size={17} />
-              </span>
-              {nt.unread > 0 && (
-                <span
-                  data-testid="bell-badge"
-                  className="absolute -right-0.5 -top-0.5 min-w-[16px] rounded-full bg-ui-err px-1 text-center text-xs font-bold leading-4 tabular-nums text-white"
-                >
-                  {nt.unread > 99 ? '99+' : nt.unread}
-                </span>
-              )}
+              </BellFace>
             </button>
           </Tooltip>
           <span role="status" aria-live="polite" className="sr-only" data-testid="bell-live">

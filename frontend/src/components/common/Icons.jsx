@@ -16,7 +16,7 @@ const base = {
 }
 
 // `move`: fareyle üstüne gelince hangi çizginin nasıl oynadığı (utils/iconMotion.js).
-function Svg({ children, size = 18, className = '', move, action }) {
+function Svg({ children, size = 18, className = '', move, action, motion }) {
   return (
     <svg
       width={size}
@@ -24,6 +24,7 @@ function Svg({ children, size = 18, className = '', move, action }) {
       viewBox="0 0 24 24"
       className={className}
       {...base}
+      data-oa6={motion}
       data-move={move}
       data-icon-action={action}
       aria-hidden="true"
@@ -95,7 +96,7 @@ export const IconShield = (p) => (
 )
 
 const PlainHistory = (p) => (
-  <Svg {...p} move="rewind rewind spin">
+  <Svg motion="history" {...p} move="rewind rewind spin">
     <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
     <polyline points="3 3 3 8 8 8" />
     <polyline points="12 7 12 12 15 14" />
@@ -104,7 +105,7 @@ const PlainHistory = (p) => (
 export const IconHistory = themed(PlainHistory, modernGlyphs['write-log'])
 
 export const IconPlus = (p) => (
-  <Svg action="plus" {...p} move="turn turn">
+  <Svg motion="add" action="plus" {...p} move="turn turn">
     <line x1="12" y1="5" x2="12" y2="19" />
     <line x1="5" y1="12" x2="19" y2="12" />
   </Svg>
@@ -123,7 +124,7 @@ export const IconFit = (p) => (
 )
 
 export const IconEdit = (p) => (
-  <Svg {...p} move="draw write">
+  <Svg motion="edit" {...p} move="draw write">
     <path d="M12 20h9" />
     <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z" />
   </Svg>
@@ -163,7 +164,7 @@ export const IconUnlink = (p) =>
   useThemeTraits().glyphs ? <IconLinkBreak {...p} /> : <PlainUnlink {...p} />
 
 export const IconSearch = (p) => (
-  <Svg action="search" {...p} move="seek seek">
+  <Svg motion="search" action="search" {...p} move="seek seek">
     <circle cx="11" cy="11" r="7" />
     <line x1="21" y1="21" x2="16.5" y2="16.5" />
   </Svg>
@@ -177,9 +178,10 @@ export const IconBug = (p) => (
 )
 
 export const IconQuestion = (p) => (
-  <Svg {...p} move="beat draw:1">
+  <Svg motion="help" {...p} move="beat draw:1">
     <circle cx="12" cy="12" r="9" />
-    <path d="M9.3 9.3a2.8 2.8 0 1 1 4.2 2.5c-1 .6-1.5 1.1-1.5 2.2M12 17v.01" />
+    <path data-oa6-part="question" d="M9.3 9.3a2.8 2.8 0 1 1 4.2 2.5c-1 .6-1.5 1.1-1.5 2.2" />
+    <path data-oa6-part="dot" d="M12 17v.01" />
   </Svg>
 )
 
@@ -196,27 +198,27 @@ export const IconFilter = (p) => (
 )
 
 export const IconClose = (p) => (
-  <Svg action="close" {...p} move="turn turn">
+  <Svg motion="close" action="close" {...p} move="turn turn">
     <line x1="18" y1="6" x2="6" y2="18" />
     <line x1="6" y1="6" x2="18" y2="18" />
   </Svg>
 )
 
 export const IconSun = (p) => (
-  <Svg action="sun" {...p} move="beat orbit">
+  <Svg motion="sun" action="sun" {...p} move="beat orbit">
     <circle cx="12" cy="12" r="4" />
     <path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4" />
   </Svg>
 )
 
 export const IconMoon = (p) => (
-  <Svg action="moon" {...p} move="nod">
+  <Svg motion="moon" action="moon" {...p} move="nod">
     <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" />
   </Svg>
 )
 
 export const IconCheck = (p) => (
-  <Svg {...p} move="draw">
+  <Svg motion="check" {...p} move="draw">
     <polyline points="20 6 9 17 4 12" />
   </Svg>
 )
@@ -237,7 +239,7 @@ export const IconReset = (p) => (
 )
 
 export const IconChevron = (p) => (
-  <Svg {...p} move="right">
+  <Svg motion="forward" {...p} move="right">
     <polyline points="9 6 15 12 9 18" />
   </Svg>
 )
@@ -281,7 +283,7 @@ export const IconEye = (p) => (
 )
 
 export const IconCheckCircle = (p) => (
-  <Svg {...p} move="beat draw:1">
+  <Svg motion="check" {...p} move="beat draw:1">
     <circle cx="12" cy="12" r="9" />
     <path d="M8.5 12.5l2.2 2.2 4.8-5" />
   </Svg>
@@ -334,7 +336,7 @@ export const IconDownload = (p) => (
 )
 
 export const IconRefresh = (p) => (
-  <Svg action="refresh" {...p} move="spin spin spin spin">
+  <Svg motion="sync" action="refresh" {...p} move="spin spin spin spin">
     <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" />
     <path d="M21 3v5h-5" />
     <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" />
@@ -376,33 +378,33 @@ export const IconMove = (p) => (
 
 // --- Yeni kabuk (05 §5.6): 24x24 ızgara, 1.8 çizgi, yuvarlak uçlu ---------------
 export const IconBell = (p) => (
-  <Svg {...p} move="ring ring:1">
+  <Svg motion="bell" {...p} move="ring ring:1">
     <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
     <path d="M13.7 21a2 2 0 0 1-3.4 0" />
   </Svg>
 )
 export const IconMenu = (p) => (
-  <Svg {...p} move="draw draw:1 draw:2">
+  <Svg motion="rail" {...p} move="draw draw:1 draw:2">
     <line x1="4" y1="6" x2="20" y2="6" />
     <line x1="4" y1="12" x2="20" y2="12" />
     <line x1="4" y1="18" x2="20" y2="18" />
   </Svg>
 )
 export const IconMore = (p) => (
-  <Svg action="more" {...p} move="up up:1 up:2">
-    <circle cx="5" cy="12" r="1" />
-    <circle cx="12" cy="12" r="1" />
-    <circle cx="19" cy="12" r="1" />
+  <Svg motion="more" action="more" {...p} move="up up:1 up:2">
+    <circle data-oa6-part="pulse" cx="5" cy="12" r="1" />
+    <circle data-oa6-part="pulse" cx="12" cy="12" r="1" />
+    <circle data-oa6-part="pulse" cx="19" cy="12" r="1" />
   </Svg>
 )
 export const IconSidebar = (p) => (
-  <Svg action="sidebar" {...p} move="- right">
+  <Svg motion="rail" action="sidebar" {...p} move="- right">
     <rect x="3" y="4" width="18" height="16" rx="2" />
     <line x1="9" y1="4" x2="9" y2="20" />
   </Svg>
 )
 export const IconPanelRight = (p) => (
-  <Svg {...p} move="- left">
+  <Svg motion="rail" {...p} move="- left">
     <rect x="3" y="4" width="18" height="16" rx="2" />
     <line x1="15" y1="4" x2="15" y2="20" />
   </Svg>
@@ -428,13 +430,13 @@ export const IconFlask = (p) => (
   </Svg>
 )
 export const IconArrowUp = (p) => (
-  <Svg action="up" {...p} move="up up">
+  <Svg motion="up" action="up" {...p} move="up up">
     <line x1="12" y1="19" x2="12" y2="5" />
     <polyline points="5 12 12 5 19 12" />
   </Svg>
 )
 export const IconArrowDown = (p) => (
-  <Svg action="down" {...p} move="down down">
+  <Svg motion="mode" action="down" {...p} move="down down">
     <line x1="12" y1="5" x2="12" y2="19" />
     <polyline points="19 12 12 19 5 12" />
   </Svg>
@@ -454,19 +456,23 @@ export const IconReview = (p) => (
   </Svg>
 )
 export const IconKeyboard = (p) => (
-  <Svg {...p} move="- draw">
+  <Svg motion="keys" {...p} move="- draw">
     <rect x="2" y="6" width="20" height="12" rx="2" />
-    <path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10" />
+    <path data-oa6-part="pulse" d="M6 10h.01" />
+    <path data-oa6-part="pulse" d="M10 10h.01" />
+    <path data-oa6-part="pulse" d="M14 10h.01" />
+    <path data-oa6-part="pulse" d="M18 10h.01" />
+    <path d="M7 14h10" />
   </Svg>
 )
 export const IconUser = (p) => (
-  <Svg {...p} move="up:1 grow">
-    <circle cx="12" cy="8" r="4" />
+  <Svg motion="account" {...p} move="up:1 grow">
+    <circle data-oa6-part="head" cx="12" cy="8" r="4" />
     <path d="M4 21a8 8 0 0 1 16 0" />
   </Svg>
 )
 export const IconLogout = (p) => (
-  <Svg {...p} move="- right right">
+  <Svg motion="exit" {...p} move="- right right">
     <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
     <polyline points="16 17 21 12 16 7" />
     <line x1="21" y1="12" x2="9" y2="12" />
@@ -480,7 +486,7 @@ export const IconCopy = (p) => (
 )
 
 const PlainSettings = (p) => (
-  <Svg {...p} move="- orbit">
+  <Svg motion="gear" {...p} move="- orbit">
     <circle cx="12" cy="12" r="3" />
     <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h0a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h0a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v0a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
   </Svg>
@@ -519,13 +525,13 @@ export const IconText = (p) => (
   </Svg>
 )
 export const IconArrowLeft = (p) => (
-  <Svg action="left" {...p} move="left left">
+  <Svg motion="back" action="left" {...p} move="left left">
     <line x1="19" y1="12" x2="5" y2="12" />
     <polyline points="12 19 5 12 12 5" />
   </Svg>
 )
 export const IconArrowRight = (p) => (
-  <Svg action="right" {...p} move="right right">
+  <Svg motion="forward" action="right" {...p} move="right right">
     <line x1="5" y1="12" x2="19" y2="12" />
     <polyline points="12 5 19 12 12 19" />
   </Svg>

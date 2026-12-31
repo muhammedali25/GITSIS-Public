@@ -8,6 +8,8 @@ export const QUICK_STRINGS = {
   tr: {
     // --- Hesabım ----------------------------------------------------------------------------
     'account.nav': 'Hesabım',
+    'account.accessibility': 'Dil ve erişilebilirlik',
+    'account.shortcuts': 'Kısayollar',
     'account.title': 'Hesabım',
     'account.sub': 'Parola, e-posta, bildirimler ve oturumlar',
     'account.profile.title': 'Profil',
@@ -117,6 +119,8 @@ export const QUICK_STRINGS = {
   },
   en: {
     'account.nav': 'My Account',
+    'account.accessibility': 'Language and accessibility',
+    'account.shortcuts': 'Shortcuts',
     'account.title': 'My account',
     'account.sub': 'Password, e-mail, notifications and sessions',
     'account.profile.title': 'Profile',

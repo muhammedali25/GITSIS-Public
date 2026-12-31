@@ -1,5 +1,7 @@
 export const PALETTE_STRINGS = {
   tr: {
+    'palette.navigate': 'Gezin',
+    'palette.open': 'Aç',
     'palette.scope': 'Arama kapsamı',
     'palette.all': 'Tümü',
     'palette.onMap': 'Haritada göster',
@@ -8,6 +10,8 @@ export const PALETTE_STRINGS = {
     'palette.fileUnavailable': 'Dosya bulunamadı veya bu dosyaya erişiminiz yok.',
   },
   en: {
+    'palette.navigate': 'Navigate',
+    'palette.open': 'Open',
     'palette.scope': 'Search scope',
     'palette.all': 'All',
     'palette.onMap': 'Show on map',

@@ -614,29 +614,21 @@
     ~ #main-content {
     padding-top: 0;
   }
-  /* Bağlantı kesildi: üst çubuğun boş yerinde bir kapsül; dar pencerede çubuğun altında. */
+  /* Bağlantı uyarısı tüm genişliklerde üst araçlardan bağımsızdır. */
   [data-palette='modern'] .gx-shell > [data-testid='connection-banner'] {
     position: absolute;
-    top: calc(var(--gx-topbar) + 2 * var(--gx-gap));
+    bottom: calc(64px + env(safe-area-inset-bottom));
     left: 50%;
     z-index: 45;
     translate: -50% 0;
     max-width: calc(100% - 2 * var(--gx-gap));
-    height: var(--ui-h-bar);
+    min-height: var(--ui-h-bar);
     padding-block: 0;
     padding-inline-end: 0.5rem;
     border-radius: var(--ui-r-pill);
     background-color: rgb(var(--ui-pop));
     box-shadow: var(--ui-pop-shadow);
-    white-space: nowrap;
-  }
-  @media (min-width: 1024px) {
-    [data-palette='modern'] .gx-shell > [data-testid='connection-banner'] {
-      top: var(--gx-gap);
-      right: calc(3 * var(--ui-h-bar) + 4 * var(--gx-gap));
-      left: auto;
-      translate: none;
-    }
+    white-space: normal;
   }
   /* Kaydırma çubuğu üst çubuğun yanında değil, sayfanın yanında başlar ve onunla biter. */
   [data-palette='modern'] .gx-content > #main-content::-webkit-scrollbar-track {
@@ -1088,7 +1080,7 @@
   }
   /*
    * Arama: yuvarlak uçlu tek cam çubuk ortadan iki yana uzar, sonuçlar altında ayrı bir camdır.
-   * Yazı ilk kareden çubuğun içindedir. Kapatma düğmesi sağ üst köşenin üstünde durur.
+   * Yazı ilk kareden çubuğun içindedir. Kapatma düğmesi de çubuğun sağ ucunda, aynı yüzeyde kalır.
    */
   html[data-palette='modern'] .gx-palette-shade {
     background-color: var(--ui-scrim);
@@ -1114,35 +1106,6 @@
     box-shadow: var(--ui-pop-shadow);
     -webkit-backdrop-filter: var(--ui-pop-filter);
     backdrop-filter: var(--ui-pop-filter);
-  }
-  [data-palette='modern'] .gx-palette > .gx-palette-bar {
-    position: relative;
-    width: 100%;
-    min-height: 3.25rem;
-    margin-inline: auto;
-    padding-inline: 1.125rem 1.75rem;
-    border-radius: var(--ui-r-pill);
-  }
-  [data-palette='modern'] .gx-palette-bar input {
-    font-size: 0.9375rem;
-  }
-  [data-palette='modern'] .gx-palette-bar > .gx-palette-close {
-    position: absolute;
-    top: -0.625rem;
-    right: 0.125rem;
-    width: 1.75rem;
-    height: 1.75rem;
-    border-radius: var(--ui-r-pill);
-    background: rgb(var(--ui-surface-3));
-    box-shadow: var(--ui-btn-shadow), var(--ui-glass-lift);
-  }
-  [data-palette='modern'] .gx-palette > .gx-palette-body {
-    display: flex;
-    flex-direction: column;
-    min-height: 0;
-    overflow: hidden;
-    padding-top: 0.625rem;
-    border-radius: var(--ui-r-menu);
   }
   html[data-palette='modern'] .dm-canvas > .dm-sheet {
     -webkit-backdrop-filter: var(--ui-pop-filter);
@@ -1238,39 +1201,6 @@
   }
   [data-palette='modern'] [role='dialog'].card[data-bars] > .overflow-y-auto::after {
     height: var(--gx-foot, 0);
-  }
-  [data-palette='modern'] [data-testid='command-palette'] {
-    border-radius: var(--ui-r-2xl);
-  }
-  /* Seçim menüdeki hapla aynıdır; düz renk blok değildir. */
-  [data-palette='modern']
-    [data-testid='command-palette']
-    :is(.gx-palette-option, button).bg-ui-accent-soft {
-    background: var(--ui-glass-pill);
-    color: rgb(var(--ui-glass-ink));
-    box-shadow: var(--ui-btn-shadow);
-  }
-  /* Satır iki kenardan eşit uzaktır (çubuğun yeri iki yanda ayrılır), yazısı arama simgesiyle hizalıdır. */
-  [data-palette='modern'] [data-testid='command-palette'] [role='listbox'] {
-    scrollbar-gutter: stable both-edges;
-  }
-  [data-palette='modern'] [data-testid='command-palette'] [role='listbox']::-webkit-scrollbar {
-    width: 8px;
-  }
-  [data-palette='modern'] [data-testid='command-palette'] [role='option'] {
-    margin-inline: 0;
-    border-radius: var(--ui-r-menu-item);
-    padding-inline: 0.5rem;
-  }
-  [data-palette='modern']
-    [data-testid='command-palette']
-    [role='listbox']
-    [role='group']
-    > :first-child {
-    padding-inline: 0.5rem;
-  }
-  [data-palette='modern'] [data-testid='command-palette'] > :not([role='listbox']) {
-    padding-left: 1rem;
   }
   /* Harita ile ürün ağacının yakınlaştırma grubu ve küçük haritası araç kapsülüyle aynı camdır. */
   [data-palette='modern'] :is(.gx-map-zoom, .gx-map-mini, .gx-map-actions) {
@@ -1517,7 +1447,8 @@
   }
 
   /* ---- 5c. Doküman Haritası: tuval pencerenin tamamıdır, araçlar üstünde yüzer ---- */
-  [data-palette='modern'] .gx-shell .gx-rail {
+  /* A drawer must keep its z-40 above its own z-30 backdrop. */
+  [data-palette='modern'] .gx-shell[data-rail-docked] .gx-rail {
     z-index: 14;
   }
   @media (min-width: 1024px) {
@@ -1962,7 +1893,14 @@
   }
   [data-palette='modern']
     [data-icon-only]
-    > :not(svg, .gx-work-tab-line, [data-tab-indicator], .gx-work-count, [data-testid$='count']) {
+    > :not(
+      svg,
+      .oa11-printer,
+      .gx-work-tab-line,
+      [data-tab-indicator],
+      .gx-work-count,
+      [data-testid$='count']
+    ) {
     display: inline;
     width: 0;
     flex: none;

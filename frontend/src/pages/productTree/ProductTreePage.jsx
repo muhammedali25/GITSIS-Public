@@ -85,7 +85,7 @@ function partFilterCopy(lang, active, visible, hidden) {
   }
 }
 
-export default function ProductTreePage() {
+export default function ProductTreePage({ treeReturn } = {}) {
   const { t, lang } = useLang()
   const undoScope =
     lang === 'en'
@@ -116,6 +116,7 @@ export default function ProductTreePage() {
   // Açılış kararı proje başına bir kez verilir; keep: kullanıcının ya da bağlantının açtığı dallar.
   const opening = useRef({ done: false, keep: new Set() })
   const [selectedId, setSelectedId] = useState(null)
+  const returning = useRef(treeReturn?.selection)
   const [panelOpen, setPanelOpen] = useState(false)
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [dialog, setDialog] = useState(null) // { kind, ...}
@@ -296,6 +297,18 @@ export default function ProductTreePage() {
   // Derin bağ `?item=<id>`: kalemi seçer, atalarını açar, paneli açar (bir kez; sonra adresten kalkar).
   const deepLinked = useRef(null)
   const wanted = params.get('item')
+  useEffect(() => {
+    if (!ready || !treeReturn) return
+    const previous = returning.current
+    returning.current = null
+    // Explicit links take precedence. Only restore a still-visible item in the fresh tree.
+    if (!wanted && previous && index.byId.has(previous.id)) {
+      setSelectedId(previous.id)
+      setPanelOpen(previous.panel)
+      return
+    }
+    treeReturn.selection = visibleSelection ? { id: visibleSelection, panel: panelOpen } : null
+  }, [ready, wanted, treeReturn, index, visibleSelection, panelOpen])
   useEffect(() => {
     if (!ready || !wanted || deepLinked.current === wanted) return
     deepLinked.current = wanted

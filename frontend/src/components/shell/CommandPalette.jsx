@@ -1,3 +1,6 @@
+import { flyTo, point, cancelFlight } from '../../utils/buttonMotion.js'
+import { Segments } from '../common/ButtonMotions.jsx'
+import useWindowDismiss from '../../hooks/useWindowDismiss.js'
 // Ctrl/⌘ K — komut paleti ve genel arama.
 import { motionDuration } from '../../utils/motionTempo.js'
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -6,7 +9,9 @@ import { canMove, easeOut, rememberCommand } from '../../utils/navigationMotion.
 import { subscribeMotion } from '../../utils/motion.js'
 import { themeTraits } from '../../utils/themeTraits.js'
 import { useLang } from '../../context/LanguageContext.jsx'
-import { IconClose, IconSearch } from '../common/Icons.jsx'
+import ToolbarIcon from './ToolbarIcon.jsx'
+import { IconLayers, IconHistory, IconBell } from '../common/Icons.jsx'
+import { IconBolt, IconForm, IconBook, IconBookmark } from '../common/glyphs.jsx'
 import HighlightedText from '../search/HighlightedText.jsx'
 import StageBadge from '../spec/StageBadge.jsx'
 import { isAbort } from '../../services/searchService.js'
@@ -36,6 +41,40 @@ const FILTERS = [
   ['actions', 'shell.palette.group.actions'],
   ['records', 'palette.records'],
 ]
+
+const RESULT_SYMBOLS = {
+  account: 'account',
+  'account:appearance': 'palette',
+  'account:accessibility': 'globe',
+  'account:shortcuts': 'keys',
+  'project-settings': 'settings',
+  glossary: 'glossary',
+  'act:guide': 'help',
+  'act:shortcuts': 'keys',
+  search: 'search',
+}
+
+function ResultMark({ group, item }) {
+  if (group === 'actions' || group === 'pages') {
+    const target = item.page ?? item.run?.page
+    const symbol = RESULT_SYMBOLS[item.id] || RESULT_SYMBOLS[target]
+    if (symbol) return <ToolbarIcon name={symbol} />
+    if (String(item.id).startsWith('new:')) return <ToolbarIcon name="plus" />
+    if (target === 'notifications') return <IconBell size={16} />
+    if (target === 'audit') return <IconHistory size={16} />
+  }
+  const Icon = RESULT_ICONS[group] || IconForm
+  return <Icon size={16} />
+}
+
+const RESULT_ICONS = {
+  actions: IconBolt,
+  command: IconBolt,
+  recent: IconHistory,
+  glossary: IconBook,
+  pages: IconLayers,
+  favorites: IconBookmark,
+}
 
 function groupLabel(group, t) {
   if (group.id === 'command') return t('cmd.group')
@@ -146,10 +185,12 @@ function useResultMotion(listRef, entries) {
 
 export default function CommandPalette({ open, ...props }) {
   // Her açılış kendi sorgusuyla başlar. Kapanan paletin yanıtları yeni palete taşınmaz.
-  return open ? <PaletteDialog {...props} /> : null
+  const draft = useRef(null)
+  return open ? <PaletteDialog {...props} draft={draft} /> : null
 }
 
 function PaletteDialog({
+  draft,
   onClose,
   pages,
   actions,
@@ -172,9 +213,54 @@ function PaletteDialog({
   const inputRef = useRef(null)
   const panelRef = useRef(null)
   const listRef = useRef(null)
+  const flight = useRef(0)
+  useLayoutEffect(() => {
+    const owner = listRef.current
+    return () => {
+      flight.current++
+      cancelFlight(owner)
+    }
+  }, [])
+  async function favorite(button, item, starred) {
+    const owner = listRef.current
+    const token = ++flight.current
+    cancelFlight(owner)
+    const star = button.querySelector('svg')
+    const origin = point(button)
+    const group = () => owner.querySelector('[data-favorites-heading]')
+    const from = starred ? point(group()) || origin : origin
+    const result = await onToggleFavorite(item.fav, item)
+    if (flight.current !== token || !owner?.isConnected || typeof result !== 'boolean') return
+    const heading = group()
+    const target = result && point(heading) ? heading : button
+    if (target.isConnected) flyTo(from, target, star, !result, null, owner)
+  }
   const keyboardSelection = useRef(false)
-  const [query, setQuery] = useState('')
-  const [filter, setFilter] = useState('all')
+  const [query, setQuery] = useState(() => draft.current?.query || '')
+  const [filter, setFilter] = useState(() => draft.current?.filter || 'all')
+  const lostWindow = useRef(false)
+  useWindowDismiss(true, () => {
+    draft.current = { query, filter }
+    lostWindow.current = true
+    onClose()
+  })
+  // On touch devices the keyboard can shrink the visual viewport without changing dvh.
+  useLayoutEffect(() => {
+    const viewport = window.visualViewport
+    const panel = panelRef.current
+    if (!viewport || !panel) return
+    const fit = () => {
+      panel.style.setProperty('--search-height', viewport.height + 'px')
+      panel.style.setProperty('--search-offset', viewport.offsetTop + 'px')
+    }
+    fit()
+    viewport.addEventListener('resize', fit)
+    viewport.addEventListener('scroll', fit)
+    return () => {
+      viewport.removeEventListener('resize', fit)
+      viewport.removeEventListener('scroll', fit)
+    }
+  }, [])
   const [activeKey, setActiveKey] = useState(null)
   const [files, setFiles] = useState(null)
   const [fileAttempt, setFileAttempt] = useState(0)
@@ -188,12 +274,13 @@ function PaletteDialog({
   const documents = fileResult?.items
 
   useLayoutEffect(() => {
+    draft.current = null
     const opener = document.activeElement
     inputRef.current?.focus({ preventScroll: true })
     return () => {
-      if (opener?.isConnected) opener.focus?.({ preventScroll: true })
+      if (!lostWindow.current && opener?.isConnected) opener.focus?.({ preventScroll: true })
     }
-  }, [])
+  }, [draft])
 
   useEffect(() => {
     setFiles(null)
@@ -431,7 +518,7 @@ function PaletteDialog({
     inputRef.current?.focus({ preventScroll: true })
   }
   const onKeyDown = (e) => {
-    if (e.nativeEvent.isComposing) return
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return
     if (e.key === 'Escape') {
       e.preventDefault()
       e.stopPropagation()
@@ -464,7 +551,7 @@ function PaletteDialog({
   let index = -1
   return createPortal(
     <div
-      className="gx-palette-shade fixed inset-0 z-[70] flex items-start justify-center bg-slate-950/50 px-3 pt-[8dvh] sm:pt-[12dvh]"
+      className="gx-palette-shade fixed inset-0 z-[70] bg-slate-950/50"
       onMouseDown={(e) => {
         if (e.target !== e.currentTarget) return
         e.preventDefault()
@@ -479,10 +566,10 @@ function PaletteDialog({
         ref={panelRef}
         data-testid="command-palette"
         onKeyDown={onKeyDown}
-        className="gx-palette sx-pop-in flex max-h-[80dvh] w-full max-w-xl flex-col overflow-hidden rounded-xl border border-ui-line bg-ui-surface text-ui-text shadow-e3"
+        className="gx-palette sx-pop-in text-ui-text"
       >
-        <div className="gx-palette-bar flex shrink-0 items-center gap-2 px-3 py-1 focus-within:text-ui-accent">
-          <IconSearch size={18} className="shrink-0" />
+        <div className="gx-palette-bar">
+          <ToolbarIcon name="search" />
           <input
             ref={inputRef}
             type="text"
@@ -500,35 +587,32 @@ function PaletteDialog({
               resetSelection()
             }}
             data-testid="command-palette-input"
-            className="h-10 min-w-0 flex-1 border-b-2 border-transparent bg-transparent text-sm text-ui-text outline-none placeholder:text-ui-text-3 focus-visible:border-ui-focus"
+            title={canSearchText ? t('palette.phraseHint') : undefined}
+            className="placeholder:text-ui-text-3"
           />
           <button
             type="button"
             aria-label={t('common.close')}
             aria-keyshortcuts="Escape"
             onClick={() => onClose()}
-            className="gx-palette-close ui-focus flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-ui-text-2 hover:bg-ui-surface-3 hover:text-ui-text"
+            className="gx-palette-close ui-focus"
           >
-            <IconClose size={18} />
+            <ToolbarIcon name="close" />
           </button>
         </div>
-        <div className="gx-palette-body contents">
-          {canSearchText && (
-            <p id={`${uid}-phrase`} className="shrink-0 px-3 pb-2 text-xs text-ui-text-2">
-              {t('palette.phraseHint')}
-            </p>
-          )}
-          <div
+        <div className="gx-palette-body">
+          <Segments
+            value={mode}
             role="group"
             aria-label={t('palette.scope')}
             onKeyDown={(e) => {
               if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
               e.preventDefault()
-              const buttons = Array.from(e.currentTarget.children)
+              const buttons = Array.from(e.currentTarget.querySelectorAll('button'))
               const step = e.key === 'ArrowRight' ? 1 : -1
               buttons[(buttons.indexOf(e.target) + step + buttons.length) % buttons.length].focus()
             }}
-            className="flex shrink-0 flex-wrap gap-1 border-b border-ui-line px-2 pb-2 sm:px-3"
+            className="gx-palette-tabs"
           >
             {FILTERS.map(([id, label]) => (
               <button
@@ -537,221 +621,237 @@ function PaletteDialog({
                 aria-pressed={mode === id}
                 aria-controls={`${uid}-list`}
                 onClick={() => chooseFilter(id)}
-                className={`ui-focus rounded-md px-2 py-1.5 text-xs font-semibold sm:px-3 ${
-                  mode === id
-                    ? 'bg-ui-accent-soft text-ui-accent-soft-fg ring-1 ring-inset ring-ui-accent/30'
-                    : 'text-ui-text-2 hover:bg-ui-surface-2 hover:text-ui-text'
-                }`}
+                className="ui-focus"
               >
                 {t(label)}
               </button>
             ))}
-          </div>
-          {similar && (
-            <p
-              role="status"
-              data-testid="palette-similar"
-              className="shrink-0 px-4 py-2 text-xs text-ui-text-2"
-            >
-              {t('nav2.search.similar')}
-            </p>
-          )}
+          </Segments>
           <div
             ref={listRef}
-            id={`${uid}-list`}
-            role="listbox"
-            aria-label={t('shell.palette.results')}
-            aria-busy={serverBusy || filesBusy}
+            className="gx-palette-scroll"
             onPointerDown={() => {
               keyboardSelection.current = false
             }}
             onWheel={() => {
               keyboardSelection.current = false
             }}
-            className="relative max-h-[50dvh] min-h-0 overflow-y-auto overscroll-contain py-1"
           >
-            {groups.map((g) => (
-              <div
-                key={g.id}
-                role="group"
-                aria-labelledby={`${uid}-g-${g.id}`}
-                className="border-ui-line [&:not(:first-child)]:mt-1.5 [&:not(:first-child)]:border-t [&:not(:first-child)]:pt-1"
+            {similar && (
+              <p
+                role="status"
+                data-testid="palette-similar"
+                className="shrink-0 px-4 py-2 text-xs text-ui-text-2"
               >
-                <div
-                  id={`${uid}-g-${g.id}`}
-                  className="px-3 pb-1 pt-2 text-[13px] font-bold text-ui-text"
-                >
-                  {groupLabel(g, t)}
-                </div>
-                {g.items.map((item) => {
-                  index += 1
-                  const i = index
-                  const entry = flat[i]
-                  const selected = i === active
-                  const label = item.title ?? item.label
-                  const detail = item.result || contextByRecord.get(recordKey(item))
-                  const trail = detail?.breadcrumb?.join(' › ')
-                  const snippet = item.snippet || detail?.snippet
-                  const hint = g.id !== 'documents' && g.id !== 'specDocuments' && item.hint
-                  const stageDoc = documentOf(item)
-                  const starred = Boolean(
-                    item.fav &&
-                    favoriteKeys?.has(favoriteKey(item.fav.entityType, item.fav.entityId)),
-                  )
-                  return (
-                    <div
-                      key={entry.key}
-                      id={optId(i)}
-                      role="option"
-                      aria-selected={selected}
-                      aria-disabled={item.disabled || undefined}
-                      data-testid="palette-option"
-                      data-option-key={entry.key}
-                      data-group={g.id}
-                      onMouseMove={(event) => {
-                        if (keyboardSelection.current && !event.movementX && !event.movementY)
-                          return
-                        keyboardSelection.current = false
-                        if (activeKey !== entry.key) setActiveKey(entry.key)
-                      }}
-                      onClick={() => run(entry)}
-                      className={`gx-palette-option mx-1 flex min-h-9 items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[13px] sm:gap-2 ${
-                        item.disabled
-                          ? 'cursor-default text-ui-text-3'
-                          : `cursor-pointer ${selected ? 'bg-ui-accent-soft text-ui-accent-soft-fg' : 'text-ui-text'}`
-                      }`}
-                    >
-                      <span
-                        data-result-title=""
-                        className="pointer-events-none flex min-w-0 flex-1 items-center gap-2"
-                      >
-                        {item.code && (
-                          <span className="min-w-24 max-w-[40%] shrink-0 truncate font-mono text-xs font-bold">
-                            <HighlightedText
-                              text={item.code}
-                              ranges={matchRanges(item.code, text)}
-                            />
-                          </span>
-                        )}
-                        <span className="min-w-0 flex-1">
-                          <span className="block truncate">
-                            <HighlightedText
-                              text={label}
-                              ranges={
-                                item.titleRanges?.length
-                                  ? item.titleRanges
-                                  : matchRanges(label, text)
-                              }
-                            />
-                          </span>
-                          {trail && (
-                            <span
-                              data-testid="palette-section"
-                              className="block truncate text-xs text-ui-accent-soft-fg"
-                              title={trail}
-                            >
-                              {trail}
-                            </span>
-                          )}
-                          {snippet?.text && (
-                            <span
-                              data-testid="palette-snippet"
-                              className="block truncate text-xs font-normal text-ui-text-2"
-                            >
-                              {snippet.before ? '… ' : ''}
-                              <HighlightedText text={snippet.text} ranges={snippet.ranges} />
-                              {snippet.after ? ' …' : ''}
-                            </span>
-                          )}
-                        </span>
-                      </span>
-                      {stageDoc && <StageBadge doc={stageDoc} compact />}
-                      {item.fav && onToggleFavorite && (
-                        <button
-                          type="button"
-                          tabIndex={selected ? 0 : -1}
-                          data-testid="palette-fav"
-                          aria-pressed={starred}
-                          aria-label={starred ? t('fav.remove') : t('fav.add')}
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            inputRef.current?.focus({ preventScroll: true })
-                            onToggleFavorite(item.fav, item)
-                          }}
-                          className={`ui-focus shrink-0 rounded p-0.5 hover:bg-ui-surface-3 ${
-                            starred ? 'text-ui-warn' : 'text-ui-text-3'
-                          }`}
-                        >
-                          <StarGlyph size={14} filled={starred} />
-                        </button>
-                      )}
-                      {impactEnabled && item.impact && selected && (
-                        <button
-                          type="button"
-                          aria-keyshortcuts="Alt+Enter"
-                          data-testid="palette-impact"
-                          aria-label={`${t('sr.impact')}: ${item.code || item.title || ''}`}
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            run(entry, { impact: true })
-                          }}
-                          className="ui-focus shrink-0 rounded border border-ui-field bg-ui-surface px-1.5 py-0.5 text-xs font-semibold text-ui-text-2 hover:border-ui-accent"
-                        >
-                          {t('sr.impact')}
-                        </button>
-                      )}
-                      {hint && (
-                        <span className="max-w-[32%] truncate text-xs text-ui-text-3">
-                          <HighlightedText text={hint} ranges={matchRanges(hint, text)} />
-                        </span>
-                      )}
-                      {item.shortcut && <kbd className="ui-kbd">{item.shortcut}</kbd>}
-                    </div>
-                  )
-                })}
-              </div>
-            ))}
-          </div>
-          {filesFailed && (
-            <div className="flex shrink-0 items-center justify-between gap-3 border-t border-ui-line px-4 py-2 text-xs">
-              <span id={`${uid}-file-error`} role="status" className="text-ui-text-2">
-                {t('docs.loadError')}
-              </span>
-              <button
-                type="button"
-                aria-describedby={`${uid}-file-error`}
-                className="ui-focus shrink-0 rounded-md px-2 py-1.5 font-semibold text-ui-accent hover:bg-ui-surface-2"
-                onClick={() => {
-                  inputRef.current?.focus({ preventScroll: true })
-                  setFileAttempt((n) => n + 1)
-                }}
-              >
-                {t('app.retry')}
-              </button>
-            </div>
-          )}
-          {hiddenDefects && (
-            <p role="status" className="shrink-0 px-4 py-2 text-sm text-ui-text-2">
-              {t('s10.def.hiddenSearch')}
-            </p>
-          )}
-          {serverBusy || response?.error ? (
-            <p
-              role="status"
-              data-testid="palette-server-status"
-              className="shrink-0 px-4 py-2 text-xs text-ui-text-2"
+                {t('nav2.search.similar')}
+              </p>
+            )}
+            <div
+              id={`${uid}-list`}
+              role="listbox"
+              aria-label={t('shell.palette.results')}
+              aria-busy={serverBusy || filesBusy}
             >
-              {serverBusy ? t('nav2.pal.searching') : t('nav2.pal.error')}
-            </p>
-          ) : filesBusy && noMatches ? (
-            <p role="status" className="shrink-0 px-4 py-2 text-xs text-ui-text-2">
-              {t('docs.loading')}
-            </p>
-          ) : !hiddenDefects && !filesFailed && noMatches ? (
-            <p role="status" className="px-4 py-6 text-center text-[13px] text-ui-text-2">
-              {t('shell.palette.empty')}
-            </p>
-          ) : null}
+              {groups.map((g) => (
+                <div
+                  key={g.id}
+                  role="group"
+                  aria-labelledby={`${uid}-g-${g.id}`}
+                  className="gx-result-group"
+                >
+                  <div
+                    id={`${uid}-g-${g.id}`}
+                    className="gx-result-heading"
+                    data-favorites-heading={g.id === 'favorites' ? '' : undefined}
+                  >
+                    {groupLabel(g, t)}
+                  </div>
+                  {g.items.map((item) => {
+                    index += 1
+                    const i = index
+                    const entry = flat[i]
+                    const selected = i === active
+                    const label = item.title ?? item.label
+                    const detail = item.result || contextByRecord.get(recordKey(item))
+                    const trail = detail?.breadcrumb?.join(' › ')
+                    const snippet = item.snippet || detail?.snippet
+                    const hint = g.id !== 'documents' && g.id !== 'specDocuments' && item.hint
+                    const stageDoc = documentOf(item)
+                    const starred = Boolean(
+                      item.fav &&
+                      favoriteKeys?.has(favoriteKey(item.fav.entityType, item.fav.entityId)),
+                    )
+                    return (
+                      <div
+                        key={entry.key}
+                        id={optId(i)}
+                        role="option"
+                        aria-selected={selected}
+                        aria-disabled={item.disabled || undefined}
+                        data-testid="palette-option"
+                        data-option-key={entry.key}
+                        data-group={g.id}
+                        onMouseMove={(event) => {
+                          if (keyboardSelection.current && !event.movementX && !event.movementY)
+                            return
+                          keyboardSelection.current = false
+                          if (activeKey !== entry.key) setActiveKey(entry.key)
+                        }}
+                        onClick={() => run(entry)}
+                        className="gx-palette-option"
+                      >
+                        <ResultMark group={g.id} item={item} />
+                        <span
+                          data-result-title=""
+                          className="pointer-events-none flex min-w-0 flex-1 items-center gap-2"
+                        >
+                          {item.code && (
+                            <span className="min-w-24 max-w-[40%] shrink-0 truncate font-mono text-xs font-bold">
+                              <HighlightedText
+                                text={item.code}
+                                ranges={matchRanges(item.code, text)}
+                              />
+                            </span>
+                          )}
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate">
+                              <HighlightedText
+                                text={label}
+                                ranges={
+                                  item.titleRanges?.length
+                                    ? item.titleRanges
+                                    : matchRanges(label, text)
+                                }
+                              />
+                            </span>
+                            {trail && (
+                              <span
+                                data-testid="palette-section"
+                                className="block truncate text-xs text-ui-accent-soft-fg"
+                                title={trail}
+                              >
+                                {trail}
+                              </span>
+                            )}
+                            {snippet?.text && (
+                              <span
+                                data-testid="palette-snippet"
+                                className="block truncate text-xs font-normal text-ui-text-2"
+                              >
+                                {snippet.before ? '… ' : ''}
+                                <HighlightedText text={snippet.text} ranges={snippet.ranges} />
+                                {snippet.after ? ' …' : ''}
+                              </span>
+                            )}
+                          </span>
+                        </span>
+                        {stageDoc && <StageBadge doc={stageDoc} compact />}
+                        {item.fav && onToggleFavorite && (
+                          <button
+                            type="button"
+                            tabIndex={selected ? 0 : -1}
+                            data-testid="palette-fav"
+                            aria-pressed={starred}
+                            aria-label={starred ? t('fav.remove') : t('fav.add')}
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              inputRef.current?.focus({ preventScroll: true })
+                              favorite(e.currentTarget, item, starred)
+                            }}
+                            className={`ui-focus shrink-0 rounded p-0.5 hover:bg-ui-surface-3 ${
+                              starred ? 'text-ui-warn' : 'text-ui-text-3'
+                            }`}
+                          >
+                            <StarGlyph size={14} filled={starred} />
+                          </button>
+                        )}
+                        {impactEnabled && item.impact && selected && (
+                          <button
+                            type="button"
+                            aria-keyshortcuts="Alt+Enter"
+                            data-testid="palette-impact"
+                            aria-label={`${t('sr.impact')}: ${item.code || item.title || ''}`}
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              run(entry, { impact: true })
+                            }}
+                            className="ui-focus shrink-0 rounded border border-ui-field bg-ui-surface px-1.5 py-0.5 text-xs font-semibold text-ui-text-2 hover:border-ui-accent"
+                          >
+                            {t('sr.impact')}
+                          </button>
+                        )}
+                        <span className="gx-result-meta" title={hint || groupLabel(g, t)}>
+                          {hint ? (
+                            <HighlightedText text={hint} ranges={matchRanges(hint, text)} />
+                          ) : (
+                            <span aria-hidden="true">{groupLabel(g, t)}</span>
+                          )}
+                        </span>
+                        {item.shortcut && <kbd className="ui-kbd">{item.shortcut}</kbd>}
+                      </div>
+                    )
+                  })}
+                </div>
+              ))}
+            </div>
+            {filesFailed && (
+              <div className="flex shrink-0 items-center justify-between gap-3 border-t border-ui-line px-4 py-2 text-xs">
+                <span id={`${uid}-file-error`} role="status" className="text-ui-text-2">
+                  {t('docs.loadError')}
+                </span>
+                <button
+                  type="button"
+                  aria-describedby={`${uid}-file-error`}
+                  className="ui-focus shrink-0 rounded-md px-2 py-1.5 font-semibold text-ui-accent hover:bg-ui-surface-2"
+                  onClick={() => {
+                    inputRef.current?.focus({ preventScroll: true })
+                    setFileAttempt((n) => n + 1)
+                  }}
+                >
+                  {t('app.retry')}
+                </button>
+              </div>
+            )}
+            {hiddenDefects && (
+              <p role="status" className="shrink-0 px-4 py-2 text-sm text-ui-text-2">
+                {t('s10.def.hiddenSearch')}
+              </p>
+            )}
+            {serverBusy || response?.error ? (
+              <p
+                role="status"
+                data-testid="palette-server-status"
+                className="shrink-0 px-4 py-2 text-xs text-ui-text-2"
+              >
+                {serverBusy ? t('nav2.pal.searching') : t('nav2.pal.error')}
+              </p>
+            ) : filesBusy && noMatches ? (
+              <p role="status" className="shrink-0 px-4 py-2 text-xs text-ui-text-2">
+                {t('docs.loading')}
+              </p>
+            ) : !hiddenDefects && !filesFailed && noMatches ? (
+              <p role="status" className="px-4 py-6 text-center text-[13px] text-ui-text-2">
+                {t('shell.palette.empty')}
+              </p>
+            ) : null}
+          </div>
+          <footer className="gx-palette-keys">
+            <span>
+              <kbd>↑</kbd>
+              <kbd>↓</kbd> {t('palette.navigate')}
+            </span>
+            <span>
+              <kbd>↵</kbd> {t('palette.open')}
+            </span>
+            {canSearchText && (
+              <span className="gx-phrase-hint" id={`${uid}-phrase`} title={t('palette.phraseHint')}>
+                {t('palette.phraseHint')}
+              </span>
+            )}
+            <span>
+              <kbd>Esc</kbd> {t('common.close')}
+            </span>
+          </footer>
         </div>
       </div>
     </div>,

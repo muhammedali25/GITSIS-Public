@@ -22,7 +22,8 @@ const overlay = [
   '.gp-dialog, .gx-help-sheet, .gx-shelf-list, .gx-split-side, .pt-side, .dm-sheet, .dm-impact',
   '.dm-pop, .ep-selection-tools, .diagram-inline-tools, .gx-office-info, .vmg-dialog',
   ':is(.absolute,.fixed):is(.bg-ui-surface,.bg-white):is(.shadow-e2,.shadow-e3,.shadow-lg,.shadow-xl,.shadow-2xl):not(button,.gx-map-mini,.gx-map-zoom,[role=alert])',
-  ':is([role=listbox],[role=dialog]):is(.bg-ui-surface,.bg-white)',
+  // The search dialog only positions its two independent glass surfaces.
+  ':is([role=listbox],[role=dialog]):is(.bg-ui-surface,.bg-white):not(.gx-palette)',
 ].join(', ')
 const priority = '[data-glass-preview], ' + overlay
 const selector =

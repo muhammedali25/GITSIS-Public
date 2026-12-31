@@ -3,7 +3,6 @@ import { useLayoutEffect } from 'react'
 import { setOrigin } from '../utils/glassMotion.js'
 import { themeTraits } from '../utils/themeTraits.js'
 
-const inset = 8
 const clamp = (value, min, max) => Math.max(min, Math.min(value, max))
 
 export default function useViewportPopup(
@@ -17,6 +16,7 @@ export default function useViewportPopup(
     const popup = popupRef.current
     if (!open || !trigger || !popup) return undefined
 
+    const inset = popup.hasAttribute('data-shell-menu') ? 12 : 8
     const viewport = window.visualViewport
     function position() {
       const width = viewport?.width || document.documentElement.clientWidth || window.innerWidth
@@ -45,15 +45,20 @@ export default function useViewportPopup(
       const anchor = point || trigger.getBoundingClientRect()
       // Büyüyerek açılan katmanın ölçüsü dönüşümden etkilenmesin.
       const { glass } = themeTraits()
+      if (popup.hasAttribute('data-shell-menu')) {
+        popup.style.maxHeight = Math.max(0, endY - anchor.bottom - gap) + 'px'
+      }
       const panel = glass
         ? { width: popup.offsetWidth, height: popup.offsetHeight }
         : popup.getBoundingClientRect()
       const left =
-        align === 'center'
-          ? anchor.left + (anchor.width - panel.width) / 2
-          : align === 'start'
-            ? anchor.left
-            : anchor.right - panel.width
+        align === 'viewport-center'
+          ? startX + (availableWidth - panel.width) / 2
+          : align === 'center'
+            ? anchor.left + (anchor.width - panel.width) / 2
+            : align === 'start'
+              ? anchor.left
+              : anchor.right - panel.width
       const below = anchor.bottom + gap
       const above = anchor.top - gap - panel.height
       const spaceBelow = endY - below

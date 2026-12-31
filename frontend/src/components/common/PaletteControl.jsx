@@ -1,7 +1,12 @@
+import { usePreview } from './ActionScenes.jsx'
+import MotionSamples from './MotionSamples.jsx'
+import { Segments } from './ButtonMotions.jsx'
 import { motionDuration } from '../../utils/motionTempo.js'
 import { retryGlass } from '../../utils/refraction.js'
 import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { PreviewAction } from './PreferencesFrame.jsx'
 import SettingsRail from './SettingsRail.jsx'
+import { IconDevices } from './glyphs.jsx'
 import Logo from './Logo.jsx'
 import { createPortal } from 'react-dom'
 import { IconClose, IconEye, IconLayers, IconMoon, IconReset, IconSun } from './Icons.jsx'
@@ -27,7 +32,7 @@ import { themeOf, useUiPref } from '../../utils/uiPrefs.js'
 const sliders = [
   [
     'refraction',
-    'Köşe Kırılması',
+    'Köşe kırılması',
     'Corner refraction',
     'Köşelerdeki deseni büker.',
     'Bends the pattern at the corners.',
@@ -35,21 +40,21 @@ const sliders = [
   ['blur', 'Bulanıklık', 'Blur', 'Arka planı yumuşatır.', 'Softens the background.'],
   [
     'sharpness',
-    'Kenar Keskinliği',
+    'Kenar keskinliği',
     'Edge sharpness',
     'Camın kenarını belirginleştirir.',
     'Defines the rim of the glass.',
   ],
   [
     'transparency',
-    'Cam Saydamlığı',
+    'Cam saydamlığı',
     'Glass transparency',
     'Arka planı daha çok gösterir.',
     'Reveals more of the background.',
   ],
 ]
 
-function ThemeCard({ active, modern = false, axis = false, text, onSelect }) {
+function ThemeCard({ active, modern = false, axis = false, text, onSelect, samplePattern, dark }) {
   return (
     <button
       type="button"
@@ -59,7 +64,16 @@ function ThemeCard({ active, modern = false, axis = false, text, onSelect }) {
       data-modern={modern}
       data-axis={axis}
     >
-      <span className="gp-scene" aria-hidden="true">
+      <span
+        className="gp-scene"
+        aria-hidden="true"
+        data-wall-sample={samplePattern}
+        style={
+          samplePattern
+            ? { '--wall-art': dark ? 'var(--wall-night)' : 'var(--wall-day)' }
+            : undefined
+        }
+      >
         <span className="gp-sidebar">
           <i />
           <i />
@@ -77,6 +91,30 @@ function ThemeCard({ active, modern = false, axis = false, text, onSelect }) {
         {text}
       </span>
     </button>
+  )
+}
+
+export function ReducedMotionControl() {
+  const { lang } = useLang()
+  const system = useMediaQuery('(prefers-reduced-motion: reduce)')
+  const limited = useSyncExternalStore(subscribeMotion, motionLimited, () => true)
+  return (
+    <label className="gx-reduce-setting">
+      <span>
+        {lang === 'en' ? 'Reduce motion' : 'Hareketi azalt'}
+        {system && (
+          <small>{lang === 'en' ? ' · Enabled by system' : ' · Sistem ayarı etkin'}</small>
+        )}
+      </span>
+      <input
+        type="checkbox"
+        role="switch"
+        aria-checked={system || limited}
+        disabled={system}
+        checked={system || limited}
+        onChange={toggleMotionLimit}
+      />
+    </label>
   )
 }
 
@@ -169,6 +207,7 @@ function Movement({ en }) {
           </div>
         </div>
       </div>
+      <MotionSamples en={en} />
     </section>
   )
 }
@@ -205,7 +244,8 @@ function GlassSymbol({ name }) {
   )
 }
 
-function GlassControls({ en, patternName, live }) {
+function GlassControls({ en, patternName, live, preview, theme }) {
+  const sample = usePreview(preview)
   const id = useId()
   const [saved, setGlass] = useUiPref('modernGlass')
   const glass = normalizeGlass(saved)
@@ -243,7 +283,8 @@ function GlassControls({ en, patternName, live }) {
       tabIndex={-1}
     >
       <div className="gp-line">
-        <strong>{live ? patternName : en ? 'Glass effect' : 'Cam Efekti'}</strong>
+        <strong>{live ? patternName : en ? 'Glass effect' : 'Cam efekti'}</strong>
+        {!live && <span className="gp-current-pattern">{patternName}</span>}
         <button
           type="button"
           className="gp-quiet"
@@ -289,6 +330,18 @@ function GlassControls({ en, patternName, live }) {
           })}
         </div>
         <div className="gx-wall-stage" aria-hidden="true" title={patternName} hidden={live}>
+          <span
+            ref={sample}
+            className="oa11-wall-inset"
+            data-wall-sample={preview || undefined}
+            style={
+              preview
+                ? {
+                    backgroundImage: theme === 'dark' ? 'var(--wall-night)' : 'var(--wall-day)',
+                  }
+                : undefined
+            }
+          />
           <div data-glass-preview="">
             <strong>
               <Logo size={20} /> GİTSİS
@@ -333,8 +386,19 @@ export default function PaletteControl({ onClose }) {
   const { theme, themeMode, setThemeMode } = useThemeToggle()
   const [saved, setPattern] = useUiPref('modernPattern')
   const pattern = patternOf(saved)
+  const [hovered, hover] = useState(null)
+  const [focused, focus] = useState(null)
+  const preview = modern ? hovered || focused : null
+  useEffect(() => {
+    const reset = () => {
+      hover(null)
+      focus(null)
+    }
+    window.addEventListener('blur', reset)
+    return () => window.removeEventListener('blur', reset)
+  }, [])
   const patternName =
-    PATTERNS.find(([key]) => key === pattern)[en ? 2 : 1] +
+    PATTERNS.find(([key]) => key === (preview || pattern))[en ? 2 : 1] +
     ' · ' +
     (theme === 'dark' ? (en ? 'Dark' : 'Koyu') : en ? 'Light' : 'Açık')
   const id = useId(),
@@ -368,10 +432,24 @@ export default function PaletteControl({ onClose }) {
     else requestAnimationFrame(() => view.current?.focus({ preventScroll: true }))
     setLive(!live)
   }
+  const viewLabel = live
+    ? en
+      ? 'All settings'
+      : 'Tüm ayarlar'
+    : en
+      ? 'View in app'
+      : 'Uygulamada gör'
   const switchView = modern && (
-    <button type="button" className="gp-view" ref={view} onClick={toggle}>
+    <button
+      type="button"
+      className="gp-view"
+      aria-label={viewLabel}
+      data-tip={viewLabel}
+      ref={view}
+      onClick={toggle}
+    >
       {live ? <IconLayers size={16} /> : <IconEye size={16} />}
-      {live ? (en ? 'All settings' : 'Tüm ayarlar') : en ? 'View in app' : 'Uygulamada gör'}
+      <span>{viewLabel}</span>
     </button>
   )
   const [section, setSection] = useState('theme')
@@ -387,7 +465,11 @@ export default function PaletteControl({ onClose }) {
           ['glass', en ? 'Glass effect' : 'Cam Efekti', sliders.flat().join(' ')],
         ]
       : []),
-    ['motion', en ? 'Animations' : 'Animasyonlar', 'hareket grafik motion'],
+    [
+      'motion',
+      en ? 'Animations' : 'Animasyonlar',
+      'hareket grafik motion düğme hareketlerini dene önizleme button animations',
+    ],
   ]
   const pick = (key) => {
     const el = body.current?.querySelector('[data-setting-target="' + key + '"]')
@@ -406,7 +488,8 @@ export default function PaletteControl({ onClose }) {
       >
         <div className="gp-line">
           <strong>{en ? 'Theme' : 'Tema'}</strong>
-          <div
+          <Segments
+            value={themeMode}
             role="group"
             aria-label={en ? 'Color mode' : 'Renk modu'}
             data-testid="account-theme-mode"
@@ -419,11 +502,17 @@ export default function PaletteControl({ onClose }) {
                 aria-pressed={themeMode === key}
                 onClick={() => setThemeMode(key)}
               >
-                {i === 0 ? <IconSun size={14} /> : i === 1 ? <IconMoon size={14} /> : null}
+                {i === 0 ? (
+                  <IconSun size={14} />
+                ) : i === 1 ? (
+                  <IconMoon size={14} />
+                ) : (
+                  <IconDevices size={14} />
+                )}
                 {(en ? ['Light', 'Dark', 'System'] : ['Açık', 'Koyu', 'Sistem'])[i]}
               </button>
             ))}
-          </div>
+          </Segments>
         </div>
         <div
           className="gp-families"
@@ -443,7 +532,14 @@ export default function PaletteControl({ onClose }) {
             axis
             onSelect={() => setPalette('axis')}
           />
-          <ThemeCard text="Modern" active={modern} modern onSelect={() => setPalette('modern')} />
+          <ThemeCard
+            text="Modern"
+            active={modern}
+            modern
+            samplePattern={modern ? preview || pattern : undefined}
+            dark={theme === 'dark'}
+            onSelect={() => setPalette('modern')}
+          />
         </div>
       </section>
       {modern && (
@@ -471,7 +567,20 @@ export default function PaletteControl({ onClose }) {
               aria-label={en ? 'Background pattern' : 'Arka plan deseni'}
             >
               {PATTERNS.map(([key, tr, english]) => (
-                <label key={key} className="gx-pattern" data-wall-sample={key}>
+                <label
+                  key={key}
+                  className="gx-pattern"
+                  data-wall-sample={key}
+                  onPointerEnter={(e) => {
+                    if (e.pointerType !== 'touch' && !e.buttons) hover(key)
+                  }}
+                  onPointerLeave={() => hover(null)}
+                  onPointerCancel={() => hover(null)}
+                  onFocus={(e) => {
+                    if (e.target.matches(':focus-visible')) focus(key)
+                  }}
+                  onBlur={() => focus(null)}
+                >
                   <input
                     type="radio"
                     className="sr-only"
@@ -492,13 +601,19 @@ export default function PaletteControl({ onClose }) {
               ))}
             </div>
           </section>
-          <GlassControls en={en} patternName={patternName} live={live} />
+          <GlassControls
+            en={en}
+            patternName={patternName}
+            live={live}
+            preview={preview}
+            theme={theme}
+          />
         </>
       )}
       <div hidden={live}>
         <Movement en={en} />
       </div>
-      {!popup && modern && <div className="gp-actions">{switchView}</div>}
+      {!popup && modern && <PreviewAction>{switchView}</PreviewAction>}
     </div>
   )
   const settings = (

@@ -1,3 +1,4 @@
+import { motion, quiet, watchMotion } from '../../utils/buttonMotion.js'
 // ============================================================================
 //  FavoriteStar.jsx — Sık kullanılanlara ekle / çıkar yıldızı (madde 23).
 //    <FavoriteStar entityType="document" entityId={doc.id} projectId={pid} />
@@ -5,7 +6,7 @@
 //  madde panelinin başlığına bağlanır; palet ve belge değiştirici aynı depoyu kullanır.
 //  `variant="row"`: belgenin "Diğer" listesinde WatchToggle'ın satır biçimiyle aynı yazılı düğme.
 // ============================================================================
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { emitNotice } from '../../utils/notify.js'
 import { Button, Tooltip } from '../ui/index.js'
@@ -15,6 +16,7 @@ import { useActiveProjectId, useFavorites } from './useFavorites.js'
 export function StarGlyph({ filled, size = 15 }) {
   return (
     <svg
+      data-oa6="star"
       width={size}
       height={size}
       viewBox="0 0 24 24"
@@ -49,6 +51,14 @@ export default function FavoriteStar({
     const timer = setTimeout(() => setResult(null), 1500)
     return () => clearTimeout(timer)
   }, [result])
+  const button = useRef(null)
+  useLayoutEffect(() => {
+    if (result?.state !== 'success' || quiet()) return
+    const mark = button.current?.querySelector('.gx-action-mark')
+    if (!mark) return
+    motion.pulse(mark)
+    return watchMotion([mark])
+  }, [result])
   if (!entityId || !pid) return null
   const on = has(entityType, entityId)
   const busy = isPending(entityType, entityId)
@@ -76,6 +86,7 @@ export default function FavoriteStar({
         actionIcon={<StarGlyph filled={on} size={14} />}
         actionState={state}
         aria-pressed={on}
+        ref={button}
         data-testid="favorite-star"
       >
         {label}
@@ -89,6 +100,7 @@ export default function FavoriteStar({
         aria-label={label}
         aria-busy={busy}
         disabled={busy}
+        ref={button}
         data-testid="favorite-star"
         data-action-state={busy ? 'pending' : state}
         onClick={onClick}

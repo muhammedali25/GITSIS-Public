@@ -1,13 +1,15 @@
+import { BellFace } from '../common/ButtonMotions.jsx'
 import EclipseSwitch from './EclipseSwitch.jsx'
-import { TOOL_ICONS } from '../common/actionIcons.js'
+import ToolbarIcon from './ToolbarIcon.jsx'
+import { patternOf } from '../../utils/modernGlass.js'
 import { useEffect, useState } from 'react'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { useApp } from '../../context/AppContext.jsx'
-import { IconChevron, IconBell, IconRefresh, IconSun, IconMoon } from '../common/Icons.jsx'
+import { IconBell, IconRefresh } from '../common/Icons.jsx'
 import { Menu } from '../ui/index.js'
 import { useThemeToggle } from '../common/ThemeLangToggle.jsx'
 import { themeOf, useUiPref } from '../../utils/uiPrefs.js'
-import { IconBook, IconExpand, IconPalette, IconFocus, IconDevices } from '../common/glyphs.jsx'
+import { IconExpand, IconDevices } from '../common/glyphs.jsx'
 import { hasUnsavedChanges } from '../../utils/unsavedChanges.js'
 import { formatDateTime, formatTime } from '../../utils/format.js'
 
@@ -91,6 +93,8 @@ export function ProjectReading({ connection }) {
       data-state={offline || loadError ? 'error' : waiting || !clock ? 'wait' : 'ready'}
     >
       <Menu
+        panelWidth={360}
+        panelName="status"
         label={label}
         buttonProps={{
           'aria-description': [
@@ -102,7 +106,22 @@ export function ProjectReading({ connection }) {
         }}
         tooltip={false}
         triggerClassName="gx-read-detail ui-focus"
-        trigger={<span role="status">{label}</span>}
+        trigger={
+          <>
+            <svg
+              className="gx-status-dot"
+              data-oa6="check"
+              viewBox="0 0 8 8"
+              width="8"
+              height="8"
+              fill="currentColor"
+              aria-hidden="true"
+            >
+              <circle cx="4" cy="4" r="4" />
+            </svg>
+            <span role="status">{label}</span>
+          </>
+        }
         header={
           <span className="grid gap-1">
             <strong>
@@ -148,6 +167,7 @@ export function AppearanceTools({ appearance }) {
   const en = lang === 'en'
   const [palette, setPalette] = useUiPref('palette')
   const family = themeOf(palette)
+  const [wall] = useUiPref('modernPattern')
   const { theme, themeMode, setThemeMode } = useThemeToggle()
   const paletteItems = [
     ['classic', en ? 'Classic' : 'Klasik'],
@@ -156,12 +176,14 @@ export function AppearanceTools({ appearance }) {
   ].map(([key, label]) => ({
     key,
     label,
-    shortcut: family === key ? '✓' : undefined,
+    selected: family === key,
+    trailing: family === key && <ToolbarIcon name="check" />,
     onSelect: () => setPalette(key),
     icon: (
       <span
         className="gx-palette-mini"
         data-family={key}
+        data-wall-sample={key === 'modern' ? patternOf(wall) : undefined}
         data-light={theme === 'light' || undefined}
       >
         <i />
@@ -173,27 +195,31 @@ export function AppearanceTools({ appearance }) {
   if (appearance)
     paletteItems.push({
       key: 'appearance',
+      icon: <ToolbarIcon name="settings" />,
       label: en ? 'Appearance settings' : 'Görünüm ayarları',
       separatorBefore: true,
       onSelect: appearance,
     })
   const modes = [
-    ['light', en ? 'Light' : 'Açık', IconSun],
-    ['dark', en ? 'Dark' : 'Koyu', IconMoon],
-    ['system', en ? 'System' : 'Sistem', IconDevices],
-  ].map(([key, label, Icon]) => ({
+    ['light', en ? 'Light' : 'Açık', 'sun'],
+    ['dark', en ? 'Dark' : 'Koyu', 'moon'],
+    ['system', en ? 'System' : 'Sistem', 'system'],
+  ].map(([key, label, icon]) => ({
     key,
     label,
-    icon: <Icon size={16} />,
-    shortcut: themeMode === key ? '✓' : undefined,
+    icon: <ToolbarIcon name={icon} />,
+    selected: themeMode === key,
+    trailing: themeMode === key && <ToolbarIcon name="check" />,
     onSelect: () => setThemeMode(key),
   }))
   return (
     <div className="gx-chrome-appearance">
       <Menu
+        panelWidth={320}
+        panelName="theme"
         label={en ? 'Color palette' : 'Renk paleti'}
         triggerClassName="ui-focus gx-bar-quick"
-        trigger={<IconPalette size={16} />}
+        trigger={<ToolbarIcon name="palette" />}
         items={paletteItems}
       />
       <EclipseSwitch
@@ -202,10 +228,12 @@ export function AppearanceTools({ appearance }) {
         setMode={setThemeMode}
       />
       <Menu
+        panelWidth={176}
+        panelName="mode"
         label={en ? 'Color mode' : 'Renk modu'}
         buttonProps={{ 'data-mode': themeMode }}
         triggerClassName="ui-focus gx-bar-quick"
-        trigger={<IconChevron size={13} className="rotate-90" />}
+        trigger={<ToolbarIcon name="down" />}
         items={modes}
       />
     </div>
@@ -245,91 +273,132 @@ export function useScreenMode() {
   return { full, error, toggle, label }
 }
 
-export function ModernBarTools({
-  onNavigate,
-  displayMode,
-  toggleDisplay,
-  onHelp,
-  unread,
-  notifications,
-  glass,
-  compact,
-  screenMode,
-}) {
+export function NotificationTool({ onNavigate, unread, seq }) {
   const { t, lang } = useLang()
   const en = lang === 'en'
-  const { full, error, toggle, label } = screenMode
-  const tool = (Icon, label, action, pressed) => (
+  return (
     <button
       type="button"
-      className="ui-focus gx-bar-quick"
-      data-display-tool={
-        Icon === IconDevices
-          ? 'present'
-          : Icon === IconFocus
-            ? 'focus'
-            : Icon === IconExpand
-              ? 'full'
-              : undefined
-      }
-      data-tip={label}
-      aria-label={label}
-      aria-pressed={pressed}
-      onClick={action}
+      className="gx-bar-quick ui-focus gx-notice"
+      aria-label={[
+        t('review.nav.notifications'),
+        unread > 0 && unread + (en ? ' unread' : ' okunmamış'),
+      ]
+        .filter(Boolean)
+        .join(' · ')}
+      data-tip={t('review.nav.notifications')}
+      onClick={() => onNavigate('notifications')}
     >
-      <Icon size={16} />
+      <BellFace
+        seq={seq}
+        badge={
+          unread > 0 && (
+            <b data-oa9-badge="" aria-hidden="true">
+              {unread > 99 ? '99+' : unread}
+            </b>
+          )
+        }
+      >
+        <IconBell size={16} />
+      </BellFace>
     </button>
   )
+}
+
+const tool = (Icon, label, action, pressed) => (
+  <button
+    type="button"
+    className="ui-focus gx-bar-quick"
+    data-display-tool={Icon === IconDevices ? 'present' : Icon === IconExpand ? 'full' : undefined}
+    data-tip={label}
+    aria-label={label}
+    aria-pressed={pressed}
+    onClick={action}
+  >
+    <Icon size={16} />
+  </button>
+)
+
+export function ModernBarTools({ displayMode, toggleDisplay, onHelp, onGlossary, onShortcuts }) {
+  const { t, lang } = useLang()
+  const en = lang === 'en'
+  const focus = displayMode === 'focus'
+  const label = focus
+    ? en
+      ? 'Exit focus · F8'
+      : 'Odaktan çık · F8'
+    : en
+      ? 'Focus mode · F8'
+      : 'Odak modu · F8'
   return (
     <>
-      {tool(IconBook, t('nav.glossary'), () => onNavigate('glossary'))}
-      {tool(TOOL_ICONS.help, t('help.menu'), onHelp)}
-      {notifications && (
-        <button
-          type="button"
-          className="gx-bar-quick ui-focus gx-notice"
-          aria-label={[
-            t('review.nav.notifications'),
-            unread > 0 && unread + (en ? ' unread' : ' okunmamış'),
-          ]
-            .filter(Boolean)
-            .join(' · ')}
-          data-tip={t('review.nav.notifications')}
-          onClick={() => onNavigate('notifications')}
-        >
-          <IconBell size={16} />
-          {unread > 0 && <b aria-hidden="true">{unread > 99 ? '99+' : unread}</b>}
-        </button>
+      <Menu
+        panelWidth={288}
+        panelName="help"
+        label={t('help.menu')}
+        triggerClassName="ui-focus gx-bar-quick"
+        trigger={<ToolbarIcon name="help" />}
+        items={[
+          {
+            key: 'resources',
+            label: t('help.resources'),
+            icon: <ToolbarIcon name="help" />,
+            onSelect: () => onHelp('resources'),
+          },
+          {
+            key: 'guide',
+            separatorBefore: true,
+            label: en ? 'User guide' : 'Kılavuz',
+            icon: <ToolbarIcon name="book" />,
+            onSelect: () => onHelp('guide'),
+          },
+          {
+            key: 'glossary',
+            label: t('nav.glossary'),
+            icon: <ToolbarIcon name="glossary" />,
+            onSelect: onGlossary,
+          },
+          {
+            key: 'shortcuts',
+            label: t('help.shortcuts'),
+            icon: <ToolbarIcon name="keys" />,
+            onSelect: onShortcuts,
+          },
+        ]}
+      />
+      <button
+        type="button"
+        className="ui-focus gx-bar-quick"
+        data-display-tool="focus"
+        data-tip={label}
+        aria-label={label}
+        aria-pressed={focus}
+        onClick={() => toggleDisplay('focus')}
+      >
+        <ToolbarIcon name={focus ? 'restore' : 'focus'} />
+      </button>
+    </>
+  )
+}
+
+export function WorkspaceDisplayTools({ displayMode, toggleDisplay, compact, screenMode }) {
+  const en = useLang().lang === 'en'
+  const { full, error, toggle, label } = screenMode
+  return (
+    <>
+      {tool(
+        IconDevices,
+        displayMode === 'present'
+          ? en
+            ? 'Exit presentation'
+            : 'Sunumdan çık'
+          : en
+            ? 'Presentation mode'
+            : 'Sunum modu',
+        () => toggleDisplay('present'),
+        displayMode === 'present',
       )}
-      {glass && (
-        <>
-          {tool(
-            IconDevices,
-            displayMode === 'present'
-              ? en
-                ? 'Exit presentation'
-                : 'Sunumdan çık'
-              : en
-                ? 'Presentation mode'
-                : 'Sunum modu',
-            () => toggleDisplay('present'),
-            displayMode === 'present',
-          )}
-          {tool(
-            IconFocus,
-            displayMode === 'focus'
-              ? en
-                ? 'Exit focus · F8'
-                : 'Odaktan çık · F8'
-              : en
-                ? 'Focus mode · F8'
-                : 'Odak modu · F8',
-            () => toggleDisplay('focus'),
-            displayMode === 'focus',
-          )}
-          {!compact && document.fullscreenEnabled && tool(IconExpand, label, toggle, full)}
-        </>
-      )}
+      {!compact && document.fullscreenEnabled && tool(IconExpand, label, toggle, full)}
       {error && (
         <span role="alert" className="gx-read-note">
           {en ? 'Full screen unavailable' : 'Tarayıcı tam ekrana izin vermedi'}

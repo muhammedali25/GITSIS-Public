@@ -227,7 +227,7 @@ export function useFloatingBars(root, pageKey) {
       const top = shell.getBoundingClientRect().top
       for (const bar of bars()) end = Math.max(end, bar.getBoundingClientRect().bottom - top)
       shell.style.setProperty('--gx-topbar', `${bars()[0]?.offsetHeight || 0}px`)
-      shell.style.setProperty('--gx-bars', `${Math.round(end)}px`)
+      shell.style.setProperty('--gx-bars', `${Math.max(48, Math.round(end))}px`)
       if (rail) shell.style.setProperty('--gx-rail', `${rail.offsetWidth}px`)
     }
     const onScroll = ({ target }) => {
@@ -238,7 +238,7 @@ export function useFloatingBars(root, pageKey) {
     // sayfanın biçimi yeniden hesaplanırdı.
     const main = shell.querySelector('#main-content')
     const classify = () => {
-      const has = (selector) => Boolean(main?.querySelector(selector))
+      const has = (selector) => !main?.hidden && Boolean(main?.querySelector(selector))
       const map = has('.gx-window-map > .gx-map-page')
       shell.toggleAttribute('data-map', map)
       // Doküman haritanın üstünde büyürken yerleşim artık dokümanındır; inişte içerik kaymaz.
@@ -250,7 +250,7 @@ export function useFloatingBars(root, pageKey) {
     }
     classify()
     const content = new MutationObserver(classify)
-    if (main)
+    if (main && !main.hidden)
       content.observe(main, {
         childList: true,
         subtree: true,
@@ -258,10 +258,7 @@ export function useFloatingBars(root, pageKey) {
         attributeFilter: ['data-window-backdrop'],
       })
     measure()
-    shell.toggleAttribute(
-      'data-scrolled',
-      (shell.querySelector('#main-content')?.scrollTop || 0) > 2,
-    )
+    shell.toggleAttribute('data-scrolled', !main?.hidden && (main?.scrollTop || 0) > 2)
     const sizes = new ResizeObserver(measure)
     bars().forEach((bar) => sizes.observe(bar))
     if (rail) sizes.observe(rail)

@@ -33,6 +33,14 @@ import './styles/modern-surfaces.css'
 import './styles/eclipse.css'
 import './styles/shell-chrome.css'
 import './styles/modern-material.css'
+import './styles/workspace-frame.css'
+import './styles/toolbar.css'
+import './styles/command-palette.css'
+import './styles/shared-icons.css'
+import './styles/presentation.css'
+import './styles/preference-controls.css'
+import './styles/button-motion.css'
+import './styles/action-scenes.css'
 import ModernPreferences from './components/common/ModernPreferences.jsx'
 import './components/common/ButtonMotion.js'
 import { initMotion } from './utils/motion.js'
@@ -48,22 +56,40 @@ if (import.meta.hot) {
   import.meta.hot.dispose(releaseMenu)
 }
 
+if (import.meta.env.VITE_GITSIS_DEMO === 'true' && document.documentElement.dataset.motionTarget) {
+  import('./utils/motionTarget.js').then(({ showTarget }) =>
+    showTarget(document.documentElement.dataset.motionTarget),
+  )
+}
+
+// Only the private, example-data entry point can request the motion guide.
+const Guide =
+  import.meta.env.VITE_GITSIS_DEMO === 'true' &&
+  document.documentElement.hasAttribute('data-motion-guide')
+    ? React.lazy(() => import('./components/common/MotionGuide.jsx'))
+    : null
+
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
     <BrowserRouter>
       <LanguageProvider>
         <ErrorBoundary>
-          {/* ?reset: onay ister, yalniz uygulamanin kendi anahtarlarini siler */}
-          <ResetGate>
-            <AuthProvider>
-              <ModernPreferences />
-              <ProjectProvider>
-                <AppProvider>
-                  <App />
-                </AppProvider>
-              </ProjectProvider>
-            </AuthProvider>
-          </ResetGate>
+          {Guide ? (
+            <React.Suspense fallback={<div role="status">Hareketler yükleniyor…</div>}>
+              <Guide />
+            </React.Suspense>
+          ) : (
+            <ResetGate>
+              <AuthProvider>
+                <ModernPreferences />
+                <ProjectProvider>
+                  <AppProvider>
+                    <App />
+                  </AppProvider>
+                </ProjectProvider>
+              </AuthProvider>
+            </ResetGate>
+          )}
         </ErrorBoundary>
       </LanguageProvider>
     </BrowserRouter>

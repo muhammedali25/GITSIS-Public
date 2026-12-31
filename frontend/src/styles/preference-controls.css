@@ -1,0 +1,496 @@
+/* Only the embedded settings/help pages own these controls. The mobile
+   appearance dialog, admin console and document styles have separate layouts. */
+@media screen {
+  :root .gx-shell .gx-content .gx-prefs-frame.gp-settings-layout {
+    --prefs-ink: var(--gx-rim-ink, rgb(var(--ui-accent-soft-fg)));
+    & .gx-prefs-head nav {
+      font-weight: 550;
+    }
+    & .gx-prefs-head nav span {
+      overflow-wrap: anywhere;
+    }
+    & .gx-frame-search {
+      position: relative;
+      box-sizing: border-box;
+      min-width: 0;
+      width: 208px;
+      max-width: 100%;
+      color: rgb(var(--ui-text-2));
+      & > svg {
+        pointer-events: none;
+        width: 16px;
+        height: 16px;
+        position: absolute;
+        z-index: 1;
+        left: 12px;
+        top: 50%;
+        translate: 0 -50%;
+      }
+      & > input[type='search'] {
+        display: block;
+        box-sizing: border-box;
+        min-width: 0;
+        width: 100%;
+        height: 36px;
+        border-radius: 12px;
+        padding: 0 34px 0 35px;
+        font:
+          500 0.8125rem/1.125rem 'Segoe UI',
+          system-ui,
+          sans-serif;
+        color: rgb(var(--ui-text));
+        background-color: rgb(var(--ui-surface) / 0.5);
+        border: 1px solid rgb(var(--ui-text) / 0.24);
+        &::-webkit-search-cancel-button {
+          appearance: none;
+        }
+        &:focus-visible {
+          outline: 2px solid var(--prefs-ink);
+          outline-offset: 1px;
+        }
+      }
+      & > button {
+        display: grid;
+        place-items: center;
+        width: 28px;
+        height: 28px;
+        min-height: 0;
+        padding: 0;
+        position: absolute;
+        z-index: 1;
+        top: 50%;
+        right: 4px;
+        translate: 0 -50%;
+        color: inherit;
+        border: 0;
+        background: none;
+        border-radius: 50%;
+        &:hover {
+          background: var(--gp-hover);
+        }
+      }
+    }
+    & .gp-search-row .gx-frame-search {
+      width: 100%;
+    }
+    & .gp-rail {
+      min-width: 0;
+      scrollbar-width: thin;
+      overflow-anchor: none;
+      & button {
+        box-sizing: border-box;
+        border-radius: 10px;
+        min-width: 0;
+        overflow-wrap: anywhere;
+        & > svg {
+          flex: 0 0 16px;
+          width: 16px;
+          height: 16px;
+        }
+        &[aria-current] {
+          color: var(--prefs-ink);
+          background: rgb(var(--ui-accent) / 0.19);
+        }
+      }
+    }
+    & .gx-prefs-foot > span {
+      font-size: 0.8125rem;
+      line-height: 1.125rem;
+      overflow-wrap: anywhere;
+      flex: 1 1 0;
+      min-width: 0;
+    }
+    & .gp-settings-content {
+      & [data-testid='account-profile'] .gx-identity {
+        min-height: 48px;
+        & > div {
+          min-width: 0;
+        }
+        & > small,
+        & p {
+          font-size: 0.8125rem;
+          line-height: 1.125rem;
+        }
+      }
+      & [data-testid='account-shortcuts'] > div:first-child {
+        gap: 8px 12px;
+      }
+      & [data-testid='account-language'] > div:not(:first-child),
+      & .gx-reduce-setting {
+        padding-block: 0;
+        font-size: 0.8125rem;
+        line-height: 1.125rem;
+        min-height: 36px;
+      }
+      & .gx-language-picker {
+        position: relative;
+        & select {
+          appearance: none;
+          width: 100%;
+          min-width: 128px;
+          height: 36px;
+          padding: 0 36px 0 12px;
+          border-radius: 10px;
+          background-image: none;
+        }
+        & > svg {
+          position: absolute;
+          right: 10px;
+          top: 10px;
+          pointer-events: none;
+        }
+      }
+      /* A native checkbox retains keyboard and OS semantics. Its old 20px
+         square rule must not squeeze the track or the thumb. */
+      & .gx-reduce-setting {
+        margin: 0;
+        & > span {
+          min-width: 0;
+          flex: 1 1 110px;
+        }
+        & input[role='switch'] {
+          appearance: none;
+          flex: 0 0 44px;
+          box-sizing: border-box;
+          position: relative;
+          width: 44px;
+          height: 24px;
+          min-height: 24px;
+          margin: 0;
+          padding: 0;
+          border: 0;
+          border-radius: 12px;
+          background: rgb(var(--ui-text) / 0.38);
+          cursor: pointer;
+          &:checked {
+            background: rgb(var(--ui-accent));
+          }
+          &:disabled {
+            cursor: default;
+          }
+          &::before {
+            content: '';
+            display: block;
+            position: absolute;
+            inset: 3px auto auto 3px;
+            border-radius: 50%;
+            height: 18px;
+            width: 18px;
+            margin: 0;
+            background: rgb(var(--ui-surface));
+            box-shadow: 0 1px 3px rgb(0 0 0 / 0.18);
+            transform: translateX(0);
+          }
+          &:checked::before {
+            transform: translateX(20px);
+            background: rgb(var(--ui-accent-fg));
+          }
+          &:focus-visible {
+            outline: 2px solid var(--prefs-ink);
+            outline-offset: 3px;
+          }
+          @media (forced-colors: active) {
+            appearance: auto;
+            &::before {
+              content: none;
+            }
+          }
+        }
+      }
+      & .gx-keyboard {
+        container: shortcut-list / inline-size;
+        min-width: 0;
+        & .gx-shortcut-hint {
+          margin: 0 0 16px;
+          font:
+            500 0.8125rem/1.125rem 'Segoe UI',
+            system-ui,
+            sans-serif;
+        }
+        & .gx-key-groups {
+          display: grid;
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+          gap: 24px;
+          min-width: 0;
+          & > section {
+            min-width: 0;
+          }
+          & h3 {
+            font-size: 0.875rem;
+            line-height: 1.25rem;
+            font-weight: 600;
+            letter-spacing: normal;
+            text-transform: none;
+            color: inherit;
+            margin: 0 0 4px;
+          }
+          & li + li {
+            border-top: 1px solid color-mix(in srgb, currentColor 14%, transparent);
+          }
+          & li {
+            min-height: 40px;
+            min-width: 0;
+            flex-wrap: wrap;
+            gap: 4px 8px;
+            margin: 0;
+            font-size: 0.8125rem;
+            line-height: 1.125rem;
+            padding: 4px 0;
+            & > span:first-child {
+              min-width: 0;
+              flex: 1 1 110px;
+              overflow-wrap: anywhere;
+            }
+          }
+          & .gx-key-caps {
+            max-width: 100%;
+            margin-left: auto;
+            justify-content: flex-end;
+            flex-wrap: wrap;
+            gap: 4px;
+          }
+          & kbd {
+            box-sizing: border-box;
+            display: inline-grid;
+            place-items: center;
+            background: rgb(var(--ui-text) / 0.045);
+            min-width: 24px;
+            height: 24px;
+            padding: 0 6px;
+            border-radius: 6px;
+            border: 1px solid var(--gp-line);
+            color: inherit;
+            font:
+              600 0.75rem/1.125rem 'Segoe UI',
+              system-ui,
+              sans-serif;
+          }
+        }
+        @container shortcut-list (width < 606px) {
+          & .gx-key-groups {
+            grid-template-columns: minmax(0, 1fr);
+          }
+        }
+      }
+      & [data-testid='account-shortcuts'] {
+        gap: 8px;
+      }
+    }
+    @container preferences (width < 960px) {
+      & .gp-rail button {
+        width: auto;
+      }
+    }
+    @media (max-width: 767.98px) {
+      & .gp-search-row .gx-frame-search input[type='search'] {
+        height: 40px;
+      }
+    }
+    @container preferences (width < 490px) {
+      & .gx-prefs-head {
+        flex-wrap: nowrap;
+      }
+      & .gx-prefs-head h1 {
+        flex-shrink: 0;
+      }
+      & .gx-prefs-head nav {
+        line-height: 1rem;
+      }
+      & .gx-prefs-foot > div:has(.gp-view) {
+        min-width: 0;
+      }
+      & .gx-prefs-foot button:not(.gp-done) {
+        padding-inline: 6px;
+        white-space: normal;
+      }
+    }
+  }
+}
+
+@media screen {
+  :root .gx-shell .gx-content .gx-guide .gx-prefs-frame.gp-settings-layout {
+    & .gp-rail {
+      margin-block-end: 4px;
+      & button {
+        font-size: 0.8125rem;
+        font-weight: 600;
+        line-height: 1.125rem;
+        min-height: 34px;
+        padding: 4px 10px;
+      }
+      & button > svg {
+        stroke-width: 1.7;
+      }
+    }
+    & .gx-prefs-head > h1 {
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+    & .gx-guide-card {
+      & > h2 {
+        min-height: 24px;
+        margin: 0 0 12px;
+      }
+      &[data-help-topic='shortcuts'] > h2 {
+        min-height: 20px;
+        margin-bottom: 8px;
+      }
+      & > section {
+        border: 1px solid var(--gp-line);
+        border-radius: 14px;
+        background: rgb(var(--ui-text) / 0.035);
+        box-shadow: none;
+        backdrop-filter: none;
+        margin-top: 8px;
+      }
+      & h3 button[aria-expanded] {
+        padding: 0 12px;
+        min-height: 48px;
+        font:
+          600 0.875rem/1.25rem 'Segoe UI',
+          system-ui,
+          sans-serif;
+        color: inherit;
+        background: transparent;
+        border: 0;
+        box-shadow: none;
+        &:hover {
+          background: var(--gp-hover);
+        }
+      }
+      & .gx-answer-mark {
+        flex: none;
+        width: 16px;
+        height: 16px;
+        & path:last-child {
+          transform-box: view-box;
+          transform-origin: 50% 50%;
+          transform: scaleY(1);
+        }
+      }
+      & button[aria-expanded='true'] .gx-answer-mark path:last-child {
+        transform: scaleY(0);
+      }
+      & .gx-answer {
+        display: grid;
+        grid-template-rows: 0fr;
+        & > div {
+          overflow: hidden;
+          min-height: 0;
+        }
+        &[aria-hidden='false'] {
+          grid-template-rows: 1fr;
+        }
+        & p {
+          margin: 0;
+          padding: 0 12px 12px;
+          font-size: 0.875rem;
+          line-height: 1.25rem;
+          overflow-wrap: anywhere;
+        }
+      }
+      & .gx-resource-row,
+      & .gx-open-vocabulary {
+        display: flex;
+        align-items: center;
+        width: 100%;
+        min-height: 50px;
+        padding: 6px 12px;
+        margin-top: 8px;
+        gap: 8px;
+        border: 1px solid var(--gp-line);
+        border-radius: 14px;
+        background: rgb(var(--ui-text) / 0.035);
+        font:
+          600 0.875rem/1.25rem 'Segoe UI',
+          system-ui,
+          sans-serif;
+        text-align: left;
+        & > svg {
+          flex: none;
+          stroke-width: 1.7;
+        }
+        & > svg:last-child {
+          margin-inline-start: auto;
+        }
+        &:hover {
+          background: var(--gp-hover);
+          color: var(--prefs-ink);
+        }
+      }
+      & .gx-definition-list {
+        margin: 0;
+        & > div {
+          display: grid;
+          grid-template-columns: minmax(112px, 30%) minmax(0, 1fr);
+          align-items: baseline;
+          gap: 12px;
+          padding-block: 12px;
+          font-size: 0.875rem;
+          line-height: 1.25rem;
+          overflow-wrap: anywhere;
+          & + div {
+            border-top: 1px solid var(--gp-line);
+          }
+        }
+        & dt {
+          font-weight: 600;
+        }
+        & dd {
+          margin: 0;
+          color: rgb(var(--ui-text-2));
+        }
+      }
+      & .gx-extra-results {
+        margin-top: 16px;
+      }
+      & .gx-extra-results h3,
+      & [data-testid='help-status-vocab'] h3 {
+        font-size: 0.875rem;
+        font-weight: 650;
+        line-height: 1.25rem;
+      }
+    }
+    @container preferences (width < 960px) {
+      & .gp-rail {
+        margin-block-end: 0;
+      }
+    }
+    @container preferences (width < 490px) {
+      & .gx-prefs-head h1 {
+        flex-shrink: 1;
+      }
+      & .gx-guide-card .gx-definition-list > div {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 4px;
+      }
+    }
+  }
+  :root[data-palette]
+    [data-menu-frame][data-shell-menu='help']
+    .gx-menu-surface
+    button[data-shell-row]
+    [data-toolbar-icon],
+  :root .gx-shell .gx-content .gx-prefs-frame.gp-settings-layout [data-toolbar-icon] {
+    stroke-width: 1.7;
+  }
+}
+@media screen and (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion='reduced']) .gx-guide .gx-guide-card {
+    --answer-time: 220ms;
+    --mark-time: 180ms;
+    & .gx-answer {
+      transition: grid-template-rows var(--answer-time) cubic-bezier(0.2, 0, 0, 1);
+    }
+    & .gx-answer-mark path:last-child {
+      transition: transform var(--mark-time) cubic-bezier(0.2, 0.65, 0.32, 1);
+    }
+  }
+}
+@media screen and (forced-colors: active) {
+  :root .gx-shell .gx-content .gx-prefs-frame .gp-rail button[aria-current],
+  :root .gx-shell .gx-content .gx-prefs-frame .gx-prefs-foot button.gp-done {
+    outline: 1px solid Highlight;
+    outline-offset: -2px;
+  }
+}

@@ -2,7 +2,7 @@
    Semantic colours (status, series, alerts) are deliberately independent. */
 @media screen {
   :root[data-palette='modern'][data-pattern='ufuk'],
-  [data-palette='modern'] [data-wall-sample='ufuk'] {
+  :is([data-palette='modern'], [data-shell-menu='theme']) [data-wall-sample='ufuk'] {
     --wall-day: url('../assets/modern/ufuk-acik.svg');
     --wall-night: url('../assets/modern/ufuk-koyu.svg');
     --wall-primary: 8 91 170;
@@ -20,7 +20,7 @@
     --wall-night-link: 237 249 255;
   }
   :root[data-palette='modern'][data-pattern='ipek'],
-  [data-palette='modern'] [data-wall-sample='ipek'] {
+  :is([data-palette='modern'], [data-shell-menu='theme']) [data-wall-sample='ipek'] {
     --wall-day: url('../assets/modern/ipek-acik.svg');
     --wall-night: url('../assets/modern/ipek-koyu.svg');
     --wall-primary: 158 57 78;
@@ -38,7 +38,7 @@
     --wall-night-link: 255 246 242;
   }
   :root[data-palette='modern'][data-pattern='kutup'],
-  [data-palette='modern'] [data-wall-sample='kutup'] {
+  :is([data-palette='modern'], [data-shell-menu='theme']) [data-wall-sample='kutup'] {
     --wall-day: url('../assets/modern/kutup-acik.svg');
     --wall-night: url('../assets/modern/kutup-koyu.svg');
     --wall-primary: 0 107 92;
@@ -56,7 +56,7 @@
     --wall-night-link: 237 253 250;
   }
   :root[data-palette='modern'][data-pattern='yorunge'],
-  [data-palette='modern'] [data-wall-sample='yorunge'] {
+  :is([data-palette='modern'], [data-shell-menu='theme']) [data-wall-sample='yorunge'] {
     --wall-day: url('../assets/modern/yorunge-acik.svg');
     --wall-night: url('../assets/modern/yorunge-koyu.svg');
     --wall-primary: 102 64 164;
@@ -74,7 +74,7 @@
     --wall-night-link: 249 244 255;
   }
   :root[data-palette='modern'][data-pattern='kanyon'],
-  [data-palette='modern'] [data-wall-sample='kanyon'] {
+  :is([data-palette='modern'], [data-shell-menu='theme']) [data-wall-sample='kanyon'] {
     --wall-day: url('../assets/modern/kanyon-acik.svg');
     --wall-night: url('../assets/modern/kanyon-koyu.svg');
     --wall-primary: 151 67 9;
@@ -92,7 +92,7 @@
     --wall-night-link: 255 247 238;
   }
   :root[data-palette='modern'][data-pattern='tepeler'],
-  [data-palette='modern'] [data-wall-sample='tepeler'] {
+  :is([data-palette='modern'], [data-shell-menu='theme']) [data-wall-sample='tepeler'] {
     --wall-day: url('../assets/tepeler-acik.svg');
     --wall-night: url('../assets/tepeler-koyu.svg');
     --wall-primary: 19 85 179;
@@ -111,7 +111,7 @@
   }
 
   :root[data-palette='modern'][data-pattern='sis'],
-  [data-palette='modern'] [data-wall-sample='sis'] {
+  :is([data-palette='modern'], [data-shell-menu='theme']) [data-wall-sample='sis'] {
     --wall-day: url('../assets/modern/sis-acik.svg');
     --wall-night: url('../assets/modern/sis-koyu.svg');
     --wall-primary: 61 98 118;
@@ -130,7 +130,7 @@
   }
 
   :root[data-palette='modern'][data-pattern='kesit'],
-  [data-palette='modern'] [data-wall-sample='kesit'] {
+  :is([data-palette='modern'], [data-shell-menu='theme']) [data-wall-sample='kesit'] {
     --wall-day: url('../assets/modern/kesit-acik.svg');
     --wall-night: url('../assets/modern/kesit-koyu.svg');
     --wall-primary: 134 83 53;
@@ -267,18 +267,6 @@
       --ui-h-bar: 2.875rem;
     }
   }
-  :root[data-palette='modern'][data-pattern] .gx-palette-shade {
-    padding-top: 12dvh;
-  }
-  :root[data-palette='modern'][data-pattern] .gx-palette-shade .gx-palette {
-    max-width: 36rem;
-  }
-  @media (min-width: 900px) {
-    :root[data-palette='modern'][data-pattern] .gx-palette-shade .gx-palette {
-      max-width: 48rem;
-    }
-  }
-
   /* Native radio group and range controls keep keyboard, touch and forced-colour support. */
   [data-palette='modern'] .gx-appearance {
     container-type: inline-size;
@@ -497,17 +485,6 @@
       box-shadow: var(--gx-reflection), var(--ui-sheet-shadow);
       -webkit-backdrop-filter: var(--gx-card-filter);
       backdrop-filter: var(--gx-card-filter);
-    }
-    :root[data-palette='modern'][data-pattern] .gx-bar-actions > button[data-testid='new-menu'] {
-      background: var(--gx-choice);
-      box-shadow: var(--ui-tint-rim);
-      color: rgb(var(--wall-link));
-      filter: none;
-    }
-    :root[data-palette='modern'][data-pattern]
-      .gx-bar-actions
-      > button[data-testid='new-menu']:is(:hover, [aria-expanded='true']) {
-      background-color: var(--gx-hover);
     }
     :root[data-palette='modern'][data-pattern]
       .gx-shell[data-scrolled]

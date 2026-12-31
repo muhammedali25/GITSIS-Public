@@ -1,3 +1,4 @@
+import { useCopyReceipt } from '../common/ButtonMotions.jsx'
 import { useEffect, useRef, useState } from 'react'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { IconCopy } from '../common/Icons.jsx'
@@ -9,6 +10,8 @@ import './copyButton.css'
 export default function CopyButton({ onCopy, onResult, children, iconOnly = false, ...rest }) {
   const { lang } = useLang()
   const [state, setState] = useState('idle')
+  const ref = useRef(null)
+  useCopyReceipt(ref, state)
   const pending = useRef(false)
   const reset = useRef(null)
   useEffect(
@@ -34,7 +37,7 @@ export default function CopyButton({ onCopy, onResult, children, iconOnly = fals
     }
     if (!button.isConnected) return
     setState(ok ? 'success' : 'error')
-    reset.current = setTimeout(() => setState('idle'), 1900)
+    reset.current = setTimeout(() => setState('idle'), 1550)
     onResult?.(ok)
   }
 
@@ -48,6 +51,8 @@ export default function CopyButton({ onCopy, onResult, children, iconOnly = fals
   return (
     <Button
       {...rest}
+      ref={ref}
+      data-oa9-copy=""
       onClick={copy}
       actionIcon={<IconCopy size={16} />}
       actionState={state}

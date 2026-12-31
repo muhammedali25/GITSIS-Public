@@ -3,6 +3,7 @@
 //  yardimcidir: onemli bilgi tooltip'e KONMAZ (aria-label ayri verilir).
 // ============================================================================
 import { cloneElement, useCallback, useEffect, useId, useRef, useState } from 'react'
+import { onWindowDismiss } from '../../hooks/useWindowDismiss.js'
 import { createPortal } from 'react-dom'
 import { themeTraits } from '../../utils/themeTraits.js'
 import { focusedByKey, tipClosed, tipDelay } from '../../utils/glassTips.js'
@@ -24,17 +25,28 @@ export default function Tooltip({
   const popup = useRef(null)
   const visible = open && !paused && !disabled && Boolean(label)
   useViewportPopup(visible, trigger, popup, { align: 'center', gap: 6, passThrough: true })
+  const stop = useRef(null)
   const show = (e) => {
     if (disabled || paused) return
     trigger.current = e.currentTarget
     clearTimeout(timer.current)
+    stop.current?.()
+    stop.current = onWindowDismiss(hide)
     timer.current = setTimeout(() => setOpen(true), tipDelay(delay))
   }
   const hide = useCallback(() => {
+    stop.current?.()
+    stop.current = null
     clearTimeout(timer.current)
     setOpen(false)
   }, [])
-  useEffect(() => () => clearTimeout(timer.current), [])
+  useEffect(
+    () => () => {
+      stop.current?.()
+      clearTimeout(timer.current)
+    },
+    [],
+  )
   useEffect(() => (visible ? tipClosed : undefined), [visible])
   useEffect(() => {
     if (paused || disabled || !label) hide()

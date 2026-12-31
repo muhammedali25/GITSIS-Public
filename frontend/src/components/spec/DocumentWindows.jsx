@@ -127,7 +127,13 @@ const DocumentSlot = memo(function DocumentSlot({
       field.contains(selected.anchorNode) &&
       field.contains(selected.focusNode)
     ) {
-      caret.current = { range: selected.getRangeAt(0).cloneRange() }
+      const range = selected.getRangeAt(0).cloneRange()
+      // A Range is always ordered. Remember which end held the caret as well.
+      const backward =
+        !range.collapsed &&
+        range.startContainer === selected.focusNode &&
+        range.startOffset === selected.focusOffset
+      caret.current = { range, backward }
     } else if (field && field.selectionStart != null) {
       caret.current = {
         start: field.selectionStart,
@@ -255,8 +261,13 @@ const DocumentSlot = memo(function DocumentSlot({
         const saved = caret.current
         if (saved?.range && focus.contains(saved.range.commonAncestorContainer)) {
           const selected = host.ownerDocument.getSelection()
-          selected?.removeAllRanges()
-          selected?.addRange(saved.range)
+          if (saved.backward && selected?.setBaseAndExtent) {
+            const { startContainer, startOffset, endContainer, endOffset } = saved.range
+            selected.setBaseAndExtent(endContainer, endOffset, startContainer, startOffset)
+          } else {
+            selected?.removeAllRanges()
+            selected?.addRange(saved.range)
+          }
         } else if (saved?.start != null && focus.selectionStart != null) {
           focus.setSelectionRange(saved.start, saved.end, saved.direction)
         }

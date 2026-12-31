@@ -1,3 +1,4 @@
+import { PlaneButton } from '../common/ActionScenes.jsx'
 // ============================================================================
 //  CommentsTab.jsx  —  Ana varliklar icin YENIDEN KULLANILABILIR yorum alani.
 //
@@ -185,9 +186,10 @@ export default function CommentsTab({
   onEdit,
   onDelete,
 }) {
-  const { t } = useLang()
+  const { t, lang } = useLang()
   const { currentUser, isProjectLead } = useAuth()
   const [text, setText] = useState('')
+  const [sent, setSent] = useState(0)
   const [saving, setSaving] = useState(false)
   const [formError, setFormError] = useState(null)
   const [deleteTarget, setDeleteTarget] = useState(null)
@@ -204,11 +206,12 @@ export default function CommentsTab({
   const submit = async (e) => {
     e.preventDefault()
     const clean = text.trim()
-    if (!clean) return // bos yorum gonderilemez (sunucu da reddeder)
+    if (saving || !clean) return // bos yorum gonderilemez (sunucu da reddeder)
     setSaving(true)
     setFormError(null)
     try {
       await onAdd(clean)
+      setSent((n) => n + 1)
       setText('') // basarili: alan temizlenir, liste aninda guncellenir
     } catch (err) {
       setFormError(err?.message || t('comments.addError'))
@@ -280,7 +283,10 @@ export default function CommentsTab({
         >
           <textarea
             value={text}
-            onChange={(e) => setText(e.target.value)}
+            onChange={(e) => {
+              setText(e.target.value)
+              setSent(0)
+            }}
             rows={3}
             maxLength={5000}
             disabled={saving}
@@ -295,14 +301,16 @@ export default function CommentsTab({
             </div>
           )}
           <div className="mt-2 flex justify-end">
-            <button
+            <PlaneButton
               type="submit"
+              receipt={sent}
+              sent={lang === 'en' ? 'Sent' : 'Gönderildi'}
               disabled={saving || !text.trim()}
               data-testid="comment-submit"
               className="btn-primary disabled:opacity-50"
             >
               {saving ? t('comments.adding') : t('comments.add')}
-            </button>
+            </PlaneButton>
           </div>
         </form>
       )}

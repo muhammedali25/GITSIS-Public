@@ -1,22 +1,26 @@
 import { useLang } from '../../context/LanguageContext.jsx'
 import { APP_VERSION } from '../../utils/appVersion.js'
-import { IconUser, IconChevron } from '../common/Icons.jsx'
+import ToolbarIcon from './ToolbarIcon.jsx'
 import { Menu } from '../ui/index.js'
 
-export default function AccountMenu({ user, items, admin = false }) {
+export default function AccountMenu({ user, items, roleLabel, admin = false }) {
   const { t } = useLang()
   const name = user?.name || user?.username
   return (
     <Menu
+      panelWidth={288}
+      panelName="account"
       label={[t('shell.userMenu'), name].filter(Boolean).join(' · ')}
       tooltip={false}
       header={
-        <span className="grid gap-1">
+        <span
+          className="gx-account-id"
+          title={[name, roleLabel, user?.username].filter(Boolean).join(' · ')}
+        >
           <strong>{name}</strong>
+          {roleLabel && <span>{roleLabel}</span>}
           {admin && user?.username && <span>@{user.username}</span>}
-          <span>
-            {t('app.name')} · v{APP_VERSION}
-          </span>
+          <span>GİTSİS · v{APP_VERSION}</span>
         </span>
       }
       items={items}
@@ -24,13 +28,16 @@ export default function AccountMenu({ user, items, admin = false }) {
       buttonProps={{
         'data-testid': admin ? 'admin-user-menu' : 'user-menu',
         'data-tip': name,
-        title: name,
+        title: [name, roleLabel].filter(Boolean).join(' · '),
+        'aria-description': [roleLabel, user?.username, t('app.name') + ' · v' + APP_VERSION]
+          .filter(Boolean)
+          .join(' · '),
       }}
       trigger={
         <>
-          <IconUser size={16} />
+          <ToolbarIcon name="account" />
           <span className="gx-chrome-name">{name}</span>
-          <IconChevron size={12} className="rotate-90" />
+          <ToolbarIcon name="down" size={12} />
         </>
       }
     />

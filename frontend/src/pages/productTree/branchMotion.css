@@ -88,10 +88,6 @@
     opacity: 0.55;
   }
 }
-/* Küçük harita yokken yakınlaştırma onun yerine iner (108 px harita + 8 px ara). */
-.pt-zoom[data-low='true'] {
-  transform: translateY(116px);
-}
 .pt-minimap[aria-hidden='true'] {
   pointer-events: none;
   opacity: 0;

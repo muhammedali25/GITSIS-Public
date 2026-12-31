@@ -1,0 +1,71 @@
+/* OA-06 moves only existing SVGs. The eclipse scene and brand have their own timelines. */
+@media screen {
+  svg[data-oa6]:not(.eclipse-control *) {
+    transform-box: view-box;
+    transform-origin: 50% 50%;
+    overflow: visible;
+    & [data-oa6-part] {
+      transform-box: fill-box;
+      transform-origin: center;
+    }
+    & [data-oa6-part='page'] {
+      transform-origin: left center;
+    }
+  }
+
+  /* Preserve the status colours and hit area while giving the indicator an
+     actual graphic. Do not draw both former breakpoints' pseudo-elements. */
+  :root[data-palette] .gx-shell .gx-chrome.gx-topbar .gx-read-status {
+    &::before,
+    & .gx-read-detail::before {
+      content: none;
+    }
+    & button.gx-read-detail {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      & > svg.gx-status-dot {
+        width: 7px;
+        height: 7px;
+        flex: none;
+        color: rgb(var(--ui-ok));
+      }
+    }
+    &[data-state='wait'] button.gx-read-detail > svg.gx-status-dot {
+      color: var(--halo, rgb(var(--ui-text-3)));
+    }
+    &[data-state='error'] button.gx-read-detail > svg.gx-status-dot {
+      color: rgb(var(--ui-err));
+    }
+    @media (max-width: 1279px) {
+      & button.gx-read-detail > svg.gx-status-dot {
+        width: 8px;
+        height: 8px;
+      }
+    }
+  }
+
+  @media (forced-colors: active) {
+    :root[data-palette] .gx-chrome [data-toolbar-icon='down'] {
+      transition: none;
+    }
+  }
+}
+
+/* Only the ink of enabled shared controls follows the wall.
+   The eclipse, real status indicators and selected surfaces keep their own colours. */
+@media screen and (forced-colors: none) {
+  :root[data-palette='modern'][data-pattern]
+    .gx-shell
+    :is(.gx-topbar > .gx-bar-actions, .gx-rail-settings, .gx-rail-footer)
+    button:enabled:is(:hover, :focus-visible):not(
+      [aria-disabled='true'],
+      [aria-pressed='true'],
+      [aria-expanded='true'],
+      [aria-current='page']
+    )
+    svg[data-oa6][stroke='currentColor']:not(.eclipse-control *, .gx-status-dot, .animate-spin) {
+    color: var(--gx-rim-ink, rgb(var(--ui-accent)));
+  }
+}

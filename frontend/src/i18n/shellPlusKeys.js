@@ -55,6 +55,7 @@ export const SHELL_PLUS_STRINGS = {
     'session.locked.failed': 'Giriş yapılamadı. Parolanızı kontrol edin.',
     // 28 Yardım
     'help.menu': 'Yardım',
+    'help.resources': 'Yardım ve kaynaklar',
     'help.title': 'Yardım',
     'help.close': 'Yardımı kapat',
     'help.search': 'Yardımda ara',
@@ -216,6 +217,7 @@ export const SHELL_PLUS_STRINGS = {
     'session.locked.submit': 'Sign in again',
     'session.locked.failed': 'Could not sign in. Check your password.',
     'help.menu': 'Help',
+    'help.resources': 'Help and resources',
     'help.title': 'Help',
     'help.close': 'Close help',
     'help.search': 'Search help',

@@ -1,3 +1,4 @@
+import { Segments } from '../components/common/ButtonMotions.jsx'
 // ============================================================================
 //  ProjectSelect.jsx  —  Proje Secim / Yonetim ekrani.
 //  Girisin ardindan dogrudan Dashboard yerine bu ekran gelir.
@@ -576,7 +577,8 @@ function ProjectPicker({ auth }) {
             onChange={(event) => setSearch(event.target.value)}
           />
           {archivedCount > 0 && (
-            <div
+            <Segments
+              value={showArchived}
               className="gx-seg flex shrink-0"
               role="group"
               aria-label={t('adp.archive.viewLabel')}
@@ -598,7 +600,7 @@ function ProjectPicker({ auth }) {
               >
                 {t('adp.archive.viewArchived', { n: archivedCount })}
               </button>
-            </div>
+            </Segments>
           )}
           <Button onClick={catalog.refresh} loading={refreshing} data-icon-only="">
             <BAR_ICONS.refresh size={16} />

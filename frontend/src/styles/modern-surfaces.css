@@ -115,7 +115,9 @@
           .diagram-inline-tools,
           .gx-office-info,
           .vmg-dialog[open],
-          :is([role='dialog'], [role='listbox']):is(.bg-ui-surface, .bg-white),
+          :is([role='dialog'], [role='listbox']):is(.bg-ui-surface, .bg-white):not(
+              :where(.gx-palette)
+            ),
           :is(.fixed, .absolute):is(.bg-ui-surface, .bg-white):is(
               .shadow-e2,
               .shadow-e3,

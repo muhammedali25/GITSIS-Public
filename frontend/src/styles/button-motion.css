@@ -1,0 +1,183 @@
+/* Action feedback. Interactive boxes never take part in the motion. */
+.oa9-save,
+.oa9-hold {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+.oa9-hold {
+  touch-action: manipulation;
+  -webkit-touch-callout: none;
+  user-select: none;
+}
+.oa9-fill {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: currentColor;
+  opacity: 0.15;
+  transform-origin: left;
+  transform: scaleX(0);
+}
+.oa9-hold .oa9-fill {
+  background: rgb(var(--ui-accent));
+  opacity: 0.28;
+}
+.oa9-save[data-save-state='pending'] .oa9-fill {
+  transform: scaleX(0.94);
+}
+.oa9-result,
+.oa9-receipt {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.oa9-receipt {
+  width: 16px;
+  height: 16px;
+}
+.oa9-receipt-label {
+  display: inline-grid;
+  place-items: center;
+}
+.oa9-receipt-label > span {
+  grid-area: 1 / 1;
+}
+.oa9-receipt-label > [aria-hidden='true'] {
+  visibility: hidden;
+}
+.oa9-spinner {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+}
+.oa9-save[data-save-state='error'] .oa9-receipt {
+  color: rgb(var(--ui-err));
+}
+button[data-oa9-copy] .gx-action-mark[data-state='success'] > svg {
+  animation: none !important;
+}
+button[data-oa9-copy] .gx-copy-label > span {
+  transition-property: opacity !important;
+}
+button[data-oa9-copy] .gx-copy-label > [aria-hidden='false'] {
+  transition-delay: 0s !important;
+}
+
+/* The painted button leaves with the page. A single inert impression
+   finishes at its original coordinates, without a second hit target. */
+[data-oa9-print] {
+  opacity: 0 !important;
+}
+.oa9-impression,
+.oa9-flight {
+  position: fixed;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  box-sizing: border-box;
+  z-index: 2147483000;
+  pointer-events: none;
+  user-select: none;
+}
+.oa9-seal {
+  gap: 8px;
+}
+.oa9-seal > i,
+.oa9-bell > i {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  border: 2px solid var(--oa9-ring, currentColor);
+  opacity: 0;
+  pointer-events: none;
+}
+.oa9-flight {
+  left: 0;
+  top: 0;
+  width: 20px;
+  height: 20px;
+  color: var(--gx-rim-ink, rgb(var(--ui-accent)));
+}
+.oa9-tunnel {
+  overflow: hidden;
+}
+.oa9-route {
+  position: relative;
+}
+.oa9-route [data-oa9-arrow] {
+  display: inline-flex;
+  flex: none;
+  margin-inline-start: auto;
+}
+:root .oa9-route > svg.oa9-outline {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  overflow: visible;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  fill: none;
+  stroke: var(--gx-rim-ink, rgb(var(--ui-accent)));
+  stroke-width: 2;
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+}
+.oa9-route .oa9-outline rect[data-drawn] {
+  stroke-dashoffset: 0;
+}
+
+.oa9-segments {
+  position: relative;
+  isolation: isolate;
+}
+.oa9-segments > .oa9-chip {
+  position: absolute;
+  pointer-events: none;
+  top: 0;
+  left: 0;
+  flex: none;
+  z-index: -1;
+  margin: 0;
+}
+.oa9-segments > .oa9-chip {
+  transform-origin: left center;
+  background: rgb(var(--ui-surface));
+  box-shadow: 0 1px 4px #0002;
+}
+:root[data-palette='modern'] .oa9-segments > .oa9-chip {
+  background: var(--gx-choice, rgb(var(--ui-accent) / 0.19));
+  box-shadow: var(--ui-tint-rim, none);
+}
+.oa9-segments.gx-palette-tabs > .oa9-chip {
+  background: var(--search-accent, rgb(var(--ui-accent) / 0.18));
+  box-shadow: none;
+}
+:root .oa9-segments[data-gliding] > button[aria-pressed='true'] {
+  background: transparent !important;
+  box-shadow: none !important;
+}
+.oa9-bell {
+  display: inline-flex;
+  position: relative;
+  align-items: center;
+  justify-content: center;
+  transform-origin: 50% 12%;
+  border-radius: 50%;
+}
+.oa9-bell > i {
+  border-width: 1px;
+  color: rgb(var(--ui-accent));
+}
+@media (forced-colors: active) {
+  :root .oa9-segments[data-gliding] > button[aria-pressed='true'] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}

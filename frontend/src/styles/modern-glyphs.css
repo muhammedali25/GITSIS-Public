@@ -110,7 +110,7 @@
     &[data-icon-action='moon'] > path {
       animation: mg-sway calc(470ms / var(--mg-rate)) ease-in-out;
     }
-    &[data-icon-action='plus'] > line {
+    &[data-icon-action='plus'] > :is(line, path) {
       animation: mg-plus calc(420ms / var(--mg-rate)) var(--mg-spring);
     }
     &[data-icon-action='close'] > line {
