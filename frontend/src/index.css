@@ -764,34 +764,43 @@
   text-decoration: none;
 }
 
-/* Canli kalite ipuclari (CSS Custom Highlight API; DOM'a dokunmaz) */
-::highlight(qa-blocking) {
+/* Canli kalite ipuclari (CSS Custom Highlight API; DOM'a dokunmaz). Kapsam yazim alani:
+   kapsamsiz ::highlight her sayfadaki her ogenin bicimini bir kez daha hesaplatir. */
+.rte-editable::highlight(qa-blocking),
+.rte-editable ::highlight(qa-blocking) {
   text-decoration: underline wavy rgb(155 28 28);
   text-decoration-thickness: 1.5px;
 }
-::highlight(qa-major) {
+.rte-editable::highlight(qa-major),
+.rte-editable ::highlight(qa-major) {
   text-decoration: underline wavy rgb(180 83 9);
   text-decoration-thickness: 1.5px;
 }
-::highlight(qa-minor) {
+.rte-editable::highlight(qa-minor),
+.rte-editable ::highlight(qa-minor) {
   text-decoration: underline wavy rgb(7 82 109);
   text-decoration-thickness: 1.5px;
 }
-::highlight(qa-info) {
+.rte-editable::highlight(qa-info),
+.rte-editable ::highlight(qa-info) {
   text-decoration: underline dotted rgb(71 85 105);
   text-decoration-thickness: 1.5px;
 }
 /* Koyu temada ayni cizgiler acik tonlarla. */
-html.dark ::highlight(qa-blocking) {
+html.dark .rte-editable::highlight(qa-blocking),
+html.dark .rte-editable ::highlight(qa-blocking) {
   text-decoration-color: rgb(255 163 163);
 }
-html.dark ::highlight(qa-major) {
+html.dark .rte-editable::highlight(qa-major),
+html.dark .rte-editable ::highlight(qa-major) {
   text-decoration-color: rgb(242 199 112);
 }
-html.dark ::highlight(qa-minor) {
+html.dark .rte-editable::highlight(qa-minor),
+html.dark .rte-editable ::highlight(qa-minor) {
   text-decoration-color: rgb(134 207 238);
 }
-html.dark ::highlight(qa-info) {
+html.dark .rte-editable::highlight(qa-info),
+html.dark .rte-editable ::highlight(qa-info) {
   text-decoration-color: rgb(152 165 190);
 }
 

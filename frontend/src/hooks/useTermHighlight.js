@@ -37,13 +37,19 @@ export function supportsHighlights() {
   return typeof CSS !== 'undefined' && CSS.highlights && typeof Highlight !== 'undefined'
 }
 
-// `::highlight()` kuralı yalnız bu tarayıcı özelliği varken, bir kez eklenir (paylaşılan css dosyasına dokunmadan).
+// `::highlight()` kuralı yalnız terim vurgulanırken sayfada durur (paylaşılan css dosyasına dokunmadan):
+// kural durdukça tarayıcı sayfadaki her öğenin biçimini bir kez daha hesaplar.
 function ensureStyle() {
   if (typeof document === 'undefined' || document.getElementById('query-term-style')) return
   const el = document.createElement('style')
   el.id = 'query-term-style'
   el.textContent = `::highlight(${HIGHLIGHT_NAME}) { background-color: rgb(var(--ui-warn-bg)); color: rgb(var(--ui-warn)); text-decoration: underline; }`
   document.head.appendChild(el)
+}
+
+function clear() {
+  CSS.highlights.delete(HIGHLIGHT_NAME)
+  document.getElementById('query-term-style')?.remove()
 }
 
 function paint(root, terms) {
@@ -71,12 +77,12 @@ export default function useTermHighlight(getRoot, terms, deps = []) {
   const key = (terms || []).join('\u0001')
   useEffect(() => {
     if (!supportsHighlights()) return undefined
-    ensureStyle()
     const root = getRoot?.()
     if (!root || !key) {
-      CSS.highlights.delete(HIGHLIGHT_NAME)
+      clear()
       return undefined
     }
+    ensureStyle()
     const list = key.split('\u0001')
     let raf = 0
     const schedule = () => {
@@ -89,7 +95,7 @@ export default function useTermHighlight(getRoot, terms, deps = []) {
     return () => {
       cancelAnimationFrame(raf)
       mo.disconnect()
-      CSS.highlights.delete(HIGHLIGHT_NAME)
+      clear()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, ...deps])

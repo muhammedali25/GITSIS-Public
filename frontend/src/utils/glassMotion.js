@@ -225,18 +225,41 @@ export function useLeavingRef(ref) {
  */
 export function useFloatingBars(root, pageKey) {
   const { glass } = useThemeTraits()
+  // Sayfa değişirken ölçüler yerinde kalır: silinip yeniden yazılsaydı bütün sayfanın biçimi
+  // her geçişte baştan hesaplanırdı.
+  useLayoutEffect(() => {
+    const shell = root.current
+    if (!glass || !shell) return undefined
+    return () => {
+      document.documentElement.removeAttribute('data-dense')
+      document.documentElement.removeAttribute('data-canvas')
+      for (const name of ['data-map', 'data-behind', 'data-list', 'data-scrolled'])
+        shell.removeAttribute(name)
+      for (const name of ['--gx-topbar', '--gx-bars', '--gx-rail']) shell.style.removeProperty(name)
+    }
+  }, [glass, root])
   useLayoutEffect(() => {
     const shell = root.current
     if (!glass || !shell || typeof ResizeObserver !== 'function') return undefined
     const bars = () => shell.querySelectorAll('.gx-topbar, .gx-subnav')
     const rail = shell.querySelector('.gx-rail-slot') ?? shell.querySelector('.gx-rail')
+    const main = shell.querySelector('#main-content')
+    const write = (name, size) => {
+      const value = `${size}px`
+      if (shell.style.getPropertyValue(name) !== value) shell.style.setProperty(name, value)
+    }
+    // Önce bütün okumalar, sonra yazmalar: araya giren her okuma sayfanın tamamını yeniden hesaplatır.
     const measure = () => {
       let end = 0
       const top = shell.getBoundingClientRect().top
       for (const bar of bars()) end = Math.max(end, bar.getBoundingClientRect().bottom - top)
-      shell.style.setProperty('--gx-topbar', `${bars()[0]?.offsetHeight || 0}px`)
-      shell.style.setProperty('--gx-bars', `${Math.max(48, Math.round(end))}px`)
-      if (rail) shell.style.setProperty('--gx-rail', `${rail.offsetWidth}px`)
+      const topbar = bars()[0]?.offsetHeight || 0
+      const width = rail?.offsetWidth
+      const scrolled = !main?.hidden && (main?.scrollTop || 0) > 2
+      write('--gx-topbar', topbar)
+      write('--gx-bars', Math.max(48, Math.round(end)))
+      if (rail) write('--gx-rail', width)
+      return scrolled
     }
     const onScroll = ({ target }) => {
       if (target.id === 'main-content' || target.hasAttribute?.('data-underlap'))
@@ -244,7 +267,6 @@ export function useFloatingBars(root, pageKey) {
     }
     // Sayfanın türü bir kez belirlenir. CSS'te :has() ile aransaydı her odak değişiminde bütün
     // sayfanın biçimi yeniden hesaplanırdı.
-    const main = shell.querySelector('#main-content')
     const classify = () => {
       const has = (selector) => !main?.hidden && Boolean(main?.querySelector(selector))
       const map = has('.gx-window-map > .gx-map-page')
@@ -265,8 +287,7 @@ export function useFloatingBars(root, pageKey) {
         attributes: true,
         attributeFilter: ['data-window-backdrop'],
       })
-    measure()
-    shell.toggleAttribute('data-scrolled', !main?.hidden && (main?.scrollTop || 0) > 2)
+    shell.toggleAttribute('data-scrolled', measure())
     const sizes = new ResizeObserver(measure)
     bars().forEach((bar) => sizes.observe(bar))
     if (rail) sizes.observe(rail)
@@ -274,12 +295,7 @@ export function useFloatingBars(root, pageKey) {
     return () => {
       sizes.disconnect()
       content.disconnect()
-      document.documentElement.removeAttribute('data-dense')
-      document.documentElement.removeAttribute('data-canvas')
-      for (const name of ['data-map', 'data-behind', 'data-list']) shell.removeAttribute(name)
       shell.removeEventListener('scroll', onScroll, { capture: true })
-      shell.removeAttribute('data-scrolled')
-      for (const name of ['--gx-topbar', '--gx-bars', '--gx-rail']) shell.style.removeProperty(name)
     }
   }, [glass, root, pageKey])
 }
