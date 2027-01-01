@@ -11,7 +11,7 @@ import {
 } from '../components/common/ProjectSummaries.jsx'
 import { useApp } from '../context/AppContext.jsx'
 import { useLang } from '../context/LanguageContext.jsx'
-import { StatCard, BreakdownBar, ScoreRing } from '../components/common/StatCard.jsx'
+import { StatCard, BreakdownBar } from '../components/common/StatCard.jsx'
 import { computeCoverage, countByField } from '../utils/coverage.js'
 import useLinkMatrix from '../hooks/useLinkMatrix.js'
 import { matrixRequestBody } from '../services/linkMatrixService.js'
@@ -188,7 +188,7 @@ function DashboardDetails({ data, onNavigate, children }) {
             testId="kpi-coverage"
             explanation={{
               label: t('ov50.kpi.howFor', { name: t('dash.coverage') }),
-              description: t('ov50.kpi.definition.coverage'),
+              description: `${t('ov50.kpi.definition.coverage')} ${t('dash.coverage.note')}`,
               formula: t(
                 cov.total === 0 ? 'ov50.kpi.formula.zeroPercent' : 'ov50.kpi.formula.coverage',
                 {
@@ -204,7 +204,15 @@ function DashboardDetails({ data, onNavigate, children }) {
               value={<AnimatedNumber value={cov.score} percent />}
               sub={t('dash.coverage.sub', { covered: cov.coveredCount, total: cov.total })}
               icon={<IconShield size={18} />}
-              accent={cov.score >= 80 ? 'emerald' : cov.score >= 50 ? 'amber' : 'rose'}
+              accent={
+                cov.score >= 80
+                  ? 'emerald'
+                  : cov.score >= 50
+                    ? 'amber'
+                    : cov.score > 0
+                      ? 'rose'
+                      : 'neutral'
+              }
             />
           </KpiLink>
           <KpiLink
@@ -230,7 +238,13 @@ function DashboardDetails({ data, onNavigate, children }) {
               sub={t('dash.verified.sub', { v: ver.counts[VERIFICATION.VERIFIED], n: ver.total })}
               icon={<IconCheckCircle size={18} />}
               accent={
-                ver.verifiedScore >= 80 ? 'emerald' : ver.verifiedScore >= 50 ? 'amber' : 'rose'
+                ver.verifiedScore >= 80
+                  ? 'emerald'
+                  : ver.verifiedScore >= 50
+                    ? 'amber'
+                    : ver.verifiedScore > 0
+                      ? 'rose'
+                      : 'neutral'
               }
             />
           </KpiLink>
@@ -251,7 +265,7 @@ function DashboardDetails({ data, onNavigate, children }) {
               value={noParent === null ? '—' : <AnimatedNumber value={noParent} />}
               sub={t('dash.satisfy.sub')}
               icon={<IconLink size={18} />}
-              accent={noParent > 0 ? 'rose' : noParent === 0 ? 'emerald' : undefined}
+              accent={noParent > 0 ? 'rose' : 'neutral'}
             />
           </KpiLink>
         </div>
@@ -259,17 +273,9 @@ function DashboardDetails({ data, onNavigate, children }) {
     ),
     coverage: (
       <>
-        {/* Kapsam skoru + uyari */}
-        <div className="grid grid-cols-1 gap-x-6 gap-y-4 lg:grid-cols-3">
-          <div className="card flex flex-col items-center justify-center gap-3 p-4">
-            <div className="flex items-center gap-2 text-sm font-bold text-ui-text">
-              {t('dash.scoreTitle')}
-            </div>
-            <ScoreRing score={cov.score} />
-            <p className="text-center text-xs text-ui-text-2">{t('dash.scoreDesc')}</p>
-          </div>
-
-          <div className="card p-4 lg:col-span-2">
+        {/* Kapsam yüzdesi yalnız göstergeler kartındadır; burada eksikler listelenir. */}
+        <div className="grid grid-cols-1 gap-y-4">
+          <div className="card p-4">
             <div className="mb-4 flex items-center justify-between">
               <h3 className="flex items-center gap-2 text-sm font-bold text-ui-text">
                 {t('dash.critTitle')}
@@ -304,7 +310,7 @@ function DashboardDetails({ data, onNavigate, children }) {
                         <span className="whitespace-nowrap font-mono text-xs font-semibold text-ui-accent-soft-fg">
                           {row.cells['item.id']}
                         </span>
-                        <span className="truncate text-sm text-ui-text">
+                        <span className="min-w-0 text-sm text-ui-text [overflow-wrap:anywhere]">
                           {r ? getDisplayLabel(r).text : row.cells['item.title']}
                         </span>
                       </div>
@@ -353,7 +359,7 @@ function DashboardDetails({ data, onNavigate, children }) {
                       <span className="whitespace-nowrap font-mono text-xs font-semibold text-ui-accent-soft-fg">
                         {row.cells['item.id']}
                       </span>
-                      <span className="truncate text-sm text-ui-text">
+                      <span className="min-w-0 text-sm text-ui-text [overflow-wrap:anywhere]">
                         {r ? getDisplayLabel(r).text : row.cells['item.title']}
                       </span>
                     </div>
@@ -416,7 +422,9 @@ function DashboardDetails({ data, onNavigate, children }) {
                   <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-xs font-bold text-slate-500 dark:bg-slate-800 dark:text-ui-text-2">
                     {actionLabel(e.action, t)}
                   </span>
-                  <span className="truncate text-ui-text">{auditText(e.message, t, lang)}</span>
+                  <span className="min-w-0 text-ui-text [overflow-wrap:anywhere]">
+                    {auditText(e.message, t, lang)}
+                  </span>
                 </div>
                 <span className="shrink-0 text-xs text-ui-text-2">
                   {formatDateTime(e.createdAt)}

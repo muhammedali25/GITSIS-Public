@@ -30,9 +30,9 @@
   padding: var(--ov-pad);
 }
 .ov-dashboard .ov-widget-head h2 {
-  font-size: 0.875rem;
+  font-size: var(--ot-f14h, 0.875rem);
   line-height: 1.25rem;
-  font-weight: 700;
+  font-weight: var(--ot-w700, 700);
 }
 .ov-dashboard .ov-widget-actions {
   display: flex;

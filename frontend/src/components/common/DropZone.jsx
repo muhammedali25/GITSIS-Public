@@ -7,6 +7,7 @@
 // ============================================================================
 import EmptyState from '../ui/EmptyState.jsx'
 import { IconUpload } from './Icons.jsx'
+import Meter from '../ui/Meter.jsx'
 
 export default function DropZone({
   over = false,
@@ -47,12 +48,13 @@ export default function DropZone({
         />
       )}
       {progress != null && (
-        <div className="absolute inset-x-4 bottom-1 h-1 overflow-hidden rounded-full bg-ui-surface-3">
-          <div
-            className="h-full rounded-full bg-ui-accent motion-safe:transition-all"
-            style={{ width: `${progress}%` }}
-          />
-        </div>
+        <Meter
+          role="progressbar"
+          label={typeof title === 'string' ? title : undefined}
+          value={progress}
+          className="absolute inset-x-4 bottom-1 h-1 bg-ui-surface-3"
+          fill="bg-ui-accent motion-safe:transition-all"
+        />
       )}
     </div>
   )

@@ -258,7 +258,7 @@ function CycleRuns({ cycleId, canManage, canExecute, canImport, onBack, onOpenDe
                           visibleCodeAction(
                             r.code,
                             lang,
-                            en ? 'Copy Test Code' : 'Test Kodunu Kopyala',
+                            en ? 'Copy test code' : 'Test kodunu kopyala',
                           ),
                         ]}
                       />
@@ -291,7 +291,7 @@ function CycleRuns({ cycleId, canManage, canExecute, canImport, onBack, onOpenDe
               {formatDateTime(info.latestRun.executedAt)} · {info.latestRun.executedByName || '—'}
             </p>
             <p>
-              {en ? 'Test Version' : 'Test Sürümü'} · {info.latestRun.testVersion ?? '—'}
+              {en ? 'Test version' : 'Test sürümü'} · {info.latestRun.testVersion ?? '—'}
             </p>
             {info.latestRun.build && (
               <p>

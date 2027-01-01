@@ -1,14 +1,14 @@
 import { useLang } from '../../../context/LanguageContext.jsx'
 
 const names = {
-  body: ['Ana İçerik', 'Main Content'],
+  body: ['Ana içerik', 'Main content'],
   title: ['Doküman adı', 'Document title'],
   cover: ['Kapak', 'Cover'],
   approval: ['Onay', 'Approval'],
   revision: ['Revizyon', 'Revisions'],
-  index: ['İçindekiler ve Listeler', 'Contents and Lists'],
-  header: ['Üst ve Alt Bilgi', 'Headers and Footers'],
-  uncertain: ['İncelenecek', 'Needs Review'],
+  index: ['İçindekiler ve listeler', 'Contents and lists'],
+  header: ['Üst ve alt bilgi', 'Headers and footers'],
+  uncertain: ['İncelenecek', 'Needs review'],
 }
 
 function nameOf(kind, en) {
@@ -49,7 +49,7 @@ export default function FrontMatterNotice({
       className="mx-4 my-2 rounded-lg border border-ui-line bg-ui-surface-2 px-3 py-2 text-xs text-ui-text-2"
     >
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <strong className="text-ui-text">{en ? 'Source Sections' : 'Kaynak Bölümleri'}</strong>
+        <strong className="text-ui-text">{en ? 'Source sections' : 'Kaynak bölümleri'}</strong>
         {toggle && groups.has('body') && (
           <button
             type="button"
@@ -57,7 +57,7 @@ export default function FrontMatterNotice({
             disabled={disabled}
             className="ui-focus rounded-md border border-ui-line bg-ui-surface px-2 py-1 font-semibold text-ui-accent"
           >
-            {en ? 'Select Body Only' : 'Yalnızca Ana İçeriği Seç'}
+            {en ? 'Select body only' : 'Yalnızca ana içeriği seç'}
           </button>
         )}
         {Object.keys(names).map((kind) => {
@@ -96,7 +96,7 @@ export default function FrontMatterNotice({
       )}
       <details className="mt-1">
         <summary className="w-fit cursor-pointer font-medium text-ui-accent">
-          {en ? 'How Are Sections Handled?' : 'Bölümler Nasıl Aktarılır?'}
+          {en ? 'How are sections handled?' : 'Bölümler nasıl aktarılır?'}
         </summary>
         <p className="mt-1">
           {en

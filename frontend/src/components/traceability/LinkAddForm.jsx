@@ -8,7 +8,9 @@ import { getDisplayLabel, recordSearchText } from '../../utils/format.js'
 import { foldLoose } from '../../utils/search.js'
 import { ruleSentence } from '../../utils/ruleSentence.js'
 import LinkRationaleField from '../links/LinkRationaleField.jsx'
-import { IconLink, IconPlus } from '../common/Icons.jsx'
+import { IconPlus } from '../common/Icons.jsx'
+import OutcomeIcon from '../ui/OutcomeIcon.jsx'
+import useOutcomeSignal from '../ui/useOutcomeSignal.js'
 
 /** Sonuç listesinde bir kerede çizilen en çok kayıt (büyük projelerde arama ile daraltılır). */
 const RESULT_LIMIT = 50
@@ -131,6 +133,8 @@ export default function LinkAddForm({
   onUnlink,
   // Önceden seçili bağ türü (seçenek anahtarı, ör. 'satisfies-up' | 'verified-by').
   initialTypeKey = '',
+  // useOutcomeSignal() sonucu: kayıttan sonra form yeniden kurulursa sahibi tutar.
+  outcome = null,
 }) {
   const { t } = useLang()
   // Oturum bağlamı yoksa (yalıtılmış kullanım) ön-süzgeç uygulanmaz; sunucu aynı kuralları denetler.
@@ -148,6 +152,8 @@ export default function LinkAddForm({
   const [check, setCheck] = useState(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const ownOutcome = useOutcomeSignal()
+  const [linked, fireLinked] = outcome || ownOutcome
   // D1: isteğe bağlı bağ gerekçesi (sunucu sınırı LINK_RATIONALE_MAX).
   const [rationale, setRationale] = useState('')
   // Geç gelen check-link yanıtı güncel seçimi ezmesin.
@@ -160,6 +166,7 @@ export default function LinkAddForm({
     setUndoBusy(true)
     try {
       await onUnlink(done.id, t('ec.link.undoReason'))
+      fireLinked(false)
       setDone((d) => d && { ...d, undone: true, error: '' })
     } catch (err) {
       setDone((d) => d && { ...d, error: err?.message || t('form.saveError') })
@@ -302,6 +309,7 @@ export default function LinkAddForm({
     setBusy(true)
     try {
       const created = await onLink(body)
+      fireLinked()
       if (created?.treeParentSet) {
         // Depolama yonu: fromId = UST (karsilanan), toId = alt (karsilayan).
         const parent = endpoints.get(body.fromId)?.node
@@ -369,6 +377,7 @@ export default function LinkAddForm({
         data-testid="link-add-search"
         className="input w-full min-w-0 !py-1.5 text-sm"
         aria-label={t('linkadd.search')}
+        data-ot-arama=""
         placeholder={t('linkadd.searchHint')}
         value={query}
         onChange={(e) => {
@@ -464,7 +473,7 @@ export default function LinkAddForm({
           disabled={busy || !selected || forbidden || denied}
           className="btn-primary disabled:opacity-50"
         >
-          <IconLink size={16} /> {t('link.linkBtn')}
+          <OutcomeIcon an="bag" signal={linked} /> {t('link.linkBtn')}
         </button>
       </div>
     </form>

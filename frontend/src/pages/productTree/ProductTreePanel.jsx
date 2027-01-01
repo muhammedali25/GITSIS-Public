@@ -4,6 +4,7 @@
 //  aynı yerde. Yazma yetkisi yoksa yalnız okunur.
 // ============================================================================
 import { useEffect, useRef, useState } from 'react'
+import { sure } from '../../utils/motionTempo.js'
 import { Link, useMatch } from 'react-router-dom'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { DocStatusBadge } from '../../components/spec/specBadges.jsx'
@@ -16,7 +17,7 @@ import {
   VocabBadge,
 } from '../../components/ui/index.js'
 import SidePanel from '../../components/ui/SidePanel.jsx'
-import { IconLink, IconMore, IconPlus, IconUnlink } from '../../components/common/Icons.jsx'
+import { IconMore, IconPlus, IconUnlink } from '../../components/common/Icons.jsx'
 import { emitNotice } from '../../utils/notify.js'
 import { errorText } from '../../utils/errors.js'
 import { projectPath, specDocumentPath } from '../../utils/routes.js'
@@ -24,6 +25,7 @@ import ProductItemDialog from './ProductItemDialog.jsx'
 import { statusKey } from './ProductTreeNode.jsx'
 import { DOCUMENT_MIME, MAX_TREE_DEPTH, hasDocumentDrag, quiet } from './listMoves.js'
 import '../../styles/motion-product-tree-panel.css'
+import OutcomeIcon from '../../components/ui/OutcomeIcon.jsx'
 
 // Yerinde düzenleme: tıkla → alan; Enter kaydeder, Esc vazgeçer; kaydederken kilitli; hata satır içi.
 function InlineField({
@@ -195,7 +197,7 @@ function ItemPanel({
 
   useEffect(() => {
     if (!popId) return undefined
-    const timer = setTimeout(() => setPopId(null), 700)
+    const timer = setTimeout(() => setPopId(null), sure(700))
     return () => clearTimeout(timer)
   }, [popId])
 
@@ -352,7 +354,7 @@ function ItemPanel({
             action={
               canEdit && (
                 <Button size="sm" variant="ghost" onClick={() => onRequestLinkDocs?.(item.id)}>
-                  <IconLink size={14} />
+                  <OutcomeIcon key={item.id} an="bag" state={docIds.length > 0} size={14} />
                   {t('ptp.docs.link')}
                 </Button>
               )
@@ -451,7 +453,12 @@ function ItemPanel({
                   variant="ghost"
                   onClick={() => onRequestLinkRequirements(item.id)}
                 >
-                  <IconLink size={14} />
+                  <OutcomeIcon
+                    key={item.id}
+                    an="bag"
+                    state={(item.requirementCount ?? 0) > 0}
+                    size={14}
+                  />
                   {t('ptp.reqs.link')}
                 </Button>
               )

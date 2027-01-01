@@ -29,13 +29,15 @@
 //  (navItem.fieldFilter) de secenek kalmaz — ikisinde de filtre gereksizdir.
 // ============================================================================
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
-import { IconSearch, IconFilter, IconChevron } from './Icons.jsx'
+import { IconSearch, IconChevron } from './Icons.jsx'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { UNASSIGNED } from '../../hooks/useEntityFilters.js'
 import MultiSelect from './MultiSelect.jsx'
 import { personnelName } from '../../utils/format.js'
 import { labelLang } from '../../utils/lang.js'
 import { normalizeField } from '../../utils/valueLabels.js'
+import OutcomeIcon from '../ui/OutcomeIcon.jsx'
+import useViewportPopup from '../../hooks/useViewportPopup.js'
 
 export default function FilterBar({
   filters,
@@ -56,6 +58,8 @@ export default function FilterBar({
   const panelId = useId()
   const panelRef = useRef(null)
   const toggleRef = useRef(null)
+  const popup = useRef(null)
+  useViewportPopup(open, toggleRef, popup, { gap: 8, below: true })
   const closeAndFocus = useCallback(() => {
     setOpen(false)
     toggleRef.current?.focus()
@@ -161,6 +165,7 @@ export default function FilterBar({
           type="search"
           aria-label={t('filt.searchPh')}
           className="input !py-1.5 pl-9 text-sm"
+          data-ot-arama=""
           placeholder={t('filt.searchPh')}
           value={filters.q}
           onChange={(e) => onSet('q', e.target.value)}
@@ -180,7 +185,7 @@ export default function FilterBar({
           data-icon-only=""
           className={`btn-secondary !py-1.5 text-sm ${open ? 'ring-2 ring-brand-400' : ''}`}
         >
-          <IconFilter size={16} />
+          <OutcomeIcon an="suzgec" state={activeCount > 0} className="ot-an--noktasiz" />
           {t('filt.button')}
           {activeCount > 0 && (
             <span
@@ -195,11 +200,12 @@ export default function FilterBar({
 
         {open && (
           <div
+            ref={popup}
             id={panelId}
             data-testid="filter-panel"
             role="group"
             aria-label={t('filt.button')}
-            className="absolute right-0 z-30 mt-2 max-h-[70vh] w-[min(22rem,calc(100vw-2rem))] overflow-y-auto rounded-xl border border-slate-200 bg-white p-3 shadow-xl dark:border-slate-700 dark:bg-slate-900"
+            className="fixed z-30 w-[min(22rem,calc(100vw-2rem))] overflow-y-auto rounded-xl border border-slate-200 bg-white p-3 shadow-xl dark:border-slate-700 dark:bg-slate-900"
           >
             <div className="space-y-3">
               {types?.length > 1 &&

@@ -4,7 +4,7 @@
   :root .gx-shell .gx-content .gx-prefs-frame.gp-settings-layout {
     --prefs-ink: var(--gx-rim-ink, rgb(var(--ui-accent-soft-fg)));
     & .gx-prefs-head nav {
-      font-weight: 550;
+      font-weight: var(--ot-w550, 550);
     }
     & .gx-prefs-head nav span {
       overflow-wrap: anywhere;
@@ -216,7 +216,7 @@
             min-width: 0;
           }
           & h3 {
-            font-size: 0.875rem;
+            font-size: var(--ot-f14h, 0.875rem);
             line-height: 1.25rem;
             font-weight: 600;
             letter-spacing: normal;
@@ -347,7 +347,7 @@
         padding: 0 12px;
         min-height: 48px;
         font:
-          600 0.875rem/1.25rem 'Segoe UI',
+          600 var(--ot-f14, 0.875rem)/1.25rem 'Segoe UI',
           system-ui,
           sans-serif;
         color: inherit;
@@ -384,7 +384,7 @@
         & p {
           margin: 0;
           padding: 0 12px 12px;
-          font-size: 0.875rem;
+          font-size: var(--ot-f14, 0.875rem);
           line-height: 1.25rem;
           overflow-wrap: anywhere;
         }
@@ -402,7 +402,7 @@
         border-radius: 14px;
         background: rgb(var(--ui-text) / 0.035);
         font:
-          600 0.875rem/1.25rem 'Segoe UI',
+          600 var(--ot-f14, 0.875rem)/1.25rem 'Segoe UI',
           system-ui,
           sans-serif;
         text-align: left;
@@ -426,7 +426,7 @@
           align-items: baseline;
           gap: 12px;
           padding-block: 12px;
-          font-size: 0.875rem;
+          font-size: var(--ot-f14, 0.875rem);
           line-height: 1.25rem;
           overflow-wrap: anywhere;
           & + div {
@@ -446,8 +446,8 @@
       }
       & .gx-extra-results h3,
       & [data-testid='help-status-vocab'] h3 {
-        font-size: 0.875rem;
-        font-weight: 650;
+        font-size: var(--ot-f14h, 0.875rem);
+        font-weight: var(--ot-w650, 650);
         line-height: 1.25rem;
       }
     }

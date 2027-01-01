@@ -3,7 +3,7 @@
 //  uygulamanin ortak Modal'i (odak tuzagi, ESC, iade) uzerinde onay ve tek
 //  satirlik metin istemi. `busy` iken kapatma engellenir.
 // ============================================================================
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import Dialog from '../ui/Dialog.jsx'
 import { useLang } from '../../context/LanguageContext.jsx'
 
@@ -22,6 +22,18 @@ export function ConfirmModal({
   hideCancel = false,
 }) {
   const { t } = useLang()
+  // `onConfirm` söz döndürürse iş bitene dek ikinci tıklama gönderilmez (`busy` verilmese de).
+  const running = useRef(false)
+  const confirm = (event) => {
+    if (running.current) return
+    const result = onConfirm?.(event)
+    if (typeof result?.then !== 'function') return
+    running.current = true
+    const release = () => {
+      running.current = false
+    }
+    result.then(release, release)
+  }
   return (
     <Dialog
       persistent
@@ -32,7 +44,7 @@ export function ConfirmModal({
       primaryAction={
         <button
           type="button"
-          onClick={onConfirm}
+          onClick={confirm}
           disabled={busy || confirmDisabled}
           className={tone === 'danger' ? 'btn-danger' : 'btn-primary'}
           data-testid="confirm-ok"

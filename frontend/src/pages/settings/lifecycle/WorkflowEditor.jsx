@@ -310,6 +310,17 @@ export default function WorkflowEditor({
             {t('wf.edit.addState')}
           </Button>
         </div>
+        {/* Her durumda aynı olan açıklama bölümde bir kez yazılır. */}
+        {draft.states.length > 0 && (
+          <div className="mb-2 text-[12px] text-ui-text-3">
+            <p id="wf-state-required-hint">
+              {t('wf.edit.stateRequired')}: {t('wf.edit.stateRequiredHint')}
+            </p>
+            <p id="wf-state-editroles-hint">
+              {t('wf.edit.stateEditRoles')}: {t('wf.edit.stateEditRolesHint')}
+            </p>
+          </div>
+        )}
         <Err errors={errors} path="states" />
         <ul className="space-y-2">
           {draft.states.map((s, i) => {
@@ -450,7 +461,10 @@ export default function WorkflowEditor({
                     className="mt-2 grid gap-2 md:grid-cols-2"
                     data-testid={`wf-state-rules-${i}`}
                   >
-                    <fieldset className="rounded border border-dashed border-ui-line p-2">
+                    <fieldset
+                      className="rounded border border-dashed border-ui-line p-2"
+                      aria-describedby="wf-state-required-hint"
+                    >
                       <legend className={SMALL}>{t('wf.edit.stateRequired')}</legend>
                       <div className="flex flex-wrap gap-x-3 gap-y-0.5">
                         {fieldChoices.map((f) => (
@@ -468,11 +482,11 @@ export default function WorkflowEditor({
                           </Check>
                         ))}
                       </div>
-                      <span className="text-[12px] text-ui-text-3">
-                        {t('wf.edit.stateRequiredHint')}
-                      </span>
                     </fieldset>
-                    <fieldset className="rounded border border-dashed border-ui-line p-2">
+                    <fieldset
+                      className="rounded border border-dashed border-ui-line p-2"
+                      aria-describedby="wf-state-editroles-hint"
+                    >
                       <legend className={SMALL}>{t('wf.edit.stateEditRoles')}</legend>
                       <div className="flex flex-wrap gap-x-3 gap-y-0.5">
                         {selectableRoles(roles, s.editRoles).map((r) => (
@@ -490,9 +504,6 @@ export default function WorkflowEditor({
                         {(!roles || roles.length === 0) &&
                           (s.editRoles || []).map((k) => <Badge key={k}>{k}</Badge>)}
                       </div>
-                      <span className="text-[12px] text-ui-text-3">
-                        {t('wf.edit.stateEditRolesHint')}
-                      </span>
                     </fieldset>
                   </div>
                 )}
@@ -553,6 +564,11 @@ export default function WorkflowEditor({
           </Button>
         </div>
         <p className="mb-2 text-[12px] text-ui-text-3">{t('wf.edit.transitionsHint')}</p>
+        {draft.transitions.length > 0 && (
+          <p id="wf-tr-roles-hint" className="mb-2 text-[12px] text-ui-text-3">
+            {t('wf.edit.roles')}: {t('wf.edit.rolesHint')}
+          </p>
+        )}
         <Err errors={errors} path="transitions" />
         <ul className="space-y-2">
           {draft.transitions.map((x, i) => (
@@ -632,7 +648,7 @@ export default function WorkflowEditor({
                 </div>
                 <Err errors={errors} path={`transitions[${i}].from`} />
               </div>
-              <div className="mt-2">
+              <div className="mt-2" role="group" aria-describedby="wf-tr-roles-hint">
                 <span className={SMALL}>{t('wf.edit.roles')}</span>
                 <div className="flex flex-wrap gap-x-4 gap-y-1">
                   {selectableRoles(roles, x.roles).map((r) => (
@@ -647,7 +663,6 @@ export default function WorkflowEditor({
                   ))}
                   {(!roles || roles.length === 0) && x.roles.map((k) => <Badge key={k}>{k}</Badge>)}
                 </div>
-                <span className="text-[12px] text-ui-text-3">{t('wf.edit.rolesHint')}</span>
                 <Err errors={errors} path={`transitions[${i}].roles`} />
               </div>
               <div className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-1">

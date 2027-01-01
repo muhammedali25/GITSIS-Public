@@ -408,11 +408,7 @@ export default function OverviewWorkspace({
         </HeadActions>
       )}
       {!analysis && canPreview && ready && preview === overview.data && (
-        <section
-          className="card grid gap-3 p-4"
-          aria-label={t('ov50.report.action')}
-          data-demo-report=""
-        >
+        <section className="card grid gap-3 p-4" aria-label={t('ov50.report.action')}>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="text-base font-semibold">
@@ -429,7 +425,6 @@ export default function OverviewWorkspace({
               <button
                 type="button"
                 className="btn-primary"
-                data-demo-print=""
                 disabled={exporting}
                 onClick={() => {
                   if (exporting) return

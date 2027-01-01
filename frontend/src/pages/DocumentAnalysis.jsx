@@ -729,7 +729,13 @@ export default function DocumentAnalysis() {
                 sub={t('doc.stat.qualityScore')}
                 icon={<IconShield size={18} />}
                 accent={
-                  summary.avgScore >= 75 ? 'emerald' : summary.avgScore >= 50 ? 'amber' : 'rose'
+                  summary.avgScore >= 75
+                    ? 'emerald'
+                    : summary.avgScore >= 50
+                      ? 'amber'
+                      : summary.avgScore > 0
+                        ? 'rose'
+                        : 'neutral'
                 }
               />
               <StatCard
@@ -737,14 +743,20 @@ export default function DocumentAnalysis() {
                 value={formatPercent(summary.measurablePct)}
                 sub={t('doc.stat.measurableSub', { m: summary.measurable, e: summary.extracted })}
                 icon={<IconCheck size={18} />}
-                accent={summary.measurablePct >= 50 ? 'emerald' : 'amber'}
+                accent={
+                  summary.measurablePct >= 50
+                    ? 'emerald'
+                    : summary.measurablePct > 0
+                      ? 'amber'
+                      : 'neutral'
+                }
               />
               <StatCard
                 label={t('doc.stat.vague')}
                 value={summary.vague + summary.weak}
                 sub={t('doc.stat.vagueSub', { v: summary.vague, w: summary.weak })}
                 icon={<IconAlert size={18} />}
-                accent={summary.vague + summary.weak > 0 ? 'rose' : 'emerald'}
+                accent={summary.vague + summary.weak > 0 ? 'rose' : 'neutral'}
               />
             </div>
           )}

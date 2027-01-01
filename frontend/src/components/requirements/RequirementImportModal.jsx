@@ -58,6 +58,7 @@ import {
   targetsForType,
   typesForDocument,
 } from '../../utils/importPlacement.js'
+import SearchSelect from '../common/SearchSelect.jsx'
 
 // Tablo olmayan belge (Word, PDF, tarama, düz metin) bu sihirbazda işlenmez: mevcut müşteri belgesi
 // içe alma akışına (madde ayıklama + OCR) devredilir. Sunucu yolu değişmez.
@@ -65,7 +66,7 @@ const SHEET_RE = /\.(xlsx?|csv)$/i
 const DOC_RE = /\.(pdf|docx|txt|md|png|jpe?g|tiff?)$/i
 const ACCEPT = '.xls,.xlsx,.csv,.pdf,.docx,.txt,.md,.png,.jpg,.jpeg,.tif,.tiff'
 
-const CORE = ['ignore', 'code', 'title', 'description', 'field', 'parent', 'method']
+const CORE = ['ignore', 'code', 'title', 'description', 'field', 'type', 'parent', 'method']
 const PAGE = 50
 const TITLE_MAX = 300
 const SKIP_REASONS = ['error', 'heading', 'duplicate', 'unselected']
@@ -670,7 +671,7 @@ export default function RequirementImportModal({
               {canPlace && (
                 <label className="label">
                   {t('imp.document')}
-                  <select
+                  <SearchSelect
                     aria-label={t('imp.document')}
                     className="input"
                     data-testid="imp-destination"
@@ -691,7 +692,7 @@ export default function RequirementImportModal({
                       </option>
                     ))}
                     <option value="none">{t('imp.noDocument')}</option>
-                  </select>
+                  </SearchSelect>
                 </label>
               )}
               {pages.length > 1 && (

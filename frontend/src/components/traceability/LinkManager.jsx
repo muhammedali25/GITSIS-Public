@@ -8,6 +8,7 @@ import { LINK_TYPE } from '../../utils/constants.js'
 import useDataModel from '../../hooks/useDataModel.js'
 import { buildLinkOptions } from '../../utils/linkOptions.js'
 import useCheckedLinkPairs from './useCheckedLinkPairs.js'
+import useOutcomeSignal from '../ui/useOutcomeSignal.js'
 import { IconUnlink } from '../common/Icons.jsx'
 import { TestVerificationBadge } from '../common/Badge.jsx'
 import { getDisplayLabel } from '../../utils/format.js'
@@ -32,6 +33,7 @@ export default function LinkManager({
 }) {
   const { requirements, testCases, glossary, links, link, unlink, projectId } = useApp()
   const { t, lang } = useLang()
+  const outcome = useOutcomeSignal()
   const { model } = useDataModel()
   const { canUnlink, requestUnlink, dialogs, reset } = useUnlinkLink()
 
@@ -162,6 +164,7 @@ export default function LinkManager({
       <LinkAddForm
         key={`${projectId}:${subject.id}:${initialKind}:${access}`}
         initialTypeKey={initialKind}
+        outcome={outcome}
         onUnlink={unlink}
         pending={Boolean(projectId && (!current || current.error))}
         options={initiationOptions}
@@ -220,7 +223,7 @@ export default function LinkManager({
                         <span className="shrink-0 font-mono text-xs font-bold text-brand-600 dark:text-brand-400">
                           {node.text_id}
                         </span>
-                        <span className="min-w-0 flex-1 truncate text-sm text-slate-700 dark:text-slate-200">
+                        <span className="min-w-0 flex-1 [overflow-wrap:anywhere] text-sm text-slate-700 dark:text-slate-200">
                           {getDisplayLabel(node).text}
                         </span>
                         {sec.showStatus && node.status && <TestVerificationBadge tc={node} t={t} />}

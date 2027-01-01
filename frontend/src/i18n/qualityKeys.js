@@ -8,7 +8,7 @@
 // ============================================================================
 const ROWS = [
   // --- Düzenleyici: araç çubuğu -------------------------------------------------------------------
-  ['rte.cancel', 'İptal', 'Cancel'],
+  ['rte.cancel', 'Vazgeç', 'Cancel'],
   ['rte.loading', 'Yükleniyor…', 'Loading…'],
   ['rte.strike', 'Üstü çizili', 'Strikethrough'],
   ['rte.sub', 'Alt simge', 'Subscript'],
@@ -26,7 +26,7 @@ const ROWS = [
   ['rte.link', 'Dış bağlantı', 'External link'],
   ['rte.ref.item', 'Öğeye atıf (#KOD)', 'Reference an item (#CODE)'],
   ['rte.ref.doc', 'Doküman / bölüm atfı', 'Document / section reference'],
-  ['rte.image', 'Dosya Kütüphanesi’nden görsel ekle', 'Insert image (from the file library)'],
+  ['rte.image', 'Dosya kütüphanesi’nden görsel ekle', 'Insert image (from the file library)'],
   // --- Düzenleyici: tablo ---------------------------------------------------------------------------
   ['rte.table.insert', 'Tablo ekle', 'Insert table'],
   ['rte.table.rows', 'Satır', 'Rows'],
@@ -208,9 +208,9 @@ const ROWS = [
     'Test kabul ölçütü uyuşmuyor',
     'Conflicting test acceptance criterion',
   ],
-  ['qa.units.title', 'Birim Eşleştirme', 'Unit comparison'],
+  ['qa.units.title', 'Birim eşleştirme', 'Unit comparison'],
   ['qa.units.required', 'Gereksinim', 'Requirement'],
-  ['qa.units.expected', 'Beklenen Sonuç', 'Expected result'],
+  ['qa.units.expected', 'Beklenen sonuç', 'Expected result'],
   ['qa.units.step', '{step}. Adım', 'Step {step}'],
   ['qa.units.convertButton', 'Aynı birime çevir', 'Convert units'],
   ['qa.units.resetButton', 'İlk değerler', 'Original values'],
@@ -316,7 +316,7 @@ const ROWS = [
   ['qa.job.title', 'Toplu çözümleme', 'Bulk analysis'],
   ['qa.job.run', 'Kaliteyi çözümle', 'Analyse quality'],
   ['qa.job.force', 'Hepsini yeniden çözümle', 'Re-analyse everything'],
-  ['qa.job.cancel', 'İptal et', 'Cancel'],
+  ['qa.job.cancel', 'Vazgeç', 'Cancel'],
   ['qa.job.failed', 'Çözümleme başarısız oldu.', 'The analysis failed.'],
   ['qa.job.pairs', '{n} yakın kopya çifti', '{n} near-duplicate pairs'],
   [
@@ -796,7 +796,7 @@ const ROWS = [
   ],
   ['qa.open.more', '+{n} bulgu daha', '+{n} more'],
   ['qa.open.moreItems', '+{n} madde daha', 'More items: +{n}'],
-  ['qa.open.link', 'Kalite bölümünde aç', 'Open in the Quality section'],
+  ['qa.open.link', 'Kalite bölümünde aç', 'Open in the quality section'],
   ['qa.fixed.one', 'Düzeltildi: {rule}.', 'Fixed: {rule}.'],
   ['qa.fixed.many', '{n} yazım önerisi tamamlandı.', '{n} writing suggestions resolved.'],
   [

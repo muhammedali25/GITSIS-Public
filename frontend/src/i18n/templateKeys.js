@@ -60,9 +60,9 @@ const ROWS = [
   ],
 
   // --- Sayfa adları -----------------------------------------------------------------------------
-  ['tpl.cap.nav', 'Yakalama Kuralları', 'Capture Rules'],
-  ['tpl.reimp.nav', 'Dosyadan Güncelle', 'Update from File'],
-  ['tpl.rt.nav', 'Word Gidiş-Dönüş', 'Word Round Trip'],
+  ['tpl.cap.nav', 'Yakalama kuralları', 'Capture rules'],
+  ['tpl.reimp.nav', 'Dosyadan güncelle', 'Update from file'],
+  ['tpl.rt.nav', 'Word Gidiş-Dönüş', 'Word round trip'],
 
   // --- Ortak ------------------------------------------------------------------------------------
   ['tpl.file.pick', 'Dosya seç', 'Choose file'],
@@ -205,23 +205,23 @@ const ROWS = [
   ],
   [
     'tpl.err.CHANGE_REQUEST_REQUIRED',
-    'İmzalı baseline içindeki öğe: değiştirmek için onaylı bir Değişiklik Talebi gerekir.',
-    'Item inside a signed baseline: a change needs an approved Change Request.',
+    'İmzalı baseline içindeki öğe: değiştirmek için onaylı bir değişiklik talebi gerekir.',
+    'Item inside a signed baseline: a change needs an approved change request.',
   ],
   [
     'tpl.err.CHANGE_REQUEST_SCOPE',
-    'Madde seçilen Değişiklik Talebinin kapsamında değil (talep sorumlusu kapsamı genişletebilir).',
-    'The item is outside the selected Change Request scope (the request owner can extend it).',
+    'Madde seçilen değişiklik talebinin kapsamında değil (talep sorumlusu kapsamı genişletebilir).',
+    'The item is outside the selected change request scope (the request owner can extend it).',
   ],
   [
     'tpl.err.CHANGE_REQUEST_NOT_IMPLEMENTABLE',
-    'Seçilen Değişiklik Talebi uygulanabilir durumda değil (onaylı ya da uygulamada olmalı).',
-    'The selected Change Request is not implementable (it must be approved or in implementation).',
+    'Seçilen değişiklik talebi uygulanabilir durumda değil (onaylı ya da uygulamada olmalı).',
+    'The selected change request is not implementable (it must be approved or in implementation).',
   ],
   [
     'tpl.err.CHANGE_REQUEST_NOT_FOUND',
-    'Seçilen Değişiklik Talebi bulunamadı.',
-    'The selected Change Request was not found.',
+    'Seçilen değişiklik talebi bulunamadı.',
+    'The selected change request was not found.',
   ],
   [
     'tpl.err.MISSING_NOT_IN_PREVIEW',
@@ -690,7 +690,7 @@ const ROWS = [
   ['tpl.col.clearance', 'Gizlilik', 'Clearance'],
   ['tpl.col.version', 'Sürüm', 'Version'],
   ['tpl.col.method', 'Doğrulama yöntemi', 'Verification method'],
-  ['tpl.col.partNo', 'Parça No', 'Part No'],
+  ['tpl.col.partNo', 'Parça no', 'Part no'],
   ['tpl.col.field', 'Konu alanı', 'Subject field'],
   ['tpl.col.tests', 'Doğrulayan testler', 'Verifying tests'],
   ['tpl.col.up', 'Üst gereksinimler', 'Parent requirements'],
@@ -745,7 +745,7 @@ const ROWS = [
   ['tpl.prof.logoNone', 'Logo yok', 'No logo'],
   [
     'tpl.prof.logoHint',
-    'Dosya Kütüphanesi’nden bir PNG veya JPEG seçin.',
+    'Dosya kütüphanesi’nden bir PNG veya JPEG seçin.',
     'Chosen from the PNG / JPEG files in the file library.',
   ],
   [
@@ -787,7 +787,7 @@ const ROWS = [
   ['tpl.export.default', 'Word', 'Word'],
   [
     'tpl.export.unbound',
-    'Bu doküman için kurumsal şablon seçilmemiş. Kapak Bilgileri’nden seçebilirsiniz.',
+    'Bu doküman için kurumsal şablon seçilmemiş. Kapak bilgileri’nden seçebilirsiniz.',
     'No corporate template is selected for this document. You can choose one in Cover details.',
   ],
   ['tpl.export.html', 'PDF için yazdırma görünümü', 'Print view for PDF'],
@@ -933,7 +933,7 @@ const ROWS = [
   ],
   [
     'tpl.err.TDK28_INVALID',
-    'Kapak Bilgileri’nde TDK 28 ayarlarını, proje kodunu ve varsa KE kodunu kontrol edin.',
+    'Kapak bilgileri’nde TDK 28 ayarlarını, proje kodunu ve varsa KE kodunu kontrol edin.',
     'Check the TDK 28 settings, project code and any CI code in Cover details.',
   ],
   [
@@ -943,12 +943,12 @@ const ROWS = [
   ],
   [
     'tpl.err.TDK28_CONFLICT',
-    'Bu TDK 28 numarası kullanımda. Dokümanı yenileyip tekrar deneyin.',
+    'Bu TDK 28 numarası kullanımda. Dokümanı yenileyip yeniden deneyin.',
     'This TDK 28 number is in use. Refresh the document and try again.',
   ],
   [
     'tpl.err.tdk38Period',
-    'Kapak Bilgileri’nde dönem başlangıç ve bitiş tarihlerini kaydedip tekrar indirin.',
+    'Kapak bilgileri’nde dönem başlangıç ve bitiş tarihlerini kaydedip tekrar indirin.',
     'Save the start and end dates in Cover details, then download again.',
   ],
   [
@@ -1100,7 +1100,7 @@ const ROWS = [
   ['tpl.cap.attach.pick', 'Müşteri dokümanı seçin', 'Select a customer document'],
   ['tpl.cap.attach.do', 'Bağla', 'Attach'],
   ['tpl.cap.attach.remove', 'Bağlantıyı kaldır', 'Detach'],
-  ['tpl.cap.remove', '{name} kuralını sil', 'Remove the {name} rule'],
+  ['tpl.cap.remove', '{name} kuralını sil', 'Delete the {name} rule'],
 
   // --- Yakalama kuralları: düzenleyici -----------------------------------------------------------------
   ['tpl.cap.sec.clause', 'Madde numarası', 'Clause numbering'],
@@ -1434,7 +1434,7 @@ const ROWS = [
   ['tpl.result.impact.items', 'Etkilenen öğeler ({n})', 'Affected items ({n})'],
   ['tpl.result.impact.depth', 'derinlik {n}', 'depth {n}'],
   ['tpl.result.impact.open', 'Etki analizini aç', 'Open impact analysis'],
-  ['tpl.result.cr.title', 'Taslak değişiklik talebi açıldı', 'Draft Change Request opened'],
+  ['tpl.result.cr.title', 'Taslak değişiklik talebi açıldı', 'Draft change request opened'],
   [
     'tpl.result.cr.body',
     '{code} · {n} hedef. Talep taslaktır; analize göndermek için açın.',
@@ -1610,8 +1610,8 @@ const ROWS = [
   ['tpl.reimp.res.batch', 'Toplu iş kimliği', 'Batch id'],
   [
     'tpl.reimp.res.batchHint',
-    'Değişiklik Geçmişi’nde [toplu:kimlik] yazarak bu işlemi süzebilirsiniz.',
-    'In the Change History, filter this operation by typing [toplu:id].',
+    'Değişiklik geçmişi’nde [toplu:kimlik] yazarak bu işlemi süzebilirsiniz.',
+    'In the Change history, filter this operation by typing [toplu:id].',
   ],
   [
     'tpl.reimp.res.blocked',
@@ -1639,12 +1639,12 @@ const ROWS = [
   [
     'tpl.reimp.cr.title',
     '{n} satır değişiklik talebi gerektiriyor',
-    '{n} rows need a Change Request',
+    '{n} rows need a change request',
   ],
   [
     'tpl.reimp.cr.hint',
-    'İmzalı baseline içindeki ya da talebin kapsamı dışındaki öğeler yalnız onaylı bir Değişiklik Talebiyle değişir. Önizlemeye dönün, uygulama kutusundan talebi seçin ve yeniden uygulayın; sunucu satırları o talebe bağlı yazar.',
-    'Items inside a signed baseline or outside the request scope change only under an approved Change Request. Go back to the preview, pick the request in the apply box and apply again; the server writes the rows under that request.',
+    'İmzalı baseline içindeki ya da talebin kapsamı dışındaki öğeler yalnız onaylı bir değişiklik talebiyle değişir. Önizlemeye dönün, uygulama kutusundan talebi seçin ve yeniden uygulayın; sunucu satırları o talebe bağlı yazar.',
+    'Items inside a signed baseline or outside the request scope change only under an approved change request. Go back to the preview, pick the request in the apply box and apply again; the server writes the rows under that request.',
   ],
   ['tpl.reimp.cr.run', 'Önizlemeye dön ve talep seç', 'Back to the preview to pick a request'],
 
@@ -1717,7 +1717,7 @@ const ROWS = [
   ['tpl.rt.live', 'Güncel veri', 'Live data'],
   ['tpl.rt.export.run', "Word'e aktar", 'Export to Word'],
   ['tpl.rt.exported', '{file} indirildi.', '{file} downloaded.'],
-  ['tpl.rt.import.title', 'Dönen Dosyayı İçe Aktar', 'Import the returned file'],
+  ['tpl.rt.import.title', 'Dönen dosyayı içe aktar', 'Import the returned file'],
   [
     'tpl.rt.import.drop',
     'Dönen Word dosyasını buraya bırakın ya da seçin',

@@ -143,7 +143,7 @@ const messages = {
   ],
   size: [
     'İçerik işleme sınırını aşıyor. Dosyayı bölüp yeniden deneyin.',
-    'Content exceeds the processing limit. Split the file and retry.',
+    'Content exceeds the processing limit. Split the file and try again.',
   ],
   layout: [
     'Resmin konumu, boyutu veya kırpması kaynakla farklılık gösterebilir.',
@@ -223,7 +223,7 @@ const messages = {
     'Some content was not saved. Review the conflicts and source file.',
   ],
   report: ['Aktarım raporunu indir (JSON)', 'Download transfer report (JSON)'],
-  map: ['Doküman Haritası’na git', 'Open document map'],
+  map: ['Doküman haritası’na git', 'Open document map'],
   links: ['Bağlantı kur', 'Create links'],
   found: ['Kaynakta geçen numarayı kullan · {number}', 'Use number found in source · {number}'],
   mode: ['Hedefe nasıl işlenecek?', 'How should the target be updated?'],
@@ -239,7 +239,7 @@ const messages = {
     'Hedef yüklenemedi. Erişiminizi kontrol edip yeniden deneyin.',
     'Could not load the target. Check your access and try again.',
   ],
-  retry: ['Yeniden dene', 'Retry'],
+  retry: ['Yeniden dene', 'Try again'],
   loading: ['Başlıklar alınıyor…', 'Loading headings…'],
   appendDone: ['Seçili içerikler dokümana eklendi.', 'Selected content was appended.'],
   tests: ['Test maddesi', 'Test item'],

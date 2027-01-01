@@ -200,7 +200,7 @@ function ResultRow({ r, doc, onOpen, showProject, onFilter, t }) {
             },
             RESULT_TYPES.includes(r.type) && {
               key: 'type',
-              label: en ? `Show Only This Type · ${type}` : `Yalnız Bu Türü Göster · ${type}`,
+              label: en ? `Show only this type · ${type}` : `Yalnız bu türü göster · ${type}`,
               onSelect: () => onFilter({ types: [r.type] }),
             },
             r.status &&
@@ -428,6 +428,7 @@ function ProjectSearch({ projectId }) {
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             aria-label={t('nav2.search.input')}
+            data-ot-arama=""
             placeholder={t('nav2.search.placeholder')}
             data-testid="search-input"
             className="!h-[--ui-h-bar] min-w-0 flex-1"

@@ -82,13 +82,13 @@
   flex-wrap: nowrap;
 }
 .gp-dialog h2 {
-  font-size: 17px;
-  font-weight: 700;
+  font-size: var(--ot-f17h, 17px);
+  font-weight: var(--ot-w700, 700);
   letter-spacing: -0.02em;
   margin: 0 auto 0 0;
 }
 .gp-line strong {
-  font-size: 14px;
+  font-size: var(--ot-f14h, 14px);
   letter-spacing: -0.01em;
 }
 .gp-line > span,
@@ -327,7 +327,7 @@
 }
 .gp-range label,
 .gp-range output {
-  font-weight: 650;
+  font-weight: var(--ot-w650, 650);
   font-size: 13px;
 }
 .gp-range output {
@@ -353,7 +353,7 @@
 }
 .gp-settings [data-glass-preview] strong {
   justify-content: center;
-  font-size: 14px;
+  font-size: var(--ot-f14h, 14px);
 }
 .gp-section .gp-optics + p {
   margin-top: 8px;
@@ -500,59 +500,7 @@
   }
 }
 
-/* Eksen keeps the normal application layout, with Pusula's blue-grey surfaces. */
 @media screen {
-  :root[data-palette='axis'] {
-    --ui-bg: 238 242 246;
-    --ui-shell: 233 239 245;
-    --ui-surface: 252 253 255;
-    --ui-surface-2: 233 239 245;
-    --ui-surface-3: 224 236 255;
-    --ui-pop: 255 255 255;
-    --ui-pop-base: 255 255 255;
-    --ui-well: 233 239 245;
-    --ui-text: 22 37 55;
-    --ui-text-2: 52 75 98;
-    --ui-text-3: 80 102 123;
-    --ui-line: 214 224 234;
-    --ui-field: 146 168 188;
-    --ui-accent: 24 92 200;
-    --ui-accent-2: 18 78 169;
-    --ui-accent-press: 18 78 169;
-    --ui-accent-soft: 224 236 255;
-    --ui-accent-soft-fg: 20 78 171;
-    --ui-accent-fg: 255 255 255;
-    --ui-focus: 24 92 200;
-    --ui-tint: linear-gradient(110deg, #185cc8, #124ea9);
-    --ui-tint-fg: 255 255 255;
-  }
-  :root.dark[data-palette='axis'] {
-    --ui-bg: 20 27 37;
-    --ui-shell: 24 34 48;
-    --ui-surface: 32 42 56;
-    --ui-surface-2: 38 50 68;
-    --ui-surface-3: 43 67 98;
-    --ui-pop: 38 50 68;
-    --ui-pop-base: 38 50 68;
-    --ui-well: 24 34 48;
-    --ui-text: 236 241 248;
-    --ui-text-2: 195 208 223;
-    --ui-text-3: 169 187 207;
-    --ui-line: 57 74 94;
-    --ui-field: 100 125 149;
-    --ui-accent: 130 181 255;
-    --ui-accent-2: 164 202 255;
-    --ui-accent-press: 164 202 255;
-    --ui-accent-soft: 43 67 98;
-    --ui-accent-soft-fg: 166 206 255;
-    --ui-accent-fg: 16 29 50;
-    --ui-focus: 166 206 255;
-    --ui-tint: linear-gradient(110deg, #82b5ff, #a4caff);
-    --ui-tint-fg: 16 29 50;
-  }
-  :root[data-palette='axis'] .card {
-    border-radius: 12px;
-  }
   :root[data-palette='modern']
     :is(.gp-account, .gx-content, .gx-admin)
     .gx-page-bar:not(.gx-editor-bar, .gx-inspection-bar)
@@ -575,8 +523,8 @@
     :is(.gp-account, .gx-content, .gx-admin)
     .gx-page-bar:not(.gx-editor-bar, .gx-inspection-bar)
     :is(h1, h2):not(.sr-only) {
-    font-size: clamp(1.25rem, 1rem + 0.45vw, 1.5rem);
-    font-weight: 630;
+    font-size: var(--ot-title-size, clamp(1.25rem, 1rem + 0.45vw, 1.5rem));
+    font-weight: var(--ot-wt, 630);
     line-height: 1.25;
     letter-spacing: -0.025em;
     overflow-wrap: anywhere;
@@ -589,7 +537,7 @@
   gap: 12px;
   min-width: 0;
   color: rgb(var(--ui-text));
-  font-size: 0.875rem;
+  font-size: var(--ot-f14, 0.875rem);
   --gp-line: rgb(var(--ui-text)/0.15);
   --gp-hover: rgb(var(--ui-text)/0.065);
   --gp-accent: rgb(var(--ui-accent));
@@ -634,7 +582,7 @@
   color: inherit;
   font: inherit;
   line-height: 1.3;
-  font-weight: 550;
+  font-weight: var(--ot-w550, 550);
   cursor: pointer;
   padding: 8px 12px;
   border: 0;
@@ -648,7 +596,7 @@
 .gp-settings-layout .gp-rail button[aria-current] {
   background-color: rgb(var(--ui-accent) / 0.18);
   color: rgb(var(--ui-text));
-  font-weight: 650;
+  font-weight: var(--ot-w650, 650);
 }
 .gp-settings-layout :is(input, button, [tabindex]):focus-visible {
   outline: 2px solid rgb(var(--ui-focus));
@@ -670,7 +618,7 @@
 }
 .gp-settings-content .gp-body,
 .gp-admin-appearance .gp-body {
-  font-size: 0.875rem;
+  font-size: var(--ot-f14, 0.875rem);
 }
 .gp-settings-content .gp-settings,
 .gp-admin-appearance .gp-settings {
@@ -703,7 +651,7 @@
   padding: 12px var(--gp-pad);
 }
 .gp-dialog[data-live='false'] > header h2 {
-  font-size: clamp(20px, 1rem + 0.45vw, 24px);
+  font-size: var(--ot-title-size, clamp(20px, 1rem + 0.45vw, 24px));
   letter-spacing: -0.025em;
 }
 .gp-dialog[data-live='false'] > footer {
@@ -721,8 +669,8 @@
 .gp-settings-content .gp-line strong,
 .gp-admin-appearance .gp-line strong,
 .gp-motion > strong {
-  font-size: 1rem;
-  font-weight: 650;
+  font-size: var(--ot-f16h, 1rem);
+  font-weight: var(--ot-w650, 650);
 }
 .gp-section p,
 .gp-range > span {
@@ -733,7 +681,7 @@
   margin-top: 3px;
 }
 .gp-settings .gp-families {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   margin-top: 15px;
   gap: 12px;
 }
@@ -747,22 +695,6 @@
   height: clamp(68px, 8cqi, 96px);
   gap: 7px;
   padding: 8px;
-}
-.gp-settings .gp-family[data-axis='true'] .gp-scene {
-  background: #eef2f6;
-  color: #185cc8;
-  border: 1px solid #92a8bc;
-}
-.gp-family[data-axis='true'] :is(.gp-sidebar, .gp-chart) {
-  background: #fcfdff;
-}
-.dark .gp-settings .gp-family[data-axis='true'] .gp-scene {
-  background: #141b25;
-  color: #82b5ff;
-  border-color: #394a5e;
-}
-.dark .gp-family[data-axis='true'] :is(.gp-sidebar, .gp-chart) {
-  background: #202a38;
 }
 .gp-settings .gp-family[data-modern='true'] .gp-scene {
   border: 1px solid var(--gp-line);
@@ -779,7 +711,7 @@
   gap: 12px;
 }
 [data-palette='modern'] .gp-settings .gx-pattern {
-  border-radius: 16px;
+  border-radius: var(--ot-kose-ic);
   padding: 8px;
   background: rgb(var(--ui-surface) / 0.18);
   display: grid;
@@ -804,11 +736,11 @@
   aspect-ratio: 4/1;
   min-height: 0;
   width: 100%;
-  border-radius: 10px;
+  border-radius: var(--ot-kose-kucuk);
 }
 [data-palette='modern'] .gp-settings .gx-pattern-caption {
-  font-size: 0.875rem;
-  font-weight: 550;
+  font-size: var(--ot-f14, 0.875rem);
+  font-weight: var(--ot-w550, 550);
   padding: 0 4px;
   justify-content: start;
   gap: 8px;
@@ -827,7 +759,7 @@
   line-height: 1.3;
 }
 .gp-settings[data-live='false'] .gp-range :is(label, output) {
-  font-size: 0.875rem;
+  font-size: var(--ot-f14, 0.875rem);
 }
 .gp-settings[data-live='false'] .gp-ranges {
   gap: 1rem clamp(1rem, 3cqi, 2rem);
@@ -872,7 +804,7 @@
   gap: 8px;
 }
 .gp-settings .gp-optics [data-glass-preview] strong {
-  font-size: 1rem;
+  font-size: var(--ot-f16h, 1rem);
 }
 .gp-motion .gp-motion-line {
   margin-top: 12px;
@@ -965,6 +897,7 @@
   }
   .gp-settings .gp-range input[type='range']:focus-visible {
     outline-offset: -2px;
+    border-radius: 999px;
   }
   .gp-settings .gp-range input[type='range']::-webkit-slider-thumb {
     appearance: none;
@@ -1039,7 +972,7 @@
   [data-palette='modern'] .gp-settings .gx-pattern {
     gap: 4px;
     padding: 4px;
-    border-radius: 12px;
+    border-radius: var(--ot-kose-ic);
   }
   [data-palette='modern'] .gp-settings .gx-pattern-caption {
     font-size: 13px;
@@ -1080,7 +1013,7 @@
     --gp-pad: 8px;
   }
   .gp-dialog[data-live='false'] > header h2 {
-    font-size: 18px;
+    font-size: var(--ot-f18h, 18px);
   }
 }
 

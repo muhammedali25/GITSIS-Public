@@ -180,6 +180,7 @@ export default function ProjectConstellation({ data, title, onNavigate }) {
             className="input min-w-0 flex-1"
             value={query}
             aria-label={en ? 'Search documents' : 'Doküman ara'}
+            data-ot-arama=""
             placeholder={en ? 'Search documents' : 'Doküman ara'}
             onChange={(event) => {
               setQuery(event.target.value)
@@ -227,7 +228,7 @@ export default function ProjectConstellation({ data, title, onNavigate }) {
               ))}
               {active.products.size > 0 && (
                 <p>
-                  {en ? 'Shared product' : 'Ortak Ürün'} ·{' '}
+                  {en ? 'Shared product' : 'Ortak ürün'} ·{' '}
                   {[...active.products.values()].slice(0, 3).join(', ')}
                 </p>
               )}
@@ -261,7 +262,7 @@ export default function ProjectConstellation({ data, title, onNavigate }) {
                 focus(active.doc)
               }}
             >
-              {en ? 'Set as Center' : 'Merkeze Al'}
+              {en ? 'Set as center' : 'Merkeze al'}
             </button>
           )}
           {center && (

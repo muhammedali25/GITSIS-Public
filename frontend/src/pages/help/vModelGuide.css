@@ -16,7 +16,7 @@
 .vmg {
   --guide-line: rgb(var(--ui-line));
   color: rgb(var(--ui-text));
-  font-size: 14px;
+  font-size: var(--ot-f14, 14px);
   isolation: isolate;
   max-width: 1540px;
   border: 1px solid var(--guide-line);
@@ -33,15 +33,15 @@
 }
 .vmg h2,
 .vmg h3 {
-  font-weight: 740;
+  font-weight: var(--ot-w740, 740);
   letter-spacing: -0.025em;
   line-height: 1.25;
 }
 .vmg h2 {
-  font-size: 16px;
+  font-size: var(--ot-f16, 16px);
 }
 .vmg h3 {
-  font-size: 18px;
+  font-size: var(--ot-f18, 18px);
 }
 .vmg p {
   color: rgb(var(--ui-text-2));
@@ -72,7 +72,7 @@
 .vmg button,
 .vmg-text {
   font-size: 13px;
-  font-weight: 640;
+  font-weight: var(--ot-w640, 640);
 }
 .vmg button:focus-visible,
 .vmg-text:focus-visible {
@@ -251,7 +251,7 @@
 .vmg-kicker {
   color: rgb(var(--ui-accent-soft-fg));
   font-size: 13px;
-  font-weight: 680;
+  font-weight: var(--ot-w680, 680);
   margin-bottom: 6px;
 }
 .vmg-info p {

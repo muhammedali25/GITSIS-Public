@@ -65,21 +65,26 @@ export default function OverviewIntro({ data, scope = 'project', onNavigate }) {
         <h3 className="text-sm font-bold text-ui-text">{t('ov50.intro.priorities')}</h3>
         {ranked.length > 0 && (
           <ol className="mt-2 divide-y divide-ui-line">
-            {ranked.map(({ key, count, target }) => (
-              <li key={key}>
-                <button
-                  type="button"
-                  onClick={() => onNavigate(...target)}
-                  className="ov-row flex min-h-10 w-full items-center justify-between gap-2 text-start text-sm"
-                >
-                  <span>{t(`ov50.intro.${key}`)}</span>{' '}
-                  <span className="flex items-center gap-2 font-semibold tabular-nums">
-                    {formatCount(count)}{' '}
-                    <IconChevron size={14} className={ROW_ARROW} aria-hidden="true" />
-                  </span>
-                </button>
-              </li>
-            ))}
+            {ranked.map(({ key, count, target }) => {
+              // Onay sürecindeki sayı yandaki özet cümlesinde yazılıdır.
+              const repeated =
+                key === 'review' && count === counts.inReview && 'inReview' in metrics
+              return (
+                <li key={key}>
+                  <button
+                    type="button"
+                    onClick={() => onNavigate(...target)}
+                    className="ov-row flex min-h-10 w-full items-center justify-between gap-2 text-start text-sm"
+                  >
+                    <span>{t(`ov50.intro.${key}`)}</span>{' '}
+                    <span className="flex items-center gap-2 font-semibold tabular-nums">
+                      {!repeated && <>{formatCount(count)} </>}
+                      <IconChevron size={14} className={ROW_ARROW} aria-hidden="true" />
+                    </span>
+                  </button>
+                </li>
+              )
+            })}
           </ol>
         )}
         {(partial || ranked.length === 0) && (

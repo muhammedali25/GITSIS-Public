@@ -80,7 +80,10 @@ export function SummaryTile({
 }) {
   const body = (
     <>
-      <span className={`text-xl font-bold tabular-nums leading-none ${TILE_TONE[tone]}`}>
+      {/* 0 değeri renk taşımaz. */}
+      <span
+        className={`text-xl font-bold tabular-nums leading-none ${TILE_TONE[value === 0 ? 'neutral' : tone]}`}
+      >
         {value}
       </span>
       <span className="mt-1 text-[11px] font-semibold leading-tight text-ui-text-3">{label}</span>

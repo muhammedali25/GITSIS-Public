@@ -66,7 +66,7 @@ export const REVIEW_STRINGS = {
     'review.thread.resolutionNote': 'Çözüm gerekçesi (isteğe bağlı)',
     'review.thread.reopen': 'Yeniden aç',
     'review.thread.resolvedBy': '{name} çözdü · {at}',
-    'review.nodeHistory': 'Önceki Satır Yorumları',
+    'review.nodeHistory': 'Önceki satır yorumları',
     'review.resolvedAt': 'Çözüldü · {at}',
     'review.reopenedAt': 'Yeniden açıldı · {at}',
     'review.thread.reopenedBy': '{name} yeniden açtı · {at}',
@@ -520,7 +520,7 @@ export const REVIEW_STRINGS = {
     'review.notif.markRead': 'Okundu',
     'review.notif.markUnread': 'Okunmadı',
     'review.notif.unread': 'Okunmamış',
-    'review.notif.seeAll': 'Tüm bildirimler',
+    'review.notif.seeAll': 'Tümünü gör',
     'review.notif.more': 'Daha fazla yükle',
     'review.notif.filter.all': 'Tümü',
     'review.notif.filter.unread': 'Okunmamış',
@@ -572,7 +572,7 @@ export const REVIEW_STRINGS = {
     'review.inbox.findingsToDisposition.empty': 'Karara bağlanacak bulgu yok',
     'review.inbox.findingsToVerify': 'Doğrulayacağım bulgularım',
     'review.inbox.findingsToVerify.empty': 'Doğrulamanızı bekleyen bulgu yok',
-    'review.inbox.projectAccessRequests': 'Proje Erişim Talepleri',
+    'review.inbox.projectAccessRequests': 'Proje erişim talepleri',
     'review.inbox.projectAccessRequests.empty': 'Bekleyen proje erişim talebi yok',
     'review.access.pending': 'Karar bekliyor',
     'review.access.limited':
@@ -580,7 +580,7 @@ export const REVIEW_STRINGS = {
     'review.access.outsidePage':
       'Bu projenin taleplerini görmek için projeyi açıp İşlerim’e gidin.',
     'review.access.review': 'İncele',
-    'review.access.title': 'Proje Erişim Talebini İncele',
+    'review.access.title': 'Proje erişim talebini incele',
     'review.access.reason': 'Talep gerekçesi',
     'review.access.noReason': 'Gerekçe belirtilmedi.',
     'review.access.role': 'Rol',
@@ -670,7 +670,7 @@ export const REVIEW_STRINGS = {
       'Kampanyada adı geçen gözden geçiren olarak maddeleri işaretler, bulgu açar ve karar verir.',
   },
   en: {
-    'review.nav.campaigns': 'Review Campaigns',
+    'review.nav.campaigns': 'Review campaigns',
     'review.nav.notifications': 'Notifications',
     'review.back': 'Campaigns',
     'review.you': 'you',
@@ -724,7 +724,7 @@ export const REVIEW_STRINGS = {
     'review.thread.resolutionNote': 'Resolution reason (optional)',
     'review.thread.reopen': 'Reopen',
     'review.thread.resolvedBy': 'Resolved by {name} · {at}',
-    'review.nodeHistory': 'Earlier Row Comments',
+    'review.nodeHistory': 'Earlier row comments',
     'review.resolvedAt': 'Resolved · {at}',
     'review.reopenedAt': 'Reopened · {at}',
     'review.thread.reopenedBy': 'Reopened by {name} · {at}',
@@ -848,8 +848,9 @@ export const REVIEW_STRINGS = {
     'review.err.ITEM_APPROVAL_LOCKED':
       'The record is approved and locked. The project manager must unlock it first.',
     'review.err.ITEM_LOCKED':
-      '{name} is editing this record (edit lock); retry when the lock is released.',
-    'review.err.VERSION_CONFLICT': 'The record changed while you were looking; refresh and retry.',
+      '{name} is editing this record (edit lock); try again when the lock is released.',
+    'review.err.VERSION_CONFLICT':
+      'The record changed while you were looking; refresh and try again.',
     'review.err.REASON_REQUIRED': 'A reason is required.',
     'review.err.PERMISSION_DENIED': 'You are not allowed to do this.',
     'review.err.INVALID_FIELD': 'The field value is invalid.',
@@ -896,7 +897,7 @@ export const REVIEW_STRINGS = {
     'review.err.NOTHING_TO_APPROVE': 'The document has nothing to approve.',
     'err.REVIEW_REQUIRED':
       'This project requires a CLOSED review before approval: the record is not covered at its current version by a closed campaign, or it has an open blocking/major finding.',
-    'review.campaign.title': 'Review Campaigns',
+    'review.campaign.title': 'Review campaigns',
     'review.campaign.sub':
       'A document or selected items is formally reviewed by role-based reviewers; findings are dispositioned and the record is kept immutable.',
     'review.campaign.new': 'New campaign',
@@ -1172,7 +1173,7 @@ export const REVIEW_STRINGS = {
     'review.notif.markRead': 'Read',
     'review.notif.markUnread': 'Unread',
     'review.notif.unread': 'Unread',
-    'review.notif.seeAll': 'All notifications',
+    'review.notif.seeAll': 'See all',
     'review.notif.more': 'Load more',
     'review.notif.filter.all': 'All',
     'review.notif.filter.unread': 'Unread',
@@ -1228,7 +1229,7 @@ export const REVIEW_STRINGS = {
     'review.access.pending': 'Awaiting decision',
     'review.access.limited':
       'Showing {shown} of {total} requests. More will appear as you review them.',
-    'review.access.outsidePage': 'Open this project and go to My Work to review its requests.',
+    'review.access.outsidePage': 'Open this project and go to My work to review its requests.',
     'review.access.review': 'Review',
     'review.access.title': 'Review project access request',
     'review.access.reason': 'Reason for requesting access',

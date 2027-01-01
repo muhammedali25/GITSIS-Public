@@ -29,7 +29,7 @@ export function LanguageProvider({ children }) {
     document.title =
       lang === 'en'
         ? 'GITSIS · Requirements Management & Traceability'
-        : 'GİTSİS · Gereksinim Yönetimi ve İzlenebilirlik'
+        : 'GİTSİS · Gereksinim yönetimi ve izlenebilirlik'
   }, [lang])
 
   // `remote: true` sunucudaki kullanici dilini uygular (madde 30); kullanici secimi olay yayar ve

@@ -1,12 +1,12 @@
 export const OVERVIEW_50_STRINGS = {
   tr: {
-    'ov50.title': 'Genel Bakış',
+    'ov50.title': 'Genel bakış',
     'ov50.scope.project': 'Proje geneli',
     'ov50.scope.mine': 'Bana ait',
-    'ov50.state.loading': 'Genel Bakış yükleniyor…',
+    'ov50.state.loading': 'Genel bakış yükleniyor…',
     'ov50.state.refreshing': 'Veriler yenileniyor…',
     'ov50.state.refreshed': 'Veriler güncellendi.',
-    'ov50.state.error': 'Genel Bakış verileri yüklenemedi.',
+    'ov50.state.error': 'Genel bakış verileri yüklenemedi.',
     'ov50.state.unavailable': 'Bu kapsamda veri kullanılamıyor.',
     'ov50.state.noHistory': 'Bu kapsam ve tarih aralığı için geçmiş veri yok.',
     'ov50.state.now': 'Güncel durum',
@@ -99,7 +99,7 @@ export const OVERVIEW_50_STRINGS = {
     'ov50.intro.orphans': 'Bağlantısız dokümanlar',
     'ov50.intro.review': 'Onay sürecindeki dokümanlar',
     'ov50.report.action': 'Proje raporu (PDF)',
-    'ov50.report.hint': 'Açılan yazdırma penceresinde hedef olarak PDF’ye Kaydet’i seçin.',
+    'ov50.report.hint': 'Açılan yazdırma penceresinde hedef olarak PDF’ye kaydet’i seçin.',
     'ov50.report.error': 'Proje raporu hazırlanamadı. Yeniden deneyin.',
     'ov50.export.markingFailed':
       'Gizlilik derecesi hesaplanamadı. Çıktı alınmadı. Yeniden deneyin.',

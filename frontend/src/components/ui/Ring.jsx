@@ -1,4 +1,5 @@
 import { motionDuration } from '../../utils/motionTempo.js'
+import { formatPercent } from '../../utils/percent.js'
 // ============================================================================
 //  Ring.jsx — küçük halka göstergesi (ilerleme / puan). Saf SVG; hareket
 //  `prefers-reduced-motion` altında kapanır (index.css .gx-draw). Anlam metinle de verilir (renk tek başına değil).
@@ -18,7 +19,7 @@ export default function Ring({
   return (
     <span
       role="img"
-      aria-label={label || `${Math.round(pct)}%`}
+      aria-label={label || formatPercent(Math.round(pct))}
       data-testid={testId}
       data-pct={Math.round(pct)}
       className="relative inline-flex shrink-0 items-center justify-center"

@@ -24,7 +24,7 @@ import {
   ToolbarActions,
 } from '../../components/ui/index.js'
 import LoadError from '../../components/common/LoadError.jsx'
-import { IconFilter, IconMore, IconPlus, IconSearch } from '../../components/common/Icons.jsx'
+import { IconMore, IconPlus, IconSearch } from '../../components/common/Icons.jsx'
 import { useProjectName } from '../../components/docmap/useProjectName.js'
 import { isTypingTarget, usePageShortcuts } from '../../components/shell/shortcuts.js'
 import { useUiPref } from '../../utils/uiPrefs.js'
@@ -47,6 +47,7 @@ import LevelNamesDialog from './LevelNamesDialog.jsx'
 import LinkRequirementsDialog from './LinkRequirementsDialog.jsx'
 import { exportTree, readLevelColors, readTreeColors } from './exportTree.js'
 import '../../styles/motion-product-tree.css'
+import OutcomeIcon from '../../components/ui/OutcomeIcon.jsx'
 
 const SEARCH_DEBOUNCE_MS = 180
 const quiet = (p) => Promise.resolve(p).catch(() => undefined)
@@ -548,7 +549,7 @@ export default function ProductTreePage({ treeReturn } = {}) {
       ? [
           ...['up', 'down'].map((dir) => {
             const target = adjacent(dir)
-            const [tr, en] = dir === 'up' ? ['Yukarı Taşı', 'Move Up'] : ['Aşağı Taşı', 'Move Down']
+            const [tr, en] = dir === 'up' ? ['Yukarı taşı', 'Move up'] : ['Aşağı taşı', 'Move down']
             return {
               key: 'move-' + dir,
               testId: 'pt-move-' + dir,
@@ -793,6 +794,7 @@ export default function ProductTreePage({ treeReturn } = {}) {
                 goMatch(e.shiftKey ? -1 : 1)
               }
             }}
+            data-ot-arama=""
             placeholder={t('pt.search.placeholder')}
             aria-label={t('pt.search.label')}
             data-testid="pt-search"
@@ -860,7 +862,7 @@ export default function ProductTreePage({ treeReturn } = {}) {
             {filterable &&
               (glyphs ? (
                 <IconButton label={partCopy.label} className="relative" {...filterProps}>
-                  <IconFilter size={16} />
+                  <OutcomeIcon an="suzgec" state={Boolean(mainOnly)} className="ot-an--noktasiz" />
                   {mainOnly && (
                     <span
                       aria-hidden="true"
@@ -875,7 +877,7 @@ export default function ProductTreePage({ treeReturn } = {}) {
                   title={partCopy.help}
                   {...filterProps}
                 >
-                  <IconFilter size={14} />
+                  <OutcomeIcon an="suzgec" state={Boolean(mainOnly)} size={14} />
                   {partCopy.label}
                 </Button>
               ))}

@@ -105,7 +105,7 @@ export default function ReferencesPanel({ projectId, entityType, id, version }) 
                 <RefLink href={referenceHref(projectId, r, app)} navigate={navigate}>
                   {r.code}
                 </RefLink>
-                <span className="min-w-0 truncate text-ui-text">{r.title}</span>
+                <span className="min-w-0 [overflow-wrap:anywhere] text-ui-text">{r.title}</span>
                 <Badge tone="neutral">{t(`rich.refs.source.${r.sourceType}`)}</Badge>
               </li>
             ))}
@@ -136,7 +136,7 @@ export default function ReferencesPanel({ projectId, entityType, id, version }) 
                 <RefLink href={referenceHref(projectId, r, app)} navigate={navigate}>
                   {r.code}
                 </RefLink>
-                <span className="min-w-0 truncate text-ui-text">{r.title}</span>
+                <span className="min-w-0 [overflow-wrap:anywhere] text-ui-text">{r.title}</span>
               </li>
             ))}
           </ul>

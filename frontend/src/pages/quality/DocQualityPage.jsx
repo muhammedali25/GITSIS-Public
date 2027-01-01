@@ -61,6 +61,7 @@ import EnTerm from '../../components/common/EnTerm.jsx'
 import ContextActions, { actionTarget } from '../../components/ui/ContextActions.jsx'
 import { visibleCodeAction } from '../../components/verification/visibleCodeAction.js'
 import { windowTitle } from '../../utils/uiHeading.js'
+import Meter from '../../components/ui/Meter.jsx'
 
 const PAGE = 50
 const NO_FINDINGS = { total: null, findings: [], stale: 0 }
@@ -181,7 +182,8 @@ function ProjectQuality() {
   )
 
   const [summary, setSummary] = useState(null)
-  const [trend, setTrend] = useState(null)
+  // undefined: henüz yükleniyor
+  const [trend, setTrend] = useState(undefined)
   const [findings, setFindings] = useState(NO_FINDINGS)
   const [filters, setFilters] = useState({ ruleId: '', severity: '', status: 'open' })
   const [offset, setOffset] = useState(0)
@@ -396,19 +398,13 @@ function ProjectQuality() {
               </Button>
             )}
           </div>
-          <div
-            className="mt-1.5 h-2 overflow-hidden rounded-full bg-ui-surface-3"
+          <Meter
             role="progressbar"
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={job.state === 'done' ? 100 : jobApi.percent}
-            aria-label={t('qa.job.title')}
-          >
-            <div
-              className={`h-full ${job.state === 'failed' ? 'bg-ui-err' : 'bg-ui-accent'}`}
-              style={{ width: `${job.state === 'done' ? 100 : jobApi.percent}%` }}
-            />
-          </div>
+            label={t('qa.job.title')}
+            value={job.state === 'done' ? 100 : jobApi.percent}
+            className="mt-1.5 h-2 bg-ui-surface-3"
+            fill={job.state === 'failed' ? 'bg-ui-err' : 'bg-ui-accent'}
+          />
         </section>
       )}
       {jobApi.error && jobApi.error.code === 'QUALITY_JOB_RUNNING' && (
@@ -513,7 +509,11 @@ function ProjectQuality() {
                 <EnTerm text={t('qa.trend.title')} />
               </h2>
               {docId ? (
-                <TrendChart points={trend?.points} current={trend?.current} />
+                <TrendChart
+                  loading={trend === undefined}
+                  points={trend?.points}
+                  current={trend?.current}
+                />
               ) : (
                 <div className="grid flex-1 place-items-center">
                   <EmptyState icon={<IconDoc size={32} />} title={t('qa.trend.needDoc')} />
@@ -705,7 +705,7 @@ function ProjectQuality() {
                                     visibleCodeAction(
                                       f.ruleId,
                                       lang,
-                                      lang === 'en' ? 'Copy Rule Code' : 'Kural Kodunu Kopyala',
+                                      lang === 'en' ? 'Copy rule code' : 'Kural kodunu kopyala',
                                     ),
                                 ]}
                               />
@@ -760,7 +760,7 @@ function ProjectQuality() {
                     >
                       {it.code}
                     </button>
-                    <span className="min-w-0 flex-1 truncate">{it.title}</span>
+                    <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{it.title}</span>
                     {it.tokens.map((tk, i) => (
                       <code
                         key={i}

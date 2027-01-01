@@ -112,7 +112,7 @@ export function watchPanelGlass(optics) {
       const { w, h } = panelMapSize(width, height)
       const area = 2 * w * h
       const cost = w * h <= 12000 ? 0.5 : 1
-      const radius = parseFloat(getComputedStyle(el).borderTopLeftRadius) || 16
+      const radius = parseFloat(getComputedStyle(el).borderTopLeftRadius) || 18
       const key = el.matches(mapSurface) ? [width, height, radius].join('/') : null
       if (!key || !textures.has(key)) {
         if (slots + cost > maxSurfaces || area + pixels > budget) {

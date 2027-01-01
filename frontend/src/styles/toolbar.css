@@ -296,7 +296,7 @@
       font-weight: 500;
       line-height: 1.125rem;
       & strong {
-        font-weight: 650;
+        font-weight: var(--ot-w650, 650);
         font-size: 0.8125rem;
         color: rgb(var(--ui-text));
       }

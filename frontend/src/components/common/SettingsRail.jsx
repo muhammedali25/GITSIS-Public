@@ -129,6 +129,7 @@ export default function SettingsRail({ items, active, onSelect, children, worksp
           type="search"
           autoComplete="off"
           aria-label={searchLabel}
+          data-ot-arama=""
           placeholder={searchLabel}
           aria-controls={id}
           value={query}

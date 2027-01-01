@@ -23,7 +23,7 @@ export const IMPORT_HUB_STRINGS = {
     'imp.rev.kind.text': 'Metin',
     'imp.rev.kind.item': 'Madde',
     'imp.rev.drop':
-      'Yeni dosyada olmayan metin, tablo ve görselleri dokümandan kaldır. Çöp Kutusu’ndan geri alınabilir.',
+      'Yeni dosyada olmayan metin, tablo ve görselleri dokümandan kaldır. Çöp kutusu’ndan geri alınabilir.',
     'imp.rev.dropOld': 'Önceki güncellemelerden kalan {n} içerik de bu seçime dahil.',
     'imp.rt.reason':
       'Bu doküman gözden geçirmeye gönderilmiş. Uygularken değişikliğin nedeni sorulur.',
@@ -39,7 +39,7 @@ export const IMPORT_HUB_STRINGS = {
     'imp.code.alsoGood': 'Doğru biçimdeki {m} kod da yeni kod alacak.',
     'imp.code.noAttr': 'Eski kodu saklayacak alan yok. Alanı Proje Yürütücüsü açabilir.',
     'imp.code.skip': 'Yeni kod ver, eski kodu alma',
-    'imp.code.oldField': 'Eski Kod',
+    'imp.code.oldField': 'Eski kod',
     'imp.why.target': 'Önce hedef dokümanı seçin.',
     'imp.why.name': 'Yeni dokümanın adını yazın.',
     'imp.why.number': 'Doküman numarasını tamamlayın.',
@@ -90,7 +90,7 @@ export const IMPORT_HUB_STRINGS = {
     'hub.type.office': 'Word veya Excel görünümünü koru',
     'hub.type.project': 'Projedeki türler',
     'hub.type.closed':
-      'Soluk görünen türlerde içe aktarma kapalı. Proje Ayarları › Doküman Türleri ve Şablonlar’dan açılır.',
+      'Soluk görünen türlerde içe aktarma kapalı. Proje ayarları › Doküman türleri ve şablonlar’dan açılır.',
     'hub.hint': 'Bu dosya {name} gibi görünüyor.',
     'hub.hint.use': 'Bunu seç',
     'hub.update.pick': 'Güncellenecek doküman',
@@ -177,7 +177,7 @@ export const IMPORT_HUB_STRINGS = {
     'imp.code.alsoGood': 'The {m} codes in the right format will also get new codes.',
     'imp.code.noAttr': 'There is no field for the old codes. The project manager can add one.',
     'imp.code.skip': 'Assign new codes without the old ones',
-    'imp.code.oldField': 'Previous Code',
+    'imp.code.oldField': 'Previous code',
     'imp.why.target': 'Choose the target document first.',
     'imp.why.name': 'Enter a title for the new document.',
     'imp.why.number': 'Complete the document number.',
@@ -228,7 +228,7 @@ export const IMPORT_HUB_STRINGS = {
     'hub.type.office': 'Keep the Word or Excel layout',
     'hub.type.project': 'Project types',
     'hub.type.closed':
-      'Import is off for the greyed-out types. Turn it on in Project Settings › Document Types and Templates.',
+      'Import is off for the greyed-out types. Turn it on in Project settings › Document types and templates.',
     'hub.hint': 'This file looks like {name}.',
     'hub.hint.use': 'Use this',
     'hub.update.pick': 'Document to update',

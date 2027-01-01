@@ -28,6 +28,8 @@ import { ErrorBanner } from '../ChainUi.jsx'
 import { requestRef } from '../chainUtils.js'
 import { corruptText, isCorruptError, packageState } from '../../../utils/corruptFile.js'
 import { formatDateTime } from '../../../utils/format.js'
+import { formatBytes } from '../../../utils/formatBytes.js'
+import { getUiLang } from '../../../utils/uiLang.js'
 import { libraryFile } from '../../../utils/libraryFile.js'
 import CaptureRuleSelector from '../../capture/CaptureRuleSelector.jsx'
 import UploadClearanceSelect from '../../common/UploadClearanceSelect.jsx'
@@ -35,6 +37,8 @@ import OcrWarnings, { warningPages } from './OcrWarnings.jsx'
 import TableColumnsPanel from './TableColumnsPanel.jsx'
 import WorkbookLossNotice from '../../importHub/WorkbookLossNotice.jsx'
 import { getModel } from '../../../utils/dataModelStore.js'
+import SearchSelect from '../../common/SearchSelect.jsx'
+import Meter from '../../ui/Meter.jsx'
 
 export { isTestTarget, newImportTargets }
 
@@ -88,14 +92,7 @@ const extOf = (n) => {
   const i = String(n || '').lastIndexOf('.')
   return i < 0 ? '' : n.slice(i).toLowerCase()
 }
-const sizeOf = (b) => {
-  const n = Number(b) || 0
-  return n < 1024
-    ? `${n} B`
-    : n < 1048576
-      ? `${(n / 1024).toFixed(0)} KB`
-      : `${(n / 1048576).toFixed(1)} MB`
-}
+const sizeOf = (b) => formatBytes(Number(b) || 0, getUiLang())
 
 /** Yanıt hiç gelmediyse ya da sunucu hata verdiyse dosyanın kaydedilip kaydedilmediği bilinmez. */
 const uploadUncertain = (e) => !e?.status || e.status >= 500 || e.status === 408
@@ -248,19 +245,13 @@ function OcrJobPanel({ job, onRetry, onCancel, onContinue, onDismiss, continuing
           ? t('chain.ing.ocr.pending')
           : t('chain.ing.ocr.running', { done, total })}
       </p>
-      <div
+      <Meter
         role="progressbar"
-        aria-label={t('chain.ing.ocr.running.title')}
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={total ? pct : undefined}
-        className="mt-2 h-2 w-full overflow-hidden rounded bg-ui-surface-2"
-      >
-        <div
-          className={`h-full bg-ui-accent ${total ? 'motion-safe:transition-all' : 'motion-safe:animate-pulse'}`}
-          style={{ width: total ? `${pct}%` : '100%' }}
-        />
-      </div>
+        label={t('chain.ing.ocr.running.title')}
+        value={total ? pct : undefined}
+        className="mt-2 h-2 w-full bg-ui-surface-2"
+        fill={`bg-ui-accent ${total ? 'motion-safe:transition-all' : 'motion-safe:animate-pulse'}`}
+      />
       <p className="mt-2 text-[12px] text-ui-text-3">{t('chain.ing.ocr.timeNote')}</p>
       <div className="mt-3">
         <Button size="sm" onClick={onCancel} disabled={continuing} data-testid="ocr-cancel">
@@ -335,7 +326,7 @@ export default function SourceStep({
   const picked = revision ? targetDocs.find((doc) => doc.id === previousId) : null
   const previous = picked && !picked.reason ? picked : null
   const testRevision = isTestTarget(previous?.type)
-  const testLabel = en ? 'Test revision' : 'Test Revizyonu'
+  const testLabel = en ? 'Test revision' : 'Test revizyonu'
   const revisionSuffix = (doc) => (isTestTarget(doc.type) ? ' · ' + testLabel : '')
   const threshold = previous && !testRevision ? revisionThreshold(similarity) : 0.6
   const targetChosen = useRef(Boolean(initialJob) || revision || tad)
@@ -962,6 +953,7 @@ export default function SourceStep({
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
+              data-ot-arama=""
               placeholder={t('chain.ing.src.search')}
               aria-label={t('chain.ing.src.search')}
               className="ui-focus ml-auto h-8 w-56 max-w-full rounded-md border border-ui-field bg-ui-surface px-3 text-[13px] text-ui-text max-sm:w-full"
@@ -1218,7 +1210,7 @@ export default function SourceStep({
             {tad
               ? en
                 ? 'Update an Existing Test Description (TAD)'
-                : 'Var Olan Test Açıklama Dokümanını (TAD) Güncelle'
+                : 'Var olan Test Açıklama Dokümanını (TAD) güncelle'
               : t('importUx.existing')}
           </label>
           {!tad && hasTestTarget && (
@@ -1251,7 +1243,7 @@ export default function SourceStep({
               <label className="mb-1 block text-xs font-semibold text-ui-text-2" htmlFor="prev-doc">
                 {t('importUx.target')}
               </label>
-              <select
+              <SearchSelect
                 id="prev-doc"
                 value={picked?.id || ''}
                 aria-describedby={picked?.reason ? 'prev-doc-reason' : undefined}
@@ -1271,7 +1263,7 @@ export default function SourceStep({
                       {d.reason ? ` · ${t(`hub.update.why.${d.reason}`)}` : ''}
                     </option>
                   ))}
-              </select>
+              </SearchSelect>
               {picked?.reason && (
                 <p
                   id="prev-doc-reason"

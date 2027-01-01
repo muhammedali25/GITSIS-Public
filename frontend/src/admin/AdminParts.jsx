@@ -111,7 +111,7 @@ export function AdminCheck({ children, className = '', ...rest }) {
 }
 
 /** Satırdaki düğme zeminsizdir, üzerine gelince belirir. Simge kullanan temada adı satırı da söyler. */
-export function RowButton({ icon: Icon, label, name, className = '', ...rest }) {
+export function RowButton({ icon: Icon, mark, label, name, className = '', ...rest }) {
   const { glyphs } = useThemeTraits()
   return (
     <button
@@ -121,7 +121,7 @@ export function RowButton({ icon: Icon, label, name, className = '', ...rest }) 
       aria-label={glyphs ? `${label}: ${name}` : rest['aria-label']}
       className={`btn-ghost shrink-0 whitespace-nowrap ${className}`}
     >
-      {glyphs && <Icon size={16} />}
+      {glyphs && (mark || <Icon size={16} />)}
       {label}
     </button>
   )

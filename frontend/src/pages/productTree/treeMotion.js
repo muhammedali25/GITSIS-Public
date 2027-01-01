@@ -6,7 +6,7 @@
 //  React'in yazdığıyla aynı değer yazılır (ara çizimler bir şeyi bozmaz).
 //  Hareket kapalıysa (prefers-reduced-motion / requestAnimationFrame yok) her şey anında biter.
 // ============================================================================
-import { motionScale } from '../../utils/motionTempo.js'
+import { motionScale, sure } from '../../utils/motionTempo.js'
 import { prefersReducedMotion } from '../../utils/motion.js'
 import { CARD_H, edgePath } from './treeLayout.js'
 
@@ -315,7 +315,7 @@ export function createAnimator({ nodeEl, edgeEl, onMotion }) {
       const step = (now) => {
         if (run !== r) return
         if (r.start == null) r.start = now
-        r.elapsed = (now - r.start) / motionScale
+        r.elapsed = (now - r.start) / sure(motionScale)
         let done = true
         for (const [key, tr] of r.tracks) {
           const dur = tr.dur ?? GLIDE_MS

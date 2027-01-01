@@ -12,13 +12,14 @@ import CopyButton from '../ui/CopyButton.jsx'
 // ============================================================================
 import { cloneElement, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { IconDownload, IconFilter, IconSearch } from '../common/Icons.jsx'
+import { IconDownload, IconSearch } from '../common/Icons.jsx'
 import { IconColumns, IconSort } from '../common/glyphs.jsx'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { Button } from '../ui/index.js'
 import { SEGMENT } from '../ui/Tabs.jsx'
 import { MATRIX_PRESETS, MATRIX_ROWS } from '../../utils/matrixUrl.js'
 import '../../styles/motion-lists.css'
+import OutcomeIcon from '../ui/OutcomeIcon.jsx'
 
 const TOP_DOWN = ['gim', 'tdap']
 const PAIR_PRESET = 'pair'
@@ -278,6 +279,7 @@ export default function MatrixToolbar({
         value={query}
         onChange={(e) => onQuery?.(e.target.value)}
         data-testid="matrix-search"
+        data-ot-arama=""
         placeholder={t('matrix.search')}
         className="ui-focus block h-full min-h-8 w-full min-w-0 rounded-md border border-ui-field bg-ui-surface pl-9 pr-3 text-[13px] font-normal text-ui-text"
       />
@@ -360,7 +362,7 @@ export default function MatrixToolbar({
                   : ''
             }`}
           >
-            <IconFilter size={16} />
+            <OutcomeIcon an="suzgec" state={filterCount > 0} className="ot-an--noktasiz" />
             {filterCount > 0 && (
               <span
                 data-testid="matrix-filters-count"

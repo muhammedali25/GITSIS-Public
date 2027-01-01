@@ -9,7 +9,7 @@ const ROWS = [
   ['lw.bar.showSuggestions', 'Önerileri göster', 'Show suggestions'],
   ['lw.bar.hideSuggestions', 'Önerileri kapat', 'Close suggestions'],
   ['lw.bar.inspectExisting', 'Bağlantıyı incele', 'Inspect link'],
-  ['lw.nav', 'Bağlantı Merkezi', 'Link Center'],
+  ['lw.nav', 'Bağlantı merkezi', 'Link center'],
   ['lw.title', 'Bağlantı merkezi', 'Link center'],
   ['lw.detail.upper', 'Üst gereksinim', 'Parent requirement'],
   ['lw.detail.lower', 'Alt gereksinim', 'Child requirement'],
@@ -27,7 +27,7 @@ const ROWS = [
   ],
   [
     'lw.sub',
-    'Doküman Haritası’nda doğrudan bağlı iki doküman seçin. Bağlantının yönünü haritadaki ilişki belirler.',
+    'Doküman haritası’nda doğrudan bağlı iki doküman seçin. Bağlantının yönünü haritadaki ilişki belirler.',
     'Choose two directly linked documents. The document map determines the direction of the link.',
   ],
   [
@@ -43,7 +43,7 @@ const ROWS = [
   ],
   [
     'lw.preload.missing',
-    'İstenen doküman çifti kullanılamıyor. Doküman Haritası’ndaki doğrudan bağlantıları kontrol edin.',
+    'İstenen doküman çifti kullanılamıyor. Doküman haritası’ndaki doğrudan bağlantıları kontrol edin.',
     'This document pair is unavailable. Check the direct links on the document map.',
   ],
   // --- Üst çubuk ------------------------------------------------------------------------------------
@@ -84,7 +84,7 @@ const ROWS = [
   ['lw.src.leftFirst', 'Önce solda bir doküman seçin.', 'Choose a document on the left first.'],
   [
     'lw.src.noNeighbor',
-    'Bu dokümana doğrudan bağlı uygun bir doküman yok. Doküman Haritası’nda önce dokümanlar arasında bağlantı kurun.',
+    'Bu dokümana doğrudan bağlı uygun bir doküman yok. Doküman haritası’nda önce dokümanlar arasında bağlantı kurun.',
     'No eligible document is directly linked. Link the documents on the document map first.',
   ],
   [
@@ -168,8 +168,8 @@ const ROWS = [
     'The opposite list has no items. Choose a document there first.',
   ],
   // --- Açılır pencere ----------------------------------------------------------------------------------
-  ['lw.dlg.title', '{n} maddeyi {target} ile bağla', 'Link {n} Items To {target}'],
-  ['lw.dlg.title.one', '{n} maddeyi {target} ile bağla', 'Link {n} Item To {target}'],
+  ['lw.dlg.title', '{n} maddeyi {target} ile bağla', 'Link {n} items to {target}'],
+  ['lw.dlg.title.one', '{n} maddeyi {target} ile bağla', 'Link {n} item to {target}'],
   ['lw.dlg.titleMany', '{n} maddeyi {m} maddeyle bağla', 'Link {n} items to {m} items'],
   ['lw.dlg.titleNoTarget', 'Bağlantı kur', 'Link items'],
   [
@@ -239,13 +239,13 @@ const ROWS = [
   ],
   [
     'lw.reason.DOCUMENT_LINK_AMBIGUOUS',
-    'İki doküman birbirinin üstü olamaz. Doküman Haritası’ndaki bağlantıları kontrol edin.',
+    'İki doküman birbirinin üstü olamaz. Doküman haritası’ndaki bağlantıları kontrol edin.',
     'Two documents cannot be parents of each other. Check the document map.',
   ],
   ['lw.reason.SELF_LINK', 'Bir madde kendine bağlanamaz.', 'An item cannot be linked to itself.'],
   [
     'lw.reason.NO_RULE',
-    'Doküman Haritası ve bağlantı kuralları bu iki madde arasında bağlantı kurulmasına izin vermiyor.',
+    'Doküman haritası ve bağlantı kuralları bu iki madde arasında bağlantı kurulmasına izin vermiyor.',
     'The document map and link rules do not allow a link between these items.',
   ],
   ['lw.reason.ALREADY_LINKED', 'Zaten bağlı.', 'Already linked.'],

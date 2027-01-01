@@ -146,7 +146,7 @@ export function UndefinedCandidates({ onAdd, canAdd }) {
               <span className="text-xs text-ui-text-3 lg:w-16">
                 {t('glx.cand.count', { n: c.count })}
               </span>
-              <span className="min-w-0 flex-1 truncate font-mono text-xs text-ui-text-3">
+              <span className="min-w-0 flex-1 [overflow-wrap:anywhere] font-mono text-xs text-ui-text-3">
                 {c.items
                   .slice(0, 4)
                   .map((i) => i.code)

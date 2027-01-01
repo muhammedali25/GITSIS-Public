@@ -21,7 +21,7 @@ const ROWS = [
   ],
   ['visit.mark', 'Görüldü olarak işaretle', 'Mark as seen'],
   ['visit.marking', 'İşaretleniyor…', 'Marking as seen…'],
-  ['visit.retry', 'Yeniden dene', 'Retry'],
+  ['visit.retry', 'Yeniden dene', 'Try again'],
   ['visit.empty', 'Bu dönemde yeni değişiklik yok.', 'There are no new updates in this period.'],
   ['visit.requirements', 'Değişen gereksinimler', 'Changed requirements'],
   ['visit.tests', 'Değişen testler', 'Changed tests'],

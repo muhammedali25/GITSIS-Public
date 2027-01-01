@@ -28,9 +28,12 @@ import {
   requirementStatusState,
 } from '../../utils/verification.js'
 
-function Pill({ children, className = '' }) {
+// `durum`: durum bildiren rozet; Modern temada önünde renkli nokta görünür.
+function Pill({ children, className = '', durum = false }) {
   return (
     <span
+      data-durum={durum ? '' : undefined}
+      data-ot-rozet=""
       className={
         'inline-flex items-center whitespace-nowrap rounded-md px-2 py-0.5 text-xs font-semibold ring-1 ring-inset ' +
         className
@@ -68,7 +71,11 @@ function useValueLabel() {
 
 export function StatusBadge({ value }) {
   const label = useValueLabel()
-  return <Pill className={STATUS_STYLES[value] || ''}>{label('status', value)}</Pill>
+  return (
+    <Pill durum className={STATUS_STYLES[value] || ''}>
+      {label('status', value)}
+    </Pill>
+  )
 }
 
 /**
@@ -98,8 +105,10 @@ export function VerificationBadge({ info, t, showCount = true }) {
   return (
     <span
       data-testid="verification-badge"
+      data-durum=""
       data-state={state}
       title={title}
+      data-ot-rozet=""
       className={
         'inline-flex items-center whitespace-nowrap rounded-md px-2 py-0.5 text-xs font-semibold ring-1 ring-inset ' +
         (VERIFICATION_STYLES[state] || '')
@@ -121,8 +130,10 @@ export function RequirementStatusBadge({ status, t }) {
   return (
     <span
       data-testid="requirement-status-badge"
+      data-durum=""
       data-state={state}
       title={t('verificationActivity.statusHint')}
+      data-ot-rozet=""
       className={
         'inline-flex items-center whitespace-nowrap rounded-md px-2 py-0.5 text-xs font-semibold ring-1 ring-inset ' +
         VERIFICATION_STYLES[state]
@@ -142,8 +153,10 @@ export function TestVerificationBadge({ tc, value, t }) {
   return (
     <span
       data-testid="test-verification-badge"
+      data-durum=""
       data-state={state}
       title={t(TEST_VERIFICATION_HINT_KEY[state])}
+      data-ot-rozet=""
       className={
         'inline-flex items-center whitespace-nowrap rounded-md px-2 py-0.5 text-xs font-semibold ring-1 ring-inset ' +
         (TEST_VERIFICATION_STYLES[state] || '')
@@ -169,8 +182,10 @@ export function DefinitionApprovalBadge({ tc, t }) {
   return (
     <span
       data-testid="definition-approval-badge"
+      data-durum=""
       data-state={state}
       title={t(`tv.def.${state}.hint`)}
+      data-ot-rozet=""
       className={
         'inline-flex items-center whitespace-nowrap rounded-md px-2 py-0.5 text-xs font-semibold ring-1 ring-inset ' +
         DEFINITION_STYLES[state]
@@ -203,6 +218,7 @@ export function DalBadge({ value }) {
   const lang = useLangOptional()
   return (
     <span
+      data-ot-rozet=""
       className={
         'inline-flex items-center whitespace-nowrap rounded-md px-2 py-0.5 text-xs font-bold ring-1 ring-inset ' +
         (DAL_STYLES[value] || '')

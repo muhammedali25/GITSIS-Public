@@ -6,6 +6,7 @@
 //  (sr-only) sayı olarak da verilir.
 // ============================================================================
 import { sankeyLayout, useTv } from './traceVisualUtils.js'
+import { seriesColor } from '../metrics/chartParts.jsx'
 
 export default function LinkSankey({ flows = [], width = 520, height = 240, className = '' }) {
   const t = useTv()
@@ -28,7 +29,7 @@ export default function LinkSankey({ flows = [], width = 520, height = 240, clas
             key={p.key}
             d={p.d}
             fill="none"
-            stroke="rgb(var(--ui-accent))"
+            stroke={seriesColor(1, 'accent')}
             strokeOpacity="0.35"
             strokeWidth={p.w}
             data-testid="tv-sankey-flow"
@@ -38,7 +39,7 @@ export default function LinkSankey({ flows = [], width = 520, height = 240, clas
         ))}
         {lay.left.map((n) => (
           <g key={`l-${n.id}`}>
-            <rect x="0" y={n.y} width={lay.nodeW} height={n.h} fill="rgb(var(--ui-accent))" />
+            <rect x="0" y={n.y} width={lay.nodeW} height={n.h} fill={seriesColor(1, 'accent')} />
             <text x={lay.nodeW + 4} y={n.y + n.h / 2 + 4} fontSize="12" fill="rgb(var(--ui-text))">
               {labelOf(n)}
             </text>
@@ -51,7 +52,7 @@ export default function LinkSankey({ flows = [], width = 520, height = 240, clas
               y={n.y}
               width={lay.nodeW}
               height={n.h}
-              fill="rgb(var(--ui-ok))"
+              fill={seriesColor(2, 'ok')}
             />
             <text
               x={width - lay.nodeW - 4}

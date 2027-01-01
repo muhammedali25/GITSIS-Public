@@ -1,4 +1,4 @@
-import { motionDuration } from '../../utils/motionTempo.js'
+import { motionDuration, sure } from '../../utils/motionTempo.js'
 import Mark from '../common/Mark.jsx'
 import DocumentDock from '../spec/DocumentDock.jsx'
 import { useDocumentShelf } from '../../context/DocumentWindow.jsx'
@@ -147,6 +147,7 @@ import MapImpact from './MapImpact.jsx'
 import { documentMenus } from '../../i18n/documentMenus.js'
 import MapArrival from './MapArrival.jsx'
 import { mapImpact } from './mapImpact.js'
+import { clearanceDisplay } from '../../utils/clearance.js'
 import MapAnnotation from './MapAnnotation.jsx'
 import FrameDeck from './FrameDeck.jsx'
 import { diveIntoDeck, useCardSlide } from '../../utils/cardMotion.js'
@@ -820,7 +821,7 @@ function ProjectMap({
       let start = null
       const step = (now) => {
         if (start == null) start = now
-        const p = (now - start) / GLIDE_MS
+        const p = (now - start) / sure(GLIDE_MS)
         if (p >= 1) {
           setGlide(null)
           return
@@ -2208,7 +2209,7 @@ function ProjectMap({
       reveal(id, true)
       setFlashId(id)
       clearTimeout(flashTimer.current)
-      flashTimer.current = setTimeout(() => setFlashId(null), FLASH_MS)
+      flashTimer.current = setTimeout(() => setFlashId(null), sure(FLASH_MS))
       focusNode(id)
       announce(nodeText.get(id)?.aria || '')
     },
@@ -2673,6 +2674,7 @@ function ProjectMap({
     try {
       const scoped = scopeMap(scopeInput, options)
       const snapshot = mapSnapshot(scoped, display, options)
+      const marking = Math.max(0, ...scoped.docs.map((d) => Number(d.clearanceLevel) || 0))
       const name = [
         exportFileName(projectName),
         options.scope !== 'all' && options.scope,
@@ -2702,7 +2704,9 @@ function ProjectMap({
               e: scoped.edges.length,
               a: scoped.marks.length,
             }),
-          ],
+            // Çıktı, içindeki en yüksek dereceyi taşır; yalnız düzeyin adı yazılır.
+            marking && clearanceDisplay(marking, t),
+          ].filter(Boolean),
           t,
           lang,
         })

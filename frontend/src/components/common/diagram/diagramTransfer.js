@@ -1,4 +1,4 @@
-import { motionDuration } from '../../../utils/motionTempo.js'
+import { motionDuration, sure } from '../../../utils/motionTempo.js'
 import { DIAGRAM_ATTR, HEIGHT, WIDTH, encodeDiagram } from './diagramModel.js'
 import { diagramBounds } from './diagramCanvas.js'
 import { prefersReducedMotion } from '../../../utils/motion.js'
@@ -150,7 +150,7 @@ function fly(image, board, opening) {
     animation = surface.animate(frames, { duration, easing: 'cubic-bezier(.2,.7,.25,1)' })
     animation.onfinish = clear
     animation.oncancel = clear
-    timer = window.setTimeout(clear, duration + 100)
+    timer = window.setTimeout(clear, sure(duration) + 100)
     window.addEventListener('scroll', clear, true)
     window.addEventListener('resize', clear)
     document.addEventListener('visibilitychange', clear)

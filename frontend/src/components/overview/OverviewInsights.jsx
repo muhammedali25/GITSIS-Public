@@ -18,6 +18,7 @@ import {
   shortDay,
   sparklinePoints,
 } from './overviewCharts.js'
+import SearchSelect from '../common/SearchSelect.jsx'
 
 const DOCUMENT_STATES = ['draft', 'inReview', 'completed', 'obsolete']
 const dayLabel = shortDay
@@ -26,19 +27,16 @@ const tableClass =
   'w-full border-collapse text-left text-[13px] [&_:is(td,th)]:px-3 [&_:is(td,th)]:py-1.5 [&_:is(td,th):first-child]:pl-0 [&_:is(td,th):last-child]:pr-0'
 const rowClass = 'border-b border-ui-line'
 
-function InsightPanel({ title, children, current }) {
+function InsightPanel({ title, children }) {
   const id = useId()
   return (
     <section
       aria-labelledby={id}
       className="min-w-0 rounded-xl border border-ui-line bg-ui-surface p-4"
     >
-      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-        <h3 id={id} className="text-[13px] font-semibold text-ui-text">
-          {title}
-        </h3>
-        {current && <span className="text-xs text-ui-text-2">{current}</span>}
-      </div>
+      <h3 id={id} className="mb-3 text-[13px] font-semibold text-ui-text">
+        {title}
+      </h3>
       {children}
     </section>
   )
@@ -198,7 +196,7 @@ function Targets({ data, t, percent }) {
   const id = useId()
   const counts = data.availability?.aggregates ? data.counts : null
   return (
-    <InsightPanel title={t('targets')} current={t('now')}>
+    <InsightPanel title={t('targets')}>
       {data.targetScope === 'personal-view' && (
         <p className="mb-3 text-sm text-ui-text-2">{t('personalTargets')}</p>
       )}
@@ -221,7 +219,7 @@ function Targets({ data, t, percent }) {
               </dd>
               {value !== null && (
                 <meter
-                  className="mt-1 w-full accent-ui-accent"
+                  className="ot-cubuk mt-1 w-full accent-ui-accent"
                   min="0"
                   max="100"
                   value={value}
@@ -238,8 +236,10 @@ function Targets({ data, t, percent }) {
 }
 
 function DocumentStatus({ counts, t, number }) {
+  // Tek durum varsa çubuk bir şey anlatmaz; sayılar yeter.
+  const spread = DOCUMENT_STATES.filter((status) => counts?.[status] > 0).length > 1
   return (
-    <InsightPanel title={t('documents')} current={t('now')}>
+    <InsightPanel title={t('documents')}>
       {counts?.documents === 0 ? (
         <p className={quiet}>{t('noDocuments')}</p>
       ) : (
@@ -253,9 +253,9 @@ function DocumentStatus({ counts, t, number }) {
                   <dt>{t(status)}</dt>
                   <dd>{number(count)}</dd>
                 </div>
-                {value !== null && (
+                {value !== null && spread && (
                   <meter
-                    className="w-full accent-ui-accent"
+                    className="ot-cubuk w-full accent-ui-accent"
                     min="0"
                     max="100"
                     value={value}
@@ -273,7 +273,7 @@ function DocumentStatus({ counts, t, number }) {
 
 function Approvals({ approvals, t, translate, onNavigate, number }) {
   return (
-    <InsightPanel title={t('approval')} current={t('now')}>
+    <InsightPanel title={t('approval')}>
       {!approvals?.length ? (
         <p className={quiet}>{t('approvalEmpty')}</p>
       ) : (
@@ -296,7 +296,7 @@ function Approvals({ approvals, t, translate, onNavigate, number }) {
                 <p className={quiet}>{label}</p>
                 {percent !== null && (
                   <progress
-                    className="w-full accent-ui-accent"
+                    className="ot-cubuk w-full accent-ui-accent"
                     aria-label={title}
                     aria-valuetext={label}
                     value={decided}
@@ -317,7 +317,7 @@ function PendingChanges({ documents, total, t, number, onNavigate }) {
     .filter((doc) => hasCount(doc.pendingChanges) && doc.pendingChanges > 0)
     .sort((a, b) => b.pendingChanges - a.pendingChanges)
   return (
-    <InsightPanel title={t('pending')} current={t('now')}>
+    <InsightPanel title={t('pending')}>
       {total === 0 ? (
         <p className={quiet}>{t('pendingEmpty')}</p>
       ) : (
@@ -342,7 +342,7 @@ function PendingChanges({ documents, total, t, number, onNavigate }) {
 function Quality({ documents, available, t, number, onNavigate }) {
   const max = Math.max(1, ...documents.map((doc) => doc.qualityIssues).filter(hasCount))
   return (
-    <InsightPanel title={t('quality')} current={t('now')}>
+    <InsightPanel title={t('quality')}>
       {!available ? (
         <p className={quiet}>{t('qualityUnavailable')}</p>
       ) : !documents.length ? (
@@ -459,13 +459,13 @@ function DocumentComparison({ documents, approvals, onNavigate, t, number, perce
   const picked = selected.map((id) => byId.get(id)).filter(Boolean)
   const options = documents.filter((doc) => !selected.includes(doc.id))
   return (
-    <InsightPanel title={t('compareDocuments')} current={t('now')}>
+    <InsightPanel title={t('compareDocuments')}>
       {!documents.length ? (
         <p className={quiet}>{t('noDocuments')}</p>
       ) : (
         <>
           <div className="flex flex-wrap items-center gap-2">
-            <select
+            <SearchSelect
               aria-label={t('addComparison')}
               aria-describedby={hint}
               className="ui-focus max-w-full rounded-lg border border-ui-line bg-ui-surface px-2 py-1 text-sm disabled:opacity-60"
@@ -487,7 +487,7 @@ function DocumentComparison({ documents, approvals, onNavigate, t, number, perce
                   {[doc.code, doc.title].filter(Boolean).join(' · ')}
                 </option>
               ))}
-            </select>
+            </SearchSelect>
             <p id={hint} className={quiet}>
               {t('comparisonLimit')}
             </p>
@@ -555,7 +555,7 @@ function DocumentComparison({ documents, approvals, onNavigate, t, number, perce
                               )}
                               {value !== null && (
                                 <meter
-                                  className="block w-full accent-ui-accent"
+                                  className="ot-cubuk block w-full accent-ui-accent"
                                   min="0"
                                   max={max}
                                   value={value}
@@ -618,6 +618,7 @@ export default function OverviewInsights({ data, from, to, comparisonDay, onNavi
         number={number}
         signed={signed}
       />
+      <p className="text-xs text-ui-text-2">{t('nowNote')}</p>
       <DocumentComparison
         key={comparisonScope}
         documents={documents}

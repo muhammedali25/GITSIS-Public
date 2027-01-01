@@ -92,7 +92,7 @@ export const localAiWorkflowKeys = {
     'localAi.createdAndLinked': '{code} was created and linked to the requirement.',
     'localAi.finishLink': 'Finish verification link',
     'localAi.pendingLink': 'The test is saved. You can finish the verification link separately.',
-    'localAi.retryLink': 'Retry verification link',
+    'localAi.retryLink': 'Try the verification link again',
     'localAi.sourceStale':
       'The source requirement changed. Review the current record before continuing.',
     'localAi.linkFailed': 'The verification link could not be created. The test is saved.',

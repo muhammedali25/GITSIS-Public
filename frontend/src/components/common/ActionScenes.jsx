@@ -1,7 +1,9 @@
 import { useLayoutEffect, useRef, useState } from 'react'
+import { sure } from '../../utils/motionTempo.js'
 import { formatPercent } from '../../utils/percent.js'
 import oa11Motion from '../../utils/oa11Motion.js'
 import { quiet, untilQuiet } from '../../utils/buttonMotion.js'
+import { yaziciOynat, yaziciSvg } from '../../utils/ortakYazici.js'
 
 export const scenes = oa11Motion(quiet)
 
@@ -27,58 +29,33 @@ function watch(nodes, done) {
   }
 }
 
-export function Printer({ serial }) {
-  const last = useRef(null),
-    paper = useRef(null),
-    led = useRef(null)
-  const [outgoing, setOutgoing] = useState(null)
-  const previous = useRef(serial)
+// Durağanken de oynarken de aynı çizim. `serial` artınca, `play` ile de belirdiği an bir kez oynar.
+let printers = 0
+export function Printer({ serial = 0, play = false, size = 18 }) {
+  const root = useRef(null)
+  const previous = useRef(play ? null : serial)
+  const [art] = useState(() => ({ __html: yaziciSvg(`-${++printers}`) }))
   useLayoutEffect(() => {
-    const prior = previous.current
+    if (serial === previous.current) return
     previous.current = serial
-    if (serial !== prior) setOutgoing(quiet() ? null : prior)
+    if (quiet()) return
+    const running = yaziciOynat(root.current)
+    if (!running.length) return
+    const release = untilQuiet(() => running.forEach((a) => a.cancel()))
+    Promise.allSettled(running.map((a) => a.finished)).then(release)
+    return () => {
+      previous.current = null
+      release()
+    }
   }, [serial])
-  useLayoutEffect(() => {
-    if (outgoing === null) return
-    const nodes = [last.current, paper.current, led.current]
-    scenes.printer(...nodes)
-    return watch(nodes, () => setOutgoing(null))
-  }, [outgoing])
-  if (outgoing === null)
-    return (
-      <svg
-        width="18"
-        height="18"
-        viewBox="0 0 24 24"
-        aria-hidden="true"
-        stroke="currentColor"
-        fill="none"
-        strokeWidth="1.8"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      >
-        <path d="M6 8V3h12v5M6 18H3V8h18v10h-3M6 14h12v7H6zM16 11h2" />
-      </svg>
-    )
   return (
-    <span aria-hidden="true" className="oa11-printer">
-      <span className="oa11-machine">
-        <span className="oa11-slip-window">
-          <span ref={paper} className="oa11-slip">
-            <i className="oa11-paper-lines" />
-          </span>
-          {outgoing !== null && (
-            <span ref={last} className="oa11-slip oa11-last">
-              <i className="oa11-paper-lines" />
-            </span>
-          )}
-        </span>
-        <span className="oa11-printer-body">
-          <i className="oa11-led" ref={led} />
-          <i className="oa11-vents" />
-        </span>
-      </span>
-    </span>
+    <span
+      ref={root}
+      aria-hidden="true"
+      className="ot-yazici"
+      style={{ width: size, height: size }}
+      dangerouslySetInnerHTML={art}
+    />
   )
 }
 
@@ -102,7 +79,7 @@ export function PlaneButton({ receipt, children, sent, className = '', ...props 
     const animation = scenes.plane(el, factor)
     setFlying(Boolean(animation))
     const release = watch([el], () => setFlying(false))
-    const timer = setTimeout(() => setConfirmed(false), 1400)
+    const timer = setTimeout(() => setConfirmed(false), sure(1400))
     return () => {
       release()
       clearTimeout(timer)

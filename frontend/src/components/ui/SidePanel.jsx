@@ -3,7 +3,8 @@
 //  etkileşimli kalır). Üst: başlık + eylemler (önceki/sonraki/kapat). Esc
 //  paneli kapatır (odak panelin içindeyken; metin alanında da çalışır).
 // ============================================================================
-import { useId } from 'react'
+import { useId, useLayoutEffect, useRef } from 'react'
+import { arriveFromRow } from '../../utils/arriveFrom.js'
 import '../../styles/motion-shell.css'
 
 export default function SidePanel({
@@ -17,8 +18,11 @@ export default function SidePanel({
   testId = 'side-panel',
 }) {
   const id = useId()
+  const panel = useRef(null)
+  useLayoutEffect(() => arriveFromRow(panel.current), [])
   return (
     <aside
+      ref={panel}
       aria-labelledby={`${id}-title`}
       data-testid={testId}
       onKeyDown={(e) => {

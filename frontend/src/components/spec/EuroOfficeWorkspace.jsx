@@ -1,4 +1,5 @@
 import { useEffect, useImperativeHandle, useRef, useState } from 'react'
+import StatusText from '../ui/StatusText.jsx'
 import { createPortal } from 'react-dom'
 import ContextActions, { actionTarget } from '../ui/ContextActions.jsx'
 import { useDocumentWindow } from '../../context/DocumentWindow.jsx'
@@ -1474,7 +1475,9 @@ function Workspace({
         </div>
         {live && !opening && (
           <div {...actionTarget} className="eow-footer" role="status">
-            {statusText}
+            <StatusText name={status || state.saving || (opening ? 'opening' : issue || kept)}>
+              {statusText}
+            </StatusText>
           </div>
         )}
       </div>

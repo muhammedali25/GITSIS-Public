@@ -7,7 +7,7 @@ const ROWS = [
   ['junit.loading', 'Dosya inceleniyor…', 'Checking the file…'],
   ['junit.importing', 'Koşumlar kaydediliyor…', 'Saving runs…'],
   ['junit.apply', 'Seçili sonuçları içe aktar ({n})', 'Import selected results ({n})'],
-  ['junit.retry', 'Aynı içe aktarmayı yeniden dene', 'Retry the same import'],
+  ['junit.retry', 'Aynı içe aktarmayı yeniden dene', 'Try the same import again'],
   [
     'junit.previewCount',
     '{total} sonuçtan {ready} tanesi içe aktarılabilir.',

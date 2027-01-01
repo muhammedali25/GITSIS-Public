@@ -46,7 +46,13 @@ export default function ItemStatusBadge({
   else {
     const view = APPROVAL_STATUS_VIEW[status.kind]
     badge = (
-      <Badge tone={view.tone} glyph={view.glyph} className="whitespace-nowrap" {...common}>
+      <Badge
+        tone={view.tone}
+        glyph={view.glyph}
+        className="whitespace-nowrap"
+        data-durum=""
+        {...common}
+      >
         {t(view.labelKey)}
         {lock}
       </Badge>

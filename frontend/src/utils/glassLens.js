@@ -1,4 +1,4 @@
-// Optical maps shared with Pusula. Self-contained, with app-local SVG identifiers.
+// Optical maps. Self-contained, with app-local SVG identifiers.
 import { DEFAULT_MODERN_GLASS, glassBlur, supportsRefraction } from './modernGlass.js'
 
 // The displacement is applied to the scene behind the glass, never the text.

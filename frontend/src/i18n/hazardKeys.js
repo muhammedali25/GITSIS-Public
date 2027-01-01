@@ -18,7 +18,7 @@ const ROWS = [
   ['hz.evidence.more', 'Daha fazla göster', 'Show more'],
   ['nav2.search.type.hazard', 'Tehlike', 'Hazard'],
   ['nav2.pal.group.hazard', 'Metinde · Tehlikeler', 'In text · Hazards'],
-  ['hz.nav', 'Tehlike Kütüğü', 'Hazard Log'],
+  ['hz.nav', 'Tehlike kütüğü', 'Hazard log'],
   ['hz.title', 'Tehlike kütüğü', 'Hazard log'],
   [
     'hz.sub',
@@ -48,6 +48,7 @@ const ROWS = [
   ['hz.new', 'Yeni tehlike', 'New hazard'],
   ['hz.export.xlsx', 'Excel', 'Excel'],
   ['hz.export.docx', 'Word', 'Word'],
+  ['hz.export.menu', 'Dışa aktar', 'Export'],
   [
     'hz.off.title',
     'Tehlike / risk modülü kapalı — ayarlardan açın',

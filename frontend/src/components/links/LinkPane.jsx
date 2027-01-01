@@ -1,6 +1,7 @@
 // İki panelde de çoklu seçim, sürükleme iki panelden de başlayabilir. Sürüklerken satır yüksekliği
 // değişmez: hedef rozeti ve neden satırın üstüne biner. Satırın her yeri bırakma hedefidir.
 import { memo, useCallback, useEffect, useMemo, useRef, useState, useImperativeHandle } from 'react'
+import { sure } from '../../utils/motionTempo.js'
 import ContextActions, { actionTarget } from '../ui/ContextActions.jsx'
 import { useLang } from '../../context/LanguageContext.jsx'
 import useDataModel from '../../hooks/useDataModel.js'
@@ -327,7 +328,7 @@ export default function LinkPane({
   }, [dragOn])
   useEffect(() => {
     if (!flashId) return undefined
-    const timer = setTimeout(() => setFlashId(null), FLASH_MS)
+    const timer = setTimeout(() => setFlashId(null), sure(FLASH_MS))
     return () => clearTimeout(timer)
   }, [flashId])
   // Sürüklerken listenin üst ya da alt kenarında tutulan madde listeyi kaydırır.
@@ -492,6 +493,7 @@ export default function LinkPane({
           <Input
             value={query}
             onChange={(e) => onQuery(e.target.value)}
+            data-ot-arama=""
             placeholder={t('lw.pane.search')}
             aria-label={t('lw.pane.search')}
             className="min-w-[140px] flex-1"

@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom'
 import Modal from '../common/Modal.jsx'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { Badge, Button } from '../ui/index.js'
+import { Printer } from '../common/ActionScenes.jsx'
 import useTransferProgress from '../../hooks/useTransferProgress.js'
 import * as svc from '../../services/templateService.js'
 import { listAttributes } from '../../services/dataService.js'
@@ -129,6 +130,7 @@ function Options({
   const [advanced, setAdvanced] = useState(Boolean(initialField))
   const [pdfOff, setPdfOff] = useState(officeAvailable === false)
   const [busy, setBusy] = useState(false)
+  const [printSeq, nextPrint] = useState(0)
   const transfer = useTransferProgress()
   const [retry, setRetry] = useState(0)
   const [loading, setLoading] = useState(Boolean(typeKey))
@@ -305,6 +307,7 @@ function Options({
   const run = async () => {
     if (reason) return
     setBusy(true)
+    if (!docx) nextPrint((n) => n + 1)
     const onDownloadProgress = transfer.begin()
     try {
       const review = templated
@@ -360,6 +363,7 @@ function Options({
             onClick={run}
             data-testid="export-options-run"
           >
+            {!docx && <Printer serial={printSeq} size={16} />}
             {busy ? t('docView.export.busy') : t('tpl.export.run')}
           </Button>
           {target && (

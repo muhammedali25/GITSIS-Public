@@ -63,7 +63,7 @@ export const SHELL_PLUS_STRINGS = {
     'help.shortcuts': 'Klavye kısayolları',
     'help.card.createDoc.title': 'Doküman oluştur',
     'help.card.createDoc.body':
-      'Dokümanlar › Doküman Haritası sayfasında “Yeni doküman”ı seçin. “Ne hazırlayacaksınız?” sorusunda türü, ardından adı, kısa kodu ve gizlilik derecesini belirleyin. Boş başlayabilir, Word dosyasından veya mevcut bir dokümandan başlıkları alabilirsiniz. Kısa kod sonradan değiştirilemez. Haritada bloğa çift tıklayınca doküman açılır.',
+      'Dokümanlar › Doküman haritası sayfasında “Yeni doküman”ı seçin. “Ne hazırlayacaksınız?” sorusunda türü, ardından adı, kısa kodu ve gizlilik derecesini belirleyin. Boş başlayabilir, Word dosyasından veya mevcut bir dokümandan başlıkları alabilirsiniz. Kısa kod sonradan değiştirilemez. Haritada bloğa çift tıklayınca doküman açılır.',
     'help.card.createDoc.words': 'belge yeni şablon word new document template',
     'help.card.linkDocs.title': 'Dokümanları bağla',
     'help.card.linkDocs.body':
@@ -76,7 +76,7 @@ export const SHELL_PLUS_STRINGS = {
     'help.card.writeItem.words': 'gereksinim kural metin başlık yaz item requirement heading text',
     'help.card.import.title': 'İçe aktar',
     'help.card.import.body':
-      'Aktarım ve Kayıtlar › İçe Aktar sayfasını açıp dosyanızı bırakın. Dosyayı olduğu gibi saklayabilir, görseli bir başlığa yerleştirebilir veya gereksinim çıkarmayı seçebilirsiniz. Geri almayı destekleyen işlemlerde geçmişi açıp etkilenecek kayıtları kontrol edin.',
+      'Aktarım ve kayıtlar › İçe aktar sayfasını açıp dosyanızı bırakın. Dosyayı olduğu gibi saklayabilir, görseli bir başlığa yerleştirebilir veya gereksinim çıkarmayı seçebilirsiniz. Geri almayı destekleyen işlemlerde geçmişi açıp etkilenecek kayıtları kontrol edin.',
     'help.card.import.words': 'yükle word excel csv upload file',
     'help.card.approval.title': 'Onaya gönder',
     'help.card.approval.body':
@@ -85,18 +85,18 @@ export const SHELL_PLUS_STRINGS = {
       'onay süreç gözden geçirme kontrol yayımla imza inceleme geri gönder approve review control publish workflow sign',
     'help.card.matrix.title': 'Bağlantı tablosu',
     'help.card.matrix.body':
-      'Sol menüde Dokümanlar › Bağlantı Tablosu’nu açın. Hazır görünümü ve satır ile sütun dokümanlarını seçin. Tabloyu Excel veya Word dosyası olarak indirebilirsiniz.',
+      'Sol menüde Dokümanlar › Bağlantı tablosu’nu açın. Hazır görünümü ve satır ile sütun dokümanlarını seçin. Tabloyu Excel veya Word dosyası olarak indirebilirsiniz.',
     'help.card.matrix.words': 'matris matrix izlenebilirlik traceability kapsam coverage',
     'help.card.export.title': 'İndir ve dışa aktar',
     'help.card.export.body':
-      'Aktarım ve Kayıtlar › Dışa Aktar sayfasında dokümanın “İndir” düğmesinden Word veya Excel’i seçin. Birkaç dokümanı işaretleyip birlikte de indirebilirsiniz. Açık dokümanda aynı seçenekler Diğer › Dosyalar ve çıktılar altındadır. Bir seçenek kapalıysa nedeni yanında yazar.',
+      'Aktarım ve kayıtlar › Dışa aktar sayfasında dokümanın “İndir” düğmesinden Word veya Excel’i seçin. Birkaç dokümanı işaretleyip birlikte de indirebilirsiniz. Açık dokümanda aynı seçenekler Diğer › Dosyalar ve çıktılar altındadır. Bir seçenek kapalıysa nedeni yanında yazar.',
     'help.card.openProject.title': 'Proje aç',
     'help.card.openProject.body':
       'Projeler sayfasında “Yeni proje”yi seçin, adını ve kısa kodunu yazın. Proje boş başlar. Düğmeyi görmüyorsanız proje açma yetkiniz yoktur, Proje Yürütücünüzden veya Admin’den isteyin.',
     'help.card.openProject.words': 'yeni proje oluştur kur başlat create new project start',
     'help.card.addMember.title': 'Kişi ekle',
     'help.card.addMember.body':
-      'Proje Yürütücüsü, Proje Ayarları › Üyeler ve Roller bölümünde kişiyi seçip rolünü belirler. Listede olmayan kişinin önce hesabı açılmalıdır. Hesapları Admin açar.',
+      'Proje Yürütücüsü, Proje ayarları › Üyeler ve roller bölümünde kişiyi seçip rolünü belirler. Listede olmayan kişinin önce hesabı açılmalıdır. Hesapları Admin açar.',
     'help.card.addMember.words':
       'üye ekle üyeler kullanıcı davet rol yetki ekip çalışan member user invite role permission team',
     'help.card.reader.title': 'Okuyucu olarak neler yapabilirim',
@@ -115,7 +115,7 @@ export const SHELL_PLUS_STRINGS = {
     'help.card.versions.words': 'versiyon kilit eski hal karşılaştır compare lock history',
     'help.card.suspect.title': 'Şüpheli bağlantılar',
     'help.card.suspect.body':
-      'Bağlı iki maddeden biri değişince bağlantı “şüpheli” olur. Bu bir hata değildir, diğer maddeye de bakmanız gerektiğini söyler. Bağlantıyı açıp iki metni okuyun. Uyumluysa şüpheli işaretini temizleyin, değilse maddeyi düzeltin. Hepsi Bağlantı Merkezi sayfasında listelenir.',
+      'Bağlı iki maddeden biri değişince bağlantı “şüpheli” olur. Bu bir hata değildir, diğer maddeye de bakmanız gerektiğini söyler. Bağlantıyı açıp iki metni okuyun. Uyumluysa şüpheli işaretini temizleyin, değilse maddeyi düzeltin. Hepsi Bağlantı merkezi sayfasında listelenir.',
     'help.card.suspect.words': 'uyarı ünlem değişti geçerli kontrol warning changed valid check',
     'help.card.mapWork.words': 'harita renk not note color',
     'help.card.groups.title': 'Dokümanları grupla',
@@ -125,7 +125,7 @@ export const SHELL_PLUS_STRINGS = {
     'help.card.export.words': 'çıktı yazdır rapor pdf zip print output report',
     'help.card.trash.title': 'Silineni geri getir',
     'help.card.trash.body':
-      'Silinen madde ve dokümanlar ile dokümandan kaldırılan bölümler Çöp Kutusu’nda durur, oradan geri yüklersiniz. Bir maddenin önceki metnine dönmek için maddenin Geçmiş bölümünü açın.',
+      'Silinen madde ve dokümanlar ile dokümandan kaldırılan bölümler Çöp kutusu’nda durur, oradan geri yüklersiniz. Bir maddenin önceki metnine dönmek için maddenin Geçmiş bölümünü açın.',
     'help.card.trash.words':
       'sil geri al kurtar kaldır kaldırılan bölüm başlık blok delete undo recover remove removed section',
     'help.card.search.title': 'Arama',
@@ -136,7 +136,7 @@ export const SHELL_PLUS_STRINGS = {
     'help.card.vModel.words': 'süreç rehber guide process',
     'help.card.adminUser.title': 'Hesap aç',
     'help.card.adminUser.body':
-      'Kullanıcı Yönetimi sayfasında “Yeni kullanıcı”yı seçin. Kullanıcı adını, ilk parolayı ve rolleri yazın. Kişi ilk girişte kendi parolasını belirler. Hesap açmak kişiyi bir projeye eklemez.',
+      'Kullanıcı yönetimi sayfasında “Yeni kullanıcı”yı seçin. Kullanıcı adını, ilk parolayı ve rolleri yazın. Kişi ilk girişte kendi parolasını belirler. Hesap açmak kişiyi bir projeye eklemez.',
     'help.card.adminUser.words': 'kullanıcı oluştur ekle rol new user add role',
     'help.card.adminPassword.title': 'Parolayı sıfırla',
     'help.card.adminPassword.body':
@@ -152,7 +152,7 @@ export const SHELL_PLUS_STRINGS = {
     'help.card.adminBackup.words': 'yedek geri yükle kurtarma restore recovery',
     'help.card.adminLogs.title': 'Kim ne yaptı',
     'help.card.adminLogs.body':
-      'Denetim Kayıtları sayfası hesap, giriş ve ayar işlemlerini gösterir. Proje içeriğindeki değişiklikler projenin kendi Değişiklik Geçmişi’ndedir.',
+      'Denetim kayıtları sayfası hesap, giriş ve ayar işlemlerini gösterir. Proje içeriğindeki değişiklikler projenin kendi Değişiklik geçmişi’ndedir.',
     'help.card.adminLogs.words': 'log geçmiş değişiklik giriş history sign-in',
     // 29 Yazı boyutu
     'font.label': 'Yazı boyutu',
@@ -161,7 +161,7 @@ export const SHELL_PLUS_STRINGS = {
     'font.large': 'Büyük',
     'font.xlarge': 'Çok büyük',
     'account.appearance.title': 'Görünüm',
-    'account.coffeeDemo.title': 'Canlı Demo',
+    'account.coffeeDemo.title': 'Canlı demo',
     'account.coffeeDemo.detail':
       'Örnek Ürün projelerinde örnek kullanıcı hareketlerini gösterir. Yalnızca bu tarayıcıda görünür ve proje kayıtlarını değiştirmez.',
     'account.coffeeDemo.failed': 'Tercih kaydedilemedi. Tarayıcının depolama iznini kontrol edin.',
@@ -171,6 +171,8 @@ export const SHELL_PLUS_STRINGS = {
     'pw.live.unmet': 'karşılanmadı',
     'pw.show': 'Göster',
     'pw.hide': 'Gizle',
+    'pw.showPassword': 'Parolayı göster',
+    'pw.hidePassword': 'Parolayı gizle',
   },
   en: {
     'fav.add': 'Add to favourites',
@@ -184,7 +186,7 @@ export const SHELL_PLUS_STRINGS = {
     'gs.title': 'Getting started',
     'gs.progress': '{done} of {total} steps done',
     'gs.dismiss': 'Hide',
-    'gs.restore': 'Show Getting started again',
+    'gs.restore': 'Show getting started again',
     'gs.done': 'Done',
     'gs.todo': 'To do',
     'gs.step.document': 'Create your first document',
@@ -195,7 +197,7 @@ export const SHELL_PLUS_STRINGS = {
     'inbox.allProjects': 'All projects',
     'conn.down': 'No connection — retrying',
     'conn.restored': 'Connection restored',
-    'conn.retry': 'Retry',
+    'conn.retry': 'Try again',
     'session.warn.title': 'Your session is about to lock',
     'session.warn.body':
       'Continue working or select “Keep session”. This screen will lock when time runs out.',
@@ -225,7 +227,7 @@ export const SHELL_PLUS_STRINGS = {
     'help.shortcuts': 'Keyboard shortcuts',
     'help.card.createDoc.title': 'Create a document',
     'help.card.createDoc.body':
-      'In Documents › Document Map choose “New document”. Answer “What will you prepare?”, then enter the name, short code and classification. Start blank, or take the headings from a Word file or another document. You cannot change the short code later. Double-click the block on the map to open the document.',
+      'In Documents › Document map choose “New document”. Answer “What will you prepare?”, then enter the name, short code and classification. Start blank, or take the headings from a Word file or another document. You cannot change the short code later. Double-click the block on the map to open the document.',
     'help.card.createDoc.words': 'belge yeni şablon word new document template',
     'help.card.linkDocs.title': 'Link documents',
     'help.card.linkDocs.body':
@@ -238,27 +240,27 @@ export const SHELL_PLUS_STRINGS = {
     'help.card.writeItem.words': 'gereksinim kural metin başlık yaz item requirement heading text',
     'help.card.import.title': 'Import',
     'help.card.import.body':
-      'Open Transfers and Records › Import and drop your file. You can store the file as is, place an image under a heading or choose to extract requirements. For actions that can be undone, open the history and check the records that will be affected.',
+      'Open Transfers and records › Import and drop your file. You can store the file as is, place an image under a heading or choose to extract requirements. For actions that can be undone, open the history and check the records that will be affected.',
     'help.card.import.words': 'yükle word excel csv upload file',
     'help.card.approval.title': 'Send for approval',
     'help.card.approval.body':
-      'When the document is ready, the button in its header shows the next step. First “Send for review”: choose the participants, the approver and the due date, and participants write comments. When the comments are resolved, “Send for control”, then “Submit for approval”. The approver chooses “Approve” or “Request changes”. After approval, “Publish” keeps the version. Work waiting for you is in My Work.',
+      'When the document is ready, the button in its header shows the next step. First “Send for review”: choose the participants, the approver and the due date, and participants write comments. When the comments are resolved, “Send for control”, then “Submit for approval”. The approver chooses “Approve” or “Request changes”. After approval, “Publish” keeps the version. Work waiting for you is in My work.',
     'help.card.approval.words':
       'onay süreç gözden geçirme kontrol yayımla imza inceleme geri gönder approve review control publish workflow sign',
     'help.card.matrix.title': 'Link table',
     'help.card.matrix.body':
-      'Open Documents › Link Table in the left menu. Choose a ready view and the row and column documents. You can download the table as an Excel or Word file.',
+      'Open Documents › Link table in the left menu. Choose a ready view and the row and column documents. You can download the table as an Excel or Word file.',
     'help.card.matrix.words': 'matris matrix izlenebilirlik traceability kapsam coverage',
     'help.card.export.title': 'Download and export',
     'help.card.export.body':
-      'In Transfers and Records › Export, choose Word or Excel from the document’s “Download” button. You can also select several documents and download them together. In an open document the same options are under More › Files and exports. If an option is unavailable, the reason is shown next to it.',
+      'In Transfers and records › Export, choose Word or Excel from the document’s “Download” button. You can also select several documents and download them together. In an open document the same options are under More › Files and exports. If an option is unavailable, the reason is shown next to it.',
     'help.card.openProject.title': 'Create a project',
     'help.card.openProject.body':
       'On the Projects page choose “New project” and enter a name and a short code. The project starts empty. If you do not see the button, you are not allowed to create projects. Ask your project manager or an Admin.',
     'help.card.openProject.words': 'yeni proje oluştur kur başlat create new project start',
     'help.card.addMember.title': 'Add people',
     'help.card.addMember.body':
-      'The project manager adds a person and sets their role in Project Settings › Members and Roles. A person who is not in the list needs an account first. An Admin creates accounts.',
+      'The project manager adds a person and sets their role in Project settings › Members and roles. A person who is not in the list needs an account first. An Admin creates accounts.',
     'help.card.addMember.words':
       'üye ekle üyeler kullanıcı davet rol yetki ekip çalışan member user invite role permission team',
     'help.card.reader.title': 'What can I do as a reader',
@@ -268,7 +270,7 @@ export const SHELL_PLUS_STRINGS = {
       'okumak okuma okur yorum yaz hata yazım hatası soru indir görüş read comment typo report mistake download',
     'help.card.work.title': 'Assign and follow work',
     'help.card.work.body':
-      'Create the document and hand it over with “Transfer ownership”. You set the due date when you send it for review. Waiting tasks appear in My Work with their due date.',
+      'Create the document and hand it over with “Transfer ownership”. You set the due date when you send it for review. Waiting tasks appear in My work with their due date.',
     'help.card.work.words':
       'görev görev ver son tarih süre sorumlu ata takip hatırlatma task due date deadline assign reminder owner',
     'help.card.versions.title': 'Versions and baselines',
@@ -277,7 +279,7 @@ export const SHELL_PLUS_STRINGS = {
     'help.card.versions.words': 'versiyon kilit eski hal karşılaştır compare lock history',
     'help.card.suspect.title': 'Suspect links',
     'help.card.suspect.body':
-      'When one of two linked items changes, the link becomes “suspect”. This is not an error. It means the other item needs a look. Open the link and read both texts. If they still agree, clear the suspect flag. If not, correct the item. All of them are listed under Link Center.',
+      'When one of two linked items changes, the link becomes “suspect”. This is not an error. It means the other item needs a look. Open the link and read both texts. If they still agree, clear the suspect flag. If not, correct the item. All of them are listed under Link center.',
     'help.card.suspect.words': 'uyarı ünlem değişti geçerli kontrol warning changed valid check',
     'help.card.mapWork.words': 'harita renk not note color',
     'help.card.groups.title': 'Group documents',
@@ -298,7 +300,7 @@ export const SHELL_PLUS_STRINGS = {
     'help.card.vModel.words': 'süreç rehber guide process',
     'help.card.adminUser.title': 'Create an account',
     'help.card.adminUser.body':
-      'On the User Management page choose “New user”. Enter a user name, a first password and the roles. The person sets their own password at first sign-in. An account does not add the person to a project.',
+      'On the User management page choose “New user”. Enter a user name, a first password and the roles. The person sets their own password at first sign-in. An account does not add the person to a project.',
     'help.card.adminUser.words': 'kullanıcı oluştur ekle rol new user add role',
     'help.card.adminPassword.title': 'Reset a password',
     'help.card.adminPassword.body':
@@ -314,7 +316,7 @@ export const SHELL_PLUS_STRINGS = {
     'help.card.adminBackup.words': 'yedek geri yükle kurtarma restore recovery',
     'help.card.adminLogs.title': 'Who did what',
     'help.card.adminLogs.body':
-      'The Audit Logs page shows account, sign-in and settings actions. Changes in project content are in the Change History of each project.',
+      'The Audit logs page shows account, sign-in and settings actions. Changes in project content are in the Change history of each project.',
     'help.card.adminLogs.words': 'log geçmiş değişiklik giriş history sign-in',
     'font.label': 'Font size',
     'font.small': 'Small',
@@ -322,7 +324,7 @@ export const SHELL_PLUS_STRINGS = {
     'font.large': 'Large',
     'font.xlarge': 'Extra large',
     'account.appearance.title': 'Appearance',
-    'account.coffeeDemo.title': 'Live Demo',
+    'account.coffeeDemo.title': 'Live demo',
     'account.coffeeDemo.detail':
       'Show simulated activity in the coffee machine projects. Only visible in this browser. Project records stay unchanged.',
     'account.coffeeDemo.failed':
@@ -332,5 +334,7 @@ export const SHELL_PLUS_STRINGS = {
     'pw.live.unmet': 'not met',
     'pw.show': 'Show',
     'pw.hide': 'Hide',
+    'pw.showPassword': 'Show password',
+    'pw.hidePassword': 'Hide password',
   },
 }

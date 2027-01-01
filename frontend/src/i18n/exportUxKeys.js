@@ -47,7 +47,7 @@ const ROWS = [
     'Dosya farklı ayarlarla okundu. Aktarılacak satırları yeniden seçin.',
     'The file was read with different settings. Select the rows to import again.',
   ],
-  ['exportUx.retry', 'Yeniden dene', 'Retry'],
+  ['exportUx.retry', 'Yeniden dene', 'Try again'],
   [
     'exportUx.matrixScope',
     'Ana test planının doğrulama matrisi, projede erişebildiğiniz diğer dokümanlardan de gereksinimler içerebilir.',
@@ -66,8 +66,8 @@ const ROWS = [
   ['exportUx.loading', 'Çıktı seçenekleri alınıyor…', 'Loading export options…'],
   ['exportUx.action', 'Dışa aktar', 'Export'],
   ['exportUx.spreadsheet', 'Hesap tablosunu indir (.xlsx)', 'Download spreadsheet (.xlsx)'],
-  ['exportUx.spreadsheetLive', 'Kayıtlı Hesap Tablosu', 'Saved spreadsheet'],
-  ['exportUx.spreadsheetSnapshot', 'Arşivlenmiş Hesap Tablosu', 'Archived spreadsheet'],
+  ['exportUx.spreadsheetLive', 'Kayıtlı hesap tablosu', 'Saved spreadsheet'],
+  ['exportUx.spreadsheetSnapshot', 'Arşivlenmiş hesap tablosu', 'Archived spreadsheet'],
   ['exportUx.spreadsheetDone', '{file} indirildi.', '{file} downloaded.'],
   [
     'exportUx.spreadsheetOwner',
@@ -79,8 +79,8 @@ const ROWS = [
     'Hesap tablosunu indirmek için en az bir gereksinim türünde okuma yetkisi gerekiyor.',
     'Downloading the spreadsheet requires read access to at least one requirement type.',
   ],
-  ['exportUx.fileContent', 'Dosya İçeriği', 'File content'],
-  ['exportUx.fileFormat', 'Dosya Biçimi', 'File format'],
+  ['exportUx.fileContent', 'Dosya içeriği', 'File content'],
+  ['exportUx.fileFormat', 'Dosya biçimi', 'File format'],
   ['exportUx.liveMenu', 'Dokümanın bugünkü içeriği', 'Current content of the document'],
   [
     'exportUx.baselineMenu',
@@ -187,17 +187,17 @@ const ROWS = [
   [
     'exportUx.profileFailed',
     'Profil alınamadı. Yeniden deneyin veya kayıtlı profili yok sayın.',
-    'Could not load the profile. Retry or choose to ignore the saved profile.',
+    'Could not load the profile. Try again or choose to ignore the saved profile.',
   ],
   [
     'exportUx.templateFailed',
     'Etkin şablon doğrulanamadı. Yeniden deneyin veya yerleşik şablonu seçin.',
-    'Could not confirm the active template. Retry or select the built-in template.',
+    'Could not confirm the active template. Try again or select the built-in template.',
   ],
   [
     'exportUx.attrsFailed',
     'Özel nitelik listesi alınamadı. Yeni nitelik sütunu eklemek için yeniden deneyin.',
-    'Custom attributes could not be listed. Retry to add attribute columns.',
+    'Custom attributes could not be listed. Try again to add attribute columns.',
   ],
   [
     'exportUx.noContent',
@@ -267,7 +267,7 @@ const ROWS = [
   [
     'exportUx.printTimeout',
     'Görseller veya atıflar zamanında yüklenmedi. Baskı durduruldu. Bağlantınızı kontrol edip yeniden deneyin.',
-    'Images or references did not load in time. Printing stopped. Check your connection and retry.',
+    'Images or references did not load in time. Printing stopped. Check your connection and try again.',
   ],
   [
     'exportUx.printFailed',
@@ -358,7 +358,7 @@ const ROWS = [
   ],
   [
     'exportUx.coverFailed',
-    'Kapak doğrulanamadı. Kapak Bilgileri’ni kontrol edip yeniden deneyin.',
+    'Kapak doğrulanamadı. Kapak bilgileri’ni kontrol edip yeniden deneyin.',
     'Could not verify the cover. Check Cover details and try again.',
   ],
   [

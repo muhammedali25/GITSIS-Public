@@ -72,7 +72,7 @@ export default function TestDefinition({ row, addressedSteps }) {
                   <th className="px-3 py-2">{t('tv.step.expected')}</th>
                   {addressedSteps && (
                     <th scope="col" className="w-1/4 px-3 py-2">
-                      {lang === 'en' ? 'Addressed Requirements' : 'Adreslenen Gereksinimler'}
+                      {lang === 'en' ? 'Addressed requirements' : 'Adreslenen gereksinimler'}
                     </th>
                   )}
                 </tr>

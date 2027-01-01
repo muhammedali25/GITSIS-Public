@@ -4,6 +4,7 @@
 // ============================================================================
 import { useAppOptional } from '../../context/AppContext.jsx'
 import { useLang } from '../../context/LanguageContext.jsx'
+import { valueLabel } from '../../utils/valueLabels.js'
 import { namedAttributeChanges } from '../../utils/attributeLabels.js'
 import Redline from '../review/Redline.jsx'
 import { changedValue, isReferenceField } from '../spec/history/versionMotion.jsx'
@@ -102,7 +103,8 @@ export function ApprovalChange({ approval }) {
   if (!approval) return null
   const f = approval.from || {}
   const to = approval.to || {}
-  const text = (x) => `${x.approvalStatus || '—'}${x.locked ? ` · ${t('bl.change.locked')}` : ''}`
+  const text = (x) =>
+    `${valueLabel('approval', x.approvalStatus, t) || '—'}${x.locked ? ` · ${t('bl.change.locked')}` : ''}`
   return (
     <p
       className="rounded-md border border-ui-line bg-ui-surface px-2.5 py-1.5 text-[13px]"

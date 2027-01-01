@@ -1,4 +1,4 @@
-// Pusula Modern. The same geometry is used by navigation, menus and toolbar actions.
+// Modern theme. The same geometry is used by navigation, menus and toolbar actions.
 // Only the moving parts are marked. GİTSİS's shared iconMotion handles focus and pointer events.
 const shapes = {
   me: (

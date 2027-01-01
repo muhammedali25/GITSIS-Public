@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { IconMoon, IconSun } from '../common/Icons.jsx'
 import { prefersReducedMotion } from '../../utils/motion.js'
+import { themeSwap } from '../../utils/navigationMotion.js'
 import oa10Lens from '../../utils/oa10Lens.js'
 
 function Sky() {
@@ -81,7 +82,19 @@ export default function EclipseSwitch({ dark, automatic, setMode }) {
       pending.current.detach()
     }
     if (lens.current) {
-      lens.current.to(dark)
+      const view = themeSwap()
+      if (!view) {
+        lens.current.to(dark)
+        return
+      }
+      // Mercek sayfa geçişiyle aynı karede başlar; geçiş kesilirse o da sonuna atlar.
+      view.ready.then(
+        () => lens.current?.to(resolved.current),
+        () => lens.current?.jump(resolved.current),
+      )
+      view.finished.then(() => {
+        if (!themeSwap()) lens.current?.jump(resolved.current)
+      })
       return
     }
     if (reduce()) return
@@ -93,6 +106,21 @@ export default function EclipseSwitch({ dark, automatic, setMode }) {
       delete el.dataset.shift
     }
   }, [dark])
+
+  // Düğmenin kendi hareketi animasyon hızı ayarına girmez (yedek CSS çizimi için).
+  useLayoutEffect(() => {
+    const el = control.current
+    const keep = () => {
+      for (const animation of el.getAnimations?.({ subtree: true }) ?? [])
+        animation.playbackRate = 1
+    }
+    el.addEventListener('animationstart', keep)
+    el.addEventListener('transitionrun', keep)
+    return () => {
+      el.removeEventListener('animationstart', keep)
+      el.removeEventListener('transitionrun', keep)
+    }
+  }, [])
 
   function start(e) {
     if (!e.isPrimary || e.button !== 0 || pending.current) return

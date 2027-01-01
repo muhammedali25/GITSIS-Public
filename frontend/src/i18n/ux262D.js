@@ -15,7 +15,7 @@ export const UX262_D = {
     'ux262.d.copyFailed': 'Kopyalanamadı. Özet değerini seçip elle kopyalayabilirsiniz.',
   },
   en: {
-    'ux262.d.retry': 'Retry',
+    'ux262.d.retry': 'Try again',
     'ux262.d.preparing': 'Preparing download…',
     'ux262.d.chooseType': 'Select a verification type.',
     'ux262.d.chooseResult': 'Select the verification result.',

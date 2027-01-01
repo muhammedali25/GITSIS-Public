@@ -17,6 +17,7 @@ import { IconComment, IconReset, IconUnlock } from '../common/Icons.jsx'
 import { SealedBadge } from './ApprovalVisuals.jsx'
 import ItemApprovalVia, { isDocumentItem } from './ItemApprovalVia.jsx'
 import { APPROVAL_STATUS_VIEW, PERSON_VIEW, approvalViewOf, isDenied } from './approvalState.js'
+import OutcomeIcon from '../ui/OutcomeIcon.jsx'
 
 // Sunucu maddenin onay yolunu değiştirdiyse (belgeye yerleşti / belgeden çıktı) görünüm yenilenir.
 const ROUTE_CODES = new Set([
@@ -154,6 +155,9 @@ export default function ApprovalSection({
           data-testid="ap-notice"
           className="rounded-md bg-ui-ok-bg px-2 py-1.5 text-[13px] text-ui-ok"
         >
+          {notice === t('ap.done.withdraw') && (
+            <OutcomeIcon an="imza" state={false} playOnMount className="mr-1" />
+          )}
           {notice}
         </p>
       )}

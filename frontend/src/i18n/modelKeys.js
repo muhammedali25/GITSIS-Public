@@ -515,7 +515,7 @@ export const MODEL_STRINGS = {
     'dm.rules.pendingBar': 'Pending rule changes',
     'dm.rules.pending': '{n} change(s) pending',
     'dm.rules.apply': 'Apply',
-    'dm.rules.discard': 'Discard',
+    'dm.rules.discard': 'Cancel',
     'dm.rules.changeOpen': 'allow',
     'dm.rules.changeOpenPrimary': 'allow, make primary parent',
     'dm.rules.changeClose': 'disallow',

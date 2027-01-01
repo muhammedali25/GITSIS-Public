@@ -16,6 +16,7 @@ import {
 import { corruptText, packageState } from '../../utils/corruptFile.js'
 import UploadClearanceSelect from './UploadClearanceSelect.jsx'
 import Modal from './Modal.jsx'
+import SearchSelect from './SearchSelect.jsx'
 
 export function HeadingSelect({ nodes, value, onChange, required = false }) {
   const { t } = useLang()
@@ -249,7 +250,7 @@ function IntentForm({
         {needsTarget && (
           <label className="block">
             {t(docAction ? 'fileIntent.doc' : 'fileIntent.req')}
-            <select
+            <SearchSelect
               className="input mt-1 w-full"
               value={target}
               disabled={loading}
@@ -271,7 +272,7 @@ function IntentForm({
                     ' · ' + t('fileIntent.textDoc')}
                 </option>
               ))}
-            </select>
+            </SearchSelect>
           </label>
         )}
         {needsTarget && !loading && !error && !items.length && <p>{t('fileIntent.noTargets')}</p>}

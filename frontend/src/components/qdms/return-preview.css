@@ -33,7 +33,7 @@
   border: 1px solid rgb(var(--ui-field));
   border-radius: 50%;
   background: rgb(var(--ui-surface));
-  font-weight: 700;
+  font-weight: var(--ot-w700, 700);
 }
 
 .qd-return-person[data-active='true'] > [aria-hidden] {

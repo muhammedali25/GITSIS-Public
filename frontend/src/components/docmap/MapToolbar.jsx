@@ -9,15 +9,9 @@
 import { useThemeTraits } from '../../utils/themeTraits.js'
 import { TOOL_ICONS } from '../common/actionIcons.js'
 import { Button, IconButton, Menu, ToolbarActions } from '../ui/index.js'
-import {
-  IconFilter,
-  IconFit,
-  IconMinus,
-  IconMore,
-  IconPlus,
-  IconQuestion,
-} from '../common/Icons.jsx'
+import { IconFit, IconMinus, IconMore, IconPlus, IconQuestion } from '../common/Icons.jsx'
 import { MAX_ZOOM, MIN_ZOOM } from './engine/index.js'
+import OutcomeIcon from '../ui/OutcomeIcon.jsx'
 
 const svg = {
   width: 16,
@@ -149,7 +143,11 @@ export default function MapToolbar({
       data-toolbar-keep="icon"
       className={glyphs ? 'relative' : ''}
     >
-      <IconFilter size={16} />
+      <OutcomeIcon
+        an="suzgec"
+        state={Boolean(filterOn)}
+        className={glyphs ? 'ot-an--noktasiz' : ''}
+      />
       {glyphs && filterDot}
     </IconButton>
   )

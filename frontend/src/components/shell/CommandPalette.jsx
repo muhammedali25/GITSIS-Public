@@ -690,6 +690,7 @@ function PaletteDialog({
                         aria-selected={selected}
                         aria-disabled={item.disabled || undefined}
                         data-testid="palette-option"
+                        data-shortcut={item.shortcut || undefined}
                         data-option-key={entry.key}
                         data-group={g.id}
                         onMouseMove={(event) => {

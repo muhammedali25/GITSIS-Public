@@ -154,7 +154,7 @@
   min-height: 26px;
   height: 28px;
   padding: 0 8px;
-  font-weight: 650;
+  font-weight: var(--ot-w650, 650);
   font-size: 12px;
   flex: none;
   border-radius: 14px;

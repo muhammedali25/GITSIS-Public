@@ -14,7 +14,7 @@ const labels = {
     go: 'Hücreye git',
     back: 'Yoruma dön',
     selected: 'Seçilen hücre',
-    select: 'Tabloda bir hücre seçin ve tekrar deneyin.',
+    select: 'Tabloda bir hücre seçin ve yeniden deneyin.',
     stale: 'Çalışma kitabı değişti. Bu başvuru önceki sürüme ait.',
     missing: 'Hücreye gidilemedi. Sayfayı ve hücre adresini kontrol edin.',
     notReady:
@@ -23,8 +23,8 @@ const labels = {
   en: {
     attach: 'Attach active cell',
     remove: 'Remove cell',
-    go: 'Go to Cell',
-    back: 'Return to Comment',
+    go: 'Go to cell',
+    back: 'Return to comment',
     selected: 'Selected cell',
     select: 'Select a cell in the spreadsheet and try again.',
     stale: 'The workbook has changed. This reference is for an earlier version.',

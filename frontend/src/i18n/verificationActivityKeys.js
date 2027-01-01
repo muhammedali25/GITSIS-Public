@@ -42,7 +42,7 @@ export const VERIFICATION_ACTIVITY_STRINGS = {
     'verificationActivity.more': 'Daha fazla göster',
     'verificationActivity.loading': 'Yükleniyor…',
     'verificationActivity.save': 'Kaydet',
-    'verificationActivity.cancel': 'İptal',
+    'verificationActivity.cancel': 'Vazgeç',
     'verificationActivity.loadError': 'Doğrulama verileri yüklenemedi.',
     'verificationActivity.downloadError': 'Kanıt dosyası indirilemedi.',
     'verificationActivity.saveError':
@@ -108,7 +108,7 @@ export const VERIFICATION_ACTIVITY_STRINGS = {
     'verificationActivity.loadError': 'Unable to load verification data.',
     'verificationActivity.downloadError': 'Unable to download the evidence file.',
     'verificationActivity.saveError':
-      'Recording could not finish. You can retry the same submission.',
+      'Recording could not finish. You can try the same submission again.',
     'verificationActivity.catalogSaveError': 'Unable to save the verification type.',
     'verificationActivity.typeExists': 'This type key is already in use.',
     'verificationActivity.typeConflict':

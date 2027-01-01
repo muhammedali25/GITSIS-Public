@@ -24,7 +24,7 @@ const messages = {
   sourceMore: ['Daha fazla proje göster', 'Show more projects'],
   sourceLoading: ['CMS projeleri yükleniyor…', 'Loading CMS projects…'],
   sourceEmpty: ['CMS projesi bulunamadı.', 'No CMS projects found.'],
-  sourceRetry: ['Tekrar dene', 'Retry'],
+  sourceRetry: ['Yeniden dene', 'Try again'],
   treeLoading: ['Ürün ağacı yükleniyor…', 'Loading product tree…'],
   treeReload: ['Ağacı yenile', 'Reload tree'],
   treeEmpty: [
@@ -32,7 +32,7 @@ const messages = {
     'No current product tree in this CMS project.',
   ],
   treeInvalid: [
-    'CMS yanıtı doğrulanamadı. Tekrar deneyin.',
+    'CMS yanıtı doğrulanamadı. Yeniden deneyin.',
     'Could not verify the CMS response. Try again.',
   ],
   treeSearch: ['Ürün ağacında ara', 'Search product tree'],
@@ -156,8 +156,8 @@ const messages = {
   ],
   sending: ['Talep CMS’ye iletiliyor…', 'Sending the request to CMS…'],
   requesting: [
-    'Talebin alındığı doğrulanamadı. Aynı taleple tekrar deneyin.',
-    'No confirmation received. Retry the same request.',
+    'Talebin alındığı doğrulanamadı. Aynı taleple yeniden deneyin.',
+    'No confirmation received. Try the same request again.',
   ],
   pending: [
     'Talep CMS’de bekliyor. Numara verilince kullanabilirsiniz. Pencereyi kapatırsanız talebiniz silinmez, “Kullanılmamış CMS taleplerim” altında durur.',
@@ -174,11 +174,11 @@ const messages = {
   ],
   recheck: ['CMS’de tekrar kontrol et', 'Check CMS again'],
   request: ['CMS’den numara talep et', 'Request number from CMS'],
-  retry: ['Aynı talebi tekrar gönder', 'Retry same request'],
+  retry: ['Aynı talebi yeniden gönder', 'Send the same request again'],
   suggest: ['Alternatif numara öner', 'Suggest an alternative'],
   suggestions: ['CMS önerileri', 'CMS suggestions'],
   none: [
-    'CMS başka numara önermedi. Doküman kodunu değiştirerek tekrar deneyin.',
+    'CMS başka numara önermedi. Doküman kodunu değiştirerek yeniden deneyin.',
     'No alternatives from CMS. Try a different document code.',
   ],
   mine: ['Kullanılmamış CMS taleplerim', 'My unused CMS requests'],

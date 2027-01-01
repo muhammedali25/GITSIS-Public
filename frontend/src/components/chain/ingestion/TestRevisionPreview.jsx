@@ -81,8 +81,8 @@ export function TestChanges({ row, en }) {
       <thead className="text-xs text-ui-text-2">
         <tr>
           <th className="w-[24%] px-3 py-2">{en ? 'Field' : 'Alan'}</th>
-          <th className="px-3 py-2">{en ? 'Current Test' : 'Mevcut Test'}</th>
-          <th className="px-3 py-2">{en ? 'Proposed Test' : 'Önerilen Test'}</th>
+          <th className="px-3 py-2">{en ? 'Current test' : 'Mevcut test'}</th>
+          <th className="px-3 py-2">{en ? 'Proposed test' : 'Önerilen test'}</th>
         </tr>
       </thead>
       <tbody>
@@ -93,7 +93,7 @@ export function TestChanges({ row, en }) {
           after={row.text}
         />
         <Values
-          label={en ? 'Preconditions' : 'Ön Koşullar'}
+          label={en ? 'Preconditions' : 'Ön koşullar'}
           before={diff.previousPreconditions}
           after={row.preconditions}
         />
@@ -113,7 +113,7 @@ export function TestChanges({ row, en }) {
               after={next[i]?.action}
             />
             <Values
-              label={en ? 'Expected Result ' + (i + 1) : i + 1 + '. Beklenen Sonuç'}
+              label={en ? 'Expected result ' + (i + 1) : i + 1 + '. Beklenen sonuç'}
               before={prev[i]?.expected}
               after={next[i]?.expected}
             />
@@ -180,8 +180,8 @@ export default function TestRevisionPreview({
               ? 'New Test Description Document · TDK 21'
               : 'Yeni Test Açıklama Dokümanı · TDK 21'
             : en
-              ? 'Test Revision Preview'
-              : 'Test Revizyonu Önizlemesi'}
+              ? 'Test revision preview'
+              : 'Test revizyonu önizlemesi'}
         </h2>
         <p className="text-[13px] text-ui-text-2">
           {creation
@@ -361,8 +361,8 @@ export default function TestRevisionPreview({
                 ? 'Reload'
                 : 'Yeniden yükle'
               : en
-                ? 'Retry'
-                : 'Tekrar dene'}
+                ? 'Try again'
+                : 'Yeniden dene'}
           </Button>
         </div>
       )}

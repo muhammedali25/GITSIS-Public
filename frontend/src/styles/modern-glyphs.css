@@ -1,4 +1,4 @@
-/* Pusula Modern shared icon timing. Motion rate is applied once, not to interaction delays. */
+/* Shared icon timing. Motion rate is applied once, not to interaction delays. */
 [data-modern-glyph] :is(.mg-nav-sheet, .mg-nav-fold) {
   opacity: 0;
 }

@@ -22,13 +22,15 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import Modal from './Modal.jsx'
 import { TabList, tabPanelProps } from './Tabs.jsx'
-import { IconDownload, IconLoader, IconAlert } from './Icons.jsx'
+import { IconLoader, IconAlert } from './Icons.jsx'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { inlineImage, scanImage, spreadsheet } from '../../services/fileIntentService.js'
 import DocumentItemsPanel from '../documents/DocumentItemsPanel.jsx'
 import WorkbookLossNotice from '../importHub/WorkbookLossNotice.jsx'
 import DocumentTextView from '../documents/DocumentTextView.jsx'
 import { downloadDocument, previewDocument, getDocumentText } from '../../services/dataService.js'
+import OutcomeIcon from '../ui/OutcomeIcon.jsx'
+import useOutcomeSignal from '../ui/useOutcomeSignal.js'
 
 /** Excel onizlemesi: sayfa (sheet) sekmeleri + tablo. */
 function SheetView({ data }) {
@@ -193,6 +195,7 @@ export default function DocumentPreviewModal({
   //  degisir, React once TEMIZLIGI calistirir (cancelled = true) ve ayni
   //  zincirdeki setTextLoading(false) atlanirdi — spinner sonsuza kadar donerdi.
   const loadedTextIdRef = useRef(null)
+  const [downloaded, fireDownloaded] = useOutcomeSignal()
   useEffect(() => {
     if (!open || !doc || (mode !== 'text' && mode !== 'items')) return
     if (loadedTextIdRef.current === doc.id) return
@@ -256,6 +259,11 @@ export default function DocumentPreviewModal({
     }
   }, [open, doc, projectId, t, textOnly, image, downloadOnly])
 
+  // İndirme yalnız `true` dönerse olmuş sayılır.
+  const download = async () => {
+    if ((await onDownload?.(doc)) === true) fireDownloaded()
+  }
+
   if (!open || !doc) return null
 
   return (
@@ -267,8 +275,9 @@ export default function DocumentPreviewModal({
       fullScreen
       footer={
         <div className="flex items-center justify-end gap-3">
-          <button onClick={() => onDownload?.(doc)} className="btn-secondary">
-            <IconDownload size={17} className="mr-2" /> {t('docs.download')}
+          <button onClick={download} className="btn-secondary">
+            <OutcomeIcon an="indir" signal={downloaded} size={17} className="mr-2" />{' '}
+            {t('docs.download')}
           </button>
           <button onClick={onClose} className="btn-primary">
             {t('common.close')}
@@ -287,8 +296,9 @@ export default function DocumentPreviewModal({
         <div className="flex flex-col items-center gap-3 py-12 text-center">
           <IconAlert size={32} className="text-amber-500" />
           <p className="text-sm text-slate-600 dark:text-slate-300">{error}</p>
-          <button onClick={() => onDownload?.(doc)} className="btn-secondary">
-            <IconDownload size={17} className="mr-2" /> {t('docs.download')}
+          <button onClick={download} className="btn-secondary">
+            <OutcomeIcon an="indir" signal={downloaded} size={17} className="mr-2" />{' '}
+            {t('docs.download')}
           </button>
         </div>
       )}

@@ -38,7 +38,7 @@ export const LINK_MATRIX_PAGE_STRINGS = {
     'lmp.out.reqifDone': '{file} indirildi.',
     'lmp.out.reqifFailed': 'ReqIF dosyası indirilemedi.',
 
-    'lmp.palette.preset': 'Bağlantı Tablosu: {name}',
+    'lmp.palette.preset': 'Bağlantı tablosu: {name}',
     'lmp.ing.table': 'Tabloda göster',
     'lmp.dash.noTest': 'Testi olmayanları tabloda göster',
     'lmp.lw.prefilled': '{code} kaynak olarak seçildi. Sağdan bağlanacak maddeyi seçin.',
@@ -76,7 +76,7 @@ export const LINK_MATRIX_PAGE_STRINGS = {
     'lmp.out.reqifDone': '{file} downloaded.',
     'lmp.out.reqifFailed': 'The ReqIF file could not be downloaded.',
 
-    'lmp.palette.preset': 'Link Table: {name}',
+    'lmp.palette.preset': 'Link table: {name}',
     'lmp.ing.table': 'Show as table',
     'lmp.dash.noTest': 'Show untested items in the table',
     'lmp.lw.prefilled': '{code} is selected as the source. Pick the item to link on the right.',

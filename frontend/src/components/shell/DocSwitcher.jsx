@@ -137,6 +137,7 @@ export default function DocSwitcher({ docItems, activeId, typeNames, recentIds, 
                   aria-autocomplete="list"
                   aria-activedescendant={flat.length ? `${uid}-o-${active}` : undefined}
                   aria-label={t('nav2.docsw.search')}
+                  data-ot-arama=""
                   placeholder={t('nav2.docsw.search')}
                   value={query}
                   onChange={(e) => {

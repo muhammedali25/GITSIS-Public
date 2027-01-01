@@ -9,6 +9,7 @@ import { BAR_ICONS } from '../common/actionIcons.js'
 import { exportChangeLog, exportChangeRequestForm } from '../../services/changeService.js'
 import { listSnapshots } from '../../services/dataService.js'
 import { saveBlob } from '../../utils/download.js'
+import useOutcome from '../ui/useOutcome.js'
 import { emitApiError } from '../../utils/notify.js'
 
 export function ChangeLogDialog({ open, onClose, projectId }) {
@@ -94,9 +95,12 @@ export function ChangeLogDialog({ open, onClose, projectId }) {
 export function FormExportButton({ projectId, cr }) {
   const { t } = useLang()
   const [busy, setBusy] = useState(false)
+  const [outcome, mark] = useOutcome()
   return (
     <Button
       loading={busy}
+      actionIcon={<BAR_ICONS.export size={16} />}
+      actionState={outcome()}
       data-testid="cr-export-form"
       data-icon-only=""
       onClick={async () => {
@@ -104,14 +108,15 @@ export function FormExportButton({ projectId, cr }) {
         try {
           const { blob, filename } = await exportChangeRequestForm(projectId, cr.id)
           saveBlob(blob, filename)
+          mark('success')
         } catch (e) {
           emitApiError(e)
+          mark('error')
         } finally {
           setBusy(false)
         }
       }}
     >
-      <BAR_ICONS.export size={16} />
       {t('cr.export.form')}
     </Button>
   )

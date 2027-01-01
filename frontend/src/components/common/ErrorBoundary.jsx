@@ -6,6 +6,8 @@
 import { Component, useLayoutEffect } from 'react'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { readPref, themeOf } from '../../utils/uiPrefs.js'
+import EmptyState from '../ui/EmptyState.jsx'
+import { IconAlert } from './Icons.jsx'
 
 function Fallback() {
   const { t } = useLang()
@@ -18,14 +20,18 @@ function Fallback() {
       role="alert"
       className="flex h-screen items-center justify-center bg-slate-100 p-6 dark:bg-slate-950"
     >
-      <div className="card max-w-md space-y-3 p-5 text-center">
-        <h1 className="text-lg font-extrabold text-slate-900 dark:text-white">
-          {t('error.title')}
-        </h1>
-        <p className="text-sm text-slate-600 dark:text-slate-300">{t('error.message')}</p>
-        <button type="button" className="btn-primary" onClick={() => window.location.reload()}>
-          {t('error.reload')}
-        </button>
+      <div className="card max-w-md">
+        <EmptyState
+          titleAs="h1"
+          icon={<IconAlert size={32} />}
+          title={t('error.title')}
+          hint={t('error.message')}
+          action={
+            <button type="button" className="btn-primary" onClick={() => window.location.reload()}>
+              {t('error.reload')}
+            </button>
+          }
+        />
       </div>
     </div>
   )

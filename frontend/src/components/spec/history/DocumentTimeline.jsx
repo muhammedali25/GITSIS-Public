@@ -18,11 +18,12 @@ import { formatDateTime } from '../../../utils/format.js'
 import { actionLabel, counted, fixedReason } from '../../../utils/serverText.js'
 import { sameRun } from '../../../utils/versionRuns.js'
 import { fieldLabel } from '../../baselines/baselineUtils.js'
-import { IconDownload } from '../../common/Icons.jsx'
 import Redline from '../../review/Redline.jsx'
 import { Badge, Button, SearchInput, Select } from '../../ui/index.js'
 import { HistoryStatus } from './HistoryStatus.jsx'
 import useHistoryRequest from './useHistoryRequest.js'
+import OutcomeIcon from '../../ui/OutcomeIcon.jsx'
+import useOutcomeSignal from '../../ui/useOutcomeSignal.js'
 
 // Konum ve dosya özeti kişiye bir şey anlatmaz. Taşıma ve kayıt kendi cümlesiyle yazılır.
 const INNER_FIELDS = ['parentNodeId', 'sortKey', 'euroOfficeHash']
@@ -377,12 +378,14 @@ function ExportHistory({ projectId, docId, doc, q, category, onError }) {
   const [busy, setBusy] = useState(false)
   // Doküman bilinmiyorsa karar sunucudadır, nedeni yanıtta gelir.
   const blocked = doc ? downloadBlockText(t, historyBlock(doc, projectId, auth)) : ''
+  const [downloaded, fireDownloaded] = useOutcomeSignal()
   async function run() {
     setBusy(true)
     onError(null)
     try {
       const file = await exportDocumentHistory(projectId, docId, { q, category, lang })
       saveBlob(file.blob, file.filename)
+      fireDownloaded()
     } catch (error) {
       onError(errorText(error, t, t('docHistory.exportFailed')))
     } finally {
@@ -397,7 +400,7 @@ function ExportHistory({ projectId, docId, doc, q, category, onError }) {
       data-testid="history-export"
       className="ml-auto"
     >
-      <IconDownload size={15} />
+      <OutcomeIcon an="indir" signal={downloaded} size={15} />
       {t('audit.export')}
     </Button>
   )

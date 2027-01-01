@@ -30,7 +30,7 @@
 // ============================================================================
 import { LINK_TYPE } from './constants.js'
 import { getModel } from './dataModelStore.js'
-import { formatDateTime, getDisplayLabel, stripHtml } from './format.js'
+import { formatDocumentDateTime, getDisplayLabel, stripHtml } from './format.js'
 import { VERIFICATION, verificationOf } from './verification.js'
 import { csvCell } from './csv.js'
 
@@ -707,7 +707,7 @@ export function buildComponentPrintHtml({
 <body>
   <h1>${escapeHtml(documentTitle)}</h1>
   <div class="meta">${escapeHtml(projectName || '')} · ${escapeHtml(
-    formatDateTime(generatedAt),
+    formatDocumentDateTime(generatedAt),
   )}</div>
   <h2>${escapeHtml(componentLabel)}</h2>
   <div class="meta">${escapeHtml(summary)}</div>

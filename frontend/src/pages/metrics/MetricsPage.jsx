@@ -11,6 +11,7 @@ import { useAuth } from '../../context/AuthContext.jsx'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { Badge, Button } from '../../components/ui/index.js'
 import { LineChart, StackedBar } from '../../components/metrics/charts.jsx'
+import { ChartSkeleton } from '../../components/metrics/chartParts.jsx'
 import {
   daysAgo,
   formatMetric,
@@ -21,6 +22,7 @@ import { useSpecDocuments } from '../../components/spec/useSpecResources.js'
 import * as ms from '../../services/metricsService.js'
 import { errorText } from '../../utils/errors.js'
 import { formatDate } from '../../utils/format.js'
+import SearchSelect from '../../components/common/SearchSelect.jsx'
 
 const FIELD =
   'ui-focus h-8 rounded-md border border-ui-field bg-ui-surface px-2 text-[13px] text-ui-text'
@@ -50,6 +52,7 @@ export default function MetricsPage() {
   const [picked, setPicked] = useState(DEFAULT_TREND)
   const [cur, setCur] = useState(null)
   const [trend, setTrend] = useState([])
+  const [loaded, setLoaded] = useState(false)
   // 50 madde (35): kapsama geçmişinin başladığı gün (sunucu; önceki günler uydurulmaz).
   const [coverageSince, setCoverageSince] = useState(null)
   const [vol, setVol] = useState(null)
@@ -74,6 +77,8 @@ export default function MetricsPage() {
       setVol(v)
     } catch (err) {
       setError(errorText(err, t, t('s10.met.loadError')))
+    } finally {
+      setLoaded(true)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId, docId, days])
@@ -134,7 +139,7 @@ export default function MetricsPage() {
         </h1>
         <label className="flex min-w-0 flex-wrap items-center gap-2">
           <span className="text-xs font-semibold text-ui-text-2">{t('s10.met.document')}</span>
-          <select
+          <SearchSelect
             className={`${FIELD} !w-48 max-w-full`}
             value={docId}
             onChange={(e) => setDocId(e.target.value)}
@@ -146,7 +151,7 @@ export default function MetricsPage() {
                 {d.code} — {d.title}
               </option>
             ))}
-          </select>
+          </SearchSelect>
         </label>
         <label className="flex min-w-0 flex-wrap items-center gap-2">
           <span className="text-xs font-semibold text-ui-text-2">{t('s10.met.period')}</span>
@@ -252,7 +257,9 @@ export default function MetricsPage() {
           </div>
           <p className="text-[11px] text-ui-text-3">{t('s10.met.max6')}</p>
         </fieldset>
-        {trend.length === 0 ? (
+        {!loaded ? (
+          <ChartSkeleton className="h-44" />
+        ) : trend.length === 0 ? (
           <p className="text-[13px] text-ui-text-3" data-testid="trend-empty">
             {t('s10.met.noTrend')}
           </p>
@@ -282,7 +289,9 @@ export default function MetricsPage() {
             ? t('at.cov.since', { date: formatDate(coverageSince) })
             : t('at.cov.notYet')}
         </p>
-        {coverageTracked ? (
+        {!loaded ? (
+          <ChartSkeleton className="h-44" />
+        ) : coverageTracked ? (
           <LineChart
             testId="coverage-chart"
             unavailableLabel={t('s10.met.unavailable')}

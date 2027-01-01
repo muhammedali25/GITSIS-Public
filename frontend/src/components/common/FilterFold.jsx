@@ -8,7 +8,7 @@
 import { useId, useState } from 'react'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { Button } from '../ui/index.js'
-import { IconFilter } from './Icons.jsx'
+import OutcomeIcon from '../ui/OutcomeIcon.jsx'
 
 const FOLDED = { sm: 'max-sm:hidden', md: 'max-md:hidden' }
 const TOGGLE = { sm: 'sm:hidden', md: 'md:hidden' }
@@ -38,7 +38,7 @@ export default function FilterFoldButton({
       data-icon-only={summary ? undefined : ''}
       className={`${TOGGLE[fold.until]} ${className}`}
     >
-      <IconFilter size={16} />
+      <OutcomeIcon an="suzgec" state={count > 0} className="ot-an--noktasiz" />
       {t('filt.button')}
       {summary}
       {count > 0 && (

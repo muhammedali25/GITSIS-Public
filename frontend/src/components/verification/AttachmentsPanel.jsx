@@ -18,6 +18,7 @@ import { formatBytes } from '../../utils/formatBytes.js'
 import { libraryFile } from '../../utils/libraryFile.js'
 import { clearanceDisplay } from '../../utils/clearance.js'
 import { corruptText, isCorruptError, packageState } from '../../utils/corruptFile.js'
+import SearchSelect from '../common/SearchSelect.jsx'
 
 /** Hata cümlesi: ATTACHMENT_CLEARANCE seviyeleri söyler, diğerleri hata kodu eşlemesiyle gelir. */
 export function attachmentErrorText(err, t, fileName) {
@@ -190,7 +191,7 @@ function RecordAttachments({ projectId, entityType, entityId, canWrite = false, 
               ariaLabel={t('s10.att.upload')}
             />
             <span className="text-xs text-ui-text-3">{t('s10.att.or')}</span>
-            <select
+            <SearchSelect
               className="ui-focus h-8 min-w-[12rem] max-w-xs rounded-md border border-ui-field bg-ui-surface px-2 text-[13px] text-ui-text"
               value={pick}
               onChange={(e) => setPick(e.target.value)}
@@ -203,7 +204,7 @@ function RecordAttachments({ projectId, entityType, entityId, canWrite = false, 
                   {libraryFile(d, t).fileName} ({formatBytes(d.size, lang)})
                 </option>
               ))}
-            </select>
+            </SearchSelect>
             <Button
               size="sm"
               variant="primary"

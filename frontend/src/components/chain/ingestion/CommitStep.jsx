@@ -497,11 +497,11 @@ function CommitDraft({
   const heading = tad
     ? en
       ? 'Create Test Description · TDK 21'
-      : 'Test Açıklama Dokümanı Oluştur · TDK 21'
+      : 'Test Açıklama Dokümanı oluştur · TDK 21'
     : testRevision
       ? en
         ? 'Test revision'
-        : 'Test Revizyonu'
+        : 'Test revizyonu'
       : revision
         ? t('transfer.mode')
         : purpose.general
@@ -519,7 +519,7 @@ function CommitDraft({
         [
           'steps',
           'info',
-          en ? 'Steps' : 'Test Adımları',
+          en ? 'Steps' : 'Test adımları',
           cands.reduce(
             (s, c) => s + (c.decision === 'requirement' ? (c.steps?.length ?? 0) : 0),
             0,
@@ -532,10 +532,10 @@ function CommitDraft({
           [
             'test-selected',
             'accent',
-            en ? 'Selected changes' : 'Seçilen Değişiklikler',
+            en ? 'Selected changes' : 'Seçilen değişiklikler',
             changes.selected,
           ],
-          ['test-blocked', 'warn', en ? 'Blocked tests' : 'Engellenen Testler', changes.blocked],
+          ['test-blocked', 'warn', en ? 'Blocked tests' : 'Engellenen testler', changes.blocked],
         ]
       : [
           ['headings', 'violet'],
@@ -1057,7 +1057,7 @@ function CommitDraft({
             {testRevision
               ? en
                 ? 'Revision summary'
-                : 'Revizyon Özeti'
+                : 'Revizyon özeti'
               : t(revision && !append ? 'transfer.choices' : 'chain.ing.commit.willCreate')}
           </h2>
           <dl className="space-y-1 text-[13px]">
@@ -1139,7 +1139,7 @@ function CommitDraft({
             : testRevision
               ? en
                 ? 'Apply test revision'
-                : 'Test Revizyonunu Uygula'
+                : 'Test revizyonunu uygula'
               : revision
                 ? t('chain.ing.commit.doRevision')
                 : en

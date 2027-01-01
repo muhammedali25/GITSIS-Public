@@ -34,7 +34,7 @@ export const TEST_FLOW_STRINGS = {
     'tf.files.type': '{name}: this file type cannot be attached.',
     'tf.files.size': '{name}: the file is empty or larger than the 20 MB limit.',
     'tf.files.failed': 'The run was saved, but a file could not be attached.',
-    'tf.files.retry': 'Retry files',
+    'tf.files.retry': 'Try the files again',
     'tf.batch.saveNext': 'Save and next',
     'tf.batch.saveLast': 'Save and finish',
     'tf.batch.skip': 'Skip',

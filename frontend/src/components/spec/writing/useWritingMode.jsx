@@ -21,6 +21,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useDocumentWindow } from '../../../context/DocumentWindow.jsx'
 import { emitNotice } from '../../../utils/notify.js'
+import { draftsHeld, justDiscarded } from '../../../utils/unsavedChanges.js'
 import { getUiLang } from '../../../utils/uiLang.js'
 import { askChangeReason } from '../../../utils/changeReason.js'
 import { formatDateTime } from '../../../utils/format.js'
@@ -917,7 +918,11 @@ export default function useWritingMode(env) {
           if (curRef.current?.nodeId === node.id) failSave(err, node)
           return false
         }
-        if (!alive.current || overlay.current !== scope) return false
+        if (!alive.current || overlay.current !== scope) {
+          // Atma kararından önce yola çıkmış kayıt: sunucuda kalan kısım sessizce kalmaz.
+          if (justDiscarded()) emitNotice('spec.office.window.savedPart', 'info')
+          return false
+        }
         const base = c.versionOverride ?? versionOfNode(node)
         const v = Number.isFinite(resp?.version)
           ? resp.version
@@ -953,7 +958,7 @@ export default function useWritingMode(env) {
       }
       const queued = autoQueue.current
       autoQueue.current = null
-      if (queued && ok && alive.current && curRef.current?.nodeId === node.id)
+      if (queued && ok && !draftsHeld() && alive.current && curRef.current?.nodeId === node.id)
         return (await autosaveRef.current(queued)) || ok
       return ok
     },

@@ -1,6 +1,7 @@
 import { useId, useMemo, useState } from 'react'
 import { LINK_KINDS, relationLabel } from '../../utils/documentRelations.js'
 import { useLang } from '../../context/LanguageContext.jsx'
+import SearchSelect from '../common/SearchSelect.jsx'
 
 const statuses = ['draft', 'inReview', 'completed', 'obsolete']
 const maxDiagramNodes = 12
@@ -256,7 +257,7 @@ function Relations({ docs, products, links, onNavigate }) {
       <h3 className="mb-3 font-semibold">{t(rel('network'))}</h3>
       <label className="flex flex-wrap items-center gap-2 font-medium">
         {t(rel('select'))}
-        <select
+        <SearchSelect
           className="ui-focus max-w-full rounded border border-ui-line bg-ui-surface px-2 py-1"
           value={selected}
           onChange={(e) => setChoice(e.target.value)}
@@ -267,7 +268,7 @@ function Relations({ docs, products, links, onNavigate }) {
               {nameOf(doc)}
             </option>
           ))}
-        </select>
+        </SearchSelect>
       </label>
       {edges.length > 0 && (
         <>

@@ -72,7 +72,7 @@ export default function DeleteItemDialog({ tree, open, itemId, onClose, onDelete
         tree.canArrange
           ? t('lang.code') === 'en'
             ? 'You can restore this branch from Deleted Parts.'
-            : 'Bu dalı Silinen Parçalar bölümünden geri alabilirsiniz.'
+            : 'Bu dalı Silinen parçalar bölümünden geri alabilirsiniz.'
           : t('ptp.del.reasonHint')
       }
       confirmLabel={t('ptp.delete')}

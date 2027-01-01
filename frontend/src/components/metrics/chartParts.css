@@ -1,0 +1,37 @@
+/* Grafiklerin ortak görünümü. Klasik görünüm ve yazdırma değişmez. */
+.ot-aciklama {
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+@media screen {
+  :root[data-palette='modern'] .ot-izgara {
+    stroke-width: 1px;
+    stroke-dasharray: 3 3;
+  }
+  :root[data-palette='modern'] .ot-eksen {
+    fill: rgb(var(--ui-text-2));
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+  }
+  :root[data-palette='modern'] .ot-aciklamalar {
+    color: rgb(var(--ui-text-2));
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+  }
+  :root[data-palette='modern'] .ot-bilgi {
+    border-color: var(--gx-frame);
+    border-radius: var(--ot-kose-ic);
+    background: var(--gx-float);
+    box-shadow: var(--gx-reflection), var(--gx-overlay-shadow);
+    -webkit-backdrop-filter: var(--ui-pop-filter);
+    backdrop-filter: var(--ui-pop-filter);
+    font-variant-numeric: tabular-nums;
+  }
+}

@@ -39,12 +39,14 @@ export function oa6Stop(svg) {
     oa6Active.delete(svg)
   }
 }
-export function oa6Play(svg, key) {
+// `ms`: sol menü ve iğne ortak süreyle oynar; verilmezse tarifin kendi süresi.
+export function oa6Play(svg, key, ms) {
   const recipe = oa6Recipes[key]
   if (!svg || !recipe || !svg.animate || !svg.isConnected) return
   if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return oa6Stop(svg)
   if (oa6Active.get(svg)?.some((a) => a.playState === 'running' || a.pending)) return
-  const [duration, ...poses] = recipe
+  const [own, ...poses] = recipe
+  const duration = ms || own
   const parts = []
   function run(el, frames, ms = duration, delay = 0) {
     const a = el.animate(

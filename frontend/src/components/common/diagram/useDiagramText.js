@@ -9,7 +9,7 @@ const copy = {
   visioPage: ['Sayfa', 'Page'],
   visioUse: ['Sayfayı kullan', 'Use page'],
   visioReplace: [
-    'Bu sayfa mevcut çizimin yerini alır. Geri Al ile dönebilirsiniz.',
+    'Bu sayfa mevcut çizimin yerini alır. Geri al ile dönebilirsiniz.',
     'This page replaces the current drawing. Use Undo to restore it.',
   ],
   visioCount: ['{n} şekil · {e} bağlantı', '{n} shapes · {e} connectors'],
@@ -48,7 +48,7 @@ const copy = {
   stopFlow: ['Akışı durdur', 'Stop flow'],
   flowStep: ['Adım', 'Step'],
   flowHint: [
-    'Akışı Oynat her ok yönünü bir kez izler. Esc ile durdurabilirsiniz.',
+    'Akışı oynat her ok yönünü bir kez izler. Esc ile durdurabilirsiniz.',
     'Play Flow follows each arrow direction once. Press Esc to stop.',
   ],
   flowLimit: ['Ön izleme ilk 24 adımı gösterir.', 'Preview shows the first 24 steps.'],
@@ -59,7 +59,7 @@ const copy = {
   edgeMenu: ['Bağlantı işlemleri', 'Connector actions'],
   nodeMenu: ['Şekil işlemleri', 'Shape actions'],
   nodeLimit: ['Şekil sınırına ulaşıldı.', 'The shape limit has been reached.'],
-  removeShape: ['Şekli ve Bağlantılarını Sil', 'Delete Shape and Connectors'],
+  removeShape: ['Şekli ve bağlantılarını sil', 'Delete shape and connectors'],
   affected: [
     'Bu şekille birlikte silinecek bağlantılar',
     'Connectors that will be deleted with this shape',
@@ -89,7 +89,7 @@ const copy = {
   remove: ['Sil', 'Delete'],
   whitePage: ['Beyaz arka plan', 'White background'],
   grid: ['Izgara', 'Grid'],
-  snap: ['Izgaraya tuttur', 'Snap to Grid'],
+  snap: ['Izgaraya tuttur', 'Snap to grid'],
   canvas: ['Çizim alanı', 'Drawing area'],
   empty: [
     'Bir şekil seçin veya .vsdx dosyasını buraya bırakın.',
@@ -220,7 +220,7 @@ const copy = {
     'Oku göstermek için bağlı şekilleri birbirinden uzaklaştırın.',
     'Move connected shapes farther apart to show the arrow.',
   ],
-  cancel: ['İptal', 'Cancel'],
+  cancel: ['Vazgeç', 'Cancel'],
   update: ['Diyagramı güncelle', 'Update diagram'],
   saving: ['Kaydediliyor…', 'Saving…'],
   previewFailed: [
@@ -228,7 +228,7 @@ const copy = {
     'The browser could not render the PNG preview. Your drawing is still open.',
   ],
   uploadFailed: [
-    'PNG ön izlemesi sunucuya yüklenemedi. Tekrar deneyin.',
+    'PNG ön izlemesi sunucuya yüklenemedi. Yeniden deneyin.',
     'Could not upload the PNG preview to the server. Try again.',
   ],
   serviceMissing: [
@@ -240,11 +240,11 @@ const copy = {
     'The item was not found or is no longer accessible. Your drawing was not saved.',
   ],
   sessionExpired: [
-    'Oturumunuz sona erdi. Yeniden giriş yaptıktan sonra tekrar deneyin.',
+    'Oturumunuz sona erdi. Yeniden giriş yaptıktan sonra yeniden deneyin.',
     'Your session has expired. Sign in and try again.',
   ],
   locked: [
-    'Madde kilitli. Kilit açılınca tekrar deneyin.',
+    'Madde kilitli. Kilit açılınca yeniden deneyin.',
     'The item is locked. Try again after it is unlocked.',
   ],
   forbidden: [
@@ -260,7 +260,7 @@ const copy = {
     'The server rejected the preview format.',
   ],
   offline: [
-    'Sunucu yanıt vermedi. Bağlantı düzelince tekrar deneyin.',
+    'Sunucu yanıt vermedi. Bağlantı düzelince yeniden deneyin.',
     'The server did not respond. Try again when connected.',
   ],
   failed: [

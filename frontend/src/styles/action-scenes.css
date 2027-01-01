@@ -1,138 +1,22 @@
 /* OA-11. The controls own focus and layout. Only their inner artwork moves. */
-.oa11-printer {
-  display: inline-block;
+.ot-yazici {
+  display: inline-grid;
+  flex: none;
   width: 18px;
   height: 18px;
-  position: relative;
-  flex: none;
   pointer-events: none;
-  vertical-align: middle;
 }
-.oa11-machine {
-  position: absolute;
-  width: 164px;
-  height: 160px;
-  left: 0;
-  top: 0;
-  transform-origin: top left;
-  transform: scale(0.10975);
+.ot-yazici > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
 }
-.oa11-slip-window {
-  position: absolute;
-  left: -28px;
-  width: 220px;
-  height: 90px;
-  bottom: 70px;
-  overflow: hidden;
-  z-index: 1;
+.ot-yazici__isik {
+  stroke: rgb(var(--ui-accent));
+  stroke-width: 1.9;
 }
-.oa11-slip {
-  position: absolute;
-  box-sizing: border-box;
-  width: 104px;
-  height: 83px;
-  bottom: 0;
-  left: 58px;
-  display: grid;
-  padding: 9px 9px 8px;
-  grid-template-rows: 14px 1fr 10px;
-  gap: 5px;
-  color: #343338;
-  font:
-    600 11px/14px ui-monospace,
-    monospace;
-  text-align: start;
-  background: linear-gradient(#fff 82%, #efede8 96%, #bab5ac);
-  clip-path: polygon(
-    0 0,
-    5% 4%,
-    10% 0,
-    15% 4%,
-    20% 0,
-    25% 4%,
-    30% 0,
-    35% 4%,
-    40% 0,
-    45% 4%,
-    50% 0,
-    55% 4%,
-    60% 0,
-    65% 4%,
-    70% 0,
-    75% 4%,
-    80% 0,
-    85% 4%,
-    90% 0,
-    95% 4%,
-    100% 0,
-    100% 100%,
-    0 100%
-  );
-  box-shadow: inset 0 0 0 1px #100c0a22;
-}
-.oa11-last {
-  opacity: 0;
-  transform-origin: right bottom;
-}
-.oa11-paper-lines {
-  grid-row: 1/-1;
-  background: repeating-linear-gradient(#504b47 0 9px, transparent 9px 22px);
-}
-.oa11-printer-body {
-  position: absolute;
-  display: grid;
-  place-items: center;
-  bottom: 0;
-  left: 0;
-  width: 164px;
-  height: 78px;
-  box-sizing: border-box;
-  border: 1px solid #a89f90;
-  border-radius: 20px;
-  background: linear-gradient(#fffbef, #ded9cf 17%, #fffdf2 25%, #e9e6de 85%, #a19e98);
-  box-shadow:
-    inset 0 1px 3px white,
-    inset 0 -4px 5px #6f645542,
-    0 4px 0 #918e87,
-    0 8px 10px #16100233;
-}
-.oa11-printer-body::before {
-  content: '';
-  position: absolute;
-  top: 5px;
-  width: 122px;
-  height: 5px;
-  background: #211d1b;
-  border-radius: 4px;
-  box-shadow: 0 1px 1px #fff;
-}
-.oa11-led {
-  position: absolute;
-  left: 10px;
-  top: 24px;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: #3ac26e;
-  box-shadow:
-    inset 0 1px 2px #134023aa,
-    0 0 4px #4ae299;
-}
-.oa11-vents {
-  position: absolute;
-  top: 33px;
-  right: 9px;
-  width: 12px;
-  height: 14px;
-  background: repeating-linear-gradient(90deg, #797268 0 2px, transparent 2px 4px);
-}
-.oa11-printer .oa11-printer-body {
-  background: #77746f;
-  border: 7px solid #efede4;
-}
-.oa11-printer .oa11-led {
-  width: 16px;
-  height: 16px;
+.ui-accent-fill .ot-yazici__isik {
+  stroke: currentColor;
 }
 button.oa11-send {
   position: relative;
@@ -279,5 +163,32 @@ button.oa11-roll {
   .oa11-trail {
     animation: none;
     display: none;
+  }
+}
+/* Kalan süre çubuğu hareket azaltılmışsa sabit durur. */
+.gx-countdown {
+  transition: transform 1s linear;
+}
+html[data-motion='reduced'] .gx-countdown {
+  transform: none !important;
+  transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .gx-countdown {
+    transform: none !important;
+    transition: none;
+  }
+}
+/* Durum yazısı (ui/StatusText.jsx): yalnız yeni yazı 4 px yukarı gelerek belirir. */
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-motion='reduced']) .gx-status-text {
+    display: inline-block;
+    animation: gx-status-in 160ms ease-out;
+  }
+}
+@keyframes gx-status-in {
+  from {
+    opacity: 0;
+    translate: 0 4px;
   }
 }

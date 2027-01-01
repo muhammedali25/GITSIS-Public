@@ -1,4 +1,4 @@
-/* Pusula Modern material constants. See utils/glassLens.js for the SVG sampler.
+/* Modern material constants. See utils/glassLens.js for the SVG sampler.
    Border radii and optical values are shared. Layout and content remain GİTSİS-owned. */
 @media screen and (forced-colors: none) and (not (prefers-contrast: more)) and (not (prefers-reduced-transparency: reduce)) {
   :root[data-palette='modern'][data-pattern] {
@@ -66,7 +66,7 @@
         );
       }
       & :is(.gx-shell .gx-rail, .gx-admin > .gx-admin-rail) {
-        border-radius: 1.5rem;
+        border-radius: var(--ot-kose);
         background-color: var(--gx-flow);
         backdrop-filter: var(--gx-rail-filter);
         box-shadow: var(--gx-reflection), var(--gx-rail-shadow);
@@ -77,7 +77,7 @@
       }
       & .gx-topbar > :is(.gx-bar-brand, .gx-bar-actions) {
         border: 1px solid var(--gx-frame);
-        border-radius: 1.25rem;
+        border-radius: var(--ot-kose);
         background: var(--gx-flow);
         box-shadow: var(--gx-surface-shadow);
         backdrop-filter: var(--gx-pane-filter);
@@ -123,7 +123,7 @@
           .gp-rail
         ) {
         border-color: var(--gx-frame);
-        border-radius: 1rem;
+        border-radius: var(--ot-kose);
         background: var(--gx-pane), var(--gx-flow);
         box-shadow: var(--gx-surface-shadow);
         &:not(:has(.fixed, .ProseMirror, .dt-scroll, [data-virtualized])) {
@@ -147,11 +147,11 @@
       & .gp-settings-layout .gp-rail[data-settings-glass] {
         background: var(--gx-flow);
         border: 1px solid var(--gx-frame);
-        border-radius: 1.5rem;
+        border-radius: var(--ot-kose);
         backdrop-filter: var(--gx-pane-filter);
       }
       & [data-glass-preview] {
-        border-radius: 22px;
+        border-radius: var(--ot-kose);
         background: var(--gx-pane), var(--gx-flow);
         box-shadow:
           inset 0 0 0 1px var(--gx-frame),
@@ -168,7 +168,7 @@
           .gx-palette-bar,
           .gx-palette-body
         ):not(.ProseMirror *) {
-        border-radius: 1.125rem;
+        border-radius: var(--ot-kose);
         border: 1px solid var(--gx-frame);
         background: var(--gx-float);
         backdrop-filter: var(--ui-pop-filter);
@@ -191,7 +191,7 @@
         box-shadow: var(--gx-reflection), var(--gx-drawer-shadow);
       }
       & :is([role='dialog'].card, .gp-dialog[open], .vmg-dialog[open]):not([data-fullscreen]) {
-        border-radius: 1.625rem;
+        border-radius: var(--ot-kose);
       }
       & :is(.gx-split-side, .pt-side):has(.fixed) {
         background: rgb(var(--wall-surface));
@@ -214,7 +214,7 @@
           [role='combobox'],
           .gx-reading-page *
         ) {
-        border-radius: 0.625rem;
+        border-radius: var(--ot-kose-ic);
         border-color: rgb(var(--ui-glass-ink-2) / 0.21);
         background-color: color-mix(in srgb, rgb(var(--wall-surface)) 40%, transparent);
         box-shadow: none;

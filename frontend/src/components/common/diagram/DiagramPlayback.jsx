@@ -1,4 +1,4 @@
-import { motionDuration } from '../../../utils/motionTempo.js'
+import { motionDuration, sure } from '../../../utils/motionTempo.js'
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { WIDTH, HEIGHT } from './diagramModel.js'
@@ -34,7 +34,7 @@ function FlowStep({ branches, mask, advance }) {
     }
     const start = performance.now()
     const draw = (now) => {
-      const elapsed = Math.max(0, (now - start) / TRAVEL_MS)
+      const elapsed = Math.max(0, (now - start) / sure(TRAVEL_MS))
       if (elapsed >= 1 || prefersReducedMotion()) {
         frame = null
         settle()
@@ -46,7 +46,7 @@ function FlowStep({ branches, mask, advance }) {
             fill: 'forwards',
           })
         }
-        hold = window.setTimeout(advance, HOLD_MS)
+        hold = window.setTimeout(advance, sure(HOLD_MS))
         return
       }
       // One clock for shaft and head. Slow gently into the exact final tangent.

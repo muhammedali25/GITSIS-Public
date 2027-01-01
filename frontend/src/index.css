@@ -138,6 +138,17 @@
 }
 
 @layer base {
+  /* Üst katmana alınan açılır (utils/topLayer.js): tarayıcının kendi popover biçimi kalkar. */
+  :where([popover]) {
+    inset: auto;
+    margin: 0;
+    border-width: 0;
+    padding: 0;
+    overflow: visible;
+    background: transparent;
+    color: inherit;
+  }
+
   /* Yerel kontroller (onay kutusu, secim listesi, dosya/renk girdisi, kaydirma
      cubugu) UYGULAMANIN temasini izler — isletim sistemi tercihini degil.
      Aksi halde koyu temada beyaz kutular gorunurdu. */
@@ -527,7 +538,7 @@
     width: var(--ui-h-row);
   }
   .label {
-    @apply mb-1.5 block text-xs font-semibold uppercase tracking-wide text-ui-text-3;
+    @apply mb-1.5 block text-xs font-semibold text-ui-text-3;
   }
 
   /* Aynı mavinin normal ve üzerine gelme tonları. */
@@ -1705,4 +1716,12 @@ body {
     border-top-left-radius: 0;
     border-top-right-radius: 0;
   }
+}
+
+/* Arayüz metni cümle düzenindedir: büyük harf ya da baş harf dönüşümü yapılmaz (İ/ı bozulmaz).
+   Kod girişleri dışarıda. */
+.uppercase:not(input, textarea),
+.capitalize:not(input, textarea) {
+  text-transform: none;
+  letter-spacing: normal;
 }

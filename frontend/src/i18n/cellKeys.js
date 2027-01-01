@@ -51,7 +51,7 @@ const ROWS = [
   [
     'cell.fail.conflict',
     'Kayıt siz düzenlerken değişti; satır yenilendi. Yazdığınız değer korundu, yeniden deneyebilirsiniz.',
-    'The record changed while you were editing; the row was refreshed. Your value was kept, you can retry.',
+    'The record changed while you were editing; the row was refreshed. Your value was kept, you can try again.',
   ],
   [
     'cell.fail.note',
@@ -75,15 +75,15 @@ const ROWS = [
   ],
   ['cell.fail.generic', 'Kaydedilemedi.', 'It could not be saved.'],
   ['cell.invalidNumber', 'Geçersiz sayı.', 'Invalid number.'],
-  ['cell.fail.retry', 'Yeniden dene', 'Retry'],
+  ['cell.fail.retry', 'Yeniden dene', 'Try again'],
   ['cell.fail.saveWith', 'Kaydet', 'Save'],
-  ['cell.fail.dismiss', 'Vazgeç', 'Discard'],
+  ['cell.fail.dismiss', 'Vazgeç', 'Cancel'],
   // Açıklama (zengin metin) küçük düzenleyicisi
   ['cell.desc.open', 'Metni düzenle', 'Edit the text'],
   ['cell.desc.short', 'Metin', 'Text'],
   ['cell.desc.title', 'Metin', 'Text'],
   ['cell.desc.hint', 'Ctrl+Enter kaydeder, Esc vazgeçer', 'Ctrl+Enter saves, Esc discards'],
-  ['cell.desc.cancel', 'Vazgeç', 'Discard'],
+  ['cell.desc.cancel', 'Vazgeç', 'Cancel'],
   ['cell.desc.save', 'Kaydet', 'Save'],
   // Aşağı doldur
   ['cell.fill.label', '{n} satıra doldur', 'Fill {n} rows'],

@@ -2,21 +2,43 @@ import { openMenuSurface } from '../utils/menuSurface.js'
 import { useLayoutEffect } from 'react'
 import { setOrigin } from '../utils/glassMotion.js'
 import { themeTraits } from '../utils/themeTraits.js'
+import { lower, raise } from '../utils/topLayer.js'
 
 const clamp = (value, min, max) => Math.max(min, Math.min(value, max))
 
+/**
+ * Açılır katmanı üst katmana alır, tetikleyiciye göre yerleştirir ve ekranda tutar. `below`: katman
+ * düğmenin altında kalır, sığmazsa kısalıp kayar.
+ */
 export default function useViewportPopup(
   open,
   triggerRef,
   popupRef,
-  { align = 'end', gap = 4, minWidth = 0, anchor: point = null, passThrough = false } = {},
+  {
+    align = 'end',
+    gap = 4,
+    minWidth = 0,
+    anchor: point = null,
+    passThrough = false,
+    below: under = false,
+  } = {},
 ) {
+  useLayoutEffect(() => {
+    const popup = popupRef.current
+    if (!open || !popup) return undefined
+    raise(popup)
+    return () => lower(popup)
+  }, [open, popupRef])
+
   useLayoutEffect(() => {
     const trigger = triggerRef.current
     const popup = popupRef.current
     if (!open || !trigger || !popup) return undefined
 
-    const inset = popup.hasAttribute('data-shell-menu') ? 12 : 8
+    // Üst çubuk menüleri kenardan daha içeride durur ve düğmenin altına sığar.
+    const barMenu =
+      popup.hasAttribute('data-shell-menu') || popup.hasAttribute('data-bar-menu') || under
+    const inset = barMenu ? 12 : 8
     const viewport = window.visualViewport
     function position() {
       const width = viewport?.width || document.documentElement.clientWidth || window.innerWidth
@@ -45,7 +67,7 @@ export default function useViewportPopup(
       const anchor = point || trigger.getBoundingClientRect()
       // Büyüyerek açılan katmanın ölçüsü dönüşümden etkilenmesin.
       const { glass } = themeTraits()
-      if (popup.hasAttribute('data-shell-menu')) {
+      if (barMenu) {
         popup.style.maxHeight = Math.max(0, endY - anchor.bottom - gap) + 'px'
       }
       const panel = glass
@@ -94,5 +116,5 @@ export default function useViewportPopup(
       viewport?.removeEventListener('resize', position)
       viewport?.removeEventListener('scroll', position)
     }
-  }, [open, triggerRef, popupRef, align, gap, minWidth, passThrough, point])
+  }, [open, triggerRef, popupRef, align, gap, minWidth, passThrough, point, under])
 }

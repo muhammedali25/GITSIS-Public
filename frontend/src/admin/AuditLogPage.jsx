@@ -14,6 +14,8 @@ import { Button, EmptyState, Input, Menu, SearchInput, Select } from '../compone
 import { useLang } from '../context/LanguageContext.jsx'
 import { listUsers } from '../services/adminService.js'
 import { saveBlob } from '../utils/download.js'
+import ActionMark from '../components/ui/ActionMark.jsx'
+import useOutcome from '../components/ui/useOutcome.js'
 import {
   listAuditPage,
   listAuditActions,
@@ -435,14 +437,17 @@ export default function AuditLogPage() {
     }
   }
 
+  const [exportMark, markExport] = useOutcome()
   const doExport = async (format) => {
     setExporting(format)
     setError('')
     try {
       const { blob, filename } = await exportAuditLogs(toServerFilters(filters), format)
       saveBlob(blob, filename)
+      markExport('success')
     } catch (e) {
       setError(plusErrorText(e, t, t('adp.audit.exportFailed')))
+      markExport('error')
     } finally {
       setExporting('')
     }
@@ -474,7 +479,9 @@ export default function AuditLogPage() {
           }}
           trigger={
             <>
-              <BAR_ICONS.export size={17} />
+              <ActionMark state={exporting ? 'pending' : exportMark()}>
+                <BAR_ICONS.export size={17} />
+              </ActionMark>
               {exporting ? t('adp.audit.exporting') : t('adp.audit.export')}
             </>
           }

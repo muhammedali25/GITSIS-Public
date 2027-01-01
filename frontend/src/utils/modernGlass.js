@@ -42,7 +42,7 @@ export const PATTERNS = [
   ['kutup', 'Kutup', 'Polar'],
   ['yorunge', 'Yörünge', 'Orbit'],
   ['kanyon', 'Kanyon', 'Canyon'],
-  ['tepeler', 'İlk Desen', 'Original'],
+  ['tepeler', 'İlk desen', 'Original'],
   ['sis', 'Sis', 'Mist'],
   ['kesit', 'Kesit', 'Section'],
 ]

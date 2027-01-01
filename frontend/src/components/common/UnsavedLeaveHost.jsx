@@ -5,16 +5,19 @@
 import { useEffect, useRef, useState } from 'react'
 import { ConfirmModal } from './ConfirmModal.jsx'
 import { useLang } from '../../context/LanguageContext.jsx'
-import { setLeaveHandler } from '../../utils/unsavedChanges.js'
+import { holdDrafts, markDiscarded, setLeaveHandler } from '../../utils/unsavedChanges.js'
 
 export default function UnsavedLeaveHost() {
   const { t } = useLang()
   const [open, setOpen] = useState(false)
   const resolver = useRef(null)
+  const release = useRef(null)
+  useEffect(() => () => release.current?.(), [])
   useEffect(
     () =>
       setLeaveHandler((resolve) => {
         resolver.current = resolve
+        release.current ??= holdDrafts()
         setOpen(true)
       }),
     [],
@@ -23,7 +26,10 @@ export default function UnsavedLeaveHost() {
     setOpen(false)
     const r = resolver.current
     resolver.current = null
+    if (v) markDiscarded()
     r?.(v)
+    release.current?.()
+    release.current = null
   }
   return (
     <ConfirmModal

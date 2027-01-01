@@ -1,4 +1,4 @@
-import { motionDuration } from './motionTempo.js'
+import { motionDuration, sure } from './motionTempo.js'
 // Hareket yardımcıları: `prefers-reduced-motion` açıksa animasyon beklenmez.
 const preference = 'gitsis_reduce_motion'
 export const motionEvent = 'gx:motion-preference'
@@ -42,6 +42,19 @@ export function subscribeMotion(callback) {
   return () => window.removeEventListener(motionEvent, callback)
 }
 
+/**
+ * Ortak tema süresi (ortak-tema/olcu.css `--ot-sure-*`), ms olarak. Derleme çarpanı uygulanmaz.
+ * Modern dışında ya da değişken okunamazsa `classic` döner.
+ */
+export function themeMs(name, classic) {
+  const root = typeof document === 'undefined' ? null : document.documentElement
+  if (root?.dataset.palette !== 'modern') return classic
+  const raw = getComputedStyle(root).getPropertyValue(name).trim()
+  const value = parseFloat(raw)
+  if (!Number.isFinite(value)) return classic
+  return raw.endsWith('ms') ? value : value * 1000
+}
+
 /** Çıkış animasyonunun süresi: hareket kapalıysa 0 (anında). */
 export const exitDelay = (ms = 320) => (prefersReducedMotion() ? 0 : motionDuration(ms))
 
@@ -50,5 +63,5 @@ export function animateOut(target, cls, ms = 260) {
   const el = typeof target === 'string' ? document.getElementById(target) : target
   if (!el || prefersReducedMotion()) return Promise.resolve()
   el.classList.add(cls)
-  return new Promise((resolve) => setTimeout(resolve, motionDuration(ms)))
+  return new Promise((resolve) => setTimeout(resolve, sure(motionDuration(ms))))
 }

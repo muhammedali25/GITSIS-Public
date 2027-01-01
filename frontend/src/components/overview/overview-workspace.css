@@ -57,11 +57,11 @@
   gap: 1rem 1.5rem;
 }
 .ov-personal-metrics dt {
-  font-size: 0.875rem;
+  font-size: var(--ot-f14, 0.875rem);
   color: rgb(var(--ui-text-2));
 }
 .ov-personal-metrics dd {
-  font-size: 1.0625rem;
+  font-size: var(--ot-f17, 1.0625rem);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
@@ -114,7 +114,7 @@
 }
 .ov-feedback,
 .ov-refresh {
-  font-size: 0.875rem;
+  font-size: var(--ot-f14, 0.875rem);
   color: rgb(var(--ui-text-2));
 }
 .ov-dashboard[data-density='compact'] {
@@ -169,7 +169,7 @@
   font-size: 0.8125rem;
 }
 .ov-trace-record span {
-  font-size: 0.875rem;
+  font-size: var(--ot-f14, 0.875rem);
 }
 .ov-trace-record[data-highlighted='true'] {
   border-color: rgb(var(--ui-accent));

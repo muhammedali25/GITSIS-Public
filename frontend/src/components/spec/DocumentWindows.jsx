@@ -17,6 +17,8 @@ import { emitNotice } from '../../utils/notify.js'
 import {
   documentCloser,
   hasDocumentChanges,
+  holdDrafts,
+  markDiscarded,
   registerDirty,
   watchDirty,
 } from '../../utils/unsavedChanges.js'
@@ -444,6 +446,8 @@ export default function DocumentWindows({
   const [parked, setParked] = useState([])
   const [pins, setPins] = useState([])
   const [closing, setClosing] = useState(null)
+  const asking = Boolean(closing)
+  useLayoutEffect(() => (asking ? holdDrafts() : undefined), [asking])
   // This hand-off belongs to the current read scope only. It never enters shelf storage.
   const [parallel, setParallel] = useState(null)
   const minimizing = useRef(null)
@@ -823,7 +827,10 @@ export default function DocumentWindows({
           )}
           cancelLabel={t('unsaved.keep')}
           onClose={() => setClosing(null)}
-          onConfirm={() => discard(closing)}
+          onConfirm={() => {
+            markDiscarded()
+            discard(closing)
+          }}
         >
           <p className="break-words text-sm font-semibold text-ui-text">
             {closing.code} · {closing.title}

@@ -1,17 +1,19 @@
-import { BellFace } from '../common/ButtonMotions.jsx'
+import NotificationBell from './NotificationBell.jsx'
 import EclipseSwitch from './EclipseSwitch.jsx'
 import ToolbarIcon from './ToolbarIcon.jsx'
 import { patternOf } from '../../utils/modernGlass.js'
 import { useEffect, useState } from 'react'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { useApp } from '../../context/AppContext.jsx'
-import { IconBell, IconRefresh } from '../common/Icons.jsx'
+import { IconRefresh } from '../common/Icons.jsx'
 import { Menu } from '../ui/index.js'
 import { useThemeToggle } from '../common/ThemeLangToggle.jsx'
 import { themeOf, useUiPref } from '../../utils/uiPrefs.js'
 import { IconExpand, IconDevices } from '../common/glyphs.jsx'
 import { hasUnsavedChanges } from '../../utils/unsavedChanges.js'
 import { formatDateTime, formatTime } from '../../utils/format.js'
+import OutcomeIcon from '../ui/OutcomeIcon.jsx'
+import { useSettledSignal } from '../ui/useOutcomeSignal.js'
 
 export function ProjectReading({ connection }) {
   const { lang } = useLang()
@@ -27,14 +29,17 @@ export function ProjectReading({ connection }) {
   const mins = lastProjectReadAt
     ? Math.max(0, Math.floor((now - new Date(lastProjectReadAt).getTime()) / 60000))
     : 0
-  const age = !mins
-    ? en
-      ? 'just now'
-      : 'az önce'
-    : new Intl.RelativeTimeFormat(en ? 'en' : 'tr', { style: 'short' }).format(
-        -Math.floor(mins / (mins >= 1440 ? 1440 : mins >= 60 ? 60 : 1)),
-        mins >= 1440 ? 'day' : mins >= 60 ? 'hour' : 'minute',
-      )
+  const age =
+    mins >= 1440
+      ? formatDateTime(lastProjectReadAt)
+      : !mins
+        ? en
+          ? 'just now'
+          : 'az önce'
+        : new Intl.RelativeTimeFormat(en ? 'en' : 'tr', { style: 'short' }).format(
+            -Math.floor(mins / (mins >= 60 ? 60 : 1)),
+            mins >= 60 ? 'hour' : 'minute',
+          )
   const waiting = busy || loading
   const clock = lastProjectReadAt && formatTime(lastProjectReadAt)
   const lastRead = clock && formatDateTime(lastProjectReadAt)
@@ -62,11 +67,12 @@ export function ProjectReading({ connection }) {
       : 'Yenilemek için açık düzenlemeyi tamamlayın'
     : loadError && !offline
       ? en
-        ? 'Retry'
-        : 'Tekrar dene'
+        ? 'Try again'
+        : 'Yeniden dene'
       : en
         ? 'Refresh project data'
         : 'Proje verilerini yenile'
+  const [refreshed, armRefresh] = useSettledSignal(busy ? null : !loadError)
   async function update() {
     if (busy || loading || offline) return
     if (hasUnsavedChanges()) {
@@ -74,6 +80,7 @@ export function ProjectReading({ connection }) {
       return
     }
     setBusy(true)
+    armRefresh()
     try {
       await refresh()
     } catch {
@@ -151,7 +158,7 @@ export function ProjectReading({ connection }) {
         aria-label={hint}
         onClick={update}
       >
-        <IconRefresh size={14} />
+        <OutcomeIcon an="yenile" signal={refreshed} size={14} />
       </button>
       {blocked && (
         <span className="gx-read-note" role="alert">
@@ -171,7 +178,6 @@ export function AppearanceTools({ appearance }) {
   const { theme, themeMode, setThemeMode } = useThemeToggle()
   const paletteItems = [
     ['classic', en ? 'Classic' : 'Klasik'],
-    ['axis', en ? 'Axis' : 'Eksen'],
     ['modern', 'Modern'],
   ].map(([key, label]) => ({
     key,
@@ -273,36 +279,9 @@ export function useScreenMode() {
   return { full, error, toggle, label }
 }
 
+// Zil kısa listeyi açar; tam liste "Tümünü gör" ile sayfasındadır.
 export function NotificationTool({ onNavigate, unread, seq }) {
-  const { t, lang } = useLang()
-  const en = lang === 'en'
-  return (
-    <button
-      type="button"
-      className="gx-bar-quick ui-focus gx-notice"
-      aria-label={[
-        t('review.nav.notifications'),
-        unread > 0 && unread + (en ? ' unread' : ' okunmamış'),
-      ]
-        .filter(Boolean)
-        .join(' · ')}
-      data-tip={t('review.nav.notifications')}
-      onClick={() => onNavigate('notifications')}
-    >
-      <BellFace
-        seq={seq}
-        badge={
-          unread > 0 && (
-            <b data-oa9-badge="" aria-hidden="true">
-              {unread > 99 ? '99+' : unread}
-            </b>
-          )
-        }
-      >
-        <IconBell size={16} />
-      </BellFace>
-    </button>
-  )
+  return <NotificationBell onNavigate={onNavigate} tool={{ unread, seq }} />
 }
 
 const tool = (Icon, label, action, pressed) => (

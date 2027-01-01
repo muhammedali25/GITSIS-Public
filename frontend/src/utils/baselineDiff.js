@@ -11,7 +11,7 @@
 // ============================================================================
 
 import { csvCell } from './csv.js'
-import { formatDateTime } from './format.js'
+import { formatDocumentDateTime } from './format.js'
 
 const CSV_SEPARATOR = ','
 const DEFAULT_CSV_HEADERS = ['Type', 'Item', 'Status', 'Changes']
@@ -177,7 +177,7 @@ export function buildDiffPrintHtml({
 <body>
   <h1>${escapeHtml(documentTitle)}</h1>
   <div class="meta">${escapeHtml(projectName || '')} · ${escapeHtml(
-    formatDateTime(generatedAt),
+    formatDocumentDateTime(generatedAt),
   )}</div>
   <h2>${escapeHtml(fromLabel)} → ${escapeHtml(toLabel)}</h2>
   <div class="meta">${escapeHtml(summaryText)}</div>

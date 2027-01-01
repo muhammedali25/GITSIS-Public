@@ -3,6 +3,7 @@
 //  Dış kütüphane yok; erişilebilir ad + aynı veriyi veren gizli tablo.
 // ============================================================================
 import { useT } from '../rich/useT.js'
+import { ChartSkeleton, seriesColor } from '../metrics/chartParts.jsx'
 import { trendPoints } from './qualityUtils.js'
 
 const W = 560
@@ -13,8 +14,11 @@ const PAD_X = 48
 const CHAR_W = 7
 const MIN_SLOT = 48
 
-export default function TrendChart({ points, current }) {
+const INK = seriesColor(1, 'accent')
+
+export default function TrendChart({ points, current, loading = false }) {
   const t = useT()
+  if (loading) return <ChartSkeleton testId="trend-loading" />
   const pts = trendPoints(points, current, { width: W, height: H, pad: 28, padX: PAD_X })
   if (pts.length === 0)
     return (
@@ -50,20 +54,21 @@ export default function TrendChart({ points, current }) {
               y2={y(g)}
               stroke="rgb(var(--ui-line))"
               strokeWidth="1"
+              className="ot-izgara"
             />
-            <text x="2" y={y(g) + 4} fontSize="12" fill="rgb(var(--ui-text-3))">
+            <text
+              x="2"
+              y={y(g) + 4}
+              fontSize="12"
+              fill="rgb(var(--ui-text-3))"
+              className="ot-eksen"
+            >
               {g}
             </text>
           </g>
         ))}
         {pts.length > 1 && (
-          <path
-            d={path}
-            fill="none"
-            stroke="rgb(var(--ui-accent))"
-            strokeWidth="2"
-            strokeLinejoin="round"
-          />
+          <path d={path} fill="none" stroke={INK} strokeWidth="2" strokeLinejoin="round" />
         )}
         {pts.map((p, i) => (
           <g key={i}>
@@ -71,8 +76,8 @@ export default function TrendChart({ points, current }) {
               cx={p.x}
               cy={p.y}
               r={p.live ? 5 : 4}
-              fill={p.live ? 'rgb(var(--ui-surface))' : 'rgb(var(--ui-accent))'}
-              stroke="rgb(var(--ui-accent))"
+              fill={p.live ? 'rgb(var(--ui-surface))' : INK}
+              stroke={INK}
               strokeWidth="2"
             />
             <text
@@ -93,6 +98,7 @@ export default function TrendChart({ points, current }) {
                 fontSize="12"
                 textAnchor="middle"
                 fill="rgb(var(--ui-text-3))"
+                className="ot-eksen"
               >
                 {axisLabel(p)}
               </text>

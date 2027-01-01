@@ -5,7 +5,7 @@
 // ============================================================================
 export const PRODUCT_TREE_STRINGS = {
   tr: {
-    'pt.nav': 'Ürün Ağacı',
+    'pt.nav': 'Ürün ağacı',
     'pt.sub': 'Ürünün kırılımı: alt sistemler, birimler, parçalar ve bağlı dokümanları',
     'pt.treeLabel': 'Ürün ağacı',
     'pt.loading': 'Ürün ağacı yükleniyor',
@@ -105,7 +105,7 @@ export const PRODUCT_TREE_STRINGS = {
     'pt.sc.zoom': 'Yakınlaştır / uzaklaştır',
   },
   en: {
-    'pt.nav': 'Product Tree',
+    'pt.nav': 'Product tree',
     'pt.sub': 'Product breakdown: subsystems, units, parts and their linked documents',
     'pt.treeLabel': 'Product tree',
     'pt.loading': 'Loading the product tree',

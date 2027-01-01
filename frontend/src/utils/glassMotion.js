@@ -1,10 +1,12 @@
 import { leaveMenuSurface } from './menuSurface.js'
+import { raise } from './topLayer.js'
 // ============================================================================
 //  glassMotion.js — Modern temanın cam yüzeyi ve yaylı hareketi (DESIGN_SYSTEM.md §4.4, §9).
 //  Öbür temalarda hiçbir şey yapmaz: her işlev önce themeTraits().glass değerine bakar.
 //  Cam biçimini ölçüsüyle, içerik dönüşümle değiştirir; tıklamayı ve klavyeyi bekletmez.
 // ============================================================================
 import { motionDuration } from './motionTempo.js'
+import { themeMs } from './motion.js'
 import { useCallback, useLayoutEffect } from 'react'
 import { canMove } from './navigationMotion.js'
 import { applySelection, refracts } from './refraction.js'
@@ -76,13 +78,14 @@ export function liftLens(box) {
 /** Seçim göstergesi eski yerinden damla gibi esneyerek kayar; yolda mercek olur. */
 export function glide(from, to, target) {
   if (!live() || !from?.width || !to.width) return
+  const slide = themeMs('--ot-sure-sayfa', motionDuration(287))
   if (refracts()) {
     const lens = liftLens(to)
     const shift = from.left + from.width / 2 - to.left - to.width / 2
     const start = from.width / to.width
     target.animate(
       [{ opacity: 0 }, { opacity: 0, offset: 0.6 }, { opacity: 1 }],
-      motionDuration(240),
+      (slide * 240) / 287,
     )
     const run = lens.el.animate(
       [
@@ -90,7 +93,7 @@ export function glide(from, to, target) {
         { ...lens.frame(shift * 0.45, start * 0.6 + 0.62, 0.84), offset: 0.35 },
         lens.frame(),
       ],
-      { duration: motionDuration(287), easing: spring('--ui-spring-soft') },
+      { duration: slide, easing: spring('--ui-spring-soft') },
     )
     run.onfinish = () => lens.drop()
     run.oncancel = lens.remove
@@ -103,7 +106,7 @@ export function glide(from, to, target) {
       { scale: '1.06 0.84', offset: 0.3 },
       { transform: 'none', scale: '1 1' },
     ],
-    { duration: motionDuration(287), easing: spring() },
+    { duration: slide, easing: spring() },
   )
 }
 
@@ -117,7 +120,7 @@ export function arrive(main) {
   if (main.querySelector(':scope > :is([data-window-flight], .gx-window-map[inert])')) return
   for (const child of main.children)
     child.animate?.([{ transform: 'translateY(6px)' }, { transform: 'none' }], {
-      duration: motionDuration(220),
+      duration: themeMs('--ot-sure-sayfa', motionDuration(220)),
       easing: 'cubic-bezier(0.2, 0, 0, 1)',
     })
 }
@@ -153,6 +156,7 @@ function leave(node) {
   })
   node.parentElement?.closest('[data-leave-host]')?.append(copy)
   if (!copy.isConnected) document.body.append(copy)
+  if (copy.hasAttribute('popover')) raise(copy)
   // The original filter is collected as the portal unmounts. The closing copy uses CSS glass.
   copy.removeAttribute('data-panel-lens')
   copy.style.removeProperty('--panel-lens')
@@ -186,7 +190,11 @@ function leave(node) {
       { opacity: 1, transform: 'none' },
       { opacity: 0, transform: 'translateY(-28px)' },
     ],
-    { duration: motionDuration(150), easing: 'cubic-bezier(0.4, 0, 1, 1)', fill: 'forwards' },
+    {
+      duration: themeMs('--ot-sure', motionDuration(150)),
+      easing: 'cubic-bezier(0.4, 0, 1, 1)',
+      fill: 'forwards',
+    },
   )
   run.onfinish = run.oncancel = done
 }

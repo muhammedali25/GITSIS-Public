@@ -82,7 +82,7 @@ export const UX_STRINGS = {
       'Bu uygulamanın tarayıcıdaki oturum, dil, tema ve süzgeç bilgileri silinecek. Sunucudaki verilere dokunulmaz.',
     'reset.confirm': 'Yerel verileri sil',
     'hcheck.restoreWarn':
-      'Geri yükleme sonrası gereksinim ağacında tutarsızlık olacak. Genel Bakış sayfasındaki Hiyerarşi tutarlılığı kartından inceleyebilirsiniz.',
+      'Geri yükleme sonrası gereksinim ağacında tutarsızlık olacak. Genel bakış sayfasındaki Hiyerarşi tutarlılığı kartından inceleyebilirsiniz.',
     'login.sessionRevoked':
       'Oturumunuz sonlandırıldı (parola veya rol değişti ya da başka bir cihazdan çıkış yapıldı). Lütfen yeniden giriş yapın.',
     'login.sessionIdle':
@@ -149,7 +149,7 @@ export const UX_STRINGS = {
     'bulk.link.skip.other': '{count} kayıt başka nedenle atlandı',
     'bulk.link.skip.reason': '{count} kayıt: {reason}',
     'doc.source.label': 'Analiz kaynağı',
-    'doc.source.library': 'Dosya Kütüphanesi’nden',
+    'doc.source.library': 'Dosya kütüphanesi’nden',
     'doc.source.paste': 'Yapıştır / dosya yükle',
     'doc.lib.select': 'Kaynak dosya',
     'doc.lib.choose': 'Bir dosya seçin',
@@ -172,15 +172,15 @@ export const UX_STRINGS = {
     // FE-27: sayfa 'Ekle' metinleri + yerel asistan yanitlari
     'page.add.reqSystem': 'Gereksinim ekle',
     'page.add.test': 'Test senaryosu ekle',
-    'asst.nav.dashboard': 'Genel Bakış sayfasına yönlendiriyorum.',
+    'asst.nav.dashboard': 'Genel bakış sayfasına yönlendiriyorum.',
     'asst.nav.requirements': 'Gereksinimler sayfasına yönlendiriyorum.',
     'asst.nav.traceability': 'İzlenebilirlik matrisi sayfasına yönlendiriyorum.',
     'asst.nav.coverage': 'Kapsam raporu sayfasına yönlendiriyorum.',
     'asst.nav.documents': 'Yapay zekâ ile doküman analizi sayfasını açıyorum.',
-    'asst.nav.audit': 'Değişiklik Geçmişi sayfasına yönlendiriyorum.',
+    'asst.nav.audit': 'Değişiklik geçmişi sayfasına yönlendiriyorum.',
     'asst.greeting':
       'Merhaba! Size hem sayfalarda gezinmede hem de gereksinimleri süzmek/düzenlemekte yardımcı olabilirim. Birkaç örnek aşağıda.',
-    'asst.filter': 'Süzgeci uyguluyorum ve Gereksinimler sayfasına götürüyorum…',
+    'asst.filter': 'Süzgeci uyguluyorum ve gereksinimler sayfasına götürüyorum…',
     'asst.help':
       'Şunları yapabilirim: sayfalar arası geçiş, doğal dille süzme (örn. "DAL A olanları listele") ve gereksinim düzenleme (örn. "REQ-SW-001 önceliğini Düşük yap").',
     'asst.unknown':
@@ -379,10 +379,10 @@ export const UX_STRINGS = {
     'page.add.test': 'Add test case',
     'asst.nav.dashboard': 'Taking you to the Dashboard.',
     'asst.nav.requirements': 'Opening the Requirements page.',
-    'asst.nav.traceability': 'Taking you to the Traceability Matrix.',
-    'asst.nav.coverage': 'Opening the Coverage Report.',
-    'asst.nav.documents': 'Taking you to AI Document Analysis.',
-    'asst.nav.audit': 'Taking you to the Change History.',
+    'asst.nav.traceability': 'Taking you to the Traceability matrix.',
+    'asst.nav.coverage': 'Opening the Coverage report.',
+    'asst.nav.documents': 'Taking you to AI document analysis.',
+    'asst.nav.audit': 'Taking you to the Change history.',
     'asst.greeting':
       'Hello! I can help you navigate between pages and filter or edit requirements. A few examples below.',
     'asst.filter': 'Applying the filter and opening the Requirements page…',
@@ -391,10 +391,10 @@ export const UX_STRINGS = {
     'asst.unknown':
       'I did not understand. Try an example: "High priority software requirements" or "REQ-SYS-002 status".',
     'asst.sug.requirements': 'Requirements',
-    'asst.sug.coverage': 'Coverage Report',
+    'asst.sug.coverage': 'Coverage report',
     'asst.sug.traceability': 'Traceability',
-    'asst.sug.documents': 'AI Document Analysis',
-    'asst.sug.audit': 'Audit Log',
+    'asst.sug.documents': 'AI document analysis',
+    'asst.sug.audit': 'Audit log',
     'asst.field.priority': 'Priority',
     'asst.field.dal': 'DAL',
     'asst.field.category': 'Field',

@@ -32,7 +32,7 @@ export const DOC_TYPE_STRINGS = {
     'dtf.reset': 'Varsayılanlara dön',
     'dtf.f.complianceTracked': 'Uyum izlenir',
     'dtf.f.complianceTracked.hint':
-      'Maddelerine uyum durumu, gerekçe, açıklama ve sorumlu yazılır (Tablo görünümünde ve Bağlantı Tablosu’nda).',
+      'Maddelerine uyum durumu, gerekçe, açıklama ve sorumlu yazılır (Tablo görünümünde ve Bağlantı tablosu’nda).',
     'dtf.f.acceptsIngestion': 'Word dosyasından içe aktarılabilir',
     'dtf.f.acceptsIngestion.hint':
       'Word veya PDF dosyasındaki bölümler ve maddeler bu türdeki dokümana aktarılabilir.',
@@ -86,7 +86,7 @@ export const DOC_TYPE_STRINGS = {
     'dtf.reset': 'Back to defaults',
     'dtf.f.complianceTracked': 'Compliance is tracked',
     'dtf.f.complianceTracked.hint':
-      'Its items carry compliance status, justification, remark and owner (in Table and the Link Table).',
+      'Its items carry compliance status, justification, remark and owner (in Table and the Link table).',
     'dtf.f.acceptsIngestion': 'Can be imported from a Word file',
     'dtf.f.acceptsIngestion.hint':
       'Sections and items of a Word or PDF file can be imported into documents of this type.',

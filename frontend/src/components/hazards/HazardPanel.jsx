@@ -145,7 +145,7 @@ export default function HazardPanel({
           {hazard.code}
         </span>
         <h2
-          className="min-w-0 flex-1 truncate text-base font-bold text-ui-text"
+          className="min-w-0 flex-1 [overflow-wrap:anywhere] text-base font-bold text-ui-text"
           title={hazard.title}
         >
           {hazard.title}

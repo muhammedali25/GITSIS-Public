@@ -95,6 +95,39 @@ html[data-theme-reveal]::view-transition-new(root) {
 html[data-theme-reveal='css']::view-transition-new(root) {
   animation: gx-theme-wave 720ms cubic-bezier(0.36, 0.08, 0.22, 1) both;
 }
+/* Modern gece / gündüz: düğmedeki mercekle aynı süre ve eğri (utils/oa10Lens.js). Açık bir pencere
+   varken düğme ayrı katman olmaz; yoksa geçiş boyunca pencerenin üstüne çizilirdi. */
+:root[data-ot-gece]:not(:has(dialog[open], [aria-modal='true'])) .eclipse-switch {
+  view-transition-name: ot-tutulma;
+}
+:root {
+  /* Derlemedeki süre çarpanına girmesin diye değişkendedir; düğmedeki mercekle eş biter. */
+  --ot-sure-gece: 1800ms;
+}
+:root[data-ot-gece]::view-transition {
+  pointer-events: none;
+}
+:root[data-ot-gece]::view-transition-old(root),
+:root[data-ot-gece]::view-transition-new(root) {
+  animation-duration: var(--ot-sure-gece);
+  animation-timing-function: linear(
+    0,
+    0.105 14%,
+    0.435 34%,
+    0.5 43%,
+    0.535 55%,
+    0.966 78%,
+    1 88%,
+    1
+  );
+}
+:root[data-ot-gece]::view-transition-old(ot-tutulma) {
+  display: none;
+}
+:root[data-ot-gece]::view-transition-new(ot-tutulma),
+:root[data-ot-gece]::view-transition-group(ot-tutulma) {
+  animation: none;
+}
 @keyframes gx-theme-wave {
   from {
     clip-path: circle(0 at var(--gx-origin));

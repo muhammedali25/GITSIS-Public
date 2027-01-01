@@ -165,7 +165,7 @@ const ROWS = [
   ],
   ['wr.new.created', 'Yeni öğe eklendi.', 'A new item was added.'],
   ['wr.new.opened', 'Yeni öğe eklendi: {what}', 'New item added: {what}'],
-  ['wr.done', 'Bitti', 'Done'],
+  ['wr.done', 'Tamam', 'Done'],
   ['wr.done.tip', 'Kaydeder ve kapatır (Ctrl+S)', 'Saves and closes (Ctrl+S)'],
   ['wr.undo', 'Değişikliği geri al', 'Undo changes'],
   [

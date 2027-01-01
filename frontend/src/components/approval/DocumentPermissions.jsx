@@ -21,6 +21,7 @@ import {
   saveParticipants,
   transferOwnership,
 } from '../../services/documentApprovalService.js'
+import SearchSelect from '../common/SearchSelect.jsx'
 
 /** Sunucu yanıtı → { userId: { approve, edit } } */
 export function selectionOf(data) {
@@ -231,7 +232,7 @@ export default function DocumentPermissions({
                 busy={busy}
                 testId="doc-permissions-owner-form"
               >
-                <select
+                <SearchSelect
                   value={newOwner}
                   onChange={(e) => setNewOwner(e.target.value)}
                   disabled={busy}
@@ -245,7 +246,7 @@ export default function DocumentPermissions({
                       {p.name}
                     </option>
                   ))}
-                </select>
+                </SearchSelect>
                 <Button
                   variant="primary"
                   className="w-full"

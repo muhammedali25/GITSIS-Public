@@ -5,6 +5,7 @@ import { useSafeAuth } from '../../hooks/useSafeAuth.js'
 import { projectPath } from '../../utils/routes.js'
 import { foldLoose } from '../../utils/search.js'
 import { Button } from '../ui/index.js'
+import SearchSelect from '../common/SearchSelect.jsx'
 
 export const field =
   'ui-focus mt-1 block min-h-9 w-full rounded-md border border-ui-field bg-ui-surface px-2 py-1 text-[13px] font-normal text-ui-text disabled:opacity-70'
@@ -205,7 +206,7 @@ export default function Participants({ data, policy, q, run, disabled, draft, se
                 return (
                   <label key={key} className="min-w-0 font-semibold">
                     {q(labels[key])}
-                    <select
+                    <SearchSelect
                       required
                       className={field}
                       value={options.some((m) => m.id === values[key]) ? values[key] : ''}
@@ -217,7 +218,7 @@ export default function Participants({ data, policy, q, run, disabled, draft, se
                           {memberName(m)}
                         </option>
                       ))}
-                    </select>
+                    </SearchSelect>
                   </label>
                 )
               })

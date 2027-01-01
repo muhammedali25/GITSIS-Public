@@ -372,6 +372,7 @@ export default function Menu({
                     role="menuitem"
                     tabIndex={-1}
                     aria-disabled={item.disabled || undefined}
+                    data-shortcut={item.shortcut || undefined}
                     aria-current={item.selected || undefined}
                     data-shell-row={panelName ? item.key : undefined}
                     data-oa6-command={typeof item.motion === 'string' ? item.motion : undefined}

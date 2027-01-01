@@ -5,6 +5,7 @@ import FlowNumber from './FlowNumber.jsx'
 import './overview-motion.css'
 
 import { useMotionValue, useReducedMotion } from '../../hooks/useMotionValue.js'
+import { formatPercent } from '../../utils/percent.js'
 export { useReducedMotion }
 
 export function useOverviewLayoutMotion(ref) {
@@ -185,7 +186,7 @@ export function Sparkline({ values = [], label }) {
 
 export function Progress({ value, label }) {
   const percent = Number.isFinite(value) ? Math.min(100, Math.max(0, value)) : null
-  const shown = percent === null ? '—' : Math.round(percent) + '%'
+  const shown = percent === null ? '—' : formatPercent(Math.round(percent))
   return (
     <span
       className="ov-progress"

@@ -1,15 +1,8 @@
-import { localDay } from '../../utils/format.js'
-import { getUiLang } from '../../utils/uiLang.js'
+import { formatDate, localDay } from '../../utils/format.js'
 
-/** Günü sayılarla yazar: 27.12.2026, İngilizcede 27/12/2026. */
+/** Günü ekran biçiminde yazar: 27.12.2026, İngilizcede Dec 27, 2026. */
 export const shortDay = (day) =>
-  day
-    ? String(day)
-        .slice(0, 10)
-        .split('-')
-        .reverse()
-        .join(getUiLang() === 'en' ? '/' : '.')
-    : '—'
+  day ? formatDate(String(day).slice(0, 10), { timeZone: 'UTC' }) : '—'
 
 export const METRICS = ['requirements', 'verified', 'covered', 'tests']
 

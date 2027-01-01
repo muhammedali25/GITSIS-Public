@@ -341,7 +341,9 @@ export default function DefectPanel({ defectId, canExecute, onChanged, onClose, 
         >
           {defect.code}
         </span>
-        <h2 className="min-w-0 flex-1 truncate text-base font-bold text-ui-text">{defect.title}</h2>
+        <h2 className="min-w-0 flex-1 [overflow-wrap:anywhere] text-base font-bold text-ui-text">
+          {defect.title}
+        </h2>
         <Badge tone={SEVERITY_TONE[defect.severity]} data-testid="defect-sev-badge">
           {t(`s10.def.sev.${defect.severity}`)}
         </Badge>

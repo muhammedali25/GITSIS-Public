@@ -18,7 +18,7 @@ import { saveBlob } from '../utils/download.js'
 import { errorText } from '../utils/errors.js'
 import { componentKeyOf } from '../utils/permissions.js'
 import { groupAudit } from '../utils/auditGroups.js'
-import { IconChevron, IconDownload, IconHistory } from '../components/common/Icons.jsx'
+import { IconChevron, IconHistory } from '../components/common/Icons.jsx'
 import FilterFoldButton, { useFilterFold } from '../components/common/FilterFold.jsx'
 import LoadError from '../components/common/LoadError.jsx'
 import HeadSlot from '../components/common/HeadSlot.jsx'
@@ -36,6 +36,8 @@ import {
   splitBatch,
   withoutKeys,
 } from '../utils/serverText.js'
+import OutcomeIcon from '../components/ui/OutcomeIcon.jsx'
+import useOutcomeSignal from '../components/ui/useOutcomeSignal.js'
 
 // Veriyi GERCEKTEN silen tum action turleri: yalniz bunlar renkle yazilir
 // ve gerekce (reason) alani bunlarda anlamlidir.
@@ -694,6 +696,7 @@ export default function AuditLogPage({ onNavigate }) {
     Boolean(nextCursor) && !loading && !loadingMore && !error,
   )
 
+  const [downloaded, fireDownloaded] = useOutcomeSignal()
   const doExport = async (format) => {
     setExportMsg(null)
     setExporting(format)
@@ -703,6 +706,7 @@ export default function AuditLogPage({ onNavigate }) {
         lang,
       })
       saveBlob(blob, filename)
+      fireDownloaded()
     } catch (e) {
       setExportMsg(
         e?.status === 404
@@ -745,7 +749,7 @@ export default function AuditLogPage({ onNavigate }) {
             tooltip={false}
             trigger={
               <>
-                <IconDownload size={16} />
+                <OutcomeIcon an="indir" signal={downloaded} />
                 {t('audit.export')}
               </>
             }

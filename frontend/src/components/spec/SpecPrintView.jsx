@@ -31,7 +31,7 @@ import {
   MIN_CLEARANCE_LEVEL,
 } from '../../utils/clearance.js'
 import { revisionText } from '../../utils/docRevision.js'
-import { formatDateTime, stripHtml } from '../../utils/format.js'
+import { formatDocumentDateTime, stripHtml } from '../../utils/format.js'
 import { titleRepeatsText } from '../../../../backend/src/itemTitle.js'
 import '../../styles/editor-plus.css'
 import '../../styles/print-guard.css'
@@ -217,7 +217,7 @@ export default function SpecPrintView({
       : t('ep.print.banner', {
           level: clearanceDisplay(level, t).toLocaleUpperCase(lang === 'en' ? 'en-US' : 'tr-TR'),
         })
-  const printedAt = useMemo(() => formatDateTime(new Date().toISOString()), [])
+  const printedAt = useMemo(() => formatDocumentDateTime(new Date().toISOString()), [])
 
   useEffect(() => {
     if (paused) {

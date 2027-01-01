@@ -276,7 +276,12 @@ function PackageProgress({ pkg }) {
       <p className="font-medium" aria-live="polite">
         {step}
       </p>
-      <progress className="w-full" max={100} value={percentOf(progress)} aria-label={step} />
+      <progress
+        className="ot-cubuk w-full"
+        max={100}
+        value={percentOf(progress)}
+        aria-label={step}
+      />
       <p className="text-sm text-ui-text-3">
         {text('progress.files', { n: progress.files || 0 })} ·{' '}
         {formatBytes(progress.bytes || 0, lang)}

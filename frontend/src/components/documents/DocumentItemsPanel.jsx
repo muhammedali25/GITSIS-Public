@@ -171,6 +171,7 @@ export default function DocumentItemsPanel({ doc, text, onCreated }) {
         <input
           className="input !w-56 !py-1"
           aria-label={t('ditems.search')}
+          data-ot-arama=""
           placeholder={t('ditems.search')}
           value={query}
           onChange={(e) => setQuery(e.target.value)}

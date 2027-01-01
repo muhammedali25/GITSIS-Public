@@ -29,6 +29,7 @@ import { chainErrorText, computeSpans, rowGaps } from '../../components/chain/ch
 import { useCustomerDocs } from '../../components/chain/useCustomerDocs.js'
 import { LOAD_ALL_MAX, usePagedReport } from '../../components/chain/usePagedReport.js'
 import { getModel } from '../../utils/dataModelStore.js'
+import SearchSelect from '../../components/common/SearchSelect.jsx'
 
 // Test tipi -> sayfa: veri modelinin izin bileseni (ozel test tipleri dahil).
 const testPageOf = (type) => getModel().componentOf(type) || 'test-system'
@@ -173,7 +174,7 @@ export default function TraceMatrixReportPage() {
         sub={t('chain.trm.sub')}
         actions={
           <>
-            <select
+            <SearchSelect
               value={docId}
               onChange={(e) => pickDoc(e.target.value)}
               aria-label={t('chain.cmp.doc')}
@@ -186,7 +187,7 @@ export default function TraceMatrixReportPage() {
                   {d.code} — {d.title}
                 </option>
               ))}
-            </select>
+            </SearchSelect>
             {canExport && (
               <ExportButton
                 projectId={projectId}

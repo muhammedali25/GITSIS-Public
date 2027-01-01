@@ -1,4 +1,5 @@
 import { useCallback, useLayoutEffect, useRef } from 'react'
+import { sure } from '../../utils/motionTempo.js'
 import { prefersReducedMotion } from '../../utils/motion.js'
 import { paintBox, textBoxes, visibleTextBounds, watchTextPaint } from '../rich/textMotion.js'
 import './quality-motion.css'
@@ -132,9 +133,9 @@ export function useQualityInk(enabled = true) {
     const unwatch = watchTextPaint(field, bounds, finish)
     pending.current = clear
     if (strokes.some((mark) => mark.erase)) {
-      if (ink.length) inkTimer = setTimeout(handoff, 190)
-      eraseTimer = setTimeout(finish, 520)
-    } else inkTimer = setTimeout(finish, 190)
+      if (ink.length) inkTimer = setTimeout(handoff, sure(190))
+      eraseTimer = setTimeout(finish, sure(520))
+    } else inkTimer = setTimeout(finish, sure(190))
     return clear
   }, [])
   return { layer, draw }

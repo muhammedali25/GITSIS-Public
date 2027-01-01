@@ -3,7 +3,8 @@
 //  araçlar ve pencere düğmeleri. Canlı görünüm, Geçmiş ve kaynak karşılaştırma aynı satırı çizer;
 //  kip değişince parçalar yer değiştirmez. Yerleşim satırın enine bakar: styles/document-windows.css.
 // ============================================================================
-import { Children, Fragment, useId, useState } from 'react'
+import { Children, Fragment, useId, useRef, useState } from 'react'
+import useViewportPopup from '../../hooks/useViewportPopup.js'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { revisionHint, revisionText } from '../../utils/docRevision.js'
 import CmsInboundNotice from '../integrations/CmsInboundNotice.jsx'
@@ -39,6 +40,9 @@ function ViewHelp({ title, text, icon: Icon = IconInfo, testId = 'doc-view-help'
   const { t } = useLang()
   const [open, setOpen] = useState(false)
   const id = useId()
+  const button = useRef(null)
+  const note = useRef(null)
+  useViewportPopup(open, button, note, { align: 'start', gap: 8 })
   return (
     <div
       className="relative -ml-2 flex shrink-0"
@@ -51,6 +55,7 @@ function ViewHelp({ title, text, icon: Icon = IconInfo, testId = 'doc-view-help'
       }}
     >
       <button
+        ref={button}
         type="button"
         className="ui-focus -my-1 inline-flex h-7 w-7 items-center justify-center rounded-full text-ui-text-3 hover:bg-ui-surface-3 hover:text-ui-text"
         aria-label={t('creation.about', { field: title })}
@@ -65,9 +70,10 @@ function ViewHelp({ title, text, icon: Icon = IconInfo, testId = 'doc-view-help'
         <Icon size={16} />
       </button>
       <p
+        ref={note}
         id={id}
         hidden={!open}
-        className="absolute left-0 top-full z-30 mt-2 w-80 max-w-[70vw] whitespace-normal rounded-lg border border-ui-line bg-ui-surface p-3 text-[13px] font-normal leading-5 text-ui-text shadow-e2"
+        className="fixed z-30 w-80 overflow-y-auto whitespace-normal rounded-lg border border-ui-line bg-ui-surface p-3 text-[13px] font-normal leading-5 text-ui-text shadow-e2"
       >
         {text}
       </p>

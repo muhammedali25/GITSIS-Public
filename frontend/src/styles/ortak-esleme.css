@@ -1,0 +1,605 @@
+/* Ortak tema eşlemesi: ortak-tema/olcu.css ölçülerini uygulamanın belirteç ve sınıflarına bağlar.
+   Yalnız Modern tema ve ekran. ":not(#_)" sonradan yüklenen bileşen CSS'inin üstünde kalmak içindir. */
+@media screen {
+  :root[data-palette='modern'] {
+    --ui-r-sm: var(--ot-kose-kucuk);
+    --ui-r-base: var(--ot-kose-ic);
+    --ui-r-md: var(--ot-kose-ic);
+    --ui-r-lg: var(--ot-kose-ic);
+    --ui-r-menu-item: var(--ot-kose-ic);
+    --ui-r-xl: var(--ot-kose);
+    --ui-r-2xl: var(--ot-kose);
+    --ui-r-pill: var(--ot-kose);
+    --ui-r-shell: var(--ot-kose);
+    --ui-r-menu: var(--ot-kose);
+    --ui-row-compact: var(--ot-tablo-satir-siki);
+    --ui-row-normal: var(--ot-tablo-satir);
+  }
+
+  :root[data-palette='modern']:not(#_) {
+    /* Yüzeyler: pencere, panel, kart, açılır katman */
+    &
+      :is(
+        .gp-dialog[open],
+        .gp-section,
+        .gp-rail,
+        .gp-sample,
+        .gp-settings .gp-optics :is(.gx-wall-stage, [data-glass-preview]),
+        .spec-page > :is(section, nav.writing-toc).spec-column,
+        .gp-settings-content
+          :is(.gp-section, [data-account-group] > .card, .gx-guide-card > section),
+        .gx-login-sheet,
+        .gx-doc-summary,
+        .gx-menu-surface,
+        [data-context-panel],
+        .gx-palette-bar,
+        .gx-palette-body,
+        #main-content > :is([data-testid='empty-state'], [data-testid='load-error-banner']),
+        .gx-content > [data-testid='load-error-banner'],
+        .gx-project-tools,
+        .gx-common-tools,
+        .gx-bar-actions,
+        .gx-admin-tools
+      ) {
+      border-radius: var(--ot-kose);
+    }
+    & .gx-doc-table-tools {
+      border-radius: calc(var(--ot-kose) - 1px) calc(var(--ot-kose) - 1px) 0 0;
+    }
+    & .gx-doc-table-tools:has(+ .gx-doc-list:empty) {
+      border-radius: calc(var(--ot-kose) - 1px);
+    }
+
+    /* İç parçalar: yazılı düğme, giriş, seçim, menü satırı */
+    &
+      :is(
+        :is(.gp-dialog, .gp-settings) button,
+        .gp-settings .gp-families .gp-family,
+        .gp-settings .gp-family .gp-scene,
+        .gp-settings .gx-pattern,
+        .gp-settings-layout .gp-rail button,
+        .gp-settings-content .gx-guide-card > section h3 button,
+        .gx-prefs-foot button,
+        .gx-prefs-foot button.gp-done,
+        .gx-prefs-head .gp-help-link,
+        .gp-help-link,
+        .gx-resource-row,
+        .gx-open-vocabulary,
+        .gx-language-picker select,
+        .gx-read-note,
+        .gx-doc-totals > span,
+        .gx-focus-links button,
+        .gx-work-jumps button,
+        .gx-palette-option,
+        [data-testid='doc-list-filters'] select,
+        [data-shell-menu] > .gx-menu-surface button[data-shell-row],
+        .gx-admin-tools button:not(.eclipse-switch, [data-icon-only], .h-8.w-8)
+      ) {
+      border-radius: var(--ot-kose-ic);
+    }
+    /* Parçalı seçiciler ve kapsül içindeki düğmeler */
+    &
+      :is(
+        .gp-settings .gp-modes,
+        .gp-settings .gp-modes > button,
+        .gp-settings .gp-switch,
+        .gx-palette-tabs button,
+        .gx-common-tools button:not(.eclipse-switch),
+        .gx-filter-chip,
+        .gx-filter-count
+      ) {
+      border-radius: var(--ot-kose-tam);
+    }
+    & :is(.gx-palette-keys, .gp-settings-content) kbd {
+      border-radius: var(--ot-kose-kucuk);
+    }
+
+    /* Menü, palet */
+    & .gx-palette-body {
+      padding: var(--ot-bosluk-yasli);
+    }
+    & [role='menu'] {
+      padding: var(--ot-bosluk-yasli);
+    }
+
+    /* Arama kutuları tam yuvarlak. İkinci ":not(#_)" kimlikli eski giriş kuralını geçer. */
+    &
+      :is(
+        input[type='search'],
+        input[data-ot-arama],
+        input[data-testid$='-search'],
+        input[data-testid='filter-search'],
+        .gp-search-row input
+      ):not(#_) {
+      border-radius: var(--ot-kose-tam);
+    }
+
+    /* Bölüm başlığı 15/600/20 */
+    & h2:is(.text-sm, .text-\[13px\]):not(#_) {
+      font-size: 0.9375rem;
+      font-weight: 600;
+      line-height: 1.25rem;
+    }
+
+    /* Kartlar arası boşluk */
+    & .gx-prefs-frame .gp-settings:not(#_) {
+      gap: var(--ot-aralik);
+    }
+
+    /* Ürün ağacı: tek arama kutusu; tek düğme daire, ikisi bitişik kapsül */
+    & [data-testid='pt-page'] .pt-find > input:not(#_) {
+      border-radius: var(--ot-kose-tam);
+      background: none;
+    }
+    & [data-testid='pt-page'] .pt-find > input:not(:focus, #_) {
+      border-color: transparent;
+      box-shadow: none;
+    }
+    & .pt-ctl > button:only-child {
+      border-radius: var(--ot-kose-tam);
+    }
+
+    /* Yakınlaştırma: simge düğmesi yuvarlak, yüzde yazısı 11 */
+    & .gx-map-zoom.gx-precision {
+      border-radius: var(--ot-kose);
+    }
+    & .gx-precision button {
+      border-radius: var(--ot-kose-tam);
+    }
+    & .gx-precision .gx-zoom-readout button:first-child {
+      border-radius: var(--ot-kose-ic);
+    }
+
+    /* Rozet: 20 yüksek, 12/600, tam yuvarlak */
+    & :is(.gx-badge, [data-ot-rozet], .pt-level) {
+      box-sizing: border-box;
+      height: var(--ot-boy-rozet);
+      min-height: 0;
+      padding-block: 0;
+      border-radius: var(--ot-kose-tam);
+      font-size: 0.75rem;
+      font-weight: 600;
+      line-height: 1rem;
+    }
+
+    /* Durum rozeti: simge yerine rozetin yazı renginde nokta */
+    & :is(.gx-badge, [data-ot-rozet])[data-durum]::before {
+      content: '';
+      flex: none;
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: currentColor;
+    }
+    & [data-ot-rozet][data-durum]::before {
+      margin-inline-end: 0.375rem;
+    }
+    & .gx-badge[data-durum] > [data-glyph] {
+      display: none;
+    }
+
+    /* Balon: ui/Tooltip.jsx ile .gx-tip aynı cam balon */
+    & [role='tooltip'] {
+      padding: 0.25rem var(--ot-aralik-kucuk);
+      border: 1px solid var(--gx-frame);
+      border-radius: var(--ot-kose-ic);
+      background: var(--gx-float);
+      color: rgb(var(--ui-text));
+      box-shadow: var(--gx-reflection), var(--gx-overlay-shadow);
+      -webkit-backdrop-filter: var(--ui-pop-filter);
+      backdrop-filter: var(--ui-pop-filter);
+      font-size: 0.75rem;
+      font-weight: 500;
+      line-height: 1rem;
+    }
+  }
+}
+
+/* Yazı ve simge: Modern'de ara ağırlık ve boylar en yakın role iner. Uygulama CSS'i bu değişkenleri
+   eski değeriyle birlikte kullanır (var(--ot-w700, 700)); Klasik görünüm eski değerde kalır.
+   Ağırlık 400/500/600, 650 yalnız sayfa başlığı ve büyük sayı. Boy 12/13/15/22, büyük sayı 24. */
+@media screen {
+  :root[data-palette='modern'] {
+    --ot-wt: 650;
+    --ot-w450: 400;
+    --ot-w550: 500;
+    --ot-w640: 600;
+    --ot-w650: 600;
+    --ot-w680: 600;
+    --ot-w700: 600;
+    --ot-w740: 600;
+    --ot-w750: 600;
+    --ot-f14: 0.8125rem;
+    --ot-f14h: 0.9375rem;
+    --ot-f16: 0.9375rem;
+    --ot-f16h: 0.9375rem;
+    --ot-f17: 0.9375rem;
+    --ot-f17h: 0.9375rem;
+    --ot-f18: 0.9375rem;
+    --ot-f18h: 0.9375rem;
+    --ot-title-size: 1.375rem;
+    --ot-number-size: 1.5rem;
+    --gx-title-size: var(--ot-title-size);
+  }
+
+  :root[data-palette='modern']:not(#_) {
+    /* Sol menü simgesi kalın, iğne ince çizgi; bildirim zili üst çubukla aynı. */
+    & :is(.gx-rail-button .gx-rail-icon, .gx-rail-toggle, .gx-admin-rail button) svg,
+    & :is(.gx-notice, [data-testid='bell-button']) svg {
+      stroke-width: var(--ot-simge-cizgi);
+    }
+    & .skip-link {
+      font-weight: 600;
+    }
+    & .gx-pin-page svg {
+      stroke-width: var(--ot-simge-cizgi-kucuk);
+    }
+  }
+}
+
+/* Yardımcı sınıfların ara boyları (14, 17, 18, 20, 30). Belge ve düzenleyici dışarıda. */
+@media screen {
+  @scope (:root[data-palette='modern'] body) to (.gx-doc-window, [data-testid='spec-document'], [data-testid='spec-document-inspection'], [data-testid='parallel-reading'], .spec-page, .gx-editor-bar, .rte-content, .ProseMirror, [contenteditable='true']) {
+    .text-\[14px\] {
+      font-size: 0.8125rem;
+    }
+    :is(.text-base, .text-lg, .text-\[17px\]) {
+      font-size: 0.9375rem;
+      line-height: 1.25rem;
+    }
+    .text-xl {
+      font-size: 1.375rem;
+    }
+    .text-3xl {
+      font-size: 1.5rem;
+      line-height: 2rem;
+    }
+  }
+}
+
+/* Sol menü ve iğne hareketi tek süre, bir kez; eğriler simgenin kendisinin. Sırayla giren parçada
+   gecikme süreden düşülür, hareket birlikte biter. */
+@media screen and (prefers-reduced-motion: no-preference) {
+  :root[data-palette='modern']:not([data-motion='reduced'])
+    :is(.gx-rail-button, .gx-rail-toggle, .gx-pin-page, .gx-admin-rail button) {
+    & svg[data-play],
+    & svg[data-play] * {
+      animation-duration: calc(var(--ot-simge-sure) - var(--n, 0) * var(--rg-step, 0ms));
+      animation-iteration-count: 1;
+    }
+    & svg[data-modern-play],
+    & svg[data-modern-play] * {
+      animation-duration: calc(var(--ot-simge-sure) - var(--mg-delay, 0ms));
+      animation-iteration-count: 1;
+    }
+  }
+}
+
+/* Dokunma hissi. Üstüne gelme tonları temanındır; burada basılı bir kademe koyulaşır,
+   pasif soluklaşır, girişin kenarı üstüne gelince belirir. İç gölge parıltıyı ve rengi ezmez. */
+@media screen {
+  :root[data-palette='modern']:not(#_) {
+    &
+      button:enabled:active:not([aria-disabled='true']):is(
+        [data-icon-only],
+        .h-6.w-6,
+        .h-7.w-7,
+        .h-8.w-8,
+        .h-9.w-9,
+        .h-10.w-10,
+        [role='tab'],
+        [role='radio'],
+        [role^='menuitem'],
+        [aria-pressed]
+      ):not(.eclipse-switch, .ui-accent-fill, .btn-primary, .btn-danger, [role='switch']),
+    & tbody tr:active > td {
+      box-shadow: inset 0 0 0 99px var(--ui-icon-hover);
+    }
+    &
+      button:enabled:active:not([aria-disabled='true']):is(
+        .btn,
+        .btn-primary,
+        .btn-secondary,
+        .btn-danger,
+        .btn-ghost,
+        .btn-soft,
+        .ui-accent-fill
+      ) {
+      filter: brightness(0.92);
+    }
+    &
+      button:disabled:not([aria-busy='true']):is(
+        [data-icon-only],
+        .h-6.w-6,
+        .h-7.w-7,
+        .h-8.w-8,
+        .h-9.w-9,
+        .h-10.w-10,
+        [role='tab'],
+        [role='radio'],
+        [aria-pressed]
+      ):not(.eclipse-switch),
+    & input:is([type='checkbox'], [type='radio']):disabled {
+      opacity: 0.45;
+    }
+    & input:is([type='checkbox'], [type='radio']):enabled:hover {
+      filter: brightness(1.12);
+    }
+    &
+      :is(.input, input.ui-focus, select.ui-focus, textarea.ui-focus):enabled:hover:not(
+        :focus,
+        [aria-invalid='true'],
+        [type='checkbox'],
+        [type='radio']
+      ) {
+      border-color: rgb(var(--ui-text) / 0.45);
+    }
+    & tbody tr[aria-selected='true'],
+    & tbody tr[aria-selected='true']:hover {
+      background-color: rgb(var(--ui-accent-soft));
+    }
+    & [role='menu'] [role^='menuitem']:is([aria-current='true'], [aria-checked='true']) {
+      background-color: rgb(var(--ui-accent-soft));
+      color: rgb(var(--ui-accent-soft-fg));
+    }
+
+    & :is(tbody tr, input:is([type='checkbox'], [type='radio'])):focus-visible {
+      outline-offset: 1px;
+    }
+
+    /* Metin içindeki bağlantı: alt çizgi hep görünür */
+    & :is(p, dd) > :is(a[href]:not([class*='btn'], [role]), button[class*='hover:underline']) {
+      text-decoration-line: underline;
+      text-decoration-thickness: 1px;
+      text-underline-offset: 3px;
+    }
+    &
+      :is(p, dd)
+      > :is(a[href]:not([class*='btn'], [role]), button[class*='hover:underline']):is(
+        :hover,
+        :focus-visible
+      ) {
+      text-decoration-thickness: 2px;
+    }
+
+    /* Metin ve sayı */
+    & table {
+      font-variant-numeric: tabular-nums;
+    }
+    & :is(h1, h2, h3):not(.ProseMirror *, .rte-content *, [contenteditable] *) {
+      text-wrap: balance;
+    }
+    & p:not(.ProseMirror *, .rte-content *, [contenteditable] *) {
+      text-wrap: pretty;
+    }
+    & :is(p, dd, h1, h2, h3, code, .font-mono, [role='dialog'], [role='tooltip']) {
+      overflow-wrap: break-word;
+    }
+  }
+}
+
+/* Ortak hareket süreleri (yalnız Modern). Görünüş kendi stilinde kalır; burada yalnız süre ve eğri
+   eşitlenir. --ot-* derlemede çarpılmaz. --gx-isaret ve --gx-kutlama da çarpılmayan yerel sürelerdir.
+   Hareket azaltma kurallarının !important süreleri bunların üstündedir. */
+@media screen {
+  :root[data-palette='modern'] {
+    --gx-isaret: 2400ms;
+    --gx-kutlama: 1500ms;
+  }
+
+  :root[data-palette='modern']:not(#_) {
+    /* Pencere, yan panel, bildirim girişi; kapanış */
+    &
+      :is(
+        .sx-modal-in,
+        .sx-pop-in,
+        .sx-panel-in,
+        .ptp-drawer-in,
+        .gx-toast:not(.gx-leaving),
+        .dm-canvas > .dm-sheet,
+        [role='dialog'].bg-ui-surface.fixed:not(.gx-leaving)
+      ) {
+      animation-duration: var(--ot-sure-pencere);
+    }
+    & :is(.sx-modal-in, .sx-pop-in, .sx-panel-in, .gx-toast:not(.gx-leaving)) {
+      animation-timing-function: var(--ot-yumusak);
+    }
+    & .sx-scrim-in {
+      animation-duration: var(--ot-sure-pencere);
+    }
+    & :is(.sx-modal-out, .sx-scrim-out, .ptp-drawer-out) {
+      animation-duration: var(--ot-sure);
+    }
+
+    /* Açılır menü: satırlar kutuyla aynı oranda kısalır. */
+    & [role='menu'].fixed:not(.gx-leaving) {
+      animation-duration: var(--ot-sure-menu);
+
+      & > div {
+        animation-duration: calc(var(--ot-sure-menu) * 0.865);
+        animation-delay: calc(var(--row, 0) * var(--ot-sure-menu) * 0.063);
+      }
+    }
+
+    /* Sayfa gelişi ve kayan seçici */
+    & .gx-page {
+      animation-duration: var(--ot-sure-sayfa);
+    }
+    & .gx-flow {
+      transition-duration:
+        var(--ot-sure-sayfa), var(--ot-sure-sayfa), var(--ot-sure-sayfa), var(--ot-sure);
+    }
+    & .gx-tab-slide {
+      animation-duration: var(--ot-sure-sayfa);
+    }
+
+    /* Gecikmeli bekleme */
+    & .gx-wait {
+      animation-duration: var(--ot-sure);
+      animation-delay: var(--ot-bekle);
+    }
+
+    /* Gidilen (yeni) kayıt */
+    & tr[data-motion='new'] > td {
+      animation-duration: var(--gx-isaret);
+    }
+
+    /* Test başarısı: aynı sahne, 1,5 sn (RunSuccess.jsx aynı anda kaldırır). */
+    & .run-success[data-animate='true'] {
+      animation-duration: var(--gx-kutlama);
+
+      & .run-success-fill {
+        animation-duration: calc(var(--gx-kutlama) * 0.167);
+        animation-delay: calc(var(--gx-kutlama) * 0.03);
+      }
+      & .run-success-steam path {
+        animation-duration: calc(var(--gx-kutlama) * 0.6);
+        animation-delay: calc(var(--gx-kutlama) * 0.19);
+      }
+      & .run-success-steam path:nth-child(2) {
+        animation-delay: calc(var(--gx-kutlama) * 0.247);
+      }
+      & .run-success-steam path:nth-child(3) {
+        animation-delay: calc(var(--gx-kutlama) * 0.303);
+      }
+      & .run-success-tick {
+        animation-duration: calc(var(--gx-kutlama) * 0.107);
+        animation-delay: calc(var(--gx-kutlama) * 0.03);
+      }
+    }
+
+    /* Kılavuzdaki eşleşme çizgisi bir kez döner. */
+    & .vmg-pair.is-paired > path:first-child {
+      animation-iteration-count: 1;
+    }
+
+    /* Simge düğmesinde sonuç işareti, yazı gibi gizlenmez. */
+    & [data-icon-only] > .gx-action-mark {
+      display: inline-grid;
+      width: 1.0625rem;
+      height: 1.0625rem;
+      overflow: visible;
+    }
+  }
+
+  :root[data-palette='modern'][data-motion='reduced']:not(#_) .gx-wait {
+    animation-delay: var(--ot-bekle) !important;
+  }
+
+  /* Kısayol öğretme etiketi (utils/shortcutHint.js) */
+  .gx-shortcut-hint {
+    position: fixed;
+    z-index: 2000;
+    pointer-events: none;
+    animation: gx-hint-in var(--ot-sure) ease-out;
+  }
+  @keyframes gx-hint-in {
+    from {
+      opacity: 0;
+    }
+  }
+}
+
+/* Basılıyken camlaşan topuz (SVG süzgeci yok). Güneş tutulması anahtarı ayrı kalır. */
+@media screen and (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  :root[data-palette='modern']:not([data-motion='reduced']):not(#_) {
+    & button[role='switch']:not(.eclipse-switch):active:not(:disabled) > span,
+    & input[role='switch']:active:not(:disabled)::before,
+    & .gp-settings .gp-range input[type='range']:active:not(:disabled)::-webkit-slider-thumb {
+      scale: 1.25;
+      background-color: color-mix(in srgb, rgb(var(--ui-accent)) 55%, transparent);
+      box-shadow:
+        inset 0 0 0 1px rgb(255 255 255 / 0.5),
+        0 1px 4px rgb(0 0 0 / 0.2);
+    }
+  }
+}
+
+/* Grafik serileri: sıra sabit; değerler ortak-tema renk.css'ten. Yalnız ekranda, böylece
+   yazdırma ve rapor çıktıları eski renkleriyle kalır. */
+@media screen {
+  :root[data-palette='modern'] {
+    --ot-seri-1: #1e6ef4;
+    --ot-seri-2: #008932;
+    --ot-seri-3: #c55300;
+    --ot-seri-4: #008198;
+    --ot-seri-5: #e7124d;
+    --ot-seri-6: #956d51;
+  }
+  :root[data-palette='modern'].dark {
+    --ot-seri-1: #80b6f5;
+    --ot-seri-2: #68c880;
+    --ot-seri-3: #f0a66c;
+    --ot-seri-4: #68c8d4;
+    --ot-seri-5: #f4909a;
+    --ot-seri-6: #d2a882;
+  }
+}
+
+/* İlerleme ve doluluk çubuğu: 4 px, tam yuvarlak. Belirsiz <progress> tarayıcınınki kalır. */
+@media screen {
+  :root[data-palette='modern']:not(#_) {
+    & .ot-cubuk:not(progress:indeterminate) {
+      height: 4px;
+      border-radius: 9999px;
+    }
+    & :is(progress.ot-cubuk:not(:indeterminate), meter.ot-cubuk) {
+      -webkit-appearance: none;
+      appearance: none;
+      overflow: clip;
+      border: 0;
+      background: rgb(var(--ui-line));
+    }
+    & progress.ot-cubuk:not(:indeterminate)::-webkit-progress-bar {
+      background: rgb(var(--ui-line));
+    }
+    & progress.ot-cubuk:not(:indeterminate)::-webkit-progress-value {
+      border-radius: 9999px;
+      background: rgb(var(--ui-accent));
+    }
+    & meter.ot-cubuk::-webkit-meter-bar {
+      height: 4px;
+      border: 0;
+      border-radius: 9999px;
+      background: rgb(var(--ui-line));
+    }
+    & meter.ot-cubuk::-webkit-meter-optimum-value {
+      border-radius: 9999px;
+      background: rgb(var(--ui-accent));
+    }
+  }
+}
+
+/* Yüksek karşıtlık (zorunlu renk): zemin renkleri silinir; anahtar ve seçim sistem renkleriyle çizilir. */
+@media (forced-colors: active) {
+  :root:root[data-palette] button[role='switch']:not(.eclipse-switch) {
+    forced-color-adjust: none;
+    border: 1px solid ButtonText;
+    background-color: Canvas;
+  }
+  :root:root[data-palette] button[role='switch']:not(.eclipse-switch) > span {
+    background-color: ButtonText;
+  }
+  :root:root[data-palette] button[role='switch'][aria-checked='true']:not(.eclipse-switch) {
+    border-color: Highlight;
+    background-color: Highlight !important;
+  }
+  :root:root[data-palette] button[role='switch'][aria-checked='true']:not(.eclipse-switch) > span {
+    background-color: HighlightText;
+  }
+  :root:root[data-palette] button[role='switch']:disabled:not(.eclipse-switch) {
+    border-color: GrayText;
+  }
+  :is(
+    button[aria-pressed='true'],
+    [aria-current='page']:is(a, button),
+    :is([role='tab'], [role='option'], [role='treeitem'], tr)[aria-selected='true'],
+    :is([role='radio'], [role='menuitemradio'], [role='menuitemcheckbox'])[aria-checked='true']
+  ):not(:focus-visible) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  .gp-bars i {
+    background-color: CanvasText;
+  }
+}

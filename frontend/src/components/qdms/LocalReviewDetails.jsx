@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { formatDateTime } from '../../utils/format.js'
@@ -6,6 +6,7 @@ import { versionNumber } from '../../utils/docRevision.js'
 import BlLink, { baselinesHref } from '../baselines/BlLink.jsx'
 import { IconComment, IconEdit, IconHistory, IconUsers } from '../common/Icons.jsx'
 import { Button } from '../ui/index.js'
+import { SecretInput } from '../ui/Field.jsx'
 import { field } from './Participants.jsx'
 import ReturnPreview from './ReturnPreview.jsx'
 import {
@@ -325,7 +326,7 @@ export function Progress({ data, q, status }) {
         value={done}
         max={active.length}
         aria-label={q('localPeopleCount')}
-        className="block h-1.5 w-full accent-ui-accent"
+        className="ot-cubuk block h-1.5 w-full accent-ui-accent"
       />
       <div className="max-h-52 divide-y divide-ui-line overflow-y-auto">
         {[...pending, ...active.filter((id) => !pending.includes(id))].map((id) => {
@@ -514,6 +515,7 @@ export function Decision({
   const [choice, setChoice] = useState('')
   const [confirmed, setConfirmed] = useState(false)
   const [password, setPassword] = useState('')
+  const passwordId = useId()
   const owner = data.members.find((m) => m.id === doc.ownerId)?.name || doc.ownerName
   const back = choice === 'return'
   const choose = (value) => {
@@ -562,16 +564,16 @@ export function Decision({
             {q('localConfirm').replace('{document}', () => documentLabel)}
           </label>
           {data.requiresSignature && (
-            <label className="block font-semibold">
-              {q('password')}
-              <input
-                type="password"
+            <div className="font-semibold">
+              <label htmlFor={passwordId}>{q('password')}</label>
+              <SecretInput
+                id={passwordId}
                 autoComplete="current-password"
                 className={field}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
               />
-            </label>
+            </div>
           )}
         </fieldset>
       )}

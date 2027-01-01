@@ -42,6 +42,30 @@ export function registerCloser(hostRef, close) {
 }
 export const documentCloser = (hostRef) => closers.get(hostRef) || null
 
+// Kapatma ya da ayrılma sorusu ekrandayken otomatik kayıt bekler: "Kaydetmeden kapat" denecek metin
+// kullanıcı okurken kaydedilmesin. Soru kapanınca kaldığı yerden sürer.
+const holds = new Set()
+const holdWatchers = new Set()
+let discardedAt = -Infinity
+export function holdDrafts() {
+  const hold = {}
+  holds.add(hold)
+  for (const watch of holdWatchers) watch()
+  return () => {
+    if (holds.delete(hold)) for (const watch of holdWatchers) watch()
+  }
+}
+export const draftsHeld = () => holds.size > 0
+export function watchHold(fn) {
+  holdWatchers.add(fn)
+  return () => holdWatchers.delete(fn)
+}
+/** Kullanıcı kaydedilmemiş metni atmayı seçti; o sırada yolda olan kayıt bunu bilir. */
+export function markDiscarded() {
+  discardedAt = Date.now()
+}
+export const justDiscarded = () => Date.now() - discardedAt < 30_000
+
 export function hasUnsavedChanges() {
   return registrations.size > 0
 }

@@ -7,7 +7,7 @@ export const trashPlusKeys = {
     'trashPlus.moveFile': 'Dosyayı çöp kutusuna taşı',
     'trashPlus.moveDocument': 'Dokümanı çöp kutusuna taşı',
     'trashPlus.fileWarning':
-      'Dosya kütüphaneden kaldırılır. Çöp Kutusu’ndan geri yükleyebilirsiniz. Kaynak veya kanıt olarak kullanılan dosyalar korunur.',
+      'Dosya kütüphaneden kaldırılır. Çöp kutusu’ndan geri yükleyebilirsiniz. Kaynak veya kanıt olarak kullanılan dosyalar korunur.',
     'trashPlus.documentWarning':
       'Doküman ve bağlantıları haritadan kaldırılır. Gereksinimler ve testler dokümansız kalır. Bağlı kayıtlar değişirse geri yükleme engellenebilir.',
     'trashPlus.deleteHint': 'Silme gerekçeniz çöp kutusunda ve değişiklik geçmişinde görünür.',
@@ -22,7 +22,7 @@ export const trashPlusKeys = {
     'trashPlus.blocksKept':
       '{n} blok kaldırıldıktan sonra dokümana yeniden eklendiği için değiştirilmedi.',
     'trashPlus.filesMissing':
-      '{n} görsel silinmiş. Çöp Kutusu’ndaki “Dosyalar ve görseller” sekmesinden geri yükleyin.',
+      '{n} görsel silinmiş. Çöp kutusu’ndaki “Dosyalar ve görseller” sekmesinden geri yükleyin.',
     'trashPlus.approved': 'Doküman onaylı. Önce dokümanı yeniden açın, sonra bölümü geri yükleyin.',
     'trashPlus.conflict':
       'Geri yükleme yapılamadı. Bağlı kayıtları, kilitleri ve proje ayarlarını kontrol edin. Kayıt çöp kutusunda kaldı.',
@@ -30,7 +30,7 @@ export const trashPlusKeys = {
       'Bağlı veya korunan kayıtlar var. Bağlantıları ve onay durumunu kontrol edin.',
     'trashPlus.missing': 'Bu kayıt artık çöp kutusunda görünmüyor. Listeyi yenileyin.',
     'trashPlus.denied': 'Bu işlem için yetkiniz yok.',
-    'trashPlus.failed': 'İşlem tamamlanamadı. Listeyi yenileyip tekrar deneyin.',
+    'trashPlus.failed': 'İşlem tamamlanamadı. Listeyi yenileyip yeniden deneyin.',
   },
   en: {
     'trashPlus.files': 'Files and images',

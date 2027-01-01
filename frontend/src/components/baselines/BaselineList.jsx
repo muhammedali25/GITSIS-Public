@@ -190,7 +190,7 @@ export default function BaselineList({
                   )}
                 </div>
                 {b.reason && !compact && (
-                  <p className="mt-0.5 line-clamp-2 text-xs text-ui-text-3">
+                  <p className="mt-0.5 min-w-0 text-xs text-ui-text-3 [overflow-wrap:anywhere]">
                     {t('bl.list.reason')}: {fixedReason(b.reason, t)}
                   </p>
                 )}

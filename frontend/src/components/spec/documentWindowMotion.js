@@ -1,4 +1,4 @@
-import { motionDuration } from '../../utils/motionTempo.js'
+import { motionDuration, sure } from '../../utils/motionTempo.js'
 import { animate } from 'motion/mini'
 import { visibleRect } from '../../utils/navigationMotion.js'
 import { themeTraits } from '../../utils/themeTraits.js'
@@ -250,7 +250,7 @@ export function animateDocumentWindow(host, header, area, anchor, dock, leaving,
     surface.oncancel = land
     movement.finished.then(land, land)
     // External cancellation can leave a native finished promise pending.
-    timeout = setTimeout(land, duration + 250)
+    timeout = setTimeout(land, sure(duration) + 250)
     return cancel
   } catch (error) {
     cancel()

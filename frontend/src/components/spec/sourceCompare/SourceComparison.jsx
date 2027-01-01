@@ -3,11 +3,12 @@ import { useLang } from '../../../context/LanguageContext.jsx'
 import { downloadDocument } from '../../../services/dataService.js'
 import { getSourceChunk, getSourceRange } from '../../../services/sourceComparisonService.js'
 import { saveBlob } from '../../../utils/download.js'
-import { IconDownload } from '../../common/Icons.jsx'
 import { Button } from '../../ui/Button.jsx'
 import SourceTextPane from './SourceTextPane.jsx'
 import { rangeMatches, sourceChunkOffset, sourceItems } from './sourceComparisonModel.js'
 import { windowTitle } from '../../../utils/uiHeading.js'
+import OutcomeIcon from '../../ui/OutcomeIcon.jsx'
+import useOutcomeSignal from '../../ui/useOutcomeSignal.js'
 
 const NO_SOURCE = 'NO_SOURCE_DOCUMENT'
 const EMPTY = []
@@ -126,6 +127,7 @@ function LiveComparison({
   const [rangeResult, setRangeResult] = useState(null)
   const [sharedSelection, setSharedSelection] = useState(null)
   const [downloadState, setDownloadState] = useState('idle')
+  const [downloaded, fireDownloaded] = useOutcomeSignal()
   const rangeRequest = useRef(null)
   const selectionEcho = useRef(null)
   const downloadRequest = useRef(null)
@@ -256,6 +258,7 @@ function LiveComparison({
       const blob = await downloadDocument(projectId, chunk.source.fileId)
       if (!request.signal.aborted) {
         saveBlob(blob, chunk.source.fileName)
+        fireDownloaded()
         setDownloadState('idle')
       }
     } catch {
@@ -286,7 +289,7 @@ function LiveComparison({
             className="motion-reduce:transition-none"
             onClick={download}
           >
-            <IconDownload size={14} aria-hidden="true" />
+            <OutcomeIcon an="indir" signal={downloaded} size={14} />
             {t('sourceCompare.download')}
           </Button>
           {downloadState === 'error' && (

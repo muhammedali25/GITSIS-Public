@@ -42,6 +42,7 @@ import {
   complianceBody,
   complianceFailureKind,
 } from '../../components/matrix/compliance/complianceErrors.js'
+import SearchSelect from '../../components/common/SearchSelect.jsx'
 
 const PAGE = 200
 const BAR_COLOR = {
@@ -61,7 +62,7 @@ export function StackedBar({ byStatus, total, labelOf }) {
       aria-label={COMPLIANCE_STATUS_KEYS.map((k) => `${labelOf(k)}: ${byStatus?.[k] ?? 0}`).join(
         ', ',
       )}
-      className="flex h-2.5 w-full overflow-hidden rounded-full bg-ui-surface-3"
+      className="ot-cubuk flex h-2.5 w-full overflow-hidden rounded-full bg-ui-surface-3"
     >
       {COMPLIANCE_STATUS_KEYS.map((k) => {
         const n = byStatus?.[k] || 0
@@ -527,7 +528,7 @@ export default function CompliancePage() {
         sub={headerSub}
         actions={
           <>
-            <select
+            <SearchSelect
               value={docId}
               onChange={(e) => pickDoc(e.target.value)}
               aria-label={t('chain.cmp.sourceDoc')}
@@ -540,7 +541,7 @@ export default function CompliancePage() {
                   {d.code} — {d.title}
                 </option>
               ))}
-            </select>
+            </SearchSelect>
             {canExport && (
               <ExportButton
                 projectId={projectId}
@@ -599,6 +600,7 @@ export default function CompliancePage() {
           type="search"
           value={filters.query}
           onChange={(e) => setFilter('query', e.target.value)}
+          data-ot-arama=""
           placeholder={t('chain.cmp.search')}
           aria-label={t('chain.cmp.search')}
           className="ui-focus h-8 w-48 rounded-md border border-ui-field bg-ui-surface px-2.5 text-[13px] text-ui-text"
@@ -617,7 +619,7 @@ export default function CompliancePage() {
             </option>
           ))}
         </select>
-        <select
+        <SearchSelect
           value={filters.responsibleId}
           onChange={(e) => setFilter('responsibleId', e.target.value)}
           aria-label={t('chain.cmp.col.responsible')}
@@ -630,7 +632,7 @@ export default function CompliancePage() {
               {m.name || m.username}
             </option>
           ))}
-        </select>
+        </SearchSelect>
         <select
           value={filters.warning}
           onChange={(e) => setFilter('warning', e.target.value)}

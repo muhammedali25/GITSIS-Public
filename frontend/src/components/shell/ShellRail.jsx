@@ -90,6 +90,7 @@ function RailButton({
           : undefined
       }
       data-testid={testId}
+      data-shortcut={hint || undefined}
       className={`gx-rail-button ui-focus group relative flex w-full items-center rounded-md text-left text-[13px] font-semibold transition-colors ${
         active
           ? 'text-ui-accent-soft-fg'

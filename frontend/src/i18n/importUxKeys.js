@@ -37,7 +37,7 @@ export const IMPORT_UX_STRINGS = {
     'importUx.unscored': 'OCR güven puanı hesaplanamadı. Kontrol edilecek sayfalar {pages}.',
     'importUx.level': 'Başlık düzeyi',
     'importUx.invalid': 'Metin boş olamaz ve 20.000 karakteri aşamaz.',
-    'importUx.splitDirty': 'Bölmeden önce değişikliklerinizi kaydedin veya iptal edin.',
+    'importUx.splitDirty': 'Bölmeden önce değişikliklerinizi kaydedin ya da vazgeçin.',
     'importUx.edit': 'Maddeyi düzenle',
     'importUx.confirmTitle': 'İçerik kaybı riski',
     'importUx.confirmBody':
@@ -109,8 +109,8 @@ export const IMPORT_UX_STRINGS = {
     'importUx.emptyFile': 'The file is empty. Select a file with content.',
     'importUx.oneFile': 'Drop one file at a time.',
     'importUx.readError':
-      'Could not retrieve the content. Check your connection and access, then retry.',
-    'importUx.retryHint': 'Check the source and your selections, then retry.',
+      'Could not retrieve the content. Check your connection and access, then try again.',
+    'importUx.retryHint': 'Check the source and your selections, then try again.',
     'importUx.review': 'Review OCR results before continuing',
     'importUx.emptyPages':
       'No text was extracted on pages {pages}. Compare these pages with the source.',

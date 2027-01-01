@@ -21,6 +21,7 @@ import { downloadSignOff } from '../../services/approvalTraceService.js'
 import { delegateApproval } from '../../services/documentApprovalService.js'
 import { atErrorKey } from '../../i18n/approvalTraceKeys.js'
 import '../../styles/approval-trace.css'
+import SearchSelect from '../common/SearchSelect.jsx'
 
 const failText = (e, t) =>
   atErrorKey(e?.code) ? t(atErrorKey(e.code)) : documentApprovalErrorText(e, t, String(e))
@@ -142,7 +143,7 @@ export function DelegateForm({ projectId, doc, view, manager = false, onClose, o
       {manager && (
         <label className="at-field">
           {t('at.del.from')}
-          <select
+          <SearchSelect
             value={from}
             onChange={(e) => setFromId(e.target.value)}
             disabled={busy}
@@ -154,12 +155,12 @@ export function DelegateForm({ projectId, doc, view, manager = false, onClose, o
                 {nameOf.get(id) || id}
               </option>
             ))}
-          </select>
+          </SearchSelect>
         </label>
       )}
       <label className="at-field">
         {t('at.del.to')}
-        <select
+        <SearchSelect
           value={toId}
           onChange={(e) => setToId(e.target.value)}
           disabled={busy || options.length === 0}
@@ -172,7 +173,7 @@ export function DelegateForm({ projectId, doc, view, manager = false, onClose, o
               {c.name}
             </option>
           ))}
-        </select>
+        </SearchSelect>
       </label>
       <label className="at-field">
         {t('at.del.reason')}

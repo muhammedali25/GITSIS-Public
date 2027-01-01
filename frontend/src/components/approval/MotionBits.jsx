@@ -3,7 +3,7 @@
 //  styles/motion-approval.css). Hepsi süs katmanıdır: anlam metin/simgeyle ayrıca verilir,
 //  hareket azaltma açıksa sınıflar etkisizdir.
 // ============================================================================
-import { motionDuration } from '../../utils/motionTempo.js'
+import { motionDuration, sure } from '../../utils/motionTempo.js'
 import { cloneElement, isValidElement, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { prefersReducedMotion } from '../../utils/motion.js'
 import '../../styles/motion-approval.css'
@@ -20,7 +20,7 @@ export function CrossFade({ id, children, ms = 240, className = 'inline-flex' })
       if (!prefersReducedMotion()) {
         setGhost(old)
         clearTimeout(timer.current)
-        timer.current = setTimeout(() => setGhost(null), motionDuration(ms))
+        timer.current = setTimeout(() => setGhost(null), sure(motionDuration(ms)))
       }
     } else {
       last.current = { id, node: children }

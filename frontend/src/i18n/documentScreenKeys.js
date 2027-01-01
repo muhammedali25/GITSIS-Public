@@ -75,7 +75,7 @@ export const DOCUMENT_SCREEN_STRINGS = {
       'Resmî kalite çıktısı için kullanılan kısaltmaların açılımlarını dokümana kaydedin. Eksik satırları taslakta daha sonra tamamlayabilirsiniz.',
     'spec.s.definitionsAreStoredAlongsideTheFile':
       'Açılımlar GİTSİS’te dokümanla birlikte tutulur. Word veya Excel içinde kullanmak için listeyi kopyalayabilirsiniz.',
-    'spec.s.defined': 'Açılımı Girilen',
+    'spec.s.defined': 'Açılımı girilen',
     'spec.s.goToFirstMissingDefinition': 'İlk eksik açılıma git',
     'spec.s.missingDefinitions': 'Eksik açılım',
     'spec.s.addAbbreviation': 'Kısaltma ekle',
@@ -103,7 +103,7 @@ export const DOCUMENT_SCREEN_STRINGS = {
     'spec.s.chooseACategory': 'Kategori seçin',
     'spec.s.categoryTitleLabel': 'Kategori başlığı',
     'spec.s.addsANewCategoryUnderTest':
-      'Test Tanımları altına yeni bir kategori eklenir. Testleri başlığın yanındaki Yeni Test Ekle ile oluşturabilirsiniz.',
+      'Test Tanımları altına yeni bir kategori eklenir. Testleri başlığın yanındaki Yeni test ekle ile oluşturabilirsiniz.',
     'spec.s.allSevenSectionsAndTheProcedure':
       'Yedi alt başlık ve prosedür adımları aynı test kimliğini kullanır.',
     'spec.s.tdk28RequirementGroup': 'TDK 28 gereksinim grubu',
@@ -120,16 +120,16 @@ export const DOCUMENT_SCREEN_STRINGS = {
     'spec.s.saveTheNewClassificationBeforeEditing':
       'Kısaltmaları düzenlemeden önce yeni gizlilik derecesini kaydedin.',
     'spec.s.aStockNumberDoesNotLink':
-      ' Stok numarası katalog kalemiyle bağlantı kurmaz. Bağlantı için Ürün Ağacı’nda Doküman Bağla’yı kullanın.',
+      ' Stok numarası katalog kalemiyle bağlantı kurmaz. Bağlantı için Ürün ağacı’nda doküman bağla’yı kullanın.',
     'spec.s.jumpToSectionIn': 'Bölüme git · ',
     'spec.s.section': 'Bölüm',
     'spec.s.edit': 'Düzenle',
     'spec.s.commentOnText': 'Yorum ekle',
     'spec.s.comments': 'Yorumlar',
     'spec.s.goToLinkedItem': 'Bağlı maddeye git',
-    'spec.s.linkedItems': 'Bağlı Maddeler',
+    'spec.s.linkedItems': 'Bağlı maddeler',
     'spec.s.saveYourDraftInTheOriginal': 'Düzenlemeden önce raftaki taslağı kaydedin.',
-    'spec.s.refreshFailedRetry': 'Güncellenemedi. Tekrar dene',
+    'spec.s.refreshFailedRetry': 'Güncellenemedi. Yeniden dene',
     'spec.s.noReadableBlocks': 'Okunabilir içerik yok.',
     'spec.s.sendOrClearTheCommentDraft':
       'Devam etmeden önce yorum taslağınızı gönderin ya da temizleyin.',
@@ -144,7 +144,7 @@ export const DOCUMENT_SCREEN_STRINGS = {
     'spec.s.projectDocumentType': 'Proje doküman türü',
     'spec.s.createWithoutAProjectType': 'Proje türü seçmeden oluştur',
     'spec.s.paragraph': 'Paragraf',
-    'spec.s.myReading': 'Okuma Durumum',
+    'spec.s.myReading': 'Okuma durumum',
     'spec.s.saved': 'ayraç',
     'spec.s.personalOnlyDoesNotCountAs': 'Kişiseldir. Onay yerine geçmez.',
     'spec.s.removeBookmark': 'Ayracı kaldır',
@@ -176,11 +176,11 @@ export const DOCUMENT_SCREEN_STRINGS = {
     'spec.s.exportDocument': 'Dokümanı dışa aktar',
     'spec.s.loadingCoverDetails': 'Kapak bilgileri yükleniyor…',
     'spec.s.couldNotVerifyTheCoverReopen':
-      'Kapak doğrulanamadı. Yeniden denemek için menüyü tekrar açın.',
+      'Kapak doğrulanamadı. Yeniden denemek için menüyü yeniden açın.',
     'spec.s.theSavedTemplateIsIncompatibleReview':
-      'Kayıtlı şablon uyumsuz. Kapak Bilgileri’ni inceleyin.',
+      'Kayıtlı şablon uyumsuz. Kapak bilgileri’ni inceleyin.',
     'spec.s.aValidReportingPeriodMustBe':
-      'Kapak Bilgileri’nde geçerli bir rapor dönemi kayıtlı olmalıdır.',
+      'Kapak bilgileri’nde geçerli bir rapor dönemi kayıtlı olmalıdır.',
     'spec.s.preview': 'Önizleme',
     'spec.s.draftPreview': 'Taslak / Önizleme',
     'spec.s.setReportingPeriod': 'Rapor dönemi gir…',
@@ -188,7 +188,7 @@ export const DOCUMENT_SCREEN_STRINGS = {
     'spec.s.externalReviewCopy': 'Dış inceleme kopyası…',
     'spec.s.reviewReimportDifferences': 'Geri aktarım farklarını incele',
     'spec.s.contentsPanelWidth': 'İçindekiler paneli genişliği',
-    'spec.s.addressedRequirements': 'Adreslenen Gereksinimler',
+    'spec.s.addressedRequirements': 'Adreslenen gereksinimler',
     'spec.s.step': 'Adım ',
     'spec.s.selectOptional': 'Seç (isteğe bağlı)',
     'spec.s.checkRequirementLinksAbove': 'Yukarıdaki gereksinim bağlantılarını kontrol edin.',
@@ -236,7 +236,7 @@ export const DOCUMENT_SCREEN_STRINGS = {
       'Gereksinimler veya bağlantılar değişti. Kaydetmeden önce yenilenen seçimi gözden geçirin.',
     'spec.s.edit2': 'Düzenle · ',
     'spec.s.none': 'Yoktur',
-    'spec.s.notApplicable': 'Uygulanabilir Değil',
+    'spec.s.notApplicable': 'Uygulanabilir değil',
     'spec.s.heading': 'Başlık',
     'spec.s.notes': 'Notlar',
     'spec.s.text': 'Metin',
@@ -248,7 +248,7 @@ export const DOCUMENT_SCREEN_STRINGS = {
     'spec.s.unrecognizedStepReferencesPreservedReviewThe':
       'Adım referansları eşleştirilemedi. Kaynak korundu. Sıralamayı değiştirmeden önce kaynak referanslarını kontrol edin.',
     'spec.s.requirementsThatCouldNotBeMatched': 'Adımlarla eşleştirilemeyen gereksinimler',
-    'spec.s.sourceStepGroups': 'Kaynak Adım Grupları',
+    'spec.s.sourceStepGroups': 'Kaynak adım grupları',
     'spec.s.fieldLimitedToCharactersIncludingFormatting':
       'Biçimlendirme dahil en fazla {limit} karakter. Kaydetmeden önce kısaltın.',
     'spec.s.workSideBySide': 'Yan yana çalış',
@@ -272,7 +272,7 @@ export const DOCUMENT_SCREEN_STRINGS = {
     'spec.s.coverDetailsSaved': 'Kapak bilgileri kaydedildi.',
     'spec.s.contractName': 'Sözleşme adı',
     'spec.s.contractNumber': 'Sözleşme no',
-    'spec.s.cdrlDeliverableNo': 'SDİL / Çıktı No',
+    'spec.s.cdrlDeliverableNo': 'SDİL / Çıktı no',
     'spec.s.tdk22ReportNo': 'TDK 22 rapor no',
     'spec.s.englishProjectName': 'İngilizce proje adı',
     'spec.s.englishTitleLabel': 'İngilizce başlık',
@@ -513,7 +513,7 @@ export const DOCUMENT_SCREEN_STRINGS = {
     'spec.s.chooseACategory': 'Choose a category',
     'spec.s.categoryTitleLabel': 'Category title',
     'spec.s.addsANewCategoryUnderTest':
-      'Adds a new category under Test Descriptions. Use New Test next to its title to add tests.',
+      'Adds a new category under Test Descriptions. Use New test next to its title to add tests.',
     'spec.s.allSevenSectionsAndTheProcedure':
       'All seven sections and the procedure steps share one test ID.',
     'spec.s.tdk28RequirementGroup': 'TDK 28 requirement group',
@@ -530,7 +530,7 @@ export const DOCUMENT_SCREEN_STRINGS = {
     'spec.s.saveTheNewClassificationBeforeEditing':
       'Save the new classification before editing abbreviations.',
     'spec.s.aStockNumberDoesNotLink':
-      ' A stock number does not link this document to a catalog item. Use Link Document in the product tree.',
+      ' A stock number does not link this document to a catalog item. Use Link document in the product tree.',
     'spec.s.jumpToSectionIn': 'Jump to section in ',
     'spec.s.section': 'Section',
     'spec.s.edit': 'Edit',
@@ -539,7 +539,7 @@ export const DOCUMENT_SCREEN_STRINGS = {
     'spec.s.goToLinkedItem': 'Go to linked item',
     'spec.s.linkedItems': 'Linked items',
     'spec.s.saveYourDraftInTheOriginal': 'Save your draft in the original window first.',
-    'spec.s.refreshFailedRetry': 'Refresh failed. Retry',
+    'spec.s.refreshFailedRetry': 'Refresh failed. Try again',
     'spec.s.noReadableBlocks': 'No readable blocks.',
     'spec.s.sendOrClearTheCommentDraft': 'Send or clear the comment draft before continuing.',
     'spec.s.theseItemsAreAlreadyLinked': 'These items are already linked.',
@@ -548,12 +548,12 @@ export const DOCUMENT_SCREEN_STRINGS = {
     'spec.s.linkItems': 'Link items',
     'spec.s.selectADocumentAbove': 'Select a document above.',
     'spec.s.documentUnavailable': 'Document unavailable.',
-    'spec.s.retry': 'Retry',
+    'spec.s.retry': 'Try again',
     'spec.s.loadingDocument': 'Loading document',
     'spec.s.projectDocumentType': 'Project document type',
     'spec.s.createWithoutAProjectType': 'Create without a project type',
     'spec.s.paragraph': 'Paragraph',
-    'spec.s.myReading': 'My Reading',
+    'spec.s.myReading': 'My reading',
     'spec.s.saved': 'saved',
     'spec.s.personalOnlyDoesNotCountAs': 'Personal only. Does not count as approval.',
     'spec.s.removeBookmark': 'Remove bookmark',
@@ -584,7 +584,8 @@ export const DOCUMENT_SCREEN_STRINGS = {
     'spec.s.untitledTest': 'Untitled test',
     'spec.s.exportDocument': 'Export document',
     'spec.s.loadingCoverDetails': 'Loading cover details…',
-    'spec.s.couldNotVerifyTheCoverReopen': 'Could not verify the cover. Reopen the menu to retry.',
+    'spec.s.couldNotVerifyTheCoverReopen':
+      'Could not verify the cover. Reopen the menu to try again.',
     'spec.s.theSavedTemplateIsIncompatibleReview':
       'The saved template is incompatible. Review Cover details.',
     'spec.s.aValidReportingPeriodMustBe':
@@ -596,7 +597,7 @@ export const DOCUMENT_SCREEN_STRINGS = {
     'spec.s.externalReviewCopy': 'External review copy…',
     'spec.s.reviewReimportDifferences': 'Review reimport differences',
     'spec.s.contentsPanelWidth': 'Contents panel width',
-    'spec.s.addressedRequirements': 'Addressed Requirements',
+    'spec.s.addressedRequirements': 'Addressed requirements',
     'spec.s.step': 'Step ',
     'spec.s.selectOptional': 'Select (optional)',
     'spec.s.checkRequirementLinksAbove': 'Check requirement links above.',
@@ -626,7 +627,7 @@ export const DOCUMENT_SCREEN_STRINGS = {
     'spec.s.requirementCodeOrName': 'Requirement code or name',
     'spec.s.enterARequirementCodeOrName': 'Enter a requirement code or name',
     'spec.s.selectedSaveToApplyLinkChanges': '{size} selected. Save to apply link changes.',
-    'spec.s.keepInNotes': 'Keep in Notes',
+    'spec.s.keepInNotes': 'Keep in notes',
     'spec.s.notAssignedToAStep': 'Not assigned to a step',
     'spec.s.uncheckInTheStepFirst': 'Uncheck in the step first',
     'spec.s.unassigned': 'Unassigned',
@@ -653,7 +654,7 @@ export const DOCUMENT_SCREEN_STRINGS = {
     'spec.s.unrecognizedStepReferencesPreservedReviewThe':
       'Unrecognized step references preserved. Review the source before reordering.',
     'spec.s.requirementsThatCouldNotBeMatched': 'Requirements that could not be matched to steps',
-    'spec.s.sourceStepGroups': 'Source Step Groups',
+    'spec.s.sourceStepGroups': 'Source step groups',
     'spec.s.fieldLimitedToCharactersIncludingFormatting':
       'Field limited to {limit} characters including formatting. Shorten before saving.',
     'spec.s.workSideBySide': 'Work side by side',
@@ -681,7 +682,7 @@ export const DOCUMENT_SCREEN_STRINGS = {
     'spec.s.tdk22ReportNo': 'TDK 22 report no.',
     'spec.s.englishProjectName': 'English project name',
     'spec.s.englishTitleLabel': 'English title',
-    'spec.s.retry2': 'Retry',
+    'spec.s.retry2': 'Try again',
     'spec.s.saveUpdatesTheCoverReviewThe':
       'Save updates the cover. Review the heading links separately before binding the template.',
     'spec.s.savingRequiresADatabaseUpdate': 'Saving requires a database update.',

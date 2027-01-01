@@ -5,7 +5,9 @@
 //  anlam renge ek olarak metin/simgeyle de verilir.
 // ============================================================================
 import { useLang } from '../../context/LanguageContext.jsx'
+import { formatPercent } from '../../utils/percent.js'
 import { IconLock } from '../common/Icons.jsx'
+import Meter from '../ui/Meter.jsx'
 
 /** 27: mühürlü (onayla kilitlenmiş) kayıt rozeti. */
 export function SealedBadge() {
@@ -22,19 +24,22 @@ export function SealedBadge() {
   )
 }
 
-/** 32: güvenin mini yatay çubuğu (0..1). Sayı ayrıca yazılır; çubuk süsleyicidir. */
+/** 32: güvenin mini yatay çubuğu (0..1). Sayı yanında ayrıca yazılır. */
 export function ConfidenceBar({ value }) {
+  const { t } = useLang()
   const pct = Math.max(0, Math.min(100, Math.round((value || 0) * 100)))
   const tone = pct >= 80 ? 'bg-ui-ok' : pct >= 50 ? 'bg-ui-warn' : 'bg-ui-err'
   return (
-    <span
-      aria-hidden="true"
+    <Meter
+      as="span"
+      value={pct}
+      label={t('chain.ing.confidence')}
+      valueText={formatPercent(pct)}
       data-testid="confidence-bar"
       data-pct={pct}
-      className="inline-block h-1 w-10 overflow-hidden rounded-full bg-ui-line align-middle"
-    >
-      <span className={`block h-full ${tone}`} style={{ width: `${pct}%` }} />
-    </span>
+      className="inline-block h-1 w-10 bg-ui-line align-middle"
+      fill={tone}
+    />
   )
 }
 

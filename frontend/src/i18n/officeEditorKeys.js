@@ -6,7 +6,7 @@ export const OFFICE_EDITOR_STRINGS = {
     'spec.office.view': 'Dokümanı aç',
     'spec.office.close': 'Kapat',
     'spec.office.cancel': 'Vazgeç',
-    'spec.office.retry': 'Tekrar dene',
+    'spec.office.retry': 'Yeniden dene',
     'spec.office.save': 'Kaydet',
     'spec.office.saveClose': 'Kaydet ve kapat',
     'spec.office.keepClose': 'Kaydetmeden kapat',
@@ -61,33 +61,34 @@ export const OFFICE_EDITOR_STRINGS = {
       'Editör dosyayı açamadı. Kayıtlı dokümanınız korunuyor. Yeniden deneyebilirsiniz.',
     'spec.office.error.changed':
       'Kaydedilmemiş değişiklikleriniz güncel dokümana eklenemiyor. Kopyayı indirin, sonra dokümanı yeniden açın.',
-    'spec.office.error.changedOpening': 'Doküman açılırken değişti. Tekrar deneyin.',
+    'spec.office.error.changedOpening': 'Doküman açılırken değişti. Yeniden deneyin.',
     'spec.office.error.incomplete':
       'Dokümanın tamamı aynı gizlilik derecesiyle DOCX’e aktarılamadı. Görselleri, tabloları ve atıfları kontrol edin. Özgün doküman korundu.',
     'spec.office.error.incompatible':
       'Bu dokümanda klasik metin editörüne aktarılamayan öğeler var. Mevcut düzenleyicide çalışabilirsiniz.',
-    'spec.office.error.openingError': 'Editör açılamadı. Bağlantınızı kontrol edip tekrar deneyin.',
+    'spec.office.error.openingError':
+      'Editör açılamadı. Bağlantınızı kontrol edip yeniden deneyin.',
     'spec.office.error.editorError':
       'Editör yanıt vermedi. Son değişiklikler henüz sunucuya ulaşmamış olabilir.',
-    'spec.office.error.saveError': 'Kaydedilemedi. Tekrar deneyin.',
+    'spec.office.error.saveError': 'Kaydedilemedi. Yeniden deneyin.',
     'spec.office.error.ended':
       'Bu düzenleme sona erdi. Yazdıklarınızı kopyalayın, sonra dokümanı yeniden açın.',
     'spec.office.error.closeError':
-      'Düzenleme kapatılamadı. Bağlantınızı kontrol edip tekrar deneyin.',
+      'Düzenleme kapatılamadı. Bağlantınızı kontrol edip yeniden deneyin.',
     'spec.office.error.checkError':
-      'Son kayıt durumu doğrulanamadı. Tekrar deneyin veya varsa kaydedilmemiş kopyayı indirin.',
+      'Son kayıt durumu doğrulanamadı. Yeniden deneyin veya varsa kaydedilmemiş kopyayı indirin.',
     'spec.office.error.failed':
       'Son değişiklikler alınamadı. Kurtarılan son kopyayı indirebilirsiniz.',
     'spec.office.error.failedEmpty':
-      'Son değişiklikler alınamadı ve kurtarılabilecek bir kopya yok. Kayıtlı dokümanınız korundu. Tekrar deneyin. Sonuç değişmezse önceki düzenlemeyi kapatıp dokümanı yeniden açın.',
+      'Son değişiklikler alınamadı ve kurtarılabilecek bir kopya yok. Kayıtlı dokümanınız korundu. Yeniden deneyin. Sonuç değişmezse önceki düzenlemeyi kapatıp dokümanı yeniden açın.',
     'spec.office.error.rejected':
       'Dosyada GİTSİS’in kabul etmediği bir öğe olduğu için değişiklikler kaydedilmedi. Gömülü nesne veya grafik buna yol açabilir. Yazdıklarınız saklandı, bir kopyasını indirin.',
     'spec.office.error.oversize':
       'Dosya izin verilen boyut veya yapı sınırını aştığı için değişiklikler kaydedilmedi. Yazdıklarınız saklandı, bir kopyasını indirip dosyayı küçültün.',
     'spec.office.error.saveFailed':
-      'Kaydedilemedi. Yazdıklarınız saklandı. Tekrar deneyin veya kaydedilmemiş kopyayı indirin.',
-    'spec.office.error.deleteError': 'Değişiklikler atılamadı. Tekrar deneyin.',
-    'spec.office.error.downloadError': 'Kopya indirilemedi. Tekrar deneyin.',
+      'Kaydedilemedi. Yazdıklarınız saklandı. Yeniden deneyin veya kaydedilmemiş kopyayı indirin.',
+    'spec.office.error.deleteError': 'Değişiklikler atılamadı. Yeniden deneyin.',
+    'spec.office.error.downloadError': 'Kopya indirilemedi. Yeniden deneyin.',
     'spec.office.closedLink':
       'Kaydedilmedi. Excel hücrelerinde web ve e-posta bağlantısı kullanılamaz: {cells}. Yazdıklarınız 7 gün saklanır, bir kopyasını indirin.',
     'spec.office.closedFormula':
@@ -116,7 +117,7 @@ export const OFFICE_EDITOR_STRINGS = {
     'spec.office.cover.properties': 'Özellikler',
     'spec.office.cover.propertiesBusy': 'Özellikler için düzenlemeyi kapatın.',
     'spec.office.cover.loading': 'Düzenleyici yükleniyor…',
-    'spec.office.cover.downloadError': 'Word dosyası indirilemedi. Tekrar deneyin.',
+    'spec.office.cover.downloadError': 'Word dosyası indirilemedi. Yeniden deneyin.',
     'spec.office.cover.convert': 'Düzenlemeye başla',
     'spec.office.cover.convertNow':
       'İlk kayıtta bu dokümanın asıl dosyası DOCX olacak. Mevcut başlık ve metinler bu dosyaya aktarılır. Kaydetmeden önce özellikle tabloları, görselleri ve sayfa düzenini kontrol edin.',
@@ -127,10 +128,12 @@ export const OFFICE_EDITOR_STRINGS = {
     'spec.office.sheet.cover.unavailable':
       'Hesap tablosu editörü şu anda kapalı. Kayıtlı XLSX dosyasını indirebilirsiniz.',
     'spec.office.sheet.cover.file': 'Excel olarak indir',
-    'spec.office.sheet.cover.downloadError': 'Excel dosyası indirilemedi. Tekrar deneyin.',
+    'spec.office.sheet.cover.downloadError': 'Excel dosyası indirilemedi. Yeniden deneyin.',
     'spec.office.window.ask': 'Doküman kapatılsın mı?',
     'spec.office.window.closeUnsaved': 'Kaydetmeden kapat',
     'spec.office.window.closeAnyway': 'Yorumu sil ve kapat',
+    'spec.office.window.savedPart':
+      'Kapatmadan önce başlamış otomatik kayıt tamamlandı. O ana kadar yazdıklarınız dokümanda kaldı.',
     'spec.office.window.other':
       'Bu dokümanı kapatırsanız kaydetmediğiniz değişiklikler ve göndermediğiniz yorumlar silinecek.',
     'spec.office.window.office':
@@ -139,7 +142,7 @@ export const OFFICE_EDITOR_STRINGS = {
       'Kaydedilmemiş değişiklikleriniz 7 gün saklanır. Kaydetmek için dokümanı açın. Göndermediğiniz yorum silinir.',
     'spec.office.window.note': 'Göndermediğiniz yorum silinir.',
     'spec.office.window.saveFirst':
-      'Önce değişikliklerinizi kaydedin veya iptal edin. Yorum taslağınız varsa gönderin ya da temizleyin.',
+      'Önce değişikliklerinizi kaydedin ya da vazgeçin. Yorum taslağınız varsa gönderin ya da temizleyin.',
     'spec.office.window.noteFirst': 'Önce yorumunuzu gönderin veya temizleyin.',
     'spec.office.draftFile': 'Taslak',
     'spec.office.cover.pdf': 'PDF olarak indir',
@@ -287,6 +290,8 @@ export const OFFICE_EDITOR_STRINGS = {
     'spec.office.sheet.cover.downloadError': 'The Excel file could not be downloaded. Try again.',
     'spec.office.window.ask': 'Close document?',
     'spec.office.window.closeUnsaved': 'Close without saving',
+    'spec.office.window.savedPart':
+      'An automatic save that had already started was completed. What you had written until then stays in the document.',
     'spec.office.window.closeAnyway': 'Delete comment and close',
     'spec.office.window.other':
       'Closing this document will discard its unsaved changes and comment drafts.',

@@ -49,7 +49,7 @@ import DynamicAttributeFields, {
 } from '../common/DynamicAttributeFields.jsx'
 import { normalizeField } from '../../utils/valueLabels.js'
 
-export default function TestForm({ open, onClose, editing }) {
+export default function TestForm({ open, onClose, editing, onCreated }) {
   const { addTestCase, editTestCase, fields, addField, attributeDefs, personnel, projectId } =
     useApp()
   const { can } = useSafeAuth()
@@ -222,7 +222,10 @@ export default function TestForm({ open, onClose, editing }) {
             ),
           crLink,
         )
-      else await addTestCase({ ...payload, type })
+      else {
+        const added = await addTestCase({ ...payload, type })
+        onCreated?.(added)
+      }
       onClose()
     } catch (err) {
       setError(

@@ -37,6 +37,11 @@ export function ShortcutSearch({ settings = false, filter } = {}) {
   const cap = (k) => (k === 'Space' ? t('spec.sc.key.Space') : keyCap(k, lang))
   const pages = useSyncExternalStore(subscribePageShortcuts, pagesKey, pagesKey)
   const needle = foldLoose(query.trim())
+  const separator = (combo, i, n) => {
+    if (i === 0) return n > 0 ? '/' : null
+    if (/[←→↑↓]/.test(combo[i]) && /[←→↑↓]/.test(combo[i - 1])) return '/'
+    return combo[0] === 'g' ? t('shell.sc.then') : null
+  }
   const groups = shortcutGroups({ pages: pages ? pages.split(',') : [] })
     .map((group) => ({
       ...group,
@@ -83,14 +88,9 @@ export function ShortcutSearch({ settings = false, filter } = {}) {
                     {[it.keys, it.also].filter(Boolean).map((combo, n) =>
                       combo.map((k, i) => (
                         <span key={n + k + i} className="flex items-center gap-1">
-                          {(i > 0 || n > 0) && (
-                            <span className="text-xs text-ui-text-3">
-                              {i === 0 || (/[←→↑↓]/.test(k) && /[←→↑↓]/.test(combo[i - 1]))
-                                ? '/'
-                                : combo[0] === 'g'
-                                  ? t('shell.sc.then')
-                                  : '+'}
-                            </span>
+                          {/* Birlikte basılanların arasına bir şey yazılmaz; yalnız seçenek (/) ve sıra. */}
+                          {separator(combo, i, n) && (
+                            <span className="text-xs text-ui-text-3">{separator(combo, i, n)}</span>
                           )}
                           <kbd className="ui-kbd">{cap(k)}</kbd>
                         </span>

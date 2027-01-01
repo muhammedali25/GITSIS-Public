@@ -1,4 +1,4 @@
-import { motionDuration } from '../../../utils/motionTempo.js'
+import { motionDuration, sure } from '../../../utils/motionTempo.js'
 import { Component, useCallback, useLayoutEffect, useRef } from 'react'
 import { prefersReducedMotion } from '../../../utils/motion.js'
 import { motionOff, onMotionStop } from '../liveEffects.js'
@@ -168,7 +168,7 @@ function play(root, rows, ids, before, state, observeSize) {
     for (const [el, name] of edges) el.classList.remove(name)
     edges.length = 0
   }
-  const edgeTimer = setTimeout(clearEdges, motionDuration(270))
+  const edgeTimer = setTimeout(clearEdges, sure(motionDuration(270)))
   // Form geç açılırsa son yerleşim hareketi vurgudan uzun sürebilir.
   // Doğal bitişte onu kesme. İptal ve azaltılmış hareket hemen durdurur.
   const timer = setTimeout(() => {
@@ -180,7 +180,7 @@ function play(root, rows, ids, before, state, observeSize) {
     Promise.allSettled(running.map((animation) => animation.finished)).then(() => {
       if (state.stop === clear) clear()
     })
-  }, highlightMs)
+  }, sure(highlightMs))
   function clear() {
     clearTimeout(edgeTimer)
     clearTimeout(timer)
@@ -302,7 +302,7 @@ function waitForRows(state, ids, before) {
   }
   const wait = { ids, mount, clear }
   state.waiting.add(wait)
-  timer = setTimeout(clear, highlightMs)
+  timer = setTimeout(clear, sure(highlightMs))
   mount()
   if (!resize && state.waiting.has(wait) && typeof requestAnimationFrame === 'function')
     frame = requestAnimationFrame(show)

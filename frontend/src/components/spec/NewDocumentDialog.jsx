@@ -84,14 +84,14 @@ const emptyPurpose = (language) => ({
 
 const freeLabels = {
   tr: {
-    format: 'Dosya Biçimi',
-    docx: 'Word Dokümanı (.docx)',
-    xlsx: 'Excel Çalışma Kitabı (.xlsx)',
+    format: 'Dosya biçimi',
+    docx: 'Word dokümanı (.docx)',
+    xlsx: 'Excel çalışma kitabı (.xlsx)',
     docxHint: 'Başlıklar, paragraflar ve görsellerle çalışın.',
     xlsxHint: 'Boş bir çalışma kitabında hücreler ve formüllerle çalışın.',
     docxOffline: 'GİTSİS metin alanında yazın, Word olarak indirin.',
     xlsxOffline: 'Boş dosyayı indirip Excel’de düzenleyin.',
-    title: 'Serbest Doküman Olarak İçe Aktar',
+    title: 'Serbest Doküman olarak içe aktar',
     submit: 'İçe aktar',
     hint: 'Özgün dosya korunur ve serbest doküman olarak açılır.',
     importOffline: 'Özgün dosya saklanır. Dosyayı indirip düzenleyebilirsiniz.',
@@ -639,7 +639,7 @@ function DocumentDraft({
     <Modal
       open={open}
       onClose={busy ? () => {} : onClose}
-      title={importFile ? labels.title : lang === 'tr' ? 'Yeni Doküman' : t('creation.document')}
+      title={importFile ? labels.title : lang === 'tr' ? 'Yeni doküman' : t('creation.document')}
       fitChanges
       maxWidth="max-w-xl"
       persistent

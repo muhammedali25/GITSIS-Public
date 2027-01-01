@@ -10,6 +10,7 @@ import {
 import { Button } from '../../ui/index.js'
 import { parsePlannedMethods } from '../../../utils/plannedMethods.js'
 import { libraryFile } from '../../../utils/libraryFile.js'
+import SearchSelect from '../../common/SearchSelect.jsx'
 
 const RESULTS = ['Passed', 'Failed', 'Blocked']
 const FIELD =
@@ -210,7 +211,7 @@ export default function ActivityResultForm({
             </label>
             <label className="space-y-1 text-sm sm:col-span-2">
               <span>{text('evidence')}</span>
-              <select
+              <SearchSelect
                 className={FIELD}
                 required
                 value={draft.evidenceDocumentId}
@@ -222,7 +223,7 @@ export default function ActivityResultForm({
                     {libraryFile(doc, t).fileName}
                   </option>
                 ))}
-              </select>
+              </SearchSelect>
             </label>
             <label className="space-y-1 text-sm sm:col-span-2">
               <span>{text(requiredNotes ? 'notes' : 'optionalNotes')}</span>

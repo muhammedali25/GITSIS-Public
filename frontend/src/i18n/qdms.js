@@ -602,7 +602,7 @@ const messages = {
     'The approver and configuration manager are fixed after submission.',
   ],
   pending: ['Bekleyen işlem', 'Pending action'],
-  retry: ['Tekrar dene', 'Retry'],
+  retry: ['Yeniden dene', 'Try again'],
   retryHint: [
     'Dış sistemden teyit bekleniyor. Durumu yenileyin. İşlem hâlâ bekliyorsa aynı işlemi tekrar deneyin.',
     'Waiting for external confirmation. Refresh the status and retry the same action if it is still pending.',

@@ -111,7 +111,7 @@ function Item({ item, sentence, onOpen, onUnlink, blocked, onSuspect, t }) {
         <span className="shrink-0 font-mono text-xs font-bold text-ui-accent-soft-fg">
           {n.text_id}
         </span>
-        <span className="min-w-0 flex-1 truncate text-ui-text">
+        <span className="min-w-0 flex-1 [overflow-wrap:anywhere] text-ui-text">
           {n.term || getDisplayLabel(n).text}
         </span>
         {item.suspect && !onSuspect && suspectBadge}

@@ -207,9 +207,7 @@ export default function ProjectAccessRequest({ row, onReload }) {
             {row.projectName} · {formatDateTime(row.createdAt)}
           </span>
           {row.reason && (
-            <p className="line-clamp-2 min-w-0 basis-full break-words text-ui-text-2">
-              {row.reason}
-            </p>
+            <p className="min-w-0 basis-full break-words text-ui-text-2">{row.reason}</p>
           )}
         </div>
       </div>

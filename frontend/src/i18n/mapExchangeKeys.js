@@ -54,7 +54,7 @@ export const MAP_EXCHANGE_STRINGS = {
   },
   en: {
     'mapEx.title': 'Export map',
-    'mapEx.failed': 'The map output could not be created. Retry or choose JSON.',
+    'mapEx.failed': 'The map output could not be created. Try again or choose JSON.',
     'mapEx.format': 'File format',
     'mapEx.csv': 'CSV relation table',
     'mapEx.print': 'Print / Save as PDF',
@@ -81,14 +81,14 @@ export const MAP_EXCHANGE_STRINGS = {
     'mapEx.empty': 'No documents match. Change the selection or filters.',
     'mapEx.truncated':
       'The server document limit was reached. Select documents on the map and export the selection.',
-    'mapEx.pending': 'The map is being saved. Retry when the save completes.',
+    'mapEx.pending': 'The map is being saved. Try again when the save completes.',
     'mapEx.large':
       'This output is too large for the browser. Select fewer documents or a relation type.',
     'mapEx.capacity': 'The map exceeds the browser record limit. Contact the project manager.',
-    'mapEx.invalid': 'Some map fields could not be read. Refresh the map and retry.',
+    'mapEx.invalid': 'Some map fields could not be read. Refresh the map and try again.',
     'mapEx.raster': 'The PNG is too large. Select fewer documents or use SVG.',
-    'mapEx.popup': 'The print window could not open. Allow pop-ups for this site and retry.',
-    'mapEx.changed': 'The map or output window changed. Retry from the current map.',
+    'mapEx.popup': 'The print window could not open. Allow pop-ups for this site and try again.',
+    'mapEx.changed': 'The map or output window changed. Try again from the current map.',
     'mapEx.sourceId': 'Source ID',
     'mapEx.sourceCode': 'Source code',
     'mapEx.sourceTitle': 'Source title',

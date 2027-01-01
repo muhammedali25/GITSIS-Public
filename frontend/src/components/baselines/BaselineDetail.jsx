@@ -167,7 +167,7 @@ export default function BaselineDetail({
                       {o.code}
                     </span>
                   )}
-                  <span className="min-w-0 flex-1 truncate">
+                  <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
                     {o.title || o.heading || stripHtml(o.body).slice(0, 90)}
                   </span>
                   {o.itemVersion != null && (

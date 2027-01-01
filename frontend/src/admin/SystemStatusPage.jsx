@@ -6,14 +6,18 @@
 // ============================================================================
 import { useCallback, useEffect, useState } from 'react'
 import { useLang } from '../context/LanguageContext.jsx'
-import { BAR_ICONS, themed } from '../components/common/actionIcons.js'
+import { themed } from '../components/common/actionIcons.js'
 import { IconAlert, IconCheck } from '../components/common/Icons.jsx'
 import { Button } from '../components/ui/index.js'
-import { formatDateTime } from '../utils/format.js'
+import { formatDateTime, formatNumber } from '../utils/format.js'
 import { getSystemStatus, plusErrorText } from './adminPlusService.js'
 import { AdminLoading, AdminNote } from './AdminParts.jsx'
 import { IconPlug } from './adminGlyphs.jsx'
 import AdminSlot from './AdminSlot.jsx'
+import { formatPercent } from '../utils/percent.js'
+import OutcomeIcon from '../components/ui/OutcomeIcon.jsx'
+import useOutcomeSignal from '../components/ui/useOutcomeSignal.js'
+import { useThemeTraits } from '../utils/themeTraits.js'
 
 export function formatBytes(n) {
   if (n === null || n === undefined || Number.isNaN(Number(n))) return '—'
@@ -24,7 +28,7 @@ export function formatBytes(n) {
     v /= 1024
     i++
   }
-  return `${v >= 10 || i === 0 ? Math.round(v) : v.toFixed(1)} ${units[i]}`
+  return `${v >= 10 || i === 0 ? Math.round(v) : formatNumber(v.toFixed(1))} ${units[i]}`
 }
 
 export function formatUptime(sec, t) {
@@ -63,7 +67,10 @@ function valueText(line, t) {
       return t('adp.status.v.storage', {
         db: formatBytes(v.dbBytes),
         docs: formatBytes(v.documentBytes),
-        free: v.diskFreePct === null || v.diskFreePct === undefined ? '—' : `%${v.diskFreePct}`,
+        free:
+          v.diskFreePct === null || v.diskFreePct === undefined
+            ? '—'
+            : formatPercent(formatNumber(v.diskFreePct)),
       })
     case 'smtp':
     case 'ldap':
@@ -114,6 +121,8 @@ export default function SystemStatusPage({ onShowLocked }) {
   const [probing, setProbing] = useState(false)
   const [error, setError] = useState('')
 
+  const [refreshed, fireRefreshed] = useOutcomeSignal()
+  const { glyphs } = useThemeTraits()
   const load = useCallback(
     async (probe = false) => {
       if (probe) setProbing(true)
@@ -121,8 +130,10 @@ export default function SystemStatusPage({ onShowLocked }) {
       setError('')
       try {
         setData(await getSystemStatus(probe))
+        return true
       } catch (e) {
         setError(plusErrorText(e, t, t('adp.status.failed')))
+        return false
       } finally {
         setLoading(false)
         setProbing(false)
@@ -147,8 +158,12 @@ export default function SystemStatusPage({ onShowLocked }) {
           <PlugIcon size={17} />
           {probing ? t('adp.status.probing') : t('adp.status.probe')}
         </Button>
-        <Button data-icon-only="" onClick={() => load(false)} disabled={loading || probing}>
-          <BAR_ICONS.refresh size={17} />
+        <Button
+          data-icon-only=""
+          onClick={async () => fireRefreshed(await load(false))}
+          disabled={loading || probing}
+        >
+          {glyphs && <OutcomeIcon an="yenile" signal={refreshed} size={17} />}
           {t('adp.status.refresh')}
         </Button>
       </AdminSlot>

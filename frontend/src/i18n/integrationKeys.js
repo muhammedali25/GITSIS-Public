@@ -21,7 +21,7 @@ const ROWS = [
   ],
 
   // --- Yönetim konsolu: uçlar ------------------------------------------------------------------
-  ['int.ext.nav', 'Dış Bağlantılar', 'External Connections'],
+  ['int.ext.nav', 'Dış bağlantılar', 'External connections'],
   ['int.ext.title', 'Dış bağlantılar', 'External connections'],
   ['int.ext.add', 'Bağlantı ekle', 'Add connection'],
   ['int.ext.list', 'Tanımlı uçlar', 'Defined endpoints'],
@@ -442,7 +442,7 @@ const ROWS = [
   ['int.jobs.col.next', 'Zaman', 'Time'],
   ['int.jobs.col.error', 'Hata', 'Error'],
   ['int.jobs.col.actions', 'Eylemler', 'Actions'],
-  ['int.jobs.retry', 'Yeniden dene', 'Retry'],
+  ['int.jobs.retry', 'Yeniden dene', 'Try again'],
   ['int.jobs.retried', 'İş yeniden kuyruğa alındı.', 'The job was queued again.'],
   ['int.job.kind.create_work_package', 'İş paketi oluşturma', 'Work package creation'],
   ['int.job.kind.verify_link', 'Bağlantı doğrulama', 'Link verification'],
@@ -470,8 +470,8 @@ const ROWS = [
   ['int.item.list', 'Bağlı dış kayıtlar', 'Linked external records'],
   [
     'int.item.noActiveBinding',
-    'Etkin bir bağlama yok. Proje Yürütücüsü Proje Ayarları › Bağlantılar’dan etkinleştirebilir.',
-    'There is no active binding. The project manager can activate one under Project Settings › Connections.',
+    'Etkin bir bağlama yok. Proje Yürütücüsü Proje ayarları › Bağlantılar’dan etkinleştirebilir.',
+    'There is no active binding. The project manager can activate one under Project settings › Connections.',
   ],
   [
     'int.item.noFreeBinding',
@@ -520,8 +520,8 @@ const ROWS = [
   ],
   [
     'int.item.dead',
-    'Başarısız iş var. Proje Yürütücüsü Proje Ayarları › Bağlantılar’dan yeniden deneyebilir:',
-    'A job has failed. The project manager can retry it under Project Settings › Connections:',
+    'Başarısız iş var. Proje Yürütücüsü Proje ayarları › Bağlantılar’dan yeniden deneyebilir:',
+    'A job has failed. The project manager can try it again under Project settings › Connections:',
   ],
   ['int.item.refresh', 'Yenile', 'Refresh'],
   ['int.item.refreshAll', 'Tümünü yenile', 'Refresh all'],

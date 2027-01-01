@@ -1,6 +1,7 @@
 import { canMove } from './navigationMotion.js'
-import { subscribeMotion } from './motion.js'
+import { subscribeMotion, themeMs } from './motion.js'
 import { themeTraits } from './themeTraits.js'
+import { raise } from './topLayer.js'
 
 const quiet =
   '(prefers-reduced-motion: reduce), (prefers-reduced-transparency: reduce), (forced-colors: active)'
@@ -51,7 +52,14 @@ export function openMenuSurface(frame, anchor, context) {
   const record = { key }
   openSurfaces.set(frame, record)
   if (!allowed()) return
-  const { show, delay, text } = timing[key]
+  let { show, delay, text } = timing[key]
+  // Düğmeden açılan menü ortak menü süresini kullanır.
+  if (key === 'button') {
+    const rate = themeMs('--ot-sure-menu', show) / show
+    show *= rate
+    delay *= rate
+    text *= rate
+  }
   const tracks = [
     surface.animate(
       [
@@ -114,6 +122,7 @@ export function leaveMenuSurface(frame) {
   const surface = clone.firstElementChild
   frame.parentElement?.append(clone)
   if (!clone.isConnected) return
+  if (clone.hasAttribute('popover')) raise(clone)
   surface.scrollTop = original.scrollTop
   const duration = timing[data.key].hide
   const tracks = [

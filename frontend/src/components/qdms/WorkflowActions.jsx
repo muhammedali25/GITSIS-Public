@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { getTemplate } from '../../services/templateService.js'
 import { Button } from '../ui/index.js'
+import { SecretInput } from '../ui/Field.jsx'
 import { explicitSubmit } from '../ui/explicitSubmit.js'
 import { field } from './Participants.jsx'
 
@@ -66,6 +67,7 @@ export default function WorkflowActions({
   const [template, setTemplate] = useState(uuid.test(data.templateId) ? data.templateId : '')
   const [destination, setDestination] = useState('')
   const [password, setPassword] = useState('')
+  const passwordId = useId()
   const [reason, setReason] = useState('')
   const pending = data.pendingAction
   // canRetry sunucuda bekleyen işlemi başlatan kullanıcı için hesaplanır.
@@ -164,17 +166,17 @@ export default function WorkflowActions({
         </label>
       )}
       {sign && (
-        <label className="block font-semibold">
-          {q('password')}
-          <input
-            type="password"
+        <div className="font-semibold">
+          <label htmlFor={passwordId}>{q('password')}</label>
+          <SecretInput
+            id={passwordId}
             autoComplete="current-password"
             required
             className={field}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
           />
-        </label>
+        </div>
       )}
       {action && editing && (
         <div role="status" className="flex flex-wrap items-center gap-2">

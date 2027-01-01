@@ -18,6 +18,8 @@ import { useAuth } from '../context/AuthContext.jsx'
 import { useLang } from '../context/LanguageContext.jsx'
 import { moveToBin } from '../utils/navigationMotion.js'
 import { formatDateTime } from '../utils/format.js'
+import { formatBytes } from '../utils/formatBytes.js'
+import { getUiLang } from '../utils/uiLang.js'
 import LoadError from '../components/common/LoadError.jsx'
 import ReasonModal from '../components/common/ReasonModal.jsx'
 import Modal from '../components/common/Modal.jsx'
@@ -66,10 +68,7 @@ const extOf = (name) => {
 
 /** Bayt -> okunabilir boyut (1 ondalık). */
 function formatSize(bytes) {
-  const n = Number(bytes) || 0
-  if (n < 1024) return `${n} B`
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`
-  return `${(n / (1024 * 1024)).toFixed(1)} MB`
+  return formatBytes(Number(bytes) || 0, getUiLang())
 }
 
 /**
@@ -349,6 +348,7 @@ function FileLibrary({ activeProjectId, onNavigate, fileId, clearFileLink }) {
       a.click()
       a.remove()
       URL.revokeObjectURL(url)
+      return true
     } catch (e) {
       setError(documentErrorMessage(e, t, 'docs.downloadError', doc.fileName))
     } finally {
@@ -497,7 +497,7 @@ function FileLibrary({ activeProjectId, onNavigate, fileId, clearFileLink }) {
             >
               {lang === 'en'
                 ? 'Open Trash · Files and Images'
-                : 'Çöp Kutusunu Aç · Dosyalar ve Görseller'}
+                : 'Çöp kutusunu aç · Dosyalar ve görseller'}
             </button>
           )}
         </>,
@@ -521,6 +521,7 @@ function FileLibrary({ activeProjectId, onNavigate, fileId, clearFileLink }) {
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
+              data-ot-arama=""
               placeholder={t('docs.searchPh')}
               aria-label={t('docs.searchPh')}
               className="sm:!h-[--ui-h-bar] sm:ml-auto sm:!w-80"

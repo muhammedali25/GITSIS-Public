@@ -10,6 +10,7 @@
 //  yazılmaz. Boy bütün kartlarda aynıdır (treeLayout.cardShape).
 // ============================================================================
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { sure } from '../../utils/motionTempo.js'
 import {
   IconChevron,
   IconDoc,
@@ -105,7 +106,7 @@ function ProductTreeNode({
     const timer = setTimeout(() => {
       setLand(new Set())
       setFlash(false)
-    }, 560)
+    }, sure(560))
     return () => clearTimeout(timer)
     // docSig belge kümesini temsil eder (docs dizisi her çizimde yenidir).
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -7,7 +7,7 @@
 // ============================================================================
 const ROWS = [
   // --- Test planları -------------------------------------------------------------------------
-  ['s10.plan.nav', 'Test Planları', 'Test Plans'],
+  ['s10.plan.nav', 'Test planları', 'Test plans'],
   ['s10.plan.title', 'Test planları', 'Test plans'],
   ['s10.plan.tabPlans', 'Planlar', 'Plans'],
   ['s10.plan.tabEnvs', 'Test ortamları', 'Test environments'],
@@ -140,8 +140,8 @@ const ROWS = [
   ['s10.def.nav', 'Kusurlar', 'Defects'],
   [
     's10.def.hiddenSearch',
-    'Test planları ve kusurlar modülü gizli. Kusurlar aramaya dahil edilmedi. Modül görünürlüğünü Proje Ayarları’ndan değiştirebilirsiniz.',
-    'Test plans and defects is hidden. Defects were excluded from the search. You can change module visibility in Project Settings.',
+    'Test planları ve kusurlar modülü gizli. Kusurlar aramaya dahil edilmedi. Modül görünürlüğünü Proje ayarları’ndan değiştirebilirsiniz.',
+    'Test plans and defects is hidden. Defects were excluded from the search. You can change module visibility in Project settings.',
   ],
   ['s10.def.linkUnavailable', 'Bağlı kayıt kullanılamıyor.', 'Linked record unavailable.'],
   ['s10.def.runUnavailable', 'Bağlı koşum görüntülenemiyor.', 'The linked run is unavailable.'],
@@ -312,7 +312,7 @@ const ROWS = [
     'There are defects (open, in progress or resolved) affecting this requirement.',
   ],
   // --- Parola politikası ------------------------------------------------------------------------
-  ['s10.pol.nav', 'Parola Politikası', 'Password Policy'],
+  ['s10.pol.nav', 'Parola politikası', 'Password policy'],
   ['s10.pol.title', 'Parola politikası', 'Password policy'],
   [
     's10.pol.intro',
@@ -415,7 +415,7 @@ const ROWS = [
   ],
   ['s10.pw.changeNow', 'Parolayı değiştir', 'Change the password'],
   // --- Proje şablonları ---------------------------------------------------------------------------
-  ['s10.tpl.nav', 'Proje Şablonları', 'Project Templates'],
+  ['s10.tpl.nav', 'Proje şablonları', 'Project templates'],
   ['s10.tpl.title', 'Proje şablonları', 'Project templates'],
   [
     's10.tpl.intro',
@@ -532,7 +532,7 @@ const ROWS = [
   ['s10.met.m.suspectLinks', 'Şüpheli bağlantı', 'Suspect links'],
   ['s10.met.m.tbdOpen', 'Belirlenmemiş değer', 'Undecided values'],
   ['s10.met.m.openFindings', 'Açık bulgu', 'Open findings'],
-  ['s10.met.m.openChangeRequests', 'Açık değişiklik talebi', 'Open Change Requests'],
+  ['s10.met.m.openChangeRequests', 'Açık değişiklik talebi', 'Open change requests'],
   ['s10.met.m.tests', 'Test', 'Tests'],
   ['s10.met.m.testsPassed', 'Geçen test', 'Passed tests'],
   ['s10.met.m.testsFailed', 'Kalan test', 'Failed tests'],
@@ -593,7 +593,7 @@ const ROWS = [
   ['s10.dash.src.openDefects', 'Açık kusurlar', 'Open defects'],
   ['s10.dash.src.suspectLinks', 'Şüpheli bağlantılar', 'Suspect links'],
   ['s10.dash.src.recentChanges', 'Son değişiklikler', 'Recent changes'],
-  ['s10.dash.src.openChangeRequests', 'Açık değişiklik talepleri', 'Open Change Requests'],
+  ['s10.dash.src.openChangeRequests', 'Açık değişiklik talepleri', 'Open change requests'],
   ['s10.dash.bucket.Passed', 'Geçti', 'Passed'],
   ['s10.dash.bucket.Failed', 'Kaldı', 'Failed'],
   ['s10.dash.bucket.Blocked', 'Engelli', 'Blocked'],

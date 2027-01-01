@@ -8,7 +8,7 @@ export const CHANGE_STRINGS = {
     'perm.manage_change_requests.label': 'Değişiklik taleplerini yönetir',
     'perm.manage_change_requests.desc':
       'Değişiklik talebini analize alır, etki analizini kaydeder, karar verir, doğrular ve kapatır; kapsamı yönetir; “anlamı değiştirmeyen düzeltme” işaretini kullanır.',
-    'ie.nav': 'Etki Analizi',
+    'ie.nav': 'Etki analizi',
     'ie.title': 'Etki analizi',
     'ie.sub':
       'Bir değişikliğin yukarıda müşteri maddesine, aşağıda testlere kadar neleri etkilediğini görün.',
@@ -215,7 +215,7 @@ export const CHANGE_STRINGS = {
     'ct.linked.none': 'Bu öğeyi kapsayan talep yok.',
     'ct.linked.raise': 'Değişiklik talebi aç',
     'ct.linked.versions': 'Talebe bağlı sürümler: {list}',
-    'cr.nav': 'Değişiklik Talepleri',
+    'cr.nav': 'Değişiklik talepleri',
     'cr.title': 'Değişiklik talepleri',
     'cr.sub':
       'Onaylı kayıtların denetimli değişimi: talep, etki analizi, karar, uygulama, doğrulama.',
@@ -539,7 +539,7 @@ export const CHANGE_STRINGS = {
     'cr.err.INVALID_TARGET': 'Geçersiz kapsam öğesi.',
     'cr.err.INVALID_PROPOSAL': 'Geçersiz öneri bağlantısı.',
     'cr.err.INVALID_BASELINE': 'Seçilen kayıt bir baseline değil.',
-    'cr.err.INVALID_ATTACHMENT': 'Dosya Kütüphanesi’nden bir ek seçin.',
+    'cr.err.INVALID_ATTACHMENT': 'Dosya kütüphanesi’nden bir ek seçin.',
     'cr.err.COSMETIC_NOT_ALLOWED':
       '“Anlamı değiştirmeyen düzeltme” için “Değişiklik taleplerini yönetir” izni gerekir.',
     'cr.err.REASON_REQUIRED': 'Gerekçe zorunlu (en az 3 harf ya da rakam).',
@@ -556,7 +556,7 @@ export const CHANGE_STRINGS = {
     'perm.manage_change_requests.label': 'Manages change requests',
     'perm.manage_change_requests.desc':
       'Takes change requests into analysis, records the impact analysis, decides, verifies and closes them; manages scope; may use the “meaning-preserving fix” flag.',
-    'ie.nav': 'Impact Analysis',
+    'ie.nav': 'Impact analysis',
     'ie.title': 'Impact analysis',
     'ie.sub': 'See what a change touches: up to the customer clause, down to the tests.',
     'ie.dialog.sub': 'End-to-end impact for {code}',
@@ -764,8 +764,8 @@ export const CHANGE_STRINGS = {
     'ct.linked.none': 'No request covers this item.',
     'ct.linked.raise': 'Raise change request',
     'ct.linked.versions': 'Versions under a request: {list}',
-    'cr.nav': 'Change Requests',
-    'cr.title': 'Change Requests',
+    'cr.nav': 'Change requests',
+    'cr.title': 'Change requests',
     'cr.sub':
       'Controlled change of approved records: request, impact analysis, decision, implementation, verification.',
     'cr.new': 'New change request',
@@ -818,7 +818,7 @@ export const CHANGE_STRINGS = {
     'cr.field.createdAt': 'Opened',
     'cr.field.raisedAgainst': 'Baseline when raised',
     'cr.field.incorporated': 'Baseline that includes the change',
-    'cr.field.attachments': 'Attachments (File Library)',
+    'cr.field.attachments': 'Attachments (File library)',
     'cr.field.closeReason': 'Close reason',
     'cr.field.waivers': 'Waivers',
     'cr.field.effortNotes': 'Effort notes',

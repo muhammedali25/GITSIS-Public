@@ -118,7 +118,7 @@ const DocBlock = memo(function DocBlock({ entry, info, testById, onOpen, t, wfSt
             {tests.map((tt) => (
               <li key={tt.id} className="flex flex-wrap items-center gap-2">
                 <span className="font-mono font-semibold">{tt.text_id || tt.id}</span>
-                <span className="min-w-0 truncate">{tt.title}</span>
+                <span className="min-w-0 [overflow-wrap:anywhere]">{tt.title}</span>
                 {testById.get(tt.id) && <TestVerificationBadge tc={testById.get(tt.id)} t={t} />}
               </li>
             ))}

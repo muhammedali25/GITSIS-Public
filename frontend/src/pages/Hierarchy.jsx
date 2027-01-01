@@ -976,6 +976,7 @@ export default function Hierarchy({
         open={del.isPending}
         count={del.pendingCount}
         secondsLeft={del.secondsLeft}
+        onHold={del.hold}
         onUndo={del.undo}
         error={del.error}
         errorCode={del.errorCode}

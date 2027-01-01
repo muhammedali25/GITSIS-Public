@@ -263,7 +263,7 @@ function Wizard() {
   const heading = tadFlow
     ? lang === 'en'
       ? 'Import Test Description'
-      : 'Test Açıklama Dokümanını İçe Aktar'
+      : 'Test Açıklama Dokümanını içe aktar'
     : t('fileIntent.ingest.title')
   return (
     <div className={PAGE} data-testid="ingestion-page">

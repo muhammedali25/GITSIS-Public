@@ -4,6 +4,7 @@
 // ============================================================================
 import { useT } from '../rich/useT.js'
 import { verificationMethodLabel } from '../../utils/testVerification.js'
+import { seriesColor } from '../metrics/chartParts.jsx'
 import DonutChart from './DonutChart.jsx'
 import StackedBar from './StackedBar.jsx'
 import { methodCounts, resultCounts } from './visualUtils.js'
@@ -11,13 +12,20 @@ import { methodCounts, resultCounts } from './visualUtils.js'
 export function VerificationMethodDonut({ requirements, mono = false }) {
   const t = useT()
   const c = methodCounts(requirements)
-  const seg = (key, label, tone) => ({ key, label, value: c[key], tone })
+  // Yöntemler kategoridir: seri rengi (sıra sabit). "Yöntemsiz" nötr kalır.
+  const seg = (key, label, tone, n) => ({
+    key,
+    label,
+    value: c[key],
+    tone,
+    ...(n ? { color: seriesColor(n, tone) } : {}),
+  })
   const segments = [
-    seg('T', verificationMethodLabel('Test', t), 'accent'),
-    seg('A', verificationMethodLabel('Analysis', t), 'info'),
-    seg('I', verificationMethodLabel('Inspection', t), 'warn'),
-    seg('D', verificationMethodLabel('Demonstration', t), 'ok'),
-    seg('C', t('qv.method.C'), 'err'),
+    seg('T', verificationMethodLabel('Test', t), 'accent', 1),
+    seg('A', verificationMethodLabel('Analysis', t), 'info', 2),
+    seg('I', verificationMethodLabel('Inspection', t), 'warn', 3),
+    seg('D', verificationMethodLabel('Demonstration', t), 'ok', 4),
+    seg('C', t('qv.method.C'), 'err', 5),
     seg('none', t('qv.method.none'), 'text-3'),
   ].filter((s) => s.value > 0 || ['T', 'A', 'I', 'D'].includes(s.key))
   return (

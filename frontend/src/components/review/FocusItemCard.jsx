@@ -41,7 +41,7 @@ export default function FocusItemCard({
           value={completed}
           max={Math.max(total, 1)}
           aria-label={progressLabel}
-          className="block h-2 w-full appearance-none overflow-hidden rounded-full bg-ui-surface-3 [&::-moz-progress-bar]:bg-ui-accent [&::-webkit-progress-bar]:bg-ui-surface-3 [&::-webkit-progress-value]:bg-ui-accent"
+          className="ot-cubuk block h-2 w-full appearance-none overflow-hidden rounded-full bg-ui-surface-3 [&::-moz-progress-bar]:bg-ui-accent [&::-webkit-progress-bar]:bg-ui-surface-3 [&::-webkit-progress-value]:bg-ui-accent"
         />
       </div>
       <h3

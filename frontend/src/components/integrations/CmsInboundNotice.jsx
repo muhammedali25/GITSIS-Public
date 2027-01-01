@@ -4,6 +4,7 @@
 import { formatDateTime } from '../../utils/format.js'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import usePopupDismiss from '../../hooks/usePopupDismiss.js'
+import useViewportPopup from '../../hooks/useViewportPopup.js'
 import * as api from '../../services/apiClient.js'
 
 const numbersOf = (v) =>
@@ -27,6 +28,7 @@ export default function CmsInboundNotice({ projectId, numbers, compact = false }
   const [open, setOpen] = useState(false)
   const trigger = useRef(null)
   const panel = useRef(null)
+  useViewportPopup(open && compact, trigger, panel, { align: 'start' })
   usePopupDismiss(open, trigger, panel, (restore) => {
     setOpen(false)
     if (restore) trigger.current?.focus()
@@ -116,7 +118,7 @@ export default function CmsInboundNotice({ projectId, numbers, compact = false }
         {open && (
           <div
             ref={panel}
-            className="absolute left-0 top-full z-50 mt-1 w-[28rem] max-w-[80vw] rounded-lg border border-amber-300 bg-white p-2 shadow-lg dark:bg-slate-900"
+            className="fixed z-50 w-[28rem] overflow-y-auto max-w-[80vw] rounded-lg border border-amber-300 bg-white p-2 shadow-lg dark:bg-slate-900"
           >
             {list}
           </div>

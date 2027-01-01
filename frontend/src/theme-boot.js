@@ -17,7 +17,7 @@
   root.classList.toggle('dark', dark)
   const palette = saved('gitsis_ui:anon:palette')
   root.dataset.palette =
-    palette == null || palette === '"modern"' ? 'modern' : palette === '"axis"' ? 'axis' : 'classic'
+    palette == null || palette === '"modern"' || palette === '"axis"' ? 'modern' : 'classic'
   if (root.dataset.palette === 'modern') {
     const key = saved('gitsis_ui:anon:modernPattern')
     root.dataset.pattern =

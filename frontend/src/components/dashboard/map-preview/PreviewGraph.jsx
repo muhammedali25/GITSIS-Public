@@ -1,4 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { sure } from '../../../utils/motionTempo.js'
 import { relationLabel } from '../../../utils/documentRelations.js'
 import { useLang } from '../../../context/LanguageContext.jsx'
 import {
@@ -62,7 +63,10 @@ export default function PreviewGraph({
   const [picked, setPicked] = useState({ id: '', seq: 0 })
   useEffect(() => {
     if (!picked.ink) return
-    const timer = setTimeout(() => setPicked((p) => (p === picked ? { ...p, ink: false } : p)), 900)
+    const timer = setTimeout(
+      () => setPicked((p) => (p === picked ? { ...p, ink: false } : p)),
+      sure(900),
+    )
     return () => clearTimeout(timer)
   }, [picked])
   function pick(id, control) {

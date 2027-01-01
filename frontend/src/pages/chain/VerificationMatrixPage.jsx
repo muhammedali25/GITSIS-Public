@@ -42,6 +42,7 @@ import {
 import useDataModel from '../../hooks/useDataModel.js'
 import useReadAccessScope from '../../hooks/useReadAccessScope.js'
 import { formatDateTime } from '../../utils/format.js'
+import SearchSelect from '../../components/common/SearchSelect.jsx'
 
 export default function VerificationMatrixPage() {
   const { activeProjectId: projectId } = useProject()
@@ -201,7 +202,7 @@ function VerificationMatrix({ projectId }) {
         sub={t('chain.vm.sub')}
         actions={
           <>
-            <select
+            <SearchSelect
               value={docId}
               onChange={(e) => pickDoc(e.target.value)}
               aria-label={t('chain.vm.doc')}
@@ -214,7 +215,7 @@ function VerificationMatrix({ projectId }) {
                   {d.code} — {d.title}
                 </option>
               ))}
-            </select>
+            </SearchSelect>
             {canExport && (
               <Button
                 size="sm"

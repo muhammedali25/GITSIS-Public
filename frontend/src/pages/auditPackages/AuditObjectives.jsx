@@ -704,7 +704,7 @@ export function PackageObjectives({ projectId, packageId, evidence, baselines, a
                     <div className="mt-1 flex items-center gap-2">
                       <progress
                         aria-label={text('objective.ratio')}
-                        className="w-16"
+                        className="ot-cubuk w-16"
                         max={1}
                         value={objective.ratio}
                       />

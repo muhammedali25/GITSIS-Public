@@ -111,7 +111,7 @@ export const ROLE_STRINGS = {
 
     'member.roleOption': '{role} ({n})',
     'member.roleNobody':
-      '“{role}” rolünde kimse yok. Rolü Admin, Yönetim Konsolu > Kullanıcılar bölümünden verir.',
+      '“{role}” rolünde kimse yok. Rolü Admin, Yönetim konsolu > Kullanıcılar bölümünden verir.',
     'member.roleAllAdded': 'Bu roldeki herkes projede.',
     'member.noMatch': 'Aramayla eşleşen kişi yok.',
     'member.inProjectAs': 'Projede: {role}. Rolünü üye listesinden değiştirin.',
@@ -119,11 +119,11 @@ export const ROLE_STRINGS = {
     'member.saved': 'Kaydedildi',
     'member.undo': 'Geri al',
     'member.undoFor': 'Rol değişikliğini geri al: {name}',
-    'member.raiseTitle': 'Yetki Artıyor',
+    'member.raiseTitle': 'Yetki artıyor',
     'member.raiseBody': '{name} şu yetkileri de alacak:',
     'member.raiseConfirm': 'Rolü değiştir',
     'member.removed': '{name} projeden çıkarıldı.',
-    'member.work.title': 'Bu Kişinin Açık İşleri Var',
+    'member.work.title': 'Bu kişinin açık işleri var',
     'member.work.body': '{name} projeden çıkarılırsa şu işler sahipsiz kalır:',
     'member.work.documentsOwned': 'Sahibi olduğu doküman',
     'member.work.documentTasks': 'Görevli olduğu doküman',
@@ -163,7 +163,7 @@ export const ROLE_STRINGS = {
     'rolesAdmin.closeTitle': 'Rol kullanılıyor',
     'rolesAdmin.closeInUse':
       'Bu rol {people} kişide ve {projects} projede kullanılıyor. Devre dışı bırakırsanız bu kişiler rolün yetkilerini kullanamaz. Rolü yeniden açınca yetkiler geri gelir.',
-    'rolesAdmin.start': 'Başlangıç Yetkileri',
+    'rolesAdmin.start': 'Başlangıç yetkileri',
     'rolesAdmin.start.read': 'Yalnızca okuma',
     'rolesAdmin.start.copy': 'Şu rolden kopyala',
     'rolesAdmin.created':
@@ -234,7 +234,7 @@ export const ROLE_STRINGS = {
 
     'member.roleOption': '{role} ({n})',
     'member.roleNobody':
-      'No one has the role “{role}”. An Admin assigns it under Admin Console > Users.',
+      'No one has the role “{role}”. An Admin assigns it under Admin console > Users.',
     'member.roleAllAdded': 'Everyone with this role is already in the project.',
     'member.noMatch': 'No one matches the search.',
     'member.inProjectAs': 'In the project as {role}. Change the role in the member list.',
@@ -242,11 +242,11 @@ export const ROLE_STRINGS = {
     'member.saved': 'Saved',
     'member.undo': 'Undo',
     'member.undoFor': 'Undo role change: {name}',
-    'member.raiseTitle': 'More Permissions',
+    'member.raiseTitle': 'More permissions',
     'member.raiseBody': '{name} will also get these permissions:',
     'member.raiseConfirm': 'Change role',
     'member.removed': '{name} was removed from the project.',
-    'member.work.title': 'This Person Has Open Work',
+    'member.work.title': 'This person has open work',
     'member.work.body': 'If {name} is removed, this work will have no one in charge:',
     'member.work.documentsOwned': 'Documents they own',
     'member.work.documentTasks': 'Documents they work on',
@@ -287,7 +287,7 @@ export const ROLE_STRINGS = {
     'rolesAdmin.closeTitle': 'The role is in use',
     'rolesAdmin.closeInUse':
       'This role is used by {people} people in {projects} projects. If you disable it, they lose its permissions until you enable it again.',
-    'rolesAdmin.start': 'Starting Permissions',
+    'rolesAdmin.start': 'Starting permissions',
     'rolesAdmin.start.read': 'Read only',
     'rolesAdmin.start.copy': 'Copy from this role',
     'rolesAdmin.created':

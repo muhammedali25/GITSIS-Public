@@ -75,7 +75,18 @@ function recordedTrend(series, percent, lang) {
   }
 }
 
-function Metric({ icon: Icon, label, value, hint, onClick, percent = false, next, series }) {
+// `target`: kartın açtığı yer. Ekranda ayrıca yazılmaz; erişilebilir adda ve ipucunda durur.
+function Metric({
+  icon: Icon,
+  label,
+  value,
+  hint,
+  target,
+  onClick,
+  percent = false,
+  next,
+  series,
+}) {
   const { lang } = useLang()
   const valid = isCount(value)
   const text = !valid ? '—' : percent ? formatPercent(value, lang) : value.toLocaleString(lang)
@@ -88,9 +99,9 @@ function Metric({ icon: Icon, label, value, hint, onClick, percent = false, next
       type="button"
       className="card ui-focus flex min-h-12 min-w-0 flex-col px-[var(--ov-pad)] py-2 text-start hover:bg-ui-surface-2"
       onClick={onClick}
-      aria-label={`${label} ${text}`}
+      aria-label={target ? `${label} ${text}, ${target}` : `${label} ${text}`}
       aria-description={trend ? [hint, trend.description].filter(Boolean).join(' · ') : next}
-      title={hint}
+      title={hint || target}
     >
       <span className="gx-metric-title">
         <Icon size={16} className="shrink-0 max-sm:hidden" aria-hidden="true" />
@@ -111,9 +122,11 @@ function Metric({ icon: Icon, label, value, hint, onClick, percent = false, next
           </span>
         )}
       </span>
-      <span className="gx-metric-note" title={next || hint}>
-        {trend ? trend.label + ' · ' + trend.endpoints : next || hint}
-      </span>
+      {(trend || next || hint) && (
+        <span className="gx-metric-note" title={next || hint}>
+          {trend ? trend.label + ' · ' + trend.endpoints : next || hint}
+        </span>
+      )}
     </button>
   )
 }
@@ -128,7 +141,7 @@ function ClassicWork({ projectId, children }) {
   )
 }
 
-function Metrics({ counts, projectId, onNavigate, series, engineering, docs, statusRef }) {
+function Metrics({ counts, projectId, onNavigate, series, engineering, stages, statusRef }) {
   const { t, lang } = useLang()
   const { v2, openWork, pendingApprovals, pendingCorrections } = useShell()
   const number = (value) => (isCount(value) ? value.toLocaleString(lang) : '—')
@@ -140,15 +153,14 @@ function Metrics({ counts, projectId, onNavigate, series, engineering, docs, sta
       label={t('overviewLite.work')}
       value={total}
       hint={t('overviewLite.workHint')}
+      // Alt adımın sayısı kartınkiyle aynıysa ikinci kez yazılmaz.
       next={
         total > 0 && approvals > 0
           ? (lang === 'en' ? 'Review pending documents' : 'Bekleyen dokümanları incele') +
-            ' · ' +
-            number(approvals)
+            (approvals === total ? '' : ' · ' + number(approvals))
           : total > 0 && corrections > 0
             ? (lang === 'en' ? 'See requested changes' : 'İstenen düzeltmeleri gör') +
-              ' · ' +
-              number(corrections)
+              (corrections === total ? '' : ' · ' + number(corrections))
             : undefined
       }
       onClick={() => onNavigate('review')}
@@ -163,7 +175,7 @@ function Metrics({ counts, projectId, onNavigate, series, engineering, docs, sta
         icon={IconDoc}
         label={t('overviewLite.documents')}
         value={counts.documents}
-        hint={lang === 'en' ? 'Open document list' : 'Doküman listesine git'}
+        target={lang === 'en' ? 'Open document list' : 'Doküman listesine git'}
         onClick={() => onNavigate('spec-documents', 'view=list')}
       />
       {v2 ? work(openWork) : <ClassicWork projectId={projectId}>{work}</ClassicWork>}
@@ -172,16 +184,15 @@ function Metrics({ counts, projectId, onNavigate, series, engineering, docs, sta
           key={status}
           icon={status === 'completed' ? IconCheckCircle : IconHistory}
           label={t('ov50.relations.' + status)}
-          hint={lang === 'en' ? 'Show matching documents' : 'İlgili dokümanları göster'}
-          value={
-            isCount(counts.documents) && counts.documents === docs.length
-              ? docs.filter((doc) => doc.status === status).length
-              : null
-          }
+          target={lang === 'en' ? 'Show matching documents' : 'İlgili dokümanları göster'}
+          value={stages[status]}
           onClick={() => {
-            const target = statusRef.current?.querySelector('[data-status-group="' + status + '"]')
+            // Bu durumda doküman yoksa grup çizilmez; odak durum bölümüne gider.
+            const target =
+              statusRef.current?.querySelector('[data-status-group="' + status + '"]') ||
+              statusRef.current
             target?.focus({ preventScroll: true })
-            target?.scrollIntoView({ block: 'center' })
+            target?.scrollIntoView?.({ block: 'center' })
           }}
         />
       ))}
@@ -191,7 +202,7 @@ function Metrics({ counts, projectId, onNavigate, series, engineering, docs, sta
             icon={IconList}
             label={t('overviewLite.requirements')}
             value={requirements}
-            hint={lang === 'en' ? 'Open document map' : 'Doküman haritasına git'}
+            target={lang === 'en' ? 'Open document map' : 'Doküman haritasına git'}
             series={series}
             onClick={() => onNavigate('spec-documents', 'view=diagram')}
           />
@@ -217,18 +228,20 @@ function Metrics({ counts, projectId, onNavigate, series, engineering, docs, sta
   )
 }
 
-function DocumentStatus({ data, documents, totalsAvailable, onNavigate, statusRef }) {
+function DocumentStatus({ data, documents, totalsAvailable, stages, onNavigate, statusRef }) {
   const { t } = useLang()
   const [expanded, setExpanded] = useState({})
   const groups = new Map(Object.keys(STATUS_DOT).map((status) => [status, []]))
   for (const doc of documents) groups.get(doc.status)?.push(doc)
   const filled = [...groups].filter(([, docs]) => docs.length)
-  const empty = [...groups].filter(([, docs]) => !docs.length)
+  // Sayısı üstteki kartta duran durum burada yinelenmez.
+  const carded = (status) => stages[status] != null
+  const empty = [...groups].filter(([status, docs]) => !docs.length && !carded(status))
   const [laneGrid, docGrid] = LANE_GRID[filled.length] || []
   const limit = filled.length > 1 ? 2 : 4
   const total = (docs) => (totalsAvailable ? formatNumber(docs.length) : '—')
   return (
-    <section ref={statusRef} className={CARD + ' gx-overview-status'}>
+    <section ref={statusRef} tabIndex={-1} className={CARD + ' gx-overview-status ui-focus'}>
       <OverviewExplore
         key={JSON.stringify([data.range?.from, data.range?.to])}
         data={data}
@@ -244,7 +257,7 @@ function DocumentStatus({ data, documents, totalsAvailable, onNavigate, statusRe
         }
       >
         {totalsAvailable &&
-          documents.length > 0 &&
+          filled.length > 1 &&
           documents.length === data.counts?.documents &&
           filled.reduce((n, [, docs]) => n + docs.length, 0) === documents.length && (
             <div className="gx-status-distribution" aria-hidden="true">
@@ -281,8 +294,13 @@ function DocumentStatus({ data, documents, totalsAvailable, onNavigate, statusRe
                         className={`h-2 w-2 shrink-0 rounded-full ${STATUS_DOT[status]}`}
                         aria-hidden="true"
                       />
-                      {label}{' '}
-                      <b className="font-semibold tabular-nums text-ui-text">{total(docs)}</b>
+                      {label}
+                      {!carded(status) && (
+                        <>
+                          {' '}
+                          <b className="font-semibold tabular-nums text-ui-text">{total(docs)}</b>
+                        </>
+                      )}
                     </h3>
                     {docs.length > limit && (
                       <button
@@ -455,6 +473,15 @@ export default function OverviewLite({ data, onNavigate }) {
     return overviewHistory(data, data.range || {}).series.slice(-8)
   }, [data])
   const docs = data.documents || []
+  // Durum kartlarının sayısı; doküman listesi eksikse bilinmiyor sayılır.
+  const stages = Object.fromEntries(
+    ['inReview', 'completed'].map((status) => [
+      status,
+      isCount(counts.documents) && counts.documents === docs.length
+        ? docs.filter((doc) => doc.status === status).length
+        : null,
+    ]),
+  )
   const overdue = data.overdue || []
   // Üst bağlantı ve şüpheli bağlantı sayıları mühendislik ekranlarına aittir.
   const issues = priorityIssues(counts, docs, data.scope).filter(
@@ -473,7 +500,7 @@ export default function OverviewLite({ data, onNavigate }) {
     <div className="grid min-w-0 gap-[var(--ov-gap)]">
       <Metrics
         counts={counts}
-        docs={docs}
+        stages={stages}
         statusRef={statusRef}
         projectId={data.project.id}
         onNavigate={onNavigate}
@@ -491,22 +518,29 @@ export default function OverviewLite({ data, onNavigate }) {
                 onToggle={() => setAllOverdue(!allOverdue)}
                 onNavigate={onNavigate}
               />
-              {open.map(({ key, count, target }) => (
-                <li key={key}>
-                  <button
-                    type="button"
-                    className={CARD_ROW}
-                    aria-label={`${t(`ov50.intro.${key}`)} ${formatNumber(count)}`}
-                    onClick={() => onNavigate(...target)}
-                  >
-                    <span className="min-w-0 flex-1">{t(`ov50.intro.${key}`)}</span>
-                    <strong className="font-semibold tabular-nums text-ui-warn">
-                      {formatNumber(count)}
-                    </strong>
-                    <IconChevron size={14} className={ROW_ARROW} aria-hidden="true" />
-                  </button>
-                </li>
-              ))}
+              {open.map(({ key, count, target }) => {
+                // Onay sürecindeki sayı kartta durur; satır yalnız işi açar.
+                const shown = key === 'review' && count === stages.inReview ? null : count
+                const name = t(`ov50.intro.${key}`)
+                return (
+                  <li key={key}>
+                    <button
+                      type="button"
+                      className={CARD_ROW}
+                      aria-label={shown === null ? name : `${name} ${formatNumber(shown)}`}
+                      onClick={() => onNavigate(...target)}
+                    >
+                      <span className="min-w-0 flex-1">{name}</span>
+                      {shown !== null && (
+                        <strong className="font-semibold tabular-nums text-ui-warn">
+                          {formatNumber(shown)}
+                        </strong>
+                      )}
+                      <IconChevron size={14} className={ROW_ARROW} aria-hidden="true" />
+                    </button>
+                  </li>
+                )
+              })}
             </ul>
           ) : (
             <p className="gx-empty-line">
@@ -564,6 +598,7 @@ export default function OverviewLite({ data, onNavigate }) {
           key={JSON.stringify([data.project.id, data.scope])}
           data={data}
           documents={docs}
+          stages={stages}
           statusRef={statusRef}
           totalsAvailable={isCount(counts.documents)}
           onNavigate={onNavigate}

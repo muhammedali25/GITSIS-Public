@@ -8,8 +8,8 @@ import { decodeHtmlEntities } from '../../utils/format.js'
 const FILE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const PNG = /^data:image\/png;base64,([A-Za-z0-9+/=\s]+)$/i
 const labels = {
-  tr: { added: 'Diyagram Eklendi', removed: 'Diyagram Kaldırıldı', changed: 'Diyagram Değişti' },
-  en: { added: 'Diagram Added', removed: 'Diagram Removed', changed: 'Diagram Changed' },
+  tr: { added: 'Diyagram eklendi', removed: 'Diyagram kaldırıldı', changed: 'Diyagram değişti' },
+  en: { added: 'Diagram added', removed: 'Diagram removed', changed: 'Diagram changed' },
 }
 
 function changeKind(before, after) {

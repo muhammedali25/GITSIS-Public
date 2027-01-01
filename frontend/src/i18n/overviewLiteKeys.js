@@ -2,7 +2,7 @@ export const overviewLiteKeys = {
   tr: {
     'overviewLite.sequence': 'Önce G, ardından {key} tuşuna basın',
     'overviewLite.analysis': 'Ayrıntılı analiz',
-    'overviewLite.return': 'Genel Bakış’a dön',
+    'overviewLite.return': 'Genel bakış’a dön',
     'overviewLite.customize': 'Özelleştir',
     'overviewLite.documents': 'Dokümanlar',
     'overviewLite.requirements': 'Gereksinimler',

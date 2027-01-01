@@ -37,7 +37,7 @@ export default function ExplodedBranch({ tree, item, onClose, onOpen }) {
       open
       onClose={onClose}
       maxWidth="max-w-4xl"
-      title={en ? 'Exploded View' : 'Patlatılmış Görünüm'}
+      title={en ? 'Exploded view' : 'Patlatılmış görünüm'}
       subtitle={
         en ? 'Select a part to open its details.' : 'Ayrıntılarını açmak için bir parça seçin.'
       }

@@ -1,6 +1,6 @@
 import { get } from '../../services/apiClient.js'
 import { isValidClearanceLevel } from '../../utils/clearance.js'
-import { formatDate, formatDateTime, localDay } from '../../utils/format.js'
+import { formatDocumentDate, formatDocumentDateTime, localDay } from '../../utils/format.js'
 
 const SVG = 'http://www.w3.org/2000/svg'
 const HTML = 'http://www.w3.org/1999/xhtml'
@@ -285,12 +285,12 @@ function snapshot(root, options) {
     (en ? 'Date range' : 'Tarih aralığı') +
       ' · ' +
       [options.from, options.to]
-        .map((day) => (day ? formatDate(day, { timeZone: 'UTC' }) : '—'))
+        .map((day) => (day ? formatDocumentDate(day, { timeZone: 'UTC' }) : '—'))
         .join(' – '),
     (en ? 'Scope' : 'Kapsam') + ' · ' + scope,
     (en ? 'Data as of' : 'Veri zamanı') +
       ' · ' +
-      (options.asOf ? formatDateTime(options.asOf) : '—'),
+      (options.asOf ? formatDocumentDateTime(options.asOf) : '—'),
   ]
   const headingHeight = 108 + STRIP,
     height = contentHeight + headingHeight + STRIP

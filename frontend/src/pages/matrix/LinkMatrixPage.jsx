@@ -23,6 +23,7 @@ import LinkMatrix from '../../components/matrix/LinkMatrix.jsx'
 import NoReadAccess from '../../components/common/NoReadAccess.jsx'
 import { useSpecDocuments } from '../../components/spec/useSpecResources.js'
 import usePopupDismiss from '../../hooks/usePopupDismiss.js'
+import useViewportPopup from '../../hooks/useViewportPopup.js'
 import { isListedType } from '../../utils/docTypeFeatures.js'
 import { documentTypeName } from '../../utils/documentView.js'
 import { confirmLeave, hasUnsavedChanges } from '../../utils/unsavedChanges.js'
@@ -72,6 +73,7 @@ function DocumentScopePicker({
   const trigger = useRef(null)
   const panel = useRef(null)
   const [open, setOpen] = useState(false)
+  useViewportPopup(open, trigger, panel, { align: 'start' })
   useEffect(() => {
     if (required) box.current.open = true
   }, [required])
@@ -123,7 +125,7 @@ function DocumentScopePicker({
       </summary>
       <div
         ref={panel}
-        className="absolute left-0 z-30 mt-1 w-[min(92vw,360px)] rounded-lg border border-ui-line bg-ui-surface p-2 font-normal shadow-e2"
+        className="fixed z-30 w-[min(92vw,360px)] overflow-y-auto rounded-lg border border-ui-line bg-ui-surface p-2 font-normal shadow-e2"
       >
         {!required && <p className="mb-1.5 px-1.5 text-xs text-ui-text-3">{t('lmp.docs.hint')}</p>}
         {loading ? (

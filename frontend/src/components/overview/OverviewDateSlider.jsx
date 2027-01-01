@@ -44,10 +44,10 @@ export default function OverviewDateSlider({ data, title }) {
   const creationCount = (rows) =>
     !showTotal || (partial && !rows.length) ? '—' : number(rows.length) + (partial ? '+' : '')
   const metrics = [
-    ['tests', en ? 'Test Cases' : 'Test Senaryoları'],
+    ['tests', en ? 'Test cases' : 'Test senaryoları'],
     ['requirements', en ? 'Requirements' : 'Gereksinimler'],
-    ['verified', en ? 'Verified Requirements' : 'Doğrulanan Gereksinimler'],
-    ['covered', en ? 'Upstream Coverage' : 'Üst Bağ Kapsamı'],
+    ['verified', en ? 'Verified requirements' : 'Doğrulanan gereksinimler'],
+    ['covered', en ? 'Upstream coverage' : 'Üst bağ kapsamı'],
   ]
   const help =
     (en
@@ -107,9 +107,9 @@ export default function OverviewDateSlider({ data, title }) {
       <div className="ov-day-values" data-motion-enabled={Boolean(selection && !reduced)}>
         <dl className="grid">
           {[
-            [en ? 'New Documents' : 'Yeni Dokümanlar', row.documents, label],
+            [en ? 'New documents' : 'Yeni dokümanlar', row.documents, label],
             [
-              en ? 'New Document Links' : 'Yeni Doküman Bağları',
+              en ? 'New document links' : 'Yeni doküman bağları',
               row.links,
               (link) =>
                 label(byId.get(link.fromDocumentId)) + ' → ' + label(byId.get(link.toDocumentId)),

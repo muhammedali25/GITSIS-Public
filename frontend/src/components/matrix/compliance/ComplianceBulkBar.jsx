@@ -15,6 +15,7 @@ import {
   buildComplianceBulkItems,
   uniqueRequirementIds,
 } from './complianceErrors.js'
+import SearchSelect from '../../common/SearchSelect.jsx'
 
 const SELECT_CLASS =
   'ui-focus h-7 rounded border border-ui-field bg-ui-surface px-1.5 text-[12px] text-ui-text'
@@ -80,7 +81,7 @@ export default function ComplianceBulkBar({
           </option>
         ))}
       </select>
-      <select
+      <SearchSelect
         value={resp}
         onChange={(e) => setResp(e.target.value)}
         aria-label={t('chain.cmp.bulk.responsible')}
@@ -94,7 +95,7 @@ export default function ComplianceBulkBar({
             {m.name || m.username}
           </option>
         ))}
-      </select>
+      </SearchSelect>
       <Button
         size="sm"
         variant="primary"

@@ -53,6 +53,7 @@ import {
   withdrawDecision,
   withdrawRound,
 } from '../../services/documentApprovalService.js'
+import OutcomeIcon from '../ui/OutcomeIcon.jsx'
 
 /** Hatırlatma için kalan süre: "{n} dakika" ya da "{h} saat {m} dakika". */
 export function waitText(seconds, t) {
@@ -425,6 +426,8 @@ export default function DocumentApproval({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  // Onay kaydedildi (true) ya da geri çekildi (false): bildirimdeki imza.
+  const [imza, setImza] = useState(null)
   const [permsOpen, setPermsOpen] = useState(false)
   const [reopenOpen, setReopenOpen] = useState(false)
   // Satır içi iş: null | 'changes' | 'withdraw' | 'delegate'
@@ -507,6 +510,7 @@ export default function DocumentApproval({
     setBusy(true)
     setError('')
     setNotice('')
+    setImza(null)
     try {
       const msg = await job()
       if (docIdRef.current !== forDoc) return
@@ -593,6 +597,7 @@ export default function DocumentApproval({
       setNote('')
       setNoteOpen(false)
       setForm(null)
+      if (decision === 'approve') setImza(true)
       return decisionNotice(out?.completion, t, pending)
     })
   }
@@ -633,6 +638,7 @@ export default function DocumentApproval({
       )
       setForm(null)
       setReason('')
+      setImza(false)
       return t('bo.manage.withdrawn')
     })
 
@@ -688,6 +694,7 @@ export default function DocumentApproval({
         onSelect: () =>
           run(async () => {
             await withdrawDecision(projectId, doc.id)
+            setImza(false)
             return t('bo.dec.withdrawn')
           }),
       },
@@ -1025,6 +1032,9 @@ export default function DocumentApproval({
               data-testid="doc-approval-notice"
               className="rounded-md bg-ui-ok-bg px-3 py-2 text-[13px] text-ui-ok"
             >
+              {notice && imza !== null && (
+                <OutcomeIcon an="imza" state={imza} playOnMount className="mr-1" />
+              )}
               {notice || signOff.message}
             </p>
           )}

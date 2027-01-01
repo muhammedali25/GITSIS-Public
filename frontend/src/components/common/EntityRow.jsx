@@ -732,6 +732,7 @@ function EntityRowImpl({
             {onView && (
               <button
                 onClick={() => onView(r)}
+                data-icon-only=""
                 className="btn-ghost !px-2 !py-1.5 text-slate-500 hover:text-slate-800 dark:hover:text-slate-100"
                 title={t('tbl.view')}
                 aria-label={t('tbl.view')}
@@ -742,6 +743,7 @@ function EntityRowImpl({
             {onCopyLink && (
               <button
                 onClick={() => onCopyLink(r)}
+                data-icon-only=""
                 className="btn-ghost !px-2 !py-1.5 text-slate-500 hover:text-slate-800 dark:hover:text-slate-100"
                 title={t('tbl.copyLink')}
                 aria-label={t('tbl.copyLink')}
@@ -752,6 +754,7 @@ function EntityRowImpl({
             {ctx.canLinks && onManageLinks && (
               <button
                 onClick={() => onManageLinks(r)}
+                data-icon-only=""
                 className="btn-ghost !px-2 !py-1.5 text-brand-600 dark:text-brand-400"
                 title={t('tbl.manageLinks')}
                 aria-label={t('tbl.manageLinks')}
@@ -762,6 +765,7 @@ function EntityRowImpl({
             {onImpact && (
               <button
                 onClick={() => onImpact(r)}
+                data-icon-only=""
                 className="btn-ghost !px-2 !py-1.5 text-violet-600 dark:text-violet-400"
                 title={t('tbl.impact')}
                 aria-label={t('tbl.impact')}
@@ -772,6 +776,7 @@ function EntityRowImpl({
             {onAddChild && ctx.canAddChild && (
               <button
                 onClick={() => onAddChild(r)}
+                data-icon-only=""
                 className="btn-ghost !px-2 !py-1.5 text-emerald-600 dark:text-emerald-400"
                 title={t('tree.addChild')}
                 aria-label={`${t('tree.addChild')}: ${r.text_id || ''}`}
@@ -784,6 +789,7 @@ function EntityRowImpl({
               <button
                 onClick={() => !moveClosed && onMove(r)}
                 disabled={Boolean(moveClosed)}
+                data-icon-only=""
                 className="btn-ghost !px-2 !py-1.5 text-slate-500 disabled:cursor-not-allowed disabled:opacity-40 hover:text-slate-800 dark:hover:text-slate-100"
                 title={moveClosed || t('tree.move')}
                 aria-label={`${moveClosed || t('tree.move')}: ${r.text_id || ''}`}
@@ -796,6 +802,7 @@ function EntityRowImpl({
               <button
                 onClick={() => !closed && onEdit(r)}
                 disabled={Boolean(closed)}
+                data-icon-only=""
                 className="btn-ghost !px-2 !py-1.5 disabled:cursor-not-allowed disabled:opacity-40"
                 title={closed || t('tbl.edit')}
                 aria-label={closed || t('tbl.edit')}
@@ -808,6 +815,7 @@ function EntityRowImpl({
               <button
                 onClick={() => !closed && onDelete(r)}
                 disabled={Boolean(closed)}
+                data-icon-only=""
                 className="btn-ghost !px-2 !py-1.5 text-rose-500 hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-40 dark:hover:bg-rose-950/40"
                 title={closed || t('tbl.delete')}
                 aria-label={closed || t('tbl.delete')}

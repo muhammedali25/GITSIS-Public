@@ -10,6 +10,10 @@ import { oa6Play, oa6Stop } from './sharedIconMotion.js'
 
 const CONTROL =
   '.gx-frame-search, button, a[href], summary, [role="button"], [role^="menuitem"], [role="tab"], [role="radio"], [role="option"]'
+const MENU = '.gx-rail-button, .gx-rail-toggle, .gx-pin-page, .gx-admin-rail button'
+// olcu.css `--ot-simge-sure`; değişken okunamazsa aynı değer.
+const menuDuration = () =>
+  parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--ot-simge-sure')) || 720
 const STANDALONE = ':is(.gx-prefs-head h1,.gx-palette-bar,.gx-page-bar h1) > svg[data-oa6]'
 const MAX = 26
 
@@ -158,7 +162,8 @@ export function watchIcons(glass = true) {
       return
     }
     if (active.has(svg)) return
-    const done = oa6Play(svg, key)
+    const shared = document.documentElement.dataset.palette === 'modern' && control.matches(MENU)
+    const done = oa6Play(svg, key, shared ? menuDuration() : undefined)
     if (!done) return
     if (!active.size)
       observer?.observe(document.body, {

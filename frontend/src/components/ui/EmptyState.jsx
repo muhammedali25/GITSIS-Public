@@ -12,6 +12,7 @@ export default function EmptyState({
   icon = null,
   illustration = 'box',
   className = '',
+  titleAs: Title = 'p',
 }) {
   return (
     <div
@@ -25,7 +26,7 @@ export default function EmptyState({
       ) : (
         illustration && <EmptyIllustration name={illustration} className="text-ui-text-3" />
       )}
-      <p className="text-[15px] font-semibold text-ui-text">{title}</p>
+      <Title className="text-[15px] font-semibold text-ui-text">{title}</Title>
       {hint && <p className="max-w-sm text-[13px] text-ui-text-2">{hint}</p>}
       {action && <div className="mt-1">{action}</div>}
     </div>

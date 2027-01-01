@@ -8,7 +8,12 @@ import { createPortal } from 'react-dom'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { useExpertModule } from '../../hooks/useExpertModules.js'
 import { clearanceDisplay } from '../../utils/clearance.js'
-import { formatDate, formatDateTime, formatNumber, localDay } from '../../utils/format.js'
+import {
+  formatNumber,
+  localDay,
+  formatDocumentDateTime,
+  formatDocumentDate,
+} from '../../utils/format.js'
 import { formatPercent } from '../../utils/percent.js'
 import { counted } from '../../utils/serverText.js'
 import { isCount } from './overviewIssues.js'
@@ -61,7 +66,7 @@ export default function OverviewReport({ data, onDone }) {
   const { t, lang } = useLang()
   const engineering = useExpertModule('engineering', data.project.id)
   const [today] = useState(() => localDay())
-  const [printedAt] = useState(() => formatDateTime(new Date().toISOString()))
+  const [printedAt] = useState(() => formatDocumentDateTime(new Date().toISOString()))
   const doneRef = useRef(onDone)
   useEffect(() => {
     doneRef.current = onDone
@@ -125,7 +130,7 @@ export default function OverviewReport({ data, onDone }) {
     return days > 0 ? counted(t, 'ov50.report.days', days) : t('ov50.report.today')
   }
   const statusText = (doc) => t(`ov50.report.${doc.status}`)
-  const dueText = (doc) => doc.dueAt && formatDate(dueDay(doc.dueAt), { timeZone: 'UTC' })
+  const dueText = (doc) => doc.dueAt && formatDocumentDate(dueDay(doc.dueAt), { timeZone: 'UTC' })
   const identity = [
     [t('ov50.report.code'), (doc) => doc.code],
     [t('ov50.report.name'), (doc) => doc.title],
@@ -208,7 +213,10 @@ export default function OverviewReport({ data, onDone }) {
                 rows={done}
                 columns={[
                   ...identity,
-                  [t('ov50.report.updated'), (doc) => doc.updatedAt && formatDate(doc.updatedAt)],
+                  [
+                    t('ov50.report.updated'),
+                    (doc) => doc.updatedAt && formatDocumentDate(doc.updatedAt),
+                  ],
                 ]}
                 empty={none}
               />

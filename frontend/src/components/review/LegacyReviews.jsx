@@ -14,7 +14,6 @@ import { Button } from '../ui/index.js'
 import ContextActions, { actionTarget } from '../ui/ContextActions.jsx'
 import Modal from '../common/Modal.jsx'
 import { copyToClipboard } from '../../utils/unsavedText.js'
-import { IconDownload } from '../common/Icons.jsx'
 import LoadError from '../common/LoadError.jsx'
 import HeadingHelp from '../common/HeadingHelp.jsx'
 import { LIST_HEAD } from '../common/pageClasses.js'
@@ -26,15 +25,15 @@ import {
 } from '../../services/reviewService.js'
 import { saveBlob } from '../../utils/download.js'
 import { emitApiError, emitNotice } from '../../utils/notify.js'
-import { formatDateTime } from '../../utils/format.js'
+import { formatDate } from '../../utils/format.js'
+import OutcomeIcon from '../ui/OutcomeIcon.jsx'
+import useOutcomeSignal from '../ui/useOutcomeSignal.js'
 
 const STATUSES = ['open', 'in_disposition', 'closed', 'cancelled']
 
 /** Taslak (hiç başlamamış) kampanya kayıt değildir; yalnız başlamış olanlar listelenir. */
 export const legacyRows = (rows) =>
   (Array.isArray(rows) ? rows : []).filter((c) => c?.id && STATUSES.includes(c.status))
-
-const formatDate = (iso) => formatDateTime(iso).split(/,? /)[0]
 
 function dateRange(c) {
   const start = c.openedAt || c.createdAt
@@ -85,6 +84,9 @@ function LegacyReviewRecords({ projectId, campaignId, findingId, allSearch }) {
   const [campaignError, setCampaignError] = useState(null)
   const [findingResult, setFindingResult] = useState(null)
   const [busy, setBusy] = useState([])
+  // İndirmesi biten son kayıt ve simgesinin sonucu.
+  const [downloadedId, setDownloadedId] = useState(null)
+  const [downloaded, fireDownloaded] = useOutcomeSignal()
   const [summary, setSummary] = useState(null)
   const [status, setStatus] = useState(null)
   const headingRef = useRef(null)
@@ -158,7 +160,11 @@ function LegacyReviewRecords({ projectId, campaignId, findingId, allSearch }) {
     setBusy((ids) => [...ids, c.id])
     try {
       const { blob, filename } = await downloadReport(projectId, c.id, { format: 'docx', lang })
-      if (mounted.current) saveBlob(blob, filename)
+      if (mounted.current) {
+        saveBlob(blob, filename)
+        setDownloadedId(c.id)
+        fireDownloaded()
+      }
     } catch (e) {
       if (mounted.current) emitApiError(e)
     } finally {
@@ -279,7 +285,12 @@ function LegacyReviewRecords({ projectId, campaignId, findingId, allSearch }) {
                       title={t('bo.legacy.downloadHint')}
                       data-testid={`legacy-review-download-${c.id}`}
                     >
-                      <IconDownload size={14} /> {t('bo.legacy.download')}
+                      <OutcomeIcon
+                        an="indir"
+                        signal={downloadedId === c.id ? downloaded : null}
+                        size={14}
+                      />{' '}
+                      {t('bo.legacy.download')}
                     </Button>
                   )}
                   <ContextActions

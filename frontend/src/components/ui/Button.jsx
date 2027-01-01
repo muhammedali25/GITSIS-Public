@@ -78,6 +78,7 @@ export const IconButton = forwardRef(function IconButton(
         ref={ref}
         type="button"
         aria-label={label}
+        data-shortcut={shortcut || undefined}
         {...rest}
         className={`gx-press ${base} ${VARIANT[variant]} ${ICON_SIZE[size]} ${className}`}
       >

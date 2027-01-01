@@ -4,6 +4,7 @@ import { useLang } from '../../context/LanguageContext.jsx'
 import HeadingHelp from '../../components/common/HeadingHelp.jsx'
 import { IconArrowLeft, IconArrowRight, IconClose } from '../../components/common/Icons.jsx'
 import GuideScene, { label, phases, steps } from './GuideScene.jsx'
+import { formatPercent } from '../../utils/percent.js'
 import './vModelGuide.css'
 
 function StageDetails({ current, t, jump }) {
@@ -133,7 +134,7 @@ export default function VModelGuide({ onNavigate }) {
                 title={t('vmg.fit')}
                 onClick={() => changeZoom(100)}
               >
-                {zoom}%
+                {formatPercent(zoom)}
               </button>
               <button
                 type="button"

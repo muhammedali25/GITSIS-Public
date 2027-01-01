@@ -147,7 +147,7 @@ export default function DeleteChildrenModal({ prompt, onResolve, onCancel }) {
               <span className="font-mono text-xs font-bold text-brand-600 dark:text-brand-400">
                 {c.text_id}
               </span>
-              <span className="min-w-0 flex-1 truncate">
+              <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
                 {getDisplayLabel({ title: c.title, description: c.description }).text}
               </span>
               {c.type && <TypeBadge value={c.type} />}

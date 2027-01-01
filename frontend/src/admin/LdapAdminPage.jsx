@@ -4,7 +4,6 @@ import { useLang } from '../context/LanguageContext.jsx'
 import { isSystemAdmin } from '../utils/capabilities.js'
 import useUnsavedGuard from '../hooks/useUnsavedGuard.jsx'
 import FormCard from '../components/common/FormCard.jsx'
-import { BAR_ICONS } from '../components/common/actionIcons.js'
 import { IconChevron, IconTrash } from '../components/common/Icons.jsx'
 import { FORM_GRID, TEXTAREA } from '../components/common/pageClasses.js'
 import { Button, Input, Select } from '../components/ui/index.js'
@@ -19,6 +18,9 @@ import {
   listSystemRoles,
 } from '../services/adminService.js'
 import { roleDisplayName } from '../utils/roles.js'
+import OutcomeIcon from '../components/ui/OutcomeIcon.jsx'
+import useOutcomeSignal from '../components/ui/useOutcomeSignal.js'
+import { useThemeTraits } from '../utils/themeTraits.js'
 
 const LABEL = 'mb-1 block text-xs font-semibold text-ui-text-2'
 const HINT = 'mt-1 text-xs text-ui-text-3'
@@ -67,6 +69,8 @@ export default function LdapAdminPage() {
   // 503 LDAP_SETTINGS_UNREADABLE: kayitli ayar cozulemiyor (anahtar/sifre bozuk).
   const [unreadable, setUnreadable] = useState(false)
   const [resetOpen, setResetOpen] = useState(false)
+  const [refreshed, fireRefreshed] = useOutcomeSignal()
+  const { glyphs } = useThemeTraits()
   const isAdmin = isSystemAdmin(currentUser)
   // FE-09: kaydedilmemis LDAP ayarlari sekme degisiminde / sayfa kapanisinda uyarir.
   useUnsavedGuard({ open: isAdmin, dirty, onClose: () => {} })
@@ -196,7 +200,9 @@ export default function LdapAdminPage() {
     try {
       accept(await getLdapStatus())
       setUnreadable(false)
+      fireRefreshed()
     } catch (err) {
+      fireRefreshed(false)
       if (err?.code === 'LDAP_SETTINGS_UNREADABLE') setUnreadable(true)
       else setError(err.message)
     } finally {
@@ -287,7 +293,7 @@ export default function LdapAdminPage() {
     <div className="space-y-3">
       <AdminSlot name="action">
         <Button data-icon-only="" disabled={Boolean(busy)} onClick={reload}>
-          <BAR_ICONS.refresh size={17} />
+          {glyphs && <OutcomeIcon an="yenile" signal={refreshed} size={17} />}
           {t('admin.ldap.reload')}
         </Button>
       </AdminSlot>

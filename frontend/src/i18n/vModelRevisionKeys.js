@@ -157,6 +157,6 @@ export const V_MODEL_REVISION_STRINGS = {
     'chain.ing.src.multi.body':
       'You can take the new file as a separate customer document (additional requirements, a standard) or as a new revision of one of these documents. With a revision the clauses are compared with the previous version and the same document is updated.',
     'chain.ing.src.single.warn':
-      'You can create only one customer document of this type. To import a separate document, first allow repeats in the Document Types settings.',
+      'You can create only one customer document of this type. To import a separate document, first allow repeats in the Document types settings.',
   },
 }

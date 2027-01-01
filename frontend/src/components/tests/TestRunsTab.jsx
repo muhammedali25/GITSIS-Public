@@ -187,14 +187,14 @@ export default function TestRunsTab({
                     <span className="text-xs text-ui-text-2">{t('tv.run.legacy')}</span>
                   )}
                   <ContextActions
-                    label={`${en ? 'Test Run' : 'Test Koşumu'} #${run.seq}`}
+                    label={`${en ? 'Test run' : 'Test koşumu'} #${run.seq}`}
                     items={[
                       {
                         key: 'attachments',
                         label: attOpen[run.id]
                           ? en
-                            ? 'Hide Attachments'
-                            : 'Ekleri Gizle'
+                            ? 'Hide attachments'
+                            : 'Ekleri gizle'
                           : en
                             ? 'Show attachments'
                             : 'Ekleri göster',

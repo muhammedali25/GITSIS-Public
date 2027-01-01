@@ -1,4 +1,5 @@
 import Mark from '../../components/common/Mark.jsx'
+import { sure } from '../../utils/motionTempo.js'
 import {
   LiveDraftContext,
   LiveCommentContext,
@@ -895,6 +896,7 @@ function DocumentWorkspace({ onNavigate }) {
   const clickAnchor = useRef(null)
   const selectionIntent = useRef(0)
   const [pendingScroll, setPendingScroll] = useState(null)
+  const [flashId, setFlashId] = useState(null) // gidilen blok kısaca parlar
   const stopHold = useRef(() => {})
   useEffect(() => () => stopHold.current(), [])
   const scrollRef = useRef(null)
@@ -1150,7 +1152,7 @@ function DocumentWorkspace({ onNavigate }) {
       const at = nodes.findIndex((x) => x.id === nodeId)
       setMovedMark({ id: nodeId, oldPrev: at > 0 ? nodes[at - 1].id : null })
       clearTimeout(movedTimer.current)
-      movedTimer.current = setTimeout(() => setMovedMark(null), 1300)
+      movedTimer.current = setTimeout(() => setMovedMark(null), sure(1300))
     },
     [nodes],
   )
@@ -1324,6 +1326,7 @@ function DocumentWorkspace({ onNavigate }) {
     if (!byId.has(nodeParam)) return
     initialScroll.current = key
     jumpTo(nodeParam, 'nearest')
+    setFlashId(nodeParam) // bağla gelindi (arama, bildirim, bulgu)
   }, [state.status, docId, nodeParam, byId, jumpTo, paused, inspectionMode, tableMode])
 
   const stepHit = useCallback(
@@ -3263,7 +3266,6 @@ function DocumentWorkspace({ onNavigate }) {
       changesShown ? visible.filter((n) => changes.nodeChanges.has(n.id)).map((n) => n.id) : EMPTY,
     [changesShown, visible, changes.nodeChanges],
   )
-  const [flashId, setFlashId] = useState(null)
   /** Değişikliğe git: daraltılmış üst bölümler açılır, blok seçilir, ortalanır ve kısaca parlar. */
   const jumpToChange = useCallback(
     (nodeId) => {
@@ -3295,7 +3297,7 @@ function DocumentWorkspace({ onNavigate }) {
     const timer = setTimeout(() => {
       el.classList.remove('tc-flash')
       setFlashId(null)
-    }, 700)
+    }, sure(700))
     return () => {
       cancelAnimationFrame(raf)
       clearTimeout(timer)
@@ -4737,7 +4739,7 @@ function DocumentWorkspace({ onNavigate }) {
   const ownerAction = docGrant
     ? lang === 'en'
       ? 'Document Properties · Abbreviations · Transfer Ownership'
-      : 'Doküman Özellikleri · Kısaltmalar · Sahipliği Devret'
+      : 'Doküman özellikleri · Kısaltmalar · Sahipliği devret'
     : leadTransfer
       ? lang === 'en'
         ? 'Transfer ownership'
@@ -6301,8 +6303,8 @@ function DocumentWorkspace({ onNavigate }) {
                   textMove.ids.length > 1
                     ? t('spec.bulk.moveTitle', { n: textMove.ids.length })
                     : lang === 'en'
-                      ? 'Move to Heading'
-                      : 'Başlık Altına Taşı'
+                      ? 'Move to heading'
+                      : 'Başlık altına taşı'
                 }
                 onClose={() => !textMove.busy && setTextMove(null)}
                 maxWidth="max-w-lg"

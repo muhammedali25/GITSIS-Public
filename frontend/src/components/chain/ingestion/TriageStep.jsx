@@ -9,6 +9,7 @@
 // ============================================================================
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Badge, Button } from '../../ui/index.js'
+import StatusText from '../../ui/StatusText.jsx'
 import { useLang } from '../../../context/LanguageContext.jsx'
 import { getDocumentText } from '../../../services/dataService.js'
 import { importError } from './importError.js'
@@ -856,7 +857,7 @@ function DocumentTriage({
               saveStatus === 'error' || saveStatus === 'conflict' ? 'text-ui-err' : 'text-ui-text-3'
             }`}
           >
-            {statusLabel}
+            <StatusText name={saveStatus}>{statusLabel}</StatusText>
           </span>
         </div>
 
@@ -949,6 +950,7 @@ function DocumentTriage({
               type="search"
               value={filters.query}
               onChange={(e) => setFilters((f) => ({ ...f, query: e.target.value }))}
+              data-ot-arama=""
               placeholder={t('chain.ing.filter.search')}
               aria-label={t('chain.ing.filter.search')}
               className="ui-focus h-8 w-44 rounded-md border border-ui-field bg-ui-surface px-2.5 text-[13px] text-ui-text"

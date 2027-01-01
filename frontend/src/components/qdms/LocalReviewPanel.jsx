@@ -20,7 +20,6 @@ import {
   IconSend,
   IconComment,
   IconHistory,
-  IconRefresh,
   IconUsers,
 } from '../common/Icons.jsx'
 import { ITEM_ACTION_ICONS } from '../common/actionIcons.js'
@@ -60,6 +59,9 @@ import {
   eventLabel,
   validDeadline,
 } from './LocalReviewDetails.jsx'
+import SearchSelect from '../common/SearchSelect.jsx'
+import OutcomeIcon from '../ui/OutcomeIcon.jsx'
+import useOutcomeSignal from '../ui/useOutcomeSignal.js'
 
 const label = (node, q) =>
   node
@@ -427,7 +429,7 @@ function CommentCard({
           {mode === 'delegateCheck' && (
             <label className="block text-xs font-semibold">
               {q('localCheckBy')}
-              <select
+              <SearchSelect
                 className={field}
                 value={assigneeId}
                 onChange={(e) => {
@@ -441,7 +443,7 @@ function CommentCard({
                     {person(id)}
                   </option>
                 ))}
-              </select>
+              </SearchSelect>
             </label>
           )}
           <label className="text-xs font-semibold">
@@ -1267,6 +1269,7 @@ function LocalBody({
   const [reviewNote, setReviewNote] = useState('')
   const [copied, setCopied] = useState('')
   const [sent, setSent] = useState(null)
+  const [refreshed, fireRefreshed] = useOutcomeSignal()
   const [held, setHeld] = useState(null)
   const [slot, setSlot] = useState(null)
   const [filter, setFilter] = useState(
@@ -1287,6 +1290,7 @@ function LocalBody({
   const reload = async () => {
     setHeld(null)
     const fresh = await refresh(true)
+    fireRefreshed(Boolean(fresh?.local))
     if (!fresh?.local) return
     if ((changed || fresh.contentHash !== seen) && (await onChanged?.(true)) === false) return
     setSeen(fresh.contentHash)
@@ -1537,7 +1541,7 @@ function LocalBody({
             {q('localLink')}
           </CopyButton>
           <Button size="sm" variant="ghost" onClick={reload} disabled={!!busy || !!refreshing}>
-            <IconRefresh size={14} />
+            <OutcomeIcon an="yenile" signal={refreshed} size={14} />
             {q('refresh')}
           </Button>
         </div>
@@ -1548,6 +1552,15 @@ function LocalBody({
         )}
         {sent && (
           <p role="status" className="font-semibold text-ui-ok" data-testid="local-sent">
+            {(sent === q(sentText.approve) || sent === q(sentText.withdraw)) && (
+              <OutcomeIcon
+                key={sent}
+                an="imza"
+                state={sent === q(sentText.approve)}
+                playOnMount
+                className="mr-1"
+              />
+            )}
             {sent}
           </p>
         )}

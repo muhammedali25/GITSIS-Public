@@ -150,8 +150,8 @@ export default function ShellTopbar({
       label:
         lang === 'en'
           ? reduced
-            ? 'Use System Motion'
-            : 'Reduce Motion'
+            ? 'Use system motion'
+            : 'Reduce motion'
           : reduced
             ? 'Sistem hareket ayarını kullan'
             : 'Hareketi azalt',
@@ -204,14 +204,6 @@ export default function ShellTopbar({
     })
     if (ok) logout()
   }
-  const onLogoutAll = async () => {
-    const ok = await ask({
-      title: t('topbar.logoutAllTitle'),
-      message: t('topbar.logoutAllConfirm'),
-      confirmLabel: t('topbar.logoutAllAction'),
-    })
-    if (ok) logout({ allSessions: true })
-  }
 
   const userItems = [
     ...[
@@ -225,14 +217,6 @@ export default function ShellTopbar({
       icon: <ToolbarIcon name={icon} />,
       onSelect: () => onNavigate('account', 'section=' + key),
     })),
-    {
-      key: 'all',
-      label: t('topbar.logoutAll'),
-      motion: 'exit',
-      icon: <IconDevices size={14} />,
-      separatorBefore: true,
-      onSelect: onLogoutAll,
-    },
     {
       separatorBefore: true,
       key: 'out',
@@ -437,7 +421,7 @@ export default function ShellTopbar({
         </div>
       </div>
       {import.meta.env.VITE_GITSIS_DEMO === 'true' && (
-        <span className="gx-trial-label">{lang === 'en' ? 'Demo' : 'Deneme Ortamı'}</span>
+        <span className="gx-trial-label">{lang === 'en' ? 'Demo' : 'Deneme ortamı'}</span>
       )}
       {!phone && <div className="flex-1 md:hidden" />}
 
@@ -450,6 +434,7 @@ export default function ShellTopbar({
             aria-label={t('shell.palette.open')}
             title={t('shell.palette.open') + ' · ' + PALETTE_KEY_LABEL}
             aria-keyshortcuts="Control+k Meta+k"
+            data-shortcut={PALETTE_KEY_LABEL}
             data-icon-only=""
             data-testid="palette-trigger"
             className="gx-search-trigger ui-focus flex h-8 w-9 shrink-0 items-center justify-center gap-2 rounded-md border border-ui-field/60 bg-ui-surface-2 text-[13px] text-ui-text-3 hover:bg-ui-surface-3 lg:w-auto lg:justify-start lg:px-2.5 2xl:min-w-60"

@@ -6,7 +6,7 @@
 //  haldedir. Bu sessizce yutulmamalidir: islem bitince "N kayit guncellendi,
 //  M kayit kilitli oldugu icin atlandi" ozeti gosterilir.
 //
-//  UndoToast ile ayni yerlesim/stil (ekran alti orta snackbar); geri sayim
+//  Ortak bildirimden ayri, kendi yerlesimi (ekran alti orta snackbar); geri sayim
 //  yoktur — kullanici kapatana kadar durur.
 // ============================================================================
 import { IconUsers, IconClose } from './Icons.jsx'

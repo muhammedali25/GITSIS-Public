@@ -1,4 +1,4 @@
-import { motionDuration } from '../../utils/motionTempo.js'
+import { motionDuration, sure } from '../../utils/motionTempo.js'
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { flowEnds } from '../../components/links/linkFlow.js'
 import { prefersReducedMotion, subscribeMotion } from '../../utils/motion.js'
@@ -138,10 +138,10 @@ export default function LinkFlow({ host, event, links, blocked }) {
     }
     const finish = (e) => {
       if (e.target === svg) clear()
-      else if (!chip && e.target.classList.contains('lw-head')) hold = setTimeout(fade, 540)
+      else if (!chip && e.target.classList.contains('lw-head')) hold = setTimeout(fade, sure(540))
     }
     // Fallback for interrupted CSS animations.
-    const timer = chip ? undefined : setTimeout(clear, 2000)
+    const timer = chip ? undefined : setTimeout(clear, sure(2000))
     svg.addEventListener('animationend', finish)
     chip?.addEventListener('pointerleave', fade)
     chip?.addEventListener('blur', fade)

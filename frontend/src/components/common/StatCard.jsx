@@ -5,6 +5,7 @@ import { useRef } from 'react'
 import { useMotionValue } from '../../hooks/useMotionValue.js'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { formatPercent } from '../../utils/percent.js'
+import Meter from '../ui/Meter.jsx'
 
 export function StatCard({ label, value, sub, icon, accent = 'brand' }) {
   const accents = {
@@ -13,6 +14,7 @@ export function StatCard({ label, value, sub, icon, accent = 'brand' }) {
     rose: 'text-rose-600 dark:text-rose-300',
     amber: 'text-amber-600 dark:text-amber-300',
     violet: 'text-violet-600 dark:text-violet-300',
+    neutral: 'text-ui-text-2',
   }
   return (
     <div className="card h-full p-4">
@@ -45,12 +47,14 @@ export function BreakdownBar({ title, data, colorMap }) {
                 {count} · {formatPercent(Math.round((count / total) * 100))}
               </span>
             </div>
-            <div className="h-2 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
-              <div
-                className={`h-full rounded-full ${colorMap?.[key] || 'bg-brand-500'}`}
-                style={{ width: `${(count / total) * 100}%` }}
-              />
-            </div>
+            <Meter
+              value={count}
+              max={total}
+              label={key}
+              valueText={`${count} · ${formatPercent(Math.round((count / total) * 100))}`}
+              className="h-2 bg-slate-100 dark:bg-slate-800"
+              fill={colorMap?.[key] || 'bg-brand-500'}
+            />
           </div>
         ))}
         {entries.length === 0 && <p className="text-sm text-slate-400">{t('stat.noData')}</p>}

@@ -1,14 +1,14 @@
 const rows = [
-  ['INVALID_PART_NO_FORMAT', 'Parça No biçimi geçersiz.', 'The part number format is invalid.'],
-  ['INVALID_PART_NO_BLOCK', 'Parça No bloğu geçersiz.', 'The part number block is invalid.'],
+  ['INVALID_PART_NO_FORMAT', 'Parça no biçimi geçersiz.', 'The part number format is invalid.'],
+  ['INVALID_PART_NO_BLOCK', 'Parça no bloğu geçersiz.', 'The part number block is invalid.'],
   [
     'PART_NO_EXHAUSTED',
-    'Atanabilecek Parça No veya blok kalmadı.',
+    'Atanabilecek parça no veya blok kalmadı.',
     'No part number or block is available.',
   ],
   [
     'PART_NO_ASSIGN_CONFLICT',
-    'Parça No ayrılamadı. Tekrar deneyin.',
+    'Parça no ayrılamadı. Yeniden deneyin.',
     'The part number could not be reserved. Try again.',
   ],
   [

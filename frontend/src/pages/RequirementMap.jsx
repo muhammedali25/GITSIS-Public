@@ -40,7 +40,9 @@ import {
   findMindMapMatches,
   layoutMindMap,
 } from '../utils/mindMap.js'
-import { IconDownload, IconSearch, IconSparkle } from '../components/common/Icons.jsx'
+import { IconSearch, IconSparkle } from '../components/common/Icons.jsx'
+import OutcomeIcon from '../components/ui/OutcomeIcon.jsx'
+import useOutcomeSignal from '../components/ui/useOutcomeSignal.js'
 
 // Disa aktarim PNG'sinin piksel tavani (yaklasik 16 MP) — devasa haritalarda
 // tarayicinin canvas belleginin tukenmesini onler.
@@ -188,6 +190,8 @@ export default function RequirementMap() {
   //  degil ayni duzenden uretilen bagimsiz SVG metninden olusturulur.
   const baseName = () => `gereksinim-haritasi-${slugify(activeProject?.name)}-${localDay()}`
 
+  const [svgDone, fireSvg] = useOutcomeSignal()
+  const [pngDone, firePng] = useOutcomeSignal()
   const exportSvg = () => {
     setExportError('')
     try {
@@ -196,6 +200,7 @@ export default function RequirementMap() {
         title: activeProject?.name || t('page.requirementMap.title'),
       })
       download(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }), `${baseName()}.svg`)
+      fireSvg()
     } catch {
       setExportError(t('mindmap.exportError'))
     }
@@ -222,8 +227,10 @@ export default function RequirementMap() {
           const ctx = canvas.getContext('2d')
           ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
           canvas.toBlob((blob) => {
-            if (blob) download(blob, `${baseName()}.png`)
-            else setExportError(t('mindmap.exportError'))
+            if (blob) {
+              download(blob, `${baseName()}.png`)
+              firePng()
+            } else setExportError(t('mindmap.exportError'))
           }, 'image/png')
         } catch {
           setExportError(t('mindmap.exportError'))
@@ -286,6 +293,7 @@ export default function RequirementMap() {
                 setHitIndex(0)
               }}
               aria-label={t('mindmap.searchLabel')}
+              data-ot-arama=""
               placeholder={t('mindmap.searchPlaceholder')}
               data-testid="mindmap-search"
               className="input h-8 w-52 pl-8 text-xs"
@@ -333,7 +341,7 @@ export default function RequirementMap() {
           data-testid="mindmap-export-png"
           className="btn-secondary btn-sm"
         >
-          <IconDownload size={14} /> PNG
+          <OutcomeIcon an="indir" signal={pngDone} size={14} /> PNG
         </button>
         <button
           type="button"
@@ -341,7 +349,7 @@ export default function RequirementMap() {
           data-testid="mindmap-export-svg"
           className="btn-secondary btn-sm"
         >
-          <IconDownload size={14} /> SVG
+          <OutcomeIcon an="indir" signal={svgDone} size={14} /> SVG
         </button>
       </div>
 

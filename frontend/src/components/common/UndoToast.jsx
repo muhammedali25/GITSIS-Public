@@ -1,93 +1,103 @@
 // ============================================================================
-//  UndoToast.jsx  —  Silme sonrasi ekranin alt-ortasinda beliren "Geri Al"
-//  bildirimi (snackbar). Silme sunucuda ZATEN yapilmistir; "Geri Al" restore
-//  ucunu cagirir. Ayrica sunucu hatasini ve atlanan (kilitli) kayit sayisini
-//  gosterir.
+//  UndoToast.jsx  —  Silme sonrasi "Geri Al" bildirimi. Ayri bir balon cizmez:
+//  ortak bildirimlere (ToastHost) yazar. Silme sunucuda ZATEN yapilmistir;
+//  "Geri Al" restore ucunu cagirir. Sunucu hatasi ve atlanan (kilitli) kayit
+//  sayisi ayri bildirimlerdir ve kapatilana kadar kalir. Geri alma suresi
+//  useUndoableDelete'indir: `open` kapaninca bildirim de kalkar; ustunde durulurken ya da
+//  odaktayken `onHold` ile bekletilir. Kalan süre de oradan gelir (`secondsLeft`) ve bildirime
+//  `countdown` deposuyla iletilir; bildirim yeniden kurulmadan güncellenir.
 // ============================================================================
-import { TOOL_ICONS } from './actionIcons.js'
-import { IconTrash } from './Icons.jsx'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { hierarchyErrorKey } from '../../utils/hierarchyOps.js'
+import { dismissNotice, emitNotice } from '../../utils/notify.js'
 
 export default function UndoToast({
   open,
   count = 1,
-  secondsLeft = 5,
-  total = 5,
   onUndo,
   error = null,
   errorCode = null,
   skipped = [],
   onDismiss,
+  onHold,
+  secondsLeft,
+  total = 8,
 }) {
   const { t } = useLang()
+  const uid = useId()
+  const latest = useRef({})
+  latest.current = { open, onUndo, onDismiss, onHold }
   const skippedCount = skipped?.length || 0
-  if (!open && !error && skippedCount === 0) return null
+  const key = hierarchyErrorKey(errorCode)
+  const message = error ? (key ? t(key) : error) : null
+  const [clock] = useState(() => {
+    const listeners = new Set()
+    return {
+      listeners,
+      value: undefined,
+      total,
+      get: () => clock.value,
+      subscribe: (fn) => {
+        listeners.add(fn)
+        return () => listeners.delete(fn)
+      },
+    }
+  })
 
-  const pct = Math.max(0, Math.min(100, (secondsLeft / total) * 100))
+  useLayoutEffect(() => {
+    clock.value = secondsLeft
+    clock.listeners.forEach((fn) => fn())
+  }, [clock, secondsLeft])
 
-  return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-6 z-[100] flex justify-center px-4">
-      <div className="pointer-events-auto w-full max-w-md overflow-hidden rounded-xl border border-slate-700 bg-slate-900 text-white shadow-2xl ring-1 ring-black/20 dark:border-slate-600">
-        {error && (
-          <div
-            role="alert"
-            className="flex items-start gap-2 bg-rose-600 px-4 py-2 text-sm font-semibold"
-          >
-            <span className="min-w-0 flex-1">
-              {t('bulk.undo.error', {
-                msg: hierarchyErrorKey(errorCode) ? t(hierarchyErrorKey(errorCode)) : error,
-              })}
-            </span>
-            <button onClick={onDismiss} className="shrink-0 text-xs underline">
-              {t('common.close')}
-            </button>
-          </div>
-        )}
-        {skippedCount > 0 && (
-          <div
-            role="status"
-            className="flex items-start gap-2 bg-amber-500/90 px-4 py-2 text-sm font-semibold text-slate-900"
-          >
-            <span className="min-w-0 flex-1">
-              {t('bulk.undo.skipped', { count: skippedCount })}
-            </span>
-            {!open && (
-              <button onClick={onDismiss} className="shrink-0 text-xs underline">
-                {t('common.close')}
-              </button>
-            )}
-          </div>
-        )}
-        {open && (
-          <div className="flex items-center gap-3 px-4 py-3">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-rose-500/20 text-rose-300">
-              <IconTrash size={18} />
-            </span>
-            <div className="min-w-0 flex-1">
-              <p role="status" aria-live="polite" className="text-sm font-semibold">
-                {t('bulk.undo.deleted', { count })}
-              </p>
-              <p className="text-xs text-slate-300">{t('bulk.undo.hint', { s: secondsLeft })}</p>
-            </div>
-            <button
-              onClick={onUndo}
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-white/10 px-3 py-1.5 text-sm font-bold text-white transition-colors hover:bg-white/20"
-            >
-              <TOOL_ICONS.undo size={16} /> {t('bulk.undo.btn')}
-            </button>
-          </div>
-        )}
-        {/* geri sayim cubugu */}
-        {open && (
-          <div className="h-1 w-full bg-slate-700">
-            <div
-              className="h-full bg-rose-400 transition-[width] duration-1000 ease-linear"
-              style={{ width: `${pct}%` }}
-            />
-          </div>
-        )}
-      </div>
-    </div>
-  )
+  useEffect(() => {
+    if (!open) return undefined
+    const id = `${uid}undo`
+    emitNotice(
+      'bulk.undo.deleted',
+      'success',
+      { count },
+      {
+        id,
+        check: false,
+        icon: 'cop',
+        persistent: true,
+        action: { labelKey: 'bulk.undo.btn', onClick: () => latest.current.onUndo?.() },
+        onHold: (held) => latest.current.onHold?.(held),
+        countdown: clock,
+      },
+    )
+    return () => dismissNotice(id)
+  }, [open, count, uid, clock])
+
+  useEffect(() => {
+    if (!skippedCount) return undefined
+    const id = `${uid}skipped`
+    emitNotice(
+      'bulk.undo.skipped',
+      'warning',
+      { count: skippedCount },
+      {
+        id,
+        persistent: true,
+        // Geri alma suresi surerken bu bildirimi kapatmak geri almayi dusurmez.
+        onClose: () => !latest.current.open && latest.current.onDismiss?.(),
+      },
+    )
+    return () => dismissNotice(id)
+  }, [skippedCount, uid])
+
+  useEffect(() => {
+    if (!message) return undefined
+    const id = `${uid}error`
+    emitNotice(
+      'bulk.undo.error',
+      'error',
+      { msg: message },
+      { id, persistent: true, onClose: () => latest.current.onDismiss?.() },
+    )
+    return () => dismissNotice(id)
+  }, [message, uid])
+
+  return null
 }

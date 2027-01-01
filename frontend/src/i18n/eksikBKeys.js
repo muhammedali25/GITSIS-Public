@@ -11,7 +11,7 @@ export const EKSIK_B_STRINGS = {
     'spec.toast.undo': 'Geri al',
     'spec.toast.undone': 'Geri alındı.',
     'spec.toast.removed':
-      '“{name}” dokümandan kaldırıldı. Çöp Kutusu’ndan da geri yükleyebilirsiniz.',
+      '“{name}” dokümandan kaldırıldı. Çöp kutusu’ndan da geri yükleyebilirsiniz.',
     'spec.toast.undoReason': 'Kaldırma işlemi geri alındı',
     'spec.toast.close': 'Bildirimi kapat',
     // U27: dar ekranda içindekiler, arama ve Değiştir çekmecesi ("ana hat" sözlükte baseline için yasak).
@@ -52,7 +52,7 @@ export const EKSIK_B_STRINGS = {
     'spec.sc.moveUp': 'Move the block up',
     'spec.sc.moveDown': 'Move the block down',
     'spec.sc.remove': 'Remove from document',
-    'spec.sc.add': 'Open the Add menu',
+    'spec.sc.add': 'Open the add menu',
     'spec.sc.check': 'Select or deselect the block',
     'spec.sc.search': 'Search in document',
     'spec.sc.replace': 'Replace',

@@ -69,3 +69,32 @@
     color: var(--gx-rim-ink, rgb(var(--ui-accent)));
   }
 }
+
+/* Olay simgeleri (utils/ortakAn.js): ortak temanın `.ot-an` kuralları. */
+.ot-an {
+  --ot-vurgu: rgb(var(--ui-accent));
+  --ot-tehlike-metin: rgb(var(--ui-err));
+  display: inline-grid;
+  flex: none;
+  width: var(--an-boy, 16px);
+  height: var(--an-boy, 16px);
+  vertical-align: middle;
+  pointer-events: none;
+}
+.ot-an > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.ot-an [data-p='dolu'],
+.ot-an__vurgu {
+  stroke: var(--ot-vurgu);
+}
+:is(.btn-primary, .ui-accent-fill) .ot-an :where([data-p='dolu'], .ot-an__vurgu) {
+  stroke: currentColor;
+}
+/* Düğmede süzgeç rozeti ya da nokta varsa simge ikinci işaret çizmez. */
+.ot-an--noktasiz [data-p='nokta'] {
+  display: none;
+}

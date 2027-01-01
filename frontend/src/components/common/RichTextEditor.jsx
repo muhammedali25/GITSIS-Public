@@ -1481,7 +1481,7 @@ export default function RichTextEditor({
         ? key.endsWith('Delete')
           ? en
             ? 'Use Delete Table to remove the entire table.'
-            : 'Tablonun tamamını kaldırmak için Tabloyu Sil işlemini kullanın.'
+            : 'Tablonun tamamını kaldırmak için Tabloyu sil işlemini kullanın.'
           : en
             ? 'The cell spans do not allow this action.'
             : 'Hücre yapısı bu işleme uygun değil.'

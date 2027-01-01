@@ -26,7 +26,7 @@ export default function SgdNotice({ source, manual = false }) {
       className="space-y-1 rounded-lg border border-ui-line bg-ui-surface px-3 py-2 text-[13px]"
       data-testid="sgd-summary"
     >
-      <strong>{en ? 'System Requirements Detected' : 'Sistem Gereksinim Dokümanı Tanındı'}</strong>
+      <strong>{en ? 'System requirements detected' : 'Sistem Gereksinim Dokümanı tanındı'}</strong>
       {manual ? (
         <p className="text-ui-warn">
           {en
@@ -45,7 +45,7 @@ export default function SgdNotice({ source, manual = false }) {
           {!!source.unmatchedExamples?.length && (
             <details className="text-ui-text-2">
               <summary className="cursor-pointer font-medium">
-                {en ? 'Unmatched References' : 'Eşleşmeyen Başvurular'}
+                {en ? 'Unmatched references' : 'Eşleşmeyen başvurular'}
               </summary>
               <ul className="space-y-1 py-1">
                 {source.unmatchedExamples.map(({ id, table, row, kind, reason }) => (

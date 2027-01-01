@@ -14,7 +14,7 @@ import {
   CR_STATUSES,
   listChangeRequests,
 } from '../../services/changeService.js'
-import { formatDateTime } from '../../utils/format.js'
+import { formatDateTime, formatShortDate } from '../../utils/format.js'
 import LoadError from '../common/LoadError.jsx'
 import { IconFilter, IconReset } from '../common/Icons.jsx'
 import { IconDocPen } from '../common/glyphs.jsx'
@@ -24,7 +24,6 @@ import { copyToClipboard } from '../../utils/unsavedText.js'
 import { emitNotice } from '../../utils/notify.js'
 
 const PAGE = 50
-const day = (iso) => formatDateTime(iso).split(/,? /)[0]
 const CARD = 'rounded-xl border border-ui-line bg-ui-surface shadow-e1'
 
 /** Tabloyla aynı ölçüler: başlık şeridi ve 44 px satırlar. */
@@ -136,7 +135,7 @@ export default function ChangeRequestList({
     { key: 'open', label: en ? 'Open request' : 'Talebi aç', onSelect: () => onOpen(r.id) },
     r.code && {
       key: 'copy',
-      label: en ? 'Copy Request Code' : 'Talep Kodunu Kopyala',
+      label: en ? 'Copy request code' : 'Talep kodunu kopyala',
       onSelect: async () => {
         const ok = await copyToClipboard(r.code)
         emitNotice('toast.raw', ok ? 'success' : 'error', {
@@ -375,7 +374,7 @@ export default function ChangeRequestList({
                   <td className={`${td} whitespace-nowrap tabular-nums text-ui-text-2`}>
                     {/* Saat ipucundadır: satır tek satırda kalır. */}
                     <time dateTime={r.updatedAt} title={formatDateTime(r.updatedAt)}>
-                      {day(r.updatedAt)}
+                      {formatShortDate(r.updatedAt)}
                     </time>
                   </td>
                   <td className="py-2 pr-2 align-top">

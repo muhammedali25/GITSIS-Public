@@ -43,6 +43,7 @@ import { PERMISSION_DEFS } from '../../utils/permissions.js'
 import { formatDate } from '../../utils/format.js'
 import { foldLoose } from '../../utils/search.js'
 import { windowTitle } from '../../utils/uiHeading.js'
+import SearchSelect from '../common/SearchSelect.jsx'
 
 // Kişi araması bu sayıdan uzun listelerde görünür.
 const SEARCH_FROM = 8
@@ -142,7 +143,7 @@ function OpenWorkDialog({ project, member, work, members, roleLabel, onDone, onC
           <label className="label" htmlFor="member-heir">
             {t('member.work.heir')}
           </label>
-          <select
+          <SearchSelect
             id="member-heir"
             data-testid="member-heir"
             className="input"
@@ -159,7 +160,7 @@ function OpenWorkDialog({ project, member, work, members, roleLabel, onDone, onC
                 {`${m.name || m.username} (${roleLabel(m.roleKey, m.roleName)})`}
               </option>
             ))}
-          </select>
+          </SearchSelect>
         </div>
       )}
       {byHand && <p className="mt-3 text-xs text-ui-text-2">{t('member.work.byHand')}</p>}
@@ -549,6 +550,7 @@ export function MembersPanel({ open = true, project, headingAs = 'h3' }) {
                   className="!w-56"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
+                  data-ot-arama=""
                   placeholder={t('member.searchPh')}
                   aria-label={t('member.searchPh')}
                 />

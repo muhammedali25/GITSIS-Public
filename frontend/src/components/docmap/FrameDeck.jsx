@@ -1,4 +1,4 @@
-import { motionScale } from '../../utils/motionTempo.js'
+import { motionScale, sure } from '../../utils/motionTempo.js'
 import { memo, useLayoutEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { prefersReducedMotion, subscribeMotion } from '../../utils/motion.js'
@@ -10,15 +10,15 @@ const copy = {
     fold: 'Katla',
     expand: 'Aç',
     documents: (n) => `${n} Doküman`,
-    links: (n) => `${n} İç Bağlantı`,
-    warnings: (n) => `${n} Şüpheli Bağlantı`,
+    links: (n) => `${n} iç bağlantı`,
+    warnings: (n) => `${n} şüpheli bağlantı`,
   },
   en: {
     fold: 'Collapse',
     expand: 'Expand',
     documents: (n) => `${n} Document${n === 1 ? '' : 's'}`,
-    links: (n) => `${n} Internal Link${n === 1 ? '' : 's'}`,
-    warnings: (n) => `${n} Suspect Link${n === 1 ? '' : 's'}`,
+    links: (n) => `${n} internal link${n === 1 ? '' : 's'}`,
+    warnings: (n) => `${n} suspect link${n === 1 ? '' : 's'}`,
   },
 }
 
@@ -55,7 +55,7 @@ function startMove(root, group, closing, previewFold, onDirection, onEnd) {
   }
   const tick = (now) => {
     if (done) return
-    const elapsed = last == null ? 0 : (now - last) / motionScale
+    const elapsed = last == null ? 0 : (now - last) / sure(motionScale)
     last = now
     position += closing ? elapsed : -elapsed
     if (closing ? position >= tracks.duration : position <= 0) return finish()

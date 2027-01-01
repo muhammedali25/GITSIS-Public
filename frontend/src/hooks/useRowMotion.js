@@ -11,11 +11,11 @@
 //  `data-motion` özniteliğiyle yürür (stiller styles/motion-lists.css); React bu özniteliği bilmez, silmez.
 //  Eski konumlar, DOM henüz güncellenmeden çizim aşamasında okunur (salt okuma; gerçek bir yan etki yok).
 // ============================================================================
-import { motionDuration } from '../utils/motionTempo.js'
+import { motionDuration, sure } from '../utils/motionTempo.js'
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import { springEasing } from '../components/common/ButtonMotion.js'
 import '../styles/motion-lists.css'
-import { prefersReducedMotion, subscribeMotion } from '../utils/motion.js'
+import { prefersReducedMotion, subscribeMotion, themeMs } from '../utils/motion.js'
 
 const STAGGER_ROWS = 12
 const STAGGER_STEP_MS = 18
@@ -74,10 +74,13 @@ function reorder(body, snap, cur, moves) {
     shifts.push([el, delta])
     if (shifts.length === MAX_FLIP) break
   }
+  const duration = themeMs('--ot-sure-satir', FLIP_MS)
+  const timing =
+    duration === FLIP_MS ? FLIP_TIMING : { duration, easing: 'cubic-bezier(.2,.78,.22,1)' }
   for (const [el, delta] of shifts) {
     const move = el.animate(
       [{ transform: `translateY(${delta}px)` }, { transform: 'translateY(0)' }],
-      FLIP_TIMING,
+      timing,
     )
     moves.add(move)
     move.onfinish = move.oncancel = () => moves.delete(move)
@@ -160,10 +163,13 @@ export default function useRowMotion({ bodyRef, rows, shown, enabled, grouped = 
     if (sig !== prevSig) cancelMoves(s.moves)
     if (!enabled || !body || sig === prevSig || !motionOk()) return
     const later = (fn, ms) => {
-      const id = setTimeout(() => {
-        s.timers.delete(id)
-        fn()
-      }, motionDuration(ms))
+      const id = setTimeout(
+        () => {
+          s.timers.delete(id)
+          fn()
+        },
+        sure(motionDuration(ms)),
+      )
       s.timers.add(id)
     }
     const mark = (el, mode, ms, index) => {
@@ -212,7 +218,14 @@ export default function useRowMotion({ bodyRef, rows, shown, enabled, grouped = 
       const fresh = added.filter((id) => !prevAll.has(id))
       const rest = added.filter((id) => prevAll.has(id) || fresh.length > 3)
       if (fresh.length && fresh.length <= 3)
-        fresh.forEach((id) => mark(cur.get(id), 'new', FLASH_MS))
+        // Modern'de gidilen kayıt 2,4 sn görünür (ortak-esleme.css); işaret o kadar kalır.
+        fresh.forEach((id) =>
+          mark(
+            cur.get(id),
+            'new',
+            document.documentElement.dataset.palette === 'modern' ? 1600 : FLASH_MS,
+          ),
+        )
       rest.slice(0, MAX_FADE_IN).forEach((id) => mark(cur.get(id), 'in', 400))
     }
 

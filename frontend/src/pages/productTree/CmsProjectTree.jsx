@@ -68,6 +68,7 @@ function ProjectPicker({ base, project, onPick, disabled }) {
       <input
         type="search"
         aria-label={t('cms.sourceSearch')}
+        data-ot-arama=""
         placeholder={t('cms.sourceSearch')}
         maxLength={200}
         className={field + ' w-48'}
@@ -341,6 +342,7 @@ function SourceTree({ base, sourceProjectId, value, onChange, disabled }) {
             <input
               type="search"
               aria-label={t('cms.treeSearch')}
+              data-ot-arama=""
               placeholder={t('cms.treeSearch')}
               value={query}
               className={field + ' w-48'}

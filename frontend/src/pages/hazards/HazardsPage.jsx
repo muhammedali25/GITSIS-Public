@@ -25,6 +25,7 @@ import {
   Tabs,
   tabPanelProps,
 } from '../../components/ui/index.js'
+import Menu from '../../components/ui/Menu.jsx'
 import HazardLogTable from '../../components/hazards/HazardLogTable.jsx'
 import HazardPanel from '../../components/hazards/HazardPanel.jsx'
 import HazardCreateDialog from '../../components/hazards/HazardCreateDialog.jsx'
@@ -39,6 +40,8 @@ import * as hs from '../../services/hazardService.js'
 import { classLabel, filterByCell, logQuery, safetyLevelLabel } from '../../utils/hazardUtils.js'
 import { saveBlob } from '../../utils/download.js'
 import { emitApiError } from '../../utils/notify.js'
+import OutcomeIcon from '../../components/ui/OutcomeIcon.jsx'
+import useOutcomeSignal from '../../components/ui/useOutcomeSignal.js'
 
 const VIEWS = ['log', 'matrix', 'coverage', 'fmea']
 const DEFAULT_FILTERS = {
@@ -155,12 +158,16 @@ function ProjectHazards({ onNavigate, actorId }) {
     setParam({ cell: '' })
   }
 
+  const [downloaded, fireDownloaded] = useOutcomeSignal()
   const doExport = async (format) => {
     const scope = actionScope()
     setExporting(format)
     try {
       const { blob, filename } = await hs.exportHazardLog(projectId, format, scope)
-      if (!scope.signal.aborted) saveBlob(blob, filename)
+      if (!scope.signal.aborted) {
+        saveBlob(blob, filename)
+        fireDownloaded()
+      }
     } catch (err) {
       if (!scope.signal.aborted) emitApiError(err)
     } finally {
@@ -211,22 +218,29 @@ function ProjectHazards({ onNavigate, actorId }) {
       )}
       {enabled && (
         <div className="ml-auto flex flex-wrap items-center gap-2">
-          <Button
-            size="sm"
-            onClick={() => doExport('xlsx')}
-            loading={exporting === 'xlsx'}
-            data-testid="hazard-export-xlsx"
-          >
-            {t('hz.export.xlsx')}
-          </Button>
-          <Button
-            size="sm"
-            onClick={() => doExport('docx')}
-            loading={exporting === 'docx'}
-            data-testid="hazard-export-docx"
-          >
-            {t('hz.export.docx')}
-          </Button>
+          <Menu
+            label={t('hz.export.menu')}
+            tooltip={false}
+            trigger={
+              <>
+                <OutcomeIcon an="indir" signal={downloaded} />
+                {t('hz.export.menu')}
+              </>
+            }
+            triggerClassName="btn-secondary btn-sm"
+            buttonProps={{
+              'data-testid': 'hazard-export',
+              'data-icon-only': '',
+              disabled: Boolean(exporting),
+              'aria-busy': exporting ? true : undefined,
+            }}
+            items={['xlsx', 'docx'].map((format) => ({
+              key: format,
+              label: t(`hz.export.${format}`),
+              testId: `hazard-export-${format}`,
+              onSelect: () => doExport(format),
+            }))}
+          />
           {canManage && (
             <Button
               variant="soft"

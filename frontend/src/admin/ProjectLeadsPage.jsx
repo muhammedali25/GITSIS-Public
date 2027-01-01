@@ -20,6 +20,7 @@ import { eligibleLeads } from './leadEligibility.js'
 import ReasonModal from '../components/common/ReasonModal.jsx'
 import { useConfirm } from '../hooks/useDialogs.jsx'
 import { adminArchiveProject, adminUnarchiveProject, plusErrorText } from './adminPlusService.js'
+import SearchSelect from '../components/common/SearchSelect.jsx'
 
 const notice = (key, name) => emitNotice(key, 'success', { name }, { check: true })
 
@@ -111,7 +112,7 @@ function AssignModal({ project, candidates, onClose, onAssigned }) {
             <label className="label" htmlFor="lead-user-select">
               {t('admin.leads.user')}
             </label>
-            <select
+            <SearchSelect
               id="lead-user-select"
               data-testid="lead-user-select"
               className="input"
@@ -123,7 +124,7 @@ function AssignModal({ project, candidates, onClose, onAssigned }) {
                   {u.name} (@{u.username})
                 </option>
               ))}
-            </select>
+            </SearchSelect>
             <p className="mt-1 text-xs text-ui-text-3">{t('admin.leads.userHint')}</p>
           </div>
         )}

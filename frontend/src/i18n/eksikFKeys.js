@@ -109,7 +109,7 @@ export const EKSIK_F_STRINGS = {
     'rte.clear':
       'Biçimi temizle: seçili metnin biçimini kaldırır; seçim yoksa tüm metindeki yazı tipi, boyut ve renkleri kaldırır.',
     'wr.save.tip': 'Kaydet (Ctrl+S) · Kaydet ve sonrakine geç: Ctrl+Enter',
-    'wr.cancel.tip': 'İptal (Esc)',
+    'wr.cancel.tip': 'Vazgeç (Esc)',
     'ie.sum.lead': 'Bu değişiklikle {parts}.',
     'ie.sum.items': '{n} bağlı madde etkilenir',
     'ie.sum.suspect': '{n} bağlantı şüpheli olur',

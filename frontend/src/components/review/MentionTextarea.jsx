@@ -9,6 +9,7 @@ import { LiveCommentInput } from '../spec/LiveComments.jsx'
 // ============================================================================
 import { useEffect, useId, useRef, useState } from 'react'
 import { useLang } from '../../context/LanguageContext.jsx'
+import useViewportPopup from '../../hooks/useViewportPopup.js'
 import { roleDisplayName } from '../../utils/roles.js'
 import { listMentionable } from '../../services/discussionService.js'
 
@@ -46,6 +47,7 @@ export default function MentionTextarea({
 }) {
   const { t } = useLang()
   const ref = useRef(null)
+  const list = useRef(null)
   const listId = useId()
   const [cands, setCands] = useState([])
   const [active, setActive] = useState(0)
@@ -133,6 +135,7 @@ export default function MentionTextarea({
   }
 
   const expanded = open && cands.length > 0
+  useViewportPopup(expanded, ref, list, { align: 'start' })
   return (
     <div className="relative">
       <LiveCommentInput
@@ -166,11 +169,13 @@ export default function MentionTextarea({
       />
       {expanded && (
         <ul
+          ref={list}
           id={listId}
+          style={{ width: ref.current?.offsetWidth }}
           role="listbox"
           aria-label={t('review.mention.list')}
           data-testid="mention-list"
-          className="absolute left-0 top-full z-40 mt-1 max-h-48 w-full overflow-y-auto rounded-md border border-ui-line bg-ui-surface py-1 shadow-e2"
+          className="fixed z-40 !max-h-48 overflow-y-auto rounded-md border border-ui-line bg-ui-surface py-1 shadow-e2"
         >
           {cands.map((u, i) => (
             <li

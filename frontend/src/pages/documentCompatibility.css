@@ -126,7 +126,7 @@
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  font-size: 0.875rem;
+  font-size: var(--ot-f14, 0.875rem);
   font-weight: 600;
   scroll-margin-block: 1rem 8rem;
 }
@@ -293,7 +293,7 @@
   font-weight: 400;
 }
 .dc-mapping .dc-link {
-  font-size: 1rem;
+  font-size: var(--ot-f16, 1rem);
   background: rgb(var(--ui-accent-soft));
 }
 .dc-confirm label {

@@ -5,10 +5,10 @@
 // ============================================================================
 export const DOC_MAP_STRINGS = {
   tr: {
-    'dmap.view.map': 'Doküman Haritası',
+    'dmap.view.map': 'Doküman haritası',
     'dmap.canvas.label': 'Doküman haritası',
     'dmap.canvas.help':
-      'Blokları sürükleyin veya ok tuşlarıyla birer adım taşıyın (Shift ile dört adım). Shift veya Ctrl ile tıklayarak seçime ekleyin. Ctrl+A tümünü seçer. Enter dokümanı açar, L bağlantı başlatır, Shift+F10 menüyü açar, Esc iptal eder. Ctrl+Z geri alır, Ctrl+Y yineler, Ctrl+F arar, F tam ekranı, ? kısayolları açar. Boş alanda sol tuşla sürükleyerek seçin. Tekerlekle veya orta tuşla sürükleyerek kaydırın. Ctrl+tekerlek ile yakınlaştırın.',
+      'Blokları sürükleyin veya ok tuşlarıyla birer adım taşıyın (Shift ile dört adım). Shift veya Ctrl ile tıklayarak seçime ekleyin. Ctrl+A tümünü seçer. Enter dokümanı açar, L bağlantı başlatır, Shift+F10 menüyü açar, Esc vazgeçer. Ctrl+Z geri alır, Ctrl+Y yineler, Ctrl+F arar, F tam ekranı, ? kısayolları açar. Boş alanda sol tuşla sürükleyerek seçin. Tekerlekle veya orta tuşla sürükleyerek kaydırın. Ctrl+tekerlek ile yakınlaştırın.',
     'dmap.canvas.helpRead':
       'Enter dokümanı açar. Boş alanda sürükleyerek seçin. Tekerlekle kaydırın, Ctrl + tekerlekle yakınlaştırın. Ctrl + F aramayı açar, F tam ekran yapar, soru işareti kısayolları gösterir.',
     'dmap.loading': 'Doküman haritası yükleniyor…',
@@ -70,7 +70,7 @@ export const DOC_MAP_STRINGS = {
     'dmap.toolbar.label': 'Harita araçları',
     'dmap.toolbar.zoomIn': 'Yakınlaştır',
     'dmap.toolbar.zoomOut': 'Uzaklaştır',
-    'dmap.toolbar.zoomReset': 'Gerçek Boyut (%100)',
+    'dmap.toolbar.zoomReset': 'Gerçek boyut (%100)',
     'dmap.toolbar.fit': 'Tümünü göster',
     'dmap.toolbar.arrange': 'Otomatik düzenle',
     'dmap.arrange.done': 'Bloklar yeniden düzenlendi.',
@@ -100,9 +100,9 @@ export const DOC_MAP_STRINGS = {
     'dmap.live.deleted': 'Bağlantı silindi: {from} → {to}.',
     'dmap.live.updated': 'Bağlantı türü değişti: {kind}.',
     'dmap.pickTarget':
-      'Hedef dokümana tıklayın veya ok tuşlarıyla seçip Enter’a basın. Esc ile iptal edin.',
+      'Hedef dokümana tıklayın veya ok tuşlarıyla seçip Enter’a basın. Esc ile vazgeçin.',
     'dmap.live.linkStart':
-      '{from} için hedefi ok tuşlarıyla veya Tab ile seçin. Enter ile bağlantıyı kurun, Esc ile iptal edin.',
+      '{from} için hedefi ok tuşlarıyla veya Tab ile seçin. Enter ile bağlantıyı kurun, Esc ile vazgeçin.',
     'dmap.live.candidate': '{title}: {state}',
     'dmap.live.candidateOk': 'bağlanabilir',
     'dmap.live.cancel': 'Bağlantı kurma iptal edildi.',
@@ -187,7 +187,7 @@ export const DOC_MAP_STRINGS = {
     'dmap.dup.default': '{title} (kopya)',
     'dmap.dup.links': 'Dokümanın bağlantılarını da kopyala',
     'dmap.dup.confirm': 'Çoğalt',
-    'dmap.dup.cancel': 'İptal',
+    'dmap.dup.cancel': 'Vazgeç',
     'dmap.dup.done': 'Doküman çoğaltıldı.',
     'dmap.dup.required': 'Ad boş olamaz.',
     'dmap.dup.err.DOCUMENT_TOO_LARGE':
@@ -231,11 +231,11 @@ export const DOC_MAP_STRINGS = {
     'dmap.sc.menuKeys': 'Sağ tık · Shift + F10 · uzun bas',
     'dmap.sc.full': 'Tam ekran',
     'dmap.sc.help': 'Bu liste',
-    'dmap.sc.esc': 'İptal / seçimi kaldır',
+    'dmap.sc.esc': 'Vazgeç / seçimi kaldır',
     'dmap.zoom.label': 'Yakınlaştırma',
   },
   en: {
-    'dmap.view.map': 'Document Map',
+    'dmap.view.map': 'Document map',
     'dmap.canvas.label': 'Document map',
     'dmap.canvas.help':
       'Drag blocks to move them; arrow keys move the selection one step (four with Shift). Shift or Ctrl + click adds to the selection, Ctrl + A selects all. Enter opens the document, L starts linking, Shift + F10 opens the context menu, Escape cancels. Ctrl + Z undoes, Ctrl + Y redoes, Ctrl + F opens search, F toggles full screen, the question mark shows the shortcuts. Drag empty space to select. Scroll or middle-drag to pan. Ctrl + wheel zooms.',
@@ -298,7 +298,7 @@ export const DOC_MAP_STRINGS = {
     'dmap.toolbar.label': 'Map tools',
     'dmap.toolbar.zoomIn': 'Zoom in',
     'dmap.toolbar.zoomOut': 'Zoom out',
-    'dmap.toolbar.zoomReset': 'Actual Size (100%)',
+    'dmap.toolbar.zoomReset': 'Actual size (100%)',
     'dmap.toolbar.fit': 'Show all',
     'dmap.toolbar.arrange': 'Arrange automatically',
     'dmap.arrange.done': 'Blocks were rearranged.',
@@ -311,7 +311,7 @@ export const DOC_MAP_STRINGS = {
     'dmap.edge.suspect': '{n} suspect item links',
     'dmap.pop.title': 'Document link',
     'dmap.pop.kind': 'Link type',
-    'dmap.pop.workbench': 'Open in Link workbench',
+    'dmap.pop.workbench': 'Open in link workbench',
     'dmap.pop.note': 'Note',
     'dmap.pop.notePlaceholder': 'A short note about this link (optional)',
     'dmap.pop.delete': 'Delete link',

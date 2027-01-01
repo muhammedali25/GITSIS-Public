@@ -5,6 +5,7 @@
 // ============================================================================
 import { useEffect, useId, useState } from 'react'
 import Modal from './Modal.jsx'
+import { SecretInput } from '../ui/Field.jsx'
 import { explicitSubmit } from '../ui/explicitSubmit.js'
 import { useLang } from '../../context/LanguageContext.jsx'
 
@@ -26,6 +27,7 @@ export default function SignatureModal({
 }) {
   const { t } = useLang()
   const formId = useId()
+  const passwordId = useId()
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -110,18 +112,20 @@ export default function SignatureModal({
           </div>
         </dl>
         {extra}
-        <label className="block text-sm font-medium text-slate-700 dark:text-slate-200">
-          {t('signature.password')}
-          <input
-            type="password"
+        <div className="text-sm font-medium text-slate-700 dark:text-slate-200">
+          <label className="mb-1 block" htmlFor={passwordId}>
+            {t('signature.password')}
+          </label>
+          <SecretInput
+            id={passwordId}
             autoComplete="current-password"
             data-modal-initial-focus=""
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             data-testid="signature-password"
-            className="input mt-1 w-full"
+            className="input w-full"
           />
-        </label>
+        </div>
         {error && (
           <p
             role="alert"

@@ -24,7 +24,7 @@ export const UI_POLISH_STRINGS = {
       'Birden çok doküman seçmek için Shift veya Ctrl ile tıklayın, boş alanda sol tuşla sürükleyin ya da Ctrl+A’ya basın. Seçimi sürükleyerek veya ok tuşlarıyla taşıyın. Dokümanın işlemleri sağ tık menüsündedir. Boş alana sağ tıklayıp “Not ekle” veya “Çerçeve çiz”i seçin. Haritayı “…” menüsünden SVG veya PNG olarak indirin. Geri alma, yineleme ve “Haritada bul” araç çubuğundadır.',
     'help.card.account.title': 'Hesap ve görünüm',
     'help.card.account.body':
-      'Sağ üstteki kullanıcı menüsünden “Hesabım”ı açın. “Parola” bölümünde parolanızı değiştirir, “Görünüm” bölümünde yazı boyutunu ve tablo yoğunluğunu seçersiniz. Görünüm bu tarayıcıda saklanır. Dil üst çubuktaki TR / EN düğmesiyle, açık / koyu tema güneş / ay düğmesiyle değişir. Dar ekranda ikisi de kullanıcı menüsündedir.',
+      'Sağ üstteki kullanıcı menüsünden “Hesabım”ı açın. “Parola” bölümünde parolanızı değiştirir, “Dil ve erişilebilirlik” bölümünde yazı boyutunu ve yoğunluğu seçersiniz. Bu seçimler bu tarayıcıda saklanır. Dil üst çubuktaki TR / EN düğmesiyle, açık / koyu tema güneş / ay düğmesiyle değişir. Dar ekranda ikisi de kullanıcı menüsündedir.',
   },
   en: {
     'proj.card.moreFor': 'More actions for "{name}"',
@@ -48,6 +48,6 @@ export const UI_POLISH_STRINGS = {
       'To select several documents, click with Shift or Ctrl, drag on an empty spot or press Ctrl+A. Move the selection by dragging or with the arrow keys. The actions for a document are in its right-click menu. Right-click an empty spot and choose “Add note” or “Draw frame”. Download the map as SVG or PNG from the “…” menu. Undo, redo and “Find on map” are on the toolbar.',
     'help.card.account.title': 'Account and appearance',
     'help.card.account.body':
-      'Open “My account” from the user menu at the top right. Change your password under “Password”, and choose the font size and table density under “Appearance”. Appearance is saved in this browser. Switch the language with the TR / EN button in the top bar and the light / dark theme with the sun / moon button. On narrow screens both are in the user menu.',
+      'Open “My account” from the user menu at the top right. Change your password under “Password”, and choose the font size and density under “Language and accessibility”. These choices are saved in this browser. Switch the language with the TR / EN button in the top bar and the light / dark theme with the sun / moon button. On narrow screens both are in the user menu.',
   },
 }

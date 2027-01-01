@@ -9,16 +9,16 @@ import {
 export const permissionTasks = [
   ['Görüntüleme', 'Viewing', ['read']],
   [
-    'Oluşturma / İçe Aktarma',
+    'Oluşturma / İçe aktarma',
     'Creation / Import',
     ['add_requirement', 'add_test', 'ingest_document'],
   ],
   ['Düzenleme', 'Editing', ['write']],
   ['Onaylama', 'Approval', ['approve']],
-  ['Doküman Yönetimi', 'Document Management', ['manage_documents', 'manage_fields']],
+  ['Doküman yönetimi', 'Document management', ['manage_documents', 'manage_fields']],
   ['Konfigürasyon', 'Configuration', ['manage_baselines', 'manage_data_model']],
   ['Silme', 'Deletion', ['delete']],
-  ['Proje Yönetimi', 'Project Management', ['manage_projects', 'manage_change_requests']],
+  ['Proje yönetimi', 'Project management', ['manage_projects', 'manage_change_requests']],
 ]
 const byTask = permissionTasks.map(([tr, en, keys]) => ({
   tr,

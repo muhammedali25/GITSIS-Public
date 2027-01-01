@@ -9,21 +9,21 @@ export const SIMPLE_NAV_STRINGS = {
     // Sol menü
     'sn.ws.docs': 'Dokümanlar',
     'sn.ws.work': 'İşlerim',
-    'sn.ws.outputs': 'Aktarım ve Kayıtlar',
-    'sn.ws.expert': 'Uzman Ekranlar',
+    'sn.ws.outputs': 'Aktarım ve kayıtlar',
+    'sn.ws.expert': 'Uzman ekranlar',
     'sn.nav.files': 'Dosya kütüphanesi',
     'sn.nav.work': 'İşlerim',
-    'sn.nav.outputs': 'Dışa Aktar',
+    'sn.nav.outputs': 'Dışa aktar',
     'sn.nav.templates': 'Şablonlar',
     'sn.nav.reviews': 'Gözden geçirmeler',
     'sn.work.sub': 'Sizden beklenen gözden geçirme, karar, onay ve imzalar.',
     'sn.work.assignedNone': 'Size atanmış gereksinim ya da test yok.',
     'sn.work.allClear': 'Şu an sizden beklenen bir iş yok.',
-    'page.outputs.title': 'Dışa Aktar',
+    'page.outputs.title': 'Dışa aktar',
     'page.outputs.sub': 'Müşteriye ve kuruma giden dokümanlar ve matrisler',
 
     // Çıktılar sayfası
-    'sn.out.title': 'Dışa Aktar',
+    'sn.out.title': 'Dışa aktar',
     'sn.out.sub': 'Müşteriye ve kuruma giden her şey buradan alınır.',
     'sn.out.open': 'Aç',
     'sn.out.docs.title': 'Dokümanlar',
@@ -31,7 +31,7 @@ export const SIMPLE_NAV_STRINGS = {
       'Serbest dokümanları özgün Word veya Excel biçiminde indirebilirsiniz. Diğer dokümanlar için Word ve Excel tablosu seçeneklerini kullanın.',
     'sn.out.docs.empty': 'Henüz doküman yok',
     'sn.out.docs.emptyHint': 'Çıktı almak için önce doküman haritasında bir doküman oluşturun.',
-    'sn.out.docs.toChain': 'Doküman Haritası’na git',
+    'sn.out.docs.toChain': 'Doküman haritası’na git',
     'sn.out.docs.version': 'sürüm {v}',
     'sn.out.docs.word': 'Word',
     'sn.out.docs.wordOf': '{code} dokümanını Word olarak indir',
@@ -72,9 +72,9 @@ export const SIMPLE_NAV_STRINGS = {
       'Aradığınız gereksinim henüz bir dokümana yerleştirilmemiş ya da bu listede görünmüyor. Dokümansız maddeler aşağıdadır.',
 
     // Proje ayarları
-    'sn.set.tab.doctypes': 'Doküman Türleri ve Şablonlar',
-    'sn.set.tab.approval': 'Onay ve İmza',
-    'sn.set.tab.modules': 'Uzman Modüller',
+    'sn.set.tab.doctypes': 'Doküman türleri ve şablonlar',
+    'sn.set.tab.approval': 'Onay ve imza',
+    'sn.set.tab.modules': 'Uzman modüller',
     'sn.mod.title': 'Uzman modüller',
     'sn.mod.desc':
       'Günlük işte gerekmeyen ekranlar kapalı gelir. Açtığınız ekranın sol menüdeki yeri burada yazar. Kapatınca ekran gizlenir, verisi silinmez.',
@@ -134,20 +134,20 @@ export const SIMPLE_NAV_STRINGS = {
     'sn.mod.ai.desc':
       'Yüzen yardımcı düğmesi, yapay zekâ ile doküman analizi ve soru sorma. Yerel model kurulu değilse çalışmaz.',
     'sn.mod.place': 'Sol menüde: {group} › {page}',
-    'sn.mod.placeSettings': 'Proje Ayarları › {tab}',
+    'sn.mod.placeSettings': 'Proje ayarları › {tab}',
     'sn.mod.go': 'Sayfaya git',
     'sn.mod.goSettings': 'Ayarına git',
     'sn.mod.engineering.name': 'Mühendislik ekranları',
     'sn.mod.engineering.desc':
-      'Arayüz yönetimi, V-Model rehberi ve test sayıları. Ürün Ağacı bu ayardan bağımsızdır.',
+      'Arayüz yönetimi, V-Model rehberi ve test sayıları. Ürün ağacı bu ayardan bağımsızdır.',
   },
   en: {
     'sn.ws.docs': 'Documents',
-    'sn.ws.work': 'My Work',
-    'sn.ws.outputs': 'Transfers and Records',
-    'sn.ws.expert': 'Expert Screens',
+    'sn.ws.work': 'My work',
+    'sn.ws.outputs': 'Transfers and records',
+    'sn.ws.expert': 'Expert screens',
     'sn.nav.files': 'File library',
-    'sn.nav.work': 'My Work',
+    'sn.nav.work': 'My work',
     'sn.nav.outputs': 'Export',
     'sn.nav.templates': 'Templates',
     'sn.nav.reviews': 'Reviews',
@@ -202,9 +202,9 @@ export const SIMPLE_NAV_STRINGS = {
     'sn.unfiled.focusMissing':
       'The requirement you are looking for is not placed in a document yet or is not visible in this list. Unfiled items are below.',
 
-    'sn.set.tab.doctypes': 'Document Types and Templates',
-    'sn.set.tab.approval': 'Approval and Signature',
-    'sn.set.tab.modules': 'Expert Modules',
+    'sn.set.tab.doctypes': 'Document types and templates',
+    'sn.set.tab.approval': 'Approval and signature',
+    'sn.set.tab.modules': 'Expert modules',
     'sn.mod.title': 'Expert modules',
     'sn.mod.desc':
       'Screens that daily work does not need start switched off. When you switch one on, its place in the left menu is shown here. Switching it off hides the screen without deleting data.',
@@ -262,11 +262,11 @@ export const SIMPLE_NAV_STRINGS = {
     'sn.mod.ai.desc':
       'Floating assistant button, AI document analysis and asking questions. Does not work unless a local model is installed.',
     'sn.mod.place': 'In the left menu: {group} › {page}',
-    'sn.mod.placeSettings': 'Project Settings › {tab}',
+    'sn.mod.placeSettings': 'Project settings › {tab}',
     'sn.mod.go': 'Go to page',
     'sn.mod.goSettings': 'Go to setting',
     'sn.mod.engineering.name': 'Engineering screens',
     'sn.mod.engineering.desc':
-      'Interface management, V-Model guide and test counts. Product Tree remains available independently.',
+      'Interface management, V-Model guide and test counts. Product tree remains available independently.',
   },
 }

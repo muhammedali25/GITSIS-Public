@@ -101,9 +101,9 @@ export default function DocumentCompatibilityRehearsal({ preview }) {
   const unmatched = rows.length - matched
   const unit = headingsOnly ? (en ? 'Headings' : 'Başlıklar') : en ? 'Items' : 'Maddeler'
   const show = en ? 'Show matches' : 'Eşleşmeyi göster'
-  const previous = en ? 'Previous layout' : 'Önceki Düzen'
-  const untitled = en ? 'Untitled heading' : 'Adsız Başlık'
-  const currentLabel = headingsOnly ? unit : en ? 'No parent heading' : 'Üst Başlık Yok'
+  const previous = en ? 'Previous layout' : 'Önceki düzen'
+  const untitled = en ? 'Untitled heading' : 'Adsız başlık'
+  const currentLabel = headingsOnly ? unit : en ? 'No parent heading' : 'Üst başlık yok'
   const group = (row) => (template ? targets.get(row.sectionKey) : sources.get(row.headingId))
 
   return (
@@ -116,7 +116,7 @@ export default function DocumentCompatibilityRehearsal({ preview }) {
       <div className="dc-between">
         <div>
           <h3 id={id} className="font-bold">
-            {en ? 'Template rehearsal' : 'Şablon Provası'}
+            {en ? 'Template rehearsal' : 'Şablon provası'}
           </h3>
           <p role="status" aria-atomic="true" className="text-xs text-ui-text-2">
             {template
@@ -191,7 +191,7 @@ export default function DocumentCompatibilityRehearsal({ preview }) {
             disabled={start + PAGE_SIZE >= rows.length}
             onClick={() => setPage(page + 1)}
           >
-            {en ? 'Next page' : 'Sonraki Sayfa'}
+            {en ? 'Next page' : 'Sonraki sayfa'}
           </Button>
         </div>
       )}

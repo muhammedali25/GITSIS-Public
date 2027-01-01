@@ -1,6 +1,8 @@
 import React from 'react'
 import ReactDOM from 'react-dom/client'
 import { BrowserRouter } from 'react-router-dom'
+// Animasyon hızı motoru ilk hareketten önce kurulur.
+import './utils/ortakHiz.js'
 import App from './App.jsx'
 
 import AppProvider from './context/AccessScopedAppProvider.jsx'
@@ -42,56 +44,43 @@ import './styles/presentation.css'
 import './styles/preference-controls.css'
 import './styles/button-motion.css'
 import './styles/action-scenes.css'
+import './styles/ortak-tema/olcu.css'
+import './styles/ortak-esleme.css'
 import ModernPreferences from './components/common/ModernPreferences.jsx'
 import './components/common/ButtonMotion.js'
+import './utils/formErrorFocus.js'
 import { initMotion } from './utils/motion.js'
+import { installShortcutHints } from './utils/shortcutHint.js'
 import { installPopstateGuard } from './utils/unsavedChanges.js'
 import { suppressBrowserMenu } from './components/ui/actionContext.js'
 
 // Geri/ileri tusu kaydedilmemis degisiklik uyarisini atlamasin (router'dan ONCE kurulur).
 installPopstateGuard()
 const releaseMotion = initMotion()
+const releaseHints = installShortcutHints()
 const releaseMenu = suppressBrowserMenu(window)
 if (import.meta.hot) {
   import.meta.hot.dispose(releaseMotion)
+  import.meta.hot.dispose(releaseHints)
   import.meta.hot.dispose(releaseMenu)
 }
-
-if (import.meta.env.VITE_GITSIS_DEMO === 'true' && document.documentElement.dataset.motionTarget) {
-  import('./utils/motionTarget.js').then(({ showTarget }) =>
-    showTarget(document.documentElement.dataset.motionTarget),
-  )
-}
-
-// Only the private, example-data entry point can request the motion guide.
-const Guide =
-  import.meta.env.VITE_GITSIS_DEMO === 'true' &&
-  document.documentElement.hasAttribute('data-motion-guide')
-    ? React.lazy(() => import('./components/common/MotionGuide.jsx'))
-    : null
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
     <BrowserRouter>
       <LanguageProvider>
         <ErrorBoundary>
-          {Guide ? (
-            <React.Suspense fallback={<div role="status">Hareketler yükleniyor…</div>}>
-              <Guide />
-            </React.Suspense>
-          ) : (
-            <ResetGate>
-              <AuthProvider>
-                <LanguageSync />
-                <ModernPreferences />
-                <ProjectProvider>
-                  <AppProvider>
-                    <App />
-                  </AppProvider>
-                </ProjectProvider>
-              </AuthProvider>
-            </ResetGate>
-          )}
+          <ResetGate>
+            <AuthProvider>
+              <LanguageSync />
+              <ModernPreferences />
+              <ProjectProvider>
+                <AppProvider>
+                  <App />
+                </AppProvider>
+              </ProjectProvider>
+            </AuthProvider>
+          </ResetGate>
         </ErrorBoundary>
       </LanguageProvider>
     </BrowserRouter>

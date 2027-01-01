@@ -10,6 +10,7 @@ import { useApp } from '../../context/AppContext.jsx'
 import { hasTranslation } from '../../i18n/translate.js'
 import { useDataWritten } from '../../utils/dataEvents.js'
 import { StackedBar, LineChart } from './charts.jsx'
+import { ChartSkeleton } from './chartParts.jsx'
 import { formatMetric, metricLabelKey } from './metricLabels.js'
 
 const VERDICT_COLOR = {
@@ -70,7 +71,12 @@ export default function WidgetView({ widget, data, onNavigate }) {
       </p>
     )
   if (widget.type === 'myWork') return <MyWork link={data?.link} onNavigate={onNavigate} />
-  if (!data) return <p className="text-[12px] text-ui-text-3">{t('app.loading')}</p>
+  if (!data)
+    return ['trend', 'distribution'].includes(widget.type) ? (
+      <ChartSkeleton className="h-32" />
+    ) : (
+      <p className="text-[12px] text-ui-text-3">{t('app.loading')}</p>
+    )
   if (data.unavailable)
     return (
       <p className="text-[13px] text-ui-text-3" data-testid="widget-unavailable">
@@ -136,7 +142,7 @@ export default function WidgetView({ widget, data, onNavigate }) {
             <span className="font-mono text-xs font-semibold">
               {r.code || r.from || r.entityId}
             </span>
-            <span className="min-w-0 flex-1 truncate">
+            <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
               {r.title || (r.to ? `→ ${r.to}` : r.version ? `v${r.version}` : '')}
             </span>
             {(r.status || r.severity) && (

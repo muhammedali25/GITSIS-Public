@@ -49,7 +49,11 @@ const entries = [
   ['verification', 'Doğrulama', 'Verification'],
   ['target', 'Hedef', 'Target'],
   ['targetUnset', 'Hedef tanımlı değil', 'No target set'],
-  ['now', 'Güncel durum', 'Current status'],
+  [
+    'nowNote',
+    'Takvim ve etkinlik dışındaki bölümler güncel durumu gösterir.',
+    'Sections other than the calendar and activity show the current status.',
+  ],
   ['unknown', 'Veri yok', 'Unavailable'],
   ['documents', 'Doküman durumları', 'Document status'],
   ['draft', 'Taslak', 'Draft'],

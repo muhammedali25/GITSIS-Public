@@ -5,7 +5,7 @@ export const CREATION_DIALOG_STRINGS = {
     'creation.projectName': 'Proje adı',
     'creation.prefix': 'Kod öneki',
     'creation.prefixHelp':
-      'Gereksinim, test ve sözlük kodları bu önekle başlar. Proje Ayarları’nda öneki yalnızca yeni kayıtlar için değiştirebilir veya mevcut kodları da numaralarını koruyarak yeni öneke taşıyabilirsiniz.',
+      'Gereksinim, test ve sözlük kodları bu önekle başlar. Proje ayarları’nda öneki yalnızca yeni kayıtlar için değiştirebilir veya mevcut kodları da numaralarını koruyarak yeni öneke taşıyabilirsiniz.',
     'creation.example': 'Örnek',
     'creation.document': 'Yeni doküman',
     'creation.documentName': 'Doküman adı',

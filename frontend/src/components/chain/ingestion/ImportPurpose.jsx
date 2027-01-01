@@ -412,7 +412,7 @@ export default function ImportPurpose({
 const contracts = [
   ['contractName', 'Sözleşme adı', 'Contract name', 300],
   ['contractNumber', 'Sözleşme no', 'Contract number', 100],
-  ['cdrl', 'SDİL / Çıktı No', 'CDRL / Deliverable no.', 100],
+  ['cdrl', 'SDİL / Çıktı no', 'CDRL / Deliverable no.', 100],
 ]
 
 export function ContractFields({ values, onChange }) {

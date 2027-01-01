@@ -19,6 +19,7 @@
 //  kişi listede kalır ve çıkarılabilir.
 // ============================================================================
 import { IconClose, IconChevron } from './Icons.jsx'
+import SearchSelect from './SearchSelect.jsx'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { personnelName } from '../../utils/format.js'
 
@@ -100,7 +101,7 @@ export default function AssigneePicker({
       )}
 
       {!disabled && (
-        <select
+        <SearchSelect
           className="input"
           // Kontrollu ama kalici degeri olmayan kutu: secim ANINDA listeye
           // eklenir, kutu tekrar "kisi ekle"ye doner.
@@ -118,7 +119,7 @@ export default function AssigneePicker({
               {personnelName(p)}
             </option>
           ))}
-        </select>
+        </SearchSelect>
       )}
     </div>
   )

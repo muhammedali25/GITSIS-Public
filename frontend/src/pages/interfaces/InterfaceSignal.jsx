@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { sure } from '../../utils/motionTempo.js'
 import { IconArrowRight } from '../../components/common/Icons.jsx'
 import { prefersReducedMotion } from '../../utils/motion.js'
 import './interfaceMotion.css'
@@ -65,7 +66,7 @@ function play(root, withImpact, viewport = root?.parentElement, onEnd) {
     }
     onEnd?.()
   }
-  const timer = setTimeout(clear, withImpact ? 1360 : 900)
+  const timer = setTimeout(clear, sure(withImpact ? 1360 : 900))
   return clear
 }
 

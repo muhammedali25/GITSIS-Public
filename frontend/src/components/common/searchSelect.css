@@ -1,0 +1,58 @@
+/* Aranabilir seçim (SearchSelect.jsx). Yalnız Modern temada çizilir. */
+.gx-search-select-value {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+.gx-search-list {
+  position: fixed;
+  inset: auto;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 4px;
+  overflow: auto;
+  border: 1px solid var(--gx-frame);
+  border-radius: var(--ot-kose);
+  background: var(--gx-float);
+  color: rgb(var(--ui-text));
+  box-shadow: var(--gx-reflection), var(--gx-overlay-shadow);
+  -webkit-backdrop-filter: var(--ui-pop-filter);
+  backdrop-filter: var(--ui-pop-filter);
+  font-size: 0.8125rem;
+  font-weight: 400;
+  text-align: start;
+  z-index: 80;
+  /* useViewportPopup görünür alanın tamamını verir; liste yine de kısa kalır. */
+  max-height: min(18rem, 60vh) !important;
+}
+.gx-search-list > [role] {
+  flex: none;
+  padding: 6px 8px;
+  border-radius: var(--ot-kose-ic);
+  overflow-wrap: anywhere;
+}
+.gx-search-list > [role='option'] {
+  cursor: pointer;
+}
+.gx-search-list > [role='option'][aria-selected='true'],
+.gx-search-list > [role='option']:hover {
+  background: rgb(var(--ui-accent-soft));
+  color: rgb(var(--ui-accent-soft-fg));
+}
+.gx-search-list > [data-current] {
+  font-weight: 600;
+}
+.gx-search-list > [aria-disabled='true'] {
+  opacity: 0.45;
+  cursor: default;
+}
+.gx-search-list > [role='status'] {
+  color: rgb(var(--ui-text-2));
+}

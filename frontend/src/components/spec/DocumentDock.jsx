@@ -13,6 +13,7 @@ import {
 import { createPortal } from 'react-dom'
 import { motionLimited, subscribeMotion } from '../../utils/motion.js'
 import { useLang } from '../../context/LanguageContext.jsx'
+import useViewportPopup from '../../hooks/useViewportPopup.js'
 import usePopupDismiss from '../../hooks/usePopupDismiss.js'
 import MapContextMenu from '../docmap/MapContextMenu.jsx'
 import { isMenuKey } from '../ui/actionContext.js'
@@ -46,7 +47,7 @@ const labels = {
     close: 'Close document',
     restore: 'Restore document',
     dock: 'Minimized documents',
-    pin: 'Pin to Front',
+    pin: 'Pin to front',
     unpin: 'Unpin',
     more: 'More minimized documents',
     order: 'Arrange shelf',
@@ -409,6 +410,7 @@ function MoreDocuments({ entries, limit, previewOwner, onRestore, onPin, onMove,
     if (refocus) trigger.current?.focus({ preventScroll: true })
   }
   usePopupDismiss(open, trigger, panel, dismiss)
+  useViewportPopup(open, trigger, panel, { gap: 8 })
   useLayoutEffect(() => {
     if (!open) return
     const target =
@@ -470,7 +472,7 @@ function MoreDocuments({ entries, limit, previewOwner, onRestore, onPin, onMove,
           role="dialog"
           aria-label={label}
           data-testid="doc-dock-popup"
-          className="gx-shelf-list pointer-events-auto absolute bottom-full right-0 z-10 mb-2 max-w-full rounded-xl border border-ui-line bg-ui-surface p-1 shadow-e3 motion-safe:animate-fade-in"
+          className="gx-shelf-list pointer-events-auto fixed z-10 overflow-y-auto rounded-xl border border-ui-line bg-ui-surface p-1 shadow-e3 motion-safe:animate-fade-in"
           onKeyDown={moveFocus}
         >
           <p className="px-2 py-1.5 text-xs font-semibold text-ui-text-2">

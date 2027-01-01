@@ -120,9 +120,6 @@
     /* Eriyen tepe katmanları; renkleri ve kontrastı DESIGN_SYSTEM.md'dedir. */
     --ui-ambient: url('../assets/tepeler-acik.svg');
     --ui-scrim: rgb(20 22 40 / 0.26);
-    --ui-r-shell: 1.5rem;
-    --ui-r-menu: 1.125rem;
-    --ui-r-menu-item: 0.75rem;
     --ui-spring: cubic-bezier(0.3, 1.35, 0.5, 1);
     --ui-spring-soft: cubic-bezier(0.25, 1.1, 0.4, 1);
   }
@@ -506,7 +503,7 @@
     background: transparent;
     border: none;
     padding-inline: 0.625rem;
-    border-radius: 0.6875rem;
+    border-radius: var(--ot-kose-ic);
   }
   [data-palette='modern'] .gx-topbar > .gx-project-switch .leading-tight {
     line-height: 0.875rem;
@@ -726,7 +723,7 @@
   }
   [data-palette='modern'] .gx-rail :is(.gx-rail-button, .gx-rail-action, .gx-rail-toggle),
   [data-palette='modern'] .gx-rail .gx-rail-cursor {
-    border-radius: 0.625rem;
+    border-radius: var(--ot-kose-ic);
   }
   [data-palette='modern'] .gx-rail .gx-rail-cursor {
     background: var(--ui-glass-pill);
@@ -774,6 +771,7 @@
       [role='option'],
       [role='switch'],
       .gx-rail-button,
+      .pt-knob,
       [data-icon-only],
       .h-6.w-6,
       .h-7.w-7,
@@ -781,7 +779,7 @@
       .h-9.w-9,
       .h-10.w-10
     ) {
-    border-radius: 0.6875rem;
+    border-radius: var(--ot-kose-ic);
   }
   /* Simge düğmesi her yerde tam dairedir; yanında sayı taşıyıp genişleyen hap olur. */
   [data-palette='modern']
@@ -952,7 +950,7 @@
   html[data-palette='modern'][data-palette='modern'][data-palette='modern']
     :is(button, a, summary, [role='button'], [role='tab'], [role='radio']):focus-visible {
     outline: 2px solid rgb(var(--ui-focus));
-    outline-offset: 2px;
+    outline-offset: 1px;
   }
   html[data-palette='modern'][data-palette='modern'][data-palette='modern']
     .gx-topbar
@@ -1187,7 +1185,7 @@
     --ui-glass-a2: 1;
   }
   [data-palette='modern'] [role='menu'] {
-    padding: 0.375rem;
+    padding: var(--ot-bosluk-yasli);
     border-radius: var(--ui-r-menu);
   }
   [data-palette='modern'] [role='menu'] [role^='menuitem'] {
@@ -1273,7 +1271,7 @@
   /* Harita ile ürün ağacının yakınlaştırma grubu ve küçük haritası araç kapsülüyle aynı camdır. */
   [data-palette='modern'] :is(.gx-map-zoom, .gx-map-mini, .gx-map-actions) {
     border: 0;
-    border-radius: 1.125rem;
+    border-radius: var(--ot-kose);
     padding: 0;
     background: rgb(var(--ui-glass-tint) / var(--ui-glass-shell));
     box-shadow: var(--ui-glass-rim), var(--ui-glass-lift);
@@ -1298,7 +1296,7 @@
     --ui-glass-shell: var(--gx-tint, 0.5);
     position: relative;
     border: 0;
-    border-radius: 1.125rem;
+    border-radius: var(--ot-kose);
     background: rgb(var(--ui-glass-tint) / var(--ui-glass-shell));
     box-shadow: var(--ui-glass-rim), var(--ui-glass-lift);
     -webkit-backdrop-filter: blur(2px) var(--ui-glass-tone);
@@ -1308,7 +1306,7 @@
     background-image: linear-gradient(var(--ui-glass-chip), var(--ui-glass-chip));
   }
   html[data-palette='modern'] [data-shelf-id]:not(.gx-shelf-list-item) button {
-    border-radius: 0.875rem;
+    border-radius: var(--ot-kose-ic);
   }
 
   /*
@@ -1498,7 +1496,7 @@
   /* İpucu: küçük cam kapsül (utils/glassTips.js ve ui/Tooltip.jsx). */
   html[data-palette='modern'] [role='tooltip'] {
     padding: 0.3125rem 0.625rem;
-    border-radius: 0.75rem;
+    border-radius: var(--ot-kose-ic);
     color: rgb(var(--ui-text));
     font-size: 0.75rem;
     -webkit-backdrop-filter: var(--ui-pop-filter);
@@ -1563,7 +1561,7 @@
     --ui-accent: var(--ui-glass-ink-accent);
     --ui-accent-soft-fg: var(--ui-glass-ink-accent);
     border: 0;
-    border-radius: 0.875rem;
+    border-radius: var(--ot-kose-ic);
     padding-block: 0;
     background: none;
     box-shadow: none;
@@ -1683,7 +1681,7 @@
   }
   [data-palette='modern'] .dm-deck:is([data-folded], [data-gathering]) .dm-fold-button,
   [data-palette='modern'] .dm-deck[data-stacked]::before {
-    border-radius: 1.125rem;
+    border-radius: var(--ot-kose);
   }
   [data-palette='modern'] .dm-deck[data-receiving] .dm-deck-face.dm-deck-face {
     scale: 1.07;
@@ -1752,7 +1750,7 @@
   [data-palette='modern'] :is([data-testid='doc-readonly-note'], [data-testid='doc-notice']) {
     margin: 0 0.75rem 0.5rem;
     border: 0;
-    border-radius: 1rem;
+    border-radius: var(--ot-kose-ic);
     padding: 0.4375rem 0.875rem;
     box-shadow: inset 0 0 0 1px rgb(var(--ui-line));
   }
@@ -1771,7 +1769,7 @@
     background: none;
     box-shadow: none;
     font-size: 0.8125rem;
-    font-weight: 550;
+    font-weight: var(--ot-w550, 550);
     text-align: start;
   }
   [data-palette='modern'][data-palette]
@@ -1919,7 +1917,7 @@
       height: calc(100% - 0.5rem);
       margin-left: 0.75rem;
       overflow: hidden;
-      border-radius: 1.375rem;
+      border-radius: var(--ot-kose);
       box-shadow: var(--ui-glass-lift);
     }
   }
@@ -1969,7 +1967,8 @@
     [data-icon-only]
     > :not(
       svg,
-      .oa11-printer,
+      .ot-yazici,
+      .ot-an,
       .gx-work-tab-line,
       [data-tab-indicator],
       .gx-work-count,
@@ -2012,7 +2011,13 @@
     flex: none;
     margin: 0;
   }
-  [data-palette='modern'] [data-icon-only] > svg ~ svg {
+  [data-palette='modern'] [data-icon-only] > .ot-an {
+    width: 1.0625rem;
+    height: 1.0625rem;
+    margin: 0;
+  }
+  [data-palette='modern'] [data-icon-only] > svg ~ svg,
+  [data-palette='modern'] [data-icon-only] > .ot-an ~ svg {
     display: none;
   }
   [data-palette='modern'] [data-icon-only]:has(> :is(.gx-work-count, [data-testid$='count'])) {
@@ -2567,7 +2572,7 @@
   }
   [data-palette='modern'] .gx-admin > .gx-admin-rail {
     margin: var(--gx-gap) var(--gx-gap) 0;
-    border-radius: 1.5rem;
+    border-radius: var(--ot-kose);
   }
   @media (min-width: 768px) {
     [data-palette='modern'] .gx-admin {

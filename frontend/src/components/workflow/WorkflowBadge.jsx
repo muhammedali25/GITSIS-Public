@@ -16,6 +16,7 @@ export default function WorkflowBadge({ state, className = '', ...rest }) {
       data-testid="workflow-badge"
       data-state={state.key}
       data-category={cat}
+      data-durum={isHexColor(state.color) ? undefined : ''}
       className={className}
       {...rest}
     >

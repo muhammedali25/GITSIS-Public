@@ -1,5 +1,4 @@
 import { usePreview } from './ActionScenes.jsx'
-import MotionSamples from './MotionSamples.jsx'
 import { Segments } from './ButtonMotions.jsx'
 import { motionDuration } from '../../utils/motionTempo.js'
 import { retryGlass } from '../../utils/refraction.js'
@@ -54,7 +53,7 @@ const sliders = [
   ],
 ]
 
-function ThemeCard({ active, modern = false, axis = false, text, onSelect, samplePattern, dark }) {
+function ThemeCard({ active, modern = false, text, onSelect, samplePattern, dark }) {
   return (
     <button
       type="button"
@@ -62,7 +61,6 @@ function ThemeCard({ active, modern = false, axis = false, text, onSelect, sampl
       onClick={onSelect}
       className="gp-family"
       data-modern={modern}
-      data-axis={axis}
     >
       <span
         className="gp-scene"
@@ -122,6 +120,9 @@ function Movement({ en }) {
   const limited = useSyncExternalStore(subscribeMotion, motionLimited, () => true)
   const system = useMediaQuery('(prefers-reduced-motion: reduce)')
   const [preview, setPreview] = useState(0)
+  const [speed, setSpeed] = useUiPref('motionSpeed')
+  const speedId = useId()
+  const speedText = speed === 100 ? (en ? 'Normal' : 'Olağan') : en ? speed + '%' : '%' + speed
   return (
     <section
       className="gp-section gp-motion"
@@ -132,7 +133,7 @@ function Movement({ en }) {
       <strong>{en ? 'Animations' : 'Animasyonlar'}</strong>
       <div className="gp-line gp-motion-line">
         <div>
-          <b>{en ? 'Opening and completion animations' : 'Açılış ve Tamamlama Animasyonları'}</b>
+          <b>{en ? 'Opening and completion animations' : 'Açılış ve tamamlama animasyonları'}</b>
           <p>
             {system
               ? en
@@ -155,6 +156,24 @@ function Movement({ en }) {
           <span />
         </button>
       </div>
+      <div className="gp-range">
+        <label htmlFor={speedId}>{en ? 'Animation speed' : 'Animasyon hızı'}</label>
+        <output aria-hidden="true" htmlFor={speedId}>
+          {speedText}
+        </output>
+        <input
+          id={speedId}
+          style={{ '--glass-level': (speed - 50) / 1.5 + '%' }}
+          type="range"
+          min="50"
+          max="200"
+          step="25"
+          value={speed}
+          aria-valuetext={speedText}
+          disabled={system || limited}
+          onChange={(e) => setSpeed(e.currentTarget.valueAsNumber)}
+        />
+      </div>
       <div className="gp-samples">
         <div className="gp-sample">
           <span
@@ -170,19 +189,19 @@ function Movement({ en }) {
             disabled={system || limited}
             onClick={() => setPreview((x) => Math.abs(x) + 1)}
           >
-            {en ? 'Preview opening' : 'Açılışı Önizle'}
+            {en ? 'Preview opening' : 'Açılışı önizle'}
           </button>
         </div>
         <div className="gp-sample gp-sample-chart">
           <div className="gp-line">
-            <b>{en ? 'Chart motion' : 'Grafik Hareketi'}</b>
+            <b>{en ? 'Chart motion' : 'Grafik hareketi'}</b>
             <button
               type="button"
               className="gp-quiet"
               disabled={system || limited}
               onClick={() => setPreview((x) => -Math.abs(x) - 1)}
             >
-              {en ? 'Play chart' : 'Grafiği Oynat'}
+              {en ? 'Play chart' : 'Grafiği oynat'}
             </button>
           </div>
           <div className="gp-demo-charts">
@@ -207,7 +226,6 @@ function Movement({ en }) {
           </div>
         </div>
       </div>
-      <MotionSamples en={en} />
     </section>
   )
 }
@@ -454,21 +472,17 @@ export default function PaletteControl({ onClose }) {
   )
   const [section, setSection] = useState('theme')
   const targets = [
-    [
-      'theme',
-      en ? 'Theme' : 'Tema',
-      'classic modern axis koyu açık sistem dark light klasik eksen',
-    ],
+    ['theme', en ? 'Theme' : 'Tema', 'classic modern koyu açık sistem dark light klasik'],
     ...(modern
       ? [
-          ['pattern', en ? 'Modern background' : 'Modern Arka Plan', PATTERNS.flat().join(' ')],
-          ['glass', en ? 'Glass effect' : 'Cam Efekti', sliders.flat().join(' ')],
+          ['pattern', en ? 'Modern background' : 'Modern arka plan', PATTERNS.flat().join(' ')],
+          ['glass', en ? 'Glass effect' : 'Cam efekti', sliders.flat().join(' ')],
         ]
       : []),
     [
       'motion',
       en ? 'Animations' : 'Animasyonlar',
-      'hareket grafik motion düğme hareketlerini dene önizleme button animations',
+      'hareket grafik motion önizleme hız animasyon yavaş hızlı speed',
     ],
   ]
   const pick = (key) => {
@@ -527,12 +541,6 @@ export default function PaletteControl({ onClose }) {
             onSelect={() => setPalette('classic')}
           />
           <ThemeCard
-            text={en ? 'Axis' : 'Eksen'}
-            active={family === 'axis'}
-            axis
-            onSelect={() => setPalette('axis')}
-          />
-          <ThemeCard
             text="Modern"
             active={modern}
             modern
@@ -553,7 +561,7 @@ export default function PaletteControl({ onClose }) {
           >
             <div className="gp-line">
               <div>
-                <strong>{en ? 'Modern background' : 'Modern Arka Plan'}</strong>
+                <strong>{en ? 'Modern background' : 'Modern arka plan'}</strong>
                 <p>
                   {en
                     ? 'Light on the left, dark on the right. The pattern follows the selected mode.'

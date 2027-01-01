@@ -150,7 +150,74 @@ function settlePalette() {
   for (const effect of paint) effect.finish()
 }
 
+let swap
+
+/** Gece / gündüz geçişi sürerken `ready` sözü; mercek aynı karede başlasın diye. */
+export const themeSwap = () => swap
+
+// Modern gece / gündüz: sayfanın tamamı düğmedeki mercekle aynı 1800 ms ve eğriyle geçer
+// (motion-feedback.css data-ot-gece). Animasyon hızı ayarı bunu değiştirmez. İlk basış, tuş ya da
+// kaydırma geçişi hemen tamamlar; basış altındaki öğeye iletilir, yazarken odak yerinde kalır.
+export function swapTheme(apply) {
+  swap?.skipTransition()
+  const root = document.documentElement
+  if (
+    !document.startViewTransition ||
+    root.dataset.palette !== 'modern' ||
+    !canMove() ||
+    transition
+  )
+    return apply()
+  root.dataset.otGece = ''
+  let view
+  try {
+    view = swap = document.startViewTransition(() => {
+      flushSync(apply)
+      settlePalette()
+    })
+  } catch {
+    delete root.dataset.otGece
+    return apply()
+  }
+  const events = ['pointerdown', 'keydown', 'wheel']
+  const options = { capture: true, passive: false }
+  // Geçiş sırasında basış <html>'e düşer.
+  const finish = (event) => {
+    if (event.type === 'pointerdown' && event.target === root) event.preventDefault()
+    view.skipTransition()
+  }
+  const forward = (event) => {
+    if (event.target !== root || !event.isTrusted) return
+    const hit = document.elementFromPoint(event.clientX, event.clientY)
+    if (!hit || hit === root) return
+    const target =
+      hit.closest('input, select, textarea, button, a, [tabindex], [contenteditable="true"]') || hit
+    target.focus?.({ preventScroll: true })
+    target.click?.()
+  }
+  view.ready.then(
+    () => {
+      for (const type of events) document.addEventListener(type, finish, options)
+      document.addEventListener('click', forward, true)
+    },
+    () => {},
+  )
+  const unsubscribe = interruptOnMotionChange(() => view.skipTransition())
+  const end = () => {
+    unsubscribe()
+    for (const type of events) document.removeEventListener(type, finish, options)
+    // Geçişi kesen basışın tıklaması geçiş bittikten sonra gelir.
+    setTimeout(() => document.removeEventListener('click', forward, true), 600)
+    if (swap !== view) return
+    swap = undefined
+    delete root.dataset.otGece
+  }
+  view.finished.then(end, end)
+}
+
 export function revealTheme(event, apply) {
+  // Modern'de geçişi swapTheme yapar (useColorMode); iki görünüm geçişi üst üste binmez.
+  if (document.documentElement.dataset.palette === 'modern') return apply()
   if (!document.startViewTransition || !canMove()) return apply()
   if (transition) {
     transition.skipTransition()

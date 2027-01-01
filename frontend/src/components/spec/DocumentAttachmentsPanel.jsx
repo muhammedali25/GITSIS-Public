@@ -26,6 +26,7 @@ import {
 import { specDocumentPath } from '../../utils/routes.js'
 import { corruptText, packageState } from '../../utils/corruptFile.js'
 import { libraryFile } from '../../utils/libraryFile.js'
+import SearchSelect from '../common/SearchSelect.jsx'
 
 export default function DocumentAttachmentsPanel(props) {
   if (!props.open || !props.projectId || !props.doc?.id) return null
@@ -187,6 +188,7 @@ function Panel({
       a.download = row.fileName
       a.click()
       URL.revokeObjectURL(a.href)
+      return true
     } catch (e) {
       setPreview(null)
       setError(fileError(t, e))
@@ -255,7 +257,7 @@ function Panel({
               <fieldset disabled={busy} className="space-y-3 rounded-lg border border-ui-line p-3">
                 <label className="block">
                   {t('fileIntent.library')}
-                  <select
+                  <SearchSelect
                     className="input mt-1 w-full"
                     value={fileId}
                     onChange={(e) => {
@@ -271,7 +273,7 @@ function Panel({
                         {libraryFile(f, t).fileName}
                       </option>
                     ))}
-                  </select>
+                  </SearchSelect>
                 </label>
                 {canUpload && (
                   <label

@@ -3,13 +3,13 @@ export function personalSections(t) {
     [
       'appearance',
       t('account.appearance.title'),
-      'tema arka plan desen açık koyu sistem renk bulanıklık köşe kırılması cam saydamlığı kenar keskinliği modern klasik eksen animasyon yazı boyutu yoğunluk okuma theme background glass font size density',
+      'tema arka plan desen açık koyu sistem renk bulanıklık köşe kırılması cam saydamlığı kenar keskinliği modern klasik eksen animasyon theme background glass',
     ],
     ['profile', t('account.nav'), 'ad kullanıcı adı profil hesap sürüm profile version'],
     [
       'accessibility',
       t('account.accessibility'),
-      'dil Türkçe İngilizce hareket erişilebilirlik language motion accessibility',
+      'dil Türkçe İngilizce hareket erişilebilirlik yazı boyutu yoğunluk okuma language motion accessibility reading font size density',
     ],
     ['shortcuts', t('account.shortcuts'), 'klavye tuş kısayol keyboard shortcuts'],
   ]

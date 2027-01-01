@@ -16,7 +16,7 @@ export const roundTripSelectKeys = {
     'rtSelect.confirm.mode.apply':
       'Seçili değişiklikler normal güncelleme yolundan doğrudan uygulanır; kilitli ya da engelli satır atlanır ve raporlanır.',
     'rtSelect.confirm.ok': 'Onayla ve içe al',
-    'rtSelect.confirm.cancel': 'İptal',
+    'rtSelect.confirm.cancel': 'Vazgeç',
     'rtSelect.planChanged':
       'Plan değişti: dosya ya da kayıtlar kuru çalıştırmadan sonra değişmiş. Hiçbir şey yazılmadı. Kuru çalıştırmayı yenileyin ve seçimi yeniden yapın.',
     'rtSelect.planChanged.refresh': 'Kuru çalıştırmayı yenile',

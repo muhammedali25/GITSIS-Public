@@ -5,6 +5,8 @@ import { Badge, Button } from '../../components/ui/index.js'
 import { clearanceDisplay } from '../../utils/clearance.js'
 import { formatDateTime } from '../../utils/format.js'
 import { formatBytes } from '../../utils/formatBytes.js'
+import OutcomeIcon from '../../components/ui/OutcomeIcon.jsx'
+import useOutcomeSignal from '../../components/ui/useOutcomeSignal.js'
 
 export { formatBytes }
 
@@ -159,12 +161,14 @@ export function BaselineCards({ baselines = [] }) {
 export function FileTable({ files = [] }) {
   const { text, lang } = useAuditText()
   const [copy, setCopy] = useState(null)
+  const [copied, fireCopied] = useOutcomeSignal()
   if (!files.length) return null
 
   async function copyHash(file) {
     try {
       await navigator.clipboard.writeText(file.sha256)
       setCopy({ path: file.path, ok: true })
+      fireCopied()
     } catch {
       setCopy({ path: file.path, ok: false })
     }
@@ -194,6 +198,11 @@ export function FileTable({ files = [] }) {
                 <code className="block max-w-64 break-all text-xs">{file.sha256 || '—'}</code>
                 {file.sha256 && (
                   <Button size="sm" variant="ghost" onClick={() => copyHash(file)}>
+                    <OutcomeIcon
+                      an="kopya"
+                      signal={copy?.path === file.path ? copied : null}
+                      size={14}
+                    />
                     {text('copy')}
                   </Button>
                 )}

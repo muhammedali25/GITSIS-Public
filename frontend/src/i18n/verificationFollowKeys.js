@@ -102,7 +102,7 @@ export const VERIFICATION_FOLLOW_STRINGS = {
     'vf.readOnly': 'Read-only',
     'vf.loading': 'Reading verification evidence…',
     'vf.error': 'The verification follow-up could not be read.',
-    'vf.retry': 'Retry',
+    'vf.retry': 'Try again',
     'vf.close': 'Close follow-up',
     'vf.summary': '{code} · version {version} · planned method: {method}',
     'vf.summary.counts': 'Evidence status: {counts}.',

@@ -118,7 +118,7 @@ const ROWS = [
   ],
   [
     'wf.err.WORKFLOW_STATE_CHANGED',
-    'Öğenin durumu ya da tanım siz bakarken değişti; yenilendi, tekrar deneyin.',
+    'Öğenin durumu ya da tanım siz bakarken değişti; yenilendi, yeniden deneyin.',
     'The item state or the definition changed meanwhile; it was refreshed, try again.',
   ],
   [
@@ -210,8 +210,8 @@ const ROWS = [
   ['wf.notif.type.workflow_transition', 'Durum değişti', 'State changed'],
 
   // --- Proje ayarları › Yaşam döngüsü -----------------------------------------------------
-  ['nav2.set.tab.lifecycle', 'Yaşam Döngüsü', 'Lifecycle'],
-  ['nav2.set.tab.quality', 'Yazım Kalitesi', 'Writing Quality'],
+  ['nav2.set.tab.lifecycle', 'Yaşam döngüsü', 'Lifecycle'],
+  ['nav2.set.tab.quality', 'Yazım kalitesi', 'Writing quality'],
   ['wf.version', 'Tanım sürümü', 'Definition version'],
   [
     'wf.readonly',
@@ -264,7 +264,7 @@ const ROWS = [
   ],
   [
     'wf.edit.versionConflict',
-    'Tanım başka biri tarafından değiştirildi; kaydedilmedi. İptal edip yeniden açın.',
+    'Tanım başka biri tarafından değiştirildi; kaydedilmedi. Vazgeçip yeniden açın.',
     'The definition was changed by someone else; nothing was saved. Cancel and open it again.',
   ],
   ['wf.edit.general', 'Genel', 'General'],
@@ -490,23 +490,23 @@ const ROWS = [
   // --- Toplu yollar: Değişiklik Talebi ve engellenen satırlar (13 §14.1) ----------------------------
   [
     'p7.reason.CHANGE_REQUEST_REQUIRED',
-    'İmzalı baseline içinde: onaylı bir Değişiklik Talebi gerekir.',
-    'Inside a signed baseline: an approved Change Request is required.',
+    'İmzalı baseline içinde: onaylı bir değişiklik talebi gerekir.',
+    'Inside a signed baseline: an approved change request is required.',
   ],
   [
     'p7.reason.CHANGE_REQUEST_SCOPE',
-    'Seçilen Değişiklik Talebinin kapsamında değil.',
-    'Outside the scope of the selected Change Request.',
+    'Seçilen değişiklik talebinin kapsamında değil.',
+    'Outside the scope of the selected change request.',
   ],
   [
     'p7.reason.CHANGE_REQUEST_NOT_IMPLEMENTABLE',
-    'Seçilen Değişiklik Talebi uygulanabilir durumda değil.',
-    'The selected Change Request is not implementable.',
+    'Seçilen değişiklik talebi uygulanabilir durumda değil.',
+    'The selected change request is not implementable.',
   ],
   [
     'p7.reason.CHANGE_REQUEST_NOT_FOUND',
-    'Seçilen Değişiklik Talebi bulunamadı.',
-    'The selected Change Request was not found.',
+    'Seçilen değişiklik talebi bulunamadı.',
+    'The selected change request was not found.',
   ],
   [
     'p7.reason.WORKFLOW_LOCKED',
@@ -515,7 +515,7 @@ const ROWS = [
   ],
   ['p7.blocked.APPROVAL_LOCKED', 'onaylı / kilitli', 'approved / locked'],
   ['p7.blocked.ITEM_LOCKED', 'başkası düzenliyor', 'being edited by someone'],
-  ['p7.blocked.CHANGE_REQUEST_REQUIRED', 'Değişiklik Talebi gerekli', 'Change Request required'],
+  ['p7.blocked.CHANGE_REQUEST_REQUIRED', 'Değişiklik talebi gerekli', 'Change request required'],
   [
     'p7.blocked.APPROVAL_LOCKED.hint',
     'Onaylı kayıt güncellenmez; önce Proje Yürütücüsü kilidi açmalıdır.',
@@ -528,23 +528,23 @@ const ROWS = [
   ],
   [
     'p7.blocked.CHANGE_REQUEST_REQUIRED.hint',
-    'İmzalı baseline içindeki kayıt: "Mevcut gereksinimleri dosyadan güncelle" ile onaylı bir Değişiklik Talebi seçerek uygulayın.',
-    'Record inside a signed baseline: apply it with "Update existing requirements from a file", choosing an approved Change Request.',
+    'İmzalı baseline içindeki kayıt: "Mevcut gereksinimleri dosyadan güncelle" ile onaylı bir değişiklik talebi seçerek uygulayın.',
+    'Record inside a signed baseline: apply it with "Update existing requirements from a file", choosing an approved change request.',
   ],
   [
     'p7.blocked.note',
-    '{n} satır güncellenmeyecek: onaylı, başkasında kilitli ya da Değişiklik Talebi gerektiriyor. Engellenen satır asla zorlanmaz.',
-    '{n} rows will not be updated: approved, locked by someone else or in need of a Change Request. A blocked row is never forced.',
+    '{n} satır güncellenmeyecek: onaylı, başkasında kilitli ya da değişiklik talebi gerektiriyor. Engellenen satır asla zorlanmaz.',
+    '{n} rows will not be updated: approved, locked by someone else or in need of a change request. A blocked row is never forced.',
   ],
   [
     'p7.skipped.title',
-    '{n} kayıt güncellenmedi (kilitli ya da Değişiklik Talebi gerekli).',
-    '{n} records were not updated (locked or in need of a Change Request).',
+    '{n} kayıt güncellenmedi (kilitli ya da değişiklik talebi gerekli).',
+    '{n} records were not updated (locked or in need of a change request).',
   ],
   [
     'p7.skipped.hint',
-    'Bu kayıtları değiştirmek için "Mevcut gereksinimleri dosyadan güncelle" akışında onaylı bir Değişiklik Talebi seçin.',
-    'To change these records, pick an approved Change Request in the "Update existing requirements from a file" flow.',
+    'Bu kayıtları değiştirmek için "Mevcut gereksinimleri dosyadan güncelle" akışında onaylı bir değişiklik talebi seçin.',
+    'To change these records, pick an approved change request in the "Update existing requirements from a file" flow.',
   ],
   ['p7.skipped.more', '… ve {n} kayıt daha.', '… and {n} more records.'],
   // --- Adım 10 ikinci dilim (Ek A): belge yaşam döngüsü, durum kuralları, otomasyon, toplu geçiş -------

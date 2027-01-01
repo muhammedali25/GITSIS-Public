@@ -523,6 +523,7 @@ export function documentMapRouter() {
           ownerId: true,
           euroOfficeFormat: true,
           cloudUrl: true,
+          clearanceLevel: true,
         },
       });
       const truncated = docs.length > DOC_LIST_MAX;
@@ -612,6 +613,7 @@ export function documentMapRouter() {
             versionLabel: revisions.get(d.id)?.versionLabel ?? d.versionLabel,
             ...milestones.get(d.id),
             status: d.status,
+            clearanceLevel: d.clearanceLevel,
             typeKey: d.typeKey,
             typeName: t?.name ?? null,
             authoringPurpose: t?.authoringPurpose ?? null,

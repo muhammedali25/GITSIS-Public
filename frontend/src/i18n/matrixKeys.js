@@ -7,11 +7,11 @@
 
 export const MATRIX_STRINGS = {
   tr: {
-    'matrix.title': 'Bağlantı Tablosu',
+    'matrix.title': 'Bağlantı tablosu',
     'matrix.share': 'Görünüm bağlantısını kopyala',
     'matrix.share.done':
       'Bağlantı kopyalandı. Sütunlar ve süzgeçler korunur. Güncel veriler erişim iznine göre gösterilir.',
-    'matrix.share.error': 'Bağlantı kopyalanamadı. Doküman listesini yenileyip tekrar deneyin.',
+    'matrix.share.error': 'Bağlantı kopyalanamadı. Doküman listesini yenileyip yeniden deneyin.',
     'address.unavailable': 'Bu sayfa bulunamadı. Adres yanlış olabilir veya erişim izniniz yok.',
     'address.projects': 'Projelerime dön',
     'address.retry': 'Yeniden dene',
@@ -151,7 +151,7 @@ export const MATRIX_STRINGS = {
     'matrix.export.down': '{name} sütununu aşağı taşı',
     'matrix.err.MATRIX_BAD_SELECTION':
       'Güncel görünümden 1–5000 satır seçin. Görünüm değiştiyse yenileyin.',
-    'matrix.export.cancel': 'İptal',
+    'matrix.export.cancel': 'Vazgeç',
     'matrix.export.none': 'Dosyaya girecek en az bir sütun seçin.',
 
     'matrix.err.generic': 'Tablo yüklenemedi.',
@@ -185,7 +185,7 @@ export const MATRIX_STRINGS = {
     'matrix.docLost.drop': 'Kapsamdan çıkar',
   },
   en: {
-    'matrix.title': 'Link Table',
+    'matrix.title': 'Link table',
     'matrix.share': 'Copy link to view',
     'matrix.share.done':
       'Link copied with columns and filters. Current data follows each viewer’s access rights.',
@@ -193,7 +193,7 @@ export const MATRIX_STRINGS = {
     'address.unavailable':
       'This page was not found. The address may be wrong or you may not have access.',
     'address.projects': 'Back to projects',
-    'address.retry': 'Retry',
+    'address.retry': 'Try again',
     'address.loading': 'Opening link…',
     'matrix.loading': 'Loading the table…',
     'matrix.empty': 'No rows match this selection',

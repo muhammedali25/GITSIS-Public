@@ -54,6 +54,11 @@ import { useConfirm } from '../hooks/useDialogs.jsx'
 import '../styles/admin-shell.css'
 import '../styles/motion-shell.css'
 import { windowTitle } from '../utils/uiHeading.js'
+import { formatPercent } from '../utils/percent.js'
+import Meter from '../components/ui/Meter.jsx'
+import OutcomeIcon from '../components/ui/OutcomeIcon.jsx'
+import { useSettledSignal } from '../components/ui/useOutcomeSignal.js'
+import { useThemeTraits } from '../utils/themeTraits.js'
 
 // Veri modeli (madde tipleri / bağ kuralları) her yeni projede genel sistem mühendisliği modelidir;
 // önek listesi bu modelden gelir. Profil artık kullanıcıya sorulmaz ve gönderilmez.
@@ -219,6 +224,7 @@ function CreateModal({ open, onClose }) {
               if (!prefixTouched.current) setCodePrefix('')
             }}
             placeholder={t('proj.namePh')}
+            maxLength={200}
             aria-invalid={invalidField === 'proj-name'}
             aria-describedby={invalidField === 'proj-name' ? 'proj-name-error' : undefined}
             required
@@ -459,6 +465,8 @@ function ProjectPicker({ auth }) {
   )
   const visibleLocked = locked.filter((p) => p.archived === showArchived && matches(p))
   const refreshing = loading || catalog.loading
+  const [refreshed, armRefresh] = useSettledSignal(refreshing ? null : !catalog.failed)
+  const { glyphs } = useThemeTraits()
   // Projeler gelince sayfa zıplamasın diye kilitli olanlar ilk listeyle birlikte belirir. Sonraki
   // yenilemede kalırlar: yoksa açık talep penceresi kapanır, yazılan gerekçe silinirdi.
   const listed = useRef(false)
@@ -509,7 +517,7 @@ function ProjectPicker({ auth }) {
       },
       canManageProjects && {
         key: 'clone',
-        label: lang === 'en' ? 'Copy Project' : 'Projeyi Kopyala',
+        label: lang === 'en' ? 'Copy project' : 'Projeyi kopyala',
         icon: <IconCopy size={14} />,
         onSelect: () => handleClone(p),
         testId: `project-clone-${p.id}`,
@@ -618,8 +626,15 @@ function ProjectPicker({ auth }) {
               </button>
             </Segments>
           )}
-          <Button onClick={catalog.refresh} loading={refreshing} data-icon-only="">
-            <BAR_ICONS.refresh size={16} />
+          <Button
+            onClick={() => {
+              armRefresh()
+              catalog.refresh()
+            }}
+            loading={refreshing}
+            data-icon-only=""
+          >
+            {glyphs && <OutcomeIcon an="yenile" signal={refreshed} />}
             {lang === 'en' ? 'Refresh projects' : 'Projeleri yenile'}
           </Button>
         </div>
@@ -795,21 +810,14 @@ function ProjectPicker({ auth }) {
                       >
                         <div className="flex items-center justify-between tabular-nums">
                           <span>{t('proj.verified')}</span>
-                          <span>%{p.verifiedPercent}</span>
+                          <span>{formatPercent(p.verifiedPercent)}</span>
                         </div>
-                        <div
+                        <Meter
                           role="progressbar"
-                          aria-label={t('proj.verified')}
-                          aria-valuemin={0}
-                          aria-valuemax={100}
-                          aria-valuenow={p.verifiedPercent}
-                          className="h-1 overflow-hidden rounded-full bg-ui-line"
-                        >
-                          <div
-                            className="h-full rounded-full bg-ui-accent"
-                            style={{ width: `${p.verifiedPercent}%` }}
-                          />
-                        </div>
+                          label={t('proj.verified')}
+                          value={p.verifiedPercent}
+                          className="h-1 bg-ui-line"
+                        />
                       </div>
                     )}
                     {(work[p.id] > 0 || visit) && (
@@ -863,7 +871,7 @@ function ProjectPicker({ auth }) {
           <AdminNote tone="err" role="alert">
             {lang === 'en'
               ? 'Could not load other projects. Refresh the project list to try again.'
-              : 'Diğer projeler yüklenemedi. Tekrar denemek için proje listesini yenileyin.'}
+              : 'Diğer projeler yüklenemedi. Yeniden denemek için proje listesini yenileyin.'}
           </AdminNote>
         )}
         <ProjectAccessCards

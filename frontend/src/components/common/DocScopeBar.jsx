@@ -10,6 +10,7 @@ import Tooltip from '../ui/Tooltip.jsx'
 import { projectPath } from '../../utils/routes.js'
 import { tableToDocLink, writeDocView } from '../../utils/docTable.js'
 import { useInRouterContext, useNavigate } from 'react-router-dom'
+import SearchSelect from './SearchSelect.jsx'
 
 function Inner({ scope, selectedId, projectId }) {
   const { t } = useLang()
@@ -28,7 +29,7 @@ function Inner({ scope, selectedId, projectId }) {
       <label className="flex items-center gap-1.5 text-xs text-ui-text-3">
         <span>{t('nav2.view.docFilter')}</span>
         <Tooltip label={selected && `${selected.code} — ${selected.title}`}>
-          <select
+          <SearchSelect
             value={scope.active ? scope.docParam : ''}
             onChange={(e) => scope.setDoc(e.target.value)}
             data-testid="doc-scope-select"
@@ -40,7 +41,7 @@ function Inner({ scope, selectedId, projectId }) {
                 {d.code} — {d.title}
               </option>
             ))}
-          </select>
+          </SearchSelect>
         </Tooltip>
       </label>
       {scope.active && (

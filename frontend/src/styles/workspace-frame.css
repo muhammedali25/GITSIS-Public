@@ -22,7 +22,7 @@
         box-sizing: border-box;
         height: max(36px, var(--tool));
         min-height: 0;
-        border-radius: 20px;
+        border-radius: var(--ot-kose);
         flex-wrap: nowrap;
       }
       & > .gx-bar-actions {
@@ -72,13 +72,13 @@
       & .gx-brand-project .leading-tight {
         margin-left: 0;
         font-size: 13px;
-        font-weight: 650;
+        font-weight: var(--ot-w650, 650);
         line-height: 16px;
       }
       & .gx-brand-project .leading-tight > :first-child {
         font-size: 13px;
         line-height: 16px;
-        font-weight: 650;
+        font-weight: var(--ot-w650, 650);
       }
       & .gx-bar-crumbs {
         order: -1;
@@ -121,7 +121,7 @@
       }
     }
     & .gx-rail-slot .gx-rail {
-      border-radius: 24px;
+      border-radius: var(--ot-kose);
       box-sizing: border-box;
       & .gx-rail-scroll {
         padding: 0;
@@ -134,7 +134,7 @@
         --rail-caption-display: block;
         --rail-divider: 0px;
         gap: 6px;
-        padding: 8px;
+        padding: var(--ot-bosluk-yasli);
       }
       & .gx-rail-section:first-child .gx-rail-rows {
         margin-top: -1px;
@@ -181,7 +181,7 @@
         display: flex;
         gap: 11px;
         justify-content: flex-start;
-        border-radius: 10px;
+        border-radius: var(--ot-kose-ic);
         font-size: 0.8125rem;
         line-height: 1.125rem;
         font-weight: 600;
@@ -206,7 +206,7 @@
         line-height: 1.125rem;
       }
       & .gx-rail-track .gx-rail-cursor {
-        border-radius: 10px;
+        border-radius: var(--ot-kose-ic);
       }
       & .gx-rail-track .gx-rail-cursor::before,
       & .gx-rail-button .gx-rail-marker {
@@ -507,7 +507,7 @@
         min-width: 0;
         font-size: 0.8125rem;
         line-height: 1.125rem;
-        font-weight: 550;
+        font-weight: var(--ot-w550, 550);
         color: rgb(var(--ui-text-2));
         & > svg {
           width: 12px;
@@ -668,13 +668,13 @@
         padding: 16px;
         border: 1px solid var(--gx-frame, var(--gp-line));
         border-radius: 16px;
-        font-size: 0.875rem;
+        font-size: var(--ot-f14, 0.875rem);
         line-height: 1.25rem;
         min-width: 0;
         & :is(h2, strong) {
-          font-size: 1rem;
+          font-size: var(--ot-f16h, 1rem);
           line-height: 1.25rem;
-          font-weight: 650;
+          font-weight: var(--ot-w650, 650);
         }
         & p {
           font-size: 0.8125rem;
@@ -716,7 +716,7 @@
       & .gp-settings .gp-families {
         margin-top: 12px;
         gap: 12px;
-        grid-template-columns: repeat(3, minmax(0, 1fr));
+        grid-template-columns: repeat(2, minmax(0, 1fr));
       }
       & .gp-settings .gp-families .gp-family {
         display: grid;
@@ -858,9 +858,9 @@
         border-radius: 50%;
         flex: none;
         background: rgb(var(--ui-accent) / 0.17);
-        font-size: 1rem;
+        font-size: var(--ot-f16, 1rem);
         line-height: 1.25rem;
-        font-weight: 650;
+        font-weight: var(--ot-w650, 650);
       }
       & .gx-identity div {
         flex: 1 1 140px;
@@ -868,9 +868,9 @@
       }
       & [data-testid='account-profile'] .gx-identity strong {
         display: block;
-        font-size: 1.0625rem;
+        font-size: var(--ot-f17h, 1.0625rem);
         line-height: 1.375rem;
-        font-weight: 650;
+        font-weight: var(--ot-w650, 650);
       }
       & .gx-identity small {
         font-size: 0.8125rem;
@@ -1189,7 +1189,7 @@
     .card[role='dialog'].max-w-2xl:not(
       :has(table, textarea, form, .ProseMirror, [role='grid'], .gp-settings-layout)
     ) {
-    border-radius: 26px;
+    border-radius: var(--ot-kose);
     max-width: min(480px, calc(100vw - 24px));
     & > .gx-dialog-body {
       padding: 20px;

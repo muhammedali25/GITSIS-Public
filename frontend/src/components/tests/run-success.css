@@ -16,7 +16,7 @@
   background: rgb(var(--ui-ok-bg));
   border: 1px solid rgb(var(--ui-ok) / 0.25);
   box-shadow: 0 6px 24px rgb(0 0 0 / 0.12);
-  font-size: 0.875rem;
+  font-size: var(--ot-f14, 0.875rem);
   font-weight: 600;
 }
 .run-success svg {

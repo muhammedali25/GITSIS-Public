@@ -1,4 +1,4 @@
-/* Pusula UI scale. The static Inter faces remain available for document content. */
+/* Modern UI scale. The static Inter faces remain available for document content. */
 @media screen {
   :root {
     --gx-interface-font:
@@ -58,7 +58,7 @@
     :is(.gx-shell, .gx-admin, .gx-projects, .gx-login) h1:not(.sr-only),
     .gx-page-bar:not(.gx-editor-bar, .gx-inspection-bar) > h2:not(.sr-only) {
       font-size: var(--gx-title-size);
-      font-weight: 630;
+      font-weight: var(--ot-wt, 630);
       line-height: 1.25;
       letter-spacing: -0.025em;
     }

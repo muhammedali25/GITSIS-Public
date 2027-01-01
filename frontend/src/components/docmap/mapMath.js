@@ -15,6 +15,7 @@ import {
   snap,
   wouldCycle,
 } from './engine/index.js'
+import { formatPercent } from '../../utils/percent.js'
 import { bowPath, cubicAt } from './engine/geometry.js'
 
 import { LINK_KINDS as KINDS } from '../../utils/documentRelations.js'
@@ -364,7 +365,7 @@ function textWidth(text) {
 export function linkLabel(link, kindLabel = '', lang = 'tr') {
   const value = finite(link?.coverage?.percent) ? link.coverage.percent : null
   const name = [...kindLabel].length > 18 ? [...kindLabel].slice(0, 17).join('') + '…' : kindLabel
-  const percent = value == null ? '' : lang === 'tr' ? `%${value}` : `${value}%`
+  const percent = value == null ? '' : formatPercent(value, lang)
   return { value, name, percent, text: [name, percent].filter(Boolean).join(' · ') }
 }
 

@@ -3,7 +3,7 @@
 //  taşıma (önce / sonra / içine), belge bırakma ve klavye (ok tuşları, Alt+ok, F2, Enter).
 //  Taşıma hesabı listMoves.js'te (saf, testli). >300 satırda pencereli çizilir.
 // ============================================================================
-import { motionDuration } from '../../utils/motionTempo.js'
+import { motionDuration, sure } from '../../utils/motionTempo.js'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { animate } from 'motion/mini'
 import { useLang } from '../../context/LanguageContext.jsx'
@@ -168,7 +168,7 @@ export default function ProductTreeList({
 
   useEffect(() => {
     if (!newLink) return undefined
-    const timer = setTimeout(() => setNewLink(null), motionDuration(320))
+    const timer = setTimeout(() => setNewLink(null), sure(motionDuration(320)))
     return () => clearTimeout(timer)
   }, [newLink])
 

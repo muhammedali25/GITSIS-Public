@@ -14,6 +14,7 @@ import { PendingActions } from './BlockChangeStrip.jsx'
 import { sinceOptions } from './ChangesControls.jsx'
 import { groupEntries } from './changeModel.js'
 import '../../../styles/motion-changes.css'
+import SearchSelect from '../../common/SearchSelect.jsx'
 
 const STATE_GLYPH = { pending: '◷', accepted: '✓', rejected: '✕', direct: '•' }
 const STATE_TONE = {
@@ -215,7 +216,7 @@ export default function ChangesPanel({ api, doc, onJump, canRevert, onClose }) {
           ))}
         </span>
         {people.length > 0 && (
-          <select
+          <SearchSelect
             className={`${control} min-w-0 max-w-[10rem]`}
             aria-label={t('bd.filter.person')}
             value={person}
@@ -228,7 +229,7 @@ export default function ChangesPanel({ api, doc, onJump, canRevert, onClose }) {
                 {p.name}
               </option>
             ))}
-          </select>
+          </SearchSelect>
         )}
       </div>
       {api.needsDate && (

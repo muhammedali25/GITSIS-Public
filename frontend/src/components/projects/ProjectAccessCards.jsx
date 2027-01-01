@@ -44,7 +44,7 @@ function AccessDialog({ project, refreshing, requestAccess, onClose }) {
       open
       persistent={canRequest}
       maxWidth="max-w-md"
-      title={en ? 'Project access' : canRequest ? 'Erişim Yetkisi Talep Et' : 'Proje Erişimi'}
+      title={en ? 'Project access' : canRequest ? 'Erişim yetkisi talep et' : 'Proje erişimi'}
       subtitle={project.name}
       onClose={saving ? undefined : onClose}
       footer={
@@ -60,7 +60,7 @@ function AccessDialog({ project, refreshing, requestAccess, onClose }) {
               {rejected
                 ? en
                   ? 'Request again'
-                  : 'Yeniden Talep Et'
+                  : 'Yeniden talep et'
                 : en
                   ? 'Send request'
                   : 'Talebi gönder'}
@@ -125,7 +125,7 @@ function AccessDialog({ project, refreshing, requestAccess, onClose }) {
               <p role="alert" className="text-ui-err">
                 {en
                   ? 'Could not send your request. Refresh the project list and try again.'
-                  : 'Talebiniz gönderilemedi. Proje listesini yenileyip tekrar deneyin.'}
+                  : 'Talebiniz gönderilemedi. Proje listesini yenileyip yeniden deneyin.'}
               </p>
             )}
           </form>
@@ -148,7 +148,7 @@ export default function ProjectAccessCards({ projects, refreshing, requestAccess
   return (
     <section aria-labelledby="project-access-title" className="space-y-3 pt-3">
       <h2 id="project-access-title" className="px-4 text-[13px] font-semibold text-ui-text-2">
-        {en ? 'Projects requiring access' : 'Erişim Gereken Projeler'}
+        {en ? 'Projects requiring access' : 'Erişim gereken projeler'}
       </h2>
       <div className="gx-project-grid">
         {projects.map((project) => (

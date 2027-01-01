@@ -82,7 +82,7 @@ export default function BranchDialog({ tree, projectId, itemId, onClose, onDone 
       open
       onClose={busy ? () => {} : onClose}
       title={
-        itemId ? (en ? 'Move Branch' : 'Bileşeni Taşı') : en ? 'Deleted Parts' : 'Silinen Parçalar'
+        itemId ? (en ? 'Move branch' : 'Bileşeni taşı') : en ? 'Deleted parts' : 'Silinen parçalar'
       }
       maxWidth="max-w-lg"
       footer={

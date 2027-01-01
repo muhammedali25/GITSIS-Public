@@ -21,7 +21,7 @@ const ROWS = [
     'Extracted text is unavailable for this file.',
   ],
   ['sourceCompare.mapError', 'Kaynak haritası yüklenemedi.', 'Could not load the source map.'],
-  ['sourceCompare.retry', 'Yeniden dene', 'Retry'],
+  ['sourceCompare.retry', 'Yeniden dene', 'Try again'],
   ['sourceCompare.download', 'Özgün dosyayı indir', 'Download original file'],
   [
     'sourceCompare.downloadError',

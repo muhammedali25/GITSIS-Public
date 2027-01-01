@@ -184,6 +184,7 @@ export default function ItemPicker({ value, onChange, exclude = [], label }) {
         id="cr-pick-q"
         value={q}
         onChange={(e) => setQ(e.target.value)}
+        data-ot-arama=""
         placeholder={t('cr.targets.searchPh')}
         aria-describedby={q.trim() ? undefined : 'cr-pick-help'}
         data-testid="cr-pick-q"

@@ -2,7 +2,7 @@
 //  DocumentDrawer.jsx — Sağdan açılan, kalıcı olmayan (modal değil) belge çekmecesi. Belgeler
 //  kalemlere sürüklenerek ya da seçili kalemde "Bağla" ile bağlanır. Kapanınca odak açana döner.
 // ============================================================================
-import { motionDuration } from '../../utils/motionTempo.js'
+import { motionDuration, sure } from '../../utils/motionTempo.js'
 import { useEffect, useRef, useState } from 'react'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { Button, EmptyState, IconButton, Input } from '../../components/ui/index.js'
@@ -55,7 +55,7 @@ export default function DocumentDrawer({ tree, open, onClose, selectedId }) {
       return undefined
     }
     setExiting(true)
-    const timer = setTimeout(back, EXIT_MS)
+    const timer = setTimeout(back, sure(EXIT_MS))
     return () => clearTimeout(timer)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open])
@@ -117,6 +117,7 @@ export default function DocumentDrawer({ tree, open, onClose, selectedId }) {
           type="search"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
+          data-ot-arama=""
           placeholder={t('ptp.dr.search')}
           aria-label={t('ptp.dr.search')}
         />
@@ -177,7 +178,7 @@ export default function DocumentDrawer({ tree, open, onClose, selectedId }) {
                   <span className="min-w-10 shrink-0 font-mono text-xs text-ui-text-2">
                     {d.code}
                   </span>
-                  <span className="min-w-0 flex-1 truncate text-[13px] text-ui-text">
+                  <span className="min-w-0 flex-1 [overflow-wrap:anywhere] text-[13px] text-ui-text">
                     {d.title}
                   </span>
                   {canEdit && selectedId && (

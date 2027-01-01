@@ -74,7 +74,7 @@ td .qa-unit-card {
 .qa-unit-values dd {
   margin: 0;
   font-size: var(--ui-fs-lg);
-  font-weight: 700;
+  font-weight: var(--ot-w700, 700);
 }
 .qa-unit-window {
   display: grid;

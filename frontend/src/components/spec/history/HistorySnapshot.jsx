@@ -1,4 +1,4 @@
-import { motionDuration } from '../../../utils/motionTempo.js'
+import { motionDuration, sure } from '../../../utils/motionTempo.js'
 import { useCallback, useId, useLayoutEffect, useRef, useState } from 'react'
 import { prefersReducedMotion } from '../../../utils/motion.js'
 import './versionMotion.css'
@@ -114,7 +114,7 @@ export default function HistorySnapshot({
     section.addEventListener('animationend', finish)
     section.addEventListener('animationcancel', finish)
     // Fallback when the pseudo-element is never painted (e.g. a hidden panel).
-    timer = setTimeout(clear, motionDuration(520))
+    timer = setTimeout(clear, sure(motionDuration(520)))
     return clear
   }, [direction, ready])
   const rows = frozen ? (data?.outline || []).slice(0, visible) : data?.nodes || []

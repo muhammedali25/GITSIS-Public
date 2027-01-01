@@ -5,7 +5,7 @@
 // ============================================================================
 export const APPROVAL_TRACE_STRINGS = {
   tr: {
-    'at.common.cancel': 'İptal',
+    'at.common.cancel': 'Vazgeç',
     // 31 — son tarih
     'at.due.label': 'Son tarih: {date}',
     'at.due.late': 'Gecikti · {date}',
@@ -43,7 +43,7 @@ export const APPROVAL_TRACE_STRINGS = {
     'at.orph.cat.noDownstream': 'Alt bağlantısı yok',
     'at.orph.cat.unverified': 'Doğrulayan maddesi yok',
     'at.orph.noLinks':
-      'Doküman Haritası’nda karşılama ya da doğrulama bağlantısı yok. Bu yüzden bağlantı da beklenmiyor.',
+      'Doküman haritası’nda karşılama ya da doğrulama bağlantısı yok. Bu yüzden bağlantı da beklenmiyor.',
     'at.orph.none': 'Bağlantısız madde yok.',
     'at.orph.th.document': 'Doküman',
     'at.orph.th.item': 'Madde',

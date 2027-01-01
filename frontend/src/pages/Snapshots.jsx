@@ -77,6 +77,8 @@ import {
 } from '../utils/baselineDiff.js'
 import { REQ_PAGES, TEST_PAGES, BASELINE_MODULES } from '../utils/constants.js'
 import { reqPageConfig, testPageConfig } from '../utils/pageConfig.js'
+import OutcomeIcon from '../components/ui/OutcomeIcon.jsx'
+import useOutcomeSignal from '../components/ui/useOutcomeSignal.js'
 
 // Detay modali sayfa boyutu (sunucu en fazla 5000 kabul eder; varsayilan 2000).
 const SNAPSHOT_ITEMS_PAGE = 2000
@@ -1234,6 +1236,7 @@ export default function SnapshotsPage() {
               type="search"
               className="min-w-0 sm:max-w-xs"
               aria-label={t('snapshot.docSearch')}
+              data-ot-arama=""
               placeholder={t('snapshot.docSearch')}
               value={documentSearch}
               onChange={(event) => setDocumentSearch(event.target.value)}
@@ -2269,9 +2272,11 @@ function DiffModal({ open, onClose, snapshots, projectId, t }) {
   const baseName = () =>
     `fark-${slugifyLabel(nameOf(from))}-${slugifyLabel(nameOf(to))}-${localDay()}`
 
+  const [downloaded, fireDownloaded] = useOutcomeSignal()
   const exportCsv = () => {
     const csv = diffToCsv(diff, { headers, labelOf, fieldName, emptyLabel: t('diff.empty') })
     download(new Blob([csv], { type: 'text/csv;charset=utf-8;' }), `${baseName()}.csv`)
+    fireDownloaded()
   }
 
   const exportPdf = () => {
@@ -2407,6 +2412,7 @@ function DiffModal({ open, onClose, snapshots, projectId, t }) {
               </select>
               <input
                 className="input !py-1 text-xs"
+                data-ot-arama=""
                 placeholder={t('diff.search')}
                 aria-label={t('diff.search')}
                 value={query}
@@ -2419,7 +2425,7 @@ function DiffModal({ open, onClose, snapshots, projectId, t }) {
                 className="btn-secondary btn-sm"
                 data-testid="diff-export-csv"
               >
-                <IconDownload size={14} /> CSV
+                <OutcomeIcon an="indir" signal={downloaded} size={14} /> CSV
               </button>
               <button
                 onClick={exportPdf}

@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { prefersReducedMotion } from '../../utils/motion.js'
-import { motionDuration } from '../../utils/motionTempo.js'
+import { motionDuration, sure } from '../../utils/motionTempo.js'
 import { PaneResizeHandle } from '../ui/SplitPane.jsx'
 import { useLang } from '../../context/LanguageContext.jsx'
 
@@ -62,7 +62,7 @@ export default function ReadingSplit({ children, ratio }) {
     if (!balance || prefersReducedMotion()) return apply(next)
     const start = performance.now()
     const frame = (now) => {
-      const t = Math.min(1, Math.max(0, (now - start) / motionDuration(185)))
+      const t = Math.min(1, Math.max(0, (now - start) / sure(motionDuration(185))))
       apply(Math.round(next + (width - next) * (1 - t) ** 3))
       if (t < 1) reset.current = requestAnimationFrame(frame)
     }

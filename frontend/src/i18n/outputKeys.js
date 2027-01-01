@@ -25,7 +25,7 @@ export const OUTPUT_STRINGS = {
     'out.dl.bulkNone': 'Doküman indirilemedi: {list}.',
     'out.dl.check': 'Şu dosyalarda eksik içerik olabilir, açıp kontrol edin: {list}.',
     'out.dl.zipName': '{code} dokümanlar {date}',
-    'out.matrix.open': 'Bağlantı Tablosu’nu aç',
+    'out.matrix.open': 'Bağlantı tablosu’nu aç',
     'out.matrix.openDesc': 'Dokümanlar arasındaki bağlantıları görün ve Excel olarak indirin.',
     'out.reqif.desc': 'Gereksinimleri DOORS gibi başka bir gereksinim programına aktarmak içindir.',
 
@@ -67,7 +67,7 @@ export const OUTPUT_STRINGS = {
     'out.dl.bulkNone': 'No document was downloaded: {list}.',
     'out.dl.check': 'These files may have missing content. Open and check them: {list}.',
     'out.dl.zipName': '{code} documents {date}',
-    'out.matrix.open': 'Open the Link Table',
+    'out.matrix.open': 'Open the link table',
     'out.matrix.openDesc': 'See the links between documents and download them as Excel.',
     'out.reqif.desc': 'For moving requirements to another requirements program such as DOORS.',
 

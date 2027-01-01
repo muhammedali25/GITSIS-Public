@@ -5,36 +5,41 @@
 //  ama açıklamada kalır. `mono`/yazdırma: tek renk, koyuluk farkı (index.css .qv-mono, @media print).
 // ============================================================================
 import { useT } from '../rich/useT.js'
+import { LegendButton, useSeriesFocus } from '../metrics/chartParts.jsx'
 import { withShares } from './visualUtils.js'
 
 const R = 15.9155 // çevresi 100
 const INKS = [0.92, 0.68, 0.46, 0.28, 0.14, 0.07]
 
-export function Legend({ items, mono }) {
+const colorOf = (s) => s.color || `rgb(var(--ui-${s.tone}))`
+
+export function Legend({ items, mono, focus }) {
   const t = useT()
   return (
-    <ul className="m-0 list-none space-y-1 p-0 text-[13px] text-ui-text">
+    <ul className="ot-aciklamalar m-0 list-none space-y-1 p-0 text-[13px] text-ui-text">
       {items.map((s, i) => (
-        <li key={s.key} data-testid={`legend-${s.key}`} className="flex items-center gap-2">
-          <svg
-            width="12"
-            height="12"
-            viewBox="0 0 12 12"
-            aria-hidden="true"
-            className={mono ? 'qv-mono' : ''}
-          >
-            <rect
+        <li key={s.key} data-testid={`legend-${s.key}`}>
+          <LegendButton seriesKey={s.key} focus={focus} className="flex items-center gap-2">
+            <svg
               width="12"
               height="12"
-              rx="2"
-              fill={`rgb(var(--ui-${s.tone}))`}
-              className="qv-fill"
-              style={{ '--qv-ink': INKS[i % INKS.length] }}
-            />
-          </svg>
-          <span>
-            {t('qv.chart.legendItem', { label: s.label, n: s.value, p: Math.round(s.pct) })}
-          </span>
+              viewBox="0 0 12 12"
+              aria-hidden="true"
+              className={mono ? 'qv-mono' : ''}
+            >
+              <rect
+                width="12"
+                height="12"
+                rx="2"
+                fill={colorOf(s)}
+                className="qv-fill"
+                style={{ '--qv-ink': INKS[i % INKS.length] }}
+              />
+            </svg>
+            <span>
+              {t('qv.chart.legendItem', { label: s.label, n: s.value, p: Math.round(s.pct) })}
+            </span>
+          </LegendButton>
         </li>
       ))}
     </ul>
@@ -52,6 +57,7 @@ export default function DonutChart({
   const t = useT()
   const { total, items } = withShares(segments)
   const summary = items.map((s) => `${s.label} ${s.value}`).join(', ')
+  const focus = useSeriesFocus(items.map((s) => s.key))
   let acc = 0
   return (
     <figure data-testid={testId} className={`qv-chart m-0 ${mono ? 'qv-mono' : ''}`}>
@@ -91,7 +97,8 @@ export default function DonutChart({
                     r={R}
                     fill="none"
                     strokeWidth="5"
-                    stroke={`rgb(var(--ui-${s.tone}))`}
+                    stroke={colorOf(s)}
+                    opacity={focus.opacity(s.key)}
                     strokeDasharray={`${dash} ${100 - dash}`}
                     strokeDashoffset={-acc}
                     className="qv-stroke"
@@ -107,7 +114,7 @@ export default function DonutChart({
               {centerLabel && <span className="text-[11px] text-ui-text-3">{centerLabel}</span>}
             </span>
           </span>
-          <Legend items={items} mono={mono} />
+          <Legend items={items} mono={mono} focus={focus} />
         </div>
       )}
     </figure>

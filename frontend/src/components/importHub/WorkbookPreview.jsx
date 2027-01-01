@@ -72,7 +72,7 @@ export default function WorkbookPreview({ sample, free, onChange, lang }) {
     >
       <div className="flex flex-wrap items-center justify-between gap-1 px-3 py-2">
         <h2 id={id} className="text-[13px] font-semibold">
-          {en ? 'Workbook Preview' : 'Excel Önizlemesi'}
+          {en ? 'Workbook preview' : 'Excel önizlemesi'}
         </h2>
         <bdi className="min-w-0 truncate text-xs text-ui-text-2" data-testid="import-preview-sheet">
           {sheetName}

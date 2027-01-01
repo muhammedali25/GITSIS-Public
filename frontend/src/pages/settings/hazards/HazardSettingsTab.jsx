@@ -302,6 +302,9 @@ export default function HazardSettingsTab() {
         <h4 className="mb-1 mt-4 text-xs font-bold uppercase tracking-wide text-ui-text-3">
           {t('hz.set.classes')}
         </h4>
+        <p className="mb-2 text-[12px] text-ui-text-3">
+          {t('hz.set.acceptRoles')}: {t('hz.set.acceptRolesNA')}
+        </p>
         <ul className="space-y-2" data-testid="hz-classes">
           {draft.matrix.classes.map((c, i) => {
             const setC = (patch) =>
@@ -378,47 +381,43 @@ export default function HazardSettingsTab() {
                     <Mark>✕</Mark>
                   </Button>
                 </div>
-                <fieldset
-                  className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1"
-                  disabled={ro || c.acceptability !== 'requires_acceptance'}
-                >
-                  <legend className="sr-only">{t('hz.set.acceptRoles')}</legend>
-                  <span className="text-[12px] font-semibold text-ui-text-2">
-                    {t('hz.set.acceptRoles')}:
-                  </span>
-                  {c.acceptability !== 'requires_acceptance' ? (
-                    <span className="text-[12px] text-ui-text-3">{t('hz.set.acceptRolesNA')}</span>
-                  ) : (
-                    <>
-                      {/* Gizlenen eski rol kayıtta kalır. */}
-                      {selectableRoles(roles).map((r) => (
-                        <label
-                          key={r.key}
-                          className="flex items-center gap-1 text-[12px] text-ui-text"
-                        >
-                          <input
-                            type="checkbox"
-                            checked={c.acceptanceRoles.includes(r.key)}
-                            onChange={(e) =>
-                              setC({
-                                acceptanceRoles: e.target.checked
-                                  ? [...c.acceptanceRoles, r.key]
-                                  : c.acceptanceRoles.filter((k) => k !== r.key),
-                              })
-                            }
-                            data-testid={`hz-class-${i}-role-${r.key}`}
-                          />
-                          {roleName(r.key)}
-                        </label>
-                      ))}
-                      {c.acceptanceRoles.length === 0 && (
-                        <span className="text-[12px] text-ui-text-3">
-                          {t('hz.set.acceptRolesEmpty')}
-                        </span>
-                      )}
-                    </>
-                  )}
-                </fieldset>
+                {c.acceptability === 'requires_acceptance' && (
+                  <fieldset
+                    className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1"
+                    disabled={ro}
+                  >
+                    <legend className="sr-only">{t('hz.set.acceptRoles')}</legend>
+                    <span className="text-[12px] font-semibold text-ui-text-2">
+                      {t('hz.set.acceptRoles')}:
+                    </span>
+                    {/* Gizlenen eski rol kayıtta kalır. */}
+                    {selectableRoles(roles).map((r) => (
+                      <label
+                        key={r.key}
+                        className="flex items-center gap-1 text-[12px] text-ui-text"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={c.acceptanceRoles.includes(r.key)}
+                          onChange={(e) =>
+                            setC({
+                              acceptanceRoles: e.target.checked
+                                ? [...c.acceptanceRoles, r.key]
+                                : c.acceptanceRoles.filter((k) => k !== r.key),
+                            })
+                          }
+                          data-testid={`hz-class-${i}-role-${r.key}`}
+                        />
+                        {roleName(r.key)}
+                      </label>
+                    ))}
+                    {c.acceptanceRoles.length === 0 && (
+                      <span className="text-[12px] text-ui-text-3">
+                        {t('hz.set.acceptRolesEmpty')}
+                      </span>
+                    )}
+                  </fieldset>
+                )}
               </li>
             )
           })}

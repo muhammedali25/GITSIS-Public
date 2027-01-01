@@ -8,7 +8,7 @@
 export const CHAIN_STRINGS = {
   tr: {
     // --- Gezinme / ortak -----------------------------------------------------
-    'chain.nav.ingestion': 'Dosyadan İçerik Aktar',
+    'chain.nav.ingestion': 'Dosyadan içerik aktar',
     'chain.nav.documentTypes': 'Doküman türleri',
     'chain.nav.compliance': 'Teknik İster Doğrulama Matrisi',
     'chain.nav.traceMatrixReport': 'Gereksinim İzlenebilirlik Matrisi (GİM)',
@@ -119,7 +119,7 @@ export const CHAIN_STRINGS = {
 
     // --- Madde çıkarma sihirbazı ---------------------------------------------------
     'chain.ing.sub': 'Müşteri dokümanından çıkarılan öneriler arasından gereksinimleri seçin.',
-    'chain.ing.noPermissionHint': '“Müşteri Dokümanından Madde Çıkarma” izni gerekir.',
+    'chain.ing.noPermissionHint': '“Müşteri dokümanından madde çıkarma” izni gerekir.',
     'chain.ing.steps': 'Sihirbaz adımları',
     'chain.ing.step.source': 'Dosya',
     'chain.ing.step.triage': 'Önizleme',
@@ -135,7 +135,7 @@ export const CHAIN_STRINGS = {
     'chain.ing.src.search': 'Dosya ara…',
     'chain.ing.src.upload': 'Yeni dosya yükle',
     'chain.ing.src.uploadLevel': 'Yüklenecek dosyanın gizlilik derecesi',
-    'chain.ing.src.uploading': 'Yükleniyor',
+    'chain.ing.src.uploading': 'Yükleniyor…',
     'chain.ing.src.none':
       'Uygun dosya yok. PDF, Word, Excel, CSV, metin dosyası ya da tarama görüntüsü yükleyin.',
     'chain.ing.src.badType':
@@ -200,7 +200,7 @@ export const CHAIN_STRINGS = {
     'chain.ing.ocr.running': 'Sayfalar okunuyor: {done} / {total}',
     'chain.ing.ocr.timeNote':
       'Tarama birkaç dakika sürebilir. Sayfadan ayrılsanız da işlem sürer. Döndüğünüzde aynı dosyayı seçip “Maddeleri çıkar”a basın.',
-    'chain.ing.ocr.cancel': 'İptal et',
+    'chain.ing.ocr.cancel': 'Vazgeç',
     'chain.ing.ocr.done': 'OCR tamamlandı: {pages} sayfa, ortalama güven %{conf}.',
     'chain.ing.ocr.low.title': 'Bazı sayfaların okuması güvenilir değil',
     'chain.ing.ocr.low.body':
@@ -265,7 +265,7 @@ export const CHAIN_STRINGS = {
     'chain.ing.edited': 'düzenlendi',
     'chain.ing.rich.ready': 'Metinle birlikte aktarılacak: {tables} tablo, {images} görsel.',
     'chain.ing.rich.publish':
-      'Görseller Dosya Kütüphanesi’ne de eklenir. Gizlilik dereceleri dosyanınkiyle aynı olur.',
+      'Görseller Dosya kütüphanesi’ne de eklenir. Gizlilik dereceleri dosyanınkiyle aynı olur.',
     'chain.ing.rich.partial':
       'Bazı Word tabloları veya görselleri doğrulanamadı. Bu maddeler düz metinle işlenir.',
     'chain.ing.rich.unanchored': 'Metinle eşleştirilemeyen görseller özgün Word dosyasında kalır.',
@@ -315,13 +315,13 @@ export const CHAIN_STRINGS = {
     'chain.ing.accept': 'Önerileri kabul et ({n})',
     'chain.ing.accept.min': 'En düşük güven',
     'chain.ing.bulk.selected': '{n} madde seçili',
-    'chain.ing.bulk.clear': 'Kararı sil',
+    'chain.ing.bulk.clear': 'Kararı kaldır',
     'chain.ing.bulk.deselect': 'Seçimi bırak',
     'chain.ing.merge': 'Sonrakiyle birleştir',
     'chain.ing.mergeHint': 'Seçili satırı dosyadaki bir sonraki adayla birleştirir',
     'chain.ing.splitBtn': 'İmleçten böl',
     'chain.ing.keysHelp':
-      'j/k gezin · 1–5 karar · 0 sil · x seç · m birleştir · s böl · e düzenle · / ara',
+      'j/k gezin · 1–5 karar · 0 kaldır · x seç · m birleştir · s böl · e düzenle · / ara',
     'chain.ing.toCommit': 'Kaydetmeye geç',
     'chain.ing.preview.title': 'Kaynak metin',
     'chain.ing.preview.toggle': 'Kaynak',
@@ -343,8 +343,8 @@ export const CHAIN_STRINGS = {
     'chain.ing.edit.save': 'Kaydet',
     'chain.ing.edit.split': 'Buradan böl (konum {pos})',
     'chain.ing.edit.splitDirty': 'Önce metni kaydedin ya da değişikliği geri alın',
-    'chain.ing.edit.cancel': 'İptal',
-    'chain.ing.edit.keys': 'Ctrl+Enter kaydet · Esc iptal',
+    'chain.ing.edit.cancel': 'Vazgeç',
+    'chain.ing.edit.keys': 'Ctrl+Enter kaydet · Esc vazgeç',
     // Revizyon farkı
     'chain.ing.diff.title': 'Önceki revizyona göre:',
     'chain.ing.diff.new': 'Yeni',
@@ -468,7 +468,7 @@ export const CHAIN_STRINGS = {
     'chain.cmp.selectAll': 'Görünenlerin tümünü seç',
     'chain.cmp.edit': 'Düzenle',
     'chain.cmp.save': 'Kaydet',
-    'chain.cmp.cancel': 'İptal',
+    'chain.cmp.cancel': 'Vazgeç',
     'chain.cmp.bulk.selected': '{n} madde seçili',
     'chain.cmp.bulk.status': 'Toplu durum',
     'chain.cmp.bulk.statusPick': 'Durum seç…',
@@ -641,8 +641,8 @@ export const CHAIN_STRINGS = {
       'Bu sayfa resmi şablon (TDK) kullanan dokümanlar içindir. Genel ofis dokümanlarında bir şey yapmanız gerekmez.',
   },
   en: {
-    'chain.nav.ingestion': 'Import Content from a File',
-    'chain.nav.documentTypes': 'Document Types',
+    'chain.nav.ingestion': 'Import content from a file',
+    'chain.nav.documentTypes': 'Document types',
     'chain.nav.compliance': 'Technical Requirements Verification Matrix',
     'chain.nav.traceMatrixReport': 'Requirements Traceability Matrix (RTM)',
     'chain.nav.verificationMatrix': 'Verification Matrix',
@@ -707,7 +707,7 @@ export const CHAIN_STRINGS = {
     'chain.err.VERSION_CONFLICT':
       'The record was changed by someone else; reload the current state.',
     'chain.err.NO_CUSTOMER_TYPE':
-      'The project has no active customer document type. Add one on the Document Types page or apply a profile.',
+      'The project has no active customer document type. Add one on the Document types page or apply a profile.',
     'chain.err.CODE_IN_USE': 'This document code is already in use.',
     'chain.err.INVALID_CODE':
       'Invalid document code: start with a letter or digit; letters, digits, dot, underscore, hyphen; at most 40 characters.',
@@ -767,7 +767,7 @@ export const CHAIN_STRINGS = {
     'chain.ing.src.search': 'Search files…',
     'chain.ing.src.upload': 'Upload new file',
     'chain.ing.src.uploadLevel': 'File classification',
-    'chain.ing.src.uploading': 'Uploading',
+    'chain.ing.src.uploading': 'Uploading…',
     'chain.ing.src.none':
       'No suitable file. Upload a PDF, Word, Excel, CSV or text file, or a scanned image.',
     'chain.ing.src.badType':
@@ -810,10 +810,11 @@ export const CHAIN_STRINGS = {
     'chain.ing.ocr.tip1':
       'Ask for a text-layer PDF, Word or Excel version of the document and upload that.',
     'chain.ing.ocr.tip2': 'If you have the Word / Excel source, upload it instead of the PDF.',
-    'chain.ing.ocr.tip3': 'Once OCR is installed you can continue with “Retry” for the same file.',
+    'chain.ing.ocr.tip3':
+      'Once OCR is installed you can continue with “Try again” for the same file.',
     'chain.ing.ocr.draftKept': 'This attempt is kept in the draft list as “OCR required”.',
     'chain.ing.ocr.otherFile': 'Choose another file',
-    'chain.ing.ocr.retry': 'Retry',
+    'chain.ing.ocr.retry': 'Try again',
     'chain.ing.src.scan': 'Scan',
     'chain.ing.ocr.engine.title': 'OCR is not available on this server',
     'chain.ing.ocr.engine.missing_tesseract':
@@ -824,7 +825,7 @@ export const CHAIN_STRINGS = {
       'pdftoppm (poppler-utils) is not installed: scanned PDFs cannot be read, only image files (PNG, JPG, TIFF). The administrator must install poppler-utils.',
     'chain.ing.ocr.engine.disabled':
       'OCR has been turned off by the administrator (OCR_ENABLED=off).',
-    'chain.ing.ocr.engine.available': 'OCR now looks available. Use “Retry” to start reading.',
+    'chain.ing.ocr.engine.available': 'OCR now looks available. Use “Try again” to start reading.',
     'chain.ing.ocr.running.title': 'Reading the scanned document (OCR)',
     'chain.ing.ocr.pending': 'OCR is waiting in the queue…',
     'chain.ing.ocr.running': 'Reading pages: {done} / {total}',
@@ -868,7 +869,7 @@ export const CHAIN_STRINGS = {
     'chain.ing.list.date': 'Last activity',
     'chain.ing.list.revision': 'Revision',
     'chain.ing.list.resume': 'Resume',
-    'chain.ing.list.retry': 'Retry',
+    'chain.ing.list.retry': 'Try again',
     'chain.ing.list.discard': 'Discard',
     'chain.ing.discard.title': 'Discard draft',
     'chain.ing.discard.hint':
@@ -893,7 +894,7 @@ export const CHAIN_STRINGS = {
     'chain.ing.edited': 'edited',
     'chain.ing.rich.ready': 'Imported with the text: {tables} tables, {images} images.',
     'chain.ing.rich.publish':
-      'Images are also added to the File Library with the same clearance level as the file.',
+      'Images are also added to the File library with the same clearance level as the file.',
     'chain.ing.rich.partial':
       'Some Word tables or images could not be verified. These clauses will use plain text.',
     'chain.ing.rich.unanchored': 'Images without matching text remain in the original Word file.',
@@ -1180,7 +1181,7 @@ export const CHAIN_STRINGS = {
     'chain.vm.empty': 'No requirements to show',
     'chain.vm.emptyHint': 'Relax the filters or create requirements first.',
 
-    'chain.dt.title': 'Document Types',
+    'chain.dt.title': 'Document types',
     'chain.dt.sub': 'The project’s document types and profile',
     'chain.dt.new': 'New document type',
     'chain.dt.editTitle': 'Edit document type “{name}”',

@@ -132,6 +132,7 @@ export function MatrixView({ projectId }) {
           <input
             type="text"
             aria-label={t('mx.search')}
+            data-ot-arama=""
             placeholder={t('mx.search')}
             value={searchTerm}
             onChange={(e) => {

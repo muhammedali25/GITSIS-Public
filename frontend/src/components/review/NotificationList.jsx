@@ -2,7 +2,12 @@
 // "okunmadı" gizli metni). Birleşen olaylar "×n" ile gösterilir; gizlilik nedeniyle içeriği kısıtlı
 // bildirim ("redacted") yalnız sunucunun verdiği genel metni gösterir.
 import { useLang } from '../../context/LanguageContext.jsx'
-import { formatDateTime, formatRelativeTime } from '../../utils/format.js'
+import {
+  formatDate,
+  formatDateTime,
+  formatRelativeTime,
+  formatShortDate,
+} from '../../utils/format.js'
 import { notificationText } from '../../utils/serverText.js'
 import { Skeleton, Tooltip } from '../ui/index.js'
 import ContextActions, { actionTarget } from '../ui/ContextActions.jsx'
@@ -40,7 +45,7 @@ export function formatDueDate(iso, lang) {
   if (Number.isNaN(d.getTime())) return ''
   // Ortak biçim (arayüz dili); `lang` imzası geriye uyum için kalır.
   void lang
-  return formatDateTime(d).split(/,? /)[0]
+  return formatDate(d)
 }
 
 // Tür solda yalnız simgeyle durur, adı ipucunda ve ekran okuyucudadır: başlıklar aynı hizada başlar
@@ -171,7 +176,12 @@ export function NotificationRow({
             <span className="mt-0.5 block text-xs text-ui-text-3 [@container(min-width:40rem)]:col-start-2 [@container(min-width:40rem)]:row-start-1 [@container(min-width:40rem)]:mt-0 [@container(min-width:40rem)]:leading-5">
               {n.actorName && !n.redacted ? `${n.actorName} · ` : ''}
               {validTime ? (
-                <time dateTime={timestamp}>{formatRelativeTime(timestamp)}</time>
+                <time dateTime={timestamp} title={formatDateTime(timestamp)}>
+                  {/* 24 saatten eskisi dar satırda kısa gün; tam zaman ipucundadır. */}
+                  {Date.now() - new Date(timestamp).getTime() < 86400000
+                    ? formatRelativeTime(timestamp)
+                    : formatShortDate(timestamp)}
+                </time>
               ) : (
                 formatRelativeTime(null)
               )}

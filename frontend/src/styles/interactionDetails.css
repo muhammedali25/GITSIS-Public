@@ -74,7 +74,7 @@
   box-shadow: 0 0 0 3px rgb(var(--route) / 0.12);
 }
 .gx-impact-route li span:first-child {
-  font-weight: 650;
+  font-weight: var(--ot-w650, 650);
 }
 .gx-round-detail {
   border-inline-start: 2px solid rgb(var(--ui-accent) / 0.55);

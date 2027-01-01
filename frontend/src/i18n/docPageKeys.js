@@ -12,7 +12,7 @@ export const DOC_PAGE_STRINGS = {
     'docPage.mode.table.hint': 'Maddeleri ve bağlantılarını tabloda görün. Sütunları siz seçin.',
     'docPage.mode.history.hint': 'Doküman geçmişini ve sürümleri görüntüleyin.',
     'docPage.mode.blocked':
-      'Görünümü değiştirmeden önce düzenlemeyi kaydedin veya iptal edin ve açık pencereleri kapatın.',
+      'Görünümü değiştirmeden önce düzenlemeyi kaydedin ya da vazgeçin ve açık pencereleri kapatın.',
     'docPage.mode.read.hint': 'Dokümanı bölüm bölüm okuyun. İçeriği yalnızca sahibi düzenler.',
     'docPage.table.hint':
       'Kaydı sağda açmak için satıra, tam metni okumak için üst maddeye tıklayın. Görünen alanları “Sütunlar”dan seçin.',

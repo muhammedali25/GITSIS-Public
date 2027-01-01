@@ -48,6 +48,12 @@ function AccountAppearance({ userId }) {
       delete root.dataset.palette
     }
   }, [palette, userId])
+  // Animasyon hızı iki temada da geçerlidir; girişten önceki ilk çizim için kopyası tutulur.
+  const speed = useUiPref('motionSpeed')[0]
+  useLayoutEffect(() => {
+    window.OrtakHiz?.yaz(speed / 100)
+    if (userId && readPref(null, 'motionSpeed') !== speed) writePref(null, 'motionSpeed', speed)
+  }, [speed, userId])
   return palette === 'modern' ? <Settings userId={userId} /> : null
 }
 

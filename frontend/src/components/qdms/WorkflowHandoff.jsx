@@ -1,4 +1,4 @@
-import { motionDuration } from '../../utils/motionTempo.js'
+import { motionDuration, sure } from '../../utils/motionTempo.js'
 import { createContext, useContext, useEffect, useState } from 'react'
 import { versionNumber } from '../../utils/docRevision.js'
 import { motionOff, onMotionStop } from '../spec/liveEffects.js'
@@ -88,7 +88,7 @@ export default function WorkflowHandoff({ workflow, pending, q, onlyMoving = fal
     }
     const unsubscribe = onMotionStop(finish)
     // Fallback for a hidden panel or a stage with no visible recipient chips.
-    const timer = setTimeout(finish, motionDuration(1200))
+    const timer = setTimeout(finish, sure(motionDuration(1200)))
     return () => {
       unsubscribe()
       clearTimeout(timer)

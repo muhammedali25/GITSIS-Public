@@ -166,7 +166,7 @@ export default function DuplicateDialog({
                       {r.text_id}
                     </span>
                     <span aria-hidden="true">→</span>
-                    <span className="min-w-0 truncate text-ui-text">
+                    <span className="min-w-0 [overflow-wrap:anywhere] text-ui-text">
                       {duplicateTitle(r.title, rule) || t('tbl2.dup.noTitle')}
                     </span>
                     <span className="shrink-0 text-xs text-ui-text-3">{t('tbl2.dup.newCode')}</span>

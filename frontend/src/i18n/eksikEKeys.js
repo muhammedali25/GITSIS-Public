@@ -2,7 +2,7 @@
 export const EKSIK_E_STRINGS = {
   tr: {
     'eke.save': 'Kaydet',
-    'eke.cancel': 'İptal',
+    'eke.cancel': 'Vazgeç',
     'eke.attr.edit': 'Düzenle',
     'eke.attr.optionsRequired': 'Seçim listesi için en az bir seçenek girin.',
     'eke.attr.multipleFixed': 'Çoklu seçim ayarı sonradan değiştirilemez.',

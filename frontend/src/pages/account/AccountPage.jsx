@@ -25,7 +25,7 @@ import {
   getNotificationPreferences,
   putNotificationPreferences,
 } from '../../services/notificationService.js'
-import { APP_VERSION } from '../../utils/appVersion.js'
+import { APP_VERSION_LABEL } from '../../utils/appVersion.js'
 import { emitNotice } from '../../utils/notify.js'
 import {
   minPasswordLength,
@@ -85,7 +85,7 @@ function ProfileCard({ user, t }) {
           ? t('account.provider.local')
           : t('account.provider.ldap'),
     ],
-    [t('account.profile.version'), APP_VERSION],
+    [t('account.profile.version'), APP_VERSION_LABEL],
   ]
   return (
     <Card id="profile" title={t('account.nav')}>
@@ -230,7 +230,6 @@ function PasswordCard({ user, changePassword, t }) {
   )
 }
 
-// Görünüm (madde 29): tablo yoğunluğu ve yazı boyutu yan yana; ikisi de kullanıcı başına saklanır.
 function CoffeeDemoSetting({ user, t }) {
   const { available, enabled, setEnabled } = useCoffeeDemoPreference(user)
   const [failed, setFailed] = useState(false)
@@ -273,29 +272,34 @@ function CoffeeDemoSetting({ user, t }) {
   )
 }
 
-function AppearanceCard({ t, user, density, setDensity }) {
-  const { lang } = useLang()
+function AppearanceCard({ t }) {
   return (
     <section data-testid="account-appearance" aria-labelledby="acc-appearance" className="gp-stack">
       <h2 id="acc-appearance" className="sr-only">
         {t('account.appearance.title')}
       </h2>
       <PaletteControl />
-      <div className="gp-section" data-settings-glass="">
-        <strong>{lang === 'en' ? 'Reading' : 'Okuma'}</strong>
-        <div className={ROW}>
-          <span className="text-[13px] font-semibold text-ui-text">
-            {lang === 'en' ? 'Document and table density' : 'Doküman ve tablo yoğunluğu'}
-          </span>
-          <DensityControl value={density} onChange={setDensity} />
-        </div>
-        <div className={ROW} data-account-font="" tabIndex={-1}>
-          <span className="text-[13px] font-semibold text-ui-text">{t('font.label')}</span>
-          <FontSizeControl />
-        </div>
-        {import.meta.env.DEV && <CoffeeDemoSetting user={user} t={t} />}
-      </div>
     </section>
+  )
+}
+
+// Okuma ayarları: yazı boyutu ve doküman/tablo yoğunluğu; ikisi de kullanıcı başına saklanır.
+function ReadingRows({ t, user, density, setDensity }) {
+  const { lang } = useLang()
+  return (
+    <>
+      <div className={ROW}>
+        <span className="text-[13px] font-semibold text-ui-text">{t('font.label')}</span>
+        <FontSizeControl />
+      </div>
+      <div className={ROW}>
+        <span className="text-[13px] font-semibold text-ui-text">
+          {lang === 'en' ? 'Density' : 'Yoğunluk'}
+        </span>
+        <DensityControl value={density} onChange={setDensity} />
+      </div>
+      {import.meta.env.DEV && <CoffeeDemoSetting user={user} t={t} />}
+    </>
   )
 }
 
@@ -471,7 +475,7 @@ export default function AccountPage({ onNavigate, onSettingsDone }) {
           <PasswordCard user={currentUser} changePassword={changePassword} t={t} />
         </div>
         <div {...group('appearance')}>
-          <AppearanceCard t={t} user={currentUser} density={density} setDensity={setDensity} />
+          <AppearanceCard t={t} />
         </div>
         <div {...group('accessibility')}>
           <Card id="language" title={lang === 'en' ? 'Language' : 'Dil'}>
@@ -495,15 +499,13 @@ export default function AccountPage({ onNavigate, onSettingsDone }) {
           </Card>
           <Card id="accessibility" title={lang === 'en' ? 'Accessibility' : 'Erişilebilirlik'}>
             <ReducedMotionControl />
+            <ReadingRows t={t} user={currentUser} density={density} setDensity={setDensity} />
             <div className={ROW}>
               <Button
                 variant="soft"
                 onClick={() => select('appearance', '[data-setting-target="motion"]')}
               >
                 {lang === 'en' ? 'Motion preferences' : 'Hareket tercihleri'}
-              </Button>
-              <Button variant="soft" onClick={() => select('appearance', '[data-account-font]')}>
-                {t('font.label')}
               </Button>
             </div>
           </Card>

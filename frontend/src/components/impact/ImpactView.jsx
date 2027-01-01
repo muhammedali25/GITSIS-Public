@@ -8,10 +8,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLang } from '../../context/LanguageContext.jsx'
 import useDataModel from '../../hooks/useDataModel.js'
 import usePopupDismiss from '../../hooks/usePopupDismiss.js'
+import useViewportPopup from '../../hooks/useViewportPopup.js'
 import { Button, EmptyState, SkeletonRows, Tabs, tabPanelProps } from '../ui/index.js'
 import { IconDownload } from '../common/Icons.jsx'
 import { exportImpact, getImpactReport } from '../../services/changeService.js'
 import { saveBlob } from '../../utils/download.js'
+import useOutcome from '../ui/useOutcome.js'
 import { emitApiError } from '../../utils/notify.js'
 import { linkTypeLabel } from '../../utils/valueLabels.js'
 import ImpactSummary from './ImpactSummary.jsx'
@@ -27,6 +29,7 @@ function LinkTypeFilter({ value, onChange }) {
   const box = useRef(null)
   const trigger = useRef(null)
   const panel = useRef(null)
+  useViewportPopup(open, trigger, panel, { align: 'start' })
   usePopupDismiss(open, trigger, panel, (restore) => {
     if (box.current) box.current.open = false
     if (restore) trigger.current?.focus()
@@ -51,7 +54,7 @@ function LinkTypeFilter({ value, onChange }) {
       </summary>
       <div
         ref={panel}
-        className="absolute z-20 mt-1 w-56 rounded-lg border border-ui-line bg-ui-surface p-2 shadow-e2"
+        className="fixed z-20 w-56 overflow-y-auto rounded-lg border border-ui-line bg-ui-surface p-2 shadow-e2"
       >
         <ul className="space-y-1">
           {keys.map((k) => (
@@ -173,6 +176,7 @@ export default function ImpactView({
     }
   }
 
+  const [exportMark, markExport] = useOutcome()
   const doExport = async (format) => {
     const mine = ++exportSeq.current
     setExportRequest({ key: exportKey, format })
@@ -182,9 +186,15 @@ export default function ImpactView({
         limit: undefined,
         format,
       })
-      if (mine === exportSeq.current) saveBlob(blob, filename)
+      if (mine === exportSeq.current) {
+        saveBlob(blob, filename)
+        markExport('success', format)
+      }
     } catch (e) {
-      if (mine === exportSeq.current) emitApiError(e)
+      if (mine === exportSeq.current) {
+        emitApiError(e)
+        markExport('error', format)
+      }
     } finally {
       if (mine === exportSeq.current) setExportRequest(null)
     }
@@ -243,19 +253,23 @@ export default function ImpactView({
                 size="sm"
                 onClick={() => doExport('xlsx')}
                 loading={exporting === 'xlsx'}
+                actionIcon={<IconDownload size={13} />}
+                actionState={exportMark('xlsx')}
                 disabled={!data || loading || Boolean(exporting)}
                 data-testid="impact-export-xlsx"
               >
-                <IconDownload size={13} /> {t('ie.export.xlsx')}
+                {t('ie.export.xlsx')}
               </Button>
               <Button
                 size="sm"
                 onClick={() => doExport('docx')}
                 loading={exporting === 'docx'}
+                actionIcon={<IconDownload size={13} />}
+                actionState={exportMark('docx')}
                 disabled={!data || loading || Boolean(exporting)}
                 data-testid="impact-export-docx"
               >
-                <IconDownload size={13} /> {t('ie.export.docx')}
+                {t('ie.export.docx')}
               </Button>
             </>
           )}

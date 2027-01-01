@@ -18,18 +18,25 @@ export const UI_DEFAULTS = {
   density: 'normal', // 'compact' | 'normal' | 'comfortable'
   panelWidth: 372,
   panelOpen: true, // seçili satır için yan panel kullan (false = modal)
+  motionSpeed: 100, // animasyon hızı, yüzde (50–200)
 }
 
-/** İlk açılış Modern. Geçersiz eski paletleri yine Klasik olarak göster. */
+/** İlk açılış Modern. Kaldırılan Eksen ('axis') Modern açılır, diğer eski paletler Klasik. */
 export const themeOf = (value) => {
-  if (value == null) return UI_DEFAULTS.palette
-  return value === 'modern' || value === 'axis' ? value : 'classic'
+  if (value == null || value === 'axis') return UI_DEFAULTS.palette
+  return value === 'modern' ? value : 'classic'
 }
 
 const keyOf = (userId, name) => `gitsis_ui:${userId || 'anon'}:${name}`
 
 // Only visual choices follow other tabs. Page, selection and editor state stay local.
-const SHARED_APPEARANCE = new Set(['palette', 'modernPattern', 'modernGlass', 'colorMode'])
+const SHARED_APPEARANCE = new Set([
+  'palette',
+  'modernPattern',
+  'modernGlass',
+  'colorMode',
+  'motionSpeed',
+])
 export function watchAppearance(userId, name, refresh) {
   if (!SHARED_APPEARANCE.has(name)) return undefined
   const key = keyOf(userId, name)

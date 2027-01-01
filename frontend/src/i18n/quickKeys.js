@@ -50,7 +50,7 @@ export const QUICK_STRINGS = {
     'account.roles.open': 'Aç',
 
     // --- Proje ayarları (günlük tablolardan taşınan yönetici eylemleri) ---------------------
-    'settings.nav': 'Proje Ayarları',
+    'settings.nav': 'Proje ayarları',
     'settings.title': 'Proje ayarları',
     'settings.sub':
       'Üyeler, onay politikası, doküman türleri, öznitelikler, menü ve tutarlılık ayarları tek yerde.',
@@ -118,7 +118,7 @@ export const QUICK_STRINGS = {
     'rule.typeUnavailable': '{type} — izin verilmiyor',
   },
   en: {
-    'account.nav': 'My Account',
+    'account.nav': 'My account',
     'account.accessibility': 'Language and accessibility',
     'account.shortcuts': 'Shortcuts',
     'account.title': 'My account',
@@ -160,7 +160,7 @@ export const QUICK_STRINGS = {
     'account.roles.role': 'Role',
     'account.roles.open': 'Open',
 
-    'settings.nav': 'Project Settings',
+    'settings.nav': 'Project settings',
     'settings.title': 'Project settings',
     'settings.sub':
       'Members, approval policy, document types, attributes, menu and consistency settings in one place.',

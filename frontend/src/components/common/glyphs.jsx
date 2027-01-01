@@ -145,8 +145,8 @@ export const IconExternal = moving(
 )
 export const IconPrinter = moving(
   '- down',
-  'M7 9V3h10v6M7 18H5a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2',
-  'M7 14h10v7H7z',
+  'M7 8V4.5A1.5 1.5 0 0 1 8.5 3h7A1.5 1.5 0 0 1 17 4.5V8M7 17H6a3 3 0 0 1-3-3v-3a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v3a3 3 0 0 1-3 3h-1M17.7 10.6h.01',
+  'M7 13h10v6.5a1.5 1.5 0 0 1-1.5 1.5h-7A1.5 1.5 0 0 1 7 19.5z',
 )
 export const IconBookmark = moving('dip', 'M7 3h10a2 2 0 0 1 2 2v16l-7-4.5L5 21V5a2 2 0 0 1 2-2z')
 export const IconIndent = moving('- right', LINES, 'M4 9.5 7 12l-3 2.5')

@@ -1,4 +1,5 @@
 import { motionDuration } from '../../utils/motionTempo.js'
+import { themeMs } from '../../utils/motion.js'
 import NumberFlow, { useIsSupported } from '@number-flow/react'
 import { useEffect, useRef, useState } from 'react'
 import { useReducedMotion } from '../../hooks/useMotionValue.js'
@@ -9,6 +10,12 @@ const spin = { duration: motionDuration(740), easing: 'cubic-bezier(.19,.72,.22,
 const modernSpin = { ...spin, duration: motionDuration(600) }
 const shift = { duration: motionDuration(540), easing: 'cubic-bezier(.22,.8,.25,1)' }
 const fade = { duration: motionDuration(300), easing: 'ease-out' }
+
+// Ortak sayı süresi (--ot-sure-sayi); saydamlık dönüşün yarısıdır.
+const timed = (timing, share) => {
+  const base = themeMs('--ot-sure-sayi', 0)
+  return base ? { ...timing, duration: base * share } : timing
+}
 
 // Start only in the viewport, including comparisons hidden in a closed details.
 // After the first reveal NumberFlow retargets from the current painted position.
@@ -41,9 +48,9 @@ function Reels({ value, from, locale, format, prefix, suffix }) {
       format={format}
       prefix={prefix}
       suffix={suffix}
-      spinTiming={glass ? modernSpin : spin}
-      transformTiming={shift}
-      opacityTiming={fade}
+      spinTiming={glass ? timed(modernSpin, 1) : spin}
+      transformTiming={glass ? timed(shift, 1) : shift}
+      opacityTiming={glass ? timed(fade, 0.5) : fade}
     />
   )
 }

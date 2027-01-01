@@ -10,6 +10,8 @@ import { reviewWord } from '../templates/wordReview.jsx'
 import { Menu } from '../ui/index.js'
 import { IconDownload } from '../common/Icons.jsx'
 import { saveBlob } from '../../utils/download.js'
+import ActionMark from '../ui/ActionMark.jsx'
+import useOutcome from '../ui/useOutcome.js'
 import { withNoScriptCsp } from './baselineUtils.js'
 import { emitNotice } from '../../utils/notify.js'
 
@@ -26,6 +28,7 @@ export default function BlExportMenu({
 }) {
   const { t } = useLang()
   const [busy, setBusy] = useState(false)
+  const [outcome, mark] = useOutcome()
   const spreadsheet = nativeFormat === 'xlsx'
   const exportLabel = label || t(spreadsheet ? 'exportUx.action' : 'bl.export')
   const run = async (format) => {
@@ -58,8 +61,10 @@ export default function BlExportMenu({
       } else {
         saveBlob(blob, filename)
       }
+      mark('success')
     } catch (err) {
       win?.close()
+      mark('error')
       onError?.(err)
     } finally {
       setBusy(false)
@@ -76,7 +81,11 @@ export default function BlExportMenu({
       }))}
       trigger={
         <span className="inline-flex items-center gap-1.5">
-          {!quiet && <IconDownload size={14} />}
+          {!quiet && (
+            <ActionMark state={busy ? 'pending' : outcome()}>
+              <IconDownload size={14} />
+            </ActionMark>
+          )}
           <span>{exportLabel}</span>
         </span>
       }

@@ -58,14 +58,6 @@
     --ui-e1: 0 1px 2px rgb(0 0 0 / 0.05);
     --ui-e2: 0 8px 24px -8px rgb(0 0 0 / 0.2), 0 1px 3px rgb(0 0 0 / 0.08);
     --ui-e3: 0 24px 64px -16px rgb(0 0 0 / 0.3), 0 4px 12px -4px rgb(0 0 0 / 0.1);
-    /* Yarıçap */
-    --ui-r-sm: 0.5rem;
-    --ui-r-base: 0.625rem;
-    --ui-r-md: 0.75rem;
-    --ui-r-lg: 1rem;
-    --ui-r-xl: 1.125rem;
-    --ui-r-2xl: 1.625rem;
-    --ui-r-pill: 1.25rem;
     /* Hareket */
     --ui-d-1: 100ms;
     --ui-d-2: 150ms;

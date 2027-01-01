@@ -1,4 +1,5 @@
 import { onWindowDismiss } from '../hooks/useWindowDismiss.js'
+import { raise } from './topLayer.js'
 // ============================================================================
 //  glassTips.js — Modern temanın ipuçları. Yalnız simge olan düğme ve `title` taşıyan her öğe
 //  için tek yerden çalışır: fare ve klavye odağıyla ~400 ms sonra, öğeler arasında gezerken
@@ -31,6 +32,20 @@ const iconOnly = (el) =>
   (!el.innerText?.trim() && Boolean(el.getAttribute('aria-label')))
 const nameOf = (el) => el.getAttribute('aria-label') || el.textContent.trim()
 
+// Üç noktayla kesilen yazı: içindeki düğme ya da bağlantı odaklanınca tamamı okunur.
+function cutText(control) {
+  const cut = []
+  for (const node of [control, ...control.querySelectorAll('*')]) {
+    const wide = node.scrollWidth > node.clientWidth
+    const tall = node.scrollHeight > node.clientHeight + 1
+    if (!wide && !tall) continue
+    const style = getComputedStyle(node)
+    if ((wide && style.textOverflow === 'ellipsis') || (tall && Number(style.webkitLineClamp) > 0))
+      cut.push(node.textContent.trim())
+  }
+  return cut.join(' · ')
+}
+
 function findTip(node) {
   if (!(node instanceof Element)) return null
   const control = node.closest(CONTROL)
@@ -44,6 +59,8 @@ function findTip(node) {
     return { el: titled, text: name && !title.includes(name) ? `${name} · ${title}` : title }
   }
   if (control && iconOnly(control)) return { el: control, text: nameOf(control) }
+  const cut = control && cutText(control)
+  if (cut) return { el: control, text: cut }
   return null
 }
 
@@ -101,6 +118,7 @@ export function watchTips() {
       tip.append(mark)
     }
     ;(document.fullscreenElement || document.body).append(tip)
+    raise(tip)
     const box = el.getBoundingClientRect()
     const size = tip.getBoundingClientRect()
     const beside = right && box.right + 6 + size.width <= innerWidth - 8

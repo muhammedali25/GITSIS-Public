@@ -3,7 +3,9 @@
 //
 //  Mantik: silme istegi HEMEN sunucuya gider (soft-delete; kayit Cop Kutusu'na
 //  duser). Hook, silinen id'leri toast suresince "pendingIds" olarak tutar
-//  (cagiran sayfa tabloda gizleyebilir). Toast'taki "Geri Al" -> `restore(ids)`
+//  (cagiran sayfa tabloda gizleyebilir). `hold(true)` geri sayimi bekletir (bildirimin
+//  ustunde durulurken/odaktayken); kesin silme sunucuda zaten yapilmistir.
+//  Toast'taki "Geri Al" -> `restore(ids)`
 //  (sunucudaki restore ucu) cagrilir. Toast suresi dolarsa yalnizca toast kapanir;
 //  silme zaten yapilmistir ve Cop Kutusu'ndan geri yuklenebilir.
 //    * commitFn(ids, reason) sunucu yanitini dondurebilir: `{ skipped:[{id,reason}] }`
@@ -22,7 +24,7 @@ const errMsg = (e) => e?.response?.data?.error || e?.message || String(e)
 // Silme akisinda kullaniciya ozel mesaj gosterilen sunucu kodlari.
 const KNOWN_CODES = ['REPARENT_INVALID', 'LOCKED_DESCENDANT', 'HIDDEN_DESCENDANTS']
 
-export function useUndoableDelete(commitFn, { seconds = 5, restoreFn } = {}) {
+export function useUndoableDelete(commitFn, { seconds = 8, restoreFn } = {}) {
   const [pending, setPending] = useState(null) // { ids, reason } | null — silinmis, geri alinabilir
   const [secondsLeft, setSecondsLeft] = useState(seconds)
   const [error, setError] = useState(null)
@@ -32,6 +34,10 @@ export function useUndoableDelete(commitFn, { seconds = 5, restoreFn } = {}) {
   const [childrenPrompt, setChildrenPrompt] = useState(null)
 
   const intervalRef = useRef(null)
+  const heldRef = useRef(false)
+  const hold = useCallback((held) => {
+    heldRef.current = held
+  }, [])
   const commitRef = useRef(commitFn)
   const restoreRef = useRef(restoreFn)
   commitRef.current = commitFn
@@ -82,6 +88,7 @@ export function useUndoableDelete(commitFn, { seconds = 5, restoreFn } = {}) {
         })
         setSecondsLeft(seconds)
         intervalRef.current = setInterval(() => {
+          if (heldRef.current) return
           setSecondsLeft((s) => {
             if (s > 1) return s - 1
             clearTimer()
@@ -179,5 +186,6 @@ export function useUndoableDelete(commitFn, { seconds = 5, restoreFn } = {}) {
     schedule,
     undo,
     dismiss,
+    hold,
   }
 }

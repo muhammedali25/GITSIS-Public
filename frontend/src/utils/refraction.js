@@ -29,15 +29,15 @@ export function watchGlass() {
     optics = undefined
   }
   function update() {
-    if (!refracts()) return clear()
+    const settings = normalizeGlass({
+      refraction: Number(root.dataset.refraction ?? NaN),
+      sharpness: Number(root.dataset.sharpness),
+      blur: Number(root.dataset.blur),
+    })
+    // Kırılma 0 ise süzgeç hiç kurulmaz; CSS'in düz bulanıklığı kalır.
+    if (!refracts() || settings.refraction === 0) return clear()
     optics ??= createRefraction()
-    optics.setSettings(
-      normalizeGlass({
-        refraction: Number(root.dataset.refraction),
-        sharpness: Number(root.dataset.sharpness),
-        blur: Number(root.dataset.blur),
-      }),
-    )
+    optics.setSettings(settings)
     stop ??= watchPanelGlass(optics)
   }
   const observer = new MutationObserver(update)

@@ -11,6 +11,7 @@ import { Button } from '../../ui/index.js'
 import { ConfirmModal } from '../../common/ConfirmModal.jsx'
 import { COMPLIANCE_STATUS_KEYS, chainErrorText } from '../../chain/chainUtils.js'
 import { complianceErrorField } from './complianceErrors.js'
+import SearchSelect from '../../common/SearchSelect.jsx'
 
 const FIELD_CLASS = 'ui-focus mt-0.5 w-full rounded border bg-ui-surface px-2 py-1 text-[13px]'
 const SELECT_CLASS =
@@ -141,7 +142,7 @@ export default function ComplianceRowEditor({
       </div>
       <label className="text-xs font-semibold text-ui-text-2">
         {t('chain.cmp.col.responsible')}
-        <select
+        <SearchSelect
           value={responsibleId}
           onChange={(e) => setResponsibleId(e.target.value)}
           className={SELECT_CLASS}
@@ -152,7 +153,7 @@ export default function ComplianceRowEditor({
               {m.name || m.username}
             </option>
           ))}
-        </select>
+        </SearchSelect>
       </label>
       {error && !errField && (
         <p

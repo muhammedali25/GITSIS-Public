@@ -10,45 +10,7 @@ function oa11Motion(reduced) {
     return a
   }
   const tr = (transform) => ({ transform })
-  const y = (n) => tr('translateY(' + n + 'px)')
   return {
-    printer(last, paper, led) {
-      run(
-        led,
-        [1, 0.15, 1, 0.15, 1, 0.15, 1].map((opacity) => ({ opacity })),
-        830,
-        0,
-        'steps(2)',
-      )
-      run(
-        last,
-        [
-          { ...y(0), opacity: 1 },
-          { ...tr('translate(0,3px) rotate(-3deg)'), offset: 0.2, opacity: 1 },
-          { ...tr('translate(28px,-22px) rotate(15deg)'), offset: 0.56, opacity: 0.94 },
-          { ...tr('translate(86px,-72px) rotate(36deg)'), opacity: 0 },
-        ],
-        430,
-        0,
-        'ease-in',
-      )
-      return run(
-        paper,
-        [
-          [0, 105],
-          [0.26, 105],
-          [0.47, 64],
-          [0.52, 64],
-          [0.68, 30],
-          [0.73, 30],
-          [0.93, -2],
-          [1, 0],
-        ].map(([offset, v]) => ({ ...y(v), offset })),
-        960,
-        0,
-        'linear',
-      )
-    },
     plane(el, scale = 1) {
       return run(
         el,

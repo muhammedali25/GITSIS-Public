@@ -58,7 +58,7 @@ import { localMinute } from './localTime.js';
 import { currentClearance, withAccessScope } from './access.js';
 import { currentModel, getModel, setCurrentModel } from './dataModel.js';
 import { isValidClearanceLevel } from './constants.js';
-import { CR_DECISION_TR } from './trLabels.js';
+import { CR_DECISION_TR, crTr } from './trLabels.js';
 import { oversightMember, resolveProjectRole } from './projectRoles.js';
 import { MARKS, markText } from './markLabels.js';
 
@@ -2547,9 +2547,9 @@ function changeRequestDocx(v, versions, impact) {
     title: `${v.code} — Değişiklik Talebi`,
     subtitle: v.title,
     info: [
-      ['Durum', v.status],
-      ['Kategori / Öncelik', `${v.category} / ${v.priority}`],
-      ['Kaynak', `${v.originKind}${v.originRef ? ` — ${v.originRef}` : ''}`],
+      ['Durum', crTr('status', v.status)],
+      ['Kategori / Öncelik', `${crTr('category', v.category)} / ${crTr('priority', v.priority)}`],
+      ['Kaynak', `${crTr('origin', v.originKind)}${v.originRef ? ` — ${v.originRef}` : ''}`],
       ['Talep eden', v.requesterName],
       ['Sorumlu', v.ownerName || '-'],
       ['Oluşturma', d(v.createdAt)],
@@ -2583,7 +2583,7 @@ function changeRequestDocx(v, versions, impact) {
           t.code,
           t.title,
           t.intendedChange || (t.proposalId ? 'Bağlı öneri' : ''),
-          `${t.status}${t.scopeExtension ? ' (genişletme)' : ''}`,
+          `${crTr('target', t.status)}${t.scopeExtension ? ' (genişletme)' : ''}`,
           `${t.baseVersion ?? '-'} → ${t.implementedVersion ?? '-'}`,
         ]),
         emptyText: 'Hedef yok.',
@@ -2597,7 +2597,7 @@ function changeRequestDocx(v, versions, impact) {
           { head: 'Ölçü', width: 6000 },
           { head: 'Adet', width: 2000 },
         ],
-        rows: impact ? Object.entries(impact.summary || {}).map(([k, n]) => [k, String(n)]) : [],
+        rows: impact ? Object.entries(impact.summary || {}).map(([k, n]) => [crTr('impact', k), String(n)]) : [],
         emptyText: '-',
       },
       {
@@ -2608,7 +2608,7 @@ function changeRequestDocx(v, versions, impact) {
         ],
         rows: v.decisionRecord
           ? [
-              ['Karar', v.decisionRecord.decision],
+              ['Karar', crTr('status', v.decisionRecord.decision)],
               ['Gerekçe', v.decisionRecord.rationale || ''],
               ['Karar veren', `${v.decisionRecord.decidedByName || ''} · ${d(v.decisionRecord.decidedAt)}`],
               ['Kurul', (v.decisionRecord.board || []).map((b) => b.name).join(', ')],
@@ -2629,7 +2629,7 @@ function changeRequestDocx(v, versions, impact) {
         ],
         rows: versions.map((x) => [
           x.code || x.itemId,
-          x.itemKind,
+          crTr('item', x.itemKind),
           x.version == null ? x.versionLabel || '' : String(x.version),
           d(x.changedAt),
           x.changedByName || '',
@@ -2648,8 +2648,8 @@ function changeRequestDocx(v, versions, impact) {
         ],
         rows: v.events.map((e) => [
           d(e.createdAt),
-          e.action,
-          e.fromStatus || e.toStatus ? `${e.fromStatus || ''} → ${e.toStatus || ''}` : '',
+          crTr('event', e.action),
+          e.fromStatus || e.toStatus ? `${crTr('status', e.fromStatus)} → ${crTr('status', e.toStatus)}` : '',
           e.actorName || '',
           e.reason || '',
         ]),

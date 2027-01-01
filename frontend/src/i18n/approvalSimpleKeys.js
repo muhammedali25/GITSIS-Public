@@ -23,7 +23,7 @@ export const APPROVAL_SIMPLE_STRINGS = {
     'ap.my.reject': 'Kararınız: reddettiniz.',
     'ap.my.change': 'Kararı değiştir',
     'ap.my.withdraw': 'Geri çek',
-    'ap.my.keep': 'İptal',
+    'ap.my.keep': 'Vazgeç',
     'ap.send.button': 'Onaya gönder',
     'ap.tab.item': 'Madde',
     'ap.tab.links': 'Bağlantılar',

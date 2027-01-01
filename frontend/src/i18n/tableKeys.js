@@ -8,7 +8,7 @@ export const TABLE_STRINGS = {
   tr: {
     // --- Ortak ---------------------------------------------------------------------------
     'tbl2.close': 'Kapat',
-    'tbl2.cancel': 'İptal',
+    'tbl2.cancel': 'Vazgeç',
     'tbl2.back': 'Geri',
     'tbl2.value.clear': '(boş — temizle)',
     'tbl2.value.choose': 'Seçin…',
@@ -24,7 +24,7 @@ export const TABLE_STRINGS = {
     'tbl2.cell.noPerm': 'Bu kaydı düzenleme yetkiniz yok.',
     'tbl2.cell.formatted': 'Biçimli metin içerir. Testi açıp orada düzenleyin.',
     'tbl2.cell.hint':
-      'Hücreyi düzenlemek için çift tıklayın ya da F2 / Enter basın. Enter kaydeder, Esc iptal eder, Tab sonraki hücreye geçer.',
+      'Hücreyi düzenlemek için çift tıklayın ya da F2 / Enter basın. Enter kaydeder, Esc vazgeçer, Tab sonraki hücreye geçer.',
     // --- Toplu alan değiştirme -----------------------------------------------------------
     'tbl2.bulk.btn': 'Toplu değiştir',
     'tbl2.bulk.title': 'Toplu değiştir',
@@ -63,7 +63,7 @@ export const TABLE_STRINGS = {
     'tbl2.reason.APPROVAL_LOCKED': 'Onaylı ve kilitli',
     'tbl2.reason.ITEM_LOCKED': '{name} düzenliyor (düzenleme kilidi)',
     'tbl2.reason.PERMISSION_DENIED': 'Yetkiniz yok',
-    'tbl2.reason.VERSION_CONFLICT': 'Başkası değiştirdi; listeyi yenileyip tekrar deneyin',
+    'tbl2.reason.VERSION_CONFLICT': 'Başkası değiştirdi; listeyi yenileyip yeniden deneyin',
     'tbl2.reason.NOT_FOUND': 'Madde bulunamadı ya da göremezsiniz',
     'tbl2.reason.CLEARANCE_DOWNGRADE': 'Gizlilik derecesi düşürülemez',
     'tbl2.reason.INVALID_FOR_TYPE': 'Bu madde türü için geçersiz alan',

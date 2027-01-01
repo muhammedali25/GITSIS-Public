@@ -1,4 +1,4 @@
-import { motionDuration } from '../../utils/motionTempo.js'
+import { motionDuration, sure } from '../../utils/motionTempo.js'
 import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { animate } from 'animejs/animation'
 import { cubicBezier } from 'animejs/easings/cubic-bezier'
@@ -22,9 +22,16 @@ function play(panel, after) {
   const animation = animate(panel, {
     [position]: [Number(from), after ? 1 : 0],
     ...(after
-      ? { [reveal]: { from: 0, to: 1, delay: motionDuration(210), duration: motionDuration(430) } }
+      ? {
+          [reveal]: {
+            from: 0,
+            to: 1,
+            delay: sure(motionDuration(210)),
+            duration: sure(motionDuration(430)),
+          },
+        }
       : {}),
-    duration: motionDuration(640),
+    duration: sure(motionDuration(640)),
     ease,
     onComplete: finish,
   })

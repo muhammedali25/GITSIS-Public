@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import Modal from '../common/Modal.jsx'
 import { Button } from '../ui/index.js'
+import { Printer } from '../common/ActionScenes.jsx'
 import { scopeMap } from './mapExchange.js'
 import { KINDS } from './mapMath.js'
 import { windowTitle } from '../../utils/uiHeading.js'
@@ -8,10 +9,13 @@ import { windowTitle } from '../../utils/uiHeading.js'
 export default function MapExportDialog({ t, graph, defaultScope, onExport, onClose }) {
   const [scope, setScope] = useState(defaultScope)
   const [format, setFormat] = useState('png')
-  const [theme, setTheme] = useState('current')
+  // Yazdırmada beyaz zemin, dosyada ekrandaki görünüm varsayılandır.
+  const [pickedTheme, setTheme] = useState(null)
+  const theme = pickedTheme ?? (format === 'print' ? 'print' : 'current')
   const [kind, setKind] = useState('')
   const [notes, setNotes] = useState(true)
   const [busy, setBusy] = useState(false)
+  const [printSeq, nextPrint] = useState(0)
   const options = { scope, notes, kind, theme }
   const summary = useMemo(() => {
     try {
@@ -54,6 +58,7 @@ export default function MapExportDialog({ t, graph, defaultScope, onExport, onCl
             loading={busy}
             disabled={Boolean(summary.error)}
           >
+            {format === 'print' && <Printer serial={printSeq} size={16} />}
             {t(format === 'print' ? 'mapEx.print' : 'mapEx.download')}
           </Button>
           <Button onClick={onClose} disabled={busy}>
@@ -69,6 +74,7 @@ export default function MapExportDialog({ t, graph, defaultScope, onExport, onCl
           e.preventDefault()
           if (busy || summary.error) return
           setBusy(true)
+          if (format === 'print') nextPrint((n) => n + 1)
           if (await onExport(format, options)) onClose()
           else setBusy(false)
         }}

@@ -18,7 +18,7 @@ import { ShortcutSearch } from './ShortcutsHelp.jsx'
 import PreferencesFrame, { FrameSearch } from '../common/PreferencesFrame.jsx'
 import ToolbarIcon from './ToolbarIcon.jsx'
 import { IconBook } from '../common/glyphs.jsx'
-import { APP_VERSION } from '../../utils/appVersion.js'
+import { APP_VERSION_LABEL } from '../../utils/appVersion.js'
 import { IconClose, IconKeyboard, IconHistory } from '../common/Icons.jsx'
 import { projectPath, projectsPath } from '../../utils/routes.js'
 import { SearchInput } from '../ui/index.js'
@@ -168,7 +168,7 @@ export default function HelpSheet({
   function changeQuery(value) {
     setQuery(value)
     setClosedMatches([])
-    if (value && topic === 'notes') setTopic('extras')
+    if (value && topic === 'notes') setTopic('about')
   }
   function selectTopic(next) {
     setTopic(['glossary', 'shortcuts', 'notes', 'extras', 'about'].includes(next) ? next : 'guide')
@@ -418,7 +418,7 @@ export default function HelpSheet({
   if (embedded) {
     const en = lang === 'en'
     const title = t('help.resources')
-    const notesTitle = (en ? 'What’s new' : 'Yenilikler') + ' · GİTSİS ' + APP_VERSION
+    const notesTitle = (en ? 'What’s new' : 'Yenilikler') + ' · GİTSİS ' + APP_VERSION_LABEL
     const guide = en ? 'User guide' : 'Kılavuz'
     const headings = {
       guide,
@@ -432,20 +432,15 @@ export default function HelpSheet({
       ['guide', 'book'],
       ['glossary', 'glossary'],
       ['shortcuts', 'keys'],
-      ['extras', 'layers'],
+      ...(onProfile ? [['extras', 'layers']] : []),
       ['about', 'info'],
     ]
-    const current = topic === 'notes' ? 'extras' : topic
+    const current = topic === 'notes' ? 'about' : topic
     const statusTitle = t('eksikD.help.status.title')
     const matches = (row) =>
       hasWords(words, [row.code, row.label, row.description].filter(Boolean).join(' '))
-    const profile = {
-      key: 'profile',
-      label: en ? 'Profile and version' : 'Profil ve sürüm bilgisi',
-      icon: <ToolbarIcon name="account" />,
-      run: onProfile,
-    }
-    const links = [
+    // Her bağlantı tek yerde: Yenilikler Hakkında'da, profil Uygulama kaynakları'nda.
+    const releaseLinks = [
       {
         key: 'notes',
         label: en ? 'What’s new' : 'Yenilikler',
@@ -453,11 +448,20 @@ export default function HelpSheet({
         icon: <IconHistory size={16} />,
         run: () => selectTopic('notes'),
       },
-      ...(onProfile ? [profile] : []),
     ]
+    const profileLinks = onProfile
+      ? [
+          {
+            key: 'profile',
+            label: en ? 'Profile and version' : 'Profil ve sürüm bilgisi',
+            icon: <ToolbarIcon name="account" />,
+            run: onProfile,
+          },
+        ]
+      : []
     const about = [
       { key: 'app', label: en ? 'Application' : 'Uygulama', description: t('app.name') },
-      { key: 'release', label: t('account.profile.version'), description: APP_VERSION },
+      { key: 'release', label: t('account.profile.version'), description: APP_VERSION_LABEL },
       ...(signedIn
         ? [
             {
@@ -474,6 +478,16 @@ export default function HelpSheet({
             },
           ]
         : []),
+      // Ortam yalnız bilindiğinde yazılır.
+      ...(import.meta.env.VITE_GITSIS_DEMO === 'true'
+        ? [
+            {
+              key: 'environment',
+              label: en ? 'Environment' : 'Ortam',
+              description: en ? 'Demo' : 'Deneme ortamı',
+            },
+          ]
+        : []),
     ].filter(matches)
     const resourceRows = (source) =>
       source.filter(matches).map((link) => (
@@ -487,7 +501,14 @@ export default function HelpSheet({
           <span>{link.label}</span>
         </RouteButton>
       ))
-    const extraRows = resourceRows(topic === 'about' ? (onProfile ? [profile] : []) : links)
+    const releaseRows = resourceRows(releaseLinks)
+    const profileRows = resourceRows(profileLinks)
+    const extraRows =
+      topic === 'about'
+        ? releaseRows
+        : topic === 'extras'
+          ? profileRows
+          : [...profileRows, ...releaseRows]
     const visibleTerms =
       topic === 'glossary'
         ? projectTerms
@@ -632,10 +653,16 @@ export default function HelpSheet({
             ) : (
               <>
                 {(!words.length || cards.length > 0 || !extraRows.length) && sections}
-                {words.length > 0 && extraRows.length > 0 && (
+                {words.length > 0 && profileRows.length > 0 && (
                   <div className="gx-extra-results">
                     <h3>{headings.extras}</h3>
-                    {extraRows}
+                    {profileRows}
+                  </div>
+                )}
+                {words.length > 0 && releaseRows.length > 0 && (
+                  <div className="gx-extra-results">
+                    <h3>{headings.about}</h3>
+                    {releaseRows}
                   </div>
                 )}
               </>

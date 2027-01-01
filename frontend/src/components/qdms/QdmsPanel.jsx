@@ -5,7 +5,7 @@ import { useLang } from '../../context/LanguageContext.jsx'
 import { useConfirm } from '../../hooks/useDialogs.jsx'
 import { qdmsText } from '../../i18n/qdms.js'
 import { formatDateTime } from '../../utils/format.js'
-import { IconDownload, IconLock, IconRefresh, IconShield } from '../common/Icons.jsx'
+import { IconRefresh, IconShield } from '../common/Icons.jsx'
 import LocalReviewPanel, { PreviewWorkflow } from './LocalReviewPanel.jsx'
 import Modal from '../common/Modal.jsx'
 import { Button } from '../ui/index.js'
@@ -15,6 +15,8 @@ import Participants, { field } from './Participants.jsx'
 import WorkflowActions from './WorkflowActions.jsx'
 import { qdmsPolicy } from './useQdmsWorkflow.js'
 import WorkflowHandoff, { LocalHandoff } from './WorkflowHandoff.jsx'
+import OutcomeIcon from '../ui/OutcomeIcon.jsx'
+import useOutcomeSignal from '../ui/useOutcomeSignal.js'
 
 export function QdmsPreview() {
   const { lang } = useLang()
@@ -70,7 +72,7 @@ function Status({ data, policy, q }) {
       <div role="status">
         <strong className="text-base">{q(data.stage)}</strong>
         <p className="mt-1 flex items-center gap-1 text-ui-text-2">
-          {policy.locked && <IconLock size={14} />}
+          {data.managed && <OutcomeIcon an="kilit" state={Boolean(policy.locked)} size={14} />}
           {q(!data.managed ? 'activation' : policy.locked ? 'locked' : 'owner')}
         </p>
       </div>
@@ -128,6 +130,8 @@ function WorkflowBody({
   const [draft, setDraft] = useState(null)
   const { ask, dialog } = useConfirm()
   const [done, setDone] = useState(false)
+  const [downloaded, fireDownloaded] = useOutcomeSignal()
+  const [refreshed, fireRefreshed] = useOutcomeSignal()
   const connected = !unavailable && data?.enabled === true && data?.ready === true
   const disabled = Boolean(busy || refreshing || unavailable || !connected)
   const blockLabel = (node) =>
@@ -146,7 +150,7 @@ function WorkflowBody({
     }
     const ok = await workflow.run(action, payload)
     if (ok) {
-      setDone(true)
+      setDone(action)
       if (action === 'retry' && data.pendingAction === 'participants') setDraft(null)
       if (!['file', 'comment'].includes(action)) onChanged?.()
     }
@@ -173,17 +177,23 @@ function WorkflowBody({
             size="sm"
             onClick={() => {
               setDone(false)
-              void refresh(true)
+              void refresh(true)?.then((dto) => fireRefreshed(Boolean(dto)))
             }}
             disabled={Boolean(busy)}
             loading={refreshing}
           >
-            <IconRefresh size={14} />
+            <OutcomeIcon an="yenile" signal={refreshed} size={14} />
             {q('refresh')}
           </Button>
           {data?.rights?.canDownload && canExportStructured(doc, projectId, auth) && (
-            <Button size="sm" disabled={disabled} onClick={() => run('file')}>
-              <IconDownload size={14} />
+            <Button
+              size="sm"
+              disabled={disabled}
+              onClick={async () => {
+                if (await run('file')) fireDownloaded()
+              }}
+            >
+              <OutcomeIcon an="indir" signal={downloaded} size={14} />
               {q('file')}
             </Button>
           )}
@@ -199,7 +209,12 @@ function WorkflowBody({
               {q(unavailable ? 'unavailable' : error)}
             </p>
           ) : (
-            done && <p role="status">{q('done')}</p>
+            done && (
+              <p role="status">
+                {done === 'approve' && <OutcomeIcon an="imza" state playOnMount className="mr-1" />}
+                {q('done')}
+              </p>
+            )
           )}
         </div>
         {data && (

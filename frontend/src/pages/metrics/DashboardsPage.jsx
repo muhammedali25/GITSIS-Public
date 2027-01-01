@@ -13,6 +13,8 @@ import HazardMetricsCards from '../../components/hazards/HazardMetricsCards.jsx'
 import { useAuth } from '../../context/AuthContext.jsx'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { Badge, Button, EmptyState } from '../../components/ui/index.js'
+import Menu from '../../components/ui/Menu.jsx'
+import { IconMore } from '../../components/common/Icons.jsx'
 import { ConfirmModal } from '../../components/common/ConfirmModal.jsx'
 import WidgetView from '../../components/metrics/WidgetView.jsx'
 import { metricLabelKey } from '../../components/metrics/metricLabels.js'
@@ -26,6 +28,7 @@ import {
 import { useSpecDocuments } from '../../components/spec/useSpecResources.js'
 import * as ms from '../../services/metricsService.js'
 import { errorText } from '../../utils/errors.js'
+import SearchSelect from '../../components/common/SearchSelect.jsx'
 
 const FIELD =
   'ui-focus h-8 w-full rounded-md border border-ui-field bg-ui-surface px-2 text-[13px] text-ui-text'
@@ -212,7 +215,7 @@ function WidgetEditor({ w, i, count, docs, onChange, onMove, onRemove, t }) {
         {['counter', 'distribution', 'trend'].includes(w.type) && (
           <label className="block text-[12px] text-ui-text-2">
             {t('s10.met.document')}
-            <select
+            <SearchSelect
               className={FIELD}
               value={w.documentId || ''}
               onChange={(e) => set({ documentId: e.target.value })}
@@ -223,7 +226,7 @@ function WidgetEditor({ w, i, count, docs, onChange, onMove, onRemove, t }) {
                   {d.code}
                 </option>
               ))}
-            </select>
+            </SearchSelect>
           </label>
         )}
       </div>
@@ -360,15 +363,28 @@ export default function DashboardsPage({ onNavigate }) {
               {t('s10.dash.new')}
             </Button>
             {canEditCurrent && (
-              <>
-                <Button onClick={startEdit} data-testid="dash-edit" data-icon-only="">
-                  <BAR_ICONS.edit size={16} />
-                  {t('s10.dash.edit')}
-                </Button>
-                <Button variant="danger" onClick={() => setDelOpen(true)} data-testid="dash-delete">
-                  {t('s10.dash.delete')}
-                </Button>
-              </>
+              <Menu
+                label={t('pt.tb.more')}
+                trigger={<IconMore size={16} />}
+                buttonProps={{ 'data-testid': 'dash-more' }}
+                items={[
+                  {
+                    key: 'edit',
+                    label: t('s10.dash.edit'),
+                    icon: <BAR_ICONS.edit size={16} />,
+                    testId: 'dash-edit',
+                    onSelect: startEdit,
+                  },
+                  {
+                    key: 'delete',
+                    label: t('s10.dash.delete'),
+                    danger: true,
+                    separatorBefore: true,
+                    testId: 'dash-delete',
+                    onSelect: () => setDelOpen(true),
+                  },
+                ]}
+              />
             )}
           </div>
         )}

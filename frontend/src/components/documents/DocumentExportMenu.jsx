@@ -5,7 +5,6 @@
 //    html -> yazdırılabilir HTML yeni sekmede açılır
 //  413 = belge çok büyük (kapsamı daraltma önerilir).
 // ============================================================================
-import { BAR_ICONS } from '../../components/common/actionIcons.js'
 import { useState } from 'react'
 import { createPortal } from 'react-dom'
 import Modal from '../common/Modal.jsx'
@@ -31,6 +30,9 @@ import {
   withNoScriptCsp,
 } from '../../utils/documentView.js'
 import { windowTitle } from '../../utils/uiHeading.js'
+import OutcomeIcon from '../ui/OutcomeIcon.jsx'
+import useOutcomeSignal from '../ui/useOutcomeSignal.js'
+import { useThemeTraits } from '../../utils/themeTraits.js'
 
 function showPreparation(doc, title, message, lang) {
   if (!doc?.body) return
@@ -56,6 +58,8 @@ export default function DocumentExportMenu({
   const [format, setFormat] = useState('docx')
   const [include, setInclude] = useState(['tests'])
   const [busy, setBusy] = useState(false)
+  const [downloaded, fireDownloaded] = useOutcomeSignal()
+  const { glyphs } = useThemeTraits()
   const transfer = useTransferProgress()
   const [message, setMessage] = useState(null) // { kind: 'error' | 'info', text }
 
@@ -120,6 +124,7 @@ export default function DocumentExportMenu({
           win.location.href = url
         } else {
           saveBlob(preview, filename)
+          fireDownloaded()
           setMessage({
             kind: 'info',
             text: t(win ? 'ux262.f.closed' : 'docView.export.popupBlocked'),
@@ -129,6 +134,7 @@ export default function DocumentExportMenu({
       } else {
         if (!(await reviewWord({ blob, filename, losses: wordLosses(headers) }, t))) return
         saveBlob(blob, filename)
+        fireDownloaded()
       }
       setWhole(false)
       setOpen(false)
@@ -152,7 +158,7 @@ export default function DocumentExportMenu({
         data-icon-only=""
         onClick={() => setOpen(true)}
       >
-        <BAR_ICONS.export size={16} />
+        {glyphs && <OutcomeIcon an="indir" signal={downloaded} />}
         {t('docView.export')}
       </button>
       {open &&

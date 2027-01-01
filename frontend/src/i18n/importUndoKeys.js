@@ -14,7 +14,7 @@ export const importUndoKeys = {
     'importUndo.loading': 'Kontrol ediliyor…',
     'importUndo.applying': 'Geri alınıyor…',
     'importUndo.confirm': 'İçe aktarmayı geri al',
-    'importUndo.cancel': 'İptal',
+    'importUndo.cancel': 'Vazgeç',
     'importUndo.done': 'İçe aktarma geri alındı.',
     'importUndo.reason': 'Geri alma gerekçesi (en az 3 harf veya rakam)',
     'importUndo.summary': 'İşlem kapsamı',

@@ -31,7 +31,7 @@ export const LINK_ADD_STRINGS = {
     'linkadd.title': 'Add link',
     'linkadd.direct': 'Only eligible items from directly linked documents are shown.',
     'linkadd.checkFailed': 'Could not verify the document link and permissions.',
-    'linkadd.retry': 'Retry',
+    'linkadd.retry': 'Try again',
     'linkadd.noTarget': 'No eligible document is directly linked to this document on the map.',
     'linkadd.terms': 'Glossary terms',
     'linkadd.type': 'Link type',

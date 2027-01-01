@@ -187,7 +187,10 @@ function ItemHazards({ projectId, entityType, entityId, onOpenHazard, actorId })
               >
                 {h.code}
               </button>
-              <span className="min-w-0 flex-1 truncate text-ui-text" title={h.title}>
+              <span
+                className="min-w-0 flex-1 [overflow-wrap:anywhere] text-ui-text"
+                title={h.title}
+              >
                 {h.title}
               </span>
               <HazardStatusBadge status={h.status} />

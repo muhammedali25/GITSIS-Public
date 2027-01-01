@@ -102,6 +102,7 @@ export function RefPicker({ open, mode = 'item', projectId, onPick, onClose, ini
           value={q}
           onChange={(e) => setQ(e.target.value)}
           aria-label={t('rte.ref.search')}
+          data-ot-arama=""
           placeholder={t('rte.ref.searchPh')}
           data-testid="ref-search"
           onKeyDown={(e) => {

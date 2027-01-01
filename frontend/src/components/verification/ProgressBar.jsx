@@ -24,7 +24,7 @@ export default function ProgressBar({ progress, compact = false }) {
         role="img"
         aria-label={`${label} (${t('s10.prog.total')}: ${total})`}
         title={label}
-        className="flex h-2.5 w-full overflow-hidden rounded-full bg-ui-surface-3"
+        className="ot-cubuk flex h-2.5 w-full overflow-hidden rounded-full bg-ui-surface-3"
       >
         {total > 0 &&
           SEGMENTS.map(([k, cls]) =>

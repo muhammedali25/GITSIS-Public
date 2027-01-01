@@ -79,7 +79,7 @@ export default function CoverageReport({
       >
         {h.code}
       </button>
-      <span className="min-w-0 flex-1 truncate text-ui-text" title={h.title}>
+      <span className="min-w-0 flex-1 [overflow-wrap:anywhere] text-ui-text" title={h.title}>
         {h.title}
       </span>
       <HazardStatusBadge status={h.status} />
@@ -99,7 +99,7 @@ export default function CoverageReport({
       >
         {x.code}
       </button>
-      <span className="min-w-0 flex-1 truncate text-ui-text" title={x.title}>
+      <span className="min-w-0 flex-1 [overflow-wrap:anywhere] text-ui-text" title={x.title}>
         {x.title}
       </span>
       <span className="text-[11px] text-ui-text-3">{typeLabel(x.type, t)}</span>

@@ -6,7 +6,7 @@ const labels = {
   tr: {
     purpose: 'Dokümanın amacı',
     optional: ' (isteğe bağlı)',
-    other: 'Genel Doküman Şablonu',
+    other: 'Genel doküman şablonu',
     help: 'Bir amaç seçerseniz GİTSİS bölüm başlıklarını ve Word çıktı biçimini otomatik ayarlar.',
     automatic: 'Başlıklar ve Word şablonu otomatik gelir.',
     importHelp: 'Word şablonu seçerek kaynak başlıklarını bölümlerle eşleyebilirsiniz.',
@@ -20,7 +20,7 @@ const labels = {
   en: {
     purpose: 'Document purpose',
     optional: ' (optional)',
-    other: 'General Document Template',
+    other: 'General document template',
     help: 'Choose a purpose to set up section headings and the Word output format automatically.',
     automatic: 'Headings and the Word template are set automatically.',
     importHelp: 'Select a Word template to match source headings to sections.',

@@ -2,12 +2,12 @@ import WorkbookLossNotice from '../../importHub/WorkbookLossNotice.jsx'
 
 const fields = [
   ['id', 'Test ID', 'Test ID'],
-  ['title', 'Test Adı', 'Test Name'],
-  ['text', 'Test Amacı', 'Test Objective'],
+  ['title', 'Test adı', 'Test name'],
+  ['text', 'Test amacı', 'Test objective'],
   ['preconditions', 'Önkoşullar', 'Preconditions'],
-  ['stepNo', 'Adım No', 'Step No'],
-  ['action', 'Test Adımı', 'Test Step'],
-  ['expected', 'Beklenen Sonuç', 'Expected Result'],
+  ['stepNo', 'Adım no', 'Step no'],
+  ['action', 'Test adımı', 'Test step'],
+  ['expected', 'Beklenen sonuç', 'Expected result'],
 ]
 
 export function columnSettings(values) {
@@ -41,7 +41,7 @@ export function TadWorkbookReview({ review, en }) {
       data-testid="tad-workbook-review"
     >
       <h3 className="font-semibold">
-        {en ? 'Excel Worksheets and Columns' : 'Excel Sayfaları ve Sütunları'}
+        {en ? 'Excel worksheets and columns' : 'Excel sayfaları ve sütunları'}
       </h3>
       <p>
         {en
@@ -101,8 +101,8 @@ export default function TadTableGuide({ en, values, onChange }) {
   return (
     <details className="mt-2 text-[13px]">
       <summary className="cursor-pointer font-semibold text-ui-accent">
-        {en ? 'Example Word or Excel Table' : 'Örnek Word veya Excel Tablosu'}
-        {onChange && (en ? ' · Match Columns' : ' · Sütunları Eşleştir')}
+        {en ? 'Example Word or Excel table' : 'Örnek Word veya Excel tablosu'}
+        {onChange && (en ? ' · Match columns' : ' · Sütunları eşleştir')}
         {maps && (en ? ' (manual)' : ' (elle)')}
       </summary>
       <div className="my-2 overflow-auto">
@@ -174,8 +174,8 @@ export default function TadTableGuide({ en, values, onChange }) {
       ) : (
         <p className="mt-1">
           {en
-            ? 'Different headings? Choose Match Columns on the next screen.'
-            : 'Başlıklar farklıysa sonraki ekranda Sütunları Eşleştir bölümünü açın.'}
+            ? 'Different headings? Choose Match columns on the next screen.'
+            : 'Başlıklar farklıysa sonraki ekranda Sütunları eşleştir bölümünü açın.'}
         </p>
       )}
     </details>

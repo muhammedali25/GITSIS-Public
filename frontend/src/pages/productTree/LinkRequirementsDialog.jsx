@@ -128,6 +128,7 @@ export default function LinkRequirementsDialog({ open, item, onClose, onSaved })
         <Input
           value={query}
           onChange={(e) => setQuery(e.target.value)}
+          data-ot-arama=""
           placeholder={t('comp.linkSearch')}
           aria-label={t('comp.linkSearch')}
           data-testid="pt-req-search"
@@ -162,7 +163,9 @@ export default function LinkRequirementsDialog({ open, item, onClose, onSaved })
                       data-testid={`pt-req-row-${r.text_id || r.id}`}
                     />
                     <span className="font-mono text-xs text-ui-accent">{r.text_id}</span>
-                    <span className="truncate text-xs text-ui-text">{r.title || '—'}</span>
+                    <span className="min-w-0 [overflow-wrap:anywhere] text-xs text-ui-text">
+                      {r.title || '—'}
+                    </span>
                     {r.componentId && r.componentId !== componentId && (
                       <span className="ml-auto shrink-0 text-xs font-semibold text-ui-warn">
                         {t('comp.linkedElsewhere')}

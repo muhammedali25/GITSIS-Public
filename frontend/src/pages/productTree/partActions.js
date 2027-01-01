@@ -56,7 +56,7 @@ export function partActions(
     change('add', label.child, onAddChild),
     change('reqs', label.reqs, onRequestLinkReqs),
     change('edit', label.editPart, onEdit),
-    tree.canArrange && change('move', en ? 'Move Branch…' : 'Bileşeni Taşı…', tree.openMove),
+    tree.canArrange && change('move', en ? 'Move branch…' : 'Bileşeni taşı…', tree.openMove),
     hasKids &&
       onToggle && {
         key: 'toggle',

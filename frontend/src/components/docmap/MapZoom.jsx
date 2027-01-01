@@ -4,10 +4,11 @@ import { IconFit, IconMinus, IconPlus } from '../common/Icons.jsx'
 import { scenes } from '../common/ActionScenes.jsx'
 import { untilQuiet } from '../../utils/buttonMotion.js'
 import './precision-zoom.css'
+import { formatPercent } from '../../utils/percent.js'
 
 export function zoomText(scale, lang) {
   const n = scale < 0.01 ? '<1' : Math.round(scale * 100)
-  return lang === 'en' ? n + '%' : '%' + n
+  return formatPercent(n, lang)
 }
 
 const steps = { ArrowUp: 5, ArrowRight: 5, ArrowDown: -5, ArrowLeft: -5 }

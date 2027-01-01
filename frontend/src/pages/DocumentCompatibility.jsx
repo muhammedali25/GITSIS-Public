@@ -8,10 +8,8 @@ import {
   IconAlert,
   IconArrowRight,
   IconCheckCircle,
-  IconDownload,
   IconLink,
   IconLock,
-  IconRefresh,
 } from '../components/common/Icons.jsx'
 import { stageText } from '../components/spec/docStage.js'
 import WordCoverDialog from '../components/spec/WordCoverDialog.jsx'
@@ -44,6 +42,8 @@ import { specDocumentPath } from '../utils/routes.js'
 import { foldLoose } from '../utils/search.js'
 import DocumentCompatibilityRehearsal from './DocumentCompatibilityRehearsal.jsx'
 import './documentCompatibility.css'
+import OutcomeIcon from '../components/ui/OutcomeIcon.jsx'
+import useOutcomeSignal, { useSettledSignal } from '../components/ui/useOutcomeSignal.js'
 
 // The API currently returns Turkish messages. Keep unknown messages intact and
 // translate only exact server text, never document titles or heading content.
@@ -177,7 +177,7 @@ const preparing = (doc) =>
     doc.choices.length,
   )
 const categories = {
-  review: { tr: 'Açık Onay Turu', en: 'Open approval', tone: 'warn' },
+  review: { tr: 'Açık onay turu', en: 'Open approval', tone: 'warn' },
   text: { tr: 'Şablon gerekmiyor', en: 'No template needed', tone: 'neutral' },
   ready: { tr: 'Şablon bağlamaya uygun', en: 'Eligible for template binding', tone: 'neutral' },
   bound: { tr: 'Bağlı', en: 'Bound', tone: 'neutral' },
@@ -688,7 +688,7 @@ function requestError(error, en) {
   if (error.applying)
     return en
       ? 'Could not verify the result. Refresh the list before trying again.'
-      : 'İşlem sonucu doğrulanamadı. Tekrar denemeden önce listeyi yenileyin.'
+      : 'İşlem sonucu doğrulanamadı. Yeniden denemeden önce listeyi yenileyin.'
   return (
     message(error?.message, en) ||
     (en ? 'Preview unavailable. Try again.' : 'Önizleme alınamadı. Yeniden deneyin.')
@@ -705,8 +705,8 @@ function downloadMessage(code, en) {
       ? 'Could not verify the saved template or Word file. Refresh the list and check the cover.'
       : 'Kayıtlı şablon veya Word dosyası doğrulanamadı. Listeyi yenileyip kapağı kontrol edin.'
   return en
-    ? 'Could not download Word. Check your access and retry using the saved template.'
-    : 'Word dosyası indirilemedi. Erişiminizi kontrol edip kayıtlı şablonla tekrar deneyin.'
+    ? 'Could not download Word. Check your access and try again using the saved template.'
+    : 'Word dosyası indirilemedi. Erişiminizi kontrol edip kayıtlı şablonla yeniden deneyin.'
 }
 
 function DocumentReview({
@@ -738,6 +738,7 @@ function DocumentReview({
   const [error, setError] = useState(null)
   const [coverOpen, setCoverOpen] = useState(false)
   const [downloading, setDownloading] = useState(false)
+  const [downloaded, fireDownloaded] = useOutcomeSignal()
   const { denied, testsDenied } = useExportAccess()
   const active = useRef(null)
   const mappingTitle = useRef(null)
@@ -918,6 +919,7 @@ function DocumentReview({
     active.current = null
     setDownloading(false)
     onDownloadIssue(issue)
+    if (!issue) fireDownloaded()
   }
 
   async function apply(withDownload) {
@@ -947,7 +949,10 @@ function DocumentReview({
         throw new Error()
       // A failed download never retries a completed, audited binding.
       const issue = withDownload ? await download(controller) : null
-      if (!controller.signal.aborted) onApplied(result, issue)
+      if (!controller.signal.aborted) {
+        if (withDownload && !issue) fireDownloaded()
+        onApplied(result, issue)
+      }
     } catch (err) {
       if (!controller.signal.aborted) {
         setReview(null)
@@ -1036,7 +1041,7 @@ function DocumentReview({
                     : canPrepare
                       ? en
                         ? 'Open approval round'
-                        : 'Açık Onay Turu'
+                        : 'Açık onay turu'
                       : categories.blocked[lang]}
               </strong>
               {!current.purposeKey && (
@@ -1063,7 +1068,7 @@ function DocumentReview({
                 disabled={!!downloadBlock}
                 onClick={downloadAgain}
               >
-                <IconDownload size={16} />
+                <OutcomeIcon an="indir" signal={downloaded} />
                 {en ? 'Download Word draft' : 'Word taslağını indir'}
               </Button>
             </div>
@@ -1190,14 +1195,14 @@ function DocumentReview({
             {canPrepare && preview.canWithdraw && !needsRefresh && (
               <div className="dc-return">
                 <strong>
-                  {en ? 'Return to draft before applying' : 'Şablonu Uygulamak İçin Taslağa Dönün'}
+                  {en ? 'Return to draft before applying' : 'Şablonu uygulamak için taslağa dönün'}
                 </strong>
                 <p>
                   {en
                     ? 'Withdrawal closes the round and notifies participants. The round stays in history. Review the updated draft before applying the template.'
                     : 'Geri çekme işlemi açık turu kapatır ve katılımcılara bildirim gönderir. Tur geçmişte kalır. Şablonu uygulamadan önce güncel taslağı yeniden kontrol edersiniz.'}
                 </p>
-                <Field label={en ? 'Reason for withdrawal' : 'Geri Çekme Gerekçesi'}>
+                <Field label={en ? 'Reason for withdrawal' : 'Geri çekme gerekçesi'}>
                   <Input
                     value={withdrawal}
                     onChange={(e) => setWithdrawal(e.target.value)}
@@ -1249,7 +1254,7 @@ function DocumentReview({
                       disabled={!confirmed || !canConfirm}
                       onClick={() => apply(true)}
                     >
-                      <IconDownload size={16} />
+                      <OutcomeIcon an="indir" signal={downloaded} />
                       {en ? 'Apply and download Word draft' : 'Uygula ve Word taslağını indir'}
                     </Button>
                   )}
@@ -1303,7 +1308,10 @@ function CompatibilityCenter({ projectId, actor }) {
     return () => controller.abort()
   }, [projectId, actor, round])
 
+  const [refreshed, armRefresh] = useSettledSignal(failed ? false : rows ? true : null)
+
   function reload(resume) {
+    armRefresh()
     setReturned(resume?.id && resume.code ? resume : null)
     if (resume?.id) {
       setSelectedId(resume.id)
@@ -1376,7 +1384,7 @@ function CompatibilityCenter({ projectId, actor }) {
           </Button>
         )}
         <Button className="ml-auto" onClick={reload} disabled={saving || loading} data-icon-only="">
-          <IconRefresh size={16} />
+          <OutcomeIcon an="yenile" signal={refreshed} />
           {en ? 'Refresh' : 'Yenile'}
         </Button>
       </header>

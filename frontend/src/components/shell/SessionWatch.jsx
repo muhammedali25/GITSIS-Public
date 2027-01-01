@@ -1,4 +1,5 @@
 // Etkileşim uyarıyı kapatır. Süre dolduğunda açık sayfa kilidin arkasında korunur.
+import { raise } from '../../utils/topLayer.js'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useLang } from '../../context/LanguageContext.jsx'
@@ -10,6 +11,8 @@ import { emitNotice } from '../../utils/notify.js'
 import { hasUnsavedChanges } from '../../utils/unsavedChanges.js'
 import { collectUnsavedText, copyToClipboard, formatUnsavedText } from '../../utils/unsavedText.js'
 import { Button, Field, Input } from '../ui/index.js'
+import OutcomeIcon from '../ui/OutcomeIcon.jsx'
+import useOutcomeSignal from '../ui/useOutcomeSignal.js'
 
 export const WARN_SECONDS = 5 * 60
 // Giriş kilidi (pages/Login.jsx ile aynı): 429 çok fazla deneme, 423 hesap kilitli.
@@ -106,6 +109,7 @@ export default function SessionWatch({ warnSeconds = WARN_SECONDS, keepAlive = g
 function DraftCopy({ lastFocus, locked = false }) {
   const { t } = useLang()
   const [result, setResult] = useState(null)
+  const [copied, fireCopied] = useOutcomeSignal()
   const prefix = locked ? 'session-lock' : 'session-notice'
 
   const copy = async (event) => {
@@ -123,11 +127,13 @@ function DraftCopy({ lastFocus, locked = false }) {
     if (document.activeElement === document.body) button.focus()
     if (locked) emitNotice(key, kind, { n: parts.length })
     setResult({ key, kind, n: parts.length })
+    if (kind === 'success') fireCopied()
   }
 
   return (
     <>
       <Button type="button" variant="primary" onClick={copy} data-testid={`${prefix}-copy`}>
+        <OutcomeIcon an="kopya" signal={copied} />
         {t('session.locked.copy')}
       </Button>
       <p
@@ -322,6 +328,7 @@ function SessionLock({ username, otherAccount, reauthenticate }) {
   if (!host) return null
   return createPortal(
     <div
+      ref={raise}
       className="fixed inset-0 z-[2147483647] flex items-center justify-center overflow-y-auto bg-ui-surface p-4"
       data-testid="session-lock"
     >

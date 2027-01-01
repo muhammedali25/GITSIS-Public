@@ -22,6 +22,7 @@ import NoReadAccess from '../components/common/NoReadAccess.jsx'
 import { useAuth } from '../context/AuthContext.jsx'
 import EntityTable from '../components/common/EntityTable.jsx'
 import TestForm from '../components/tests/TestForm.jsx'
+import { emitNotice } from '../utils/notify.js'
 import BatchRun from '../components/tests/BatchRun.jsx'
 import { RunSuccessHost } from '../components/tests/RunSuccess.jsx'
 import { decisionIndex } from '../utils/itemStatus.js'
@@ -355,6 +356,24 @@ export default function TestCases({
     setEditing(null)
     setFormOpen(true)
   }
+  // Süzgeç açıkken eklenen test listede görünmeyebilir: kullanıcı kaydın kaybolduğunu sanmasın.
+  const announceHidden = (tc) => {
+    if (!dscope.active && !fx.activeCount) return
+    emitNotice(
+      'test.hiddenByFilter',
+      'info',
+      { code: tc?.text_id || '' },
+      {
+        action: {
+          labelKey: 'test.showAll',
+          onClick: () => {
+            if (dscope.active) dscope.setDoc('')
+            if (fx.activeCount) fx.clear()
+          },
+        },
+      },
+    )
+  }
   const openEdit = (tc) => {
     setEditing(tc)
     setFormOpen(true)
@@ -590,6 +609,7 @@ export default function TestCases({
         onClose={() => setFormOpen(false)}
         editing={editing}
         pageConfig={cfg}
+        onCreated={announceHidden}
       />
       <AttributeManager open={attrMgr} onClose={() => setAttrMgr(false)} />
       <LinkManager
@@ -681,6 +701,7 @@ export default function TestCases({
         open={del.isPending}
         count={del.pendingIds.length}
         secondsLeft={del.secondsLeft}
+        onHold={del.hold}
         onUndo={del.undo}
         error={del.error}
         skipped={del.skipped}

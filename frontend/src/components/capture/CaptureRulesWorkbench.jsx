@@ -349,7 +349,9 @@ export default function CaptureRulesWorkbench({
               {(ruleSet.versions || []).map((v) => (
                 <li key={v.version} className="flex items-center gap-2">
                   <span className="w-8 font-mono font-semibold">v{v.version}</span>
-                  <span className="min-w-0 flex-1 truncate text-ui-text-2">{v.note || '—'}</span>
+                  <span className="min-w-0 flex-1 [overflow-wrap:anywhere] text-ui-text-2">
+                    {v.note || '—'}
+                  </span>
                   <span className="text-ui-text-3">{formatDateTime(v.createdAt)}</span>
                   {v.version !== ruleSet.version && (
                     <Button
@@ -381,7 +383,7 @@ export default function CaptureRulesWorkbench({
               {(ruleSet.usedBy || []).map((d) => (
                 <li key={d.id} className="flex items-center gap-2">
                   <span className="font-mono font-semibold">{d.code}</span>
-                  <span className="min-w-0 flex-1 truncate">{d.title}</span>
+                  <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{d.title}</span>
                   <Button
                     size="sm"
                     variant="ghost"

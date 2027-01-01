@@ -9,12 +9,14 @@
 // ============================================================================
 import { useMemo, useRef, useState } from 'react'
 import { useMatrixMotion } from '../matrix/useMatrixMotion.js'
-import { IconCheck, IconDownload, IconAlert } from '../common/Icons.jsx'
+import { IconCheck, IconAlert } from '../common/Icons.jsx'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { getDisplayLabel } from '../../utils/format.js'
 import { foldLoose } from '../../utils/search.js'
 import { matrixToCsv } from '../../utils/traceMatrix.js'
 import { formatPercent } from '../../utils/percent.js'
+import OutcomeIcon from '../ui/OutcomeIcon.jsx'
+import useOutcomeSignal from '../ui/useOutcomeSignal.js'
 
 const ACCENT = {
   brand: { text: 'text-brand-600 dark:text-brand-400', cell: 'bg-brand-500' },
@@ -82,6 +84,7 @@ export default function TraceabilityMatrix({
     else if (box.bottom > edge.bottom) view.scrollTop += box.bottom - edge.bottom
   }
 
+  const [downloaded, fireDownloaded] = useOutcomeSignal()
   const exportCsv = () => {
     const csv = matrixToCsv(model, { rows, cols, label: rowLabel })
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
@@ -92,6 +95,7 @@ export default function TraceabilityMatrix({
     link.click()
     link.remove()
     setTimeout(() => URL.revokeObjectURL(url), 1000)
+    fireDownloaded()
   }
 
   return (
@@ -110,7 +114,7 @@ export default function TraceabilityMatrix({
           disabled={!rows.length || !cols.length}
           onClick={exportCsv}
         >
-          <IconDownload size={15} /> {t('mtx.exportCsv')}
+          <OutcomeIcon an="indir" signal={downloaded} size={15} /> {t('mtx.exportCsv')}
         </button>
       </div>
 
@@ -137,6 +141,7 @@ export default function TraceabilityMatrix({
           <input
             className="input !py-1 text-xs"
             aria-label={t('mtx.search')}
+            data-ot-arama=""
             placeholder={t('mtx.search')}
             value={query}
             onChange={(e) => setQuery(e.target.value)}

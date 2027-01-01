@@ -117,7 +117,7 @@ const messages = {
   ],
   IMPORT_CELL_VALUE: [
     'Formülleri ve hata içeren hücreleri kontrol edin. Sabit değerlerle yeniden deneyin.',
-    'Review formulas and cell errors. Retry with fixed values.',
+    'Review formulas and cell errors. Try again with fixed values.',
   ],
   IMPORT_NUMERIC_ID: [
     'Uzun sayıların basamaklarını kontrol edin ve metin biçiminde aktarın.',

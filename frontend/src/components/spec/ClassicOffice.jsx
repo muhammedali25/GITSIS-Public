@@ -3,7 +3,8 @@ import { takeNewTextEditor } from './newTextEditor.js'
 import { Button } from '../ui/index.js'
 import ContextActions, { actionTarget } from '../ui/ContextActions.jsx'
 import Modal from '../common/Modal.jsx'
-import { IconAlert, IconDownload } from '../common/Icons.jsx'
+import { Printer } from '../common/ActionScenes.jsx'
+import { IconAlert } from '../common/Icons.jsx'
 import { useAuth } from '../../context/AuthContext.jsx'
 import { useDocumentWindow } from '../../context/DocumentWindow.jsx'
 import { downloadFile } from '../../services/apiClient.js'
@@ -18,22 +19,6 @@ import { hasTranslation, translate } from '../../i18n/translate.js'
 import OfficeHistoryDialog from './history/OfficeHistoryButton.jsx'
 
 const Workspace = lazy(() => import('./EuroOfficeWorkspace.jsx'))
-
-const PrintIcon = () => (
-  <svg
-    width="16"
-    height="16"
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="2"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    aria-hidden="true"
-  >
-    <path d="M7 9V3h10v6M7 18H4v-9h16v9h-3M7 14h10v7H7z" />
-  </svg>
-)
 
 const pdfErrors = {
   EURO_OFFICE_DISABLED: 'cover.pdfOff',
@@ -250,14 +235,14 @@ export default function ClassicOffice({
     {
       ...pdf,
       key: 'pdf',
-      icon: <IconDownload size={16} />,
+      icon: <Printer size={16} />,
       label: say('cover.pdf'),
       onSelect: downloadPdf,
     },
     {
       ...pdf,
       key: 'print',
-      icon: <PrintIcon />,
+      icon: <Printer size={16} />,
       label: say('cover.print'),
       description: changed ? say('cover.printSaved') : undefined,
       onSelect: print,

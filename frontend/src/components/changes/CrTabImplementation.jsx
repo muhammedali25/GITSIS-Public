@@ -11,6 +11,7 @@ import { crErrorText } from './crUtils.js'
 import { BlockerList } from './CloseDialog.jsx'
 import { useCrItemCode } from './useCrItemCode.jsx'
 import { IconHistory } from '../common/Icons.jsx'
+import Meter from '../ui/Meter.jsx'
 
 export default function CrTabImplementation({ projectId, cr, onOpenSuspects, onNavigate }) {
   const { t } = useLang()
@@ -40,12 +41,13 @@ export default function CrTabImplementation({ projectId, cr, onOpenSuspects, onN
           data-done={done}
           data-total={cr.targets.length}
         >
-          <span
-            className="h-2 w-48 overflow-hidden rounded-full bg-ui-surface-3"
-            aria-hidden="true"
-          >
-            <span className="block h-full bg-ui-accent" style={{ width: `${pct}%` }} />
-          </span>
+          <Meter
+            as="span"
+            value={pct}
+            label={t('cr.impl.progress')}
+            valueText={t('cr.impl.progressText', { n: done, m: cr.targets.length })}
+            className="h-2 w-48 bg-ui-surface-3"
+          />
           <span className="text-[13px] tabular-nums text-ui-text-2">
             {t('cr.impl.progressText', { n: done, m: cr.targets.length })}
           </span>

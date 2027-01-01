@@ -6,14 +6,7 @@ import CopyButton from '../components/ui/CopyButton.jsx'
 import HeadingHelp from '../components/common/HeadingHelp.jsx'
 import FilterFoldButton, { useFilterFold } from '../components/common/FilterFold.jsx'
 import LoadError from '../components/common/LoadError.jsx'
-import {
-  IconAlert,
-  IconEdit,
-  IconLink,
-  IconPlus,
-  IconRefresh,
-  IconTrash,
-} from '../components/common/Icons.jsx'
+import { IconAlert, IconEdit, IconLink, IconPlus, IconTrash } from '../components/common/Icons.jsx'
 import {
   Button,
   EmptyState,
@@ -29,6 +22,8 @@ import { foldLoose } from '../utils/search.js'
 import InterfaceDialog from './interfaces/InterfaceDialog.jsx'
 import InterfaceSignal, { useRegistrySignal } from './interfaces/InterfaceSignal.jsx'
 import { indexOptions, KINDS, linkedOptions, searchableText } from './interfaces/interfaceModel.js'
+import OutcomeIcon from '../components/ui/OutcomeIcon.jsx'
+import { useSettledSignal } from '../components/ui/useOutcomeSignal.js'
 
 const grid = 'ifm-grid items-center gap-x-4 gap-y-2 px-4'
 
@@ -163,7 +158,9 @@ function Registry({ projectId, prefix }) {
     setKind('')
     setPending(false)
   }
+  const [refreshed, armRefresh] = useSettledSignal(data ? true : error ? false : null)
   const reload = () => {
+    armRefresh()
     setDialog(null)
     setData(null)
     setError(null)
@@ -271,7 +268,7 @@ function Registry({ projectId, prefix }) {
               onClick={reload}
               data-icon-only=""
             >
-              <IconRefresh size={16} />
+              <OutcomeIcon an="yenile" signal={refreshed} />
             </IconButton>
             {data.canManage && (
               <Button variant="soft" disabled={needsComponents} onClick={create} data-icon-only="">

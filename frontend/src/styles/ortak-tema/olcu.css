@@ -1,0 +1,64 @@
+/* Ortak tema: ölçüler. Tek kaynak. Başka dosyada elle köşe, boy veya yazı boyu yazılmaz. */
+:root {
+  /* Köşe. Yüzey ile ona yaslanan iç parça aynı merkezi paylaşır: 18 - 7 = 11. */
+  --ot-kose: 18px;
+  --ot-bosluk-yasli: 7px;
+  --ot-kose-ic: calc(var(--ot-kose) - var(--ot-bosluk-yasli));
+  --ot-kose-kucuk: 6px;
+  --ot-kose-tam: 999px;
+
+  /* Boy */
+  --ot-boy-cubuk: 36px;
+  --ot-boy: 32px;
+  --ot-boy-kucuk: 28px;
+  --ot-boy-satir: 24px;
+  --ot-boy-rozet: 20px;
+  --ot-tablo-satir: 44px;
+  --ot-tablo-satir-siki: 32px;
+
+  /* Boşluk */
+  --ot-bosluk-kart: 16px;
+  --ot-bosluk-ic: 12px;
+  --ot-aralik: 12px;
+  --ot-aralik-kucuk: 8px;
+  --ot-kenar: 12px;
+
+  /* Yazı: ağırlık boy/satır */
+  --ot-yazi-ailesi: "Inter Variable", Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --ot-yazi-sayfa: 650 22px/28px var(--ot-yazi-ailesi);
+  --ot-yazi-bolum: 600 15px/20px var(--ot-yazi-ailesi);
+  --ot-yazi-govde: 400 13px/20px var(--ot-yazi-ailesi);
+  --ot-yazi-dugme: 500 13px/20px var(--ot-yazi-ailesi);
+  --ot-yazi-yardimci: 400 12px/16px var(--ot-yazi-ailesi);
+  --ot-yazi-etiket: 600 12px/16px var(--ot-yazi-ailesi);
+  --ot-yazi-sayi: 650 24px/32px var(--ot-yazi-ailesi);
+
+  /* Yazı kalınlığı: 400 metin, 500 düğme, 600 vurgu ve başlık, 650 yalnız sayfa başlığı ve büyük sayı */
+
+  /* Simge */
+  --ot-simge: 16px;
+  --ot-simge-kucuk: 14px;
+  --ot-simge-cizgi: 1.75px;
+  --ot-simge-cizgi-kucuk: 1.6px;
+  --ot-simge-sure: 720ms;
+
+  /* Yerleşim */
+  --ot-menu-eni: 224px;
+  --ot-menu-eni-dar: 56px;
+  --ot-pencere-eni: 560px;
+  --ot-yan-panel-eni: 640px;
+
+  /* Hareket */
+  --ot-sure: 160ms;
+  --ot-sure-uzun: 260ms;
+  --ot-yay: cubic-bezier(.25, 1.1, .4, 1);
+  --ot-yumusak: cubic-bezier(.2, .7, .25, 1);
+  --ot-sure-pencere: 267ms;  /* pencere, yan panel, bildirim girişi; kapanış --ot-sure */
+  --ot-sure-menu: 347ms;
+  --ot-sure-sayfa: 240ms;
+  --ot-sure-satir: 440ms;    /* satır yer değiştirmesi */
+  --ot-sure-sayi: 450ms;
+  --ot-bekle: 400ms;         /* bundan kısa bekleme gösterilmez */
+}
+@media (prefers-reduced-motion: reduce) { :root { --ot-sure: 0ms; --ot-sure-uzun: 0ms; --ot-sure-pencere: 0ms; --ot-sure-menu: 0ms; --ot-sure-sayfa: 0ms; --ot-sure-satir: 0ms; --ot-sure-sayi: 0ms; } }
+:root[data-ot-hareket="az"] { --ot-sure: 0ms; --ot-sure-uzun: 0ms; --ot-sure-pencere: 0ms; --ot-sure-menu: 0ms; --ot-sure-sayfa: 0ms; --ot-sure-satir: 0ms; --ot-sure-sayi: 0ms; }

@@ -11,7 +11,7 @@ import { useSafeAuth } from '../../../hooks/useSafeAuth.js'
 import { downloadBlockReason, downloadBlockText } from '../../../utils/documentOwnership.js'
 import { errorText } from '../../../utils/errors.js'
 import { emitNotice } from '../../../utils/notify.js'
-import { IconDownload } from '../../common/Icons.jsx'
+import { Printer } from '../../common/ActionScenes.jsx'
 import { runDocumentExport } from '../../templates/exportRun.js'
 import { versionNumber } from '../../../utils/docRevision.js'
 import { Badge, Button, Select, Tabs, tabPanelProps } from '../../ui/index.js'
@@ -90,7 +90,7 @@ function VersionPdf({ projectId, docId, doc, baselineId }) {
       title={blocked || undefined}
       data-testid="history-pdf"
     >
-      <IconDownload size={15} />
+      <Printer key={busy ? 'run' : 'idle'} play={busy} size={15} />
       {t('docHistory.pdf')}
     </Button>
   )

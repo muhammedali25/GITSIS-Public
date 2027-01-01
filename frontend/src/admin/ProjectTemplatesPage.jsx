@@ -24,6 +24,8 @@ import { clearanceDisplay } from '../utils/clearance.js'
 import { AdminCount, AdminList, AdminLoading, AdminNote, RowButton } from './AdminParts.jsx'
 import AdminSlot from './AdminSlot.jsx'
 import { IconPower } from './adminGlyphs.jsx'
+import OutcomeIcon from '../components/ui/OutcomeIcon.jsx'
+import useOutcomeSignal from '../components/ui/useOutcomeSignal.js'
 
 const SUMMARY_KEYS = [
   'documentTypes',
@@ -86,11 +88,15 @@ export default function ProjectTemplatesPage() {
       setError(errorText(err, t, t('form.saveError')))
     }
   }
+  const [exportedId, setExportedId] = useState(null)
+  const [exported, fireExported] = useOutcomeSignal()
   const doExport = async (row) => {
     setError('')
     try {
       const f = await exportProjectTemplate(row.id)
       saveBlob(f.blob, f.filename || `${row.key}.json`)
+      setExportedId(row.id)
+      fireExported()
     } catch (err) {
       setError(errorText(err, t, t('s10.tpl.exportError')))
     }
@@ -223,6 +229,9 @@ export default function ProjectTemplatesPage() {
                     <div className="flex items-center justify-end gap-1">
                       <RowButton
                         icon={IconDownload}
+                        mark={
+                          <OutcomeIcon an="indir" signal={exportedId === r.id ? exported : null} />
+                        }
                         label={t('s10.tpl.export')}
                         name={r.name}
                         onClick={() => doExport(r)}

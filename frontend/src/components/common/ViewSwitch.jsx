@@ -3,11 +3,15 @@
 //  aynı yerde durur. Erişilebilirlik: role=radiogroup; Sol/Sağ ok tuşları geçiş yapar.
 // ============================================================================
 import { useLang } from '../../context/LanguageContext.jsx'
+import { useThemeTraits } from '../../utils/themeTraits.js'
+import { useWorkTabMotion } from '../shell/shellMotion.js'
 import { SEGMENT } from '../ui/Tabs.jsx'
 
 export default function ViewSwitch({ value, onChange, disabled = false }) {
   const { t } = useLang()
   const opts = ['doc', 'table']
+  const { glass } = useThemeTraits()
+  const pill = useWorkTabMotion(glass ? value : null)
   const move = (e) => {
     if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
     e.preventDefault()
@@ -39,6 +43,7 @@ export default function ViewSwitch({ value, onChange, disabled = false }) {
             className={`${SEGMENT.item(on)} disabled:opacity-50`}
           >
             {t(`nav2.view.${o}`)}
+            {on && glass && <span ref={pill} className="gx-work-tab-line" aria-hidden="true" />}
           </button>
         )
       })}

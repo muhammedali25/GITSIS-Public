@@ -5,6 +5,7 @@
 // ============================================================================
 import { useT } from '../rich/useT.js'
 import { Legend } from './DonutChart.jsx'
+import { useSeriesFocus } from '../metrics/chartParts.jsx'
 import { withShares } from './visualUtils.js'
 import '../../styles/motion-trace.css'
 
@@ -20,6 +21,7 @@ export default function StackedBar({
   const t = useT()
   const { total, items } = withShares(segments)
   const summary = items.map((s) => `${s.label} ${s.value}`).join(', ')
+  const focus = useSeriesFocus(items.map((s) => s.key))
   let x = 0
   return (
     <figure data-testid={testId} className={`qv-chart m-0 ${mono ? 'qv-mono' : ''}`}>
@@ -47,7 +49,8 @@ export default function StackedBar({
                   x={x}
                   width={s.pct}
                   height="8"
-                  fill={`rgb(var(--ui-${s.tone}))`}
+                  fill={s.color || `rgb(var(--ui-${s.tone}))`}
+                  opacity={focus.opacity(s.key)}
                   className="qv-fill"
                   style={{ '--qv-ink': INKS[i % INKS.length] }}
                 />
@@ -56,7 +59,7 @@ export default function StackedBar({
               return el
             })}
           </svg>
-          <Legend items={items} mono={mono} />
+          <Legend items={items} mono={mono} focus={focus} />
         </div>
       )}
     </figure>

@@ -4,7 +4,7 @@
     display: inline-flex;
     width: clamp(170px, 20vw, 224px);
     height: 36px;
-    border-radius: 22px;
+    border-radius: var(--ot-kose);
     padding: 2px 10px 2px 4px;
     gap: 8px;
     justify-content: flex-start;
@@ -95,7 +95,7 @@
     color: rgb(var(--ui-text));
     background: rgb(var(--wall-surface));
     border: 1px solid var(--gx-frame);
-    border-radius: 14px;
+    border-radius: var(--ot-kose-ic);
   }
   @media (max-width: 1023px) {
     & .gx-read-status [role='status'] {
@@ -195,7 +195,7 @@
     padding: 0 9px;
     line-height: 18px;
     font-size: 12px;
-    font-weight: 550;
+    font-weight: var(--ot-w550, 550);
   }
   & .gp-settings .gp-modes button svg {
     display: none;
@@ -207,7 +207,7 @@
   }
   & .gx-map-navigation {
     gap: 0;
-    border-radius: 16px;
+    border-radius: var(--ot-kose);
     background: rgb(var(--wall-surface) / var(--gx-tint));
     outline: 1px solid var(--gx-frame);
     box-shadow: var(--gx-reflection), var(--ui-sheet-shadow);
@@ -293,7 +293,7 @@
   & .gx-document-dock [data-dock-slot] {
     border-color: var(--gx-frame);
     box-shadow: var(--gx-reflection);
-    border-radius: 14px;
+    border-radius: var(--ot-kose-ic);
   }
   & .gx-document-dock [data-dock-slot]:has([aria-pressed='true']),
   & .gx-document-dock [data-dock-slot]:focus-within {
@@ -592,7 +592,7 @@
     width: auto;
     padding-inline: 4px;
     height: 32px;
-    border-radius: 16px;
+    border-radius: var(--ot-kose-ic);
     font-size: 12px;
   }
   & .gx-rail-scroll {
@@ -620,7 +620,7 @@
     }
   }
   & .gp-settings-layout .gp-rail button:is([aria-current], :not([aria-current])) {
-    border-radius: 20px;
+    border-radius: var(--ot-kose-ic);
     padding: 0 12px;
     min-height: 32px;
     line-height: 20px;
@@ -686,14 +686,6 @@
     background: #e6efff;
     color: #3266ad;
   }
-  &[data-family='axis'] {
-    color: #7ab5ff;
-    background: linear-gradient(90deg, #24384e 22%, #152334 22%);
-  }
-  &[data-light][data-family='axis'] {
-    background: #dbeafa;
-    color: #2462ac;
-  }
   &[data-family='modern'] {
     color: rgb(var(--wall-bright));
     background: var(--wall-night) center / cover;
@@ -711,7 +703,7 @@
   gap: 6px;
   align-items: center;
   font-size: 13px;
-  font-weight: 550;
+  font-weight: var(--ot-w550, 550);
   min-height: 32px;
   color: rgb(var(--ui-accent-soft-fg));
   border-radius: 10px;
@@ -747,7 +739,7 @@
   font-variant-numeric: tabular-nums;
 }
 .gx-doc-totals strong {
-  font-size: 14px;
+  font-size: var(--ot-f14, 14px);
   margin-inline-end: 8px;
   font-weight: 600;
 }
@@ -955,7 +947,7 @@
 :root[data-palette='modern'][data-pattern] .gx-shell .gx-today {
   padding: 14px 16px;
   gap: 8px;
-  border-radius: 16px;
+  border-radius: var(--ot-kose);
   background-image: linear-gradient(115deg, rgb(var(--wall-highlight) / 0.13), transparent 68%);
   & h2 {
     font-size: 15px;
@@ -981,7 +973,7 @@
   opacity: 0.7;
 }
 .gx-overview-context strong {
-  font-weight: 550;
+  font-weight: var(--ot-w550, 550);
   color: rgb(var(--ui-text));
 }
 [data-testid='overview-lite-metrics'] > button {
@@ -1010,14 +1002,14 @@
   font-variant-numeric: tabular-nums;
 }
 .gx-metric-value strong {
-  font-size: clamp(23px, 2vw, 29px);
+  font-size: var(--ot-number-size, clamp(23px, 2vw, 29px));
   line-height: 1.2;
   font-weight: 600;
   letter-spacing: -0.035em;
 }
 .gx-metric-delta {
   font-size: 12px;
-  font-weight: 550;
+  font-weight: var(--ot-w550, 550);
   color: rgb(var(--ui-accent-soft-fg));
 }
 .gx-metric-note {
@@ -1026,7 +1018,7 @@
   overflow: hidden;
   white-space: nowrap;
   font-size: 12px;
-  font-weight: 450;
+  font-weight: var(--ot-w450, 450);
   line-height: 18px;
   color: rgb(var(--ui-text-2));
 }

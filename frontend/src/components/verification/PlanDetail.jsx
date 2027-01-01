@@ -84,6 +84,7 @@ function AddTestsModal({ open, onClose, candidates, onAdd }) {
           className={FIELD}
           value={q}
           onChange={(e) => setQ(e.target.value)}
+          data-ot-arama=""
           placeholder={t('s10.plan.searchTests')}
           aria-label={t('s10.plan.searchTests')}
           data-testid="plan-add-search"
@@ -106,7 +107,7 @@ function AddTestsModal({ open, onClose, candidates, onAdd }) {
                   data-testid={`plan-add-${c.text_id}`}
                 />
                 <span className="font-mono text-xs font-semibold">{c.text_id}</span>
-                <span className="min-w-0 truncate">{c.title}</span>
+                <span className="min-w-0 [overflow-wrap:anywhere]">{c.title}</span>
               </label>
             </li>
           ))}
@@ -341,7 +342,9 @@ export default function PlanDetail({ planId, canManage, onBack, onOpenCycle }) {
         >
           {plan.code}
         </span>
-        <h2 className="min-w-0 truncate text-base font-bold text-ui-text">{plan.title}</h2>
+        <h2 className="min-w-0 [overflow-wrap:anywhere] text-base font-bold text-ui-text">
+          {plan.title}
+        </h2>
         <Badge
           tone={closed ? 'neutral' : plan.status === 'active' ? 'ok' : 'info'}
           data-testid="plan-status"

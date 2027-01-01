@@ -56,7 +56,11 @@ export default function ChainStrip({ steps = [], defaultOpen = null, className =
                   {s.items.map((it) => (
                     <li key={it.id} className="flex gap-1.5">
                       <span className="font-mono font-bold text-ui-accent-soft-fg">{it.code}</span>
-                      {it.title && <span className="truncate text-ui-text-2">{it.title}</span>}
+                      {it.title && (
+                        <span className="min-w-0 [overflow-wrap:anywhere] text-ui-text-2">
+                          {it.title}
+                        </span>
+                      )}
                     </li>
                   ))}
                 </ul>

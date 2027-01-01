@@ -19,7 +19,10 @@ import { Button, EmptyState, SkeletonRows } from '../components/ui/index.js'
 import ContextActions, { actionTarget } from '../components/ui/ContextActions.jsx'
 import Menu from '../components/ui/Menu.jsx'
 import { copyToClipboard } from '../utils/unsavedText.js'
-import { IconChevron, IconDownload, IconSettings } from '../components/common/Icons.jsx'
+import { Printer } from '../components/common/ActionScenes.jsx'
+import OutcomeIcon from '../components/ui/OutcomeIcon.jsx'
+import useOutcomeSignal from '../components/ui/useOutcomeSignal.js'
+import { IconChevron, IconSettings } from '../components/common/Icons.jsx'
 import { useSpecDocuments } from '../components/spec/useSpecResources.js'
 import { runDocumentExport } from '../components/templates/exportRun.js'
 import {
@@ -54,7 +57,18 @@ const MAX_BULK_MB = 200
  * Tek "İndir" düğmesi: indirme simgesi, metin ve aşağı ok.
  * Dosya hazırlanırken düğme kapatılmaz, çünkü kapanan düğme klavye odağını kaybettirir. Menü açılmaz.
  */
-function DownloadMenu({ strong = false, testId, label, text, items, header, disabled, busy }) {
+function DownloadMenu({
+  strong = false,
+  testId,
+  label,
+  text,
+  items,
+  header,
+  disabled,
+  busy,
+  printing = false,
+  signal = null,
+}) {
   const { t } = useLang()
   return (
     <Menu
@@ -75,7 +89,12 @@ function DownloadMenu({ strong = false, testId, label, text, items, header, disa
       }`}
       trigger={
         <>
-          <IconDownload size={14} /> {text || t('out.dl.menu')}
+          {busy && printing ? (
+            <Printer play size={14} />
+          ) : (
+            <OutcomeIcon an="indir" signal={signal} size={14} />
+          )}{' '}
+          {text || t('out.dl.menu')}
           <IconChevron size={12} className="rotate-90" />
         </>
       }
@@ -175,6 +194,11 @@ export default function Outputs({ onNavigate }) {
   const auditOn = useExpertModule('auditPackage', projectId)
   const engineeringOn = useExpertModule('engineering', projectId)
   const [downloads, setDownloads] = useState(() => new Set())
+  // PDF alınan satır (toplu işte `bulk`): düğmesinde yazıcı oynar.
+  const [printing, setPrinting] = useState(null)
+  // İndirilen satır (ya da `bulk`): `value` satırın kimliğidir.
+  const [saved, fireSaved] = useOutcomeSignal()
+  const savedOf = (id) => (saved?.value === id ? saved : null)
   const [busy, setBusy] = useState(null)
   const [excelDoc, setExcelDoc] = useState(null)
   const [pdfDown, setPdfDown] = useState(false)
@@ -257,12 +281,13 @@ export default function Outputs({ onNavigate }) {
           { name: documentFileName(doc, format) },
         )
         saveBlob(file.blob, file.filename)
+        fireSaved(doc.id)
         emitNotice('exportUx.spreadsheetDone', 'success', { file: file.filename })
       } catch (err) {
         emitNotice('toast.raw', 'error', { text: exportFailureText(err, t, format) })
       }
     } else {
-      await runDocumentExport(
+      const done = await runDocumentExport(
         format === 'xlsx'
           ? {
               projectId,
@@ -274,6 +299,7 @@ export default function Outputs({ onNavigate }) {
           : { projectId, documentId: doc.id, format },
         t,
       )
+      if (done && format !== 'html') fireSaved(doc.id)
     }
   }
   const download = async (doc, format) => {
@@ -282,6 +308,7 @@ export default function Outputs({ onNavigate }) {
       setExcelDoc(doc)
       return
     }
+    if (format !== 'docx') setPrinting(doc.id)
     setDownloads((prev) => new Set(prev).add(doc.id))
     try {
       await run(doc, format)
@@ -337,6 +364,7 @@ export default function Outputs({ onNavigate }) {
     const ctl = new AbortController()
     bulkRef.current = ctl
     setOutcome(null)
+    setPrinting(kind === 'pdf' ? 'bulk' : null)
     setBulk({ done: 0, total: picked.length })
     const files = []
     const failed = []
@@ -396,7 +424,10 @@ export default function Outputs({ onNavigate }) {
       setOutcome({ error: true, text: t('out.dl.bulkSize', { n: MAX_BULK_MB }) })
       return
     }
-    if (files.length) saveBlob(blob, name)
+    if (files.length) {
+      saveBlob(blob, name)
+      if (kind !== 'pdf') fireSaved('bulk')
+    }
     const list = failed.map(([code, why]) => `${code} (${why.replace(/\.$/, '')})`).join(', ')
     const checks = check.length ? t('out.dl.check', { list: check.join(', ') }) : ''
     if (!failed.length)
@@ -479,6 +510,8 @@ export default function Outputs({ onNavigate }) {
                   bulk ? t('out.dl.bulkProgress', bulk) : t('out.dl.bulk', { n: picked.length })
                 }
                 busy={Boolean(bulk)}
+                printing={printing === 'bulk'}
+                signal={savedOf('bulk')}
                 disabled={tooMany}
                 items={[
                   {
@@ -578,6 +611,8 @@ export default function Outputs({ onNavigate }) {
                       label={t('out.dl.menuOf', { code: d.code })}
                       disabled={!open}
                       busy={downloads.has(d.id)}
+                      printing={printing === d.id}
+                      signal={savedOf(d.id)}
                       header={open ? downloadBlockText(t, reason) || null : null}
                       items={formats.map(({ format, block }) => ({
                         key: format,

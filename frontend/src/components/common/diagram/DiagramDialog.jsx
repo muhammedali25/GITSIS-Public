@@ -30,6 +30,7 @@ import {
 } from './diagramModel.js'
 import { starterDiagram } from './diagramStarters.js'
 import { windowTitle } from '../../../utils/uiHeading.js'
+import { formatPercent } from '../../../utils/percent.js'
 import './diagram.css'
 import './diagramMotion.css'
 
@@ -540,7 +541,7 @@ export default function DiagramDialog({
                     className="diagram-action diagram-scale"
                     onClick={() => zoomTo(1)}
                   >
-                    {Math.round(zoom * 100)}%
+                    {formatPercent(Math.round(zoom * 100))}
                   </button>
                   <Action name="zoomIn" disabled={zoom >= 3} onClick={() => zoomTo(zoom + 0.25)} />
                   <span className="diagram-divider" />

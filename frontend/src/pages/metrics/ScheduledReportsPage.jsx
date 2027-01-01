@@ -593,7 +593,7 @@ export default function ScheduledReportsPage() {
       {inspected && (!inspect.run || isProjectLead) && (
         <Modal
           open
-          title={inspect.run ? t('s10.rep.runNow') : en ? 'Run Status' : 'Çalışma Durumu'}
+          title={inspect.run ? t('s10.rep.runNow') : en ? 'Run status' : 'Çalışma durumu'}
           onClose={() => setInspect(null)}
           footer={
             inspect.run && (

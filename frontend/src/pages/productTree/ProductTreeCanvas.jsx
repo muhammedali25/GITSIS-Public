@@ -19,7 +19,7 @@
 //  ↑ dışarı, ↓ içeri), Shift+F10 / menü tuşu kart menüsü. Boşluk + sürükle: kaydır. Kardeşler
 //  birden çok satırdaysa ↑ ↓ önce komşu satırdaki kardeşe gider.
 // ============================================================================
-import { motionDuration } from '../../utils/motionTempo.js'
+import { motionDuration, sure } from '../../utils/motionTempo.js'
 import { themeTraits } from '../../utils/themeTraits.js'
 import {
   useCallback,
@@ -382,7 +382,7 @@ export default function ProductTreeCanvas({
       let start = null
       const step = (now) => {
         if (start == null) start = now
-        const p = motionAllowed() ? Math.min(1, (now - start) / motionDuration(GLIDE_MS)) : 1
+        const p = motionAllowed() ? Math.min(1, (now - start) / sure(motionDuration(GLIDE_MS))) : 1
         const e = EASE_OUT(p)
         setView(
           p === 1

@@ -1,4 +1,4 @@
-import { motionDuration } from '../../utils/motionTempo.js'
+import { motionDuration, sure } from '../../utils/motionTempo.js'
 import { createRef, useLayoutEffect, useRef, useState } from 'react'
 import { animate } from 'animejs/animation'
 import { prefersReducedMotion, subscribeMotion } from '../../utils/motion.js'
@@ -38,12 +38,17 @@ function playPulses(paths, reverse) {
       if (el === layers.get(el).trail.current) return reverse ? [-1, 0] : [1, 0]
       return reverse ? [-0.999, 0.001] : [0.001, -0.999]
     },
-    delay: (el) => layers.get(el).delay,
-    duration: (el) => layers.get(el).duration,
+    delay: (el) => sure(layers.get(el).delay),
+    duration: (el) => sure(layers.get(el).duration),
     ease: 'inOutSine',
     opacity: [
       { from: 0, to: 1, duration: 1 },
-      { to: 0, delay: (el) => layers.get(el).duration - 1, duration: RELEASE_MS, ease: 'outQuad' },
+      {
+        to: 0,
+        delay: (el) => sure(layers.get(el).duration) - 1,
+        duration: sure(RELEASE_MS),
+        ease: 'outQuad',
+      },
     ],
   })
 }
@@ -146,7 +151,7 @@ export function useMapMotion(selectedId, trace, chain, links, faded, blocked, ui
     const animation = playPulses(run.plan.paths, run.trace?.direction === 'down')
     const media = window.matchMedia?.('(prefers-reduced-motion: reduce)')
     const stop = () => setRun(null)
-    const timeout = setTimeout(stop, run.plan.end + PAINT_MARGIN)
+    const timeout = setTimeout(stop, sure(run.plan.end) + PAINT_MARGIN)
     media?.addEventListener?.('change', stop)
     document.addEventListener('visibilitychange', stop)
     const unsubscribe = subscribeMotion(stop)

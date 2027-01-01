@@ -9,9 +9,10 @@ import { BAR_ICONS } from '../common/actionIcons.js'
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useAuth } from '../../context/AuthContext.jsx'
 import { useLang } from '../../context/LanguageContext.jsx'
+import useViewportPopup from '../../hooks/useViewportPopup.js'
 import { useUiPref } from '../../utils/uiPrefs.js'
 import { Menu } from '../ui/index.js'
-import { IconSearch, IconClose, IconRefresh, IconHistory } from '../common/Icons.jsx'
+import { IconSearch, IconClose, IconHistory } from '../common/Icons.jsx'
 import useQuerySchema from '../../hooks/useQuerySchema.js'
 import useQueryValidate from '../../hooks/useQueryValidate.js'
 import useImeKeyDown from '../../hooks/useImeKeyDown.js'
@@ -31,6 +32,8 @@ import QueryHelp from './QueryHelp.jsx'
 import QueryQuestion from './QueryQuestion.jsx'
 import SaveGeneratedQuery from './SaveGeneratedQuery.jsx'
 import { useExpertModule } from '../../hooks/useExpertModules.js'
+import OutcomeIcon from '../ui/OutcomeIcon.jsx'
+import { useSettledSignal } from '../ui/useOutcomeSignal.js'
 
 const EMPTY_LIST = []
 
@@ -97,7 +100,12 @@ function QueryBarInner({
   const helpId = `${uid}-help`
   const inputRef = useRef(null)
   const hlRef = useRef(null)
+  const boxRef = useRef(null)
+  const listRef = useRef(null)
   const blurTimer = useRef(null)
+  const [refreshed, armRefresh] = useSettledSignal(
+    qb?.status === 'ready' ? true : qb?.status === 'error' ? false : null,
+  )
   const [draft, setDraft] = useState(value || '')
   const [caret, setCaret] = useState((value || '').length)
   const [open, setOpen] = useState(false)
@@ -197,6 +205,7 @@ function QueryBarInner({
     return [...built.items, ...extra.filter((i) => !seen.has(i.insert))].slice(0, 40)
   }, [built, remote, remoteKey])
   const popupOpen = open && items.length > 0
+  useViewportPopup(popupOpen, boxRef, listRef, { align: 'start' })
   useEffect(() => setActive(-1), [items.length, draft, caret])
 
   const commit = (text) => {
@@ -340,7 +349,7 @@ function QueryBarInner({
         <label htmlFor={inputId} className="sr-only">
           {t('qry.label')}
         </label>
-        <div className="relative min-w-[260px] flex-1">
+        <div ref={boxRef} className="relative min-w-[260px] flex-1">
           <div
             className={`relative flex h-9 items-center overflow-hidden rounded-md border bg-ui-surface ${shownError && !incomplete ? 'border-ui-err' : 'border-ui-field'} focus-within:ring-2 focus-within:ring-ui-focus`}
           >
@@ -413,11 +422,13 @@ function QueryBarInner({
           </div>
           {popupOpen && (
             <ul
+              ref={listRef}
               id={listId}
+              style={{ width: boxRef.current?.offsetWidth }}
               role="listbox"
               aria-label={t('qry.suggest.label')}
               data-testid="query-suggestions"
-              className="absolute left-0 top-full z-40 mt-1 max-h-64 w-full min-w-[280px] overflow-auto rounded-md border border-ui-line bg-ui-surface py-1 shadow-e2"
+              className="fixed z-40 !max-h-64 overflow-auto rounded-md border border-ui-line bg-ui-surface py-1 shadow-e2"
             >
               {items.map((it, i) => (
                 <li
@@ -606,12 +617,15 @@ function QueryBarInner({
           {committedActive && qb?.status === 'ready' && (
             <button
               type="button"
-              onClick={() => qb.refetch()}
+              onClick={() => {
+                armRefresh()
+                qb.refetch()
+              }}
               aria-label={t('qry.refresh')}
               title={t('qry.refresh')}
               className="ui-focus inline-flex items-center gap-1 rounded px-1 hover:bg-ui-surface-3"
             >
-              <IconRefresh size={12} /> {t('qry.refresh')}
+              <OutcomeIcon an="yenile" signal={refreshed} size={12} /> {t('qry.refresh')}
             </button>
           )}
           {normalizedText && (

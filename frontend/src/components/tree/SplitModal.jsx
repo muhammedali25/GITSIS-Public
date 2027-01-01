@@ -73,7 +73,7 @@ export default function SplitModal({ open, node, onClose, onSubmit }) {
           <div className="font-mono text-xs font-bold text-brand-700 dark:text-brand-300">
             {node.text_id}
           </div>
-          <div className="truncate text-sm text-slate-800 dark:text-slate-100">
+          <div className="min-w-0 [overflow-wrap:anywhere] text-sm text-slate-800 dark:text-slate-100">
             {getDisplayLabel(node).text}
           </div>
         </div>

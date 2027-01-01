@@ -31,6 +31,7 @@ import { isDocumentManager } from '../approval/approvalState.js'
 import { IconButton } from '../ui/index.js'
 import { IconChevron, IconClose } from '../common/Icons.jsx'
 import './getting-started.css'
+import Meter from '../ui/Meter.jsx'
 
 export const GETTING_STARTED_STEPS = ['document', 'item', 'link', 'approval', 'export']
 /** Adımı yapmak için gereken izin (C31: salt okur kullanıcıya belge oluşturması söylenmez). */
@@ -305,20 +306,14 @@ export default function GettingStarted({
         </h2>
         {!slim && (
           <>
-            <div
+            <Meter
               role="progressbar"
-              aria-label={t('gs.title')}
-              aria-valuemin={0}
-              aria-valuemax={total}
-              aria-valuenow={count}
-              aria-valuetext={t('gs.progress', { done: count, total })}
-              className="h-1 w-16 shrink-0 overflow-hidden rounded-full bg-ui-surface-3"
-            >
-              <div
-                className="h-full rounded-full bg-ui-accent"
-                style={{ width: `${Math.round((count / total) * 100)}%` }}
-              />
-            </div>
+              label={t('gs.title')}
+              value={count}
+              max={total}
+              valueText={t('gs.progress', { done: count, total })}
+              className="h-1 w-16 shrink-0 bg-ui-surface-3"
+            />
             <span className="min-w-0 flex-1 truncate">
               {next && !open && (
                 <button

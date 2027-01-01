@@ -17,7 +17,15 @@
 //  Sunucu hataları blokta YERİNDE gösterilir (sürüm çakışması, kilit kaybı, değişiklik notu, talep).
 // ============================================================================
 import Mark from '../../common/Mark.jsx'
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react'
 import { useInRouterContext } from 'react-router-dom'
 import { useLang } from '../../../context/LanguageContext.jsx'
 import ContextActions, { actionTarget } from '../../ui/ContextActions.jsx'
@@ -37,6 +45,7 @@ import TadSections from '../TadSections.jsx'
 import { hasRichDefinition, tadPlain } from '../tadText.js'
 import { missingTadReason } from '../tadRequirements.js'
 import useUnsavedGuard from '../../../hooks/useUnsavedGuard.jsx'
+import { draftsHeld, watchHold } from '../../../utils/unsavedChanges.js'
 import { wordDiff } from '../../review/wordDiff.js'
 import { plainOfHtml } from '../../../utils/richDom.js'
 import {
@@ -339,10 +348,12 @@ export default function WritingBlockEditor({
 
   // --- Otomatik kayıt: son değişiklikten AUTOSAVE_DELAY_MS sonra (değer değiştikçe yeniden kurulur) ---
   const dirtyKey = dirty && !explicitSave ? JSON.stringify(fields) : ''
+  const held = useSyncExternalStore(watchHold, draftsHeld)
   const autoRef = useRef(onAutosave)
   const autoTimer = useRef(null)
   const autoReady =
     !paused &&
+    !held &&
     // Do not write a pending draft while the user is deciding whether to discard it.
     !dialog.props.open &&
     !leaveDialog.props.open &&
@@ -358,7 +369,7 @@ export default function WritingBlockEditor({
   autoRef.current = autoReady ? onAutosave : null
   const flushAuto = useCallback(() => {
     clearTimeout(autoTimer.current)
-    if (!dirtyRef.current) return
+    if (!dirtyRef.current || draftsHeld()) return
     autoRef.current?.(currentValues())
   }, [currentValues])
   useEffect(() => {

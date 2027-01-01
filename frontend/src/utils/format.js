@@ -6,6 +6,13 @@ import { getUiLang } from './uiLang.js'
 
 const dateLocale = () => (getUiLang() === 'en' ? 'en-GB' : 'tr-TR')
 
+// Ekranda İngilizce tarih "Dec 26, 2026", saatle "Dec 26, 2026, 22:11"; Türkçe "26.12.2026 22:11".
+const screenDate = () =>
+  getUiLang() === 'en'
+    ? ['en-US', { day: 'numeric', month: 'short', year: 'numeric' }]
+    : ['tr-TR', { day: '2-digit', month: '2-digit', year: 'numeric' }]
+const screenClock = { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }
+
 /** Gün metinlerinin saat dilimi. Sunucudaki localTime.js ile aynıdır. */
 export const LOCAL_ZONE = 'Europe/Istanbul'
 const dayFormat = new Intl.DateTimeFormat('sv-SE', {
@@ -29,8 +36,48 @@ export function localDay(d = new Date()) {
 export function formatDateTime(iso, opts = {}) {
   if (!iso) return '-'
   try {
-    const d = new Date(iso)
-    return d.toLocaleString(dateLocale(), {
+    const [locale, date] = screenDate()
+    return new Date(iso).toLocaleString(locale, {
+      ...date,
+      ...screenClock,
+      ...(opts.timeZone ? { timeZone: opts.timeZone } : {}),
+    })
+  } catch {
+    return iso
+  }
+}
+
+/** Yalnizca tarih. `opts.timeZone`: formatDateTime'daki gibi. */
+export function formatDate(iso, opts = {}) {
+  if (!iso) return '-'
+  try {
+    const [locale, date] = screenDate()
+    return new Date(iso).toLocaleDateString(locale, {
+      ...date,
+      ...(opts.timeZone ? { timeZone: opts.timeZone } : {}),
+    })
+  } catch {
+    return iso
+  }
+}
+
+/** Dar yer için: içinde bulunulan yılın günü "26 Ara" / "Dec 26", diğer yıllar tam tarih. */
+export function formatShortDate(iso, opts = {}, now = new Date()) {
+  if (!iso) return '-'
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return String(iso)
+  const zone = opts.timeZone ? { timeZone: opts.timeZone } : {}
+  const year = (d) => d.toLocaleDateString('en-US', { year: 'numeric', ...zone })
+  if (year(date) !== year(now)) return formatDate(iso, opts)
+  const locale = getUiLang() === 'en' ? 'en-US' : 'tr-TR'
+  return date.toLocaleDateString(locale, { day: 'numeric', month: 'short', ...zone })
+}
+
+/** Belge çıktılarındaki (yazdırma, dışa aktarma) tarih-saat; ekran biçiminden bağımsızdır. */
+export function formatDocumentDateTime(iso, opts = {}) {
+  if (!iso) return '-'
+  try {
+    return new Date(iso).toLocaleString(dateLocale(), {
       day: '2-digit',
       month: '2-digit',
       year: 'numeric',
@@ -43,8 +90,8 @@ export function formatDateTime(iso, opts = {}) {
   }
 }
 
-/** Yalnizca tarih. `opts.timeZone`: formatDateTime'daki gibi. */
-export function formatDate(iso, opts = {}) {
+/** Belge çıktılarındaki yalnız tarih. */
+export function formatDocumentDate(iso, opts = {}) {
   if (!iso) return '-'
   try {
     return new Date(iso).toLocaleDateString(dateLocale(), {
@@ -161,9 +208,8 @@ export function recordSearchText(row) {
 }
 
 /**
- * "5 dk once", "2 saat once" gibi goreli zaman.
- * Yorum listesinde okunabilirlik icin kullanilir; 7 gunden eskiler tam
- * tarihe duser (goreli ifade orada anlamini yitirir).
+ * "5 dk önce", "2 sa önce" gibi göreli zaman. Yalnız son 24 saat için kullanılır;
+ * daha eskisi tam tarih-saat olarak yazılır.
  */
 export function formatRelativeTime(iso, now = Date.now()) {
   if (!iso) return '-'
@@ -176,9 +222,7 @@ export function formatRelativeTime(iso, now = Date.now()) {
   const min = Math.floor(sec / 60)
   if (min < 60) return en ? `${min} min ago` : `${min} dk önce`
   const hour = Math.floor(min / 60)
-  if (hour < 24) return en ? `${hour} h ago` : `${hour} saat önce`
-  const day = Math.floor(hour / 24)
-  if (day < 7) return en ? `${day} d ago` : `${day} gün önce`
+  if (hour < 24) return en ? `${hour} h ago` : `${hour} sa önce`
   return formatDateTime(iso)
 }
 

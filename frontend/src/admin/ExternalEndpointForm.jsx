@@ -154,6 +154,7 @@ export default function ExternalEndpointForm({ endpoint = null, ceiling = 1, onC
             >
               <Input
                 type="password"
+                reveal={false}
                 autoComplete="new-password"
                 value={form.credential}
                 onChange={(e) => set({ credential: e.target.value, credentialAction: 'replace' })}

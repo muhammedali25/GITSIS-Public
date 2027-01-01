@@ -180,11 +180,11 @@ function WordChoice({
         <div className="flex flex-wrap items-center gap-2">
           <label className="flex flex-wrap items-center gap-2">
             {en ? 'Reading the original file' : 'Özgün dosya okunuyor'}
-            <progress max={100} value={progress ?? undefined} />
+            <progress className="ot-cubuk" max={100} value={progress ?? undefined} />
             {progress != null && formatPercent(progress, lang)}
           </label>
           <Button size="sm" type="button" onClick={cancelRead}>
-            {en ? 'Cancel reading' : 'Okumayı iptal et'}
+            {en ? 'Cancel' : 'Vazgeç'}
           </Button>
         </div>
       )}

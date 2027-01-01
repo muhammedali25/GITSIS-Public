@@ -1,4 +1,4 @@
-import { motionDuration } from '../../utils/motionTempo.js'
+import { motionDuration, sure } from '../../utils/motionTempo.js'
 import { createContext, useContext, useId, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useLang } from '../../context/LanguageContext.jsx'
@@ -35,7 +35,7 @@ function ActivityIcon({ mode, paused }) {
       el.classList.remove('gs-gesture')
     }
     const unsubscribe = onMotionStop(finish)
-    const timer = setTimeout(finish, motionDuration(700))
+    const timer = setTimeout(finish, sure(motionDuration(700)))
     last.addEventListener('animationend', finish)
     el.addEventListener('animationcancel', finish)
     return finish

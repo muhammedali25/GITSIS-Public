@@ -13,6 +13,7 @@ import { baselineName } from '../../utils/baselineLabels.js'
 import { versionNumber } from '../../utils/docRevision.js'
 import { Badge, Button, IconButton, Select, SkeletonRows } from '../ui/index.js'
 import { IconSort } from '../common/glyphs.jsx'
+import { Printer } from '../common/ActionScenes.jsx'
 import { LIVE, exportDocDiff, getDocDiff } from '../../services/docBaselineService.js'
 import BlExportMenu from './BlExportMenu.jsx'
 import BaselineImpactReport from './BaselineImpactReport.jsx'
@@ -160,6 +161,7 @@ export default function CompareView({
   const [selected, setSelected] = useState(() => new Set())
   const [revertOpen, setRevertOpen] = useState(false)
   const [reportOpen, setReportOpen] = useState(false)
+  const [reportSeq, nextReport] = useState(0)
   const seq = useRef(0)
 
   // Dışarıdan seçim değişirse (liste "Karşılaştır") güncelle.
@@ -320,9 +322,13 @@ export default function CompareView({
           <Button
             size="sm"
             disabled={!res}
-            onClick={() => setReportOpen(true)}
+            onClick={() => {
+              nextReport((n) => n + 1)
+              setReportOpen(true)
+            }}
             data-testid="cmp-impact-report"
           >
+            <Printer serial={reportSeq} size={16} />
             {t('ie.report.open')}
           </Button>
           {canExport && (
@@ -476,6 +482,7 @@ export default function CompareView({
                 type="search"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
+                data-ot-arama=""
                 placeholder={t('bl.cmp.search')}
                 aria-label={t('bl.cmp.search')}
                 data-testid="cmp-search"

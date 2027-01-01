@@ -47,6 +47,7 @@ export default function ParentPicker({
         value={query}
         disabled={disabled}
         onChange={(e) => setQuery(e.target.value)}
+        data-ot-arama=""
         placeholder={t('parent.search')}
         aria-label={t('parent.search')}
         data-testid="parent-search"

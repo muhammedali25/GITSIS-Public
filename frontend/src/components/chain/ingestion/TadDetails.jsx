@@ -5,8 +5,8 @@ import { tadSections } from '../../spec/tadModel.js'
 const englishLabels = {
   ...Object.fromEntries(tadSections.map(([key, , label]) => [key, label])),
   tad_addressed: 'Source Requirement IDs',
-  tad_groups: 'Step Groups',
-  tad_steprefs: 'Step Requirements',
+  tad_groups: 'Step groups',
+  tad_steprefs: 'Step requirements',
 }
 export const tadFieldLabel = (row, key, en) =>
   (en && englishLabels[key]) || row.attributeLabels?.[key] || key
@@ -44,7 +44,7 @@ function CompleteSteps({ row, en, onFill, disabled }) {
       {fields.map(({ step, field }, i) => (
         <label key={i} className="block font-medium">
           {step}.{' '}
-          {field === 'action' ? (en ? 'Step' : 'Adım') : en ? 'Expected Result' : 'Beklenen Sonuç'}
+          {field === 'action' ? (en ? 'Step' : 'Adım') : en ? 'Expected result' : 'Beklenen sonuç'}
           <textarea
             name={'v' + i}
             required
@@ -91,7 +91,7 @@ export default function TadDetails({ row, creation, en, onFill, disabled, childr
     creation || !row.diff?.testCaseId
       ? [
           [en ? 'Description' : 'Açıklama', row.text],
-          [en ? 'Preconditions' : 'Ön Koşullar', row.preconditions],
+          [en ? 'Preconditions' : 'Ön koşullar', row.preconditions],
         ]
       : []
   for (const [key, value] of fields) {
@@ -105,7 +105,7 @@ export default function TadDetails({ row, creation, en, onFill, disabled, childr
         ? 'Add missing verification links from Word'
         : 'Word’deki eksik doğrulama bağlarını ekle'
       : en
-        ? 'GİTSİS Links in Word'
+        ? 'GİTSİS links in Word'
         : 'Word’deki GİTSİS Bağları'
     parts.push([label, row.tad.links.join(', ')])
   }
@@ -136,8 +136,8 @@ export default function TadDetails({ row, creation, en, onFill, disabled, childr
         {' · '}
         {editable
           ? en
-            ? 'Complete Missing Fields'
-            : 'Eksikleri Tamamla'
+            ? 'Complete missing fields'
+            : 'Eksikleri tamamla'
           : en
             ? 'View test details'
             : 'Test ayrıntılarını incele'}
@@ -176,11 +176,11 @@ export default function TadDetails({ row, creation, en, onFill, disabled, childr
                   <thead>
                     <tr className="bg-ui-surface-2">
                       <th className="w-12 p-2">#</th>
-                      <th className="p-2">{en ? 'Test Step' : 'Test Adımı'}</th>
-                      <th className="p-2">{en ? 'Expected Result' : 'Beklenen Sonuç'}</th>
+                      <th className="p-2">{en ? 'Test step' : 'Test adımı'}</th>
+                      <th className="p-2">{en ? 'Expected result' : 'Beklenen sonuç'}</th>
                       {refs.size > 0 && (
                         <th className="w-1/5 p-2">
-                          {en ? 'Source Requirement' : 'Kaynak Gereksinim'}
+                          {en ? 'Source requirement' : 'Kaynak gereksinim'}
                         </th>
                       )}
                     </tr>

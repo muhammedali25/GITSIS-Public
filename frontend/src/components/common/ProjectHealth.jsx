@@ -6,6 +6,7 @@
 import { useLang } from '../../context/LanguageContext.jsx'
 import Ring from '../ui/Ring.jsx'
 import { VERIFICATION } from '../../utils/verification.js'
+import { formatPercent } from '../../utils/percent.js'
 
 /** summarizeVerification çıktısından üç sayı. */
 export function healthCounts(ver) {
@@ -37,7 +38,7 @@ export default function ProjectHealth({ ver, className = '' }) {
         testId="project-health-ring"
         label={t('ovv.health.aria', { pct, a: h.approved, p: h.pending, g: h.gaps })}
       >
-        {h.total ? `${pct}%` : '–'}
+        {h.total ? formatPercent(pct) : '–'}
       </Ring>
       <div className="min-w-0">
         <h3 className="text-sm font-bold text-ui-text">{t('ovv.health.title')}</h3>

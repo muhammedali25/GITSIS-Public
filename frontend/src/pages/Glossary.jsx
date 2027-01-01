@@ -238,6 +238,7 @@ export default function Glossary() {
                 <label className="w-full sm:ml-auto sm:w-72">
                   <span className="sr-only">{t('qry.simpleSearch')}</span>
                   <Input
+                    data-ot-arama=""
                     placeholder={t('glo.searchPh')}
                     value={q}
                     onChange={(e) => setQ(e.target.value)}
@@ -376,6 +377,7 @@ export default function Glossary() {
         open={del.isPending}
         count={del.pendingIds.length}
         secondsLeft={del.secondsLeft}
+        onHold={del.hold}
         onUndo={del.undo}
         error={del.error}
         skipped={del.skipped}

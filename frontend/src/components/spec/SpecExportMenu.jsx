@@ -4,6 +4,9 @@
 //  Sıra: Word, Excel, PDF, altında öteki işler. Dosya alınamıyorsa nedeni menünün başlığında bir kez yazar.
 // ============================================================================
 import { TOOL_ICONS } from '../common/actionIcons.js'
+import { Printer } from '../common/ActionScenes.jsx'
+import OutcomeIcon from '../ui/OutcomeIcon.jsx'
+import useOutcomeSignal from '../ui/useOutcomeSignal.js'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useLang } from '../../context/LanguageContext.jsx'
 import { useDocumentWindow } from '../../context/DocumentWindow.jsx'
@@ -89,6 +92,7 @@ function DocumentExports({
           wordBlock && { ...wordBlock, pdf: wordBlock.pdf && hasPdf && !pdf.off },
         ) || undefined
   const [running, setBusy] = useState(false)
+  const [downloaded, fireSaved] = useOutcomeSignal()
   const transfer = useTransferProgress()
   const busy = running || pdf.busy
   const [dialog, setDialog] = useState(false)
@@ -209,7 +213,7 @@ function DocumentExports({
           ? { overrides: { lang } }
           : { baselineId }
       const id = request.current
-      await runDocumentExport(
+      const done = await runDocumentExport(
         { projectId, documentId, format, ...source, ...(template ? { template } : {}) },
         t,
         format === 'docx' && !nativeFormat && (baselineId || (state.saved && !state.selected))
@@ -223,6 +227,7 @@ function DocumentExports({
           : undefined,
         onDownloadProgress,
       )
+      if (done && format !== 'html') fireSaved()
     } finally {
       setBusy(false)
     }
@@ -294,7 +299,7 @@ function DocumentExports({
             {
               key: 'pdf',
               hidden: !hasPdf,
-              icon: <IconDoc size={14} />,
+              icon: <Printer size={14} />,
               label: t(pdf.print ? 'tpl.export.html' : 'exportUx.pdfSave'),
               testId: pdf.print ? 'doc-print' : 'doc-pdf',
               onSelect: pdf.run,
@@ -374,7 +379,11 @@ function DocumentExports({
           }}
           trigger={
             <>
-              <IconDownload size={15} />
+              {pdf.busy ? (
+                <Printer play size={15} />
+              ) : (
+                <OutcomeIcon an="indir" signal={downloaded} size={15} />
+              )}
               <span>{exportLabel}</span>
               {running && transfer.progress != null && (
                 <span>{formatPercent(transfer.progress)}</span>

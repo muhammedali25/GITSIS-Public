@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { sure } from '../../utils/motionTempo.js'
 import { motion, quiet, stamp, tunnel, untilQuiet, watchMotion } from '../../utils/buttonMotion.js'
 import { useLang } from '../../context/LanguageContext.jsx'
 import ToolbarIcon from '../shell/ToolbarIcon.jsx'
@@ -39,8 +40,8 @@ export function SaveButton({ state, children, className = '', disabled, ...props
     fail = state === 'error'
   const labels =
     lang === 'en'
-      ? { pending: 'Saving…', success: 'Saved', error: 'Retry' }
-      : { pending: 'Kaydediliyor…', success: 'Kaydedildi', error: 'Tekrar dene' }
+      ? { pending: 'Saving…', success: 'Saved', error: 'Try again' }
+      : { pending: 'Kaydediliyor…', success: 'Kaydedildi', error: 'Yeniden dene' }
   useLayoutEffect(() => {
     if (state === 'idle' || quiet()) return
     const nodes = [icon.current, bar.current, content.current]
@@ -315,7 +316,7 @@ export function HoldButton({ children, onConfirm, disabled, className = '', ...p
         !document.hidden
       )
         confirm.current()
-    }, 900)
+    }, sure(900))
     window.addEventListener('blur', abort)
     window.addEventListener('pagehide', abort)
     window.addEventListener('keydown', escape, true)

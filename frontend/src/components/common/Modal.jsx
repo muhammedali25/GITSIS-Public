@@ -14,7 +14,8 @@
 //     daralmasin diye 20rem'in altina inmez, artani eskisi gibi pencere kayar.
 //   * role=dialog + aria-labelledby (baslik) / aria-describedby (altbaslik).
 // ============================================================================
-import { motionDuration } from '../../utils/motionTempo.js'
+import { motionDuration, sure } from '../../utils/motionTempo.js'
+import { themeMs } from '../../utils/motion.js'
 import { useMeasuredHeight } from './MeasuredReveal.jsx'
 import { useEffect, useId, useRef, useState } from 'react'
 import '../../styles/motion-shell.css'
@@ -30,6 +31,7 @@ const modalStack = []
 
 // Kapanış animasyonu yalnız hareket tercihi okunabiliyor ve azaltılmamışsa oynar (jsdom: matchMedia yok).
 const EXIT_MS = motionDuration(170)
+const exitMs = () => themeMs('--ot-sure', EXIT_MS)
 function canAnimateExit() {
   if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false
   return !window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -157,7 +159,7 @@ export default function Modal({
   useGlassDialog(open || exiting, dialogRef)
   useEffect(() => {
     if (!exiting) return undefined
-    const id = setTimeout(() => setExiting(false), EXIT_MS)
+    const id = setTimeout(() => setExiting(false), sure(exitMs()))
     return () => clearTimeout(id)
   }, [exiting])
 
@@ -251,6 +253,7 @@ export default function Modal({
     <div
       className={
         'fixed inset-0 z-50 flex items-start justify-center overflow-y-auto whitespace-normal ' +
+        (open ? '' : 'pointer-events-none ') +
         (fullScreen ? 'p-2 sm:p-4' : 'p-4 sm:p-8')
       }
     >
